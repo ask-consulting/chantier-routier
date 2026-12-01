@@ -10,6 +10,8 @@ import { SIDEBAR_COOKIE } from '@/shared/ui';
 import { directionOf, type Locale } from '@/shared/i18n/config';
 import { AppHeader } from './app-header';
 import { AppSidebar } from './app-sidebar';
+import { AddSheetProvider } from './add-sheet';
+import { BottomNav } from './bottom-nav';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('app');
@@ -41,19 +43,24 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       >
         <NextIntlClientProvider>
           <Providers>
-            {/* The rail is the first child of the row, so `dir="rtl"` puts it on
-              * the right without a single directional class. */}
-            <div className="flex min-h-screen">
-              <AppSidebar defaultCollapsed={sidebarCollapsed} />
-              {/* `min-w-0`: without it a wide table stretches this column and
-                * pushes the rail off-screen instead of scrolling inside itself. */}
-              <div className="flex min-w-0 flex-1 flex-col">
-                <AppHeader />
-                <main className="mx-auto w-full max-w-content px-gutter py-section lg:px-gutter-lg">
-                  {children}
-                </main>
+            <AddSheetProvider>
+              {/* The rail is the first child of the row, so `dir="rtl"` puts it on
+                * the right without a single directional class. */}
+              <div className="flex min-h-screen">
+                <AppSidebar defaultCollapsed={sidebarCollapsed} />
+                {/* `min-w-0`: without it a wide table stretches this column and
+                  * pushes the rail off-screen instead of scrolling inside itself. */}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <AppHeader />
+                  {/* `pb-28` below `lg`: the tab bar is fixed over the bottom of
+                    * the page, and the last card must scroll clear of it. */}
+                  <main className="mx-auto w-full max-w-content px-gutter pt-section pb-28 lg:px-gutter-lg lg:pb-section">
+                    {children}
+                  </main>
+                </div>
               </div>
-            </div>
+              <BottomNav />
+            </AddSheetProvider>
           </Providers>
         </NextIntlClientProvider>
       </body>

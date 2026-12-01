@@ -1,15 +1,14 @@
 import { RequireSession } from '@/features/auth';
-import { MyWorksitesPage } from '@/features/my-worksites';
+import { HomeScreen } from './home-screen';
 
 /**
- * The home page: « mes chantiers », the worksites in progress the signed-in
- * person works on, each opening its page. A route file mounts a screen and
- * holds nothing else — see `/worksites`.
+ * The home page: the activity feed of every worksite. « Mes chantiers », which
+ * used to be here, has its own tab now — `/my-worksites`.
  */
 export default function Home() {
   return (
     <RequireSession>
-      <MyWorksitesPage />
+      <HomeScreen />
     </RequireSession>
   );
 }

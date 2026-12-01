@@ -18,7 +18,12 @@
     "open": "Ouvrir le menu",
     "close": "Fermer le menu",
     "invitations": "Invitations",
-    "materials": "Matières"
+    "materials": "Matières",
+    "myWorksites": "Mes chantiers",
+    "team": "Équipe",
+    "menu": "Menu",
+    "add": "Ajouter",
+    "worksitesTab": "Chantiers"
   },
   "home": {
     "title": "Chantiers en cours",
@@ -657,5 +662,76 @@
       "bag": "sac",
       "piece": "u"
     }
+  },
+  "feed": {
+    "title": "Fil d'activité",
+    "demoNotice": "Exemple : ces publications sont fictives, en attendant leur enregistrement par l'API.",
+    "worksites": "Mes chantiers",
+    "composer": "Quoi de neuf sur le chantier ?",
+    "photoAction": "Photo",
+    "attendanceAction": "Pointage",
+    "expenseAction": "Dépense",
+    "filteredBy": "Seulement :",
+    "clearFilter": "Voir tous les chantiers",
+    "empty": "Rien de publié sur ce chantier pour l'instant.",
+    "aside": "En un coup d'œil",
+    "todoTitle": "À faire aujourd'hui",
+    "todoAction": {
+      "validate": "Valider",
+      "review": "Voir",
+      "order": "Commander"
+    },
+    "progressTitle": "Avancement",
+    "late": "En retard",
+    "photo": "Photo : {caption}",
+    "attendanceLabel": "Pointage du matin",
+    "present": "présents",
+    "delivery": "{material} : {received} {unit} reçues sur {planned} {unit} prévues",
+    "likes": "{count, plural, =0 {Aucun J'aime} one {# J'aime} other {# J'aime}}",
+    "comments": "{count, plural, =0 {Aucun commentaire} one {# commentaire} other {# commentaires}}",
+    "like": "J'aime",
+    "comment": "Commenter"
+  },
+  "team": {
+    "demoNotice": "Exemple : l'équipe est fictive et le pointage n'est pas encore enregistré.",
+    "title": "Pointage du jour",
+    "present": "présents",
+    "hint": "Touche un ouvrier pour le pointer.",
+    "allPresent": "Tous présents",
+    "nobody": "Personne",
+    "here": "Présent",
+    "absent": "Absent",
+    "validate": "Valider le pointage",
+    "validated": "{count, plural, =0 {Pointage validé : personne sur le chantier.} one {Pointage validé : # présent.} other {Pointage validé : # présents.}}"
+  },
+  "addSheet": {
+    "title": "Ajouter",
+    "close": "Fermer",
+    "soon": "Bientôt",
+    "attendance": {
+      "label": "Pointer l'équipe",
+      "hint": "Qui est là ce matin"
+    },
+    "photo": {
+      "label": "Photo du chantier",
+      "hint": "Montrer où en sont les travaux"
+    },
+    "expense": {
+      "label": "Dépense",
+      "hint": "Un achat, une facture"
+    },
+    "delivery": {
+      "label": "Livraison de matières",
+      "hint": "Ce qui est arrivé sur le chantier"
+    },
+    "problem": {
+      "label": "Signaler un problème",
+      "hint": "Panne, retard, accident"
+    }
+  },
+  "menu": {
+    "settings": "Réglages",
+    "language": "Langue",
+    "theme": "Thème"
   }
 }

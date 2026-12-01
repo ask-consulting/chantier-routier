@@ -3,6 +3,7 @@
 import { WorksiteStatus } from '@chantia/shared';
 import {
   Alert,
+  Avatar,
   Badge,
   Button,
   Card,
@@ -207,6 +208,25 @@ const tStatus = useTranslations('worksiteStatus');
 // Le ton vient de domain-display.ts, le libellé de messages/*.json.
 // Une couleur est une décision de design, un mot est une traduction :
 // les deux ne vivent pas au même endroit.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Avatars"
+        note="Des initiales dans un disque, en attendant les photos. Le ton ne porte aucun sens : il sépare deux voisins."
+      >
+        <Card>
+          <CardBody className="flex flex-wrap items-center gap-3">
+            <Avatar name="Karim Ben Salah" size="sm" />
+            <Avatar name="Sami Gharbi" tone="success" />
+            <Avatar name="Route RR 117" label="RR" tone="signal" size="lg" />
+            <Avatar name="Hedi Jaziri" tone="neutral" size="xl" />
+          </CardBody>
+        </Card>
+        <Snippet>{`import { Avatar } from '@/shared/ui';
+
+<Avatar name="Karim Ben Salah" />            // « KB », lu « Karim Ben Salah »
+<Avatar name={worksite.name} label="RR" />  // un code plutôt que des initiales
+<Avatar name={author} decorative />         // le nom est déjà écrit à côté`}</Snippet>
       </Section>
 
       <Section

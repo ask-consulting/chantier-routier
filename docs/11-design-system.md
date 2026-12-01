@@ -320,14 +320,29 @@ Deux règles portées par le composant plutôt que par ses appelants :
   un Entrée de quelqu'un qui a ouvert la boîte par erreur. Sur téléphone, les
   deux boutons s'empilent et le destructeur passe sous le pouce.
 
-### `Sidebar` et `NavDrawer`
+### `Sidebar` et `BottomTabBar`
 
-Le rail de gauche (desktop, réductible) et le tiroir du téléphone. Ils ne
-connaissent aucun domaine : les destinations et le pied sont passés par la route
+Le rail de gauche (desktop, réductible) et la barre d'onglets du téléphone. Le
+tiroir qui tenait ce rôle sur téléphone a disparu en décembre 2026 : il cachait
+toutes les destinations derrière un bouton, deux gestes par trajet. La barre en
+garde quatre sous le pouce, plus une action au centre (le « + »), et le reste
+passe par l'onglet « Menu ». Ils ne connaissent aucun domaine : les destinations et le pied sont passés par la route
 qui les compose. `SidebarNavGroup` ajoute une section repliable — l'en-tête est
 un bouton, pas un lien, parce qu'il ouvre et ne va nulle part. Rail réduit, le
 groupe s'efface et ses enfants restent : 64 px tiennent une icône, pas une icône
 plus un chevron plus une indentation.
+
+### `Avatar`
+
+Des initiales dans un disque (`initialsOf("Karim Ben Salah")` → « KB »), ou un
+code passé en `label`. Le ton ne porte aucun sens, il distingue deux voisins.
+`decorative` quand le nom est déjà écrit à côté, sinon il serait lu deux fois.
+
+### `Dialog` en feuille du bas
+
+`placement="bottom"` : une feuille qui monte du bas, toute la largeur sur un
+téléphone, une colonne centrée au-delà. Pour une courte liste de choix — le
+« + » de la barre d'onglets.
 
 ## 8. Pièges rencontrés
 

@@ -408,7 +408,7 @@ export function MyWorksitePage({
       <EmptyState
         title={t('notFoundTitle')}
         description={t('notFoundDescription')}
-        action={<ButtonLink href="/">{t('back')}</ButtonLink>}
+        action={<ButtonLink href="/my-worksites">{t('back')}</ButtonLink>}
       />
     ) : (
       <Alert tone="danger">{t('loadError')}</Alert>
@@ -426,7 +426,7 @@ export function MyWorksitePage({
   return (
     <section className="flex flex-col gap-5">
       <div>
-        <ButtonLink href="/" variant="ghost" size="sm" className="-ms-3">
+        <ButtonLink href="/my-worksites" variant="ghost" size="sm" className="-ms-3">
           <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
           {t('back')}
         </ButtonLink>
