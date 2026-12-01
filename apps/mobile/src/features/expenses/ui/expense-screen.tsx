@@ -48,7 +48,7 @@ export function ExpenseScreen() {
 
   if (saved !== null && category) {
     return (
-      <Screen>
+      <Screen edges={['bottom']}>
         <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
           <CircleCheck size={20} color={colors.successOnSubtle} />
           <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
@@ -64,7 +64,7 @@ export function ExpenseScreen() {
   }
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <DemoNotice>Exemple : la dépense n&apos;est pas encore enregistrée.</DemoNotice>
       <Card style={{ padding: space.xl, alignItems: 'center', gap: 4 }}>
         <AppText variant="muted">Montant</AppText>

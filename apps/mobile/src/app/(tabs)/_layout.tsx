@@ -1,6 +1,7 @@
 import { router, Tabs } from 'expo-router';
 import { Bell, HardHat, House, LayoutGrid, Plus, Users } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NOTIFICATIONS } from '@/demo';
 import { useColors } from '@/shared/theme/use-colors';
 import { unreadCount } from '@/features/notifications/model/notifications';
@@ -17,13 +18,23 @@ const unread = unreadCount(NOTIFICATIONS);
  */
 export default function TabsLayout() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.fgMuted,
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        tabBarStyle: { backgroundColor: colors.surfaceRaised, borderTopColor: colors.border, height: 64, paddingTop: 6 },
+        // The height grows by the system's bottom inset — Android's three-button
+        // bar, the iPhone's home indicator. A fixed 64 put the tabs *under* the
+        // Android bar, where they could be seen and not pressed.
+        tabBarStyle: {
+          backgroundColor: colors.surfaceRaised,
+          borderTopColor: colors.border,
+          height: 64 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: insets.bottom,
+        },
         headerStyle: { backgroundColor: colors.surfaceRaised },
         headerTitleStyle: { color: colors.fg, fontWeight: '700' },
         headerShadowVisible: false,

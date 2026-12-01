@@ -35,7 +35,7 @@ export function MemberScreen({ id }: { id: string }) {
   const member = TEAM.find((candidate) => candidate.id === id);
   if (!member) {
     return (
-      <Screen>
+      <Screen edges={['bottom']}>
         <AppText variant="title">Cet ouvrier n&apos;existe pas.</AppText>
       </Screen>
     );
@@ -51,7 +51,7 @@ export function MemberScreen({ id }: { id: string }) {
   ];
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <DemoNotice>Exemple : la fiche et les montants sont fictifs.</DemoNotice>
       <Card style={{ padding: space.xl, alignItems: 'center', gap: space.md }}>
         <Avatar name={member.name} tone={member.tone} size="xl" decorative />

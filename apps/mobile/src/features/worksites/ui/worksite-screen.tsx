@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WORKSITES } from '@/demo';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -17,12 +18,13 @@ type Tab = 'phases' | 'costs';
  */
 export function WorksiteScreen({ id }: { id: string }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('phases');
   const worksite = WORKSITES.find((candidate) => candidate.id === id);
 
   if (!worksite) {
     return (
-      <Screen>
+      <Screen edges={['top', 'bottom']}>
         <AppText variant="title">Chantier introuvable</AppText>
         <Button onPress={() => router.back()}>Retour</Button>
       </Screen>
@@ -43,15 +45,17 @@ export function WorksiteScreen({ id }: { id: string }) {
   ];
 
   return (
-    <Screen style={{ padding: 0, gap: space.md }}>
+    // No header and no tab bar: the cover runs under the status bar, and the
+    // bottom keeps clear of Android's buttons.
+    <Screen edges={['bottom']} style={{ padding: 0, paddingTop: 0, gap: space.md }}>
       <Card style={{ borderRadius: 0, borderWidth: 0 }}>
-        <Cover tone={tone} height={150}>
-          <HardHat size={84} color={colors.fg} style={{ position: 'absolute', right: space.xl, top: space.lg, opacity: 0.12 }} />
+        <Cover tone={tone} height={150 + insets.top}>
+          <HardHat size={84} color={colors.fg} style={{ position: 'absolute', right: space.xl, top: space.lg + insets.top, opacity: 0.12 }} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Retour"
             onPress={() => router.back()}
-            style={[styles.back, { backgroundColor: colors.surfaceRaised }]}
+            style={[styles.back, { backgroundColor: colors.surfaceRaised, top: space.md + insets.top }]}
           >
             <ArrowLeft size={20} color={colors.fg} />
           </Pressable>

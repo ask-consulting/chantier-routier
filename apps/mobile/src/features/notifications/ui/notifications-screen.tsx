@@ -56,7 +56,7 @@ export function NotificationsScreen() {
   );
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       {/* « Tout lu » on its own line: beside three chips it ran off a 360 px screen. */}
       <View style={styles.bar}>
         <View style={{ flex: 1 }}>
