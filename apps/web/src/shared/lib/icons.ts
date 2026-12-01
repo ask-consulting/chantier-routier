@@ -35,6 +35,12 @@ export {
   Phone as LandlinePhoneIcon,
   Mail as EmailIcon,
   CalendarRange as CalendarIcon,
+  Camera as PhotoIcon,
+  Truck as DeliveryIcon,
+  UserCheck as AttendanceIcon,
+  Heart as LikeIcon,
+  MessageCircle as CommentIcon,
+  LayoutGrid as MoreIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,

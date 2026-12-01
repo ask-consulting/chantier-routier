@@ -18,7 +18,12 @@
     "open": "فتح القائمة",
     "close": "إغلاق القائمة",
     "invitations": "الدعوات",
-    "materials": "المواد"
+    "materials": "المواد",
+    "myWorksites": "أوراشي",
+    "team": "الفريق",
+    "menu": "القائمة",
+    "add": "إضافة",
+    "worksitesTab": "الأوراش"
   },
   "home": {
     "title": "الأوراش الجارية",
@@ -657,5 +662,76 @@
       "bag": "كيس",
       "piece": "وحدة"
     }
+  },
+  "feed": {
+    "title": "آخر الأخبار",
+    "demoNotice": "مثال: هذه المنشورات وهمية، في انتظار حفظها عبر الخادم.",
+    "worksites": "أوراشي",
+    "composer": "ما الجديد في الورش؟",
+    "photoAction": "صورة",
+    "attendanceAction": "الحضور",
+    "expenseAction": "مصروف",
+    "filteredBy": "فقط:",
+    "clearFilter": "عرض كل الأوراش",
+    "empty": "لا شيء منشور في هذا الورش حاليًا.",
+    "aside": "في لمحة",
+    "todoTitle": "للقيام به اليوم",
+    "todoAction": {
+      "validate": "المصادقة",
+      "review": "عرض",
+      "order": "طلب"
+    },
+    "progressTitle": "التقدّم",
+    "late": "متأخّر",
+    "photo": "صورة: {caption}",
+    "attendanceLabel": "حضور الصباح",
+    "present": "حاضرين",
+    "delivery": "{material}: وصل {received} {unit} من أصل {planned} {unit} مبرمجة",
+    "likes": "{count, plural, =0 {لا إعجاب} other {# إعجاب}}",
+    "comments": "{count, plural, =0 {لا تعليق} other {# تعليق}}",
+    "like": "يعجبني",
+    "comment": "علّق"
+  },
+  "team": {
+    "demoNotice": "مثال: الفريق وهمي والحضور غير محفوظ بعد.",
+    "title": "حضور اليوم",
+    "present": "حاضرين",
+    "hint": "اضغط على عامل لتسجيل حضوره.",
+    "allPresent": "الكل حاضر",
+    "nobody": "لا أحد",
+    "here": "حاضر",
+    "absent": "غائب",
+    "validate": "صادق على الحضور",
+    "validated": "{count, plural, =0 {تمت المصادقة: لا أحد في الورش.} other {تمت المصادقة: # حاضرين.}}"
+  },
+  "addSheet": {
+    "title": "إضافة",
+    "close": "إغلاق",
+    "soon": "قريبًا",
+    "attendance": {
+      "label": "تسجيل حضور الفريق",
+      "hint": "من حاضر هذا الصباح"
+    },
+    "photo": {
+      "label": "صورة من الورش",
+      "hint": "أين وصلت الأشغال"
+    },
+    "expense": {
+      "label": "مصروف",
+      "hint": "شراء أو فاتورة"
+    },
+    "delivery": {
+      "label": "توصيل مواد",
+      "hint": "ما وصل إلى الورش"
+    },
+    "problem": {
+      "label": "الإبلاغ عن مشكلة",
+      "hint": "عطب، تأخير، حادث"
+    }
+  },
+  "menu": {
+    "settings": "الإعدادات",
+    "language": "اللغة",
+    "theme": "المظهر"
   }
 }

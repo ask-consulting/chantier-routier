@@ -1,6 +1,14 @@
-import { redirect } from 'next/navigation';
+import { RequireSession } from '@/features/auth';
+import { MyWorksitesPage } from '@/features/my-worksites';
 
-/** « Mes chantiers » is the home page now: old links land there. */
+/**
+ * « Mes chantiers » — the « Chantiers » tab. It was the home page until the
+ * activity feed took `/`; it has its own address again.
+ */
 export default function Page() {
-  redirect('/');
+  return (
+    <RequireSession>
+      <MyWorksitesPage />
+    </RequireSession>
+  );
 }

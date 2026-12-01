@@ -24,8 +24,10 @@ export interface DialogProps {
    * should land on it. `end` for anything with fields in it: a drawer keeps the
    * list visible beside the form, so somebody typing a third invitation can see
    * the two they already sent, and it has the full height a form actually wants.
+   * `bottom` for a short list of choices on a phone: a sheet rises from where
+   * the thumb already is, and the page above it stays in view.
    */
-  placement?: 'center' | 'start' | 'end';
+  placement?: 'center' | 'start' | 'end' | 'bottom';
   /** Accessible name of the close button — `shared/ui` holds no wording. */
   closeLabel: string;
   /**
@@ -103,7 +105,8 @@ export function Dialog({
       }}
       className={cn(
         'border-border bg-surface-overlay p-0 text-fg shadow-overlay backdrop:bg-scrim',
-        size === 'md' ? 'max-w-lg' : 'max-w-md',
+        // A sheet sets its own width; two `max-w-*` on one element is a coin toss.
+        placement !== 'bottom' && (size === 'md' ? 'max-w-lg' : 'max-w-md'),
         placement === 'center' && 'm-auto w-4/5 rounded-surface border',
         // Anchored to an edge: full height, and the border only on the side that
         // faces the page. `ms-auto` / `me-auto` are logical, so the panel comes
@@ -115,12 +118,21 @@ export function Dialog({
         // fold — buttons half visible, and no scrollbar to reach them.
         placement === 'end' && 'ms-auto me-0 my-0 h-dvh max-h-none w-4/5 border-s',
         placement === 'start' && 'me-auto ms-0 my-0 h-dvh max-h-none w-4/5 border-e',
+        // A sheet: full width on a phone, a centred column from `sm` up, only
+        // its top corners rounded — it is attached to the bottom edge.
+        placement === 'bottom' &&
+          'mx-auto mt-auto mb-0 w-full max-w-lg rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
       )}
     >
       {/* `max-h-dvh` rather than a percentage: it caps the panel at the visible
         * viewport — the *dynamic* one, so a phone's address bar sliding away
         * does not leave the footer under it. The body below scrolls inside. */}
-      <div className={cn('flex max-h-dvh flex-col', placement !== 'center' && 'h-full')}>
+      <div
+        className={cn(
+          'flex max-h-dvh flex-col',
+          (placement === 'start' || placement === 'end') && 'h-full',
+        )}
+      >
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id={titleId} className="text-lg font-semibold tracking-tight">
             {title}
