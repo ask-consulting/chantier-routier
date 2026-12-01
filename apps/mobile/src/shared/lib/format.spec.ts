@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { formatAmount, initialsOf, parseAmount, percent, relativeTime, toneFor } from './format';
 import { toggled } from './sets';
 

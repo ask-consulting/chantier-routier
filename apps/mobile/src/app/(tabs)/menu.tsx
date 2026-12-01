@@ -1,5 +1,6 @@
 import { Bell, BrickWall, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
-import { StyleSheet, useColorScheme, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { ME } from '@/demo';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -8,15 +9,15 @@ import { AppText, Avatar, Badge, Card, Screen } from '@/shared/ui/kit';
 /**
  * The « Menu » tab: who you are, every other section as a tile, the settings.
  *
- * The sections exist on the web; on the phone they are tiles marked « Bientôt »
- * until each gets its screen, so the menu already shows the whole product.
+ * The sections exist on the web; on the phone, those without a screen yet are
+ * tiles marked « Bientôt », so the menu already shows the whole product.
  */
-const SECTIONS = [
+const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] = [
+  { label: 'Notifications', Icon: Bell, href: '/notifications' },
   { label: 'Clients', Icon: Handshake },
   { label: 'Parc matériel', Icon: Truck },
   { label: 'Matières', Icon: BrickWall },
   { label: 'Coûts et paie', Icon: Wallet },
-  { label: 'Notifications', Icon: Bell },
   { label: 'Invitations', Icon: Mail },
 ];
 
@@ -33,17 +34,19 @@ export default function MenuScreen() {
         </View>
       </Card>
       <View style={styles.grid}>
-        {SECTIONS.map(({ label, Icon }) => (
-          <View
+        {SECTIONS.map(({ label, Icon, href }) => (
+          <Pressable
             key={label}
-            accessible
-            accessibilityLabel={`${label}, bientôt`}
+            accessibilityRole={href ? 'link' : undefined}
+            accessibilityLabel={href ? label : `${label}, bientôt`}
+            disabled={!href}
+            onPress={() => href && router.push(href)}
             style={[styles.tile, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
           >
             <Icon size={24} color={colors.primary} />
             <AppText style={{ fontWeight: '700' }}>{label}</AppText>
-            <Badge>Bientôt</Badge>
-          </View>
+            {!href && <Badge>Bientôt</Badge>}
+          </Pressable>
         ))}
       </View>
       <Card style={{ padding: space.lg, gap: space.sm }}>

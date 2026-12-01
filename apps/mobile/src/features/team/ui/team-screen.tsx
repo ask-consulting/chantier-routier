@@ -1,4 +1,5 @@
-import { CircleCheck } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ChevronRight, CircleCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { PRESENT_THIS_MORNING, TEAM, TEAM_WORKSITE } from '@/demo';
@@ -49,31 +50,42 @@ export function TeamScreen() {
         {TEAM.map((member) => {
           const here = present.has(member.id);
           return (
-            <Pressable
-              key={member.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${member.name}, ${here ? 'présent' : 'absent'}`}
-              accessibilityState={{ selected: here }}
-              onPress={() => change(toggled(present, member.id))}
-              style={[
-                styles.row,
-                {
-                  borderColor: here ? colors.success : colors.border,
-                  backgroundColor: here ? colors.successSubtle : colors.surfaceRaised,
-                },
-              ]}
-            >
-              <Avatar name={member.name} tone={member.tone} size="lg" decorative />
-              <View style={{ flex: 1 }}>
-                <AppText style={{ fontWeight: '700' }}>{member.name}</AppText>
-                <AppText variant="muted">{member.role}</AppText>
-              </View>
-              <View style={[styles.pill, { backgroundColor: here ? colors.success : colors.surfaceMuted }]}>
-                <AppText variant="muted" style={{ fontWeight: '700', color: here ? colors.fgOnAccent : colors.fgMuted }}>
-                  {here ? 'Présent' : 'Absent'}
-                </AppText>
-              </View>
-            </Pressable>
+            <View key={member.id} style={styles.line}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${member.name}, ${here ? 'présent' : 'absent'}`}
+                accessibilityState={{ selected: here }}
+                onPress={() => change(toggled(present, member.id))}
+                style={[
+                  styles.row,
+                  {
+                    borderColor: here ? colors.success : colors.border,
+                    backgroundColor: here ? colors.successSubtle : colors.surfaceRaised,
+                  },
+                ]}
+              >
+                <Avatar name={member.name} tone={member.tone} size="lg" decorative />
+                <View style={{ flex: 1 }}>
+                  <AppText style={{ fontWeight: '700' }}>{member.name}</AppText>
+                  <AppText variant="muted">{member.role}</AppText>
+                </View>
+                <View style={[styles.pill, { backgroundColor: here ? colors.success : colors.surfaceMuted }]}>
+                  <AppText variant="muted" style={{ fontWeight: '700', color: here ? colors.fgOnAccent : colors.fgMuted }}>
+                    {here ? 'Présent' : 'Absent'}
+                  </AppText>
+                </View>
+              </Pressable>
+              {/* Beside the row, not inside it: one target per tap. */}
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`Voir la fiche de ${member.name}`}
+                onPress={() => router.push(`/team/${member.id}`)}
+                hitSlop={8}
+                style={styles.more}
+              >
+                <ChevronRight size={22} color={colors.fgMuted} />
+              </Pressable>
+            </View>
           );
         })}
         {validated ? (
@@ -95,7 +107,9 @@ export function TeamScreen() {
 
 const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  more: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
   pill: { height: 32, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
   done: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
 });
