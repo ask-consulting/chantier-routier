@@ -24,5 +24,6 @@ const lint = (pkg) => (files) =>
 export default {
   'apps/api/src/**/*.ts': lint('@chantia/api'),
   'apps/web/src/**/*.{ts,tsx}': lint('@chantia/web'),
+  'apps/mobile/src/**/*.{ts,tsx}': lint('@chantia/mobile'),
   'packages/shared/src/**/*.ts': lint('@chantia/shared'),
 };
