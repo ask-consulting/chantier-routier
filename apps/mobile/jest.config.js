@@ -13,6 +13,10 @@ module.exports = {
   preset: 'jest-expo',
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
   setupFiles: ['<rootDir>/jest.setup.js'],
+  // 30 s, not Jest's 5: the first screen rendered in a file pays for loading
+  // React Native, and on the CI runner — sharing two cores with every other
+  // package's tests — that alone went past 5 s (« Exceeded timeout », PR #71).
+  testTimeout: 30_000,
   // In CI, each failure also becomes an annotation on the pull request: the
   // failing test and its message are readable without downloading the log.
   reporters: process.env.GITHUB_ACTIONS ? ['default', 'github-actions'] : ['default'],
