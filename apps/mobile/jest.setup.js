@@ -1,0 +1,21 @@
+// Navigation and the camera are replaced in every test: see src/test/mocks.ts.
+jest.mock('expo-router', () => {
+  const { router } = require('./src/test/mocks');
+  return { router, Link: 'Link', useLocalSearchParams: () => ({}) };
+});
+
+jest.mock('./src/shared/lib/use-photo-picker', () => {
+  const { picked } = require('./src/test/mocks');
+  return {
+    usePhotoPicker: () => ({
+      takePhoto: async () => picked.photos,
+      pickPhotos: async () => picked.photos,
+    }),
+  };
+});
+
+// Lucide ships only ES modules (`.mjs`), which Jest's CommonJS runtime cannot
+// load. Icons carry no behaviour worth testing: each becomes an empty component.
+jest.mock('lucide-react-native', () =>
+  new Proxy({ __esModule: true }, { get: (target, name) => (name in target ? target[name] : () => null) }),
+);

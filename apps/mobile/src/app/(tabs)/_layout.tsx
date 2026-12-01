@@ -1,7 +1,12 @@
 import { router, Tabs } from 'expo-router';
 import { Bell, HardHat, House, LayoutGrid, Plus, Users } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { NOTIFICATIONS } from '@/demo';
 import { useColors } from '@/shared/theme/use-colors';
+import { unreadCount } from '@/features/notifications/model/notifications';
+
+/** For the bell's badge, until the API counts them. */
+const unread = unreadCount(NOTIFICATIONS);
 
 /**
  * Five places under the thumb — the same tab bar as the web on a phone:
@@ -30,12 +35,19 @@ export default function TabsLayout() {
           title: 'Accueil',
           headerTitle: () => <Text style={[styles.logo, { color: colors.primary }]}>chantia</Text>,
           headerRight: () => (
-            <View style={styles.bell} accessibilityLabel="Notifications, 3 nouvelles">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Notifications, ${unread} nouvelles`}
+              onPress={() => router.push('/notifications')}
+              style={styles.bell}
+            >
               <Bell size={20} color={colors.fg} />
-              <View style={[styles.badge, { backgroundColor: colors.danger }]}>
-                <Text style={styles.badgeText}>3</Text>
-              </View>
-            </View>
+              {unread > 0 && (
+                <View style={[styles.badge, { backgroundColor: colors.danger }]}>
+                  <Text style={styles.badgeText}>{unread}</Text>
+                </View>
+              )}
+            </Pressable>
           ),
           tabBarIcon: ({ color }) => <House size={24} color={color} />,
         }}

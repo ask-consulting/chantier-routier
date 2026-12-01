@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { formatAmount, initialsOf, parseAmount, percent, relativeTime, toneFor } from './format';
 import { toggled } from './sets';
 
@@ -20,12 +19,26 @@ describe('toneFor', () => {
 });
 
 describe('relativeTime', () => {
-  // \s: Intl separates number and unit with a no-break space.
   it('speaks in minutes, hours, then days, and never in the future', () => {
-    expect(relativeTime(12)).toMatch(/12\smin/);
-    expect(relativeTime(120)).toMatch(/2\sh/);
+    expect(relativeTime(0)).toBe("à l'instant");
+    expect(relativeTime(12)).toBe('il y a 12\u00a0min');
+    expect(relativeTime(120)).toBe('il y a 2\u00a0h');
     expect(relativeTime(24 * 60)).toBe('hier');
-    expect(relativeTime(-5)).not.toMatch(/dans/);
+    expect(relativeTime(3 * 24 * 60)).toBe('il y a 3\u00a0j');
+    expect(relativeTime(-5)).toBe("à l'instant");
+  });
+
+  // What an Android phone runs: Hermes has no Intl.RelativeTimeFormat.
+  it('works without Intl, as on Android', () => {
+    const intl = globalThis.Intl;
+    // @ts-expect-error — removing Intl to stand in for Hermes.
+    delete globalThis.Intl;
+    try {
+      expect(relativeTime(120)).toBe('il y a 2\u00a0h');
+      expect(formatAmount(184_500_000)).toBe('184\u00a0500\u00a0DT');
+    } finally {
+      globalThis.Intl = intl;
+    }
   });
 });
 
@@ -46,8 +59,9 @@ describe('amounts', () => {
   });
 
   it('writes millimes as dinars', () => {
-    expect(formatAmount(184_500_000).replace(/\s/g, ' ')).toBe('184 500 DT');
-    expect(formatAmount(350_500, 3).replace(/\s/g, ' ')).toBe('350,500 DT');
+    expect(formatAmount(184_500_000)).toBe('184\u00a0500\u00a0DT');
+    expect(formatAmount(350_500, 3)).toBe('350,500\u00a0DT');
+    expect(formatAmount(-1_500_000)).toBe('-1\u00a0500\u00a0DT');
   });
 });
 

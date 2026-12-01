@@ -81,7 +81,7 @@ export function FeedScreen() {
             <Pressable
               key={label}
               accessibilityRole="button"
-              onPress={label === 'Pointage' ? () => router.push('/team') : compose}
+              onPress={() => router.push(label === 'Pointage' ? '/team' : label === 'Photo' ? '/publish' : '/expense')}
               style={[styles.shortcut, { backgroundColor: colors.surfaceMuted }]}
             >
               <Icon size={16} color={color} />
@@ -125,6 +125,7 @@ export function FeedScreen() {
             liked={liked.has(post.id)}
             onToggleLike={() => setLiked((current) => toggled(current, post.id))}
             onOpenWorksite={() => setWorksiteId(post.worksiteId)}
+            onComment={() => router.push(`/posts/${post.id}`)}
           />
         ))
       )}

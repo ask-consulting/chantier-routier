@@ -8,7 +8,8 @@
     "scheme": "chantia",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "tn.chantia.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +18,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "tn.chantia.app"
     },
     "web": {
       "output": "single",
@@ -32,6 +34,14 @@
           "backgroundColor": "#1D4ED8",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Chantia ouvre vos photos pour les joindre à une publication ou à une dépense.",
+          "cameraPermission": "Chantia utilise l'appareil photo pour photographier le chantier et les reçus.",
+          "microphonePermission": false
         }
       ]
     ],

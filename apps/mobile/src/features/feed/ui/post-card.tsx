@@ -17,12 +17,15 @@ export function PostCard({
   liked,
   onToggleLike,
   onOpenWorksite,
+  onComment,
 }: {
   post: DemoPost;
   worksiteName: string;
   liked: boolean;
   onToggleLike: () => void;
   onOpenWorksite: () => void;
+  /** Opens the conversation. Absent on the post's own page, where it already is. */
+  onComment?: () => void;
 }) {
   const colors = useColors();
   return (
@@ -102,10 +105,12 @@ export function PostCard({
           <Heart size={20} color={liked ? colors.primary : colors.fgMuted} fill={liked ? colors.primary : 'none'} />
           <AppText style={{ color: liked ? colors.primary : colors.fgMuted, fontWeight: '600' }}>J&apos;aime</AppText>
         </Pressable>
-        <Pressable accessibilityRole="button" style={styles.action}>
-          <MessageCircle size={20} color={colors.fgMuted} />
-          <AppText style={{ color: colors.fgMuted, fontWeight: '600' }}>Commenter</AppText>
-        </Pressable>
+        {onComment && (
+          <Pressable accessibilityRole="button" onPress={onComment} style={styles.action}>
+            <MessageCircle size={20} color={colors.fgMuted} />
+            <AppText style={{ color: colors.fgMuted, fontWeight: '600' }}>Commenter</AppText>
+          </Pressable>
+        )}
       </View>
     </Card>
   );

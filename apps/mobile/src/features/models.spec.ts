@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { POSTS, TEAM, WORKSITES } from '@/demo';
 import { likeCount, postsFor } from './feed/model/feed';
 import { markAll } from './team/model/team';
