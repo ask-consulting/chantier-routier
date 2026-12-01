@@ -1,6 +1,10 @@
 'use client';
 
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Logo } from '@/shared/brand';
+import { NotificationIcon } from '@/shared/lib/icons';
+import { DEMO_UNREAD } from '@/features/notifications';
 import { cn } from '@/shared/lib/cn';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
@@ -16,13 +20,14 @@ import { useSession } from '@/features/auth';
  * lose the language and theme controls, which is the one screen where somebody
  * may badly need to switch to Arabic.
  *
- * **Signed in on a phone, the bar holds the logo and nothing else.** The
+ * **Signed in on a phone, the bar holds the logo and the bell.** The
  * navigation is the tab bar at the bottom (`bottom-nav.tsx`), under the thumb;
  * the account, the theme and the language are in its « Menu » tab. The drawer
  * that used to open from here is gone: it hid every destination behind a button.
  */
 export function AppHeader() {
   const { user } = useSession();
+  const t = useTranslations('nav');
 
   return (
     <header
@@ -35,6 +40,25 @@ export function AppHeader() {
     >
       <div className="mx-auto flex max-w-content items-center justify-between px-gutter py-3 lg:px-gutter-lg">
         <Logo />
+
+        {/* The bell: the one thing worth a glance before the tab bar. */}
+        {user && (
+          <Link
+            href="/notifications"
+            aria-label={t('notificationsCount', { count: DEMO_UNREAD })}
+            className="relative grid size-10 place-items-center rounded-full bg-surface-muted text-fg"
+          >
+            <NotificationIcon className="size-5" aria-hidden />
+            {DEMO_UNREAD > 0 && (
+              <span
+                aria-hidden
+                className="absolute -end-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1 text-2xs font-semibold text-fg-on-accent"
+              >
+                {DEMO_UNREAD}
+              </span>
+            )}
+          </Link>
+        )}
 
         {/* Signed out: no menu to hold them, so they stay in the bar. */}
         {!user && (

@@ -46,6 +46,37 @@ export type FeedPost = PostBase &
     | { kind: 'alert'; title: string }
   );
 
+export interface FeedComment {
+  id: string;
+  author: FeedAuthor;
+  minutesAgo: number;
+  text: string;
+  /** A reply sits under the comment before it, indented. */
+  reply?: boolean;
+  photoCaption?: string;
+}
+
+/** What the publish form sends — kept apart from `FeedPost` so the API can shape the rest. */
+export interface PostDraft {
+  worksiteId: string | null;
+  text: string;
+  photoCount: number;
+  progress: number | null;
+}
+
+export type DraftError = 'worksite' | 'empty';
+
+/** A post needs a worksite, and something to say: words, a photo, or both. */
+export function validateDraft(draft: PostDraft): DraftError | null {
+  if (!draft.worksiteId) {
+    return 'worksite';
+  }
+  if (draft.text.trim() === '' && draft.photoCount === 0) {
+    return 'empty';
+  }
+  return null;
+}
+
 export interface FeedTodo {
   id: string;
   who: FeedAuthor;
@@ -69,22 +100,4 @@ export function percent(part: number, whole: number): number {
     return 0;
   }
   return Math.min(100, Math.round((part / whole) * 100));
-}
-
-/**
- * « il y a 2 h », « hier », « il y a 3 j » — in the reader's language.
- *
- * `Intl.RelativeTimeFormat` does the wording, including the Arabic plural forms
- * a hand-written table would get wrong. The unit is picked here: minutes under
- * an hour, hours under a day, days beyond.
- */
-export function relativeTime(minutesAgo: number, locale: string): string {
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
-  if (minutesAgo < 60) {
-    return format.format(-Math.max(0, Math.round(minutesAgo)), 'minute');
-  }
-  if (minutesAgo < 24 * 60) {
-    return format.format(-Math.round(minutesAgo / 60), 'hour');
-  }
-  return format.format(-Math.round(minutesAgo / (24 * 60)), 'day');
 }

@@ -23,7 +23,9 @@
     "team": "الفريق",
     "menu": "القائمة",
     "add": "إضافة",
-    "worksitesTab": "الأوراش"
+    "worksitesTab": "الأوراش",
+    "notifications": "الإشعارات",
+    "notificationsCount": "{count, plural, =0 {الإشعارات} other {الإشعارات، # جديدة}}"
   },
   "home": {
     "title": "الأوراش الجارية",
@@ -690,7 +692,11 @@
     "likes": "{count, plural, =0 {لا إعجاب} other {# إعجاب}}",
     "comments": "{count, plural, =0 {لا تعليق} other {# تعليق}}",
     "like": "يعجبني",
-    "comment": "علّق"
+    "comment": "علّق",
+    "postNotFound": "هذا المنشور غير موجود.",
+    "backToFeed": "العودة إلى الأخبار",
+    "writeComment": "اكتب تعليقًا…",
+    "send": "إرسال"
   },
   "team": {
     "demoNotice": "مثال: الفريق وهمي والحضور غير محفوظ بعد.",
@@ -702,7 +708,8 @@
     "here": "حاضر",
     "absent": "غائب",
     "validate": "صادق على الحضور",
-    "validated": "{count, plural, =0 {تمت المصادقة: لا أحد في الورش.} other {تمت المصادقة: # حاضرين.}}"
+    "validated": "{count, plural, =0 {تمت المصادقة: لا أحد في الورش.} other {تمت المصادقة: # حاضرين.}}",
+    "profile": "عرض بطاقة {name}"
   },
   "addSheet": {
     "title": "إضافة",
@@ -733,5 +740,103 @@
     "settings": "الإعدادات",
     "language": "اللغة",
     "theme": "المظهر"
+  },
+  "publish": {
+    "title": "منشور جديد",
+    "submit": "نشر",
+    "demoNotice": "مثال: المنشور لا يُرسل بعد، والصور تبقى على هذا الجهاز.",
+    "worksite": "الورش",
+    "text": "نص المنشور",
+    "placeholder": "ما الذي تقدّم اليوم؟",
+    "addPhoto": "إضافة",
+    "removePhoto": "حذف {name}",
+    "progress": "تقدّم المهمة",
+    "noProgress": "غير محدّد",
+    "done": "انتهت",
+    "error": {
+      "worksite": "اختر الورش.",
+      "empty": "اكتب شيئًا أو أضف صورة."
+    },
+    "published": "{photos, plural, =0 {تم النشر في {worksite}.} other {تم النشر في {worksite} مع # صور.}}",
+    "demoAfter": "هذا مثال: لن يظهر المنشور في الأخبار إلا بعد ربط الخادم.",
+    "backToFeed": "العودة إلى الأخبار",
+    "again": "نشر شيء آخر",
+    "offline": "لاحقًا: دون شبكة، سينتظر المنشور في الهاتف ويُرسل عند عودتها."
+  },
+  "expense": {
+    "title": "مصروف جديد",
+    "demoNotice": "مثال: المصروف غير محفوظ بعد.",
+    "amount": "المبلغ",
+    "whatFor": "لأيّ غرض؟",
+    "category": {
+      "fuel": "وقود",
+      "materials": "مواد",
+      "rental": "كراء",
+      "advance": "تسبقة عامل",
+      "repair": "إصلاح",
+      "other": "أخرى"
+    },
+    "worksite": "الورش",
+    "paidFrom": "دُفع من",
+    "paid": {
+      "worksiteCash": "صندوق الورش",
+      "company": "حساب الشركة",
+      "ownPocket": "من جيبي"
+    },
+    "receipt": "صورة الوصل",
+    "receiptHint": "بدل نسخ الوصل يدويًا",
+    "receiptTaken": "تم تصوير الوصل",
+    "take": "التقاط",
+    "retake": "إعادة",
+    "submit": "حفظ المصروف",
+    "error": {
+      "amount": "أدخل مبلغًا صحيحًا، مثل 350 أو 350,500.",
+      "category": "اختر نوع المصروف.",
+      "worksite": "اختر الورش."
+    },
+    "saved": "تم حفظ مصروف بقيمة {amount}: {category}.",
+    "demoAfter": "هذا مثال: لن يُحتسب في كلفة الورش إلا بعد ربط الخادم.",
+    "backToFeed": "العودة إلى الرئيسية",
+    "another": "إضافة مصروف آخر"
+  },
+  "notifications": {
+    "title": "الإشعارات",
+    "demoNotice": "مثال: هذه الإشعارات وهمية.",
+    "markAllRead": "تعليم الكل كمقروء",
+    "filter": {
+      "all": "الكل",
+      "todo": "للقيام به",
+      "alerts": "تنبيهات"
+    },
+    "new": "جديدة",
+    "earlier": "سابقًا",
+    "unread": "غير مقروءة",
+    "action": {
+      "validate": "المصادقة",
+      "review": "عرض"
+    },
+    "empty": "لا شيء هنا حاليًا."
+  },
+  "member": {
+    "back": "الفريق",
+    "notFound": "هذا العامل غير موجود.",
+    "demoNotice": "مثال: البطاقة والمبالغ وهمية.",
+    "call": "اتصال",
+    "advance": "إعطاء تسبقة",
+    "soon": "قريبًا",
+    "days": "{count, plural, one {يوم واحد} other {# أيام}}",
+    "worked": "عمل في {month}",
+    "due": "للدفع، بـ {rate} لليوم",
+    "advanced": "تسبقة سابقة",
+    "presence": "الحضور · {month}",
+    "state": {
+      "present": "حاضر",
+      "absent": "غائب",
+      "rest": "راحة",
+      "blank": ""
+    },
+    "worksites": "أوراشه",
+    "since": "منذ {date}",
+    "past": "انتهى، بدأ في {date}"
   }
 }

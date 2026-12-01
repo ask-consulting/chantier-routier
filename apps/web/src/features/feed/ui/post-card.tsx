@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Avatar, Card } from '@/shared/ui';
 import { CommentIcon, DeliveryIcon, LikeIcon, PhotoIcon, WarningIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
-import { likeCount, percent, relativeTime, type FeedPost } from '../model/feed';
+import { relativeTime } from '@/shared/lib/format';
+import { likeCount, percent, type FeedPost } from '../model/feed';
 
 export interface PostCardProps {
   post: FeedPost;
@@ -12,6 +14,8 @@ export interface PostCardProps {
   liked: boolean;
   onToggleLike: () => void;
   onOpenWorksite: () => void;
+  /** Where « Commenter » leads. Absent on the post's own page, where the comments already are. */
+  commentHref?: string;
 }
 
 /**
@@ -22,7 +26,14 @@ export interface PostCardProps {
  * each its own card would make the feed look like four products stitched
  * together, which is exactly what a feed is supposed to hide.
  */
-export function PostCard({ post, worksiteName, liked, onToggleLike, onOpenWorksite }: PostCardProps) {
+export function PostCard({
+  post,
+  worksiteName,
+  liked,
+  onToggleLike,
+  onOpenWorksite,
+  commentHref,
+}: PostCardProps) {
   const t = useTranslations('feed');
   const locale = useLocale();
   const titleId = `post-${post.id}`;
@@ -114,7 +125,7 @@ export function PostCard({ post, worksiteName, liked, onToggleLike, onOpenWorksi
           <span>{t('comments', { count: post.comments })}</span>
         </div>
 
-        <div className="mx-4 grid grid-cols-2 border-t border-border">
+        <div className={cn('mx-4 grid border-t border-border', commentHref ? 'grid-cols-2' : 'grid-cols-1')}>
           <button
             type="button"
             aria-pressed={liked}
@@ -127,13 +138,17 @@ export function PostCard({ post, worksiteName, liked, onToggleLike, onOpenWorksi
             <LikeIcon className={cn('size-5', liked && 'fill-current')} aria-hidden />
             {t('like')}
           </button>
-          <button
-            type="button"
-            className="flex h-11 items-center justify-center gap-2 text-sm font-semibold text-fg-muted transition-colors hover:bg-surface-muted"
-          >
-            <CommentIcon className="size-5" aria-hidden />
-            {t('comment')}
-          </button>
+          {/* On the post's own page there is no « Commenter »: the box to
+            * write in is right below, and the count is already on the left. */}
+          {commentHref && (
+            <Link
+              href={commentHref}
+              className="flex h-11 items-center justify-center gap-2 text-sm font-semibold text-fg-muted transition-colors hover:bg-surface-muted"
+            >
+              <CommentIcon className="size-5" aria-hidden />
+              {t('comment')}
+            </Link>
+          )}
         </div>
       </article>
     </Card>

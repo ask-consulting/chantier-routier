@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { likeCount, percent, postsFor, relativeTime } from './feed';
+import { relativeTime } from '@/shared/lib/format';
+import { likeCount, percent, postsFor, validateDraft } from './feed';
 import { DEMO_POSTS, DEMO_WORKSITES } from './feed.demo';
 
 describe('postsFor', () => {
@@ -63,5 +64,22 @@ describe('the demonstration data', () => {
   it('only points at worksites that exist', () => {
     const ids = new Set(DEMO_WORKSITES.map((worksite) => worksite.id));
     expect(DEMO_POSTS.every((post) => ids.has(post.worksiteId))).toBe(true);
+  });
+});
+
+describe('validateDraft', () => {
+  const base = { worksiteId: 'rr117', text: '', photoCount: 0, progress: null };
+
+  it('asks for a worksite first', () => {
+    expect(validateDraft({ ...base, worksiteId: null, text: 'Fini' })).toBe('worksite');
+  });
+
+  it('refuses a post with neither words nor photos — blank space does not count', () => {
+    expect(validateDraft({ ...base, text: '   ' })).toBe('empty');
+  });
+
+  it('accepts words alone, or a photo alone', () => {
+    expect(validateDraft({ ...base, text: 'Coulage fini' })).toBeNull();
+    expect(validateDraft({ ...base, photoCount: 1 })).toBeNull();
   });
 });
