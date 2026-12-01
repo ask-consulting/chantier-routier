@@ -7,6 +7,7 @@ export * from './button-link';
 export * from './card';
 export * from './checkbox';
 export * from './confirm-dialog';
+export * from './cover';
 export * from './dialog';
 export * from './field';
 export * from './select';

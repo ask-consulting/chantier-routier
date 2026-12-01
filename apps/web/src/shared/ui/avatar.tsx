@@ -42,6 +42,23 @@ export function initialsOf(name: string): string {
     .join('');
 }
 
+/**
+ * A tone picked from a name, always the same for the same name.
+ *
+ * For a worksite or a person with no colour of their own: neighbours in a list
+ * should not all be blue, and a worksite should keep its colour from one visit
+ * to the next. `danger` is left out on purpose — red means something here.
+ */
+const SEEDED: readonly Tone[] = ['info', 'success', 'signal', 'neutral'];
+
+export function toneFor(seed: string): Tone {
+  let hash = 0;
+  for (const char of seed) {
+    hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  }
+  return SEEDED[hash % SEEDED.length]!;
+}
+
 export interface AvatarProps {
   /** Full name. Read aloud by a screen reader unless `decorative`. */
   name: string;
