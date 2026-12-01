@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Avatar, initialsOf } from './avatar';
+import { Avatar, initialsOf, toneFor } from './avatar';
+import { Cover } from './cover';
 import { BottomTabBar, isCurrentPath } from './bottom-tab-bar';
 import { Dialog } from './dialog';
 
@@ -123,5 +124,28 @@ describe('Dialog as a bottom sheet', () => {
     expect(screen.getByText("Pointer l'équipe")).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Fermer', hidden: true }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe('toneFor', () => {
+  it('gives the same tone to the same name, every time', () => {
+    expect(toneFor('worksite-42')).toBe(toneFor('worksite-42'));
+  });
+
+  it('spreads names over several tones, and never red', () => {
+    const tones = new Set(Array.from({ length: 40 }, (_, i) => toneFor(`chantier-${i}`)));
+    expect(tones.size).toBeGreaterThan(1);
+    expect(tones.has('danger')).toBe(false);
+  });
+});
+
+describe('Cover', () => {
+  it('holds what is laid on it', () => {
+    render(
+      <Cover tone="success">
+        <button type="button">Mes chantiers</button>
+      </Cover>,
+    );
+    expect(screen.getByRole('button', { name: 'Mes chantiers' })).toBeTruthy();
   });
 });

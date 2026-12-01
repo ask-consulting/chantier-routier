@@ -6,18 +6,28 @@ import { Permission, type IMyWorksite, type IWorksiteTask } from '@chantia/share
 import { ApiError } from '@/shared/api/http-client';
 import {
   Alert,
+  Avatar,
   Badge,
   Button,
   ButtonLink,
   Card,
   CardBody,
   Checkbox,
+  Cover,
   Dialog,
   EmptyState,
   Select,
   Skeleton,
+  toneFor,
 } from '@/shared/ui';
-import { BackIcon, CalendarIcon, ChecklistIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
+import {
+  BackIcon,
+  CalendarIcon,
+  ChecklistIcon,
+  RollerIcon,
+  WorkerIcon,
+  WorksiteIcon,
+} from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import type { Locale } from '@/shared/i18n/config';
@@ -47,21 +57,16 @@ function Stat({
   sub: ReactNode;
   danger?: boolean;
 }) {
+  // A tile, not a `Card`: it sits inside the profile card, and a card in a card
+  // draws two borders for one thing.
   return (
-    <Card>
-      <CardBody className="py-3.5">
-        <p className="text-xs text-fg-muted">{label}</p>
-        <p
-          className={cn(
-            'text-[22px] font-semibold tabular-nums',
-            danger && 'text-danger-on-subtle',
-          )}
-        >
-          {value}
-        </p>
-        <p className="truncate text-xs text-fg-muted">{sub}</p>
-      </CardBody>
-    </Card>
+    <div className="min-w-0 rounded-xl bg-surface px-3 py-2.5">
+      <p className="text-xs text-fg-muted">{label}</p>
+      <p className={cn('text-[22px] font-semibold tabular-nums', danger && 'text-danger-on-subtle')}>
+        {value}
+      </p>
+      <p className="truncate text-xs text-fg-muted">{sub}</p>
+    </div>
   );
 }
 
@@ -416,6 +421,8 @@ export function MyWorksitePage({
   }
 
   const next = worksite.nextSteps[0];
+  // The same tone as its card in « Mes chantiers »: one worksite, one colour.
+  const tone = toneFor(worksite.id);
   const enterProgress = (
     <Button variant="primary" className="w-full sm:w-auto" onClick={() => setTab('progress')}>
       <ChecklistIcon className="size-4 shrink-0" aria-hidden />
@@ -425,78 +432,100 @@ export function MyWorksitePage({
 
   return (
     <section className="flex flex-col gap-5">
-      <div>
-        <ButtonLink href="/my-worksites" variant="ghost" size="sm" className="-ms-3">
-          <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-          {t('back')}
-        </ButtonLink>
-      </div>
-
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-72">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-fg-muted">{worksite.code}</span>
-            <Badge tone={HEALTH_TONE[worksite.health]} dot>
-              {t(`health.${worksite.health}`)}
-            </Badge>
-          </div>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{worksite.name}</h1>
-          <p className="text-fg-muted">{worksite.client ?? t('noClient')}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink href={`/worksites/${worksite.id}`}>
-            <CalendarIcon className="size-4 shrink-0" aria-hidden />
-            {t('openPlanning')}
-          </ButtonLink>
-          {canRecord && <div className="hidden sm:block">{enterProgress}</div>}
-        </div>
-      </header>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat
-          label={t('statProgress')}
-          value={`${worksite.progress} %`}
-          sub={t('statPlanned', { percent: worksite.plannedProgress })}
-        />
-        <Stat
-          label={t('statDelay')}
-          value={worksite.delayDays > 0 ? t('days', { count: worksite.delayDays }) : t('noDelay')}
-          sub={worksite.phases[currentPhaseIndex(worksite)]?.label ?? '—'}
-          danger={worksite.delayDays > 0}
-        />
-        <Stat
-          label={t('statNext')}
-          value={next ? formatDate(next.plannedStart, locale) : '—'}
-          sub={next?.label ?? t('nothingNext')}
-        />
-        <Stat label={t('statTeam')} value={worksite.memberCount} sub={t('statTeamSub')} />
-      </div>
-
-      <div
-        role="tablist"
-        aria-label={t('sections')}
-        className="flex gap-1 overflow-x-auto border-b border-border"
-      >
-        {tabs.map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={cn(
-              'flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium',
-              tab === key
-                ? 'border-primary text-primary-on-subtle'
-                : 'border-transparent text-fg-muted hover:text-fg',
-            )}
+      {/* The page reads as a profile: a band across the top, the worksite's
+        * round face overlapping it, who it is for, four figures, then its
+        * sections as tabs along the bottom of the same card. */}
+      <Card className="overflow-hidden rounded-2xl">
+        <Cover tone={tone} className="h-28 sm:h-40">
+          <WorksiteIcon className="absolute end-6 top-4 size-20 opacity-20 sm:size-28" aria-hidden />
+          <ButtonLink
+            href="/my-worksites"
+            variant="ghost"
+            size="sm"
+            className="absolute start-3 top-3 bg-surface-raised/85 text-fg hover:bg-surface-raised"
           >
-            {key === 'team' && <WorkerIcon className="size-4" aria-hidden />}
-            {key === 'equipment' && <RollerIcon className="size-4" aria-hidden />}
-            {t(`tab.${key}`)}
-          </button>
-        ))}
-      </div>
+            <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
+            {t('back')}
+          </ButtonLink>
+        </Cover>
+
+        <div className="flex flex-col gap-4 px-4 pb-4 sm:px-6">
+          <div className="-mt-10 flex flex-wrap items-end justify-between gap-3 sm:-mt-12">
+            <Avatar
+              name={worksite.name}
+              tone={tone}
+              size="xl"
+              decorative
+              // `relative`: the cover is positioned, and would otherwise paint over it.
+              className="relative border-4 border-surface-raised sm:size-24 sm:text-3xl"
+            />
+            <div className="flex flex-wrap gap-2">
+              <ButtonLink href={`/worksites/${worksite.id}`}>
+                <CalendarIcon className="size-4 shrink-0" aria-hidden />
+                {t('openPlanning')}
+              </ButtonLink>
+              {canRecord && <div className="hidden sm:block">{enterProgress}</div>}
+            </div>
+          </div>
+
+          <header className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm text-fg-muted">{worksite.code}</span>
+              <Badge tone={HEALTH_TONE[worksite.health]} dot>
+                {t(`health.${worksite.health}`)}
+              </Badge>
+            </div>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{worksite.name}</h1>
+            <p className="text-fg-muted">{worksite.client ?? t('noClient')}</p>
+          </header>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Stat
+              label={t('statProgress')}
+              value={`${worksite.progress} %`}
+              sub={t('statPlanned', { percent: worksite.plannedProgress })}
+            />
+            <Stat
+              label={t('statDelay')}
+              value={worksite.delayDays > 0 ? t('days', { count: worksite.delayDays }) : t('noDelay')}
+              sub={worksite.phases[currentPhaseIndex(worksite)]?.label ?? '—'}
+              danger={worksite.delayDays > 0}
+            />
+            <Stat
+              label={t('statNext')}
+              value={next ? formatDate(next.plannedStart, locale) : '—'}
+              sub={next?.label ?? t('nothingNext')}
+            />
+            <Stat label={t('statTeam')} value={worksite.memberCount} sub={t('statTeamSub')} />
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label={t('sections')}
+          className="flex gap-1 overflow-x-auto border-t border-border px-2 sm:px-4"
+        >
+          {tabs.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                'flex h-12 shrink-0 items-center gap-2 border-b-[3px] px-3 text-sm font-semibold',
+                tab === key
+                  ? 'border-primary text-primary-on-subtle'
+                  : 'border-transparent text-fg-muted hover:text-fg',
+              )}
+            >
+              {key === 'team' && <WorkerIcon className="size-4" aria-hidden />}
+              {key === 'equipment' && <RollerIcon className="size-4" aria-hidden />}
+              {t(`tab.${key}`)}
+            </button>
+          ))}
+        </div>
+      </Card>
 
       {tab === 'overview' ? (
         <div className="grid items-start gap-stack xl:grid-cols-5">

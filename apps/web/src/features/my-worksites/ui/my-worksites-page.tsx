@@ -4,8 +4,19 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { IMyWorksite, WorksiteHealth } from '@chantia/shared';
-import { Alert, Badge, Card, CardBody, EmptyState, Field, Skeleton } from '@/shared/ui';
-import { TimesheetIcon } from '@/shared/lib/icons';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Card,
+  CardBody,
+  Cover,
+  EmptyState,
+  Field,
+  Skeleton,
+  toneFor,
+} from '@/shared/ui';
+import { TimesheetIcon, WorkerIcon, WorksiteIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import type { Locale } from '@/shared/i18n/config';
@@ -38,51 +49,75 @@ export function PhaseStrip({ worksite }: { worksite: IMyWorksite }) {
   );
 }
 
+/**
+ * One worksite, as a card people already know how to read: a band across the
+ * top (where its photo will go), its round face overlapping it, the name, then
+ * how far it has come and what is next. The whole card is the link.
+ */
 function WorksiteCard({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
   const current = currentPhaseIndex(worksite);
   const next = worksite.nextSteps[0];
+  const tone = toneFor(worksite.id);
   return (
     <Link
       href={`/my-worksites/${worksite.id}`}
       aria-label={t('open', { name: worksite.name })}
-      className="group block h-full rounded-surface"
+      className="group block h-full rounded-2xl"
     >
-      <Card className="h-full transition-shadow group-hover:shadow-overlay">
-        <CardBody className="flex h-full flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs text-fg-muted">{worksite.code}</span>
-            <Badge tone={HEALTH_TONE[worksite.health]} dot>
-              {t(`health.${worksite.health}`)}
-            </Badge>
+      <Card className="flex h-full flex-col overflow-hidden rounded-2xl transition-shadow group-hover:shadow-overlay">
+        <Cover tone={tone} className="h-24 shrink-0">
+          <WorksiteIcon className="absolute end-4 top-3 size-14 opacity-20" aria-hidden />
+          <Badge tone={HEALTH_TONE[worksite.health]} dot className="absolute start-3 top-3 shadow-raised">
+            {t(`health.${worksite.health}`)}
+          </Badge>
+        </Cover>
+        <CardBody className="flex flex-1 flex-col gap-3 pt-0">
+          <div className="-mt-8 flex items-end justify-between gap-2">
+            <Avatar
+              name={worksite.name}
+              tone={tone}
+              size="lg"
+              decorative
+              // `relative`: the cover is positioned, and would otherwise paint over it.
+              className="relative size-16 border-4 border-surface-raised text-lg"
+            />
+            <span className="text-2xl font-semibold tabular-nums">{worksite.progress} %</span>
           </div>
           <div className="min-w-0">
-            <p className="font-semibold group-hover:text-primary">{worksite.name}</p>
-            <p className="text-sm text-fg-muted">{worksite.client ?? t('noClient')}</p>
+            <p className="truncate text-lg font-semibold group-hover:text-primary">{worksite.name}</p>
+            <p className="truncate text-sm text-fg-muted">
+              <span className="font-mono text-xs">{worksite.code}</span> ·{' '}
+              <span>{worksite.client ?? t('noClient')}</span>
+            </p>
           </div>
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-2xl font-semibold tabular-nums">{worksite.progress} %</span>
-              <span className="text-end text-xs text-fg-muted">
-                {worksite.phases.length === 0
-                  ? t('noPlan')
-                  : `${t('phaseOf', { index: current + 1, total: worksite.phases.length })} · ${worksite.phases[current]?.label}`}
-              </span>
-            </div>
             <PhaseStrip worksite={worksite} />
+            <span className="text-xs text-fg-muted">
+              {worksite.phases.length === 0
+                ? t('noPlan')
+                : `${t('phaseOf', { index: current + 1, total: worksite.phases.length })} · ${worksite.phases[current]?.label}`}
+            </span>
           </div>
-          <p className="mt-auto flex items-center gap-2 border-t border-border pt-3 text-sm">
-            <TimesheetIcon className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-            {next ? (
-              <span className="min-w-0">
-                <span className="font-medium">{formatDate(next.plannedStart, locale)}</span>
-                <span className="text-fg-muted"> · {next.label}</span>
-              </span>
-            ) : (
-              <span className="text-fg-muted">{t('nothingNext')}</span>
-            )}
-          </p>
+          <div className="mt-auto flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
+            <span className="flex min-w-0 items-center gap-2">
+              <TimesheetIcon className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+              {next ? (
+                <span className="min-w-0 truncate">
+                  <span className="font-medium">{formatDate(next.plannedStart, locale)}</span>
+                  <span className="text-fg-muted"> · {next.label}</span>
+                </span>
+              ) : (
+                <span className="text-fg-muted">{t('nothingNext')}</span>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-fg-muted">
+              <WorkerIcon className="size-3.5" aria-hidden />
+              <span className="tabular-nums">{worksite.memberCount}</span>
+              <span className="sr-only">{t('statTeamSub')}</span>
+            </span>
+          </div>
         </CardBody>
       </Card>
     </Link>
@@ -118,9 +153,9 @@ export function MyWorksitesPage() {
 
       {isPending && (
         <div className="grid gap-stack sm:grid-cols-2 xl:grid-cols-3" aria-busy>
-          <Skeleton className="h-48" />
-          <Skeleton className="h-48" />
-          <Skeleton className="h-48" />
+          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-64 rounded-2xl" />
         </div>
       )}
       {isError && <Alert tone="danger">{t('loadError')}</Alert>}
@@ -149,10 +184,10 @@ export function MyWorksitesPage() {
                   aria-pressed={filter === key}
                   onClick={() => setFilter(key)}
                   className={cn(
-                    'h-8 shrink-0 rounded-control border px-3 text-sm font-medium transition-colors',
+                    'h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors',
                     filter === key
-                      ? 'border-primary bg-primary-subtle text-primary-on-subtle'
-                      : 'border-border-strong bg-surface-raised text-fg-muted hover:text-fg',
+                      ? 'bg-primary text-fg-on-accent'
+                      : 'bg-surface-muted text-fg-muted hover:text-fg',
                   )}
                 >
                   {key === 'all' ? t('all') : t(`health.${key}`)} ·{' '}
@@ -165,7 +200,9 @@ export function MyWorksitesPage() {
           {shown.length === 0 ? (
             <EmptyState title={t('noMatch')} />
           ) : (
-            <ul className="grid gap-stack sm:grid-cols-2 xl:grid-cols-3">
+            // `grid-cols-1` is `minmax(0, 1fr)`: without it the single column grows to
+            // fit a long name that will not wrap, and the cards run off the screen.
+            <ul className="grid grid-cols-1 gap-stack sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((worksite) => (
                 <li key={worksite.id}>
                   <WorksiteCard worksite={worksite} />
