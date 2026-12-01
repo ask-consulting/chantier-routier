@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Avatar, Button, Card } from '@/shared/ui';
-import { SuccessIcon } from '@/shared/lib/icons';
+import { ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import { DEMO_PRESENT, DEMO_TEAM, DEMO_WORKSITE, markAll, togglePresence } from '../model/team';
 
@@ -59,13 +60,13 @@ export function TeamPage() {
           {DEMO_TEAM.map((member) => {
             const here = present.has(member.id);
             return (
-              <li key={member.id}>
+              <li key={member.id} className="flex items-stretch gap-1.5">
                 <button
                   type="button"
                   aria-pressed={here}
                   onClick={() => change(togglePresence(present, member.id))}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors',
+                    'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors',
                     here ? 'border-success bg-success-subtle' : 'border-border bg-surface-raised hover:bg-surface-muted',
                   )}
                 >
@@ -83,6 +84,15 @@ export function TeamPage() {
                     {here ? t('here') : t('absent')}
                   </span>
                 </button>
+                {/* Beside the row, not inside it: a link in a button is two
+                  * targets in one, and the tap would go to whichever won. */}
+                <Link
+                  href={`/team/${member.id}`}
+                  aria-label={t('profile', { name: member.name })}
+                  className="grid w-10 shrink-0 place-items-center rounded-xl text-fg-muted hover:bg-surface-muted hover:text-fg"
+                >
+                  <ChevronRightIcon className="size-5 rtl:rotate-180" aria-hidden />
+                </Link>
               </li>
             );
           })}

@@ -14,10 +14,10 @@ import { cn } from '@/shared/lib/cn';
  * composer — so the sheet and its open state live here, above both, and each
  * door only calls `open()`. Neither feature learns that the other exists.
  *
- * **Only one action works today.** The roll call has a screen; posting a photo,
- * an expense, a delivery or a problem do not yet. They are listed anyway, marked
- * « bientôt » and disabled: the sheet shows where the product is going, and a
- * disabled row is honest where a link to a 404 would not be.
+ * **Three actions have a screen** — the roll call, a photo, an expense. A
+ * delivery and a problem do not yet. They are listed anyway, marked « bientôt »
+ * and disabled: the sheet shows where the product is going, and a disabled row
+ * is honest where a link to a 404 would not be.
  */
 interface AddSheetContextValue {
   open: () => void;
@@ -33,9 +33,15 @@ export function useAddSheet(): AddSheetContextValue {
   return value;
 }
 
+/** The actions with a screen. Each is a link: the sheet closes as the page opens. */
+const READY = [
+  { key: 'attendance', href: '/team', Icon: AttendanceIcon, tone: 'bg-primary-subtle text-primary-on-subtle' },
+  { key: 'photo', href: '/publish', Icon: PhotoIcon, tone: 'bg-success-subtle text-success-on-subtle' },
+  { key: 'expense', href: '/expenses/new', Icon: ExpenseIcon, tone: 'bg-signal-subtle text-signal-on-subtle' },
+] as const;
+
+/** Listed so the sheet shows where the product is going; disabled until they have a screen. */
 const SOON = [
-  { key: 'photo', Icon: PhotoIcon, tone: 'bg-success-subtle text-success-on-subtle' },
-  { key: 'expense', Icon: ExpenseIcon, tone: 'bg-signal-subtle text-signal-on-subtle' },
   { key: 'delivery', Icon: DeliveryIcon, tone: 'bg-signal-subtle text-signal-on-subtle' },
   { key: 'problem', Icon: WarningIcon, tone: 'bg-danger-subtle text-danger-on-subtle' },
 ] as const;
@@ -55,17 +61,19 @@ export function AddSheetProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog open={isOpen} onClose={close} title={t('title')} closeLabel={t('close')} placement="bottom">
         <ul className="flex flex-col">
-          <li>
-            <Link href="/team" onClick={close} className={cn(ROW, 'hover:bg-surface-muted')}>
-              <span className={cn(DISC, 'bg-primary-subtle text-primary-on-subtle')}>
-                <AttendanceIcon className="size-5" aria-hidden />
-              </span>
-              <span className="flex flex-col">
-                <span className="font-semibold">{t('attendance.label')}</span>
-                <span className="text-sm text-fg-muted">{t('attendance.hint')}</span>
-              </span>
-            </Link>
-          </li>
+          {READY.map(({ key, href, Icon, tone }) => (
+            <li key={key}>
+              <Link href={href} onClick={close} className={cn(ROW, 'hover:bg-surface-muted')}>
+                <span className={cn(DISC, tone)}>
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <span className="flex flex-col">
+                  <span className="font-semibold">{t(`${key}.label`)}</span>
+                  <span className="text-sm text-fg-muted">{t(`${key}.hint`)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
           {SOON.map(({ key, Icon, tone }) => (
             <li key={key}>
               <button type="button" disabled className={cn(ROW, 'cursor-not-allowed')}>

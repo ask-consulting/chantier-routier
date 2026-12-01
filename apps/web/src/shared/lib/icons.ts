@@ -41,6 +41,7 @@ export {
   Heart as LikeIcon,
   MessageCircle as CommentIcon,
   LayoutGrid as MoreIcon,
+  Bell as NotificationIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,

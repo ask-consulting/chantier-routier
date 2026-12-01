@@ -23,7 +23,9 @@
     "team": "Équipe",
     "menu": "Menu",
     "add": "Ajouter",
-    "worksitesTab": "Chantiers"
+    "worksitesTab": "Chantiers",
+    "notifications": "Notifications",
+    "notificationsCount": "{count, plural, =0 {Notifications} one {Notifications, # nouvelle} other {Notifications, # nouvelles}}"
   },
   "home": {
     "title": "Chantiers en cours",
@@ -690,7 +692,11 @@
     "likes": "{count, plural, =0 {Aucun J'aime} one {# J'aime} other {# J'aime}}",
     "comments": "{count, plural, =0 {Aucun commentaire} one {# commentaire} other {# commentaires}}",
     "like": "J'aime",
-    "comment": "Commenter"
+    "comment": "Commenter",
+    "postNotFound": "Cette publication n'existe pas.",
+    "backToFeed": "Retour au fil",
+    "writeComment": "Écrire un commentaire…",
+    "send": "Envoyer"
   },
   "team": {
     "demoNotice": "Exemple : l'équipe est fictive et le pointage n'est pas encore enregistré.",
@@ -702,7 +708,8 @@
     "here": "Présent",
     "absent": "Absent",
     "validate": "Valider le pointage",
-    "validated": "{count, plural, =0 {Pointage validé : personne sur le chantier.} one {Pointage validé : # présent.} other {Pointage validé : # présents.}}"
+    "validated": "{count, plural, =0 {Pointage validé : personne sur le chantier.} one {Pointage validé : # présent.} other {Pointage validé : # présents.}}",
+    "profile": "Voir la fiche de {name}"
   },
   "addSheet": {
     "title": "Ajouter",
@@ -733,5 +740,103 @@
     "settings": "Réglages",
     "language": "Langue",
     "theme": "Thème"
+  },
+  "publish": {
+    "title": "Nouvelle publication",
+    "submit": "Publier",
+    "demoNotice": "Exemple : la publication n'est pas encore envoyée, les photos restent sur cet appareil.",
+    "worksite": "Chantier",
+    "text": "Texte de la publication",
+    "placeholder": "Qu'est-ce qui a avancé aujourd'hui ?",
+    "addPhoto": "Ajouter",
+    "removePhoto": "Retirer {name}",
+    "progress": "Avancement de la tâche",
+    "noProgress": "Non renseigné",
+    "done": "Fini",
+    "error": {
+      "worksite": "Choisissez le chantier.",
+      "empty": "Écrivez quelque chose ou ajoutez une photo."
+    },
+    "published": "{photos, plural, =0 {Publié sur {worksite}.} one {Publié sur {worksite}, avec # photo.} other {Publié sur {worksite}, avec # photos.}}",
+    "demoAfter": "C'est un exemple : la publication n'apparaîtra dans le fil qu'une fois l'API branchée.",
+    "backToFeed": "Retour au fil",
+    "again": "Publier autre chose",
+    "offline": "Plus tard : sans réseau, la publication attendra dans le téléphone et partira au retour du réseau."
+  },
+  "expense": {
+    "title": "Nouvelle dépense",
+    "demoNotice": "Exemple : la dépense n'est pas encore enregistrée.",
+    "amount": "Montant",
+    "whatFor": "C'est pour quoi ?",
+    "category": {
+      "fuel": "Carburant",
+      "materials": "Matières",
+      "rental": "Location",
+      "advance": "Avance ouvrier",
+      "repair": "Réparation",
+      "other": "Autre"
+    },
+    "worksite": "Chantier",
+    "paidFrom": "Payé avec",
+    "paid": {
+      "worksiteCash": "Caisse du chantier",
+      "company": "Compte de la société",
+      "ownPocket": "De ma poche"
+    },
+    "receipt": "Photo du reçu",
+    "receiptHint": "Plutôt qu'un reçu à recopier",
+    "receiptTaken": "Reçu photographié",
+    "take": "Prendre",
+    "retake": "Refaire",
+    "submit": "Enregistrer la dépense",
+    "error": {
+      "amount": "Indiquez un montant valide, par exemple 350 ou 350,500.",
+      "category": "Choisissez à quoi correspond la dépense.",
+      "worksite": "Choisissez le chantier."
+    },
+    "saved": "Dépense de {amount} enregistrée : {category}.",
+    "demoAfter": "C'est un exemple : elle ne comptera dans les coûts du chantier qu'une fois l'API branchée.",
+    "backToFeed": "Retour à l'accueil",
+    "another": "Ajouter une autre dépense"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "demoNotice": "Exemple : ces notifications sont fictives.",
+    "markAllRead": "Tout marquer comme lu",
+    "filter": {
+      "all": "Toutes",
+      "todo": "À faire",
+      "alerts": "Alertes"
+    },
+    "new": "Nouvelles",
+    "earlier": "Plus tôt",
+    "unread": "Non lue",
+    "action": {
+      "validate": "Valider",
+      "review": "Voir"
+    },
+    "empty": "Rien ici pour l'instant."
+  },
+  "member": {
+    "back": "Équipe",
+    "notFound": "Cet ouvrier n'existe pas.",
+    "demoNotice": "Exemple : la fiche et les montants sont fictifs.",
+    "call": "Appeler",
+    "advance": "Donner une avance",
+    "soon": "Bientôt",
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "worked": "travaillés en {month}",
+    "due": "à payer, à {rate} par jour",
+    "advanced": "d'avance déjà donnée",
+    "presence": "Présence · {month}",
+    "state": {
+      "present": "Présent",
+      "absent": "Absent",
+      "rest": "Repos",
+      "blank": ""
+    },
+    "worksites": "Ses chantiers",
+    "since": "Depuis le {date}",
+    "past": "Terminé, commencé le {date}"
   }
 }

@@ -140,6 +140,7 @@ export function FeedPage({ onCompose }: FeedPageProps) {
                 liked={liked.has(post.id)}
                 onToggleLike={() => toggleLike(post.id)}
                 onOpenWorksite={() => setWorksiteId(post.worksiteId)}
+                commentHref={`/posts/${post.id}`}
               />
             ))
           )}

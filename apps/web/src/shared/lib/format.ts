@@ -46,3 +46,21 @@ export function formatDate(value: string | null | undefined, locale: Locale): st
     new Date(value),
   );
 }
+
+/**
+ * « il y a 2 h », « hier », « il y a 3 j » — in the reader's language.
+ *
+ * `Intl.RelativeTimeFormat` does the wording, including the Arabic plural forms
+ * a hand-written table would get wrong. The unit is picked here: minutes under
+ * an hour, hours under a day, days beyond.
+ */
+export function relativeTime(minutesAgo: number, locale: string): string {
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
+  if (minutesAgo < 60) {
+    return format.format(-Math.max(0, Math.round(minutesAgo)), 'minute');
+  }
+  if (minutesAgo < 24 * 60) {
+    return format.format(-Math.round(minutesAgo / 60), 'hour');
+  }
+  return format.format(-Math.round(minutesAgo / (24 * 60)), 'day');
+}
