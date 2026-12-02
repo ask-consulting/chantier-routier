@@ -13,6 +13,29 @@ export interface IAttendanceTask {
   label: string;
 }
 
+/** What a worker's day said, at one moment. */
+export interface IAttendanceState {
+  present: boolean;
+  hours: number;
+  taskId: string | null;
+}
+
+/**
+ * A change made to a validated day: who, when, why, and the day before and
+ * after. A validated day is what pay is computed from; changing it afterwards
+ * leaves this trace.
+ */
+export interface IAttendanceCorrection {
+  id: string;
+  correctedById: string;
+  /** The account's email when it corrected. */
+  correctedBy: string;
+  correctedAt: string;
+  reason: string;
+  before: IAttendanceState;
+  after: IAttendanceState;
+}
+
 export interface IAttendanceEntry {
   workerId: string;
   workerName: string;
@@ -27,6 +50,8 @@ export interface IAttendanceEntry {
   taskId: string | null;
   /** The tasks this worker is on that day: what the foreman picks from. Empty for the worksite's own crew. */
   tasks: IAttendanceTask[];
+  /** The changes made to this day after it was validated, latest first. */
+  corrections: IAttendanceCorrection[];
 }
 
 export interface IAttendanceDay {
@@ -48,4 +73,6 @@ export interface IRecordAttendance {
    * worker is on several tasks that day.
    */
   taskId?: string | null;
+  /** Required to change a validated day: it is kept with the correction. */
+  reason?: string;
 }

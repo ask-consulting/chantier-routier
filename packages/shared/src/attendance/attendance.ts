@@ -59,3 +59,8 @@ export function attendanceCount(entries: readonly Pick<IAttendanceEntry, 'presen
 export function isoDay(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
+
+/** A reason worth keeping: something other than blanks. */
+export function hasReason(reason: string | undefined | null): boolean {
+  return (reason ?? '').trim() !== '';
+}

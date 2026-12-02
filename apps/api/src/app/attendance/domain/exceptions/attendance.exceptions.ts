@@ -47,3 +47,13 @@ export class RollCallNotForWorkersException extends DomainException {
     super('The roll call is taken by the foreman, not by a worker account');
   }
 }
+
+/** Changing a validated day needs a reason: it is kept with the correction. */
+export class CorrectionReasonRequiredException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'This day was validated: say why it is being corrected';
+    super(message, [{ field: 'reason', code: 'form.errors.correctionReasonRequired', message }]);
+  }
+}

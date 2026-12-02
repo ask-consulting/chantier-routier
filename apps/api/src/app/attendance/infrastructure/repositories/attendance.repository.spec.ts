@@ -11,6 +11,7 @@ const prisma = {
   worksiteWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   workerRateChange: { findMany: vi.fn() },
   timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+  timesheetCorrection: { create: vi.fn() },
   $transaction: vi.fn(),
 };
 const repository = new AttendanceRepository(prisma as unknown as TenantPrismaClient);
@@ -18,7 +19,10 @@ const DAY = new Date('2026-11-20T00:00:00.000Z');
 
 beforeEach(() => {
   vi.resetAllMocks();
-  prisma.$transaction.mockImplementation(async (operations: unknown[]) => operations);
+  // A batch resolves as given; an interactive transaction runs on the same client.
+  prisma.$transaction.mockImplementation(async (work: unknown) =>
+    typeof work === 'function' ? work(prisma) : work,
+  );
   prisma.worksiteWorker.findMany.mockResolvedValue([]);
 });
 
@@ -133,6 +137,21 @@ describe('AttendanceRepository', () => {
         taskId: 'base',
         validatedAt: null,
         validatedById: null,
+        corrections: [
+          {
+            id: 'c',
+            correctedById: 'u',
+            correctedByLabel: 'conducteur@chantia.test',
+            createdAt: new Date('2026-11-20T18:40:00.000Z'),
+            reason: 'Oubli',
+            previousPresent: false,
+            previousHours: new Prisma.Decimal('0'),
+            previousTaskId: null,
+            present: true,
+            hours: new Prisma.Decimal('7.5'),
+            taskId: 'base',
+          },
+        ],
       },
     ]);
 
@@ -148,6 +167,17 @@ describe('AttendanceRepository', () => {
         taskId: 'base',
         validatedAt: null,
         validatedById: null,
+        corrections: [
+          {
+            id: 'c',
+            correctedById: 'u',
+            correctedBy: 'conducteur@chantia.test',
+            correctedAt: '2026-11-20T18:40:00.000Z',
+            reason: 'Oubli',
+            before: { present: false, hours: 0, taskId: null },
+            after: { present: true, hours: 7.5, taskId: 'base' },
+          },
+        ],
       },
     ]);
     expect(prisma.timesheet.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws', date: DAY });
@@ -230,6 +260,45 @@ describe('AttendanceRepository', () => {
     expect(prisma.workerRateChange.findMany.mock.calls[2]?.[0].where).toEqual({
       workerId: 'walid',
       scope: 'worker',
+    });
+  });
+
+  it('writes a correction with the day, in one transaction', async () => {
+    prisma.timesheet.upsert.mockResolvedValue({ id: 'ts' });
+
+    await repository.record(
+      {
+        organizationId: 'org',
+        worksiteId: 'ws',
+        workerId: 'karim',
+        date: '2026-11-20',
+        present: false,
+        hours: 0,
+        taskId: null,
+        payMode: null,
+        rate: null,
+      },
+      {
+        correctedById: 'u',
+        correctedByLabel: 'conducteur@chantia.test',
+        reason: 'Oubli',
+        before: { present: true, hours: 8, taskId: 'base' },
+      },
+    );
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.timesheetCorrection.create.mock.calls[0]?.[0].data).toEqual({
+      organizationId: 'org',
+      timesheetId: 'ts',
+      correctedById: 'u',
+      correctedByLabel: 'conducteur@chantia.test',
+      previousPresent: true,
+      previousHours: 8,
+      previousTaskId: 'base',
+      present: false,
+      hours: 0,
+      taskId: null,
+      reason: 'Oubli',
     });
   });
 });

@@ -1,14 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { attendanceCount, Permission, type IAttendanceEntry } from '@chantia/shared';
-import { Alert, Avatar, Button, Card, EmptyState, Skeleton, toneFor } from '@/shared/ui';
+import {
+  attendanceCount,
+  hasReason,
+  Permission,
+  type IAttendanceEntry,
+  type IRecordAttendance,
+} from '@chantia/shared';
+import { Alert, Avatar, Button, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
-import type { Locale } from '@/shared/i18n/config';
+import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import {
@@ -16,7 +22,7 @@ import {
   useRecordAttendance,
   useValidateAttendanceDay,
 } from '../api/team.queries';
-import { localToday, nextPresence, placementOf, shiftDay } from '../model/team';
+import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
 
 export interface TeamPageProps {
   /** The worksites the reader takes the roll call of — composed by the route. */
@@ -33,7 +39,8 @@ const CHIP = 'h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-co
  * tasks that day gets the tasks to pick from under the row — plus « au
  * chantier », the day as a general cost; a worker on a single task has it
  * deduced. Once the foreman validates, the day is locked: the rows stop
- * answering, except for somebody allowed to correct it.
+ * answering, except for somebody allowed to correct it — and then each change
+ * asks why, and stays written under the worker with who made it and when.
  */
 export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps) {
   const t = useTranslations('team');
@@ -41,6 +48,11 @@ export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps)
   const today = localToday();
   const [chosen, setChosen] = useState<string | null>(null);
   const [date, setDate] = useState(today);
+  const [correcting, setCorrecting] = useState<{
+    entry: IAttendanceEntry;
+    payload: IRecordAttendance;
+  } | null>(null);
+  const [reason, setReason] = useState('');
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
 
   const day = useAttendanceDay(worksiteId, date);
@@ -62,12 +74,34 @@ export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps)
   const { present, total } = attendanceCount(entries);
   const failure = record.error ?? validate.error;
 
-  const tap = (entry: IAttendanceEntry, taskId?: string | null) =>
-    record.mutate({
-      workerId: entry.workerId,
-      payload:
-        taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId },
-    });
+  // On a validated day, a change waits here for its reason.
+  const tap = (entry: IAttendanceEntry, taskId?: string | null) => {
+    const payload: IRecordAttendance =
+      taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId };
+    if (locked) {
+      setCorrecting({ entry, payload });
+      setReason('');
+      return;
+    }
+    record.mutate({ workerId: entry.workerId, payload });
+  };
+
+  const confirmCorrection = (event: FormEvent) => {
+    event.preventDefault();
+    if (!correcting || !hasReason(reason)) {
+      return;
+    }
+    record.mutate(
+      { workerId: correcting.entry.workerId, payload: { ...correcting.payload, reason: reason.trim() } },
+      { onSuccess: () => setCorrecting(null) },
+    );
+  };
+
+  const words = { absent: t('absent'), onWorksite: t('onWorksite'), removedTask: t('removedTask') };
+  const timeOf = (iso: string) =>
+    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(iso),
+    );
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
@@ -200,6 +234,21 @@ export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps)
                       </Link>
                     </div>
 
+                    {/* What was changed after validation: who, when, why. */}
+                    {entry.corrections.length > 0 && (
+                      <ul className="flex flex-col gap-1 ps-14" aria-label={t('correctionsOf', { name: entry.workerName })}>
+                        {entry.corrections.map((correction) => (
+                          <li key={correction.id} className="text-xs text-fg-muted">
+                            <span className="font-medium text-signal-on-subtle">
+                              {t('correctedBy', { when: timeOf(correction.correctedAt), who: correction.correctedBy })}
+                            </span>{' '}
+                            {describeState(correction.before, entry.tasks, words)} →{' '}
+                            {describeState(correction.after, entry.tasks, words)} — « {correction.reason} »
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
                     {/* Several tasks that day: which one the day is costed on. */}
                     {here && entry.tasks.length > 1 && (
                       <div
@@ -266,6 +315,70 @@ export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps)
           )
         )}
       </Card>
+
+      <Dialog
+        open={correcting !== null}
+        title={correcting ? t('correctTitle', { name: correcting.entry.workerName }) : ''}
+        closeLabel={t('cancel')}
+        onClose={() => setCorrecting(null)}
+        busy={record.isPending}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setCorrecting(null)} disabled={record.isPending}>
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form="correction-form"
+              disabled={!hasReason(reason) || record.isPending}
+            >
+              {t('correct')}
+            </Button>
+          </div>
+        }
+      >
+        {correcting && (
+          <form id="correction-form" onSubmit={confirmCorrection} className="flex flex-col gap-3">
+            <p className="text-sm">
+              {describeState(
+                {
+                  present: correcting.entry.present === true,
+                  taskId: correcting.entry.taskId,
+                },
+                correcting.entry.tasks,
+                words,
+              )}{' '}
+              →{' '}
+              <span className="font-semibold">
+                {describeState(
+                  {
+                    present: correcting.payload.present,
+                    taskId:
+                      correcting.payload.taskId === undefined
+                        ? correcting.entry.taskId
+                        : correcting.payload.taskId,
+                  },
+                  correcting.entry.tasks,
+                  words,
+                )}
+              </span>
+            </p>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('reason')}
+              <textarea
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={3}
+                maxLength={200}
+                placeholder={t('reasonPlaceholder')}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              />
+            </label>
+            <p className="text-xs text-fg-muted">{t('reasonHint')}</p>
+          </form>
+        )}
+      </Dialog>
     </div>
   );
 }

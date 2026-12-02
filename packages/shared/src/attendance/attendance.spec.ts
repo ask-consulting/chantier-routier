@@ -4,6 +4,7 @@ import {
   canChangeDay,
   deduceTask,
   DEFAULT_WORK_HOURS,
+  hasReason,
   hoursFor,
   isoDay,
   tasksForDay,
@@ -79,5 +80,14 @@ describe('attendanceCount', () => {
 describe('isoDay', () => {
   it('reads the day in UTC', () => {
     expect(isoDay(new Date('2026-12-02T23:30:00.000Z'))).toBe('2026-12-02');
+  });
+});
+
+describe('hasReason', () => {
+  it('wants words, not blanks', () => {
+    expect(hasReason('Oubli du matin')).toBe(true);
+    expect(hasReason('   ')).toBe(false);
+    expect(hasReason(undefined)).toBe(false);
+    expect(hasReason(null)).toBe(false);
   });
 });

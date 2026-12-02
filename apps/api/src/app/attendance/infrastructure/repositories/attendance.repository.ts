@@ -1,8 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DatedRate, isoDay, PayMode, RateChangeScope } from '@chantia/shared';
+import { DatedRate, IAttendanceCorrection, isoDay, PayMode, RateChangeScope } from '@chantia/shared';
 import { toDatedRates } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AttendancePort, DayRow, RecordRow, RosterRow } from '../../domain/ports/attendance.port';
+import {
+  AttendancePort,
+  CorrectionRow,
+  DayRow,
+  RecordRow,
+  RosterRow,
+} from '../../domain/ports/attendance.port';
 
 /**
  * The days a task runs, as the planning shows them: its own dates, or — for a
@@ -24,6 +30,34 @@ function periodOf(task: {
   const starts = task.children.flatMap((child) => (child.plannedStart ? [isoDay(child.plannedStart)] : [])).sort();
   const ends = task.children.flatMap((child) => (child.plannedEnd ? [isoDay(child.plannedEnd)] : [])).sort();
   return { plannedStart: starts[0] ?? null, plannedEnd: ends.at(-1) ?? null };
+}
+
+function toCorrection(row: {
+  id: string;
+  correctedById: string;
+  correctedByLabel: string;
+  createdAt: Date;
+  reason: string;
+  previousPresent: boolean;
+  previousHours: { toNumber(): number };
+  previousTaskId: string | null;
+  present: boolean;
+  hours: { toNumber(): number };
+  taskId: string | null;
+}): IAttendanceCorrection {
+  return {
+    id: row.id,
+    correctedById: row.correctedById,
+    correctedBy: row.correctedByLabel,
+    correctedAt: row.createdAt.toISOString(),
+    reason: row.reason,
+    before: {
+      present: row.previousPresent,
+      hours: row.previousHours.toNumber(),
+      taskId: row.previousTaskId,
+    },
+    after: { present: row.present, hours: row.hours.toNumber(), taskId: row.taskId },
+  };
 }
 
 /** A `YYYY-MM-DD` day as the `DATE` column stores it: midnight UTC. */
@@ -105,7 +139,10 @@ export class AttendanceRepository implements AttendancePort {
   async findDay(worksiteId: string, date: string): Promise<DayRow[]> {
     const rows = await this.prisma.timesheet.findMany({
       where: { worksiteId, date: asDate(date) },
-      include: { worker: { select: { name: true, qualification: true } } },
+      include: {
+        worker: { select: { name: true, qualification: true } },
+        corrections: { orderBy: { createdAt: 'desc' } },
+      },
     });
     return rows.map((row) => ({
       workerId: row.workerId,
@@ -116,34 +153,55 @@ export class AttendanceRepository implements AttendancePort {
       taskId: row.taskId,
       validatedAt: row.validatedAt,
       validatedById: row.validatedById,
+      corrections: row.corrections.map(toCorrection),
     }));
   }
 
-  async record(row: RecordRow): Promise<void> {
+  async record(row: RecordRow, correction?: CorrectionRow): Promise<void> {
     const date = asDate(row.date);
+    const day = {
+      present: row.present,
+      hoursWorked: row.hours,
+      taskId: row.taskId,
+      payMode: row.payMode,
+      rate: row.rate,
+    };
     // The validation stamp is left as it is: a correction keeps the day locked.
-    await this.prisma.timesheet.upsert({
-      where: {
-        workerId_worksiteId_date: { workerId: row.workerId, worksiteId: row.worksiteId, date },
-      },
-      update: {
-        present: row.present,
-        hoursWorked: row.hours,
-        taskId: row.taskId,
-        payMode: row.payMode,
-        rate: row.rate,
-      },
-      create: {
-        organizationId: row.organizationId,
-        worksiteId: row.worksiteId,
-        workerId: row.workerId,
-        date,
-        present: row.present,
-        hoursWorked: row.hours,
-        taskId: row.taskId,
-        payMode: row.payMode,
-        rate: row.rate,
-      },
+    const upsert = (client: Pick<TenantPrismaClient, 'timesheet'>) =>
+      client.timesheet.upsert({
+        where: {
+          workerId_worksiteId_date: { workerId: row.workerId, worksiteId: row.worksiteId, date },
+        },
+        update: day,
+        create: {
+          organizationId: row.organizationId,
+          worksiteId: row.worksiteId,
+          workerId: row.workerId,
+          date,
+          ...day,
+        },
+      });
+    if (!correction) {
+      await upsert(this.prisma);
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const saved = await upsert(tx);
+      await tx.timesheetCorrection.create({
+        data: {
+          organizationId: row.organizationId,
+          timesheetId: saved.id,
+          correctedById: correction.correctedById,
+          correctedByLabel: correction.correctedByLabel,
+          previousPresent: correction.before.present,
+          previousHours: correction.before.hours,
+          previousTaskId: correction.before.taskId,
+          present: row.present,
+          hours: row.hours,
+          taskId: row.taskId,
+          reason: correction.reason,
+        },
+      });
     });
   }
 

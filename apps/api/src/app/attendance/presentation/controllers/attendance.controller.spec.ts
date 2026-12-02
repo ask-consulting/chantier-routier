@@ -48,7 +48,7 @@ describe('the attendance routes', () => {
     ]);
     expect(command.mock.calls[0]?.[0]).toEqual(
       new RecordAttendanceCommand(
-        { id: 'u', role: UserRole.FOREMAN },
+        { id: 'u', role: UserRole.FOREMAN, email: 'chef@chantia.test' },
         'org',
         'ws',
         '2026-11-20',

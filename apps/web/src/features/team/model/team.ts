@@ -1,4 +1,4 @@
-import type { IAttendanceEntry } from '@chantia/shared';
+import type { IAttendanceEntry, IAttendanceState, IAttendanceTask } from '@chantia/shared';
 
 /**
  * The roll call's rules on the screen side. What a day is, which task it is
@@ -37,4 +37,22 @@ export function placementOf(entry: Pick<IAttendanceEntry, 'present' | 'taskId' |
     return { kind: 'pick' };
   }
   return { kind: 'worksite' };
+}
+
+/**
+ * A day as a few words, for a correction's before and after: absent, or the
+ * task it was costed on, or the worksite itself.
+ */
+export function describeState(
+  state: Pick<IAttendanceState, 'present' | 'taskId'>,
+  tasks: readonly IAttendanceTask[],
+  words: { absent: string; onWorksite: string; removedTask: string },
+): string {
+  if (!state.present) {
+    return words.absent;
+  }
+  if (state.taskId === null) {
+    return words.onWorksite;
+  }
+  return tasks.find((task) => task.id === state.taskId)?.label ?? words.removedTask;
 }

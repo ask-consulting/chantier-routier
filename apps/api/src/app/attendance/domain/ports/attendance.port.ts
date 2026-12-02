@@ -1,4 +1,10 @@
-import type { DatedRate, DatedTask, PayMode } from '@chantia/shared';
+import type {
+  DatedRate,
+  DatedTask,
+  IAttendanceCorrection,
+  IAttendanceState,
+  PayMode,
+} from '@chantia/shared';
 
 export const ATTENDANCE_PORT = Symbol('ATTENDANCE_PORT');
 
@@ -24,6 +30,16 @@ export interface DayRow {
   taskId: string | null;
   validatedAt: Date | null;
   validatedById: string | null;
+  /** The changes made after validation, latest first. */
+  corrections: IAttendanceCorrection[];
+}
+
+/** A change to a validated day, written with it. */
+export interface CorrectionRow {
+  correctedById: string;
+  correctedByLabel: string;
+  reason: string;
+  before: IAttendanceState;
 }
 
 export interface RecordRow {
@@ -52,8 +68,11 @@ export interface AttendancePort {
    * own rate.
    */
   findRateHistory(workerId: string, worksiteId: string, taskId: string | null): Promise<DatedRate[]>;
-  /** Creates or replaces the worker's row for the day, keeping its validation. */
-  record(row: RecordRow): Promise<void>;
+  /**
+   * Creates or replaces the worker's row for the day, keeping its validation.
+   * With `correction`, writes it too, in the same transaction.
+   */
+  record(row: RecordRow, correction?: CorrectionRow): Promise<void>;
   /**
    * Locks the day: records the given workers as absent, then stamps every row
    * of the day with the validator.
