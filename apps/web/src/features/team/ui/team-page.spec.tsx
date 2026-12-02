@@ -51,11 +51,6 @@ const day = (over: Partial<IAttendanceDay> = {}): IAttendanceDay => ({
   ...over,
 });
 
-const WORKSITES = [
-  { id: WS, name: 'Route RR 117' },
-  { id: OTHER, name: 'Villa Ben Amor' },
-];
-
 let api: MockAdapter;
 beforeEach(() => {
   // jsdom has no modal dialogs: open them as the browser would, minus the focus trap.
@@ -112,7 +107,7 @@ describe('TeamPage', () => {
 
   it('shows the roll call of the first worksite today, with the count', async () => {
     api.onGet(dayUrl()).reply(200, day({ entries: [entry({ present: true }), entry({ workerId: 'x', workerName: 'Hedi Jaziri' })] }));
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     expect(await screen.findByText('Karim Ben Salah')).toBeTruthy();
     expect(screen.getByText('1 / 2')).toBeTruthy();
@@ -124,7 +119,7 @@ describe('TeamPage', () => {
   it('records a tap and shows what the server kept', async () => {
     api.onGet(dayUrl()).reply(200, day());
     api.onPut(`${dayUrl()}/workers/karim`).reply(200, day({ entries: [entry({ present: true, hours: 8 })] }));
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Karim Ben Salah/ }));
 
@@ -138,7 +133,7 @@ describe('TeamPage', () => {
       day({ entries: [entry({ workerId: 'sami', workerName: 'Sami Gharbi', present: true, taskId: null, tasks: [{ id: 'base', label: 'Couche de base' }, { id: 'bordures', label: 'Bordures' }] })] }),
     );
     api.onPut(`${dayUrl()}/workers/sami`).reply(200, day());
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     const choice = await screen.findByRole('group', { name: 'Tâche de Sami Gharbi' });
     expect(within(choice).getByText('Sur quelle tâche ?')).toBeTruthy();
@@ -154,7 +149,7 @@ describe('TeamPage', () => {
 
   it('says « au chantier » for the worksite’s own crew', async () => {
     api.onGet(dayUrl()).reply(200, day({ entries: [entry({ workerName: 'Nabil Ayari', present: true, taskId: null, tasks: [] })] }));
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     expect((await screen.findByRole('button', { name: /Nabil Ayari/ })).textContent).toContain('Au chantier');
   });
@@ -165,7 +160,7 @@ describe('TeamPage', () => {
       200,
       day({ validatedAt: '2026-12-02T17:00:00.000Z', entries: [entry({ present: true })] }),
     );
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Valider le pointage' }));
 
@@ -182,7 +177,7 @@ describe('TeamPage', () => {
       day({ validatedAt: '2026-12-02T17:00:00.000Z', entries: [entry({ present: true })] }),
     );
     api.onPut(`${dayUrl()}/workers/karim`).reply(200, day({ validatedAt: '2026-12-02T17:00:00.000Z' }));
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     expect(await screen.findByText('Ce jour est validé. Vous pouvez encore le corriger.')).toBeTruthy();
     fireEvent.click(row(/Karim Ben Salah/));
@@ -227,7 +222,7 @@ describe('TeamPage', () => {
         ],
       }),
     );
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     const choice = await screen.findByRole('group', { name: 'Tâche de Sami Gharbi' });
     fireEvent.click(within(choice).getByRole('button', { name: 'Bordures' }));
@@ -262,7 +257,7 @@ describe('TeamPage', () => {
         ],
       }),
     );
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     const trace = await screen.findByRole('list', { name: 'Corrections du pointage de Karim Ben Salah' });
     expect(trace.textContent).toContain('par conducteur@chantia.test');
@@ -273,19 +268,19 @@ describe('TeamPage', () => {
   it('hides the validation from whoever may not validate', async () => {
     granted = new Set([Permission.TIMESHEET_RECORD]);
     api.onGet(dayUrl()).reply(200, day());
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     await screen.findByText('Karim Ben Salah');
     expect(screen.queryByRole('button', { name: 'Valider le pointage' })).toBeNull();
   });
 
-  it('goes back a day, never past today, and switches worksite', async () => {
+  it('goes back a day, never past today, and follows the current worksite', async () => {
     const yesterday = shiftDay(TODAY, -1);
     api.onGet(dayUrl()).reply(200, day());
     api.onGet(dayUrl(WS, yesterday)).reply(200, day({ date: yesterday }));
     // The day chosen stays when the worksite changes.
     api.onGet(dayUrl(OTHER, yesterday)).reply(200, day({ worksiteId: OTHER, entries: [] }));
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    const view = renderWithProviders(<TeamPage worksiteId={WS} />);
 
     const next = screen.getByRole('button', { name: 'Jour suivant' }) as HTMLButtonElement;
     expect(next.disabled).toBe(true);
@@ -293,14 +288,15 @@ describe('TeamPage', () => {
     await waitFor(() => expect(api.history.get.some((call) => call.url === dayUrl(WS, yesterday))).toBe(true));
     expect(next.disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Villa Ben Amor' }));
+    // Switched in the top bar: the route hands the new worksite in.
+    view.rerender(<TeamPage worksiteId={OTHER} />);
     expect(await screen.findByText('Personne à pointer sur ce chantier')).toBeTruthy();
   });
 
   it('says so when the save is refused', async () => {
     api.onGet(dayUrl()).reply(200, day());
     api.onPut(`${dayUrl()}/workers/karim`).reply(500, {});
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Karim Ben Salah/ }));
     expect(await screen.findByText("L'enregistrement a échoué. Réessayez.")).toBeTruthy();
@@ -308,12 +304,7 @@ describe('TeamPage', () => {
 
   it('says so when the day cannot be read', async () => {
     api.onGet(dayUrl()).reply(500, {});
-    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
     expect(await screen.findByText('Impossible de charger le pointage.')).toBeTruthy();
-  });
-
-  it('explains when there is no worksite to take the roll call of', () => {
-    renderWithProviders(<TeamPage worksites={[]} />);
-    expect(screen.getByText('Aucun chantier à pointer')).toBeTruthy();
   });
 });

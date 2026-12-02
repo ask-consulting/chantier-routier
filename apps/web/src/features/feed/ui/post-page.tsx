@@ -32,7 +32,7 @@ export function PostPage({ postId }: { postId: string }) {
     return (
       <EmptyState
         title={t('postNotFound')}
-        action={<ButtonLink href="/">{t('backToFeed')}</ButtonLink>}
+        action={<ButtonLink href="/feed">{t('backToFeed')}</ButtonLink>}
       />
     );
   }
@@ -57,7 +57,7 @@ export function PostPage({ postId }: { postId: string }) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <div>
-        <ButtonLink href="/" variant="ghost" size="sm" className="-ms-3">
+        <ButtonLink href="/feed" variant="ghost" size="sm" className="-ms-3">
           <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
           {t('backToFeed')}
         </ButtonLink>

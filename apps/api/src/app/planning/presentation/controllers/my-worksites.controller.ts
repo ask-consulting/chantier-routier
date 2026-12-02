@@ -35,7 +35,7 @@ export class MyWorksitesController {
 
   @Get()
   @RequirePermissions(Permission.WORKSITE_READ)
-  @ApiOperation({ summary: 'The worksites in progress the caller works on, at risk first' })
+  @ApiOperation({ summary: 'The worksites under way or upcoming the caller works on, at risk first' })
   async findAll(@CurrentUser() caller: AuthenticatedUser): Promise<IMyWorksite[]> {
     return this.queryBus.execute<GetMyWorksitesQuery, IMyWorksite[]>(
       new GetMyWorksitesQuery({ id: caller.id, role: caller.role }, today()),

@@ -34,7 +34,7 @@ export function useLoginForm() {
   // Somebody already signed in has no business on this page.
   useEffect(() => {
     if (!loading && user) {
-      router.replace('/worksites');
+      router.replace('/');
     }
   }, [loading, user, router]);
 

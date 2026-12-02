@@ -41,7 +41,7 @@ function toMyWorksite(worksite: WorksiteWithPlan, today: string): IMyWorksite {
   return { ...rest, ...summarizePlan(tasks, today) };
 }
 
-/** The worksites in progress the caller works on, those at risk first. */
+/** The worksites under way or upcoming the caller works on, those at risk first. */
 @QueryHandler(GetMyWorksitesQuery)
 export class GetMyWorksitesHandler implements IQueryHandler<GetMyWorksitesQuery> {
   constructor(@Inject(WORKSITE_TEAM_PORT) private readonly team: WorksiteTeamPort) {}

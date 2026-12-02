@@ -50,7 +50,7 @@ describe('PostPage', () => {
   it('says so when the post does not exist', () => {
     renderWithProviders(<PostPage postId="nope" />);
     expect(screen.getByText("Cette publication n'existe pas.")).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Retour au fil' }).getAttribute('href')).toBe('/');
+    expect(screen.getByRole('link', { name: 'Retour au fil' }).getAttribute('href')).toBe('/feed');
   });
 });
 

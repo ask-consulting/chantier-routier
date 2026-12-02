@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
@@ -12,39 +12,22 @@ import {
   ButtonLink,
   Card,
   CardBody,
-  Checkbox,
   Cover,
-  Dialog,
   EmptyState,
   Select,
   Skeleton,
   toneFor,
 } from '@/shared/ui';
-import {
-  BackIcon,
-  CalendarIcon,
-  ChecklistIcon,
-  RollerIcon,
-  WorkerIcon,
-  WorksiteIcon,
-} from '@/shared/lib/icons';
+import { CalendarIcon, ChecklistIcon, WorksiteIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import {
-  useAccounts,
-  useAssignments,
-  useMembers,
-  useMyWorksite,
-  usePlan,
-  useSetMembers,
-  useUpdateProgress,
-} from '../api/my-worksites.queries';
+import { usePlan, useUpdateProgress } from '../api/my-worksites.queries';
 import { currentPhaseIndex, entryLines, HEALTH_TONE, span } from '../model/my-worksites';
 import { TaskTeam } from './task-team';
 
-type Tab = 'overview' | 'progress' | 'tasks' | 'materials' | 'team' | 'equipment';
+type Tab = 'overview' | 'progress' | 'tasks';
 
 function Stat({
   label,
@@ -158,7 +141,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
       <EmptyState
         title={t('noPlanTitle')}
         description={t('noPlanDescription')}
-        action={<ButtonLink href={`/worksites/${worksite.id}`}>{t('openPlanning')}</ButtonLink>}
+        action={<ButtonLink href="/planning">{t('openPlanning')}</ButtonLink>}
       />
     );
   }
@@ -240,185 +223,21 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   );
 }
 
-function TeamEditor({
-  worksiteId,
-  current,
-  onClose,
-}: {
-  worksiteId: string;
-  current: string[];
-  onClose: () => void;
-}) {
-  const t = useTranslations('myWorksites');
-  const tRole = useTranslations('userRole');
-  const accounts = useAccounts(true);
-  const save = useSetMembers(worksiteId);
-  const [chosen, setChosen] = useState(() => new Set(current));
-  const toggle = (id: string) =>
-    setChosen((set) => {
-      const next = new Set(set);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
+const TABS: Tab[] = ['overview', 'progress', 'tasks'];
 
-  return (
-    <Dialog
-      open
-      title={t('editTeam')}
-      closeLabel={t('close')}
-      busy={save.isPending}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{t('cancel')}</Button>
-          <Button
-            variant="primary"
-            disabled={save.isPending || !accounts.data}
-            onClick={() => save.mutate([...chosen], { onSuccess: onClose })}
-          >
-            {t('save')}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-fg-muted">{t('teamHint')}</p>
-        {accounts.isPending && <Skeleton className="h-24 w-full" />}
-        {accounts.isError && <Alert tone="danger">{t('loadError')}</Alert>}
-        {accounts.data?.map((account) => (
-          <Checkbox
-            key={account.id}
-            label={`${account.firstName} ${account.lastName}`}
-            hint={tRole(account.role)}
-            checked={chosen.has(account.id)}
-            onChange={() => toggle(account.id)}
-          />
-        ))}
-        {save.isError && <Alert tone="danger">{t('saveError')}</Alert>}
-      </div>
-    </Dialog>
-  );
-}
-
-function Team({ worksiteId }: { worksiteId: string }) {
-  const t = useTranslations('myWorksites');
-  const tRole = useTranslations('userRole');
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
-  const members = useMembers(worksiteId);
-  const [editing, setEditing] = useState(false);
-
-  return (
-    <div className="flex flex-col gap-3">
-      {canManage && (
-        <div className="flex justify-end">
-          <Button onClick={() => setEditing(true)}>
-            <WorkerIcon className="size-4 shrink-0" aria-hidden />
-            {t('editTeam')}
-          </Button>
-        </div>
-      )}
-      {members.isPending && <Skeleton className="h-24 w-full" />}
-      {members.data?.length === 0 && <p className="text-sm text-fg-muted">{t('noMembers')}</p>}
-      <ul>
-        {members.data?.map((member) => (
-          <li
-            key={member.userId}
-            className="flex items-center justify-between gap-3 border-t border-border py-3 first:border-t-0"
-          >
-            <span className="text-sm font-medium">
-              {member.firstName} {member.lastName}
-            </span>
-            <span className="text-xs text-fg-muted">{tRole(member.role)}</span>
-          </li>
-        ))}
-      </ul>
-      {editing && members.data && (
-        <TeamEditor
-          worksiteId={worksiteId}
-          current={members.data.map((member) => member.userId)}
-          onClose={() => setEditing(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-function Equipment({ worksiteId }: { worksiteId: string }) {
+/**
+ * The current worksite's home, read like a profile: a band across the top,
+ * its round face overlapping it, who it is for, four figures, then where it
+ * stands, its progress and who works on which task.
+ *
+ * The worksite comes from the route, which reads the current one: this page
+ * never chooses which worksite it is about.
+ */
+export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
-  const assignments = useAssignments(worksiteId, true);
-  if (assignments.isPending) {
-    return <Skeleton className="h-24 w-full" />;
-  }
-  if (!assignments.data || assignments.data.length === 0) {
-    return <p className="text-sm text-fg-muted">{t('noEquipment')}</p>;
-  }
-  return (
-    <ul>
-      {assignments.data.map((assignment) => (
-        <li
-          key={assignment.id}
-          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border py-3 first:border-t-0"
-        >
-          <span className="text-sm font-medium">{assignment.equipment.designation}</span>
-          <span className="text-xs text-fg-muted">
-            {formatDate(assignment.startDate, locale)} → {formatDate(assignment.endDate, locale)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** One worksite: where it stands, what to do next, its progress and its team. */
-/** A tab another feature draws, handed over by the route: features do not import each other. */
-export type WorksiteTab = ComponentType<{ worksiteId: string; initialPhaseIndex: number }>;
-
-export function MyWorksitePage({
-  id,
-  MaterialsTab,
-}: {
-  id: string;
-  /** The materials planned on the tasks — from the materials feature. */
-  MaterialsTab?: WorksiteTab;
-}) {
-  const t = useTranslations('myWorksites');
-  const locale = useLocale() as Locale;
-  const query = useMyWorksite(id);
   const canRecord = usePermission(Permission.PROGRESS_RECORD);
-  const seesEquipment = usePermission(Permission.EQUIPMENT_READ);
-  const seesMaterials = usePermission(Permission.MATERIAL_READ);
   const [tab, setTab] = useState<Tab>('overview');
-  const tabs = useMemo<Tab[]>(
-    () => [
-      'overview',
-      'progress',
-      'tasks',
-      ...(seesMaterials && MaterialsTab ? (['materials'] as Tab[]) : []),
-      'team',
-      ...(seesEquipment ? (['equipment'] as Tab[]) : []),
-    ],
-    [seesEquipment, seesMaterials, MaterialsTab],
-  );
-
-  if (query.isPending) {
-    return <Skeleton className="h-64 w-full" />;
-  }
-  const worksite = query.data;
-  if (!worksite) {
-    const missing = query.error instanceof ApiError && query.error.status === 404;
-    return missing ? (
-      <EmptyState
-        title={t('notFoundTitle')}
-        description={t('notFoundDescription')}
-        action={<ButtonLink href="/my-worksites">{t('back')}</ButtonLink>}
-      />
-    ) : (
-      <Alert tone="danger">{t('loadError')}</Alert>
-    );
-  }
 
   const next = worksite.nextSteps[0];
   // The same tone as its card in « Mes chantiers »: one worksite, one colour.
@@ -438,15 +257,6 @@ export function MyWorksitePage({
       <Card className="overflow-hidden rounded-2xl">
         <Cover tone={tone} className="h-28 sm:h-40">
           <WorksiteIcon className="absolute end-6 top-4 size-20 opacity-20 sm:size-28" aria-hidden />
-          <ButtonLink
-            href="/my-worksites"
-            variant="ghost"
-            size="sm"
-            className="absolute start-3 top-3 bg-surface-raised/85 text-fg hover:bg-surface-raised"
-          >
-            <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-            {t('back')}
-          </ButtonLink>
         </Cover>
 
         <div className="flex flex-col gap-4 px-4 pb-4 sm:px-6">
@@ -460,7 +270,7 @@ export function MyWorksitePage({
               className="relative border-4 border-surface-raised sm:size-24 sm:text-3xl"
             />
             <div className="flex flex-wrap gap-2">
-              <ButtonLink href={`/worksites/${worksite.id}`}>
+              <ButtonLink href="/planning">
                 <CalendarIcon className="size-4 shrink-0" aria-hidden />
                 {t('openPlanning')}
               </ButtonLink>
@@ -505,7 +315,7 @@ export function MyWorksitePage({
           aria-label={t('sections')}
           className="flex gap-1 overflow-x-auto border-t border-border px-2 sm:px-4"
         >
-          {tabs.map((key) => (
+          {TABS.map((key) => (
             <button
               key={key}
               type="button"
@@ -519,8 +329,6 @@ export function MyWorksitePage({
                   : 'border-transparent text-fg-muted hover:text-fg',
               )}
             >
-              {key === 'team' && <WorkerIcon className="size-4" aria-hidden />}
-              {key === 'equipment' && <RollerIcon className="size-4" aria-hidden />}
               {t(`tab.${key}`)}
             </button>
           ))}
@@ -547,14 +355,6 @@ export function MyWorksitePage({
           <CardBody>
             {tab === 'progress' && <ProgressEntry worksite={worksite} />}
             {tab === 'tasks' && <TaskTeam worksite={worksite} />}
-            {tab === 'materials' && MaterialsTab && (
-              <MaterialsTab
-                worksiteId={worksite.id}
-                initialPhaseIndex={currentPhaseIndex(worksite)}
-              />
-            )}
-            {tab === 'team' && <Team worksiteId={worksite.id} />}
-            {tab === 'equipment' && <Equipment worksiteId={worksite.id} />}
           </CardBody>
         </Card>
       )}

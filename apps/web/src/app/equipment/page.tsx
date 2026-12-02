@@ -1,18 +1,11 @@
 import { RequireSession } from '@/features/auth';
-import { EquipmentListPage } from '@/features/equipment';
-import { WorksiteSelect } from '@/features/worksites';
+import { EquipmentScreen } from '../worksite-screens';
 
-/**
- * A route file mounts a screen and holds nothing else — see `/worksites`.
- *
- * It is also where two features meet: the equipment planning books machines on
- * worksites, and features may not import each other. The route hands the
- * worksite picker over.
- */
+/** The machines booked on the current worksite. The fleet itself is in Paramètres. */
 export default function Page() {
   return (
     <RequireSession>
-      <EquipmentListPage WorksitePicker={WorksiteSelect} />
+      <EquipmentScreen />
     </RequireSession>
   );
 }

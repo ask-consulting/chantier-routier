@@ -83,7 +83,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       apply(await authApi.signIn(email, password));
       // The server also set the language cookie from the profile; a reload is
       // what makes the next render pick it up.
-      window.location.assign('/worksites');
+      window.location.assign('/');
     },
     [apply],
   );
@@ -91,7 +91,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const acceptInvitation = useCallback(
     async (token: string, password: string) => {
       apply(await authApi.acceptInvitation(token, password));
-      window.location.assign('/worksites');
+      window.location.assign('/');
     },
     [apply],
   );

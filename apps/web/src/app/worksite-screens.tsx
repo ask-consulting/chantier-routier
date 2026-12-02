@@ -1,0 +1,134 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { Card, CardBody } from '@/shared/ui';
+import { ClientContacts, ClientSelect } from '@/features/clients';
+import { WorksiteEquipment } from '@/features/equipment';
+import { TaskMaterials } from '@/features/materials';
+import {
+  CurrentWorksite,
+  WorksiteHome,
+  WorksiteMembers,
+  currentPhaseIndex,
+} from '@/features/my-worksites';
+import { WorksitePlanning } from '@/features/planning';
+import { TeamPage } from '@/features/team';
+import { WorksiteCosts, WorksitePage } from '@/features/worksites';
+
+/**
+ * The pages of the current worksite, composed.
+ *
+ * Each feature draws a screen for *a* worksite; which one is the current one
+ * is the my-worksites feature's business. The route is where the two meet —
+ * features do not import each other (docs/13). These are client components
+ * because the composition is a function of the worksite, and a function does
+ * not cross from a server page to a client one.
+ */
+
+/** A page of the worksite that has no profile card: its name, then the section. */
+function Section({ title, name, children }: { title: string; name: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-section">
+      <header>
+        <p className="text-sm text-fg-muted">{name}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function HomeScreen() {
+  return <CurrentWorksite>{(worksite) => <WorksiteHome worksite={worksite} />}</CurrentWorksite>;
+}
+
+export function PlanningScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('planning')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <WorksitePlanning worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function TeamScreen() {
+  return <CurrentWorksite>{(worksite) => <TeamPage worksiteId={worksite.id} />}</CurrentWorksite>;
+}
+
+export function EquipmentScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('equipment')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <WorksiteEquipment worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function MaterialsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('materials')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <TaskMaterials
+                worksiteId={worksite.id}
+                initialPhaseIndex={currentPhaseIndex(worksite)}
+              />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function CostsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('costs')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <WorksiteCosts worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function WorksiteSettingsScreen() {
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <WorksitePage
+          id={worksite.id}
+          ClientPicker={ClientSelect}
+          ClientContacts={ClientContacts}
+          Members={WorksiteMembers}
+        />
+      )}
+    </CurrentWorksite>
+  );
+}

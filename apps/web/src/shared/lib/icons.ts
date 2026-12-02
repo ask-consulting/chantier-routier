@@ -42,6 +42,9 @@ export {
   MessageCircle as CommentIcon,
   LayoutGrid as MoreIcon,
   Bell as NotificationIcon,
+  Settings as SettingsIcon,
+  ChartColumn as CostIcon,
+  Shapes as PreferencesIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,
@@ -56,6 +59,7 @@ export {
   ChevronRight as ChevronRightIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronDown as ChevronDownIcon,
+  Check as CheckIcon,
   ArrowLeft as BackIcon,
   Menu as MenuIcon,
   X as CloseIcon,
