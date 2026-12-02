@@ -1,67 +1,112 @@
 import { cleanup, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PayMode, Permission, RateChangeScope, type IRateChange } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { amountDue, daysWorked, detailsOf, monthGrid } from '../model/team';
 import { MemberPage } from './member-page';
-import { TeamPage } from './team-page';
 
-afterEach(cleanup);
+let granted = new Set<Permission>();
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: Permission) => granted.has(permission),
+}));
 
-describe('monthGrid', () => {
-  // November 2026 starts on a Sunday and has 30 days, five of them Sundays.
-  const november = monthGrid(2026, 10, [12, 20]);
-
-  it('starts on Monday: six blanks before Sunday the 1st', () => {
-    expect(november.slice(0, 6).every((cell) => cell.day === null)).toBe(true);
-    expect(november[6]).toEqual({ day: 1, state: 'rest' });
-  });
-
-  it('marks Sundays as rest, absences as absent, the rest as present', () => {
-    const states = Object.fromEntries(november.filter((cell) => cell.day).map((cell) => [cell.day, cell.state]));
-    expect(states[8]).toBe('rest');
-    expect(states[12]).toBe('absent');
-    expect(states[13]).toBe('present');
-    expect(daysWorked(november)).toBe(30 - 5 - 2);
-  });
-
-  it('leaves the days still to come blank — they are not worked yet', () => {
-    const halfway = monthGrid(2026, 10, [], 15);
-    expect(halfway.find((cell) => cell.day === 16)?.state).toBe('blank');
-    expect(daysWorked(halfway)).toBe(15 - 3);
-  });
+const ID = '33333333-3333-4333-8333-333333333333';
+const WORKER = {
+  id: ID,
+  organizationId: 'org',
+  name: 'Nabil Ayari',
+  qualification: 'Chauffeur',
+  hourlyRate: 16_000,
+  active: true,
+};
+const line = (over: Partial<IRateChange>): IRateChange => ({
+  id: 'r',
+  workerId: ID,
+  scope: RateChangeScope.WORKSITE,
+  worksiteId: 'ws',
+  worksiteName: 'Route RR 117',
+  taskId: null,
+  taskLabel: null,
+  payMode: PayMode.DAY,
+  previousRate: 128_000,
+  rate: 140_000,
+  effectiveFrom: '2026-12-16',
+  reason: 'Ancienneté',
+  changedById: 'u',
+  createdAt: '2026-12-02T10:00:00.000Z',
+  ...over,
 });
 
-describe('amountDue', () => {
-  it('is days times the rate, less the advance, and never negative', () => {
-    expect(amountDue(23, 60_000, 150_000)).toBe(1_230_000);
-    expect(amountDue(1, 60_000, 150_000)).toBe(0);
-  });
+let api: MockAdapter;
+beforeEach(() => {
+  api = new MockAdapter(apiClient);
+  granted = new Set([Permission.BUDGET_READ]);
 });
-
-describe('detailsOf', () => {
-  it('fills in what a demo worker does not say', () => {
-    expect(detailsOf('w2').dailyRate).toBe(60_000);
-    expect(detailsOf('w1').dailyRate).toBe(95_000);
-  });
+afterEach(() => {
+  api.restore();
+  cleanup();
 });
 
 describe('MemberPage', () => {
-  it('shows the profile, the month and what is owed', () => {
-    renderWithProviders(<MemberPage memberId="w3" />);
-    expect(screen.getByRole('heading', { name: 'Sami Gharbi' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Appeler' }).getAttribute('href')).toBe('tel:+21620000000');
-    expect(screen.getByText('23 jours')).toBeTruthy();
-    expect(screen.getByText('12 novembre : Absent')).toBeTruthy();
-    expect(screen.getByText("Pont de l'oued")).toBeTruthy();
+  it('shows the worker, their rate and the history of their rates, latest first', async () => {
+    api.onGet(`/workers/${ID}`).reply(200, WORKER);
+    api.onGet(`/workers/${ID}/rate-history`).reply(200, [
+      line({}),
+      line({
+        id: 'r2',
+        scope: RateChangeScope.TASK,
+        taskId: 't',
+        taskLabel: 'Bordures',
+        previousRate: null,
+        rate: 120_000,
+        reason: null,
+        effectiveFrom: '2026-11-01',
+      }),
+      line({
+        id: 'r3',
+        scope: RateChangeScope.WORKER,
+        worksiteId: null,
+        worksiteName: null,
+        payMode: PayMode.HOUR,
+        previousRate: null,
+        rate: 16_000,
+        reason: null,
+      }),
+    ]);
+    renderWithProviders(<MemberPage memberId={ID} />);
+
+    expect(await screen.findByRole('heading', { name: 'Nabil Ayari' })).toBeTruthy();
+    expect(screen.getByText('Actif')).toBeTruthy();
+    // The hourly rate on the badge, and the « by the hour » line of the history.
+    expect(screen.getAllByText(/de l'heure$/).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Route RR 117')).toBeTruthy();
+    expect(screen.getByText('« Ancienneté »')).toBeTruthy();
+    expect(screen.getByText('Route RR 117 · Bordures')).toBeTruthy();
+    expect(screen.getByText('Sa fiche')).toBeTruthy();
+    expect(screen.getAllByText('Début :')).toHaveLength(2);
   });
 
-  it('says so when the worker does not exist', () => {
+  it('keeps the rates from whoever may not read budgets — and does not even ask', async () => {
+    granted = new Set();
+    api.onGet(`/workers/${ID}`).reply(200, WORKER);
+    renderWithProviders(<MemberPage memberId={ID} />);
+
+    expect(await screen.findByText('Les tarifs sont réservés à qui consulte les budgets.')).toBeTruthy();
+    expect(screen.queryAllByText(/de l'heure$/)).toHaveLength(0);
+    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history'))).toBe(false);
+  });
+
+  it('says so when there is no history, or the worker does not exist', async () => {
+    api.onGet(`/workers/${ID}`).reply(200, { ...WORKER, active: false });
+    api.onGet(`/workers/${ID}/rate-history`).reply(200, []);
+    renderWithProviders(<MemberPage memberId={ID} />);
+    expect(await screen.findByText('Aucun tarif enregistré.')).toBeTruthy();
+    expect(screen.getByText('Inactif')).toBeTruthy();
+    cleanup();
+
+    api.onGet('/workers/nope').reply(404, { message: 'not found' });
     renderWithProviders(<MemberPage memberId="nope" />);
-    expect(screen.getByText("Cet ouvrier n'existe pas.")).toBeTruthy();
-  });
-
-  it('is reached from the roll call, beside each row', () => {
-    renderWithProviders(<TeamPage />);
-    expect(screen.getByRole('link', { name: 'Voir la fiche de Hedi Jaziri' }).getAttribute('href')).toBe('/team/w4');
+    expect(await screen.findByText("Cet ouvrier n'existe pas.")).toBeTruthy();
   });
 });

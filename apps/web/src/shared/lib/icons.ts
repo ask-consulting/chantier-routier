@@ -54,6 +54,7 @@ export {
 
   // --- Navigation -----------------------------------------------------------
   ChevronRight as ChevronRightIcon,
+  ChevronLeft as ChevronLeftIcon,
   ChevronDown as ChevronDownIcon,
   ArrowLeft as BackIcon,
   Menu as MenuIcon,

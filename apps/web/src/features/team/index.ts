@@ -1,3 +1,3 @@
-/** The morning roll call, and each worker's page. Demonstration data until the API stores attendance. */
-export { TeamPage } from './ui/team-page';
+/** The daily roll call of a worksite, and a worker's file with their rate history. */
+export { TeamPage, type TeamPageProps } from './ui/team-page';
 export { MemberPage } from './ui/member-page';

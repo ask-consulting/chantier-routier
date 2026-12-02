@@ -699,17 +699,30 @@
     "send": "Envoyer"
   },
   "team": {
-    "demoNotice": "Exemple : l'équipe est fictive et le pointage n'est pas encore enregistré.",
     "title": "Pointage du jour",
+    "worksite": "Chantier",
+    "today": "Aujourd'hui",
+    "previousDay": "Jour précédent",
+    "nextDay": "Jour suivant",
     "present": "présents",
-    "hint": "Touche un ouvrier pour le pointer.",
-    "allPresent": "Tous présents",
-    "nobody": "Personne",
+    "hint": "Touchez un ouvrier pour le pointer présent ou absent.",
     "here": "Présent",
     "absent": "Absent",
+    "notTapped": "À pointer",
+    "onWorksite": "Au chantier (sans tâche)",
+    "pickTask": "Sur quelle tâche ?",
+    "taskFor": "Tâche de {name}",
+    "profile": "Voir la fiche de {name}",
     "validate": "Valider le pointage",
     "validated": "{count, plural, =0 {Pointage validé : personne sur le chantier.} one {Pointage validé : # présent.} other {Pointage validé : # présents.}}",
-    "profile": "Voir la fiche de {name}"
+    "locked": "Ce jour est validé : seul un conducteur de travaux ou un administrateur peut le corriger.",
+    "lockedCorrectable": "Ce jour est validé. Vous pouvez encore le corriger.",
+    "loadError": "Impossible de charger le pointage.",
+    "saveError": "L'enregistrement a échoué. Réessayez.",
+    "emptyTitle": "Personne à pointer sur ce chantier",
+    "emptyDescription": "Affectez des ouvriers aux tâches, ou rattachez-les au chantier, depuis la page du chantier.",
+    "noWorksiteTitle": "Aucun chantier à pointer",
+    "noWorksiteDescription": "Le pointage se fait sur les chantiers auxquels vous êtes affecté."
   },
   "addSheet": {
     "title": "Ajouter",
@@ -820,23 +833,24 @@
   "member": {
     "back": "Équipe",
     "notFound": "Cet ouvrier n'existe pas.",
-    "demoNotice": "Exemple : la fiche et les montants sont fictifs.",
-    "call": "Appeler",
-    "advance": "Donner une avance",
-    "soon": "Bientôt",
-    "days": "{count, plural, one {# jour} other {# jours}}",
-    "worked": "travaillés en {month}",
-    "due": "à payer, à {rate} par jour",
-    "advanced": "d'avance déjà donnée",
-    "presence": "Présence · {month}",
-    "state": {
-      "present": "Présent",
-      "absent": "Absent",
-      "rest": "Repos",
-      "blank": ""
+    "loadError": "Impossible de charger la fiche.",
+    "noQualification": "Sans qualification",
+    "active": "Actif",
+    "inactive": "Inactif",
+    "hourlyRate": "{rate} de l'heure",
+    "historyTitle": "Historique des tarifs",
+    "historyHidden": "Les tarifs sont réservés à qui consulte les budgets.",
+    "historyEmpty": "Aucun tarif enregistré.",
+    "from": "à partir du {date}",
+    "started": "Début :",
+    "scope": {
+      "worker": "Sa fiche",
+      "removedTask": "tâche supprimée"
     },
-    "worksites": "Ses chantiers",
-    "since": "Depuis le {date}",
-    "past": "Terminé, commencé le {date}"
+    "per": {
+      "hour": "de l'heure",
+      "day": "par jour",
+      "task": "pour la tâche"
+    }
   }
 }
