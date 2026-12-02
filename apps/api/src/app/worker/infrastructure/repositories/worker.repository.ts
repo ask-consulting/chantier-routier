@@ -1,10 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { IRateChange, PayMode, RateChangeScope } from '@chantia/shared';
+import {
+  rateChangeData,
+  today,
+  toRateChange,
+} from '@shared/infrastructure/rate-history/rate-history';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
-import { WorkerRepositoryPort } from '../../domain/ports/worker-repository.port';
+import { WorkerRateChange, WorkerRepositoryPort } from '../../domain/ports/worker-repository.port';
 import { WorkerMapper } from '../mappers/worker.mapper';
 
 @Injectable()
@@ -47,13 +53,41 @@ export class WorkerRepository implements WorkerRepositoryPort {
     return row ? WorkerMapper.toDomain(row) : null;
   }
 
-  async save(worker: Worker): Promise<Worker> {
+  async save(worker: Worker, rateChange?: WorkerRateChange): Promise<Worker> {
     const data = WorkerMapper.toPersistence(worker);
-    const row = await this.prisma.worker.upsert({
+    const upsert = this.prisma.worker.upsert({
       where: { id: worker.id },
       create: data,
       update: data,
     });
+    if (!rateChange) {
+      return WorkerMapper.toDomain(await upsert);
+    }
+    // The worker's own rate is by the hour; it applies from today.
+    const [row] = await this.prisma.$transaction([
+      upsert,
+      this.prisma.workerRateChange.create({
+        data: rateChangeData({
+          organizationId: worker.organizationId,
+          workerId: worker.id,
+          scope: RateChangeScope.WORKER,
+          payMode: PayMode.HOUR,
+          previousRate: rateChange.previousRate,
+          rate: worker.hourlyRate,
+          effectiveFrom: today(),
+          changedById: rateChange.changedById,
+        }),
+      }),
+    ]);
     return WorkerMapper.toDomain(row);
+  }
+
+  async listRateHistory(workerId: string): Promise<IRateChange[]> {
+    const rows = await this.prisma.workerRateChange.findMany({
+      where: { workerId },
+      include: { worksite: { select: { name: true } }, task: { select: { label: true } } },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map(toRateChange);
   }
 }

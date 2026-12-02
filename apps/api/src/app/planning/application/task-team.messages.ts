@@ -1,4 +1,4 @@
-import { IAssignTaskWorker } from '@chantia/shared';
+import { IAssignTaskWorker, IAttachWorksiteWorker, IChangeRate } from '@chantia/shared';
 
 export class GetTaskTeamQuery {
   constructor(
@@ -13,6 +13,8 @@ export class AssignTaskWorkerCommand {
     public readonly organizationId: string,
     public readonly taskId: string,
     public readonly data: IAssignTaskWorker,
+    /** Written in the worker's rate history. */
+    public readonly changedById: string | null = null,
   ) {}
 }
 
@@ -30,4 +32,36 @@ export class LinkTaskEquipmentCommand {
 
 export class UnlinkTaskEquipmentCommand {
   constructor(public readonly id: string) {}
+}
+
+export class AttachWorksiteWorkerCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly worksiteId: string,
+    public readonly data: IAttachWorksiteWorker,
+    /** Written in the worker's rate history. */
+    public readonly changedById: string | null = null,
+  ) {}
+}
+
+export class DetachWorksiteWorkerCommand {
+  constructor(public readonly id: string) {}
+}
+
+/** A raise, or another change of rate, on a task assignment. */
+export class ChangeTaskWorkerRateCommand {
+  constructor(
+    public readonly id: string,
+    public readonly data: IChangeRate,
+    public readonly changedById: string | null = null,
+  ) {}
+}
+
+/** A raise, or another change of rate, on an attachment to a worksite. */
+export class ChangeWorksiteWorkerRateCommand {
+  constructor(
+    public readonly id: string,
+    public readonly data: IChangeRate,
+    public readonly changedById: string | null = null,
+  ) {}
 }

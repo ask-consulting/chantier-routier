@@ -59,6 +59,12 @@ export enum Permission {
   TIMESHEET_RECORD = 'timesheet:record',
   /** Correct or delete somebody else's entry. */
   TIMESHEET_MANAGE = 'timesheet:manage',
+  /**
+   * Change a roll call after it was validated. docs/02 §6: « un pointage
+   * verrouillé ne se modifie que par un conducteur ou un admin » — the foreman
+   * validates his day, and may no longer rewrite it afterwards.
+   */
+  TIMESHEET_CORRECT = 'timesheet:correct',
 
   EXPENSE_READ = 'expense:read',
   EXPENSE_RECORD = 'expense:record',

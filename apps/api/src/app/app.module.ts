@@ -11,6 +11,7 @@ import { PrismaModule } from '@shared/prisma/prisma.module';
 import { TenantContextMiddleware, TenantModule } from '@shared/tenant';
 import { ThrottlingModule } from '@shared/throttling';
 import { AccessRequestModule } from './access-request/access-request.module';
+import { AttendanceModule } from './attendance/attendance.module';
 import { PlanLibraryModule } from './plan-library/plan-library.module';
 import { PlanningModule } from './planning/planning.module';
 import { DemoModule } from './demo/demo.module';
@@ -51,6 +52,7 @@ const ENV = process.env.NODE_ENV;
     AccessRequestModule,
     PlanLibraryModule,
     PlanningModule,
+    AttendanceModule,
     DemoModule,
   ],
 })

@@ -9,6 +9,8 @@ import { DeleteWorkerHandler } from './commands/delete-worker.handler';
 import { UpdateWorkerCommand } from './commands/update-worker.command';
 import { UpdateWorkerHandler } from './commands/update-worker.handler';
 import { GetWorkerByIdQuery } from './queries/get-worker-by-id.query';
+import { GetWorkerRateHistoryHandler } from './queries/get-worker-rate-history.handler';
+import { GetWorkerRateHistoryQuery } from './queries/get-worker-rate-history.query';
 import { GetWorkerByIdHandler } from './queries/get-worker-by-id.handler';
 import { Worker } from '../domain/entities/worker.entity';
 import { WorkerRepositoryPort } from '../domain/ports/worker-repository.port';
@@ -51,6 +53,7 @@ function setup(options: { worker?: Worker | null } = {}) {
       return worker;
     }),
     search: vi.fn(),
+    listRateHistory: vi.fn(async () => [{ id: 'r' }]),
   } as unknown as WorkerRepositoryPort;
 
   const publish = vi.fn();
@@ -64,6 +67,7 @@ function setup(options: { worker?: Worker | null } = {}) {
     update: new UpdateWorkerHandler(repository),
     remove: new DeleteWorkerHandler(repository, events),
     getById: new GetWorkerByIdHandler(repository),
+    rateHistory: new GetWorkerRateHistoryHandler(repository),
   };
 }
 
@@ -80,6 +84,14 @@ describe('CreateWorkerHandler', () => {
     expect(saved[0].active).toBe(true);
     expect(saved[0].qualification).toBeNull();
   });
+
+  it('starts their rate history with the rate they are taken on at', async () => {
+    const { create, repository } = setup();
+
+    await create.execute(new CreateWorkerCommand(ORG, { name: 'Amina Cherif', hourlyRate: 16 }, 'u'));
+
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ previousRate: null, changedById: 'u' });
+  });
 });
 
 describe('UpdateWorkerHandler', () => {
@@ -93,15 +105,24 @@ describe('UpdateWorkerHandler', () => {
     expect(saved[0].hourlyRate).toBe(18.5);
   });
 
-  it('re-rates without rewriting the past', async () => {
-    const { update, saved } = setup();
+  it('re-rates, and writes the raise in the rate history', async () => {
+    const { update, saved, repository } = setup();
 
-    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 21 }));
+    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 21 }, 'u'));
 
-    // The new rate is on the worker; the timesheets already recorded keep their
-    // own hours and are valued when the cost is computed. A raise must not
-    // change what a closed month cost.
+    // The new rate is on the worker, the old one in the history. The days
+    // already recorded keep the rate frozen on them: a raise does not change
+    // what a closed month cost.
     expect(saved[0].hourlyRate).toBe(21);
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ previousRate: 18.5, changedById: 'u' });
+  });
+
+  it('writes nothing in the history when the rate does not change', async () => {
+    const { update, repository } = setup();
+
+    await update.execute(new UpdateWorkerCommand('worker-1', { name: 'Karim B.', hourlyRate: 18.5 }));
+
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toBeUndefined();
   });
 
   it('tells an empty qualification apart from an unchanged one', async () => {
@@ -180,5 +201,16 @@ describe('GetWorkerByIdHandler', () => {
     await expect(getById.execute(new GetWorkerByIdQuery('worker-1'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
+  });
+});
+
+describe('GetWorkerRateHistoryHandler', () => {
+  it('reads the history of a worker who exists, and 404 otherwise', async () => {
+    await expect(setup().rateHistory.execute(new GetWorkerRateHistoryQuery('worker-1'))).resolves.toEqual([
+      { id: 'r' },
+    ]);
+    await expect(
+      setup({ worker: null }).rateHistory.execute(new GetWorkerRateHistoryQuery('x')),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 });

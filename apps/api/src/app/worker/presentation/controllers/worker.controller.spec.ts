@@ -99,7 +99,7 @@ describe('WorkerController', () => {
   it('names the organization on creation, and takes it from the token', async () => {
     const { controller, commandBus } = build();
 
-    await controller.create('org-1', { name: 'Amina Cherif', hourlyRate: 16 });
+    await controller.create('org-1', 'user-1', { name: 'Amina Cherif', hourlyRate: 16 });
 
     const command = (commandBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as CreateWorkerCommand;
@@ -108,17 +108,20 @@ describe('WorkerController', () => {
     // names it — and the value comes from `@CurrentUser`, not from the body.
     expect(command.organizationId).toBe('org-1');
     expect(command.data.name).toBe('Amina Cherif');
+    // Who added them: the first line of their rate history.
+    expect(command.changedById).toBe('user-1');
   });
 
   it('sends a deactivation as an ordinary update', async () => {
     const { controller, commandBus } = build();
 
-    await controller.update('worker-1', { active: false });
+    await controller.update('user-1', 'worker-1', { active: false });
 
     const command = (commandBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as UpdateWorkerCommand;
     expect(command.workerId).toBe('worker-1');
     expect(command.data).toEqual({ active: false });
+    expect(command.changedById).toBe('user-1');
   });
 
   it('deletes through the soft-delete command, and returns nothing to reach', async () => {

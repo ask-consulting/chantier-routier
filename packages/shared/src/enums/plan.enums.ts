@@ -23,3 +23,13 @@ export enum PayMode {
   DAY = 'day',
   HOUR = 'hour',
 }
+
+/**
+ * What a change of rate is about: the worker's own rate (their file), their
+ * attachment to a worksite, or their assignment to a task.
+ */
+export enum RateChangeScope {
+  WORKER = 'worker',
+  WORKSITE = 'worksite',
+  TASK = 'task',
+}

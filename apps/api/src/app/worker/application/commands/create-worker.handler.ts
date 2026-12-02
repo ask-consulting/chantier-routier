@@ -23,8 +23,9 @@ export class CreateWorkerHandler implements ICommandHandler<CreateWorkerCommand>
   ) {}
 
   async execute(command: CreateWorkerCommand): Promise<Worker> {
-    const { organizationId, data } = command;
+    const { organizationId, data, changedById } = command;
 
+    // The first line of their rate history: the rate they start on.
     return this.repository.save(
       Worker.create({
         id: randomUUID(),
@@ -34,6 +35,7 @@ export class CreateWorkerHandler implements ICommandHandler<CreateWorkerCommand>
         hourlyRate: data.hourlyRate,
         active: data.active,
       }),
+      { previousRate: null, changedById },
     );
   }
 }

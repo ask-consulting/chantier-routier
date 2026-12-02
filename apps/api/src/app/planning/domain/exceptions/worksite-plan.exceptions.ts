@@ -127,3 +127,32 @@ export class UnknownMaterialException extends DomainException {
     super(message, [{ field: 'materialId', code: 'form.errors.unknownMaterial', message }]);
   }
 }
+
+/** On no task there is no lump sum to agree: by the day or the hour. */
+export class WorksitePayModeException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Attached to the worksite on no task: paid by the day or the hour';
+    super(message, [{ field: 'payMode', code: 'form.errors.worksitePayMode', message }]);
+  }
+}
+
+export class AlreadyOnWorksiteException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Already attached to this worksite';
+    super(message, [{ field: 'workerId', code: 'form.errors.alreadyOnWorksite', message }]);
+  }
+}
+
+/** A raise starts today or later: it never rewrites days already worked. */
+export class RateChangeInPastException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'A change of rate starts today or later: past days keep their rate';
+    super(message, [{ field: 'effectiveFrom', code: 'form.errors.rateChangeInPast', message }]);
+  }
+}

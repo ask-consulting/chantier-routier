@@ -30,6 +30,8 @@ export * from './interfaces/access-request.interface';
 export * from './interfaces/plan.interface';
 export * from './interfaces/worksite-plan.interface';
 export * from './interfaces/material.interface';
+export * from './interfaces/attendance.interface';
+export * from './interfaces/rate-change.interface';
 
 // Money: whole numbers of the smallest unit, formatted per currency
 export * from './money/money';
@@ -40,6 +42,12 @@ export * from './planning/progress';
 export * from './planning/summary';
 export * from './planning/pay';
 export * from './planning/materials';
+
+// The daily roll call: which task a day is costed on, and when it is locked
+export * from './attendance/attendance';
+
+// Pay: the rate in force on a day, and what a day costs at it
+export * from './pay/rates';
 
 // The public demonstration
 export * from './demo/demo';

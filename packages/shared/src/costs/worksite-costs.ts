@@ -1,13 +1,13 @@
 import { IWorksiteCosts } from '../interfaces/worksite.interface';
-import { roundMinor } from '../money/money';
+import { dayCost, type PaidDay } from '../pay/rates';
 
 /** Every amount here is a whole number of the smallest unit: see `money.ts`. */
 
-/** A timesheet reduced to what the labor cost computation needs. */
-export interface TimesheetCost {
-  hoursWorked: number;
-  hourlyRate: number;
-}
+/**
+ * A day of the roll call reduced to what the labor cost needs: the rate frozen
+ * on it when it was recorded — never the worker's rate of today.
+ */
+export type TimesheetCost = PaidDay;
 
 /** An expense reduced to what the cost computation needs. */
 export interface ExpenseCost {
@@ -33,11 +33,12 @@ export interface CalculateActualCostInput {
 }
 
 /**
- * Labor cost = Σ (hoursWorked × hourlyRate), each line rounded once.
- * See docs/03-architecture.md §5.
+ * Labor cost = Σ the cost of each day, at the rate frozen on it (`dayCost`),
+ * each day rounded once. A raise changes the days worked after it, never the
+ * ones before. See docs/03-architecture.md §5.
  */
 export function calculateLaborCost(timesheets: TimesheetCost[]): number {
-  return timesheets.reduce((total, t) => total + roundMinor(t.hoursWorked * t.hourlyRate), 0);
+  return timesheets.reduce((total, day) => total + dayCost(day), 0);
 }
 
 /** Expenses cost = Σ amount. */

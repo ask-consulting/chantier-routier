@@ -52,7 +52,8 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     client: { count: clientCount },
     timesheet: {
       findMany: vi.fn(async () => [
-        { hoursWorked: new Prisma.Decimal('8'), worker: { hourlyRate: new Prisma.Decimal('20') } },
+        { present: true, hoursWorked: new Prisma.Decimal('8'), payMode: 'hour', rate: 20n },
+        { present: false, hoursWorked: new Prisma.Decimal('0'), payMode: null, rate: null },
       ]),
     },
     expense: { findMany: vi.fn(async () => [{ amount: new Prisma.Decimal('150.5') }]) },
@@ -163,7 +164,11 @@ describe('WorksiteRepository — cost inputs', () => {
 
     const inputs = await repository.findCostInputs('worksite-1');
 
-    expect(inputs.timesheets).toEqual([{ hoursWorked: 8, hourlyRate: 20 }]);
+    // The rate frozen on each day — not the worker's rate of today.
+    expect(inputs.timesheets).toEqual([
+      { present: true, hours: 8, payMode: 'hour', rate: 20 },
+      { present: false, hours: 0, payMode: null, rate: null },
+    ]);
     expect(inputs.expenses).toEqual([{ amount: 150.5 }]);
     // The cost stored on each assignment — never recomputed at today's rates.
     expect(inputs.equipment).toEqual([{ cost: 1_350.5 }]);

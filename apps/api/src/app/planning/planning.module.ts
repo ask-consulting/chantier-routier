@@ -16,6 +16,10 @@ import {
 } from './application/worksite-team.handlers';
 import {
   AssignTaskWorkerHandler,
+  AttachWorksiteWorkerHandler,
+  ChangeTaskWorkerRateHandler,
+  ChangeWorksiteWorkerRateHandler,
+  DetachWorksiteWorkerHandler,
   GetTaskTeamHandler,
   LinkTaskEquipmentHandler,
   RemoveTaskWorkerHandler,
@@ -70,6 +74,10 @@ import {
     SetWorksiteMembersHandler,
     GetTaskTeamHandler,
     AssignTaskWorkerHandler,
+    AttachWorksiteWorkerHandler,
+    DetachWorksiteWorkerHandler,
+    ChangeTaskWorkerRateHandler,
+    ChangeWorksiteWorkerRateHandler,
     RemoveTaskWorkerHandler,
     LinkTaskEquipmentHandler,
     UnlinkTaskEquipmentHandler,

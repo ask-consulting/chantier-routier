@@ -1,21 +1,43 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { defaultTaskRate, ITaskTeam, ITaskWorker, PlanNodeLevel } from '@chantia/shared';
+import {
+  defaultTaskRate,
+  IChangeRate,
+  isoDay,
+  isValidEffectiveDate,
+  isWorksitePayMode,
+  ITaskTeam,
+  ITaskWorker,
+  IWorksiteWorker,
+  PlanNodeLevel,
+} from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AlreadyOnTaskException,
+  AlreadyOnWorksiteException,
   EquipmentNotOnWorksiteException,
   TaskNotAssignableException,
   TaskRateRequiredException,
   WorkerNotAvailableException,
+  RateChangeInPastException,
+  WorksitePayModeException,
 } from '../domain/exceptions/worksite-plan.exceptions';
-import { TASK_TEAM_PORT, TaskTeamPort } from '../domain/ports/task-team.port';
+import {
+  PaidAssignment,
+  RateChange,
+  TASK_TEAM_PORT,
+  TaskTeamPort,
+} from '../domain/ports/task-team.port';
 import {
   WORKSITE_PLAN_REPOSITORY_PORT,
   WorksitePlanRepositoryPort,
 } from '../domain/ports/worksite-plan-repository.port';
 import {
   AssignTaskWorkerCommand,
+  AttachWorksiteWorkerCommand,
+  ChangeTaskWorkerRateCommand,
+  ChangeWorksiteWorkerRateCommand,
+  DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
   RemoveTaskWorkerCommand,
@@ -48,7 +70,11 @@ export class GetTaskTeamHandler implements IQueryHandler<GetTaskTeamQuery> {
     const team = await this.team.findTeam(worksiteId);
     return withRates
       ? team
-      : { ...team, workers: team.workers.map(({ rate: _money, ...worker }) => worker) };
+      : {
+          ...team,
+          workers: team.workers.map(({ rate: _money, ...worker }) => worker),
+          crew: team.crew.map(({ rate: _money, ...worker }) => worker),
+        };
   }
 }
 
@@ -60,7 +86,12 @@ export class GetTaskTeamHandler implements IQueryHandler<GetTaskTeamQuery> {
 export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorkerCommand> {
   constructor(@Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort) {}
 
-  async execute({ organizationId, taskId, data }: AssignTaskWorkerCommand): Promise<ITaskWorker> {
+  async execute({
+    organizationId,
+    taskId,
+    data,
+    changedById,
+  }: AssignTaskWorkerCommand): Promise<ITaskWorker> {
     await assignableTask(this.team, taskId);
     const worker = await this.team.findActiveWorker(data.workerId);
     if (!worker) {
@@ -79,6 +110,7 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
       workerId: data.workerId,
       payMode: data.payMode,
       rate,
+      changedById,
     });
   }
 }
@@ -124,5 +156,125 @@ export class UnlinkTaskEquipmentHandler implements ICommandHandler<UnlinkTaskEqu
     if (!(await this.team.unlinkEquipment(id))) {
       throw new ResourceNotFoundException('TaskEquipment', id);
     }
+  }
+}
+
+/**
+ * Attaches a worker to the worksite itself, on no task — the guard, the
+ * driver. By the day or the hour, the rate frozen now, the worker's own by
+ * default.
+ */
+@CommandHandler(AttachWorksiteWorkerCommand)
+export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksiteWorkerCommand> {
+  constructor(
+    @Inject(WORKSITE_PLAN_REPOSITORY_PORT) private readonly plans: WorksitePlanRepositoryPort,
+    @Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort,
+  ) {}
+
+  async execute({
+    organizationId,
+    worksiteId,
+    data,
+    changedById,
+  }: AttachWorksiteWorkerCommand): Promise<IWorksiteWorker> {
+    if (!(await this.plans.findPeriod(worksiteId))) {
+      throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    if (!isWorksitePayMode(data.payMode)) {
+      throw new WorksitePayModeException();
+    }
+    const worker = await this.team.findActiveWorker(data.workerId);
+    if (!worker) {
+      throw new WorkerNotAvailableException();
+    }
+    if (await this.team.isWorkerOnWorksite(worksiteId, data.workerId)) {
+      throw new AlreadyOnWorksiteException();
+    }
+    return this.team.attachWorker({
+      organizationId,
+      worksiteId,
+      workerId: data.workerId,
+      payMode: data.payMode,
+      // By the day or the hour, the default always exists.
+      rate: data.rate ?? defaultTaskRate(data.payMode, worker.hourlyRate)!,
+      changedById,
+    });
+  }
+}
+
+@CommandHandler(DetachWorksiteWorkerCommand)
+export class DetachWorksiteWorkerHandler implements ICommandHandler<DetachWorksiteWorkerCommand> {
+  constructor(@Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort) {}
+
+  async execute({ id }: DetachWorksiteWorkerCommand): Promise<void> {
+    if (!(await this.team.detachWorker(id))) {
+      throw new ResourceNotFoundException('WorksiteWorker', id);
+    }
+  }
+}
+
+/**
+ * The change as the history writes it: from today unless said otherwise,
+ * never before — a raise does not rewrite days already worked. The way of
+ * paying stays as it was unless it changes too.
+ */
+function rateChange(
+  assignment: PaidAssignment,
+  data: IChangeRate,
+  changedById: string | null,
+): RateChange {
+  const today = isoDay(new Date());
+  const effectiveFrom = data.effectiveFrom ?? today;
+  if (!isValidEffectiveDate(effectiveFrom, today)) {
+    throw new RateChangeInPastException();
+  }
+  return {
+    payMode: data.payMode ?? assignment.payMode,
+    rate: data.rate,
+    effectiveFrom,
+    reason: data.reason?.trim() || null,
+    changedById,
+  };
+}
+
+/**
+ * A raise on a task. The assignment keeps one row, with the latest rate; the
+ * history keeps every rate and the day it starts, and the roll call reads the
+ * rate of each day from it.
+ */
+@CommandHandler(ChangeTaskWorkerRateCommand)
+export class ChangeTaskWorkerRateHandler implements ICommandHandler<ChangeTaskWorkerRateCommand> {
+  constructor(@Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort) {}
+
+  async execute({ id, data, changedById }: ChangeTaskWorkerRateCommand): Promise<ITaskWorker> {
+    const assignment = await this.team.findTaskWorker(id);
+    if (!assignment) {
+      throw new ResourceNotFoundException('TaskWorker', id);
+    }
+    return this.team.changeTaskWorkerRate(assignment, rateChange(assignment, data, changedById));
+  }
+}
+
+/** A raise on an attachment to the worksite — by the day or the hour only. */
+@CommandHandler(ChangeWorksiteWorkerRateCommand)
+export class ChangeWorksiteWorkerRateHandler
+  implements ICommandHandler<ChangeWorksiteWorkerRateCommand>
+{
+  constructor(@Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort) {}
+
+  async execute({
+    id,
+    data,
+    changedById,
+  }: ChangeWorksiteWorkerRateCommand): Promise<IWorksiteWorker> {
+    const assignment = await this.team.findWorksiteWorker(id);
+    if (!assignment) {
+      throw new ResourceNotFoundException('WorksiteWorker', id);
+    }
+    const change = rateChange(assignment, data, changedById);
+    if (!isWorksitePayMode(change.payMode)) {
+      throw new WorksitePayModeException();
+    }
+    return this.team.changeWorksiteWorkerRate(assignment, change);
   }
 }

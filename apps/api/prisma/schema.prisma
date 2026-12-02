@@ -231,6 +231,8 @@ model Worksite {
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   members              WorksiteMember[]
+  workers              WorksiteWorker[]
+  rateChanges          WorkerRateChange[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -264,29 +266,52 @@ model Worker {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  timesheets  Timesheet[]
-  taskWorkers TaskWorker[]
+  timesheets      Timesheet[]
+  taskWorkers     TaskWorker[]
+  worksiteWorkers WorksiteWorker[]
+  rateChanges     WorkerRateChange[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
   @@schema("public")
 }
 
+/// One worker, one day, on one worksite: the daily roll call. The hours are
+/// costed on `taskId` — deduced from the worker's assignments that day, or
+/// picked by the foreman when there are several (docs/02 §1: the task ties
+/// everything). Once the day is validated it is locked: only `timesheet:correct`
+/// may change it (docs/02 §6).
 model Timesheet {
-  id          String   @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
-  worksiteId  String   @map("worksite_id") @db.Uuid
-  workerId    String   @map("worker_id") @db.Uuid
-  date        DateTime @db.Date
-  hoursWorked Decimal  @map("hours_worked") @db.Decimal(6, 2)
-  present     Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id             String    @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  worksiteId     String    @map("worksite_id") @db.Uuid
+  workerId       String    @map("worker_id") @db.Uuid
+  /// `null` when the worker is absent, or on several tasks and none was picked yet.
+  taskId         String?   @map("task_id") @db.Uuid
+  date           DateTime  @db.Date
+  hoursWorked    Decimal   @map("hours_worked") @db.Decimal(6, 2)
+  present        Boolean   @default(true)
+  /// The way of paying and the rate in force on that day, frozen when it is
+  /// recorded (docs/02 §1: « figés au moment du travail »). A raise changes the
+  /// days after it, never this one. `null` when absent.
+  payMode        PayMode?  @map("pay_mode")
+  /// In the currency's smallest unit: per hour, per day, or the task's lump sum.
+  rate           BigInt?
+  validatedAt    DateTime? @map("validated_at")
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  validatedById  String?   @map("validated_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
-  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  worksite Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  /// A task deleted from the planning leaves the day recorded, uncosted.
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_timesheets_worksite_tasks")
 
   @@unique([workerId, worksiteId, date], map: "uq_timesheets_worker_id_worksite_id_date")
-  @@index([worksiteId], map: "ix_timesheets_worksite_id")
+  @@index([organizationId], map: "ix_timesheets_organization_id")
+  @@index([worksiteId, date], map: "ix_timesheets_worksite_id_date")
+  @@index([taskId], map: "ix_timesheets_task_id")
   @@map("timesheets")
   @@schema("public")
 }
@@ -823,12 +848,14 @@ model WorksiteTask {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  worksite  Worksite        @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
-  parent    WorksiteTask?   @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
-  children  WorksiteTask[]  @relation("WorksiteTaskTree")
-  workers   TaskWorker[]
-  equipment TaskEquipment[]
-  materials TaskMaterial[]
+  worksite    Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
+  parent      WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  children    WorksiteTask[]     @relation("WorksiteTaskTree")
+  workers     TaskWorker[]
+  equipment   TaskEquipment[]
+  materials   TaskMaterial[]
+  timesheets  Timesheet[]
+  rateChanges WorkerRateChange[]
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
@@ -886,6 +913,80 @@ model TaskWorker {
   @@index([organizationId], map: "ix_task_workers_organization_id")
   @@index([workerId], map: "ix_task_workers_worker_id")
   @@map("task_workers")
+  @@schema("public")
+}
+
+/// What a change of rate is about.
+enum RateChangeScope {
+  worker
+  worksite
+  task
+
+  @@map("rate_change_scope")
+  @@schema("public")
+}
+
+/// A worker's rate history: every rate set or changed — on their file, a
+/// worksite they are attached to, or a task they are on — and the first day it
+/// applies. The first line of each is the rate they started on. It is the
+/// source the roll call reads the rate of a day from, and what the worker's
+/// file shows as the history of their raises.
+///
+/// Kept apart from the association tables on purpose: an attachment or an
+/// assignment keeps one row, with the latest rate, and can be removed; its
+/// history cannot. `assignmentId` therefore has no foreign key.
+model WorkerRateChange {
+  id             String          @id(map: "pk_worker_rate_changes") @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  workerId       String          @map("worker_id") @db.Uuid
+  scope          RateChangeScope
+  worksiteId     String?         @map("worksite_id") @db.Uuid
+  taskId         String?         @map("task_id") @db.Uuid
+  /// The `task_workers` or `worksite_workers` row, which may since be gone.
+  assignmentId   String?         @map("assignment_id") @db.Uuid
+  payMode        PayMode         @map("pay_mode")
+  /// In the currency's smallest unit. `null` on the first line.
+  previousRate   BigInt?         @map("previous_rate")
+  rate           BigInt
+  effectiveFrom  DateTime        @map("effective_from") @db.Date
+  reason         String?
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  changedById    String?         @map("changed_by_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worker_rate_changes_workers")
+  worksite Worksite?     @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worker_rate_changes_worksites")
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_worker_rate_changes_worksite_tasks")
+
+  @@index([organizationId], map: "ix_worker_rate_changes_organization_id")
+  @@index([workerId], map: "ix_worker_rate_changes_worker_id")
+  @@index([assignmentId], map: "ix_worker_rate_changes_assignment_id")
+  @@map("worker_rate_changes")
+  @@schema("public")
+}
+
+/// A worker attached to the worksite itself, on no task: the guard, the
+/// driver, the labourer « on the site ». Their days are costed on the worksite
+/// as general costs, like an expense on no task (docs/02 §6). Paid by the day
+/// or the hour — a lump sum needs a task to be agreed for. The rate is frozen
+/// when attached, in the currency's smallest unit.
+model WorksiteWorker {
+  id             String   @id(map: "pk_worksite_workers") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  payMode        PayMode  @map("pay_mode")
+  rate           BigInt
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_workers_worksites")
+  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worksite_workers_workers")
+
+  @@unique([worksiteId, workerId], map: "uq_worksite_workers_worksite_id_worker_id")
+  @@index([organizationId], map: "ix_worksite_workers_organization_id")
+  @@index([workerId], map: "ix_worksite_workers_worker_id")
+  @@map("worksite_workers")
   @@schema("public")
 }
 

@@ -1,0 +1,49 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { BadRequestException, PipeTransform } from '@nestjs/common';
+import { IsBoolean, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IRecordAttendance, MAX_WORK_HOURS } from '@chantia/shared';
+
+/**
+ * A `YYYY-MM-DD` day of the calendar, checked to exist: « 2026-02-31 » is
+ * refused rather than rolled over into March.
+ *
+ * A pipe on the one parameter rather than a DTO over `@Param()`: the global
+ * `ValidationPipe` forbids unknown properties, and the route's other
+ * parameters (`worksiteId`, `workerId`) would be refused.
+ */
+export class ParseDayPipe implements PipeTransform<string, string> {
+  transform(value: string): string {
+    const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00.000Z`) : NaN;
+    // `toISOString` throws on an invalid date: check it parsed before reading it back.
+    const valid = !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+    if (!valid) {
+      throw new BadRequestException('date must be a day of the calendar, YYYY-MM-DD');
+    }
+    return value;
+  }
+}
+
+export class RecordAttendanceDto implements IRecordAttendance {
+  @ApiProperty()
+  @IsBoolean()
+  present: boolean;
+
+  @ApiPropertyOptional({ description: 'A full day when present and omitted; ignored when absent.' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_WORK_HOURS)
+  @IsOptional()
+  hours?: number;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Omitted: deduced from the worker’s tasks that day. `null`: on the worksite, on no ' +
+      'task — a general cost. Needed when the worker is on several tasks.',
+  })
+  // `IsOptional` lets `null` through untouched: it is a choice, not a missing value.
+  @IsUUID()
+  @IsOptional()
+  taskId?: string | null;
+}

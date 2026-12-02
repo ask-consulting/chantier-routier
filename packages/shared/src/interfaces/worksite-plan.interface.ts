@@ -105,9 +105,34 @@ export interface ITaskEquipment {
 }
 
 /** Everybody and everything on the tasks of one worksite. */
+/**
+ * A worker attached to the worksite itself, on no task — the guard, the
+ * driver. Their days are costed on the worksite as general costs. `rate` is
+ * withheld from whoever cannot read budgets.
+ */
+export interface IWorksiteWorker {
+  id: string;
+  worksiteId: string;
+  workerId: string;
+  workerName: string;
+  qualification: string | null;
+  /** By the day or the hour only: a lump sum needs a task. */
+  payMode: PayMode;
+  rate?: number;
+}
+
+export interface IAttachWorksiteWorker {
+  workerId: string;
+  payMode: PayMode;
+  /** The worker's rate by default. */
+  rate?: number;
+}
+
 export interface ITaskTeam {
   workers: ITaskWorker[];
   equipment: ITaskEquipment[];
+  /** The workers attached to the worksite on no task. */
+  crew: IWorksiteWorker[];
 }
 
 export interface IAssignTaskWorker {

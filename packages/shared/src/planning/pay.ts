@@ -18,3 +18,12 @@ export function defaultTaskRate(payMode: PayMode, hourlyRate: number): number | 
       return null;
   }
 }
+
+/**
+ * Whether a worker can be paid this way while attached to the worksite on no
+ * task: by the day or the hour. A lump sum is agreed for a task, and there is
+ * none.
+ */
+export function isWorksitePayMode(payMode: PayMode): boolean {
+  return payMode === PayMode.DAY || payMode === PayMode.HOUR;
+}

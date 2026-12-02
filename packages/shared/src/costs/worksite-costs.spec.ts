@@ -5,15 +5,28 @@ import {
   calculateExpensesCost,
   calculateLaborCost,
 } from './worksite-costs';
+import { PayMode } from '../enums/plan.enums';
+
+/** A day worked by the hour, at the rate frozen on it. */
+const hour = (hours: number, rate: number) => ({ present: true, hours, payMode: PayMode.HOUR, rate });
 
 describe('calculateLaborCost', () => {
-  it('sums hoursWorked × hourlyRate', () => {
+  it('sums each day at its own frozen rate', () => {
     expect(
       calculateLaborCost([
-        { hoursWorked: 8, hourlyRate: 20 },
-        { hoursWorked: 4, hourlyRate: 25 },
+        hour(8, 20),
+        hour(4, 25),
       ]),
     ).toBe(260);
+  });
+
+  it('pays a day rate for a full day, and nothing for an absence', () => {
+    expect(
+      calculateLaborCost([
+        { present: true, hours: 8, payMode: PayMode.DAY, rate: 128_000 },
+        { present: false, hours: 0, payMode: PayMode.DAY, rate: 128_000 },
+      ]),
+    ).toBe(128_000);
   });
 
   it('returns 0 with no timesheet', () => {
@@ -31,7 +44,7 @@ describe('calculateActualCost', () => {
   it('adds labor and expenses and computes budget variance', () => {
     const result = calculateActualCost({
       worksiteId: 'w1',
-      timesheets: [{ hoursWorked: 10, hourlyRate: 20 }],
+      timesheets: [hour(10, 20)],
       expenses: [{ amount: 300 }],
       totalBudget: 1000,
     });
@@ -55,7 +68,7 @@ describe('calculateActualCost', () => {
   it('detects a budget overrun (negative variance)', () => {
     const result = calculateActualCost({
       worksiteId: 'w1',
-      timesheets: [{ hoursWorked: 100, hourlyRate: 30 }],
+      timesheets: [hour(100, 30)],
       expenses: [{ amount: 500 }],
       totalBudget: 1000,
     });
@@ -72,7 +85,7 @@ describe('the equipment in a worksite’s cost', () => {
   it('adds up with labour and expenses, against the budget', () => {
     const costs = calculateActualCost({
       worksiteId: 'w-1',
-      timesheets: [{ hoursWorked: 10, hourlyRate: 20 }],
+      timesheets: [hour(10, 20)],
       expenses: [{ amount: 300 }],
       equipment: [{ cost: 900 }],
       totalBudget: 2_000,
@@ -92,8 +105,8 @@ describe('the equipment in a worksite’s cost', () => {
   it('rounds labour once per line, to a whole millime', () => {
     expect(
       calculateLaborCost([
-        { hoursWorked: 7.25, hourlyRate: 3333 },
-        { hoursWorked: 7.25, hourlyRate: 3333 },
+        hour(7.25, 3333),
+        hour(7.25, 3333),
       ]),
     ).toBe(48328);
   });

@@ -6,6 +6,7 @@ import { DeleteWorkerHandler } from './application/commands/delete-worker.handle
 import { UpdateWorkerHandler } from './application/commands/update-worker.handler';
 import { GetWorkerByIdHandler } from './application/queries/get-worker-by-id.handler';
 import { GetWorkersHandler } from './application/queries/get-workers.handler';
+import { GetWorkerRateHistoryHandler } from './application/queries/get-worker-rate-history.handler';
 import { WORKER_REPOSITORY_PORT } from './domain/ports/worker-repository.port';
 import { WorkerRepository } from './infrastructure/repositories/worker.repository';
 import { WorkerController } from './presentation/controllers/worker.controller';
@@ -16,6 +17,7 @@ const Handlers = [
   DeleteWorkerHandler,
   GetWorkersHandler,
   GetWorkerByIdHandler,
+  GetWorkerRateHistoryHandler,
 ];
 
 @Module({

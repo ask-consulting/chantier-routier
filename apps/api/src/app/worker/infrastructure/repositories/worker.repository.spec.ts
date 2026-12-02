@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
+import { WorkerMapper } from '../mappers/worker.mapper';
 import { WorkerRepository } from './worker.repository';
 
 /**
@@ -33,11 +34,25 @@ function setup(rows: unknown[] = []) {
   // each test is checking.
   const upsert = vi.fn(async () => rows[0] ?? row());
 
+  const historyCreate = vi.fn(async () => ({}));
+  const historyFindMany = vi.fn(async () => [] as unknown[]);
+  const $transaction = vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations));
   const prisma = {
     worker: { findMany, count, findUnique, upsert },
+    workerRateChange: { create: historyCreate, findMany: historyFindMany },
+    $transaction,
   } as unknown as TenantPrismaClient;
 
-  return { findMany, count, findUnique, upsert, repository: new WorkerRepository(prisma) };
+  return {
+    findMany,
+    count,
+    findUnique,
+    upsert,
+    historyCreate,
+    historyFindMany,
+    $transaction,
+    repository: new WorkerRepository(prisma),
+  };
 }
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -149,5 +164,65 @@ describe('WorkerRepository, the rest of the port', () => {
     // repository's, but the seam a wrong `toPersistence` breaks silently.
     const { create } = upsert.mock.calls[0][0] as { create: { deletedAt: Date | null } };
     expect(create.deletedAt).toEqual(deletedAt);
+  });
+});
+
+describe('WorkerRepository, the rate history', () => {
+  it('writes a change of rate with the worker, in one transaction, by the hour from today', async () => {
+    const { repository, historyCreate, $transaction } = setup();
+    const worker = WorkerMapper.toDomain(row());
+
+    await repository.save(worker, { previousRate: 16, changedById: 'u' });
+
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(historyCreate.mock.calls[0]?.[0]).toMatchObject({
+      data: {
+        organizationId: 'org-1',
+        workerId: 'worker-1',
+        scope: 'worker',
+        payMode: 'hour',
+        previousRate: 16,
+        changedById: 'u',
+      },
+    });
+  });
+
+  it('writes no history without a change of rate', async () => {
+    const { repository, historyCreate, $transaction } = setup();
+
+    await repository.save(WorkerMapper.toDomain(row()));
+
+    expect($transaction).not.toHaveBeenCalled();
+    expect(historyCreate).not.toHaveBeenCalled();
+  });
+
+  it('lists the history latest first, with where each rate applies', async () => {
+    const { repository, historyFindMany } = setup();
+    historyFindMany.mockResolvedValue([
+      {
+        id: 'r',
+        workerId: 'worker-1',
+        scope: 'task',
+        worksiteId: 'ws',
+        taskId: 't',
+        payMode: 'day',
+        previousRate: 128000n,
+        rate: 140000n,
+        effectiveFrom: new Date('2026-12-16T00:00:00Z'),
+        reason: null,
+        changedById: null,
+        createdAt: new Date('2026-12-02T00:00:00Z'),
+        worksite: { name: 'Route RR 117' },
+        task: { label: 'Bordures' },
+      },
+    ]);
+
+    const history = await repository.listRateHistory('worker-1');
+
+    expect(history[0]).toMatchObject({ taskLabel: 'Bordures', previousRate: 128000, rate: 140000 });
+    expect(historyFindMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { workerId: 'worker-1' },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    });
   });
 });

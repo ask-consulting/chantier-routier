@@ -8,9 +8,11 @@ describe('TENANT_SCOPED_MODELS', () => {
     expect(TENANT_SCOPED_MODELS.has('Worksite')).toBe(true);
     expect(TENANT_SCOPED_MODELS.has('Worker')).toBe(true);
     expect(TENANT_SCOPED_MODELS.has('User')).toBe(true);
+    // Gained the column with the roll call (2 December 2026): read on its own,
+    // it has to be filtered on its own.
+    expect(TENANT_SCOPED_MODELS.has('Timesheet')).toBe(true);
 
     // No such column: reached through a filtered parent, by schema design.
-    expect(TENANT_SCOPED_MODELS.has('Timesheet')).toBe(false);
     expect(TENANT_SCOPED_MODELS.has('Expense')).toBe(false);
     expect(TENANT_SCOPED_MODELS.has('RefreshToken')).toBe(false);
 
