@@ -1,13 +1,22 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { defaultTaskRate, ITaskTeam, ITaskWorker, PlanNodeLevel } from '@chantia/shared';
+import {
+  defaultTaskRate,
+  isWorksitePayMode,
+  ITaskTeam,
+  ITaskWorker,
+  IWorksiteWorker,
+  PlanNodeLevel,
+} from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AlreadyOnTaskException,
+  AlreadyOnWorksiteException,
   EquipmentNotOnWorksiteException,
   TaskNotAssignableException,
   TaskRateRequiredException,
   WorkerNotAvailableException,
+  WorksitePayModeException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { TASK_TEAM_PORT, TaskTeamPort } from '../domain/ports/task-team.port';
 import {
@@ -16,6 +25,8 @@ import {
 } from '../domain/ports/worksite-plan-repository.port';
 import {
   AssignTaskWorkerCommand,
+  AttachWorksiteWorkerCommand,
+  DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
   RemoveTaskWorkerCommand,
@@ -48,7 +59,11 @@ export class GetTaskTeamHandler implements IQueryHandler<GetTaskTeamQuery> {
     const team = await this.team.findTeam(worksiteId);
     return withRates
       ? team
-      : { ...team, workers: team.workers.map(({ rate: _money, ...worker }) => worker) };
+      : {
+          ...team,
+          workers: team.workers.map(({ rate: _money, ...worker }) => worker),
+          crew: team.crew.map(({ rate: _money, ...worker }) => worker),
+        };
   }
 }
 
@@ -123,6 +138,58 @@ export class UnlinkTaskEquipmentHandler implements ICommandHandler<UnlinkTaskEqu
   async execute({ id }: UnlinkTaskEquipmentCommand): Promise<void> {
     if (!(await this.team.unlinkEquipment(id))) {
       throw new ResourceNotFoundException('TaskEquipment', id);
+    }
+  }
+}
+
+/**
+ * Attaches a worker to the worksite itself, on no task — the guard, the
+ * driver. By the day or the hour, the rate frozen now, the worker's own by
+ * default.
+ */
+@CommandHandler(AttachWorksiteWorkerCommand)
+export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksiteWorkerCommand> {
+  constructor(
+    @Inject(WORKSITE_PLAN_REPOSITORY_PORT) private readonly plans: WorksitePlanRepositoryPort,
+    @Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort,
+  ) {}
+
+  async execute({
+    organizationId,
+    worksiteId,
+    data,
+  }: AttachWorksiteWorkerCommand): Promise<IWorksiteWorker> {
+    if (!(await this.plans.findPeriod(worksiteId))) {
+      throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    if (!isWorksitePayMode(data.payMode)) {
+      throw new WorksitePayModeException();
+    }
+    const worker = await this.team.findActiveWorker(data.workerId);
+    if (!worker) {
+      throw new WorkerNotAvailableException();
+    }
+    if (await this.team.isWorkerOnWorksite(worksiteId, data.workerId)) {
+      throw new AlreadyOnWorksiteException();
+    }
+    return this.team.attachWorker({
+      organizationId,
+      worksiteId,
+      workerId: data.workerId,
+      payMode: data.payMode,
+      // By the day or the hour, the default always exists.
+      rate: data.rate ?? defaultTaskRate(data.payMode, worker.hourlyRate)!,
+    });
+  }
+}
+
+@CommandHandler(DetachWorksiteWorkerCommand)
+export class DetachWorksiteWorkerHandler implements ICommandHandler<DetachWorksiteWorkerCommand> {
+  constructor(@Inject(TASK_TEAM_PORT) private readonly team: TaskTeamPort) {}
+
+  async execute({ id }: DetachWorksiteWorkerCommand): Promise<void> {
+    if (!(await this.team.detachWorker(id))) {
+      throw new ResourceNotFoundException('WorksiteWorker', id);
     }
   }
 }

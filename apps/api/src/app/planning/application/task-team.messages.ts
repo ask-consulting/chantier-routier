@@ -1,4 +1,4 @@
-import { IAssignTaskWorker } from '@chantia/shared';
+import { IAssignTaskWorker, IAttachWorksiteWorker } from '@chantia/shared';
 
 export class GetTaskTeamQuery {
   constructor(
@@ -29,5 +29,17 @@ export class LinkTaskEquipmentCommand {
 }
 
 export class UnlinkTaskEquipmentCommand {
+  constructor(public readonly id: string) {}
+}
+
+export class AttachWorksiteWorkerCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly worksiteId: string,
+    public readonly data: IAttachWorksiteWorker,
+  ) {}
+}
+
+export class DetachWorksiteWorkerCommand {
   constructor(public readonly id: string) {}
 }

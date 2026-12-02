@@ -1,4 +1,4 @@
-import { ITaskTeam, ITaskWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
+import { ITaskTeam, ITaskWorker, IWorksiteWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
 
 export const TASK_TEAM_PORT = Symbol('TASK_TEAM_PORT');
 
@@ -27,4 +27,15 @@ export interface TaskTeamPort {
     equipmentAssignmentId: string,
   ): Promise<void>;
   unlinkEquipment(id: string): Promise<boolean>;
+  isWorkerOnWorksite(worksiteId: string, workerId: string): Promise<boolean>;
+  /** Attaches a worker to the worksite itself, on no task. */
+  attachWorker(row: {
+    organizationId: string;
+    worksiteId: string;
+    workerId: string;
+    payMode: PayMode;
+    rate: number;
+  }): Promise<IWorksiteWorker>;
+  /** `false` when there was nothing of the caller's to detach. */
+  detachWorker(id: string): Promise<boolean>;
 }

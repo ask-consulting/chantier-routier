@@ -1,9 +1,11 @@
 /**
  * The daily roll call of a worksite: who was there, how long, on which task.
  *
- * One row per worker and day on a worksite (`timesheets`). The task is
- * deduced from the worker's assignments that day; when there are several the
- * foreman picks one — the cost of an hour always lands on a task (docs/02 §1).
+ * One row per worker and day on a worksite (`timesheets`). Everybody attached
+ * to the worksite or to one of its tasks is on it. The task is deduced from
+ * the worker's assignments that day, picked by the foreman when there are
+ * several, and absent for somebody on no task — the day is then a general cost
+ * of the worksite, like an expense on no task (docs/02 §6).
  */
 
 export interface IAttendanceTask {
@@ -18,9 +20,12 @@ export interface IAttendanceEntry {
   /** `null` until somebody records this worker for the day. */
   present: boolean | null;
   hours: number | null;
-  /** The task the day is costed on — recorded, or deduced when there is only one. */
+  /**
+   * The task the day is costed on — recorded, or deduced when there is only
+   * one. `null` on a present worker: the worksite itself, a general cost.
+   */
   taskId: string | null;
-  /** The tasks this worker is on that day: what the foreman picks from. */
+  /** The tasks this worker is on that day: what the foreman picks from. Empty for the worksite's own crew. */
   tasks: IAttendanceTask[];
 }
 
@@ -38,6 +43,9 @@ export interface IRecordAttendance {
   present: boolean;
   /** Defaults to a full day when present, zero when absent. */
   hours?: number;
-  /** Required only when the worker is on several tasks that day. */
+  /**
+   * Left out: deduced. `null`: on the worksite, on no task. Needed when the
+   * worker is on several tasks that day.
+   */
   taskId?: string | null;
 }

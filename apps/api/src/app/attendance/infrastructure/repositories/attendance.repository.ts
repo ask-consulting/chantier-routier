@@ -49,8 +49,16 @@ export class AttendanceRepository implements AttendancePort {
   }
 
   async findRoster(worksiteId: string): Promise<RosterRow[]> {
-    const assignments = await this.prisma.taskWorker.findMany({
-      where: { task: { worksiteId }, worker: { active: true, deletedAt: null } },
+    const live = { active: true, deletedAt: null };
+    const [crew, assignments] = await Promise.all([
+      // Attached to the worksite on no task: on the roll call with no task.
+      this.prisma.worksiteWorker.findMany({
+        where: { worksiteId, worker: live },
+        include: { worker: { select: { name: true, qualification: true } } },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.taskWorker.findMany({
+      where: { task: { worksiteId }, worker: live },
       include: {
         worker: { select: { name: true, qualification: true } },
         task: {
@@ -66,8 +74,17 @@ export class AttendanceRepository implements AttendancePort {
         },
       },
       orderBy: { createdAt: 'asc' },
-    });
+      }),
+    ]);
     const byWorker = new Map<string, RosterRow>();
+    for (const row of crew) {
+      byWorker.set(row.workerId, {
+        workerId: row.workerId,
+        workerName: row.worker.name,
+        qualification: row.worker.qualification,
+        tasks: [],
+      });
+    }
     for (const row of assignments) {
       const worker =
         byWorker.get(row.workerId) ??

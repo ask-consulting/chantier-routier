@@ -2,7 +2,10 @@ import type { DatedTask } from '@chantia/shared';
 
 export const ATTENDANCE_PORT = Symbol('ATTENDANCE_PORT');
 
-/** A worker on the roll call: somebody assigned to a task of the worksite. */
+/**
+ * A worker on the roll call: attached to the worksite itself, assigned to one
+ * of its tasks, or both.
+ */
 export interface RosterRow {
   workerId: string;
   workerName: string;

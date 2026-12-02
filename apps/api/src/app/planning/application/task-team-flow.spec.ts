@@ -3,13 +3,17 @@ import { PayMode, PlanNodeLevel } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AlreadyOnTaskException,
+  AlreadyOnWorksiteException,
   EquipmentNotOnWorksiteException,
   TaskNotAssignableException,
   TaskRateRequiredException,
   WorkerNotAvailableException,
+  WorksitePayModeException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import {
   AssignTaskWorkerHandler,
+  AttachWorksiteWorkerHandler,
+  DetachWorksiteWorkerHandler,
   GetTaskTeamHandler,
   LinkTaskEquipmentHandler,
   RemoveTaskWorkerHandler,
@@ -17,6 +21,8 @@ import {
 } from './task-team.handlers';
 import {
   AssignTaskWorkerCommand,
+  AttachWorksiteWorkerCommand,
+  DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
   RemoveTaskWorkerCommand,
@@ -34,6 +40,9 @@ const team = {
   isEquipmentOnTask: vi.fn(),
   linkEquipment: vi.fn(),
   unlinkEquipment: vi.fn(),
+  isWorkerOnWorksite: vi.fn(),
+  attachWorker: vi.fn(),
+  detachWorker: vi.fn(),
 };
 const plans = {
   findPeriod: vi.fn(),
@@ -162,6 +171,17 @@ describe('reading who works on the tasks', () => {
       },
     ],
     equipment: [],
+    crew: [
+      {
+        id: 'c',
+        worksiteId: 'ws',
+        workerId: 'g',
+        workerName: 'Gardien',
+        qualification: null,
+        payMode: PayMode.DAY,
+        rate: 40000,
+      },
+    ],
   };
 
   it('shows rates to whoever reads budgets, and to nobody else', async () => {
@@ -172,15 +192,65 @@ describe('reading who works on the tasks', () => {
       'rate',
       52000,
     );
-    expect((await read.execute(new GetTaskTeamQuery('ws', false))).workers[0]).not.toHaveProperty(
-      'rate',
-    );
+    const withheld = await read.execute(new GetTaskTeamQuery('ws', false));
+    expect(withheld.workers[0]).not.toHaveProperty('rate');
+    expect(withheld.crew[0]).not.toHaveProperty('rate');
   });
 
   it('answers 404 for a worksite the caller cannot see', async () => {
     plans.findPeriod.mockResolvedValue(null);
 
     await expect(read.execute(new GetTaskTeamQuery('x', true))).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+  });
+});
+
+describe('attaching a worker to the worksite, on no task', () => {
+  const attach = new AttachWorksiteWorkerHandler(plans, team);
+  const run = (data: object) =>
+    attach.execute(new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', ...data } as never));
+
+  beforeEach(() => {
+    plans.findPeriod.mockResolvedValue({ start: null, end: null });
+    team.isWorkerOnWorksite.mockResolvedValue(false);
+    team.attachWorker.mockImplementation(async (row) => row);
+  });
+
+  it('pays by the day or the hour, the worker’s rate by default, an agreed one otherwise', async () => {
+    await run({ payMode: PayMode.DAY });
+    await run({ payMode: PayMode.HOUR, rate: 7000 });
+
+    expect(team.attachWorker.mock.calls.map((call) => [call[0].payMode, call[0].rate])).toEqual([
+      [PayMode.DAY, 52000],
+      [PayMode.HOUR, 7000],
+    ]);
+    expect(team.attachWorker.mock.calls[0]?.[0]).toMatchObject({ organizationId: 'org', worksiteId: 'ws' });
+  });
+
+  it('refuses a lump sum: there is no task to agree it for', async () => {
+    await expect(run({ payMode: PayMode.TASK, rate: 1000 })).rejects.toBeInstanceOf(
+      WorksitePayModeException,
+    );
+  });
+
+  it('refuses an unknown worksite, an unknown worker, and a second attachment', async () => {
+    plans.findPeriod.mockResolvedValueOnce(null);
+    await expect(run({ payMode: PayMode.DAY })).rejects.toBeInstanceOf(ResourceNotFoundException);
+
+    team.findActiveWorker.mockResolvedValueOnce(null);
+    await expect(run({ payMode: PayMode.DAY })).rejects.toBeInstanceOf(WorkerNotAvailableException);
+
+    team.isWorkerOnWorksite.mockResolvedValueOnce(true);
+    await expect(run({ payMode: PayMode.DAY })).rejects.toBeInstanceOf(AlreadyOnWorksiteException);
+  });
+
+  it('detaches, and says so when there was nothing to detach', async () => {
+    const detach = new DetachWorksiteWorkerHandler(team);
+    team.detachWorker.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await detach.execute(new DetachWorksiteWorkerCommand('c'));
+    await expect(detach.execute(new DetachWorksiteWorkerCommand('x'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
   });

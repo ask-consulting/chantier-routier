@@ -231,6 +231,7 @@ model Worksite {
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   members              WorksiteMember[]
+  workers              WorksiteWorker[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -264,8 +265,9 @@ model Worker {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  timesheets  Timesheet[]
-  taskWorkers TaskWorker[]
+  timesheets      Timesheet[]
+  taskWorkers     TaskWorker[]
+  worksiteWorkers WorksiteWorker[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -902,6 +904,31 @@ model TaskWorker {
   @@index([organizationId], map: "ix_task_workers_organization_id")
   @@index([workerId], map: "ix_task_workers_worker_id")
   @@map("task_workers")
+  @@schema("public")
+}
+
+/// A worker attached to the worksite itself, on no task: the guard, the
+/// driver, the labourer « on the site ». Their days are costed on the worksite
+/// as general costs, like an expense on no task (docs/02 §6). Paid by the day
+/// or the hour — a lump sum needs a task to be agreed for. The rate is frozen
+/// when attached, in the currency's smallest unit.
+model WorksiteWorker {
+  id             String   @id(map: "pk_worksite_workers") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  payMode        PayMode  @map("pay_mode")
+  rate           BigInt
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_workers_worksites")
+  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worksite_workers_workers")
+
+  @@unique([worksiteId, workerId], map: "uq_worksite_workers_worksite_id_worker_id")
+  @@index([organizationId], map: "ix_worksite_workers_organization_id")
+  @@index([workerId], map: "ix_worksite_workers_worker_id")
+  @@map("worksite_workers")
   @@schema("public")
 }
 

@@ -11,16 +11,29 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ITaskTeam, ITaskWorker, Permission, roleHasPermission, UserRole } from '@chantia/shared';
+import {
+  ITaskTeam,
+  ITaskWorker,
+  IWorksiteWorker,
+  Permission,
+  roleHasPermission,
+  UserRole,
+} from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   AssignTaskWorkerCommand,
+  AttachWorksiteWorkerCommand,
+  DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
   RemoveTaskWorkerCommand,
   UnlinkTaskEquipmentCommand,
 } from '../../application/task-team.messages';
-import { AssignTaskWorkerDto, LinkTaskEquipmentDto } from '../dto/task-team.dto';
+import {
+  AssignTaskWorkerDto,
+  AttachWorksiteWorkerDto,
+  LinkTaskEquipmentDto,
+} from '../dto/task-team.dto';
 
 /** Who and what works on each task of a worksite. */
 @ApiTags('Planning')
@@ -94,5 +107,29 @@ export class TaskTeamController {
   @ApiOperation({ summary: 'Take a machine off a task' })
   async unlinkEquipment(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.commandBus.execute(new UnlinkTaskEquipmentCommand(id));
+  }
+
+  @Post('worksites/:worksiteId/workers')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({ summary: 'Attach a worker to the worksite itself, on no task' })
+  @ApiResponse({ status: 201, description: 'Attached' })
+  @ApiResponse({ status: 400, description: 'By the task, or an unknown worker' })
+  @ApiResponse({ status: 409, description: 'Already attached to this worksite' })
+  async attachWorker(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Body() dto: AttachWorksiteWorkerDto,
+  ): Promise<IWorksiteWorker> {
+    return this.commandBus.execute<AttachWorksiteWorkerCommand, IWorksiteWorker>(
+      new AttachWorksiteWorkerCommand(organizationId, worksiteId, dto),
+    );
+  }
+
+  @Delete('worksite-workers/:id')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Detach a worker from the worksite' })
+  async detachWorker(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.commandBus.execute(new DetachWorksiteWorkerCommand(id));
   }
 }

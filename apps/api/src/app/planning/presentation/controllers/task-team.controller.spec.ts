@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayMode, UserRole } from '@chantia/shared';
 import {
   AssignTaskWorkerCommand,
+  AttachWorksiteWorkerCommand,
+  DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
   RemoveTaskWorkerCommand,
@@ -34,12 +36,16 @@ describe('the task team routes', () => {
     await controller.removeWorker('a');
     await controller.linkEquipment('org', 't', { equipmentAssignmentId: 'b' });
     await controller.unlinkEquipment('l');
+    await controller.attachWorker('org', 'ws', { workerId: 'g', payMode: PayMode.DAY });
+    await controller.detachWorker('c');
 
     expect(command.mock.calls.map((call) => call[0])).toEqual([
       new AssignTaskWorkerCommand('org', 't', data),
       new RemoveTaskWorkerCommand('a'),
       new LinkTaskEquipmentCommand('org', 't', 'b'),
       new UnlinkTaskEquipmentCommand('l'),
+      new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY }),
+      new DetachWorksiteWorkerCommand('c'),
     ]);
   });
 });

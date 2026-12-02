@@ -34,8 +34,12 @@ const DAY = '2026-11-20';
 const FOREMAN = { id: 'u-foreman', role: UserRole.FOREMAN };
 const ADMIN = { id: 'u-admin', role: UserRole.ADMIN };
 
-/** Karim on one task that day; Sami on two; Hedi on a task that ended last month. */
+/**
+ * Karim on one task that day; Sami on two; Hedi on a task that ended last
+ * month; Nabil, the driver, attached to the worksite on no task.
+ */
 const ROSTER: RosterRow[] = [
+  { workerId: 'nabil', workerName: 'Nabil Ayari', qualification: 'Chauffeur', tasks: [] },
   {
     workerId: 'karim',
     workerName: 'Karim Ben Salah',
@@ -90,9 +94,12 @@ describe('the roll call of a day', () => {
     expect(day.entries.map((entry) => [entry.workerName, entry.present, entry.taskId])).toEqual([
       ['Hedi Jaziri', null, 'fouilles'],
       ['Karim Ben Salah', null, 'base'],
+      ['Nabil Ayari', null, null],
       ['Sami Gharbi', null, null],
     ]);
-    expect(day.entries[2]?.tasks.map((task) => task.id)).toEqual(['base', 'bordures']);
+    expect(day.entries[3]?.tasks.map((task) => task.id)).toEqual(['base', 'bordures']);
+    // The worksite's own crew: on the roll call, with no task to pick from.
+    expect(day.entries[2]?.tasks).toEqual([]);
   });
 
   it('shows what was recorded, and keeps somebody since taken off every task', async () => {
@@ -181,6 +188,18 @@ describe('tapping a worker', () => {
     ]);
   });
 
+  it('puts the worksite’s own crew on the worksite itself, a general cost', async () => {
+    await record('nabil', { present: true });
+
+    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ workerId: 'nabil', taskId: null, hours: 8 });
+  });
+
+  it('takes « no task » as a choice, even for a worker who has one', async () => {
+    await record('karim', { present: true, taskId: null });
+
+    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ workerId: 'karim', taskId: null });
+  });
+
   it('records the absent with no hours and no task', async () => {
     await record('karim', { present: false, hours: 8, taskId: 'base' });
 
@@ -229,7 +248,11 @@ describe('validating the day', () => {
 
     await validate();
 
-    expect(port.validateDay).toHaveBeenCalledWith('org', 'ws', DAY, 'u-foreman', ['sami', 'hedi']);
+    expect(port.validateDay).toHaveBeenCalledWith('org', 'ws', DAY, 'u-foreman', [
+      'nabil',
+      'sami',
+      'hedi',
+    ]);
   });
 
   it('changes nothing on a day already validated', async () => {
@@ -251,6 +274,7 @@ describe('assembleDay', () => {
     expect(day.entries.map((entry) => entry.workerName)).toEqual([
       'Hedi Jaziri',
       'Karim Ben Salah',
+      'Nabil Ayari',
       'Sami Gharbi',
     ]);
   });

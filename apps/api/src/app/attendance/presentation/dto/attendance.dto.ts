@@ -38,8 +38,11 @@ export class RecordAttendanceDto implements IRecordAttendance {
   @ApiPropertyOptional({
     format: 'uuid',
     nullable: true,
-    description: 'Needed only when the worker is on several tasks that day; deduced otherwise.',
+    description:
+      'Omitted: deduced from the worker’s tasks that day. `null`: on the worksite, on no ' +
+      'task — a general cost. Needed when the worker is on several tasks.',
   })
+  // `IsOptional` lets `null` through untouched: it is a choice, not a missing value.
   @IsUUID()
   @IsOptional()
   taskId?: string | null;

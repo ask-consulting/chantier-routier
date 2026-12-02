@@ -67,7 +67,8 @@ export class GetAttendanceDayHandler implements IQueryHandler<GetAttendanceDayQu
 /**
  * One tap of the roll call: a worker present or absent, for how long, on
  * which task. The task is deduced when the worker is on a single one that
- * day; a task named explicitly must be one of theirs on this worksite.
+ * day; a task named explicitly must be one of theirs on this worksite; `null`
+ * puts the day on the worksite itself, as a general cost.
  */
 @CommandHandler(RecordAttendanceCommand)
 export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
@@ -92,10 +93,13 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       throw new AttendanceDayLockedException();
     }
 
+    // `null` is a choice — the day on the worksite, on no task, a general
+    // cost; left out, the task is deduced. A worker on no task at all always
+    // lands on the worksite.
     let taskId: string | null = null;
-    if (data.present) {
+    if (data.present && data.taskId !== null) {
       const assigned = worker?.tasks ?? [];
-      if (data.taskId) {
+      if (data.taskId !== undefined) {
         if (!assigned.some((task) => task.id === data.taskId)) {
           throw new TaskNotForWorkerException();
         }

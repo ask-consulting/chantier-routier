@@ -9,6 +9,7 @@ const prisma = {
   taskWorker: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   taskEquipment: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   equipmentAssignment: { findFirst: vi.fn() },
+  worksiteWorker: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
 };
 const repository = new TaskTeamRepository(prisma as unknown as TenantPrismaClient);
 const workerRow = {
@@ -20,7 +21,10 @@ const workerRow = {
   worker: { name: 'Karim', qualification: 'Maçon' },
 };
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  prisma.worksiteWorker.findMany.mockResolvedValue([]);
+});
 
 describe('TaskTeamRepository', () => {
   it('reads a task and an active worker, and nothing else', async () => {
@@ -121,5 +125,48 @@ describe('TaskTeamRepository', () => {
       worksiteTaskId: 't',
       equipmentAssignmentId: 'b',
     });
+  });
+
+  it('reads, attaches, counts and detaches the worksite’s own crew', async () => {
+    const crewRow = {
+      id: 'c',
+      worksiteId: 'ws',
+      workerId: 'g',
+      payMode: 'day',
+      rate: 40000n,
+      worker: { name: 'Gardien', qualification: null },
+    };
+    prisma.taskWorker.findMany.mockResolvedValue([]);
+    prisma.taskEquipment.findMany.mockResolvedValue([]);
+    prisma.worksiteWorker.findMany.mockResolvedValue([crewRow]);
+    prisma.worksiteWorker.create.mockResolvedValue(crewRow);
+    prisma.worksiteWorker.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    prisma.worksiteWorker.deleteMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    const expected = {
+      id: 'c',
+      worksiteId: 'ws',
+      workerId: 'g',
+      workerName: 'Gardien',
+      qualification: null,
+      payMode: PayMode.DAY,
+      rate: 40000,
+    };
+    expect((await repository.findTeam('ws')).crew).toEqual([expected]);
+    await expect(
+      repository.attachWorker({
+        organizationId: 'org',
+        worksiteId: 'ws',
+        workerId: 'g',
+        payMode: PayMode.DAY,
+        rate: 40000,
+      }),
+    ).resolves.toEqual(expected);
+    await expect(repository.isWorkerOnWorksite('ws', 'g')).resolves.toBe(true);
+    await expect(repository.isWorkerOnWorksite('ws', 'x')).resolves.toBe(false);
+    await expect(repository.detachWorker('c')).resolves.toBe(true);
+    await expect(repository.detachWorker('x')).resolves.toBe(false);
   });
 });

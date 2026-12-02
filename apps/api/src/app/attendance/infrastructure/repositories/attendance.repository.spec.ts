@@ -7,6 +7,7 @@ const prisma = {
   worksite: { findFirst: vi.fn() },
   worksiteMember: { findFirst: vi.fn() },
   taskWorker: { findMany: vi.fn() },
+  worksiteWorker: { findMany: vi.fn() },
   timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(),
 };
@@ -16,6 +17,7 @@ const DAY = new Date('2026-11-20T00:00:00.000Z');
 beforeEach(() => {
   vi.resetAllMocks();
   prisma.$transaction.mockImplementation(async (operations: unknown[]) => operations);
+  prisma.worksiteWorker.findMany.mockResolvedValue([]);
 });
 
 describe('AttendanceRepository', () => {
@@ -64,6 +66,31 @@ describe('AttendanceRepository', () => {
     ]);
     expect(prisma.taskWorker.findMany.mock.calls[0]?.[0].where).toEqual({
       task: { worksiteId: 'ws' },
+      worker: { active: true, deletedAt: null },
+    });
+  });
+
+  it('puts the worksite’s own crew first, on no task, and merges a worker who is on both', async () => {
+    prisma.worksiteWorker.findMany.mockResolvedValue([
+      { workerId: 'nabil', worker: { name: 'Nabil', qualification: 'Chauffeur' } },
+      { workerId: 'karim', worker: { name: 'Karim', qualification: null } },
+    ]);
+    prisma.taskWorker.findMany.mockResolvedValue([
+      {
+        workerId: 'karim',
+        worker: { name: 'Karim', qualification: null },
+        task: { id: 'base', label: 'base', plannedStart: null, plannedEnd: null, children: [] },
+      },
+    ]);
+
+    const roster = await repository.findRoster('ws');
+
+    expect(roster.map((worker) => [worker.workerId, worker.tasks.map((task) => task.id)])).toEqual([
+      ['nabil', []],
+      ['karim', ['base']],
+    ]);
+    expect(prisma.worksiteWorker.findMany.mock.calls[0]?.[0].where).toEqual({
+      worksiteId: 'ws',
       worker: { active: true, deletedAt: null },
     });
   });

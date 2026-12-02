@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ITaskTeam, ITaskWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
+import { ITaskTeam, ITaskWorker, IWorksiteWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { TaskTeamPort } from '../../domain/ports/task-team.port';
 
@@ -18,6 +18,25 @@ function toTaskWorker(row: {
   return {
     id: row.id,
     taskId: row.worksiteTaskId,
+    workerId: row.workerId,
+    workerName: row.worker.name,
+    qualification: row.worker.qualification,
+    payMode: row.payMode as PayMode,
+    rate: Number(row.rate),
+  };
+}
+
+function toWorksiteWorker(row: {
+  id: string;
+  worksiteId: string;
+  workerId: string;
+  payMode: string;
+  rate: bigint;
+  worker: { name: string; qualification: string | null };
+}): IWorksiteWorker {
+  return {
+    id: row.id,
+    worksiteId: row.worksiteId,
     workerId: row.workerId,
     workerName: row.worker.name,
     qualification: row.worker.qualification,
@@ -47,7 +66,7 @@ export class TaskTeamRepository implements TaskTeamPort {
   }
 
   async findTeam(worksiteId: string): Promise<ITaskTeam> {
-    const [workers, equipment] = await Promise.all([
+    const [workers, equipment, crew] = await Promise.all([
       this.prisma.taskWorker.findMany({
         where: { task: { worksiteId } },
         include: WITH_WORKER,
@@ -66,6 +85,11 @@ export class TaskTeamRepository implements TaskTeamPort {
         },
         orderBy: { createdAt: 'asc' },
       }),
+      this.prisma.worksiteWorker.findMany({
+        where: { worksiteId },
+        include: WITH_WORKER,
+        orderBy: { createdAt: 'asc' },
+      }),
     ]);
     return {
       workers: workers.map(toTaskWorker),
@@ -77,6 +101,7 @@ export class TaskTeamRepository implements TaskTeamPort {
         startDate: day(row.assignment.startDate),
         endDate: day(row.assignment.endDate),
       })),
+      crew: crew.map(toWorksiteWorker),
     };
   }
 
@@ -137,5 +162,33 @@ export class TaskTeamRepository implements TaskTeamPort {
 
   async unlinkEquipment(id: string): Promise<boolean> {
     return (await this.prisma.taskEquipment.deleteMany({ where: { id } })).count > 0;
+  }
+
+  async isWorkerOnWorksite(worksiteId: string, workerId: string): Promise<boolean> {
+    return (await this.prisma.worksiteWorker.count({ where: { worksiteId, workerId } })) > 0;
+  }
+
+  async attachWorker(row: {
+    organizationId: string;
+    worksiteId: string;
+    workerId: string;
+    payMode: PayMode;
+    rate: number;
+  }): Promise<IWorksiteWorker> {
+    const created = await this.prisma.worksiteWorker.create({
+      data: {
+        organizationId: row.organizationId,
+        worksiteId: row.worksiteId,
+        workerId: row.workerId,
+        payMode: row.payMode,
+        rate: row.rate,
+      },
+      include: WITH_WORKER,
+    });
+    return toWorksiteWorker(created);
+  }
+
+  async detachWorker(id: string): Promise<boolean> {
+    return (await this.prisma.worksiteWorker.deleteMany({ where: { id } })).count > 0;
   }
 }
