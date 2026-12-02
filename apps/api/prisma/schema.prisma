@@ -272,21 +272,36 @@ model Worker {
   @@schema("public")
 }
 
+/// One worker, one day, on one worksite: the daily roll call. The hours are
+/// costed on `taskId` — deduced from the worker's assignments that day, or
+/// picked by the foreman when there are several (docs/02 §1: the task ties
+/// everything). Once the day is validated it is locked: only `timesheet:correct`
+/// may change it (docs/02 §6).
 model Timesheet {
-  id          String   @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
-  worksiteId  String   @map("worksite_id") @db.Uuid
-  workerId    String   @map("worker_id") @db.Uuid
-  date        DateTime @db.Date
-  hoursWorked Decimal  @map("hours_worked") @db.Decimal(6, 2)
-  present     Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id             String    @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  worksiteId     String    @map("worksite_id") @db.Uuid
+  workerId       String    @map("worker_id") @db.Uuid
+  /// `null` when the worker is absent, or on several tasks and none was picked yet.
+  taskId         String?   @map("task_id") @db.Uuid
+  date           DateTime  @db.Date
+  hoursWorked    Decimal   @map("hours_worked") @db.Decimal(6, 2)
+  present        Boolean   @default(true)
+  validatedAt    DateTime? @map("validated_at")
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  validatedById  String?   @map("validated_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
-  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  worksite Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  /// A task deleted from the planning leaves the day recorded, uncosted.
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_timesheets_worksite_tasks")
 
   @@unique([workerId, worksiteId, date], map: "uq_timesheets_worker_id_worksite_id_date")
-  @@index([worksiteId], map: "ix_timesheets_worksite_id")
+  @@index([organizationId], map: "ix_timesheets_organization_id")
+  @@index([worksiteId, date], map: "ix_timesheets_worksite_id_date")
+  @@index([taskId], map: "ix_timesheets_task_id")
   @@map("timesheets")
   @@schema("public")
 }
@@ -823,12 +838,13 @@ model WorksiteTask {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  worksite  Worksite        @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
-  parent    WorksiteTask?   @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
-  children  WorksiteTask[]  @relation("WorksiteTaskTree")
-  workers   TaskWorker[]
-  equipment TaskEquipment[]
-  materials TaskMaterial[]
+  worksite   Worksite        @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
+  parent     WorksiteTask?   @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  children   WorksiteTask[]  @relation("WorksiteTaskTree")
+  workers    TaskWorker[]
+  equipment  TaskEquipment[]
+  materials  TaskMaterial[]
+  timesheets Timesheet[]
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")

@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@prisma/client';
+import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { AttendanceRepository } from './attendance.repository';
+
+const prisma = {
+  worksite: { findFirst: vi.fn() },
+  worksiteMember: { findFirst: vi.fn() },
+  taskWorker: { findMany: vi.fn() },
+  timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+  $transaction: vi.fn(),
+};
+const repository = new AttendanceRepository(prisma as unknown as TenantPrismaClient);
+const DAY = new Date('2026-11-20T00:00:00.000Z');
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  prisma.$transaction.mockImplementation(async (operations: unknown[]) => operations);
+});
+
+describe('AttendanceRepository', () => {
+  it('finds a live worksite, and a membership', async () => {
+    prisma.worksite.findFirst.mockResolvedValueOnce({ id: 'ws' }).mockResolvedValueOnce(null);
+    prisma.worksiteMember.findFirst.mockResolvedValueOnce({ id: 'm' });
+
+    await expect(repository.worksiteExists('ws')).resolves.toBe(true);
+    await expect(repository.worksiteExists('gone')).resolves.toBe(false);
+    await expect(repository.isMember('ws', 'u')).resolves.toBe(true);
+    expect(prisma.worksite.findFirst.mock.calls[0]?.[0].where).toEqual({ id: 'ws', deletedAt: null });
+  });
+
+  it('gathers the crew from the task assignments, one entry per worker', async () => {
+    const task = (id: string, start: Date | null) => ({
+      id,
+      label: id,
+      plannedStart: start,
+      plannedEnd: null,
+      children: [],
+    });
+    prisma.taskWorker.findMany.mockResolvedValue([
+      { workerId: 'sami', worker: { name: 'Sami', qualification: 'Maçon' }, task: task('base', DAY) },
+      { workerId: 'sami', worker: { name: 'Sami', qualification: 'Maçon' }, task: task('bordures', null) },
+      { workerId: 'karim', worker: { name: 'Karim', qualification: null }, task: task('base', DAY) },
+    ]);
+
+    const roster = await repository.findRoster('ws');
+
+    expect(roster).toEqual([
+      {
+        workerId: 'sami',
+        workerName: 'Sami',
+        qualification: 'Maçon',
+        tasks: [
+          { id: 'base', label: 'base', plannedStart: '2026-11-20', plannedEnd: null },
+          { id: 'bordures', label: 'bordures', plannedStart: null, plannedEnd: null },
+        ],
+      },
+      {
+        workerId: 'karim',
+        workerName: 'Karim',
+        qualification: null,
+        tasks: [{ id: 'base', label: 'base', plannedStart: '2026-11-20', plannedEnd: null }],
+      },
+    ]);
+    expect(prisma.taskWorker.findMany.mock.calls[0]?.[0].where).toEqual({
+      task: { worksiteId: 'ws' },
+      worker: { active: true, deletedAt: null },
+    });
+  });
+
+  it('dates a task with subtasks from its subtasks, as the planning does', async () => {
+    prisma.taskWorker.findMany.mockResolvedValue([
+      {
+        workerId: 'fethi',
+        worker: { name: 'Fethi', qualification: null },
+        task: {
+          id: 'dossier',
+          label: 'Dossier',
+          plannedStart: null,
+          plannedEnd: null,
+          children: [
+            { plannedStart: new Date('2026-07-06T00:00:00Z'), plannedEnd: new Date('2026-07-07T00:00:00Z') },
+            { plannedStart: new Date('2026-07-05T00:00:00Z'), plannedEnd: new Date('2026-07-05T00:00:00Z') },
+            { plannedStart: null, plannedEnd: new Date('2026-07-09T00:00:00Z') },
+          ],
+        },
+      },
+    ]);
+
+    const [fethi] = await repository.findRoster('ws');
+
+    expect(fethi?.tasks).toEqual([
+      { id: 'dossier', label: 'Dossier', plannedStart: '2026-07-05', plannedEnd: '2026-07-09' },
+    ]);
+  });
+
+  it('reads the day at midnight UTC, hours as numbers', async () => {
+    prisma.timesheet.findMany.mockResolvedValue([
+      {
+        workerId: 'karim',
+        worker: { name: 'Karim', qualification: null },
+        present: true,
+        hoursWorked: new Prisma.Decimal('7.5'),
+        taskId: 'base',
+        validatedAt: null,
+        validatedById: null,
+      },
+    ]);
+
+    const rows = await repository.findDay('ws', '2026-11-20');
+
+    expect(rows).toEqual([
+      {
+        workerId: 'karim',
+        workerName: 'Karim',
+        qualification: null,
+        present: true,
+        hours: 7.5,
+        taskId: 'base',
+        validatedAt: null,
+        validatedById: null,
+      },
+    ]);
+    expect(prisma.timesheet.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws', date: DAY });
+  });
+
+  it('records a worker’s day once, keeping any validation on an update', async () => {
+    await repository.record({
+      organizationId: 'org',
+      worksiteId: 'ws',
+      workerId: 'karim',
+      date: '2026-11-20',
+      present: true,
+      hours: 8,
+      taskId: 'base',
+    });
+
+    const call = prisma.timesheet.upsert.mock.calls[0]?.[0];
+    expect(call.where).toEqual({
+      workerId_worksiteId_date: { workerId: 'karim', worksiteId: 'ws', date: DAY },
+    });
+    expect(call.update).toEqual({ present: true, hoursWorked: 8, taskId: 'base' });
+    expect(call.create).toMatchObject({ organizationId: 'org', date: DAY, hoursWorked: 8 });
+  });
+
+  it('validates in one transaction: the untapped absent, then every row stamped', async () => {
+    await repository.validateDay('org', 'ws', '2026-11-20', 'u', ['hedi']);
+
+    expect(prisma.timesheet.createMany.mock.calls[0]?.[0]).toEqual({
+      data: [
+        {
+          organizationId: 'org',
+          worksiteId: 'ws',
+          workerId: 'hedi',
+          date: DAY,
+          present: false,
+          hoursWorked: 0,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    const stamp = prisma.timesheet.updateMany.mock.calls[0]?.[0];
+    expect(stamp.where).toEqual({ worksiteId: 'ws', date: DAY });
+    expect(stamp.data).toMatchObject({ validatedById: 'u' });
+    expect(stamp.data.validatedAt).toBeInstanceOf(Date);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});

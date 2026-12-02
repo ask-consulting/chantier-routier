@@ -37,6 +37,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.TIMESHEET_READ,
     Permission.TIMESHEET_RECORD,
     Permission.TIMESHEET_MANAGE,
+    Permission.TIMESHEET_CORRECT,
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
     Permission.EXPENSE_MANAGE,

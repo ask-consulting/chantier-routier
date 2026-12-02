@@ -1,0 +1,150 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { isoDay } from '@chantia/shared';
+import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { AttendancePort, DayRow, RecordRow, RosterRow } from '../../domain/ports/attendance.port';
+
+/**
+ * The days a task runs, as the planning shows them: its own dates, or — for a
+ * task with subtasks, which keeps none — from the earliest of them to the
+ * latest. Read raw, such a task looked undated and so « covered » every day,
+ * hiding the worker's other tasks from the roll call.
+ */
+function periodOf(task: {
+  plannedStart: Date | null;
+  plannedEnd: Date | null;
+  children: { plannedStart: Date | null; plannedEnd: Date | null }[];
+}): { plannedStart: string | null; plannedEnd: string | null } {
+  if (task.children.length === 0) {
+    return {
+      plannedStart: task.plannedStart ? isoDay(task.plannedStart) : null,
+      plannedEnd: task.plannedEnd ? isoDay(task.plannedEnd) : null,
+    };
+  }
+  const starts = task.children.flatMap((child) => (child.plannedStart ? [isoDay(child.plannedStart)] : [])).sort();
+  const ends = task.children.flatMap((child) => (child.plannedEnd ? [isoDay(child.plannedEnd)] : [])).sort();
+  return { plannedStart: starts[0] ?? null, plannedEnd: ends.at(-1) ?? null };
+}
+
+/** A `YYYY-MM-DD` day as the `DATE` column stores it: midnight UTC. */
+const asDate = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
+
+@Injectable()
+export class AttendanceRepository implements AttendancePort {
+  constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
+
+  async worksiteExists(worksiteId: string): Promise<boolean> {
+    const row = await this.prisma.worksite.findFirst({
+      where: { id: worksiteId, deletedAt: null },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  async isMember(worksiteId: string, userId: string): Promise<boolean> {
+    const row = await this.prisma.worksiteMember.findFirst({
+      where: { worksiteId, userId },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  async findRoster(worksiteId: string): Promise<RosterRow[]> {
+    const assignments = await this.prisma.taskWorker.findMany({
+      where: { task: { worksiteId }, worker: { active: true, deletedAt: null } },
+      include: {
+        worker: { select: { name: true, qualification: true } },
+        task: {
+          select: {
+            id: true,
+            label: true,
+            plannedStart: true,
+            plannedEnd: true,
+            // A task with subtasks keeps no dates of its own: they live in its
+            // subtasks, as the planning shows them (`rollUpSchedule`).
+            children: { select: { plannedStart: true, plannedEnd: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const byWorker = new Map<string, RosterRow>();
+    for (const row of assignments) {
+      const worker =
+        byWorker.get(row.workerId) ??
+        byWorker
+          .set(row.workerId, {
+            workerId: row.workerId,
+            workerName: row.worker.name,
+            qualification: row.worker.qualification,
+            tasks: [],
+          })
+          .get(row.workerId)!;
+      worker.tasks.push({ id: row.task.id, label: row.task.label, ...periodOf(row.task) });
+    }
+    return [...byWorker.values()];
+  }
+
+  async findDay(worksiteId: string, date: string): Promise<DayRow[]> {
+    const rows = await this.prisma.timesheet.findMany({
+      where: { worksiteId, date: asDate(date) },
+      include: { worker: { select: { name: true, qualification: true } } },
+    });
+    return rows.map((row) => ({
+      workerId: row.workerId,
+      workerName: row.worker.name,
+      qualification: row.worker.qualification,
+      present: row.present,
+      hours: row.hoursWorked.toNumber(),
+      taskId: row.taskId,
+      validatedAt: row.validatedAt,
+      validatedById: row.validatedById,
+    }));
+  }
+
+  async record(row: RecordRow): Promise<void> {
+    const date = asDate(row.date);
+    // The validation stamp is left as it is: a correction keeps the day locked.
+    await this.prisma.timesheet.upsert({
+      where: {
+        workerId_worksiteId_date: { workerId: row.workerId, worksiteId: row.worksiteId, date },
+      },
+      update: { present: row.present, hoursWorked: row.hours, taskId: row.taskId },
+      create: {
+        organizationId: row.organizationId,
+        worksiteId: row.worksiteId,
+        workerId: row.workerId,
+        date,
+        present: row.present,
+        hoursWorked: row.hours,
+        taskId: row.taskId,
+      },
+    });
+  }
+
+  async validateDay(
+    organizationId: string,
+    worksiteId: string,
+    date: string,
+    validatedById: string,
+    absentWorkerIds: readonly string[],
+  ): Promise<void> {
+    const day = asDate(date);
+    await this.prisma.$transaction([
+      this.prisma.timesheet.createMany({
+        data: absentWorkerIds.map((workerId) => ({
+          organizationId,
+          worksiteId,
+          workerId,
+          date: day,
+          present: false,
+          hoursWorked: 0,
+        })),
+        skipDuplicates: true,
+      }),
+      this.prisma.timesheet.updateMany({
+        where: { worksiteId, date: day },
+        data: { validatedAt: new Date(), validatedById },
+      }),
+    ]);
+  }
+}

@@ -118,4 +118,12 @@ describe('roleHasEveryPermission', () => {
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.PROGRESS_RECORD)).toBe(true);
     expect(roleHasPermission(UserRole.WORKER, Permission.PROGRESS_RECORD)).toBe(false);
   });
+
+  it('lets the foreman validate a roll call, and only the office correct it afterwards', () => {
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.TIMESHEET_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.TIMESHEET_CORRECT)).toBe(false);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.TIMESHEET_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.ADMIN, Permission.TIMESHEET_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.TIMESHEET_CORRECT)).toBe(false);
+  });
 });

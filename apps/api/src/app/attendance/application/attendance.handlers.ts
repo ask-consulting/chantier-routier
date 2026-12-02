@@ -1,0 +1,153 @@
+import { Inject } from '@nestjs/common';
+import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import {
+  canChangeDay,
+  deduceTask,
+  hoursFor,
+  IAttendanceDay,
+  isoDay,
+  tasksForDay,
+  UserRole,
+} from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import {
+  AttendanceDayLockedException,
+  AttendanceInFutureException,
+  EmptyRollCallException,
+  RollCallNotForWorkersException,
+  TaskNotForWorkerException,
+} from '../domain/exceptions/attendance.exceptions';
+import { ATTENDANCE_PORT, AttendancePort } from '../domain/ports/attendance.port';
+import { assembleDay } from './attendance-day';
+import {
+  Caller,
+  GetAttendanceDayQuery,
+  RecordAttendanceCommand,
+  ValidateAttendanceDayCommand,
+} from './attendance.messages';
+
+/**
+ * The worksite, if the caller may take its roll call: an admin anywhere,
+ * anybody else on the worksites they are a member of. Another worksite does
+ * not exist for them — `404`, as for progress entry.
+ */
+async function reachWorksite(port: AttendancePort, caller: Caller, worksiteId: string) {
+  if (caller.role === UserRole.WORKER) {
+    throw new RollCallNotForWorkersException();
+  }
+  const exists = await port.worksiteExists(worksiteId);
+  const allowed =
+    exists && (caller.role === UserRole.ADMIN || (await port.isMember(worksiteId, caller.id)));
+  if (!allowed) {
+    throw new ResourceNotFoundException('Worksite', worksiteId);
+  }
+}
+
+/** Today and the past only: tomorrow's roll call is a guess, not a record. */
+function assertNotFuture(date: string, today: string = isoDay(new Date())) {
+  if (date > today) {
+    throw new AttendanceInFutureException();
+  }
+}
+
+@QueryHandler(GetAttendanceDayQuery)
+export class GetAttendanceDayHandler implements IQueryHandler<GetAttendanceDayQuery> {
+  constructor(@Inject(ATTENDANCE_PORT) private readonly port: AttendancePort) {}
+
+  async execute({ caller, worksiteId, date }: GetAttendanceDayQuery): Promise<IAttendanceDay> {
+    await reachWorksite(this.port, caller, worksiteId);
+    const [roster, rows] = await Promise.all([
+      this.port.findRoster(worksiteId),
+      this.port.findDay(worksiteId, date),
+    ]);
+    return assembleDay(worksiteId, date, roster, rows);
+  }
+}
+
+/**
+ * One tap of the roll call: a worker present or absent, for how long, on
+ * which task. The task is deduced when the worker is on a single one that
+ * day; a task named explicitly must be one of theirs on this worksite.
+ */
+@CommandHandler(RecordAttendanceCommand)
+export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
+  constructor(@Inject(ATTENDANCE_PORT) private readonly port: AttendancePort) {}
+
+  async execute(command: RecordAttendanceCommand): Promise<void> {
+    const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
+    await reachWorksite(this.port, caller, worksiteId);
+    assertNotFuture(date);
+
+    const [roster, rows] = await Promise.all([
+      this.port.findRoster(worksiteId),
+      this.port.findDay(worksiteId, date),
+    ]);
+    const worker = roster.find((candidate) => candidate.workerId === workerId);
+    const existing = rows.find((row) => row.workerId === workerId);
+    if (!worker && !existing) {
+      throw new ResourceNotFoundException('Worker', workerId);
+    }
+    const validatedAt = rows.find((row) => row.validatedAt !== null)?.validatedAt ?? null;
+    if (!canChangeDay(validatedAt?.toISOString() ?? null, mayCorrect)) {
+      throw new AttendanceDayLockedException();
+    }
+
+    let taskId: string | null = null;
+    if (data.present) {
+      const assigned = worker?.tasks ?? [];
+      if (data.taskId) {
+        if (!assigned.some((task) => task.id === data.taskId)) {
+          throw new TaskNotForWorkerException();
+        }
+        taskId = data.taskId;
+      } else {
+        taskId = deduceTask(tasksForDay(assigned, date));
+      }
+    }
+
+    await this.port.record({
+      organizationId,
+      worksiteId,
+      workerId,
+      date,
+      present: data.present,
+      hours: hoursFor(data.present, data.hours),
+      taskId,
+    });
+  }
+}
+
+/**
+ * Closes the day. Whoever was not tapped is recorded absent — the roll call
+ * is the whole crew, not only the ones somebody remembered — then the day is
+ * locked. Validating an already validated day changes nothing.
+ */
+@CommandHandler(ValidateAttendanceDayCommand)
+export class ValidateAttendanceDayHandler implements ICommandHandler<ValidateAttendanceDayCommand> {
+  constructor(@Inject(ATTENDANCE_PORT) private readonly port: AttendancePort) {}
+
+  async execute({ caller, organizationId, worksiteId, date }: ValidateAttendanceDayCommand): Promise<void> {
+    await reachWorksite(this.port, caller, worksiteId);
+    assertNotFuture(date);
+
+    const [roster, rows] = await Promise.all([
+      this.port.findRoster(worksiteId),
+      this.port.findDay(worksiteId, date),
+    ]);
+    if (rows.some((row) => row.validatedAt !== null)) {
+      return;
+    }
+    if (roster.length === 0 && rows.length === 0) {
+      throw new EmptyRollCallException();
+    }
+    const recorded = new Set(rows.map((row) => row.workerId));
+    const absent = roster.map((worker) => worker.workerId).filter((id) => !recorded.has(id));
+    await this.port.validateDay(organizationId, worksiteId, date, caller.id, absent);
+  }
+}
+
+export const ATTENDANCE_HANDLERS = [
+  GetAttendanceDayHandler,
+  RecordAttendanceHandler,
+  ValidateAttendanceDayHandler,
+];

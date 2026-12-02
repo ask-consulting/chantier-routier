@@ -1,0 +1,37 @@
+import { IRecordAttendance, UserRole } from '@chantia/shared';
+
+/** Who is asking: what decides which worksites they reach, and whether they may correct. */
+export interface Caller {
+  id: string;
+  role: UserRole;
+}
+
+export class GetAttendanceDayQuery {
+  constructor(
+    public readonly caller: Caller,
+    public readonly worksiteId: string,
+    public readonly date: string,
+  ) {}
+}
+
+export class RecordAttendanceCommand {
+  constructor(
+    public readonly caller: Caller,
+    public readonly organizationId: string,
+    public readonly worksiteId: string,
+    public readonly date: string,
+    public readonly workerId: string,
+    public readonly data: IRecordAttendance,
+    /** Holds `timesheet:correct`: may change a validated day. */
+    public readonly mayCorrect: boolean,
+  ) {}
+}
+
+export class ValidateAttendanceDayCommand {
+  constructor(
+    public readonly caller: Caller,
+    public readonly organizationId: string,
+    public readonly worksiteId: string,
+    public readonly date: string,
+  ) {}
+}
