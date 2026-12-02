@@ -10,6 +10,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text, toneColors, type Tone } from '@/shared/theme/tokens';
 import { initialsOf } from '@/shared/lib/format';
@@ -53,13 +54,37 @@ export function AppText({
   );
 }
 
-/** A screen's scrolling body, on the page background, with room for the tab bar. */
-export function Screen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/**
+ * A screen's scrolling body, on the page background.
+ *
+ * `edges` names the sides the screen touches without a bar of the app's own in
+ * between: a screen with no header (`top`) or no tab bar (`bottom`) has to keep
+ * clear of the status bar and of Android's buttons itself — on Android 15 the
+ * app is drawn edge to edge, under both.
+ */
+export function Screen({
+  children,
+  style,
+  edges = [],
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  edges?: readonly ('top' | 'bottom')[];
+}) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   return (
     <ScrollView
       style={{ backgroundColor: colors.surface }}
-      contentContainerStyle={[{ padding: space.md, gap: space.md, paddingBottom: space.xxl }, style]}
+      contentContainerStyle={[
+        {
+          padding: space.md,
+          gap: space.md,
+          paddingTop: space.md + (edges.includes('top') ? insets.top : 0),
+          paddingBottom: space.xxl + (edges.includes('bottom') ? insets.bottom : 0),
+        },
+        style,
+      ]}
     >
       {children}
     </ScrollView>

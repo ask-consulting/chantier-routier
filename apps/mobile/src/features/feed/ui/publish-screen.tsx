@@ -38,7 +38,7 @@ export function PublishScreen() {
   if (published) {
     const name = WORKSITES.find((worksite) => worksite.id === worksiteId)?.name ?? '';
     return (
-      <Screen>
+      <Screen edges={['bottom']}>
         <View style={[styles.done, { backgroundColor: colors.successSubtle }]}>
           <CircleCheck size={20} color={colors.successOnSubtle} />
           <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
@@ -55,7 +55,7 @@ export function PublishScreen() {
   }
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <DemoNotice>Exemple : rien n&apos;est envoyé, les photos restent sur ce téléphone.</DemoNotice>
       <Card style={{ padding: space.lg, gap: space.lg }}>
         <View style={styles.row}>

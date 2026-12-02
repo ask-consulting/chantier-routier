@@ -19,3 +19,6 @@ jest.mock('./src/shared/lib/use-photo-picker', () => {
 jest.mock('lucide-react-native', () =>
   new Proxy({ __esModule: true }, { get: (target, name) => (name in target ? target[name] : () => null) }),
 );
+
+// The system insets, without a native SafeAreaProvider: the library's own mock.
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);

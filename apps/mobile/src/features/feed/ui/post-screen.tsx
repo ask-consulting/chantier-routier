@@ -1,6 +1,7 @@
 import { Camera, Send } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COMMENTS, ME, POSTS, WORKSITES, type DemoComment } from '@/demo';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -14,6 +15,7 @@ import { PostCard } from './post-card';
  */
 export function PostScreen({ id }: { id: string }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const post = POSTS.find((candidate) => candidate.id === id);
   const [liked, setLiked] = useState(false);
   const [written, setWritten] = useState<DemoComment[]>([]);
@@ -21,7 +23,7 @@ export function PostScreen({ id }: { id: string }) {
 
   if (!post) {
     return (
-      <Screen>
+      <Screen edges={['bottom']}>
         <AppText variant="title">Cette publication n&apos;existe pas.</AppText>
       </Screen>
     );
@@ -73,7 +75,13 @@ export function PostScreen({ id }: { id: string }) {
           ))}
         </Card>
       </Screen>
-      <View style={[styles.composer, { backgroundColor: colors.surfaceRaised, borderTopColor: colors.border }]}>
+      {/* Clear of Android's buttons and the iPhone's home indicator. */}
+      <View
+        style={[
+          styles.composer,
+          { backgroundColor: colors.surfaceRaised, borderTopColor: colors.border, paddingBottom: space.md + insets.bottom },
+        ]}
+      >
         <Avatar name={ME.name} tone={ME.tone} size="sm" decorative />
         <TextInput
           value={draft}

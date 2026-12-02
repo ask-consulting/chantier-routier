@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Camera, Receipt, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/shared/theme/use-colors';
 import { space, toneColors, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge } from '@/shared/ui/kit';
@@ -22,8 +23,9 @@ const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typ
 
 export default function AddSheet() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.sheet, { backgroundColor: colors.surfaceRaised }]}>
+    <View style={[styles.sheet, { backgroundColor: colors.surfaceRaised, paddingBottom: space.xl + insets.bottom }]}>
       <AppText variant="heading" style={{ marginBottom: space.sm }}>
         Ajouter
       </AppText>
