@@ -303,6 +303,8 @@ model Timesheet {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
+  corrections TimesheetCorrection[]
+
   worksite Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
   worker   Worker        @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
   /// A task deleted from the planning leaves the day recorded, uncosted.
@@ -913,6 +915,36 @@ model TaskWorker {
   @@index([organizationId], map: "ix_task_workers_organization_id")
   @@index([workerId], map: "ix_task_workers_worker_id")
   @@map("task_workers")
+  @@schema("public")
+}
+
+/// A change made to a day of the roll call after it was validated: who, when,
+/// why, and what the day said before and after. A validated day is the one the
+/// pay is computed from; changing it afterwards has to leave a trace that a
+/// payroll check can read (decided on 2 December 2026).
+model TimesheetCorrection {
+  id               String   @id(map: "pk_timesheet_corrections") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  timesheetId      String   @map("timesheet_id") @db.Uuid
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  correctedById    String   @map("corrected_by_id") @db.Uuid
+  /// The account's email when it corrected: the business context does not
+  /// read identity, and a name changed later must not rewrite who did it.
+  correctedByLabel String   @map("corrected_by_label")
+  previousPresent  Boolean  @map("previous_present")
+  previousHours    Decimal  @map("previous_hours") @db.Decimal(6, 2)
+  previousTaskId   String?  @map("previous_task_id") @db.Uuid
+  present          Boolean
+  hours            Decimal  @db.Decimal(6, 2)
+  taskId           String?  @map("task_id") @db.Uuid
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
+
+  @@index([organizationId], map: "ix_timesheet_corrections_organization_id")
+  @@index([timesheetId], map: "ix_timesheet_corrections_timesheet_id")
+  @@map("timesheet_corrections")
   @@schema("public")
 }
 

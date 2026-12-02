@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { localToday, nextPresence, placementOf, shiftDay } from '../model/team';
+import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
 import { TeamPage } from './team-page';
 
 let granted = new Set<Permission>();
@@ -25,6 +25,7 @@ const entry = (over: Partial<IAttendanceEntry>): IAttendanceEntry => ({
   hours: null,
   taskId: 'base',
   tasks: [{ id: 'base', label: 'Couche de base' }],
+  corrections: [],
   ...over,
 });
 
@@ -57,6 +58,13 @@ const WORKSITES = [
 
 let api: MockAdapter;
 beforeEach(() => {
+  // jsdom has no modal dialogs: open them as the browser would, minus the focus trap.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   api = new MockAdapter(apiClient);
   granted = new Set([Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
 });
@@ -75,6 +83,15 @@ describe('the roll call rules', () => {
   it('moves a day forward and back across months', () => {
     expect(shiftDay('2026-12-01', -1)).toBe('2026-11-30');
     expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('describes a day in a few words for a correction', () => {
+    const tasks = [{ id: 'base', label: 'Couche de base' }];
+    const words = { absent: 'Absent', onWorksite: 'Au chantier', removedTask: 'tâche supprimée' };
+    expect(describeState({ present: false, taskId: 'base' }, tasks, words)).toBe('Absent');
+    expect(describeState({ present: true, taskId: null }, tasks, words)).toBe('Au chantier');
+    expect(describeState({ present: true, taskId: 'base' }, tasks, words)).toBe('Couche de base');
+    expect(describeState({ present: true, taskId: 'gone' }, tasks, words)).toBe('tâche supprimée');
   });
 
   it('reads today in the local calendar', () => {
@@ -158,13 +175,99 @@ describe('TeamPage', () => {
     expect(screen.queryByRole('button', { name: 'Valider le pointage' })).toBeNull();
   });
 
-  it('lets somebody who may correct still change a validated day', async () => {
+  it('lets somebody who may correct still change a validated day — saying why', async () => {
     granted.add(Permission.TIMESHEET_CORRECT);
-    api.onGet(dayUrl()).reply(200, day({ validatedAt: '2026-12-02T17:00:00.000Z' }));
+    api.onGet(dayUrl()).reply(
+      200,
+      day({ validatedAt: '2026-12-02T17:00:00.000Z', entries: [entry({ present: true })] }),
+    );
+    api.onPut(`${dayUrl()}/workers/karim`).reply(200, day({ validatedAt: '2026-12-02T17:00:00.000Z' }));
     renderWithProviders(<TeamPage worksites={WORKSITES} />);
 
     expect(await screen.findByText('Ce jour est validé. Vous pouvez encore le corriger.')).toBeTruthy();
-    expect((row(/Karim Ben Salah/) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(row(/Karim Ben Salah/));
+
+    // Nothing is sent yet: the change waits for its reason.
+    const dialog = await screen.findByRole('dialog', { name: 'Corriger le pointage de Karim Ben Salah' });
+    expect(api.history.put).toHaveLength(0);
+    expect(within(dialog).getByText('Absent')).toBeTruthy();
+    const confirm = screen.getByRole('button', { name: 'Corriger' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Motif de la correction' }), {
+      target: { value: '  Absent, oublié le matin  ' },
+    });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+    expect(JSON.parse(api.history.put[0]!.data)).toEqual({
+      present: false,
+      reason: 'Absent, oublié le matin',
+    });
+  });
+
+  it('asks why for a task changed on a validated day too, and lets it be cancelled', async () => {
+    granted.add(Permission.TIMESHEET_CORRECT);
+    api.onGet(dayUrl()).reply(
+      200,
+      day({
+        validatedAt: '2026-12-02T17:00:00.000Z',
+        entries: [
+          entry({
+            workerId: 'sami',
+            workerName: 'Sami Gharbi',
+            present: true,
+            taskId: 'base',
+            tasks: [
+              { id: 'base', label: 'Couche de base' },
+              { id: 'bordures', label: 'Bordures' },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    const choice = await screen.findByRole('group', { name: 'Tâche de Sami Gharbi' });
+    fireEvent.click(within(choice).getByRole('button', { name: 'Bordures' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Corriger le pointage de Sami Gharbi' });
+    expect(within(dialog).getByText('Bordures')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Annuler' })[0]!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.history.put).toHaveLength(0);
+  });
+
+  it('shows who corrected a day, when, and why, under the worker', async () => {
+    api.onGet(dayUrl()).reply(
+      200,
+      day({
+        validatedAt: '2026-12-02T17:00:00.000Z',
+        entries: [
+          entry({
+            present: false,
+            corrections: [
+              {
+                id: 'c',
+                correctedById: 'u',
+                correctedBy: 'conducteur@chantia.test',
+                correctedAt: '2026-12-02T18:40:00.000Z',
+                reason: 'Absent, oublié le matin',
+                before: { present: true, hours: 8, taskId: 'base' },
+                after: { present: false, hours: 0, taskId: null },
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    const trace = await screen.findByRole('list', { name: 'Corrections du pointage de Karim Ben Salah' });
+    expect(trace.textContent).toContain('par conducteur@chantia.test');
+    expect(trace.textContent).toContain('Couche de base → Absent');
+    expect(trace.textContent).toContain('« Absent, oublié le matin »');
   });
 
   it('hides the validation from whoever may not validate', async () => {

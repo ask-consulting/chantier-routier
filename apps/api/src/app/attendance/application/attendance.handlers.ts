@@ -3,6 +3,7 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import {
   canChangeDay,
   deduceTask,
+  hasReason,
   hoursFor,
   IAttendanceDay,
   isoDay,
@@ -14,11 +15,12 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   AttendanceDayLockedException,
   AttendanceInFutureException,
+  CorrectionReasonRequiredException,
   EmptyRollCallException,
   RollCallNotForWorkersException,
   TaskNotForWorkerException,
 } from '../domain/exceptions/attendance.exceptions';
-import { ATTENDANCE_PORT, AttendancePort } from '../domain/ports/attendance.port';
+import { ATTENDANCE_PORT, AttendancePort, CorrectionRow } from '../domain/ports/attendance.port';
 import { assembleDay } from './attendance-day';
 import {
   Caller,
@@ -69,7 +71,9 @@ export class GetAttendanceDayHandler implements IQueryHandler<GetAttendanceDayQu
  * One tap of the roll call: a worker present or absent, for how long, on
  * which task. The task is deduced when the worker is on a single one that
  * day; a task named explicitly must be one of theirs on this worksite; `null`
- * puts the day on the worksite itself, as a general cost.
+ * puts the day on the worksite itself, as a general cost. On a validated day,
+ * a change is a correction: it needs a reason, and is kept with who made it
+ * and what the day said before.
  */
 @CommandHandler(RecordAttendanceCommand)
 export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
@@ -92,6 +96,10 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     const validatedAt = rows.find((row) => row.validatedAt !== null)?.validatedAt ?? null;
     if (!canChangeDay(validatedAt?.toISOString() ?? null, mayCorrect)) {
       throw new AttendanceDayLockedException();
+    }
+    // A validated day is what pay is computed from: changing it says why.
+    if (validatedAt && !hasReason(data.reason)) {
+      throw new CorrectionReasonRequiredException();
     }
 
     // `null` is a choice — the day on the worksite, on no task, a general
@@ -116,17 +124,35 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date)
       : null;
 
+    const hours = hoursFor(data.present, data.hours);
+    const before = existing
+      ? { present: existing.present, hours: existing.hours, taskId: existing.taskId }
+      : { present: false, hours: 0, taskId: null };
+    const changed =
+      before.present !== data.present || before.hours !== hours || before.taskId !== taskId;
+    // Only a real change to a validated day is a correction; tapping the same
+    // value again leaves no trace to explain.
+    const correction: CorrectionRow | undefined =
+      validatedAt && changed
+        ? {
+            correctedById: caller.id,
+            correctedByLabel: caller.email ?? caller.id,
+            reason: data.reason!.trim(),
+            before,
+          }
+        : undefined;
+
     await this.port.record({
       organizationId,
       worksiteId,
       workerId,
       date,
       present: data.present,
-      hours: hoursFor(data.present, data.hours),
+      hours,
       taskId,
       payMode: rate?.payMode ?? null,
       rate: rate?.rate ?? null,
-    });
+    }, correction);
   }
 }
 

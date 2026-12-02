@@ -27,6 +27,7 @@ export function assembleDay(
       hours: row ? row.hours : null,
       taskId: row ? row.taskId : deduceTask(tasks),
       tasks,
+      corrections: row?.corrections ?? [],
     };
   });
   const onRoster = new Set(roster.map((worker) => worker.workerId));
@@ -40,6 +41,7 @@ export function assembleDay(
         hours: row.hours,
         taskId: row.taskId,
         tasks: [],
+        corrections: row.corrections,
       });
     }
   }

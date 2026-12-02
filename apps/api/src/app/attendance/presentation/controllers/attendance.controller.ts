@@ -55,7 +55,10 @@ export class AttendanceController {
   @Put('workers/:workerId')
   @RequirePermissions(Permission.TIMESHEET_RECORD)
   @ApiOperation({ summary: 'Record one worker present or absent, and on which task' })
-  @ApiResponse({ status: 400, description: 'A day to come, or a task that is not the worker’s' })
+  @ApiResponse({
+    status: 400,
+    description: 'A day to come, a task that is not the worker’s, or a correction with no reason',
+  })
   @ApiResponse({ status: 403, description: 'The day is validated and the caller may not correct it' })
   async record(
     @CurrentUser() user: AuthenticatedUser,
@@ -66,7 +69,7 @@ export class AttendanceController {
   ): Promise<IAttendanceDay> {
     await this.commandBus.execute(
       new RecordAttendanceCommand(
-        { id: user.id, role: user.role },
+        { id: user.id, role: user.role, email: user.email },
         user.organizationId,
         worksiteId,
         date,

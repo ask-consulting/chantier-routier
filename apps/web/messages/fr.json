@@ -722,7 +722,16 @@
     "emptyTitle": "Personne à pointer sur ce chantier",
     "emptyDescription": "Affectez des ouvriers aux tâches, ou rattachez-les au chantier, depuis la page du chantier.",
     "noWorksiteTitle": "Aucun chantier à pointer",
-    "noWorksiteDescription": "Le pointage se fait sur les chantiers auxquels vous êtes affecté."
+    "noWorksiteDescription": "Le pointage se fait sur les chantiers auxquels vous êtes affecté.",
+    "correctTitle": "Corriger le pointage de {name}",
+    "correct": "Corriger",
+    "cancel": "Annuler",
+    "reason": "Motif de la correction",
+    "reasonPlaceholder": "Par exemple : absent, oublié le matin",
+    "reasonHint": "Ce jour est validé : la correction est gardée avec votre nom, l'heure et le motif.",
+    "correctedBy": "Corrigé le {when} par {who} :",
+    "correctionsOf": "Corrections du pointage de {name}",
+    "removedTask": "tâche supprimée"
   },
   "addSheet": {
     "title": "Ajouter",

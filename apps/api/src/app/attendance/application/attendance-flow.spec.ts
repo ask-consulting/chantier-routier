@@ -4,6 +4,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   AttendanceDayLockedException,
   AttendanceInFutureException,
+  CorrectionReasonRequiredException,
   EmptyRollCallException,
   RollCallNotForWorkersException,
   TaskNotForWorkerException,
@@ -32,7 +33,7 @@ const port = {
 };
 
 const DAY = '2026-11-20';
-const FOREMAN = { id: 'u-foreman', role: UserRole.FOREMAN };
+const FOREMAN = { id: 'u-foreman', role: UserRole.FOREMAN, email: 'chef@chantia.test' };
 const ADMIN = { id: 'u-admin', role: UserRole.ADMIN };
 
 /**
@@ -73,6 +74,7 @@ const row = (over: Partial<DayRow>): DayRow => ({
   taskId: 'base',
   validatedAt: null,
   validatedById: null,
+  corrections: [],
   ...over,
 });
 
@@ -125,6 +127,24 @@ describe('the roll call of a day', () => {
       present: true,
       tasks: [],
     });
+  });
+
+  it('gives each worker the corrections made to their day', async () => {
+    const correction = {
+      id: 'c',
+      correctedById: 'u',
+      correctedBy: 'conducteur@chantia.test',
+      correctedAt: '2026-11-20T18:40:00.000Z',
+      reason: 'Oubli',
+      before: { present: true, hours: 8, taskId: 'base' },
+      after: { present: false, hours: 0, taskId: null },
+    };
+    port.findDay.mockResolvedValue([row({ corrections: [correction] })]);
+
+    const day = await read();
+
+    expect(day.entries.find((entry) => entry.workerId === 'karim')?.corrections).toEqual([correction]);
+    expect(day.entries.find((entry) => entry.workerId === 'sami')?.corrections).toEqual([]);
   });
 
   it('says who validated the day, and when', async () => {
@@ -183,7 +203,7 @@ describe('tapping a worker', () => {
       taskId: 'base',
       payMode: PayMode.DAY,
       rate: 128_000,
-    });
+    }, undefined);
     // The day's rate comes from the task's history, not the worksite's.
     expect(port.findRateHistory).toHaveBeenCalledWith('karim', 'ws', 'base');
   });
@@ -269,9 +289,60 @@ describe('tapping a worker', () => {
   it('refuses to change a validated day, unless the caller may correct it', async () => {
     port.findDay.mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
 
-    await expect(record('karim', { present: false })).rejects.toThrow(AttendanceDayLockedException);
-    await record('karim', { present: false }, { mayCorrect: true });
+    await expect(record('karim', { present: false, reason: 'Oubli' })).rejects.toThrow(
+      AttendanceDayLockedException,
+    );
+    await record('karim', { present: false, reason: 'Oubli' }, { mayCorrect: true });
     expect(port.record).toHaveBeenCalledTimes(1);
+  });
+
+  describe('correcting a validated day', () => {
+    const correct = (data: { present: boolean; reason?: string; taskId?: string | null }) =>
+      record('karim', data, { mayCorrect: true });
+
+    beforeEach(() => {
+      port.findDay.mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
+    });
+
+    it('wants a reason — blanks are not one', async () => {
+      await expect(correct({ present: false })).rejects.toThrow(CorrectionReasonRequiredException);
+      await expect(correct({ present: false, reason: '   ' })).rejects.toThrow(
+        CorrectionReasonRequiredException,
+      );
+      expect(port.record).not.toHaveBeenCalled();
+    });
+
+    it('keeps who corrected, why, and what the day said before', async () => {
+      await correct({ present: false, reason: '  Absent, oublié le matin  ' });
+
+      expect(port.record.mock.calls[0]?.[1]).toEqual({
+        correctedById: 'u-foreman',
+        correctedByLabel: 'chef@chantia.test',
+        reason: 'Absent, oublié le matin',
+        before: { present: true, hours: 8, taskId: 'base' },
+      });
+    });
+
+    it('leaves no trace when the tap changes nothing', async () => {
+      await correct({ present: true, reason: 'Vérifié' });
+
+      expect(port.record).toHaveBeenCalledTimes(1);
+      expect(port.record.mock.calls[0]?.[1]).toBeUndefined();
+    });
+
+    it('takes a worker with no row yet as absent before', async () => {
+      port.findDay.mockResolvedValue([
+        row({ workerId: 'sami', validatedAt: new Date('2026-11-20T17:00:00.000Z') }),
+      ]);
+      await correct({ present: true, reason: 'Arrivé en retard' });
+
+      expect(port.record.mock.calls[0]?.[1]?.before).toEqual({ present: false, hours: 0, taskId: null });
+    });
+  });
+
+  it('needs no reason on a day not yet validated', async () => {
+    await record('karim', { present: true });
+    expect(port.record.mock.calls[0]?.[1]).toBeUndefined();
   });
 });
 

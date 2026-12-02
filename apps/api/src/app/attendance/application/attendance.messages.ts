@@ -4,6 +4,8 @@ import { IRecordAttendance, UserRole } from '@chantia/shared';
 export interface Caller {
   id: string;
   role: UserRole;
+  /** Written with a correction: who made it, as the business context can name them. */
+  email?: string;
 }
 
 export class GetAttendanceDayQuery {
