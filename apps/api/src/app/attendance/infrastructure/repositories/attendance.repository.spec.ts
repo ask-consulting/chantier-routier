@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { PayMode } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AttendanceRepository } from './attendance.repository';
 
 const prisma = {
   worksite: { findFirst: vi.fn() },
   worksiteMember: { findFirst: vi.fn() },
-  taskWorker: { findMany: vi.fn() },
-  worksiteWorker: { findMany: vi.fn() },
+  taskWorker: { findMany: vi.fn(), findFirst: vi.fn() },
+  worksiteWorker: { findMany: vi.fn(), findFirst: vi.fn() },
+  workerRateChange: { findMany: vi.fn() },
   timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(),
 };
@@ -160,14 +162,22 @@ describe('AttendanceRepository', () => {
       present: true,
       hours: 8,
       taskId: 'base',
+      payMode: PayMode.DAY,
+      rate: 128_000,
     });
 
     const call = prisma.timesheet.upsert.mock.calls[0]?.[0];
     expect(call.where).toEqual({
       workerId_worksiteId_date: { workerId: 'karim', worksiteId: 'ws', date: DAY },
     });
-    expect(call.update).toEqual({ present: true, hoursWorked: 8, taskId: 'base' });
-    expect(call.create).toMatchObject({ organizationId: 'org', date: DAY, hoursWorked: 8 });
+    expect(call.update).toEqual({
+      present: true,
+      hoursWorked: 8,
+      taskId: 'base',
+      payMode: PayMode.DAY,
+      rate: 128_000,
+    });
+    expect(call.create).toMatchObject({ organizationId: 'org', date: DAY, hoursWorked: 8, rate: 128_000 });
   });
 
   it('validates in one transaction: the untapped absent, then every row stamped', async () => {
@@ -191,5 +201,35 @@ describe('AttendanceRepository', () => {
     expect(stamp.data).toMatchObject({ validatedById: 'u' });
     expect(stamp.data.validatedAt).toBeInstanceOf(Date);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the rate of a day from the task’s history, else the worksite’s, else the worker’s own', async () => {
+    const line = { payMode: 'day', rate: 128_000n, effectiveFrom: new Date('2026-11-01T00:00:00Z') };
+    prisma.taskWorker.findFirst.mockResolvedValueOnce({ id: 'tw', payMode: 'day', rate: 128_000n });
+    prisma.worksiteWorker.findFirst
+      .mockResolvedValueOnce({ id: 'ww', payMode: 'day', rate: 90_000n })
+      .mockResolvedValueOnce(null);
+    prisma.workerRateChange.findMany
+      .mockResolvedValueOnce([line])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...line, payMode: 'hour', rate: 16_000n }]);
+
+    await expect(repository.findRateHistory('karim', 'ws', 'base')).resolves.toEqual([
+      { payMode: PayMode.DAY, rate: 128_000, effectiveFrom: '2026-11-01' },
+    ]);
+    expect(prisma.workerRateChange.findMany.mock.calls[0]?.[0].where).toEqual({ assignmentId: 'tw' });
+
+    // An attachment written before the history existed: its own rate stands in.
+    await expect(repository.findRateHistory('nabil', 'ws', null)).resolves.toEqual([
+      { payMode: PayMode.DAY, rate: 90_000, effectiveFrom: '0001-01-01' },
+    ]);
+
+    await expect(repository.findRateHistory('walid', 'ws', null)).resolves.toEqual([
+      { payMode: PayMode.HOUR, rate: 16_000, effectiveFrom: '2026-11-01' },
+    ]);
+    expect(prisma.workerRateChange.findMany.mock.calls[2]?.[0].where).toEqual({
+      workerId: 'walid',
+      scope: 'worker',
+    });
   });
 });

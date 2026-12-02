@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WorksiteStatus } from '@chantia/shared';
+import { PayMode, WorksiteStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { GetWorksiteByIdHandler } from './queries/get-worksite-by-id.handler';
 import { GetWorksiteByIdQuery } from './queries/get-worksite-by-id.query';
@@ -35,7 +35,7 @@ function repositoryWith(found: Worksite | null) {
     findById: vi.fn(async () => found),
     save: vi.fn(),
     findCostInputs: vi.fn(async () => ({
-      timesheets: [{ hoursWorked: 8, hourlyRate: 20 }],
+      timesheets: [{ present: true, hours: 8, payMode: PayMode.HOUR, rate: 20 }],
       expenses: [{ amount: 1_000 }],
       // One machine, its stay stored at 300.
       equipment: [{ cost: 300 }],

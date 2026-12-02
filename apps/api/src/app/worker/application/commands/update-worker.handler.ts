@@ -12,11 +12,15 @@ import { UpdateWorkerCommand } from './update-worker.command';
  * Renames, re-rates, or deactivates — one command, because they are one act
  * from the caller's side and they all end in the same row.
  *
- * **Changing an hourly rate does not rewrite history.** Past cost is computed
- * from the timesheets already recorded, which carry their own hours; only future
- * ones are valued at the new rate. That is the behaviour anybody expects from a
- * raise, and it comes for free here because the rate is read at computation
- * time — worth writing down before somebody "fixes" it into a snapshot.
+ * **Changing an hourly rate does not rewrite history.** Each day of the roll
+ * call freezes the rate in force on it when it is recorded (`timesheets.rate`),
+ * and the labour cost reads that — never the worker's rate of today. A raise
+ * is written in the worker's rate history, from today: the days after it are
+ * paid at the new rate, the days before keep theirs.
+ *
+ * (This comment used to say the opposite was safe because « the rate is read
+ * at computation time ». It was not: every past hour was revalued at the
+ * latest rate. The snapshot is the fix.)
  */
 @CommandHandler(UpdateWorkerCommand)
 export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand> {
@@ -26,7 +30,7 @@ export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand>
   ) {}
 
   async execute(command: UpdateWorkerCommand): Promise<Worker> {
-    const { workerId, data } = command;
+    const { workerId, data, changedById } = command;
 
     const worker = await this.repository.findById(workerId);
     if (!worker) {
@@ -34,6 +38,10 @@ export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand>
       throw new ResourceNotFoundException('Worker', workerId);
     }
 
-    return this.repository.save(worker.with(data));
+    const raised = data.hourlyRate !== undefined && data.hourlyRate !== worker.hourlyRate;
+    return this.repository.save(
+      worker.with(data),
+      raised ? { previousRate: worker.hourlyRate, changedById } : undefined,
+    );
   }
 }

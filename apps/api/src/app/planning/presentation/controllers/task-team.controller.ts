@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
@@ -23,6 +24,8 @@ import { CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   AssignTaskWorkerCommand,
   AttachWorksiteWorkerCommand,
+  ChangeTaskWorkerRateCommand,
+  ChangeWorksiteWorkerRateCommand,
   DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
@@ -32,6 +35,7 @@ import {
 import {
   AssignTaskWorkerDto,
   AttachWorksiteWorkerDto,
+  ChangeRateDto,
   LinkTaskEquipmentDto,
 } from '../dto/task-team.dto';
 
@@ -71,9 +75,29 @@ export class TaskTeamController {
     @CurrentUser('organizationId') organizationId: string,
     @Param('id', ParseUUIDPipe) taskId: string,
     @Body() dto: AssignTaskWorkerDto,
+    @CurrentUser('id') userId?: string,
   ): Promise<ITaskWorker> {
     return this.commandBus.execute<AssignTaskWorkerCommand, ITaskWorker>(
-      new AssignTaskWorkerCommand(organizationId, taskId, dto),
+      new AssignTaskWorkerCommand(organizationId, taskId, dto, userId ?? null),
+    );
+  }
+
+  @Patch('task-workers/:id')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Change a worker’s rate on a task, from a day on',
+    description:
+      'Written in the worker’s rate history. Days before `effectiveFrom` keep the rate they ' +
+      'were worked at.',
+  })
+  @ApiResponse({ status: 400, description: 'A start date already past' })
+  async changeTaskWorkerRate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeRateDto,
+    @CurrentUser('id') userId?: string,
+  ): Promise<ITaskWorker> {
+    return this.commandBus.execute<ChangeTaskWorkerRateCommand, ITaskWorker>(
+      new ChangeTaskWorkerRateCommand(id, dto, userId ?? null),
     );
   }
 
@@ -119,9 +143,29 @@ export class TaskTeamController {
     @CurrentUser('organizationId') organizationId: string,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
     @Body() dto: AttachWorksiteWorkerDto,
+    @CurrentUser('id') userId?: string,
   ): Promise<IWorksiteWorker> {
     return this.commandBus.execute<AttachWorksiteWorkerCommand, IWorksiteWorker>(
-      new AttachWorksiteWorkerCommand(organizationId, worksiteId, dto),
+      new AttachWorksiteWorkerCommand(organizationId, worksiteId, dto, userId ?? null),
+    );
+  }
+
+  @Patch('worksite-workers/:id')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Change the rate of a worker attached to the worksite, from a day on',
+    description:
+      'By the day or the hour only. Written in the worker’s rate history; days before ' +
+      '`effectiveFrom` keep the rate they were worked at.',
+  })
+  @ApiResponse({ status: 400, description: 'A start date already past, or by the task' })
+  async changeWorksiteWorkerRate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeRateDto,
+    @CurrentUser('id') userId?: string,
+  ): Promise<IWorksiteWorker> {
+    return this.commandBus.execute<ChangeWorksiteWorkerRateCommand, IWorksiteWorker>(
+      new ChangeWorksiteWorkerRateCommand(id, dto, userId ?? null),
     );
   }
 

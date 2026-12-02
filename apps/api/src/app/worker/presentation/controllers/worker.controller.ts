@@ -13,8 +13,9 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { Permission } from '@chantia/shared';
+import { IRateChange, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { GetWorkerRateHistoryQuery } from '../../application/queries/get-worker-rate-history.query';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateWorkerCommand } from '../../application/commands/create-worker.command';
 import { DeleteWorkerCommand } from '../../application/commands/delete-worker.command';
@@ -94,10 +95,11 @@ export class WorkerController {
   @ApiResponse({ status: 201, type: WorkerResponseDto })
   async create(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
     @Body() dto: CreateWorkerDto,
   ): Promise<WorkerResponseDto> {
     const worker = await this.commandBus.execute<CreateWorkerCommand, Worker>(
-      new CreateWorkerCommand(organizationId, dto),
+      new CreateWorkerCommand(organizationId, dto, userId),
     );
     return WorkerResponseDto.fromDomain(worker);
   }
@@ -107,19 +109,33 @@ export class WorkerController {
   @ApiOperation({
     summary: 'Rename, re-rate or deactivate a worker',
     description:
-      'A new hourly rate applies to hours recorded from now on; past timesheets keep their own ' +
-      'value, so a raise does not rewrite a closed month.',
+      'A new hourly rate applies from today and is written in the worker’s rate history; ' +
+      'each past day keeps the rate frozen on it, so a raise does not rewrite a closed month.',
   })
   @ApiResponse({ status: 200, type: WorkerResponseDto })
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
   async update(
+    @CurrentUser('id') userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWorkerDto,
   ): Promise<WorkerResponseDto> {
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
-      new UpdateWorkerCommand(id, dto),
+      new UpdateWorkerCommand(id, dto, userId),
     );
     return WorkerResponseDto.fromDomain(worker);
+  }
+
+  @Get(':id/rate-history')
+  @RequirePermissions(Permission.BUDGET_READ)
+  @ApiOperation({
+    summary: 'The history of a worker’s rates — their file, worksites and tasks, latest first',
+    description: 'Rates are money: `budget:read`, like the rates on the task team.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
+  async rateHistory(@Param('id', ParseUUIDPipe) id: string): Promise<IRateChange[]> {
+    return this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
+      new GetWorkerRateHistoryQuery(id),
+    );
   }
 
   @Delete(':id')

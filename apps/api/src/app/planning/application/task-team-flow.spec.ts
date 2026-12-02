@@ -4,6 +4,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   AlreadyOnTaskException,
   AlreadyOnWorksiteException,
+  RateChangeInPastException,
   EquipmentNotOnWorksiteException,
   TaskNotAssignableException,
   TaskRateRequiredException,
@@ -13,6 +14,8 @@ import {
 import {
   AssignTaskWorkerHandler,
   AttachWorksiteWorkerHandler,
+  ChangeTaskWorkerRateHandler,
+  ChangeWorksiteWorkerRateHandler,
   DetachWorksiteWorkerHandler,
   GetTaskTeamHandler,
   LinkTaskEquipmentHandler,
@@ -22,6 +25,8 @@ import {
 import {
   AssignTaskWorkerCommand,
   AttachWorksiteWorkerCommand,
+  ChangeTaskWorkerRateCommand,
+  ChangeWorksiteWorkerRateCommand,
   DetachWorksiteWorkerCommand,
   GetTaskTeamQuery,
   LinkTaskEquipmentCommand,
@@ -43,6 +48,10 @@ const team = {
   isWorkerOnWorksite: vi.fn(),
   attachWorker: vi.fn(),
   detachWorker: vi.fn(),
+  findTaskWorker: vi.fn(),
+  findWorksiteWorker: vi.fn(),
+  changeTaskWorkerRate: vi.fn(),
+  changeWorksiteWorkerRate: vi.fn(),
 };
 const plans = {
   findPeriod: vi.fn(),
@@ -253,5 +262,79 @@ describe('attaching a worker to the worksite, on no task', () => {
     await expect(detach.execute(new DetachWorksiteWorkerCommand('x'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
+  });
+});
+
+describe('raising a worker on a task or on the worksite', () => {
+  const onTask = new ChangeTaskWorkerRateHandler(team);
+  const onWorksite = new ChangeWorksiteWorkerRateHandler(team);
+  const ASSIGNMENT = {
+    id: 'a',
+    organizationId: 'org',
+    workerId: 'w',
+    worksiteId: 'ws',
+    taskId: 't',
+    payMode: PayMode.DAY,
+    rate: 52000,
+  };
+  const TODAY = new Date().toISOString().slice(0, 10);
+
+  beforeEach(() => {
+    team.findTaskWorker.mockResolvedValue(ASSIGNMENT);
+    team.findWorksiteWorker.mockResolvedValue({ ...ASSIGNMENT, id: 'c', taskId: null });
+    team.changeTaskWorkerRate.mockImplementation(async (_a, change) => change);
+    team.changeWorksiteWorkerRate.mockImplementation(async (_a, change) => change);
+  });
+
+  it('applies from today by default, keeps the way of paying, and trims the reason', async () => {
+    await onTask.execute(
+      new ChangeTaskWorkerRateCommand('a', { rate: 56000, reason: '  Ancienneté  ' }, 'u'),
+    );
+
+    expect(team.changeTaskWorkerRate).toHaveBeenCalledWith(ASSIGNMENT, {
+      payMode: PayMode.DAY,
+      rate: 56000,
+      effectiveFrom: TODAY,
+      reason: 'Ancienneté',
+      changedById: 'u',
+    });
+  });
+
+  it('takes a later start, and a new way of paying', async () => {
+    await onTask.execute(
+      new ChangeTaskWorkerRateCommand('a', { rate: 7000, payMode: PayMode.HOUR, effectiveFrom: '2999-01-01' }),
+    );
+
+    expect(team.changeTaskWorkerRate.mock.calls[0]?.[1]).toMatchObject({
+      payMode: PayMode.HOUR,
+      effectiveFrom: '2999-01-01',
+      reason: null,
+    });
+  });
+
+  it('never starts a raise in the past', async () => {
+    await expect(
+      onTask.execute(new ChangeTaskWorkerRateCommand('a', { rate: 1, effectiveFrom: '2000-01-01' })),
+    ).rejects.toBeInstanceOf(RateChangeInPastException);
+  });
+
+  it('keeps the worksite by the day or the hour', async () => {
+    await onWorksite.execute(new ChangeWorksiteWorkerRateCommand('c', { rate: 60000 }));
+    expect(team.changeWorksiteWorkerRate).toHaveBeenCalledTimes(1);
+
+    await expect(
+      onWorksite.execute(new ChangeWorksiteWorkerRateCommand('c', { rate: 1, payMode: PayMode.TASK })),
+    ).rejects.toBeInstanceOf(WorksitePayModeException);
+  });
+
+  it('answers 404 for an assignment that is not there', async () => {
+    team.findTaskWorker.mockResolvedValue(null);
+    team.findWorksiteWorker.mockResolvedValue(null);
+    await expect(onTask.execute(new ChangeTaskWorkerRateCommand('x', { rate: 1 }))).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+    await expect(
+      onWorksite.execute(new ChangeWorksiteWorkerRateCommand('x', { rate: 1 })),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 });

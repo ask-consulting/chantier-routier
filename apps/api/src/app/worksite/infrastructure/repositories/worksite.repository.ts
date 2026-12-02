@@ -1,3 +1,4 @@
+import { PayMode } from '@chantia/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -105,9 +106,11 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
 
   async findCostInputs(worksiteId: string): Promise<WorksiteCostInputs> {
     const [timesheetRows, expenseRows, assignmentRows] = await Promise.all([
+      // The rate frozen on each day when it was recorded — never the worker's
+      // rate of today, which would revalue every past hour after a raise.
       this.prisma.timesheet.findMany({
         where: { worksiteId },
-        select: { hoursWorked: true, worker: { select: { hourlyRate: true } } },
+        select: { present: true, hoursWorked: true, payMode: true, rate: true },
       }),
       this.prisma.expense.findMany({
         where: { worksiteId },
@@ -124,8 +127,10 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
 
     return {
       timesheets: timesheetRows.map((t) => ({
-        hoursWorked: t.hoursWorked.toNumber(),
-        hourlyRate: Number(t.worker.hourlyRate),
+        present: t.present,
+        hours: t.hoursWorked.toNumber(),
+        payMode: t.payMode as PayMode | null,
+        rate: t.rate === null ? null : Number(t.rate),
       })),
       expenses: expenseRows.map((e) => ({ amount: Number(e.amount) })),
       equipment: assignmentRows.map((a) => ({ cost: Number(a.cost) })),

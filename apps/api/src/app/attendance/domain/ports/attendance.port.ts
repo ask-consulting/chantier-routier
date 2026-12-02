@@ -1,4 +1,4 @@
-import type { DatedTask } from '@chantia/shared';
+import type { DatedRate, DatedTask, PayMode } from '@chantia/shared';
 
 export const ATTENDANCE_PORT = Symbol('ATTENDANCE_PORT');
 
@@ -35,6 +35,9 @@ export interface RecordRow {
   present: boolean;
   hours: number;
   taskId: string | null;
+  /** The rate in force that day, frozen on the row. `null` when absent. */
+  payMode: PayMode | null;
+  rate: number | null;
 }
 
 /** No tenant in any signature: the Prisma layer scopes them to the caller (docs/09). */
@@ -43,6 +46,12 @@ export interface AttendancePort {
   isMember(worksiteId: string, userId: string): Promise<boolean>;
   findRoster(worksiteId: string): Promise<RosterRow[]>;
   findDay(worksiteId: string, date: string): Promise<DayRow[]>;
+  /**
+   * The rate history a day is paid from: the task's assignment when it is on
+   * a task, else the worker's attachment to the worksite, else the worker's
+   * own rate.
+   */
+  findRateHistory(workerId: string, worksiteId: string, taskId: string | null): Promise<DatedRate[]>;
   /** Creates or replaces the worker's row for the day, keeping its validation. */
   record(row: RecordRow): Promise<void>;
   /**

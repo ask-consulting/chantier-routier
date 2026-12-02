@@ -6,6 +6,7 @@ import {
   hoursFor,
   IAttendanceDay,
   isoDay,
+  rateOn,
   tasksForDay,
   UserRole,
 } from '@chantia/shared';
@@ -109,6 +110,12 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       }
     }
 
+    // The rate in force that day, frozen on the row: a raise dated later does
+    // not reach it, and a correction of a past day keeps that day's rate.
+    const rate = data.present
+      ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date)
+      : null;
+
     await this.port.record({
       organizationId,
       worksiteId,
@@ -117,6 +124,8 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       present: data.present,
       hours: hoursFor(data.present, data.hours),
       taskId,
+      payMode: rate?.payMode ?? null,
+      rate: rate?.rate ?? null,
     });
   }
 }

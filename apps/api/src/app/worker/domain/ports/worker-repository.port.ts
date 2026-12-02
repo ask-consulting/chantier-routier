@@ -1,3 +1,4 @@
+import { IRateChange } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { Worker } from '../entities/worker.entity';
 
@@ -17,7 +18,20 @@ export interface WorkerRepositoryPort {
   search(params: SearchParams): Promise<SearchResult<Worker>>;
   /** Excludes soft-deleted rows too: a deleted worker must read as gone. */
   findById(id: string): Promise<Worker | null>;
-  save(worker: Worker): Promise<Worker>;
+  /**
+   * Writes the worker. With `rateChange`, also writes a line of their rate
+   * history, in the same transaction: a rate never changes without a trace.
+   */
+  save(worker: Worker, rateChange?: WorkerRateChange): Promise<Worker>;
+  /** Every rate this worker has had — file, worksites, tasks — the latest first. */
+  listRateHistory(workerId: string): Promise<IRateChange[]>;
+}
+
+/** A change of the worker's own rate, to record with it. */
+export interface WorkerRateChange {
+  /** `null` for the first rate, when the worker is created. */
+  previousRate: number | null;
+  changedById: string | null;
 }
 
 export const WORKER_REPOSITORY_PORT = Symbol('WorkerRepositoryPort');

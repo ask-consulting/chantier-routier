@@ -232,6 +232,7 @@ model Worksite {
   worksiteTasks        WorksiteTask[]
   members              WorksiteMember[]
   workers              WorksiteWorker[]
+  rateChanges          WorkerRateChange[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -268,6 +269,7 @@ model Worker {
   timesheets      Timesheet[]
   taskWorkers     TaskWorker[]
   worksiteWorkers WorksiteWorker[]
+  rateChanges     WorkerRateChange[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -289,6 +291,12 @@ model Timesheet {
   date           DateTime  @db.Date
   hoursWorked    Decimal   @map("hours_worked") @db.Decimal(6, 2)
   present        Boolean   @default(true)
+  /// The way of paying and the rate in force on that day, frozen when it is
+  /// recorded (docs/02 §1: « figés au moment du travail »). A raise changes the
+  /// days after it, never this one. `null` when absent.
+  payMode        PayMode?  @map("pay_mode")
+  /// In the currency's smallest unit: per hour, per day, or the task's lump sum.
+  rate           BigInt?
   validatedAt    DateTime? @map("validated_at")
   /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
   validatedById  String?   @map("validated_by_id") @db.Uuid
@@ -840,13 +848,14 @@ model WorksiteTask {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  worksite   Worksite        @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
-  parent     WorksiteTask?   @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
-  children   WorksiteTask[]  @relation("WorksiteTaskTree")
-  workers    TaskWorker[]
-  equipment  TaskEquipment[]
-  materials  TaskMaterial[]
-  timesheets Timesheet[]
+  worksite    Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
+  parent      WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  children    WorksiteTask[]     @relation("WorksiteTaskTree")
+  workers     TaskWorker[]
+  equipment   TaskEquipment[]
+  materials   TaskMaterial[]
+  timesheets  Timesheet[]
+  rateChanges WorkerRateChange[]
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
@@ -904,6 +913,55 @@ model TaskWorker {
   @@index([organizationId], map: "ix_task_workers_organization_id")
   @@index([workerId], map: "ix_task_workers_worker_id")
   @@map("task_workers")
+  @@schema("public")
+}
+
+/// What a change of rate is about.
+enum RateChangeScope {
+  worker
+  worksite
+  task
+
+  @@map("rate_change_scope")
+  @@schema("public")
+}
+
+/// A worker's rate history: every rate set or changed — on their file, a
+/// worksite they are attached to, or a task they are on — and the first day it
+/// applies. The first line of each is the rate they started on. It is the
+/// source the roll call reads the rate of a day from, and what the worker's
+/// file shows as the history of their raises.
+///
+/// Kept apart from the association tables on purpose: an attachment or an
+/// assignment keeps one row, with the latest rate, and can be removed; its
+/// history cannot. `assignmentId` therefore has no foreign key.
+model WorkerRateChange {
+  id             String          @id(map: "pk_worker_rate_changes") @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  workerId       String          @map("worker_id") @db.Uuid
+  scope          RateChangeScope
+  worksiteId     String?         @map("worksite_id") @db.Uuid
+  taskId         String?         @map("task_id") @db.Uuid
+  /// The `task_workers` or `worksite_workers` row, which may since be gone.
+  assignmentId   String?         @map("assignment_id") @db.Uuid
+  payMode        PayMode         @map("pay_mode")
+  /// In the currency's smallest unit. `null` on the first line.
+  previousRate   BigInt?         @map("previous_rate")
+  rate           BigInt
+  effectiveFrom  DateTime        @map("effective_from") @db.Date
+  reason         String?
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  changedById    String?         @map("changed_by_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worker_rate_changes_workers")
+  worksite Worksite?     @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worker_rate_changes_worksites")
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_worker_rate_changes_worksite_tasks")
+
+  @@index([organizationId], map: "ix_worker_rate_changes_organization_id")
+  @@index([workerId], map: "ix_worker_rate_changes_worker_id")
+  @@index([assignmentId], map: "ix_worker_rate_changes_assignment_id")
+  @@map("worker_rate_changes")
   @@schema("public")
 }
 

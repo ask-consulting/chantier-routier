@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isoDay } from '@chantia/shared';
+import { DatedRate, isoDay, PayMode, RateChangeScope } from '@chantia/shared';
+import { toDatedRates } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AttendancePort, DayRow, RecordRow, RosterRow } from '../../domain/ports/attendance.port';
 
@@ -125,7 +126,13 @@ export class AttendanceRepository implements AttendancePort {
       where: {
         workerId_worksiteId_date: { workerId: row.workerId, worksiteId: row.worksiteId, date },
       },
-      update: { present: row.present, hoursWorked: row.hours, taskId: row.taskId },
+      update: {
+        present: row.present,
+        hoursWorked: row.hours,
+        taskId: row.taskId,
+        payMode: row.payMode,
+        rate: row.rate,
+      },
       create: {
         organizationId: row.organizationId,
         worksiteId: row.worksiteId,
@@ -134,8 +141,38 @@ export class AttendanceRepository implements AttendancePort {
         present: row.present,
         hoursWorked: row.hours,
         taskId: row.taskId,
+        payMode: row.payMode,
+        rate: row.rate,
       },
     });
+  }
+
+  async findRateHistory(
+    workerId: string,
+    worksiteId: string,
+    taskId: string | null,
+  ): Promise<DatedRate[]> {
+    const lines = { select: { payMode: true, rate: true, effectiveFrom: true } } as const;
+    const assignment = taskId
+      ? await this.prisma.taskWorker.findFirst({ where: { worksiteTaskId: taskId, workerId } })
+      : await this.prisma.worksiteWorker.findFirst({ where: { worksiteId, workerId } });
+    if (assignment) {
+      const history = await this.prisma.workerRateChange.findMany({
+        where: { assignmentId: assignment.id },
+        ...lines,
+      });
+      // An assignment always starts its history; this only guards a row
+      // written before the history existed.
+      return history.length > 0
+        ? toDatedRates(history)
+        : [{ payMode: assignment.payMode as PayMode, rate: Number(assignment.rate), effectiveFrom: '0001-01-01' }];
+    }
+    // On the worksite with no attachment of its own: the worker's own rate.
+    const history = await this.prisma.workerRateChange.findMany({
+      where: { workerId, scope: RateChangeScope.WORKER },
+      ...lines,
+    });
+    return toDatedRates(history);
   }
 
   async validateDay(

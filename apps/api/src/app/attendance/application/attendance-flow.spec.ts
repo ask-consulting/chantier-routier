@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_WORK_HOURS, UserRole } from '@chantia/shared';
+import { DEFAULT_WORK_HOURS, PayMode, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AttendanceDayLockedException,
@@ -28,6 +28,7 @@ const port = {
   findDay: vi.fn(),
   record: vi.fn(),
   validateDay: vi.fn(),
+  findRateHistory: vi.fn(),
 };
 
 const DAY = '2026-11-20';
@@ -81,6 +82,11 @@ beforeEach(() => {
   port.isMember.mockResolvedValue(true);
   port.findRoster.mockResolvedValue(ROSTER);
   port.findDay.mockResolvedValue([]);
+  // 128 DT a day since November, raised to 140 DT from 1 December.
+  port.findRateHistory.mockResolvedValue([
+    { payMode: PayMode.DAY, rate: 128_000, effectiveFrom: '2026-11-01' },
+    { payMode: PayMode.DAY, rate: 140_000, effectiveFrom: '2026-12-01' },
+  ]);
 });
 
 describe('the roll call of a day', () => {
@@ -175,7 +181,38 @@ describe('tapping a worker', () => {
       present: true,
       hours: DEFAULT_WORK_HOURS,
       taskId: 'base',
+      payMode: PayMode.DAY,
+      rate: 128_000,
     });
+    // The day's rate comes from the task's history, not the worksite's.
+    expect(port.findRateHistory).toHaveBeenCalledWith('karim', 'ws', 'base');
+  });
+
+  it('freezes the rate in force on the day — a raise dated later does not reach it', async () => {
+    await record('karim', { present: true });
+    await record('karim', { present: true }, { date: '2026-12-01' });
+
+    expect(port.record.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
+  });
+
+  it('freezes no rate on an absence', async () => {
+    await record('karim', { present: false });
+
+    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
+    expect(port.findRateHistory).not.toHaveBeenCalled();
+  });
+
+  it('pays a day on the worksite from the worksite’s history', async () => {
+    await record('nabil', { present: true });
+
+    expect(port.findRateHistory).toHaveBeenCalledWith('nabil', 'ws', null);
+  });
+
+  it('records the day without a rate when there is no history at all', async () => {
+    port.findRateHistory.mockResolvedValue([]);
+    await record('karim', { present: true });
+
+    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
   });
 
   it('leaves the task open when there are several, and takes the one picked', async () => {

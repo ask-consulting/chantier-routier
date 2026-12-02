@@ -1,7 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ITaskTeam, ITaskWorker, IWorksiteWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
+import {
+  ITaskTeam,
+  ITaskWorker,
+  IWorksiteWorker,
+  PayMode,
+  PlanNodeLevel,
+  RateChangeScope,
+} from '@chantia/shared';
+import { rateChangeData, today } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { TaskTeamPort } from '../../domain/ports/task-team.port';
+import { PaidAssignment, RateChange, TaskTeamPort } from '../../domain/ports/task-team.port';
 
 const day = (value: Date): string => value.toISOString().slice(0, 10);
 
@@ -117,18 +125,37 @@ export class TaskTeamRepository implements TaskTeamPort {
     workerId: string;
     payMode: PayMode;
     rate: number;
+    changedById: string | null;
   }): Promise<ITaskWorker> {
-    const created = await this.prisma.taskWorker.create({
-      data: {
-        organizationId: row.organizationId,
-        worksiteTaskId: row.taskId,
-        workerId: row.workerId,
-        payMode: row.payMode,
-        rate: row.rate,
-      },
-      include: WITH_WORKER,
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.taskWorker.create({
+        data: {
+          organizationId: row.organizationId,
+          worksiteTaskId: row.taskId,
+          workerId: row.workerId,
+          payMode: row.payMode,
+          rate: row.rate,
+        },
+        include: { ...WITH_WORKER, task: { select: { worksiteId: true } } },
+      });
+      // The first line of this assignment's rate history: the rate it starts on.
+      await tx.workerRateChange.create({
+        data: rateChangeData({
+          organizationId: row.organizationId,
+          workerId: row.workerId,
+          scope: RateChangeScope.TASK,
+          worksiteId: created.task.worksiteId,
+          taskId: row.taskId,
+          assignmentId: created.id,
+          payMode: row.payMode,
+          previousRate: null,
+          rate: row.rate,
+          effectiveFrom: today(),
+          changedById: row.changedById,
+        }),
+      });
+      return toTaskWorker(created);
     });
-    return toTaskWorker(created);
   }
 
   async removeWorker(id: string): Promise<boolean> {
@@ -174,21 +201,116 @@ export class TaskTeamRepository implements TaskTeamPort {
     workerId: string;
     payMode: PayMode;
     rate: number;
+    changedById: string | null;
   }): Promise<IWorksiteWorker> {
-    const created = await this.prisma.worksiteWorker.create({
-      data: {
-        organizationId: row.organizationId,
-        worksiteId: row.worksiteId,
-        workerId: row.workerId,
-        payMode: row.payMode,
-        rate: row.rate,
-      },
-      include: WITH_WORKER,
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.worksiteWorker.create({
+        data: {
+          organizationId: row.organizationId,
+          worksiteId: row.worksiteId,
+          workerId: row.workerId,
+          payMode: row.payMode,
+          rate: row.rate,
+        },
+        include: WITH_WORKER,
+      });
+      await tx.workerRateChange.create({
+        data: rateChangeData({
+          organizationId: row.organizationId,
+          workerId: row.workerId,
+          scope: RateChangeScope.WORKSITE,
+          worksiteId: row.worksiteId,
+          assignmentId: created.id,
+          payMode: row.payMode,
+          previousRate: null,
+          rate: row.rate,
+          effectiveFrom: today(),
+          changedById: row.changedById,
+        }),
+      });
+      return toWorksiteWorker(created);
     });
-    return toWorksiteWorker(created);
   }
 
   async detachWorker(id: string): Promise<boolean> {
     return (await this.prisma.worksiteWorker.deleteMany({ where: { id } })).count > 0;
+  }
+
+  async findTaskWorker(id: string): Promise<PaidAssignment | null> {
+    const row = await this.prisma.taskWorker.findFirst({
+      where: { id },
+      include: { task: { select: { worksiteId: true } } },
+    });
+    return row
+      ? {
+          id: row.id,
+          organizationId: row.organizationId,
+          workerId: row.workerId,
+          worksiteId: row.task.worksiteId,
+          taskId: row.worksiteTaskId,
+          payMode: row.payMode as PayMode,
+          rate: Number(row.rate),
+        }
+      : null;
+  }
+
+  async findWorksiteWorker(id: string): Promise<PaidAssignment | null> {
+    const row = await this.prisma.worksiteWorker.findFirst({ where: { id } });
+    return row
+      ? {
+          id: row.id,
+          organizationId: row.organizationId,
+          workerId: row.workerId,
+          worksiteId: row.worksiteId,
+          taskId: null,
+          payMode: row.payMode as PayMode,
+          rate: Number(row.rate),
+        }
+      : null;
+  }
+
+  /** The history line of a change, from the assignment it is made on. */
+  private historyLine(assignment: PaidAssignment, change: RateChange) {
+    return rateChangeData({
+      organizationId: assignment.organizationId,
+      workerId: assignment.workerId,
+      scope: assignment.taskId ? RateChangeScope.TASK : RateChangeScope.WORKSITE,
+      worksiteId: assignment.worksiteId,
+      taskId: assignment.taskId,
+      assignmentId: assignment.id,
+      payMode: change.payMode,
+      previousRate: assignment.rate,
+      rate: change.rate,
+      effectiveFrom: change.effectiveFrom,
+      reason: change.reason,
+      changedById: change.changedById,
+    });
+  }
+
+  async changeTaskWorkerRate(assignment: PaidAssignment, change: RateChange): Promise<ITaskWorker> {
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.taskWorker.update({
+        where: { id: assignment.id },
+        data: { payMode: change.payMode, rate: change.rate },
+        include: WITH_WORKER,
+      }),
+      this.prisma.workerRateChange.create({ data: this.historyLine(assignment, change) }),
+    ]);
+    return toTaskWorker(updated);
+  }
+
+  async changeWorksiteWorkerRate(
+    assignment: PaidAssignment,
+    change: RateChange,
+  ): Promise<IWorksiteWorker> {
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.worksiteWorker.update({
+        where: { id: assignment.id },
+        data: { payMode: change.payMode, rate: change.rate },
+        include: WITH_WORKER,
+      }),
+      this.prisma.workerRateChange.create({ data: this.historyLine(assignment, change) }),
+    ]);
+    return toWorksiteWorker(updated);
   }
 }

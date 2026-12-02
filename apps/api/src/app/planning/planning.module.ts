@@ -17,6 +17,8 @@ import {
 import {
   AssignTaskWorkerHandler,
   AttachWorksiteWorkerHandler,
+  ChangeTaskWorkerRateHandler,
+  ChangeWorksiteWorkerRateHandler,
   DetachWorksiteWorkerHandler,
   GetTaskTeamHandler,
   LinkTaskEquipmentHandler,
@@ -74,6 +76,8 @@ import {
     AssignTaskWorkerHandler,
     AttachWorksiteWorkerHandler,
     DetachWorksiteWorkerHandler,
+    ChangeTaskWorkerRateHandler,
+    ChangeWorksiteWorkerRateHandler,
     RemoveTaskWorkerHandler,
     LinkTaskEquipmentHandler,
     UnlinkTaskEquipmentHandler,

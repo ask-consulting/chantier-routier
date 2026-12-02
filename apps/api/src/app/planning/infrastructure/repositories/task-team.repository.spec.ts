@@ -6,10 +6,27 @@ import { TaskTeamRepository } from './task-team.repository';
 const prisma = {
   worksiteTask: { findFirst: vi.fn() },
   worker: { findFirst: vi.fn() },
-  taskWorker: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+  taskWorker: {
+    findMany: vi.fn(),
+    count: vi.fn(),
+    create: vi.fn(),
+    deleteMany: vi.fn(),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+  },
   taskEquipment: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   equipmentAssignment: { findFirst: vi.fn() },
-  worksiteWorker: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+  worksiteWorker: {
+    findMany: vi.fn(),
+    count: vi.fn(),
+    create: vi.fn(),
+    deleteMany: vi.fn(),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+  },
+  workerRateChange: { create: vi.fn() },
+  // An interactive transaction runs on the same client; a batch resolves in order.
+  $transaction: vi.fn(),
 };
 const repository = new TaskTeamRepository(prisma as unknown as TenantPrismaClient);
 const workerRow = {
@@ -24,7 +41,13 @@ const workerRow = {
 beforeEach(() => {
   vi.resetAllMocks();
   prisma.worksiteWorker.findMany.mockResolvedValue([]);
+  prisma.$transaction.mockImplementation(async (work: unknown) =>
+    typeof work === 'function' ? work(prisma) : Promise.all(work as unknown[]),
+  );
 });
+
+/** The history line written with a change, as `rateChangeData` shapes it. */
+const historyLine = () => prisma.workerRateChange.create.mock.calls[0]?.[0].data;
 
 describe('TaskTeamRepository', () => {
   it('reads a task and an active worker, and nothing else', async () => {
@@ -83,7 +106,7 @@ describe('TaskTeamRepository', () => {
   });
 
   it('adds, counts and removes a worker', async () => {
-    prisma.taskWorker.create.mockResolvedValue(workerRow);
+    prisma.taskWorker.create.mockResolvedValue({ ...workerRow, task: { worksiteId: 'ws' } });
     prisma.taskWorker.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
     prisma.taskWorker.deleteMany
       .mockResolvedValueOnce({ count: 1 })
@@ -96,8 +119,20 @@ describe('TaskTeamRepository', () => {
         workerId: 'w',
         payMode: PayMode.DAY,
         rate: 52000,
+        changedById: 'u',
       }),
     ).resolves.toMatchObject({ id: 'a', rate: 52000 });
+    // The first line of the assignment's rate history, written with it.
+    expect(historyLine()).toMatchObject({
+      workerId: 'w',
+      scope: 'task',
+      worksiteId: 'ws',
+      taskId: 't',
+      assignmentId: 'a',
+      previousRate: null,
+      rate: 52000,
+      changedById: 'u',
+    });
     expect(prisma.taskWorker.create.mock.calls[0]?.[0].data).toEqual({
       organizationId: 'org',
       worksiteTaskId: 't',
@@ -162,11 +197,87 @@ describe('TaskTeamRepository', () => {
         workerId: 'g',
         payMode: PayMode.DAY,
         rate: 40000,
+        changedById: null,
       }),
     ).resolves.toEqual(expected);
+    expect(historyLine()).toMatchObject({ scope: 'worksite', assignmentId: 'c', previousRate: null });
     await expect(repository.isWorkerOnWorksite('ws', 'g')).resolves.toBe(true);
     await expect(repository.isWorkerOnWorksite('ws', 'x')).resolves.toBe(false);
     await expect(repository.detachWorker('c')).resolves.toBe(true);
     await expect(repository.detachWorker('x')).resolves.toBe(false);
+  });
+
+  it('finds an assignment and an attachment with what a raise needs', async () => {
+    prisma.taskWorker.findFirst
+      .mockResolvedValueOnce({ ...workerRow, organizationId: 'org', task: { worksiteId: 'ws' } })
+      .mockResolvedValueOnce(null);
+    prisma.worksiteWorker.findFirst.mockResolvedValueOnce({
+      id: 'c',
+      organizationId: 'org',
+      worksiteId: 'ws',
+      workerId: 'g',
+      payMode: 'day',
+      rate: 40000n,
+    });
+
+    await expect(repository.findTaskWorker('a')).resolves.toEqual({
+      id: 'a',
+      organizationId: 'org',
+      workerId: 'w',
+      worksiteId: 'ws',
+      taskId: 't',
+      payMode: PayMode.DAY,
+      rate: 52000,
+    });
+    await expect(repository.findTaskWorker('x')).resolves.toBeNull();
+    await expect(repository.findWorksiteWorker('c')).resolves.toMatchObject({ taskId: null, rate: 40000 });
+  });
+
+  it('changes a rate and writes the raise in the history, at once', async () => {
+    const assignment = {
+      id: 'a',
+      organizationId: 'org',
+      workerId: 'w',
+      worksiteId: 'ws',
+      taskId: 't',
+      payMode: PayMode.DAY,
+      rate: 52000,
+    };
+    const change = {
+      payMode: PayMode.DAY,
+      rate: 56000,
+      effectiveFrom: '2026-12-16',
+      reason: 'Ancienneté',
+      changedById: 'u',
+    };
+    prisma.taskWorker.update.mockResolvedValue({ ...workerRow, rate: 56000n });
+    prisma.worksiteWorker.update.mockResolvedValue({
+      id: 'c',
+      worksiteId: 'ws',
+      workerId: 'w',
+      payMode: 'day',
+      rate: 56000n,
+      worker: { name: 'Karim', qualification: null },
+    });
+
+    await expect(repository.changeTaskWorkerRate(assignment, change)).resolves.toMatchObject({ rate: 56000 });
+    expect(prisma.taskWorker.update.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: 'a' },
+      data: { payMode: PayMode.DAY, rate: 56000 },
+    });
+    expect(historyLine()).toMatchObject({
+      scope: 'task',
+      previousRate: 52000,
+      rate: 56000,
+      reason: 'Ancienneté',
+      effectiveFrom: new Date('2026-12-16T00:00:00.000Z'),
+    });
+
+    await repository.changeWorksiteWorkerRate({ ...assignment, id: 'c', taskId: null }, change);
+    expect(prisma.workerRateChange.create.mock.calls[1]?.[0].data).toMatchObject({
+      scope: 'worksite',
+      taskId: null,
+      assignmentId: 'c',
+    });
   });
 });

@@ -146,3 +146,13 @@ export class AlreadyOnWorksiteException extends DomainException {
     super(message, [{ field: 'workerId', code: 'form.errors.alreadyOnWorksite', message }]);
   }
 }
+
+/** A raise starts today or later: it never rewrites days already worked. */
+export class RateChangeInPastException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'A change of rate starts today or later: past days keep their rate';
+    super(message, [{ field: 'effectiveFrom', code: 'form.errors.rateChangeInPast', message }]);
+  }
+}
