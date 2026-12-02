@@ -699,17 +699,30 @@
     "send": "إرسال"
   },
   "team": {
-    "demoNotice": "مثال: الفريق وهمي والحضور غير محفوظ بعد.",
     "title": "حضور اليوم",
+    "worksite": "الورش",
+    "today": "اليوم",
+    "previousDay": "اليوم السابق",
+    "nextDay": "اليوم التالي",
     "present": "حاضرين",
-    "hint": "اضغط على عامل لتسجيل حضوره.",
-    "allPresent": "الكل حاضر",
-    "nobody": "لا أحد",
+    "hint": "اضغط على عامل لتسجيله حاضرًا أو غائبًا.",
     "here": "حاضر",
     "absent": "غائب",
-    "validate": "صادق على الحضور",
+    "notTapped": "لم يُسجَّل",
+    "onWorksite": "في الورش (دون مهمة)",
+    "pickTask": "على أي مهمة؟",
+    "taskFor": "مهمة {name}",
+    "profile": "عرض بطاقة {name}",
+    "validate": "المصادقة على الحضور",
     "validated": "{count, plural, =0 {تمت المصادقة: لا أحد في الورش.} other {تمت المصادقة: # حاضرين.}}",
-    "profile": "عرض بطاقة {name}"
+    "locked": "تمت المصادقة على هذا اليوم: لا يصحّحه إلا مدير الأشغال أو المشرف.",
+    "lockedCorrectable": "تمت المصادقة على هذا اليوم. ما زال بإمكانك تصحيحه.",
+    "loadError": "تعذّر تحميل الحضور.",
+    "saveError": "فشل الحفظ. أعد المحاولة.",
+    "emptyTitle": "لا أحد لتسجيل حضوره في هذا الورش",
+    "emptyDescription": "عيّن العمال في المهام، أو اربطهم بالورش، من صفحة الورش.",
+    "noWorksiteTitle": "لا ورش لتسجيل الحضور",
+    "noWorksiteDescription": "يُسجَّل الحضور في الأوراش التي أنت معيّن فيها."
   },
   "addSheet": {
     "title": "إضافة",
@@ -820,23 +833,24 @@
   "member": {
     "back": "الفريق",
     "notFound": "هذا العامل غير موجود.",
-    "demoNotice": "مثال: البطاقة والمبالغ وهمية.",
-    "call": "اتصال",
-    "advance": "إعطاء تسبقة",
-    "soon": "قريبًا",
-    "days": "{count, plural, one {يوم واحد} other {# أيام}}",
-    "worked": "عمل في {month}",
-    "due": "للدفع، بـ {rate} لليوم",
-    "advanced": "تسبقة سابقة",
-    "presence": "الحضور · {month}",
-    "state": {
-      "present": "حاضر",
-      "absent": "غائب",
-      "rest": "راحة",
-      "blank": ""
+    "loadError": "تعذّر تحميل البطاقة.",
+    "noQualification": "دون اختصاص",
+    "active": "نشط",
+    "inactive": "غير نشط",
+    "hourlyRate": "{rate} للساعة",
+    "historyTitle": "سجل الأجور",
+    "historyHidden": "الأجور متاحة فقط لمن يطّلع على الميزانيات.",
+    "historyEmpty": "لا أجر مسجّل.",
+    "from": "ابتداءً من {date}",
+    "started": "البداية:",
+    "scope": {
+      "worker": "بطاقته",
+      "removedTask": "مهمة محذوفة"
     },
-    "worksites": "أوراشه",
-    "since": "منذ {date}",
-    "past": "انتهى، بدأ في {date}"
+    "per": {
+      "hour": "للساعة",
+      "day": "لليوم",
+      "task": "للمهمة"
+    }
   }
 }

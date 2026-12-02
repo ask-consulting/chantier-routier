@@ -7,10 +7,14 @@
 import { randomBytes } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
+  HOURS_PER_DAY,
   Locale,
+  PayMode,
   PlanNodeLevel,
   proposeSchedule,
+  RateChangeScope,
   toMinorUnits,
+  UserRole,
 } from '@chantia/shared';
 import { checkPasswordPolicy } from '@chantia/shared/security';
 import { ScryptPasswordHasher } from '../../identity/infrastructure/security/scrypt-password-hasher';
@@ -41,9 +45,12 @@ function money(value: number | null | undefined): bigint | null {
 export async function reset(prisma: PrismaClient): Promise<void> {
   const inDemo = { organizationId: DEMO_ORGANIZATION_ID };
   await prisma.$transaction([
+    // First: the rate history points at the workers with no cascade — it must
+    // outlive an assignment — so it would block their delete below.
+    prisma.workerRateChange.deleteMany({ where: inDemo }),
     prisma.equipmentAssignment.deleteMany({ where: inDemo }),
     prisma.equipment.deleteMany({ where: inDemo }),
-    // Cascades to their timesheets and expenses.
+    // Cascades to their timesheets, expenses, task assignments and crews.
     prisma.worksite.deleteMany({ where: inDemo }),
     // Cascades to their contacts.
     prisma.client.deleteMany({ where: inDemo }),
@@ -337,6 +344,118 @@ export async function seedPlans(
   }
 }
 
+/** The working days before `today`, latest first — Sundays skipped. */
+function workingDaysBefore(today: string, count: number): string[] {
+  const days: string[] = [];
+  for (let back = 1; days.length < count; back += 1) {
+    const day = shift(today, -back);
+    if (date(day).getUTCDay() !== 0) {
+      days.push(day);
+    }
+  }
+  return days;
+}
+
+/**
+ * Who works on the planned worksites, so the roll call has somebody to call
+ * and the labour cost something to count.
+ *
+ * On each worksite: two workers on the subtasks under way today, a third
+ * attached to the worksite itself (on no task). Crews are taken in turn from
+ * the active workers, so the first two worksites share nobody — those are
+ * the ones whose last working days are recorded and validated by the foreman.
+ * Every rate starts its history, a month back for the assignments.
+ */
+export async function seedCrews(
+  prisma: PrismaClient,
+  organizationId: string,
+  data: DemoData,
+  today: string,
+): Promise<void> {
+  const active = data.workers.filter((worker) => worker.active);
+  const foremanId = data.accounts.find((account) => account.role === UserRole.FOREMAN)?.id ?? null;
+  const dayRate = (hourlyRate: number) => money(hourlyRate * HOURS_PER_DAY)!;
+  const since = shift(today, -30);
+  const history: Prisma.WorkerRateChangeCreateManyInput[] = data.workers.map((worker) => ({
+    organizationId,
+    workerId: worker.id,
+    scope: RateChangeScope.WORKER,
+    payMode: PayMode.HOUR,
+    rate: money(worker.hourlyRate)!,
+    effectiveFrom: date(shift(today, -90)),
+  }));
+  const taskWorkers: Prisma.TaskWorkerCreateManyInput[] = [];
+  const crews: Prisma.WorksiteWorkerCreateManyInput[] = [];
+  const timesheets: Prisma.TimesheetCreateManyInput[] = [];
+
+  for (const [index, plan] of data.plans.entries()) {
+    const under = { worksiteId: plan.worksiteId, level: PlanNodeLevel.SUBTASK };
+    const covering = await prisma.worksiteTask.findMany({
+      where: { ...under, plannedStart: { lte: date(today) }, plannedEnd: { gte: date(today) } },
+      orderBy: { sortOrder: 'asc' },
+      take: 2,
+    });
+    // Nothing planned today: the latest lines already started.
+    const tasks =
+      covering.length > 0
+        ? covering
+        : await prisma.worksiteTask.findMany({
+            where: { ...under, plannedStart: { lte: date(today) } },
+            orderBy: { plannedStart: 'desc' },
+            take: 2,
+          });
+    const crew = [0, 1, 2].map((offset) => active[(index * 3 + offset) % active.length]!);
+
+    crew.forEach((worker, position) => {
+      const task = position < 2 ? tasks[position % Math.max(1, tasks.length)] : undefined;
+      const rate = dayRate(worker.hourlyRate);
+      const assignmentId = seedId(organizationId, `crew:${plan.worksiteId}:${worker.id}`);
+      if (task) {
+        taskWorkers.push({ id: assignmentId, organizationId, worksiteTaskId: task.id, workerId: worker.id, payMode: PayMode.DAY, rate });
+      } else {
+        crews.push({ id: assignmentId, organizationId, worksiteId: plan.worksiteId, workerId: worker.id, payMode: PayMode.DAY, rate });
+      }
+      history.push({
+        organizationId,
+        workerId: worker.id,
+        scope: task ? RateChangeScope.TASK : RateChangeScope.WORKSITE,
+        worksiteId: plan.worksiteId,
+        taskId: task?.id ?? null,
+        assignmentId,
+        payMode: PayMode.DAY,
+        rate,
+        effectiveFrom: date(since),
+      });
+      if (index < 2) {
+        workingDaysBefore(today, 3).forEach((day, back) => {
+          // One absence, so the roll call does not read as a formality.
+          const present = !(position === 2 && back === 1);
+          timesheets.push({
+            organizationId,
+            worksiteId: plan.worksiteId,
+            workerId: worker.id,
+            taskId: present ? (task?.id ?? null) : null,
+            date: date(day),
+            present,
+            hoursWorked: present ? HOURS_PER_DAY : 0,
+            payMode: present ? PayMode.DAY : null,
+            rate: present ? rate : null,
+            validatedAt: date(day),
+            validatedById: foremanId,
+          });
+        });
+      }
+    });
+  }
+
+  await prisma.$transaction([
+    prisma.taskWorker.createMany({ data: taskWorkers }),
+    prisma.worksiteWorker.createMany({ data: crews }),
+    prisma.workerRateChange.createMany({ data: history }),
+    prisma.timesheet.createMany({ data: timesheets }),
+  ]);
+}
+
 /** Deletes the demo organization and writes it again, its dates around `today`. */
 export async function refreshDemo(
   prisma: PrismaClient,
@@ -353,5 +472,6 @@ export async function refreshDemo(
   await seedAccounts(prisma, data, password);
   await seed(prisma, DEMO_ORGANIZATION_ID, data);
   await seedPlans(prisma, DEMO_ORGANIZATION_ID, data, today);
+  await seedCrews(prisma, DEMO_ORGANIZATION_ID, data, today);
   return { data, password };
 }

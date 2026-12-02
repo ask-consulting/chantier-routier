@@ -1,66 +1,216 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { DEMO_TEAM, markAll, togglePresence } from '../model/team';
+import { localToday, nextPresence, placementOf, shiftDay } from '../model/team';
 import { TeamPage } from './team-page';
 
-afterEach(cleanup);
+let granted = new Set<Permission>();
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: Permission) => granted.has(permission),
+}));
 
-describe('togglePresence', () => {
-  it('flips one person and leaves the others, without touching the input', () => {
-    const before = new Set(['w1', 'w2']);
-    const after = togglePresence(before, 'w2');
-    expect([...after]).toEqual(['w1']);
-    expect([...togglePresence(after, 'w3')]).toEqual(['w1', 'w3']);
-    expect([...before]).toEqual(['w1', 'w2']);
-  });
+const WS = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+const TODAY = localToday();
+const dayUrl = (worksite = WS, date = TODAY) => `/worksites/${worksite}/attendance/${date}`;
+
+const entry = (over: Partial<IAttendanceEntry>): IAttendanceEntry => ({
+  workerId: 'karim',
+  workerName: 'Karim Ben Salah',
+  qualification: 'Chef',
+  present: null,
+  hours: null,
+  taskId: 'base',
+  tasks: [{ id: 'base', label: 'Couche de base' }],
+  ...over,
 });
 
-describe('markAll', () => {
-  it('marks everyone, or no one', () => {
-    expect(markAll(DEMO_TEAM, true).size).toBe(DEMO_TEAM.length);
-    expect(markAll(DEMO_TEAM, false).size).toBe(0);
+const day = (over: Partial<IAttendanceDay> = {}): IAttendanceDay => ({
+  worksiteId: WS,
+  date: TODAY,
+  validatedAt: null,
+  validatedBy: null,
+  entries: [
+    entry({}),
+    entry({
+      workerId: 'sami',
+      workerName: 'Sami Gharbi',
+      qualification: 'Maçon',
+      taskId: null,
+      tasks: [
+        { id: 'base', label: 'Couche de base' },
+        { id: 'bordures', label: 'Bordures' },
+      ],
+    }),
+    entry({ workerId: 'nabil', workerName: 'Nabil Ayari', qualification: 'Chauffeur', taskId: null, tasks: [] }),
+  ],
+  ...over,
+});
+
+const WORKSITES = [
+  { id: WS, name: 'Route RR 117' },
+  { id: OTHER, name: 'Villa Ben Amor' },
+];
+
+let api: MockAdapter;
+beforeEach(() => {
+  api = new MockAdapter(apiClient);
+  granted = new Set([Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
+});
+afterEach(() => {
+  api.restore();
+  cleanup();
+});
+
+describe('the roll call rules', () => {
+  it('flips present and absent, and makes the untapped present', () => {
+    expect(nextPresence({ present: null })).toBe(true);
+    expect(nextPresence({ present: false })).toBe(true);
+    expect(nextPresence({ present: true })).toBe(false);
+  });
+
+  it('moves a day forward and back across months', () => {
+    expect(shiftDay('2026-12-01', -1)).toBe('2026-11-30');
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('reads today in the local calendar', () => {
+    expect(localToday(new Date(2026, 11, 2, 23, 30))).toBe('2026-12-02');
+  });
+
+  it('says where a present day is costed: a task, the worksite, or still to pick', () => {
+    expect(placementOf(entry({ present: true }))).toEqual({ kind: 'task', label: 'Couche de base' });
+    expect(placementOf(entry({ present: true, taskId: null, tasks: [] }))).toEqual({ kind: 'worksite' });
+    expect(
+      placementOf(entry({ present: true, taskId: null, tasks: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] })),
+    ).toEqual({ kind: 'pick' });
   });
 });
 
 describe('TeamPage', () => {
-  function count() {
-    return screen.getByText(/^\d+ \/ \d+$/).textContent;
-  }
+  const row = (name: RegExp) => screen.getByRole('button', { name });
 
-  it('starts from the usual morning crew, and says it is an example', () => {
-    renderWithProviders(<TeamPage />);
-    expect(count()).toBe(`4 / ${DEMO_TEAM.length}`);
-    expect(screen.getByText(/Exemple : l'équipe est fictive/)).toBeTruthy();
+  it('shows the roll call of the first worksite today, with the count', async () => {
+    api.onGet(dayUrl()).reply(200, day({ entries: [entry({ present: true }), entry({ workerId: 'x', workerName: 'Hedi Jaziri' })] }));
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    expect(await screen.findByText('Karim Ben Salah')).toBeTruthy();
+    expect(screen.getByText('1 / 2')).toBeTruthy();
+    expect(screen.getByText("Aujourd'hui")).toBeTruthy();
+    expect(row(/Karim Ben Salah/).textContent).toContain('Couche de base');
+    expect(row(/Hedi Jaziri/).textContent).toContain('À pointer');
   });
 
-  it('clocks a person in or out with one tap, and the count follows', () => {
-    renderWithProviders(<TeamPage />);
-    const hedi = screen.getByRole('button', { name: /Hedi Jaziri/ });
-    expect(hedi.getAttribute('aria-pressed')).toBe('false');
-    expect(hedi.textContent).toContain('Absent');
+  it('records a tap and shows what the server kept', async () => {
+    api.onGet(dayUrl()).reply(200, day());
+    api.onPut(`${dayUrl()}/workers/karim`).reply(200, day({ entries: [entry({ present: true, hours: 8 })] }));
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
 
-    fireEvent.click(hedi);
-    expect(hedi.getAttribute('aria-pressed')).toBe('true');
-    expect(hedi.textContent).toContain('Présent');
-    expect(count()).toBe(`5 / ${DEMO_TEAM.length}`);
+    fireEvent.click(await screen.findByRole('button', { name: /Karim Ben Salah/ }));
+
+    await waitFor(() => expect(row(/Karim Ben Salah/).getAttribute('aria-pressed')).toBe('true'));
+    expect(JSON.parse(api.history.put[0]!.data)).toEqual({ present: true });
   });
 
-  it('has a shortcut for everyone and one for no one', () => {
-    renderWithProviders(<TeamPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Tous présents' }));
-    expect(count()).toBe(`${DEMO_TEAM.length} / ${DEMO_TEAM.length}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Personne' }));
-    expect(count()).toBe(`0 / ${DEMO_TEAM.length}`);
+  it('asks which task for a worker on several, « au chantier » included', async () => {
+    api.onGet(dayUrl()).reply(
+      200,
+      day({ entries: [entry({ workerId: 'sami', workerName: 'Sami Gharbi', present: true, taskId: null, tasks: [{ id: 'base', label: 'Couche de base' }, { id: 'bordures', label: 'Bordures' }] })] }),
+    );
+    api.onPut(`${dayUrl()}/workers/sami`).reply(200, day());
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    const choice = await screen.findByRole('group', { name: 'Tâche de Sami Gharbi' });
+    expect(within(choice).getByText('Sur quelle tâche ?')).toBeTruthy();
+    fireEvent.click(within(choice).getByRole('button', { name: 'Bordures' }));
+    fireEvent.click(within(choice).getByRole('button', { name: 'Au chantier (sans tâche)' }));
+
+    await waitFor(() => expect(api.history.put).toHaveLength(2));
+    expect(api.history.put.map((call) => JSON.parse(call.data))).toEqual([
+      { present: true, taskId: 'bordures' },
+      { present: true, taskId: null },
+    ]);
   });
 
-  it('confirms the validation, and asks again once the roll call changes', () => {
-    renderWithProviders(<TeamPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Valider le pointage' }));
-    expect(screen.getByRole('status').textContent).toContain('Pointage validé : 4 présents.');
+  it('says « au chantier » for the worksite’s own crew', async () => {
+    api.onGet(dayUrl()).reply(200, day({ entries: [entry({ workerName: 'Nabil Ayari', present: true, taskId: null, tasks: [] })] }));
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Walid Mejri/ }));
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Valider le pointage' })).toBeTruthy();
+    expect((await screen.findByRole('button', { name: /Nabil Ayari/ })).textContent).toContain('Au chantier');
+  });
+
+  it('validates the day, then locks it', async () => {
+    api.onGet(dayUrl()).reply(200, day());
+    api.onPost(`${dayUrl()}/validate`).reply(
+      200,
+      day({ validatedAt: '2026-12-02T17:00:00.000Z', entries: [entry({ present: true })] }),
+    );
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Valider le pointage' }));
+
+    expect(await screen.findByText(/seul un conducteur de travaux/)).toBeTruthy();
+    expect(screen.getByText('Pointage validé : 1 présent.')).toBeTruthy();
+    expect((row(/Karim Ben Salah/) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Valider le pointage' })).toBeNull();
+  });
+
+  it('lets somebody who may correct still change a validated day', async () => {
+    granted.add(Permission.TIMESHEET_CORRECT);
+    api.onGet(dayUrl()).reply(200, day({ validatedAt: '2026-12-02T17:00:00.000Z' }));
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    expect(await screen.findByText('Ce jour est validé. Vous pouvez encore le corriger.')).toBeTruthy();
+    expect((row(/Karim Ben Salah/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('hides the validation from whoever may not validate', async () => {
+    granted = new Set([Permission.TIMESHEET_RECORD]);
+    api.onGet(dayUrl()).reply(200, day());
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    await screen.findByText('Karim Ben Salah');
+    expect(screen.queryByRole('button', { name: 'Valider le pointage' })).toBeNull();
+  });
+
+  it('goes back a day, never past today, and switches worksite', async () => {
+    const yesterday = shiftDay(TODAY, -1);
+    api.onGet(dayUrl()).reply(200, day());
+    api.onGet(dayUrl(WS, yesterday)).reply(200, day({ date: yesterday }));
+    // The day chosen stays when the worksite changes.
+    api.onGet(dayUrl(OTHER, yesterday)).reply(200, day({ worksiteId: OTHER, entries: [] }));
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    const next = screen.getByRole('button', { name: 'Jour suivant' }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Jour précédent' }));
+    await waitFor(() => expect(api.history.get.some((call) => call.url === dayUrl(WS, yesterday))).toBe(true));
+    expect(next.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Villa Ben Amor' }));
+    expect(await screen.findByText('Personne à pointer sur ce chantier')).toBeTruthy();
+  });
+
+  it('says so when the save is refused', async () => {
+    api.onGet(dayUrl()).reply(200, day());
+    api.onPut(`${dayUrl()}/workers/karim`).reply(500, {});
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Karim Ben Salah/ }));
+    expect(await screen.findByText("L'enregistrement a échoué. Réessayez.")).toBeTruthy();
+  });
+
+  it('says so when the day cannot be read', async () => {
+    api.onGet(dayUrl()).reply(500, {});
+    renderWithProviders(<TeamPage worksites={WORKSITES} />);
+    expect(await screen.findByText('Impossible de charger le pointage.')).toBeTruthy();
+  });
+
+  it('explains when there is no worksite to take the roll call of', () => {
+    renderWithProviders(<TeamPage worksites={[]} />);
+    expect(screen.getByText('Aucun chantier à pointer')).toBeTruthy();
   });
 });

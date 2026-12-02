@@ -56,7 +56,7 @@ export const DEMO_NOTIFICATIONS: readonly AppNotification[] = [
   { id: 'n1', kind: 'validate', who: 'Sami Gharbi', tone: 'success', text: 'a pointé 14 ouvriers sur Route RR 117.', minutesAgo: 12, read: false, href: '/team', action: 'validate' },
   { id: 'n2', kind: 'comment', who: 'Nabil Ayari', tone: 'info', text: 'a commenté : « Voilà le bon de commande signé. »', minutesAgo: 40, read: false, href: '/posts/p3' },
   { id: 'n3', kind: 'alert', who: 'Lotissement Les Oliviers', tone: 'danger', text: 'La pose des bordures a 3 jours de retard.', minutesAgo: 120, read: false, href: '/posts/p3' },
-  { id: 'n4', kind: 'validate', who: 'Hedi Jaziri', tone: 'neutral', text: 'demande une avance de 150 DT.', minutesAgo: 1500, read: true, href: '/team/w4', action: 'review' },
+  { id: 'n4', kind: 'validate', who: 'Hedi Jaziri', tone: 'neutral', text: 'demande une avance de 150 DT.', minutesAgo: 1500, read: true, href: '/team', action: 'review' },
   { id: 'n5', kind: 'stock', who: 'Route RR 117', tone: 'signal', text: "Il reste 15 t d'émulsion : de quoi tenir 2 jours.", minutesAgo: 1600, read: true, href: '/' },
   { id: 'n6', kind: 'like', who: 'Mohamed Trabelsi', tone: 'signal', text: 'et 11 autres aiment ta photo de la couche de base.', minutesAgo: 4000, read: true, href: '/posts/p1' },
 ];

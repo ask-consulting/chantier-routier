@@ -1,11 +1,11 @@
 import { RequireSession } from '@/features/auth';
-import { TeamPage } from '@/features/team';
+import { TeamScreen } from './team-screen';
 
-/** The morning roll call. A route file mounts a screen and holds nothing else. */
+/** The morning roll call, on the reader's worksites. */
 export default function Team() {
   return (
     <RequireSession>
-      <TeamPage />
+      <TeamScreen />
     </RequireSession>
   );
 }
