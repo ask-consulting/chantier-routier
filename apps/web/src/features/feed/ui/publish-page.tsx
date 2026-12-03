@@ -74,7 +74,7 @@ export function PublishPage() {
         </Alert>
         <p className="text-sm text-fg-muted">{t('demoAfter')}</p>
         <div className="flex gap-2">
-          <ButtonLink href="/" variant="primary">
+          <ButtonLink href="/feed" variant="primary">
             {t('backToFeed')}
           </ButtonLink>
           <Button onClick={() => setPublished(false)}>{t('again')}</Button>

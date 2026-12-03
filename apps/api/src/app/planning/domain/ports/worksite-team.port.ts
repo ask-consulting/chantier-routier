@@ -22,7 +22,7 @@ export interface WorksiteTeamPort {
   findActiveUserIds(userIds: string[]): Promise<string[]>;
   replaceMembers(organizationId: string, worksiteId: string, userIds: string[]): Promise<void>;
   /**
-   * The worksites in progress the viewer may see, or the one named by `id`
+   * The worksites under way or upcoming the viewer may see, or the one named by `id`
    * whatever its status. `memberOf` absent: every worksite (an admin).
    */
   findVisible(options: { memberOf?: string; id?: string }): Promise<WorksiteWithPlan[]>;

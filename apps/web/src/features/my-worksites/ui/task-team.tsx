@@ -287,7 +287,7 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
       <EmptyState
         title={t('noPlanTitle')}
         description={t('noPlanDescription')}
-        action={<ButtonLink href={`/worksites/${worksite.id}`}>{t('openPlanning')}</ButtonLink>}
+        action={<ButtonLink href="/planning">{t('openPlanning')}</ButtonLink>}
       />
     );
   }

@@ -16,7 +16,7 @@ import {
   EmptyState,
   Skeleton,
 } from "@/shared/ui";
-import { BackIcon, EditIcon } from "@/shared/lib/icons";
+import { EditIcon } from "@/shared/lib/icons";
 import { formatAmount, formatDate } from "@/shared/lib/format";
 import type { Locale } from "@/shared/i18n/config";
 import { Can, usePermission } from "@/features/auth";
@@ -24,21 +24,18 @@ import { useWorksite } from "../api/worksite.queries";
 import { WORKSITE_STATUS_TONE } from "../model/worksite-display";
 import { scheduleProgress } from "../model/schedule-progress";
 import { ScheduleBar } from "./schedule-bar";
-import { WorksiteCosts } from "./worksite-costs";
 import { WorksiteDrawer, type ClientPicker } from "./worksite-drawer";
 
 /**
- * What the worksite page shows that belongs to other features — handed in by
- * the route, which is where features meet (they do not import each other).
+ * What the worksite's settings show that belongs to other features — handed in
+ * by the route, which is where features meet (they do not import each other).
  * Declared here, by the consumer; each feature satisfies it structurally.
  */
 export interface WorksitePanels {
-  /** The worksite's planning, from the plan library to the Gantt chart. */
-  Planning?: ComponentType<{ worksiteId: string }>;
-  /** The machines booked on this worksite. */
-  Equipment?: ComponentType<{ worksiteId: string }>;
   /** The people to call at its client. */
   ClientContacts?: ComponentType<{ clientId: string }>;
+  /** The accounts that work on it. */
+  Members?: ComponentType<{ worksiteId: string }>;
 }
 
 function today(): string {
@@ -46,20 +43,19 @@ function today(): string {
 }
 
 /**
- * One worksite's management page — reached from the home page's cards and
- * from the worksite list.
+ * « Réglages du chantier » — the current worksite's own facts: its schedule,
+ * address, client and budget, who works on it, and the client's contacts.
  *
- * Its own facts (schedule, address, client), its costs for whoever reads
- * budgets, and what other features know about it: the machines on it, the
- * client's contacts. Editing opens the same drawer as the list, so there is
- * one form for a worksite, not two.
+ * Its planning, machines, materials and costs each have their page in the
+ * worksite's menu; this one is for what one sets once and changes rarely.
+ * Editing opens the same drawer as the list in Paramètres, so there is one
+ * form for a worksite, not two.
  */
 export function WorksitePage({
   id,
   ClientPicker,
-  Planning,
-  Equipment,
   ClientContacts,
+  Members,
 }: { id: string; ClientPicker?: ClientPicker } & WorksitePanels) {
   const t = useTranslations("worksitePage");
   const tWorksites = useTranslations("worksites");
@@ -80,7 +76,7 @@ export function WorksitePage({
       <EmptyState
         title={t("notFoundTitle")}
         description={t("notFoundDescription")}
-        action={<ButtonLink href="/worksites">{t("backToList")}</ButtonLink>}
+        action={<ButtonLink href="/settings/worksites">{t("backToList")}</ButtonLink>}
       />
     ) : (
       <Alert tone="danger">
@@ -96,13 +92,6 @@ export function WorksitePage({
       className="flex flex-col gap-section"
       aria-busy={isPending || undefined}
     >
-      <div>
-        <ButtonLink href="/" variant="ghost" size="sm" className="-ms-3">
-          <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-          {t("backHome")}
-        </ButtonLink>
-      </div>
-
       {!worksite ? (
         <Skeleton className="h-16" />
       ) : (
@@ -140,17 +129,6 @@ export function WorksitePage({
         />
       )}
 
-      {Planning && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("planning")}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <Planning worksiteId={id} />
-          </CardBody>
-        </Card>
-      )}
-
       <div className="grid items-start gap-stack lg:grid-cols-3">
         <div className="flex flex-col gap-stack lg:col-span-2">
           <Card>
@@ -184,13 +162,13 @@ export function WorksitePage({
             )}
           </Card>
 
-          {Equipment && (
+          {Members && (
             <Card>
               <CardHeader>
-                <CardTitle>{t("equipment")}</CardTitle>
+                <CardTitle>{t("members")}</CardTitle>
               </CardHeader>
               <CardBody>
-                <Equipment worksiteId={id} />
+                <Members worksiteId={id} />
               </CardBody>
             </Card>
           )}
@@ -240,16 +218,6 @@ export function WorksitePage({
             </Card>
           )}
 
-          {readsMoney && (
-            <Card>
-              <CardHeader>
-                <CardTitle>{tWorksites("costs")}</CardTitle>
-              </CardHeader>
-              <CardBody>
-                <WorksiteCosts worksiteId={id} />
-              </CardBody>
-            </Card>
-          )}
         </div>
       </div>
     </section>

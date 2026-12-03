@@ -9,6 +9,7 @@ import { cn } from '@/shared/lib/cn';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
 import { useSession } from '@/features/auth';
+import { WorksiteSwitcher } from '@/features/my-worksites';
 
 /**
  * The top bar — the logo on a phone, and the whole chrome of the signed-out
@@ -20,7 +21,9 @@ import { useSession } from '@/features/auth';
  * lose the language and theme controls, which is the one screen where somebody
  * may badly need to switch to Arabic.
  *
- * **Signed in on a phone, the bar holds the logo and the bell.** The
+ * **Signed in on a phone, the bar holds the current worksite and the bell.**
+ * The worksite replaces the logo: it is what every tab below is about, and the
+ * way to another worksite is one tap on it. The
  * navigation is the tab bar at the bottom (`bottom-nav.tsx`), under the thumb;
  * the account, the theme and the language are in its « Menu » tab. The drawer
  * that used to open from here is gone: it hid every destination behind a button.
@@ -39,7 +42,13 @@ export function AppHeader() {
       )}
     >
       <div className="mx-auto flex max-w-content items-center justify-between px-gutter py-3 lg:px-gutter-lg">
-        <Logo />
+        {user ? (
+          <div className="min-w-0 flex-1 pe-3">
+            <WorksiteSwitcher variant="bar" />
+          </div>
+        ) : (
+          <Logo />
+        )}
 
         {/* The bell: the one thing worth a glance before the tab bar. */}
         {user && (

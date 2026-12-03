@@ -121,7 +121,7 @@ describe('useLoginForm', () => {
     session.user = { id: 'user-1' };
     renderHook(() => useLoginForm());
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/worksites'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
   });
 
   /**

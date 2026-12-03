@@ -5,27 +5,14 @@
   },
   "nav": {
     "home": "الرئيسية",
-    "worksites": "الأوراش",
-    "clients": "العملاء",
-    "workers": "العمال",
-    "equipment": "المعدات",
-    "timesheets": "سجلات الحضور",
-    "expenses": "المصاريف",
-    "users": "الحسابات",
     "main": "التنقل الرئيسي",
     "collapse": "تصغير القائمة",
     "expand": "توسيع القائمة",
-    "open": "فتح القائمة",
-    "close": "إغلاق القائمة",
-    "invitations": "الدعوات",
-    "materials": "المواد",
-    "myWorksites": "أوراشي",
     "team": "الفريق",
     "menu": "القائمة",
     "add": "إضافة",
-    "worksitesTab": "الأوراش",
-    "notifications": "الإشعارات",
-    "notificationsCount": "{count, plural, =0 {الإشعارات} other {الإشعارات، # جديدة}}"
+    "notificationsCount": "{count, plural, =0 {الإشعارات} other {الإشعارات، # جديدة}}",
+    "planning": "التخطيط"
   },
   "home": {
     "title": "الأوراش الجارية",
@@ -481,20 +468,18 @@
     "retired": "خارج الخدمة"
   },
   "worksitePage": {
-    "backHome": "الرئيسية",
     "backToList": "عرض كل الأوراش",
     "edit": "تعديل",
     "schedule": "الجدولة",
     "plannedStart": "البداية المتوقعة",
     "plannedEnd": "النهاية المتوقعة",
-    "equipment": "المعدات المخصصة",
     "details": "المعلومات",
     "contacts": "جهات اتصال العميل",
     "notFoundTitle": "الورش غير موجود",
     "notFoundDescription": "هذا الورش غير موجود.",
     "loadError": "تعذّر تحميل الورش: {reason}",
     "unknownError": "خطأ غير معروف",
-    "planning": "التخطيط"
+    "members": "فريق الورش"
   },
   "planning": {
     "planLabel": "نموذج التخطيط",
@@ -524,28 +509,15 @@
     "errorUnknown": "فشلت العملية. أعد المحاولة."
   },
   "myWorksites": {
-    "title": "أوراشي الجارية",
-    "summary": "{late} متأخرة و{control} للمراقبة تتطلب انتباهك.",
     "loadError": "تعذّر تحميل أوراشك.",
-    "search": "بحث",
-    "searchPlaceholder": "ابحث عن ورش",
-    "all": "الكل",
     "health": {
       "late": "متأخر",
       "control": "للمراقبة",
       "ok": "في الوقت المحدد"
     },
-    "open": "فتح {name}",
     "noClient": "بدون عميل",
-    "phaseOf": "المرحلة {index} من {total}",
     "noPlan": "لا يوجد تخطيط بعد",
     "nothingNext": "لا شيء مبرمج",
-    "noneTitle": "لا يوجد ورش جارٍ مخصص لك",
-    "noneDescription": "ستظهر أوراشك هنا بمجرد أن يخصصها لك مسؤول من تبويب الفريق في الورش.",
-    "noMatch": "لا يوجد ورش يطابق هذا البحث.",
-    "back": "أوراشي",
-    "notFoundTitle": "الورش غير موجود",
-    "notFoundDescription": "هذا الورش غير موجود أو غير مخصص لك.",
     "enterProgress": "إدخال التقدم",
     "openPlanning": "التخطيط المفصل",
     "statProgress": "التقدم الفعلي",
@@ -575,7 +547,7 @@
     "noPlanTitle": "لا يوجد تخطيط لهذا الورش بعد",
     "noPlanDescription": "أنشئه من مكتبة المخططات لمتابعة تقدمه.",
     "editTeam": "تعديل الفريق",
-    "teamHint": "يرى الأشخاص المحددون هذا الورش في «أوراشي». يرى المسؤول كل الأوراش.",
+    "teamHint": "الناس اللي مأشرين عليهم يجمو يبدلو لهالورش. المسؤول يشوفهم الكل.",
     "noMembers": "لم يُخصص أي شخص لهذا الورش بعد.",
     "noEquipment": "لا توجد معدات مخصصة لهذا الورش.",
     "save": "حفظ",
@@ -700,7 +672,6 @@
   },
   "team": {
     "title": "حضور اليوم",
-    "worksite": "الورش",
     "today": "اليوم",
     "previousDay": "اليوم السابق",
     "nextDay": "اليوم التالي",
@@ -721,8 +692,6 @@
     "saveError": "فشل الحفظ. أعد المحاولة.",
     "emptyTitle": "لا أحد لتسجيل حضوره في هذا الورش",
     "emptyDescription": "عيّن العمال في المهام، أو اربطهم بالورش، من صفحة الورش.",
-    "noWorksiteTitle": "لا ورش لتسجيل الحضور",
-    "noWorksiteDescription": "يُسجَّل الحضور في الأوراش التي أنت معيّن فيها.",
     "correctTitle": "تصحيح حضور {name}",
     "correct": "تصحيح",
     "cancel": "إلغاء",
@@ -860,6 +829,66 @@
       "hour": "للساعة",
       "day": "لليوم",
       "task": "للمهمة"
+    }
+  },
+  "worksiteNav": {
+    "home": "الرئيسية",
+    "planning": "التخطيط",
+    "team": "الفريق والحضور",
+    "equipment": "المعدات",
+    "materials": "المواد",
+    "costs": "التكاليف",
+    "worksite": "إعدادات الورش",
+    "feed": "آخر الأخبار",
+    "notifications": "الإشعارات",
+    "settings": "الإعدادات"
+  },
+  "currentWorksite": {
+    "label": "الورش",
+    "switch": "بدّل الورش",
+    "switchFrom": "الورش {name} — بدّل الورش",
+    "none": "ما فماش ورش",
+    "close": "سكّر",
+    "search": "لوّج على ورش",
+    "mine": "{count, plural, =0 {أوراشي} other {أوراشي · #}}",
+    "noMatch": "ما فماش ورش يوافق.",
+    "current": "الورش الحالي",
+    "all": "الأوراش الكل متاع الشركة",
+    "settings": "الإعدادات",
+    "missingTitle": "الورش هذا ما عادش متاح",
+    "missingDescription": "تفسخ، ولا ما عادكش في الفريق متاعو.",
+    "backToMine": "ارجع لأوراشي",
+    "loadError": "ما نجمناش نحمّلو الورش.",
+    "noneTitle": "ما فماش ورش للتوّا",
+    "noneDescription": "كيف مسؤول يزيدك في فريق ورش، يتحل هوني.",
+    "create": "اعمل ورش"
+  },
+  "settingsNav": {
+    "title": "الإعدادات",
+    "description": "كل شي ما يخصّش ورش واحد.",
+    "group": {
+      "company": "الشركة",
+      "resources": "الموارد",
+      "access": "الدخول",
+      "me": "أنا"
+    },
+    "entry": {
+      "worksites": "الأوراش",
+      "clients": "العملاء",
+      "workers": "العمال والخلاص",
+      "equipment": "المعدات",
+      "materials": "كتالوغ المواد",
+      "invitations": "الدعوات",
+      "preferences": "التفضيلات"
+    },
+    "hint": {
+      "worksites": "الأوراش الكل متاع الشركة، اعملهم وأرشفهم",
+      "clients": "أصحاب المشاريع وأرقامهم",
+      "workers": "العمال، الأسعار متاعهم والزيادات",
+      "equipment": "الماكينات، الكلفة في النهار والحجوزات",
+      "materials": "المواد، حسب العائلة والوحدة",
+      "invitations": "استدعي شخص باش يحل حساب",
+      "preferences": "اللغة والمظهر"
     }
   }
 }

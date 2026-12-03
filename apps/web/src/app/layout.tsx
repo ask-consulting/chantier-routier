@@ -12,6 +12,7 @@ import { AppHeader } from './app-header';
 import { AppSidebar } from './app-sidebar';
 import { AddSheetProvider } from './add-sheet';
 import { BottomNav } from './bottom-nav';
+import { CurrentWorksiteProvider, WORKSITE_COOKIE, storedWorksiteId } from '@/features/my-worksites';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('app');
@@ -23,7 +24,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const dir = directionOf(locale);
   // Read here rather than in the browser: the rail's width is decided before the
   // first paint, so a collapsed menu never flashes open on the way in.
-  const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === 'collapsed';
+  const jar = await cookies();
+  const sidebarCollapsed = jar.get(SIDEBAR_COOKIE)?.value === 'collapsed';
+  // The current worksite, read here for the same reason: the first paint is
+  // already about it, and the switcher never flashes another name.
+  const worksiteId = storedWorksiteId(jar.get(WORKSITE_COOKIE)?.value);
 
   return (
     // `dir` on <html> is what actually mirrors the interface: every logical
@@ -43,6 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       >
         <NextIntlClientProvider>
           <Providers>
+            <CurrentWorksiteProvider initialId={worksiteId}>
             <AddSheetProvider>
               {/* The rail is the first child of the row, so `dir="rtl"` puts it on
                 * the right without a single directional class. */}
@@ -61,6 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </div>
               <BottomNav />
             </AddSheetProvider>
+            </CurrentWorksiteProvider>
           </Providers>
         </NextIntlClientProvider>
       </body>

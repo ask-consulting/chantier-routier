@@ -2,21 +2,19 @@
 
 import { useTranslations } from 'next-intl';
 import { BottomTabBar } from '@/shared/ui';
-import { CreateIcon, HomeIcon, MoreIcon, WorkerIcon, WorksiteIcon } from '@/shared/lib/icons';
+import { CalendarIcon, CreateIcon, HomeIcon, MoreIcon, WorkerIcon } from '@/shared/lib/icons';
 import { useSession } from '@/features/auth';
 import { useAddSheet } from './add-sheet';
 
 /**
- * The phone's navigation, filled in: four places and the « + » in the middle.
+ * The phone's navigation, filled in: four places of the current worksite and
+ * the « + » in the middle. The worksite itself is switched from the top bar.
  *
- * « Menu » is where everything else went — clients, equipment, materials,
- * invitations, the account, the theme and the language. They were in the
- * drawer; a drawer hides them behind a button just as well, but a page can be
- * reached with the same single tap as the four others.
+ * « Menu » holds the worksite's other sections, Paramètres and the account.
  */
 const TABS = [
   { href: '/', key: 'home', icon: HomeIcon },
-  { href: '/my-worksites', key: 'worksitesTab', icon: WorksiteIcon },
+  { href: '/planning', key: 'planning', icon: CalendarIcon },
   { href: '/team', key: 'team', icon: WorkerIcon },
   { href: '/menu', key: 'menu', icon: MoreIcon },
 ] as const;

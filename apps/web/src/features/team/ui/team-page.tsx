@@ -25,12 +25,9 @@ import {
 import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
 
 export interface TeamPageProps {
-  /** The worksites the reader takes the roll call of — composed by the route. */
-  worksites: readonly { id: string; name: string }[];
-  worksitesLoading?: boolean;
+  /** The current worksite — chosen in the switcher, handed in by the route. */
+  worksiteId: string;
 }
-
-const CHIP = 'h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors';
 
 /**
  * The roll call, one tap per person, on the real day of a real worksite.
@@ -42,31 +39,22 @@ const CHIP = 'h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-co
  * answering, except for somebody allowed to correct it — and then each change
  * asks why, and stays written under the worker with who made it and when.
  */
-export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps) {
+export function TeamPage({ worksiteId }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
   const today = localToday();
-  const [chosen, setChosen] = useState<string | null>(null);
   const [date, setDate] = useState(today);
   const [correcting, setCorrecting] = useState<{
     entry: IAttendanceEntry;
     payload: IRecordAttendance;
   } | null>(null);
   const [reason, setReason] = useState('');
-  const worksiteId = chosen ?? worksites[0]?.id ?? null;
 
   const day = useAttendanceDay(worksiteId, date);
-  const record = useRecordAttendance(worksiteId ?? '', date);
-  const validate = useValidateAttendanceDay(worksiteId ?? '', date);
+  const record = useRecordAttendance(worksiteId, date);
+  const validate = useValidateAttendanceDay(worksiteId, date);
   const mayValidate = usePermission(Permission.TIMESHEET_MANAGE);
   const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT);
-
-  if (worksitesLoading) {
-    return <Skeleton className="mx-auto h-96 w-full max-w-xl rounded-2xl" />;
-  }
-  if (worksites.length === 0) {
-    return <EmptyState title={t('noWorksiteTitle')} description={t('noWorksiteDescription')} />;
-  }
 
   const entries = day.data?.entries ?? [];
   const locked = Boolean(day.data?.validatedAt);
@@ -105,27 +93,6 @@ export function TeamPage({ worksites, worksitesLoading = false }: TeamPageProps)
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
-      {worksites.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label={t('worksite')}>
-          {worksites.map((worksite) => (
-            <button
-              key={worksite.id}
-              type="button"
-              aria-pressed={worksite.id === worksiteId}
-              onClick={() => setChosen(worksite.id)}
-              className={cn(
-                CHIP,
-                worksite.id === worksiteId
-                  ? 'bg-primary text-fg-on-accent'
-                  : 'bg-surface-muted text-fg-muted hover:text-fg',
-              )}
-            >
-              {worksite.name}
-            </button>
-          ))}
-        </div>
-      )}
-
       <Card className="flex flex-col gap-4 p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

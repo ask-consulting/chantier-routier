@@ -2,29 +2,29 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Permission } from '@chantia/shared';
 import { Avatar, Button, Card } from '@/shared/ui';
 import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
 import { Can, useSession } from '@/features/auth';
-import { NAV, USERS_NAV } from '../nav';
+import { NAV, SETTINGS_LINK } from '../nav';
 
 /**
- * The « Menu » tab: who you are, every other section as a tile, and the
- * settings.
+ * The « Menu » tab: who you are, the current worksite's other sections as
+ * tiles, Paramètres, and the language and theme.
  *
  * The tiles are the side rail's list (`nav.tsx`), minus what the tab bar
  * already shows — one list, so a section added to the rail appears here too.
  * The same permissions hide the same tiles.
  */
-const IN_TAB_BAR = new Set(['/', '/my-worksites', '/team']);
+const IN_TAB_BAR = new Set<string>(['/', '/planning', '/team']);
 
 const TILE =
   'flex min-h-21 flex-col justify-between gap-2 rounded-xl bg-surface-raised p-3 font-semibold shadow-raised transition-shadow hover:shadow-overlay';
 
 export function MenuScreen() {
-  const t = useTranslations('nav');
+  const t = useTranslations('worksiteNav');
+  const tNav = useTranslations('nav');
   const tMenu = useTranslations('menu');
   const tRole = useTranslations('userRole');
   const tSession = useTranslations('session');
@@ -35,16 +35,11 @@ export function MenuScreen() {
   }
 
   const fullName = `${user.firstName} ${user.lastName}`;
-  // The accounts entries carry no permission of their own in `nav.tsx`: there,
-  // the group around them is gated. Here there is no group, so each tile is.
-  const sections = [
-    ...NAV.filter(({ href }) => !IN_TAB_BAR.has(href)),
-    ...USERS_NAV.map((entry) => ({ ...entry, permission: Permission.USER_READ })),
-  ];
+  const sections = [...NAV.filter(({ href }) => !IN_TAB_BAR.has(href)), SETTINGS_LINK];
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('menu')}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{tNav('menu')}</h1>
 
       <Card className="flex items-center gap-3 p-3">
         <Avatar name={fullName} size="lg" decorative />

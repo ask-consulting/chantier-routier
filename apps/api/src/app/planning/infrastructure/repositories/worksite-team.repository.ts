@@ -58,7 +58,11 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
     const rows = await this.prisma.worksite.findMany({
       where: {
         deletedAt: null,
-        ...(options.id ? { id: options.id } : { status: WorksiteStatus.IN_PROGRESS }),
+        // The list is what one can switch to: the worksites under way, and the ones
+        // being prepared — a team is set up before the first day, not on it.
+        ...(options.id
+          ? { id: options.id }
+          : { status: { in: [WorksiteStatus.UPCOMING, WorksiteStatus.IN_PROGRESS] } }),
         ...(options.memberOf ? { members: { some: { userId: options.memberOf } } } : {}),
       },
       orderBy: { name: 'asc' },

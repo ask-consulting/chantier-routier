@@ -5,27 +5,14 @@
   },
   "nav": {
     "home": "Accueil",
-    "worksites": "Chantiers",
-    "clients": "Clients",
-    "workers": "Ouvriers",
-    "equipment": "Matériel",
-    "timesheets": "Pointages",
-    "expenses": "Dépenses",
-    "users": "Comptes",
     "main": "Navigation principale",
     "collapse": "Réduire le menu",
     "expand": "Déployer le menu",
-    "open": "Ouvrir le menu",
-    "close": "Fermer le menu",
-    "invitations": "Invitations",
-    "materials": "Matières",
-    "myWorksites": "Mes chantiers",
     "team": "Équipe",
     "menu": "Menu",
     "add": "Ajouter",
-    "worksitesTab": "Chantiers",
-    "notifications": "Notifications",
-    "notificationsCount": "{count, plural, =0 {Notifications} one {Notifications, # nouvelle} other {Notifications, # nouvelles}}"
+    "notificationsCount": "{count, plural, =0 {Notifications} one {Notifications, # nouvelle} other {Notifications, # nouvelles}}",
+    "planning": "Planning"
   },
   "home": {
     "title": "Chantiers en cours",
@@ -481,20 +468,18 @@
     "retired": "Retiré"
   },
   "worksitePage": {
-    "backHome": "Accueil",
     "backToList": "Voir tous les chantiers",
     "edit": "Modifier",
     "schedule": "Planning",
     "plannedStart": "Début prévu",
     "plannedEnd": "Fin prévue",
-    "equipment": "Matériel affecté",
     "details": "Informations",
     "contacts": "Contacts du client",
     "notFoundTitle": "Chantier introuvable",
     "notFoundDescription": "Ce chantier n’existe pas, ou plus.",
     "loadError": "Impossible de charger le chantier : {reason}",
     "unknownError": "erreur inconnue",
-    "planning": "Planning"
+    "members": "L'équipe du chantier"
   },
   "planning": {
     "planLabel": "Modèle de planning",
@@ -524,28 +509,15 @@
     "errorUnknown": "L'opération a échoué. Réessayez."
   },
   "myWorksites": {
-    "title": "Mes chantiers en cours",
-    "summary": "{late} en retard et {control} à contrôler demandent votre attention.",
     "loadError": "Impossible de charger vos chantiers.",
-    "search": "Rechercher",
-    "searchPlaceholder": "Rechercher un chantier",
-    "all": "Tous",
     "health": {
       "late": "En retard",
       "control": "À contrôler",
       "ok": "Dans les temps"
     },
-    "open": "Ouvrir {name}",
     "noClient": "Sans client",
-    "phaseOf": "Phase {index} sur {total}",
     "noPlan": "Pas encore de planning",
     "nothingNext": "Rien de prévu",
-    "noneTitle": "Aucun chantier en cours ne vous est affecté",
-    "noneDescription": "Vos chantiers apparaîtront ici dès qu'un responsable vous y aura affecté, depuis l'onglet Équipe d'un chantier.",
-    "noMatch": "Aucun chantier ne correspond à cette recherche.",
-    "back": "Mes chantiers",
-    "notFoundTitle": "Chantier introuvable",
-    "notFoundDescription": "Ce chantier n'existe pas ou ne vous est pas affecté.",
     "enterProgress": "Saisir l'avancement",
     "openPlanning": "Planning détaillé",
     "statProgress": "Avancement réel",
@@ -575,7 +547,7 @@
     "noPlanTitle": "Ce chantier n'a pas encore de planning",
     "noPlanDescription": "Créez-le depuis la bibliothèque de plans pour suivre son avancement.",
     "editTeam": "Modifier l'équipe",
-    "teamHint": "Les personnes cochées voient ce chantier dans « Mes chantiers ». Un administrateur les voit tous.",
+    "teamHint": "Les personnes cochées peuvent basculer sur ce chantier. Un administrateur les voit tous.",
     "noMembers": "Personne n'est encore affecté à ce chantier.",
     "noEquipment": "Aucun engin n'est affecté à ce chantier.",
     "save": "Enregistrer",
@@ -700,7 +672,6 @@
   },
   "team": {
     "title": "Pointage du jour",
-    "worksite": "Chantier",
     "today": "Aujourd'hui",
     "previousDay": "Jour précédent",
     "nextDay": "Jour suivant",
@@ -721,8 +692,6 @@
     "saveError": "L'enregistrement a échoué. Réessayez.",
     "emptyTitle": "Personne à pointer sur ce chantier",
     "emptyDescription": "Affectez des ouvriers aux tâches, ou rattachez-les au chantier, depuis la page du chantier.",
-    "noWorksiteTitle": "Aucun chantier à pointer",
-    "noWorksiteDescription": "Le pointage se fait sur les chantiers auxquels vous êtes affecté.",
     "correctTitle": "Corriger le pointage de {name}",
     "correct": "Corriger",
     "cancel": "Annuler",
@@ -860,6 +829,66 @@
       "hour": "de l'heure",
       "day": "par jour",
       "task": "pour la tâche"
+    }
+  },
+  "worksiteNav": {
+    "home": "Accueil",
+    "planning": "Planning",
+    "team": "Équipe et pointage",
+    "equipment": "Matériel",
+    "materials": "Matières",
+    "costs": "Coûts",
+    "worksite": "Réglages du chantier",
+    "feed": "Fil d'activité",
+    "notifications": "Notifications",
+    "settings": "Paramètres"
+  },
+  "currentWorksite": {
+    "label": "Chantier",
+    "switch": "Changer de chantier",
+    "switchFrom": "Chantier {name} — changer de chantier",
+    "none": "Aucun chantier",
+    "close": "Fermer",
+    "search": "Rechercher un chantier",
+    "mine": "{count, plural, =0 {Mes chantiers} other {Mes chantiers · #}}",
+    "noMatch": "Aucun chantier ne correspond.",
+    "current": "Chantier courant",
+    "all": "Tous les chantiers de l'entreprise",
+    "settings": "Paramètres",
+    "missingTitle": "Ce chantier n'est plus accessible",
+    "missingDescription": "Il a été supprimé, ou vous ne faites plus partie de son équipe.",
+    "backToMine": "Revenir à mes chantiers",
+    "loadError": "Impossible de charger le chantier.",
+    "noneTitle": "Aucun chantier pour l'instant",
+    "noneDescription": "Dès qu'un responsable vous ajoute à l'équipe d'un chantier, il s'ouvre ici.",
+    "create": "Créer un chantier"
+  },
+  "settingsNav": {
+    "title": "Paramètres",
+    "description": "Tout ce qui ne concerne pas un seul chantier.",
+    "group": {
+      "company": "Entreprise",
+      "resources": "Ressources",
+      "access": "Accès",
+      "me": "Moi"
+    },
+    "entry": {
+      "worksites": "Chantiers",
+      "clients": "Clients",
+      "workers": "Ouvriers et paie",
+      "equipment": "Parc matériel",
+      "materials": "Catalogue des matières",
+      "invitations": "Invitations",
+      "preferences": "Préférences"
+    },
+    "hint": {
+      "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
+      "clients": "Les maîtres d’ouvrage et leurs contacts",
+      "workers": "Les ouvriers, leurs tarifs et leurs augmentations",
+      "equipment": "Les engins, leur coût par jour et leurs réservations",
+      "materials": "Les matières, par famille et par unité",
+      "invitations": "Inviter une personne à ouvrir un compte",
+      "preferences": "La langue et le thème"
     }
   }
 }

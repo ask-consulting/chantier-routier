@@ -59,6 +59,8 @@ export interface SidebarProps {
   collapseLabel: string;
   expandLabel: string;
   header: (collapsed: boolean) => ReactNode;
+  /** Between the header and the navigation — what the navigation is about. */
+  top?: (collapsed: boolean) => ReactNode;
   footer: (collapsed: boolean) => ReactNode;
   /** `SidebarNavItem`s. */
   children: ReactNode;
@@ -70,6 +72,7 @@ export function Sidebar({
   collapseLabel,
   expandLabel,
   header,
+  top,
   footer,
   children,
 }: SidebarProps) {
@@ -99,6 +102,8 @@ export function Sidebar({
       <div className={cn('flex h-14 items-center border-b border-border px-3', collapsed && 'justify-center px-0')}>
         {header(collapsed)}
       </div>
+
+      {top && <div className={cn('px-2 pt-3', collapsed && 'flex justify-center')}>{top(collapsed)}</div>}
 
       <nav aria-label={navLabel} className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
         <CollapsedContext.Provider value={collapsed}>{children}</CollapsedContext.Provider>

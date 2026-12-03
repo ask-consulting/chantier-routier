@@ -1,11 +1,11 @@
 import { RequireSession } from '@/features/auth';
-import { MaterialsPage } from '@/features/materials';
+import { MaterialsScreen } from '../worksite-screens';
 
-/** A route file mounts a screen and holds nothing else — see `/worksites`. */
+/** The materials planned on the current worksite's tasks. The catalogue is in Paramètres. */
 export default function Page() {
   return (
     <RequireSession>
-      <MaterialsPage />
+      <MaterialsScreen />
     </RequireSession>
   );
 }

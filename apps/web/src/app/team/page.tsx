@@ -1,8 +1,8 @@
 import { RequireSession } from '@/features/auth';
-import { TeamScreen } from './team-screen';
+import { TeamScreen } from '../worksite-screens';
 
-/** The morning roll call, on the reader's worksites. */
-export default function Team() {
+/** The roll call of the current worksite. */
+export default function Page() {
   return (
     <RequireSession>
       <TeamScreen />

@@ -60,7 +60,7 @@ describe('WorksiteTeamRepository', () => {
 
     expect(prisma.worksite.findMany.mock.calls[0]?.[0].where).toEqual({
       deletedAt: null,
-      status: 'in_progress',
+      status: { in: ['upcoming', 'in_progress'] },
       members: { some: { userId: 'u' } },
     });
     expect(prisma.worksite.findMany.mock.calls[1]?.[0].where).toEqual({

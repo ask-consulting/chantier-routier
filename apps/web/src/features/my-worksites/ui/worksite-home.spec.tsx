@@ -9,8 +9,8 @@ import {
 } from "@chantia/shared";
 import { apiClient } from "@/shared/api/http-client";
 import { renderWithProviders } from "@/test/render";
-import { MyWorksitePage } from "./my-worksite-page";
-import { MyWorksitesPage } from "./my-worksites-page";
+import { WorksiteHome } from "./worksite-home";
+import { WorksiteMembers } from "./worksite-members";
 
 let granted = new Set<Permission>();
 vi.mock("@/features/auth", () => ({
@@ -112,82 +112,20 @@ afterEach(() => {
   cleanup();
 });
 
-const cards = () => screen.getAllByRole("link", { name: /^Ouvrir / });
-
-describe("MyWorksitesPage", () => {
-  it("shows the worksites the API returns, with their state and next step", async () => {
-    mock
-      .onGet("/my-worksites")
-      .reply(200, [
-        site(),
-        site({
-          id: "b",
-          name: "Villa",
-          health: "ok",
-          delayDays: 0,
-          client: null,
-          nextSteps: [],
-        }),
-      ]);
-    renderWithProviders(<MyWorksitesPage />);
-
-    expect(await screen.findByText("Réfection de la RN1")).toBeTruthy();
-    expect(cards()).toHaveLength(2);
-    expect(cards()[0]?.getAttribute("href")).toBe(`/my-worksites/${ID}`);
-    expect(screen.getByText(/1 en retard et 0 à contrôler/)).toBeTruthy();
-    expect(screen.getByText("Sans client")).toBeTruthy();
-    expect(screen.getByText("Rien de prévu")).toBeTruthy();
-  });
-
-  it("filters by state and by text", async () => {
-    mock
-      .onGet("/my-worksites")
-      .reply(200, [site(), site({ id: "b", name: "Villa", health: "ok" })]);
-    renderWithProviders(<MyWorksitesPage />);
-    await screen.findByText("Villa");
-
-    fireEvent.click(screen.getByRole("button", { name: "En retard · 1" }));
-    expect(cards()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Tous · 2" }));
-    fireEvent.change(screen.getByLabelText("Rechercher"), {
-      target: { value: "zzz" },
-    });
-    expect(
-      screen.getByText("Aucun chantier ne correspond à cette recherche."),
-    ).toBeTruthy();
-  });
-
-  it("explains an empty page", async () => {
-    mock.onGet("/my-worksites").reply(200, []);
-    renderWithProviders(<MyWorksitesPage />);
-
-    expect(
-      await screen.findByText("Aucun chantier en cours ne vous est affecté"),
-    ).toBeTruthy();
-  });
-
-  it("reports a failure", async () => {
-    mock.onGet("/my-worksites").reply(500);
-    renderWithProviders(<MyWorksitesPage />);
-
-    expect(
-      await screen.findByText("Impossible de charger vos chantiers."),
-    ).toBeTruthy();
-  });
-});
-
-describe("MyWorksitePage", () => {
+describe("WorksiteHome", () => {
   beforeEach(() => {
-    mock.onGet(`/my-worksites/${ID}`).reply(200, site());
     mock.onGet(`/worksites/${ID}/plan`).reply(200, plan);
   });
 
   it("shows where the worksite stands and what comes next", async () => {
-    renderWithProviders(<MyWorksitePage id={ID} />);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
 
     expect(
-      await screen.findByRole("heading", { name: "Réfection de la RN1" }),
+      screen.getByRole("heading", { name: "Réfection de la RN1" }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Planning détaillé" }).getAttribute("href"),
+    ).toBe("/planning");
     expect(screen.getByText("9 j")).toBeTruthy();
     expect(screen.getByText("Prévu à cette date : 60 %")).toBeTruthy();
     // In the « prochaine étape » figure, and at the top of what comes next.
@@ -197,7 +135,7 @@ describe("MyWorksitePage", () => {
 
   it("saves the progress of a subtask when it is released", async () => {
     mock.onPatch("/worksite-tasks/s2/progress").reply(204);
-    renderWithProviders(<MyWorksitePage id={ID} />);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
 
     const slider = await screen.findByLabelText("Mise en œuvre");
@@ -212,7 +150,7 @@ describe("MyWorksitePage", () => {
 
   it("says why progress cannot be saved on someone else’s worksite", async () => {
     mock.onPatch("/worksite-tasks/s2/progress").reply(404);
-    renderWithProviders(<MyWorksitePage id={ID} />);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
 
     const slider = await screen.findByLabelText("Mise en œuvre");
@@ -224,7 +162,7 @@ describe("MyWorksitePage", () => {
 
   it("lets whoever cannot enter progress only read it", async () => {
     granted = new Set();
-    renderWithProviders(<MyWorksitePage id={ID} />);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
 
     expect(
@@ -233,12 +171,11 @@ describe("MyWorksitePage", () => {
     expect(
       screen.queryByRole("button", { name: "Saisir l'avancement" }),
     ).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Matériel" })).toBeNull();
   });
 
   it("points to the planning when there is none", async () => {
     mock.onGet(`/worksites/${ID}/plan`).reply(200, { tasks: [] });
-    renderWithProviders(<MyWorksitePage id={ID} />);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
 
     expect(
@@ -246,6 +183,9 @@ describe("MyWorksitePage", () => {
     ).toBeTruthy();
   });
 
+});
+
+describe("WorksiteMembers", () => {
   it("changes the team", async () => {
     mock
       .onGet(`/worksites/${ID}/members`)
@@ -272,8 +212,7 @@ describe("MyWorksitePage", () => {
       limit: 2,
     });
     mock.onPut(`/worksites/${ID}/members`).reply(204);
-    renderWithProviders(<MyWorksitePage id={ID} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Équipe" }));
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
     expect(await screen.findByText("Mohamed Ayari")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Modifier l'équipe" }));
@@ -286,58 +225,12 @@ describe("MyWorksitePage", () => {
     });
   });
 
-  it("lists the machines booked on it", async () => {
-    mock.onGet(/\/equipment-assignments/).reply(200, {
-      items: [
-        {
-          id: "a",
-          startDate: "2026-01-06",
-          endDate: "2026-01-20",
-          equipment: {
-            id: "e",
-            designation: "Niveleuse N-02",
-            typeId: "t",
-            fleetNumber: null,
-          },
-        },
-      ],
-      total: 1,
-      page: 1,
-      limit: 100,
-    });
-    renderWithProviders(<MyWorksitePage id={ID} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Matériel" }));
+  it("leaves the team as it is for whoever may not manage it", async () => {
+    granted = new Set();
+    mock.onGet(`/worksites/${ID}/members`).reply(200, []);
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
 
-    expect(await screen.findByText("Niveleuse N-02")).toBeTruthy();
-  });
-
-  it("shows the materials tab the route hands over, to whoever reads materials", async () => {
-    const Materials = ({
-      worksiteId,
-      initialPhaseIndex,
-    }: {
-      worksiteId: string;
-      initialPhaseIndex: number;
-    }) => <p>{`Matières de ${worksiteId}, phase ${initialPhaseIndex}`}</p>;
-    granted.add(Permission.MATERIAL_READ);
-    const { unmount } = renderWithProviders(
-      <MyWorksitePage id={ID} MaterialsTab={Materials} />,
-    );
-    fireEvent.click(await screen.findByRole("tab", { name: "Matières" }));
-    expect(await screen.findByText(/^Matières de /)).toBeTruthy();
-    unmount();
-
-    // Without the permission, or without the tab handed over, there is no tab.
-    granted.delete(Permission.MATERIAL_READ);
-    renderWithProviders(<MyWorksitePage id={ID} MaterialsTab={Materials} />);
-    await screen.findByRole("tab", { name: "Équipe" });
-    expect(screen.queryByRole("tab", { name: "Matières" })).toBeNull();
-  });
-
-  it("says a worksite the person may not see does not exist", async () => {
-    mock.onGet(`/my-worksites/${ID}`).reply(404);
-    renderWithProviders(<MyWorksitePage id={ID} />);
-
-    expect(await screen.findByText("Chantier introuvable")).toBeTruthy();
+    expect(await screen.findByText("Personne n'est encore affecté à ce chantier.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Modifier l'équipe" })).toBeNull();
   });
 });

@@ -26,10 +26,16 @@ const ROOT = ['my-worksites'] as const;
 /** The planning lives in the planning feature's cache too: both must refresh. */
 const PLANNING = ['planning'] as const;
 
-export const useMyWorksites = () => useQuery({ queryKey: ROOT, queryFn: fetchMyWorksites });
+/** Disabled until there is a session: signed out, the list would only answer 401. */
+export const useMyWorksites = (enabled = true) =>
+  useQuery({ queryKey: ROOT, queryFn: fetchMyWorksites, enabled });
 
-export const useMyWorksite = (id: string) =>
-  useQuery({ queryKey: [...ROOT, id], queryFn: () => fetchMyWorksite(id) });
+export const useMyWorksite = (id: string | null) =>
+  useQuery({
+    queryKey: [...ROOT, id],
+    queryFn: () => fetchMyWorksite(id ?? ''),
+    enabled: id !== null,
+  });
 
 /** The planning feature's cache entry: a change made there shows here at once. */
 export const usePlan = (worksiteId: string) =>
