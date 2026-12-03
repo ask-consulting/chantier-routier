@@ -9,7 +9,9 @@ import {
   Matches,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import {
   IInitializeWorksitePlan,
   IUpdateTaskProgress,
@@ -56,10 +58,21 @@ export class UpdateTaskProgressDto implements IUpdateTaskProgress {
   progress: number;
 }
 
+export class WorksiteMemberDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  userId: string;
+
+  @ApiProperty({ format: 'uuid', description: 'The profile the person holds on this worksite' })
+  @IsUUID()
+  profileId: string;
+}
+
 export class UpdateWorksiteMembersDto implements IUpdateWorksiteMembers {
-  @ApiProperty({ type: [String], format: 'uuid' })
+  @ApiProperty({ type: [WorksiteMemberDto] })
   @IsArray()
   @ArrayMaxSize(200)
-  @IsUUID('all', { each: true })
-  userIds: string[];
+  @ValidateNested({ each: true })
+  @Type(() => WorksiteMemberDto)
+  members: WorksiteMemberDto[];
 }

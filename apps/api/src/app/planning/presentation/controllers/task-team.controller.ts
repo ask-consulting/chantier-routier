@@ -17,8 +17,8 @@ import {
   ITaskWorker,
   IWorksiteWorker,
   Permission,
-  roleHasPermission,
-  UserRole,
+  grantAllows,
+  IAccessGrant,
 } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import {
@@ -57,11 +57,11 @@ export class TaskTeamController {
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   async find(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
   ): Promise<ITaskTeam> {
     return this.queryBus.execute<GetTaskTeamQuery, ITaskTeam>(
-      new GetTaskTeamQuery(worksiteId, roleHasPermission(role, Permission.BUDGET_READ)),
+      new GetTaskTeamQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 

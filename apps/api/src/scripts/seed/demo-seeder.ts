@@ -7,6 +7,8 @@
 import { randomBytes } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
+  BASE_PROFILES,
+  baseProfileFor,
   HOURS_PER_DAY,
   Locale,
   PayMode,
@@ -48,6 +50,9 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     // First: the rate history points at the workers with no cascade — it must
     // outlive an assignment — so it would block their delete below.
     prisma.workerRateChange.deleteMany({ where: inDemo }),
+    // Accesses refer to profiles with no cascade; their worksites go with them.
+    prisma.userAccess.deleteMany({ where: inDemo }),
+    prisma.accessProfile.deleteMany({ where: inDemo }),
     prisma.equipmentAssignment.deleteMany({ where: inDemo }),
     prisma.equipment.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, expenses, task assignments and crews.
@@ -107,6 +112,50 @@ export async function seedAccounts(
       where: { id: account.id },
       create: { id: account.id, ...row },
       update: row,
+    });
+  }
+  await seedAccesses(prisma, data);
+}
+
+/**
+ * The base profiles, and each account's: its role's, on every worksite for the
+ * administrator and the project lead, on the worksites it is put on otherwise
+ * (`seedPlans` adds them). Written straight to the tables, as the accounts are.
+ */
+async function seedAccesses(prisma: PrismaClient, data: DemoData): Promise<void> {
+  await prisma.accessProfile.createMany({
+    data: BASE_PROFILES.map((profile) => ({
+      organizationId: DEMO_ORGANIZATION_ID,
+      name: profile.name,
+      description: profile.description,
+      permissions: [...profile.permissions],
+      isAdmin: profile.key === UserRole.ADMIN,
+      baseKey: profile.key,
+    })),
+    skipDuplicates: true,
+  });
+  const profiles = await prisma.accessProfile.findMany({ where: { organizationId: DEMO_ORGANIZATION_ID } });
+  for (const account of data.accounts) {
+    const base = baseProfileFor(account.role);
+    const profile = profiles.find((candidate) => candidate.baseKey === base.key);
+    if (!profile) {
+      continue;
+    }
+    await prisma.userAccess.upsert({
+      where: {
+        userId_profileId_allWorksites: {
+          userId: account.id,
+          profileId: profile.id,
+          allWorksites: base.allWorksites,
+        },
+      },
+      create: {
+        organizationId: DEMO_ORGANIZATION_ID,
+        userId: account.id,
+        profileId: profile.id,
+        allWorksites: base.allWorksites,
+      },
+      update: {},
     });
   }
 }
@@ -291,6 +340,10 @@ export async function seedPlans(
   data: DemoData,
   today: string,
 ): Promise<void> {
+  const scopedAccesses = await prisma.userAccess.findMany({
+    where: { organizationId, allWorksites: false },
+    select: { id: true, userId: true },
+  });
   for (const plan of data.plans) {
     const worksite = data.worksites.find((candidate) => candidate.id === plan.worksiteId)!;
     const tree = await referencePlan(prisma, plan.templateCode);
@@ -336,9 +389,13 @@ export async function seedPlans(
     await prisma.$transaction([
       prisma.worksiteTask.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.createMany({ data: rows }),
-      prisma.worksiteMember.deleteMany({ where: { worksiteId: worksite.id } }),
-      prisma.worksiteMember.createMany({
-        data: plan.memberIds.map((userId) => ({ organizationId, worksiteId: worksite.id, userId })),
+      prisma.userAccessWorksite.deleteMany({ where: { worksiteId: worksite.id } }),
+      // The team: the members' accesses limited to a list of worksites take this
+      // one. A member holding them all is already on it.
+      prisma.userAccessWorksite.createMany({
+        data: scopedAccesses
+          .filter((access) => plan.memberIds.includes(access.userId))
+          .map((access) => ({ organizationId, accessId: access.id, worksiteId: worksite.id })),
       }),
     ]);
   }

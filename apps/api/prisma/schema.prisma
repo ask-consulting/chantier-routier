@@ -230,7 +230,7 @@ model Worksite {
   expenses             Expense[]
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
-  members              WorksiteMember[]
+  accessScopes         UserAccessWorksite[]
   workers              WorksiteWorker[]
   rateChanges          WorkerRateChange[]
 
@@ -866,22 +866,67 @@ model WorksiteTask {
   @@schema("public")
 }
 
-/// Who works on a worksite: what « mes chantiers » shows to everybody but an
-/// admin. `userId` refers to `identity.app_users` with no foreign key, like
-/// every reference across contexts (docs/10).
-model WorksiteMember {
-  id             String   @id(map: "pk_worksite_members") @default(uuid()) @db.Uuid
+/// A named set of permissions — « Chef de projet », « Secrétaire » — that the
+/// administrator gives to people on a scope of worksites. `isAdmin`: the
+/// administrator's, holding every permission, present and future; locked.
+/// `baseKey`: the former role a base profile was made from, null for one the
+/// company created.
+model AccessProfile {
+  id             String    @id(map: "pk_access_profiles") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  permissions    String[]
+  isAdmin        Boolean   @default(false) @map("is_admin")
+  baseKey        UserRole? @map("base_key")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  accesses UserAccess[]
+
+  @@unique([organizationId, name], map: "uq_access_profiles_organization_id_name")
+  @@unique([organizationId, baseKey], map: "uq_access_profiles_organization_id_base_key")
+  @@index([organizationId], map: "ix_access_profiles_organization_id")
+  @@map("access_profiles")
+  @@schema("public")
+}
+
+/// One profile held by one person, on every worksite or on those listed in
+/// `user_access_worksites`. It is also who works on a worksite: its team is the
+/// people an access covers it for. `userId` refers to `identity.app_users`
+/// with no foreign key, like every reference across contexts (docs/10).
+model UserAccess {
+  id             String   @id(map: "pk_user_accesses") @default(uuid()) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
-  worksiteId     String   @map("worksite_id") @db.Uuid
   userId         String   @map("user_id") @db.Uuid
+  profileId      String   @map("profile_id") @db.Uuid
+  allWorksites   Boolean  @default(false) @map("all_worksites")
   createdAt      DateTime @default(now()) @map("created_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_members_worksites")
+  profile   AccessProfile        @relation(fields: [profileId], references: [id], onDelete: Restrict, map: "fk_user_accesses_access_profiles")
+  worksites UserAccessWorksite[]
 
-  @@unique([worksiteId, userId], map: "uq_worksite_members_worksite_id_user_id")
-  @@index([organizationId], map: "ix_worksite_members_organization_id")
-  @@index([userId], map: "ix_worksite_members_user_id")
-  @@map("worksite_members")
+  @@unique([userId, profileId, allWorksites], map: "uq_user_accesses_user_id_profile_id_all_worksites")
+  @@index([organizationId], map: "ix_user_accesses_organization_id")
+  @@index([userId], map: "ix_user_accesses_user_id")
+  @@index([profileId], map: "ix_user_accesses_profile_id")
+  @@map("user_accesses")
+  @@schema("public")
+}
+
+/// A worksite in the scope of an access.
+model UserAccessWorksite {
+  organizationId String @map("organization_id") @db.Uuid
+  accessId       String @map("access_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  access   UserAccess @relation(fields: [accessId], references: [id], onDelete: Cascade, map: "fk_user_access_worksites_user_accesses")
+  worksite Worksite   @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_user_access_worksites_worksites")
+
+  @@id([accessId, worksiteId], map: "pk_user_access_worksites")
+  @@index([organizationId], map: "ix_user_access_worksites_organization_id")
+  @@index([worksiteId], map: "ix_user_access_worksites_worksite_id")
+  @@map("user_access_worksites")
   @@schema("public")
 }
 

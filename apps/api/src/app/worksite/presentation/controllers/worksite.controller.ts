@@ -14,8 +14,14 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IWorksiteCosts, Permission, UserRole, roleHasEveryPermission } from '@chantia/shared';
-import { CurrentUser, RequirePermissions } from '@shared/auth';
+import {
+  grantAllows,
+  IAccessGrant,
+  IWorksiteCosts,
+  Permission,
+  worksitesAllowed,
+} from '@chantia/shared';
+import { CurrentUser, RequirePermissions, WorksiteParam } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateWorksiteCommand } from '../../application/commands/create-worksite.command';
 import { DeleteWorksiteCommand } from '../../application/commands/delete-worksite.command';
@@ -50,10 +56,15 @@ export class WorksiteController {
   @ApiOperation({ summary: 'List worksites for the organization' })
   @ApiResponse({ status: 200, type: PaginatedWorksiteResponseDto })
   async findAll(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Query() dto: GetWorksitesDto,
   ): Promise<PaginatedWorksiteResponseDto> {
-    const includeBudget = this.mayReadBudget(role);
+    // On a list, money shows to whoever reads budgets on every worksite listed:
+    // a budget held on one worksite does not open the others'.
+    const visible = worksitesAllowed(grant, Permission.WORKSITE_READ);
+    const budgets = worksitesAllowed(grant, Permission.BUDGET_READ);
+    const includeBudget =
+      budgets === 'all' || (visible !== 'all' && visible.every((id) => budgets.includes(id)));
 
     // Sorting is a read of its own: ordering by budget discloses the ranking
     // without ever printing a figure. Refused rather than silently ignored, so a
@@ -69,7 +80,7 @@ export class WorksiteController {
         paginated: dto.paginated,
         sort: dto.sortField ? { field: dto.sortField, order: dto.sortOrder ?? 'asc' } : undefined,
         filters: { search: dto.search, status: dto.status },
-      }),
+      }, visible),
     );
 
     return {
@@ -88,8 +99,8 @@ export class WorksiteController {
    * — the figure still travelled in the payload, and reading it took opening the
    * network tab. This is where it is actually withheld.
    */
-  private mayReadBudget(role: UserRole): boolean {
-    return roleHasEveryPermission(role, [Permission.BUDGET_READ]);
+  private mayReadBudget(grant: IAccessGrant, worksiteId?: string): boolean {
+    return grantAllows(grant, Permission.BUDGET_READ, worksiteId);
   }
 
   @Post()
@@ -102,7 +113,7 @@ export class WorksiteController {
     // extension overwrites it with the token's value regardless, so a wrong
     // value here cannot plant a row in someone else's organization.
     @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateWorksiteDto,
   ): Promise<WorksiteResponseDto> {
     const worksite = await this.commandBus.execute<CreateWorksiteCommand, Worksite>(
@@ -110,30 +121,32 @@ export class WorksiteController {
     );
     // Everyone holding `worksite:manage` today also holds `budget:read`, so this
     // never actually withholds anything. It is here so that re-balancing
-    // `ROLE_PERMISSIONS` later cannot quietly turn the creation response into
+    // a profile later cannot quietly turn the creation response into
     // the one endpoint that still leaks a budget.
     return WorksiteResponseDto.fromDomain(worksite, {
-      includeBudget: this.mayReadBudget(role),
+      includeBudget: this.mayReadBudget(grant),
     });
   }
 
   @Get(':id')
+  @WorksiteParam('id')
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'Get a worksite by id' })
   @ApiResponse({ status: 200, type: WorksiteResponseDto })
   async findOne(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id') id: string,
   ): Promise<WorksiteResponseDto> {
     const worksite = await this.queryBus.execute<GetWorksiteByIdQuery, Worksite>(
       new GetWorksiteByIdQuery(id),
     );
     return WorksiteResponseDto.fromDomain(worksite, {
-      includeBudget: this.mayReadBudget(role),
+      includeBudget: this.mayReadBudget(grant, id),
     });
   }
 
   @Patch(':id')
+  @WorksiteParam('id')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({
     summary: 'Change a worksite',
@@ -145,7 +158,7 @@ export class WorksiteController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   @ApiResponse({ status: 409, description: 'Another current worksite already uses this code' })
   async update(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWorksiteDto,
   ): Promise<WorksiteResponseDto> {
@@ -153,13 +166,14 @@ export class WorksiteController {
       new UpdateWorksiteCommand(id, dto),
     );
     // Same reasoning as `create`: a no-op today, a guard against tomorrow's
-    // `ROLE_PERMISSIONS`.
+    // profiles.
     return WorksiteResponseDto.fromDomain(worksite, {
-      includeBudget: this.mayReadBudget(role),
+      includeBudget: this.mayReadBudget(grant, id),
     });
   }
 
   @Delete(':id')
+  @WorksiteParam('id')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
@@ -176,6 +190,7 @@ export class WorksiteController {
   }
 
   @Get(':id/costs')
+  @WorksiteParam('id')
   @RequirePermissions(Permission.WORKSITE_READ, Permission.BUDGET_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Compute budget vs actual cost for a worksite' })

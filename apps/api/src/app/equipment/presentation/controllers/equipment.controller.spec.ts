@@ -1,6 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { AcquisitionMethod, UserRole } from '@chantia/shared';
+import { AcquisitionMethod, baseGrant, UserRole } from '@chantia/shared';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
 import { DeleteEquipmentCommand } from '../../application/commands/delete-equipment.command';
 import { UpdateEquipmentCommand } from '../../application/commands/update-equipment.command';
@@ -55,7 +55,7 @@ describe('EquipmentController — who sees money', () => {
   it('omits every money field for a foreman', async () => {
     const { controller } = build();
 
-    const [item] = (await controller.findAll(UserRole.FOREMAN, new GetEquipmentListDto())).items;
+    const [item] = (await controller.findAll(baseGrant(UserRole.FOREMAN, 'all'), new GetEquipmentListDto())).items;
     const wire = onTheWire(item);
 
     for (const field of [
@@ -78,7 +78,7 @@ describe('EquipmentController — who sees money', () => {
   it('gives a site manager the figures, computed for today', async () => {
     const { controller } = build();
 
-    const item = await controller.findOne(UserRole.SITE_MANAGER, 'eq-1');
+    const item = await controller.findOne(baseGrant(UserRole.SITE_MANAGER, 'all'), 'eq-1');
 
     expect(item.purchasePrice).toBe(PRICE);
     expect(item.depreciationEndDate).toBe('2030-12-31');
@@ -94,7 +94,7 @@ describe('EquipmentController — requests', () => {
       sortField: 'fleetNumber',
     });
 
-    await controller.findAll(UserRole.ADMIN, dto);
+    await controller.findAll(baseGrant(UserRole.ADMIN, 'all'), dto);
 
     const query = queryBus.execute.mock.calls[0][0] as GetEquipmentListQuery;
     expect((query.params.filters as { type: unknown }).type).toEqual({ categoryId: 'compaction' });
@@ -104,7 +104,7 @@ describe('EquipmentController — requests', () => {
   it('sends no category filter when none is asked', async () => {
     const { controller, queryBus } = build();
 
-    await controller.findAll(UserRole.ADMIN, new GetEquipmentListDto());
+    await controller.findAll(baseGrant(UserRole.ADMIN, 'all'), new GetEquipmentListDto());
 
     const query = queryBus.execute.mock.calls[0][0] as GetEquipmentListQuery;
     expect((query.params.filters as { type?: unknown }).type).toBeUndefined();
@@ -113,7 +113,7 @@ describe('EquipmentController — requests', () => {
   it('creates, updates and deletes through the right commands', async () => {
     const { controller, commandBus } = build();
 
-    await controller.create('org-1', UserRole.ADMIN, {
+    await controller.create('org-1', baseGrant(UserRole.ADMIN, 'all'), {
       typeId: 'bulldozer',
       designation: 'Bull D6',
       acquisitionMethod: AcquisitionMethod.CASH_PURCHASE,
@@ -121,7 +121,7 @@ describe('EquipmentController — requests', () => {
       purchasePrice: 1,
       usefulLifeMonths: 60,
     });
-    await controller.update(UserRole.ADMIN, 'eq-1', { designation: 'Bull D6T' });
+    await controller.update(baseGrant(UserRole.ADMIN, 'all'), 'eq-1', { designation: 'Bull D6T' });
     await expect(controller.remove('eq-1')).resolves.toBeUndefined();
 
     const [create, update, remove] = commandBus.execute.mock.calls.map((call) => call[0]);

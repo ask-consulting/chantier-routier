@@ -1,4 +1,4 @@
-import { UserRole } from '@chantia/shared';
+import { IAccessGrant, UserRole } from '@chantia/shared';
 
 /**
  * The caller, resolved from a verified access token.
@@ -13,6 +13,11 @@ export interface AuthenticatedUser {
   organizationId: string;
   role: UserRole;
   email: string;
+  /**
+   * What the caller may do, and on which worksites — loaded by the permissions
+   * guard on every authenticated request. Empty until then.
+   */
+  grant: IAccessGrant;
 }
 
 /** Request property under which the guard stashes the resolved caller. */

@@ -69,6 +69,7 @@ describe('JwtTokenIssuer', () => {
       organizationId: 'org-1',
       role: UserRole.FOREMAN,
       email: 'chef@chantier.fr',
+      grant: { accesses: [] },
     });
   });
 

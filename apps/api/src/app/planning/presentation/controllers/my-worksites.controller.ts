@@ -23,9 +23,9 @@ import { UpdateWorksiteMembersDto } from '../dto/worksite-plan.dto';
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /**
- * « Mes chantiers »: what each person works on. An admin sees every worksite,
- * everybody else the ones they are a member of. Applied here, by the server:
- * a worksite the caller may not see answers 404.
+ * « Mes chantiers »: the worksites one can switch to — those the caller's
+ * accesses cover. Applied here, by the server: a worksite the caller may not
+ * see answers 404.
  */
 @ApiTags('Planning')
 @ApiBearerAuth()
@@ -38,7 +38,7 @@ export class MyWorksitesController {
   @ApiOperation({ summary: 'The worksites under way or upcoming the caller works on, at risk first' })
   async findAll(@CurrentUser() caller: AuthenticatedUser): Promise<IMyWorksite[]> {
     return this.queryBus.execute<GetMyWorksitesQuery, IMyWorksite[]>(
-      new GetMyWorksitesQuery({ id: caller.id, role: caller.role }, today()),
+      new GetMyWorksitesQuery({ id: caller.id, grant: caller.grant }, today()),
     );
   }
 
@@ -51,7 +51,7 @@ export class MyWorksitesController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<IMyWorksite> {
     return this.queryBus.execute<GetMyWorksiteQuery, IMyWorksite>(
-      new GetMyWorksiteQuery({ id: caller.id, role: caller.role }, id, today()),
+      new GetMyWorksiteQuery({ id: caller.id, grant: caller.grant }, id, today()),
     );
   }
 }
@@ -68,7 +68,7 @@ export class WorksiteMembersController {
 
   @Get()
   @RequirePermissions(Permission.WORKSITE_READ)
-  @ApiOperation({ summary: 'The accounts that work on a worksite' })
+  @ApiOperation({ summary: 'Who works on a worksite, with the profile each holds on it' })
   async find(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<IWorksiteMember[]> {
     return this.queryBus.execute<GetWorksiteMembersQuery, IWorksiteMember[]>(
       new GetWorksiteMembersQuery(worksiteId),
@@ -78,15 +78,17 @@ export class WorksiteMembersController {
   @Put()
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Set who works on a worksite: the list replaces the stored one' })
-  @ApiResponse({ status: 400, description: 'An account unknown, inactive or another tenant’s' })
+  @ApiOperation({
+    summary: 'Set who works on a worksite, and with which profile: the list replaces the stored one',
+  })
+  @ApiResponse({ status: 400, description: 'An account or a profile unknown, inactive or another tenant’s' })
   async replace(
     @CurrentUser('organizationId') organizationId: string,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
     @Body() dto: UpdateWorksiteMembersDto,
   ): Promise<void> {
     await this.commandBus.execute(
-      new SetWorksiteMembersCommand(organizationId, worksiteId, dto.userIds),
+      new SetWorksiteMembersCommand(organizationId, worksiteId, dto.members),
     );
   }
 }

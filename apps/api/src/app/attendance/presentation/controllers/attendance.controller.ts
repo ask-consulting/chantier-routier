@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAttendanceDay, Permission, roleHasPermission } from '@chantia/shared';
+import { grantAllows, IAttendanceDay, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
@@ -36,7 +36,7 @@ export class AttendanceController {
 
   private day(user: AuthenticatedUser, worksiteId: string, date: string): Promise<IAttendanceDay> {
     return this.queryBus.execute<GetAttendanceDayQuery, IAttendanceDay>(
-      new GetAttendanceDayQuery({ id: user.id, role: user.role }, worksiteId, date),
+      new GetAttendanceDayQuery({ id: user.id, grant: user.grant }, worksiteId, date),
     );
   }
 
@@ -69,13 +69,13 @@ export class AttendanceController {
   ): Promise<IAttendanceDay> {
     await this.commandBus.execute(
       new RecordAttendanceCommand(
-        { id: user.id, role: user.role, email: user.email },
+        { id: user.id, grant: user.grant, email: user.email },
         user.organizationId,
         worksiteId,
         date,
         workerId,
         dto,
-        roleHasPermission(user.role, Permission.TIMESHEET_CORRECT),
+        grantAllows(user.grant, Permission.TIMESHEET_CORRECT, worksiteId),
       ),
     );
     return this.day(user, worksiteId, date);
@@ -95,7 +95,7 @@ export class AttendanceController {
   ): Promise<IAttendanceDay> {
     await this.commandBus.execute(
       new ValidateAttendanceDayCommand(
-        { id: user.id, role: user.role },
+        { id: user.id, grant: user.grant },
         user.organizationId,
         worksiteId,
         date,

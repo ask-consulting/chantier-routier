@@ -50,7 +50,7 @@ describe('GetWorksitesHandler', () => {
 
     const result = await new GetWorksitesHandler(repository).execute(new GetWorksitesQuery(params));
 
-    expect(repository.search).toHaveBeenCalledWith(params);
+    expect(repository.search).toHaveBeenCalledWith(params, 'all');
     expect(result.items).toEqual([worksite]);
   });
 });

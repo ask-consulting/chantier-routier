@@ -66,7 +66,17 @@ export class InvalidWorksiteMembersException extends DomainException {
 
   constructor() {
     const message = 'Every member must be an active account of the organization';
-    super(message, [{ field: 'userIds', code: 'form.errors.unknownMember', message }]);
+    super(message, [{ field: 'members', code: 'form.errors.unknownMember', message }]);
+  }
+}
+
+/** A member's profile must be one of the organization's. */
+export class UnknownAccessProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Every profile must be one of the organization';
+    super(message, [{ field: 'members', code: 'form.errors.unknownProfile', message }]);
   }
 }
 

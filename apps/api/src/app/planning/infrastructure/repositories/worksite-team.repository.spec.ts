@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { WorksiteTeamRepository } from './worksite-team.repository';
 
-const tx = { worksiteMember: { deleteMany: vi.fn(), createMany: vi.fn() } };
+const tx = {
+  userAccessWorksite: { deleteMany: vi.fn(), create: vi.fn() },
+  userAccess: { upsert: vi.fn() },
+};
 const prisma = {
-  worksiteMember: { count: vi.fn(), findMany: vi.fn() },
+  userAccess: { findMany: vi.fn() },
+  accessProfile: { findMany: vi.fn() },
   user: { findMany: vi.fn() },
   worksite: { findMany: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
@@ -14,23 +18,44 @@ const repository = new WorksiteTeamRepository(prisma as unknown as TenantPrismaC
 beforeEach(() => vi.resetAllMocks());
 
 describe('WorksiteTeamRepository', () => {
-  it('knows who is a member', async () => {
-    prisma.worksiteMember.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
-
-    await expect(repository.isMember('ws', 'u')).resolves.toBe(true);
-    await expect(repository.isMember('ws', 'v')).resolves.toBe(false);
-  });
-
-  it('names the members, and nothing more of their accounts', async () => {
-    prisma.worksiteMember.findMany.mockResolvedValue([{ userId: 'u' }]);
-    prisma.user.findMany.mockResolvedValue([
-      { id: 'u', firstName: 'Mohamed', lastName: 'Ayari', role: 'foreman' },
+  it('names whoever an access covers the worksite for — its own team first — and nothing more', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { userId: 'u', allWorksites: true, profile: { id: 'lead', name: 'Chef de projet' } },
+      { userId: 'u', allWorksites: false, profile: { id: 'chef', name: 'Chef de chantier' } },
+      { userId: 'gone', allWorksites: false, profile: { id: 'chef', name: 'Chef de chantier' } },
     ]);
+    prisma.user.findMany.mockResolvedValue([{ id: 'u', firstName: 'Mohamed', lastName: 'Ayari' }]);
 
     await expect(repository.listMembers('ws')).resolves.toEqual([
-      { userId: 'u', firstName: 'Mohamed', lastName: 'Ayari', role: 'foreman' },
+      {
+        userId: 'u',
+        firstName: 'Mohamed',
+        lastName: 'Ayari',
+        profileId: 'chef',
+        profileName: 'Chef de chantier',
+        allWorksites: false,
+      },
+      {
+        userId: 'u',
+        firstName: 'Mohamed',
+        lastName: 'Ayari',
+        profileId: 'lead',
+        profileName: 'Chef de projet',
+        allWorksites: true,
+      },
     ]);
-    expect(prisma.user.findMany.mock.calls[0]?.[0].where).toEqual({ id: { in: ['u'] } });
+    expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({
+      OR: [{ allWorksites: true }, { worksites: { some: { worksiteId: 'ws' } } }],
+    });
+    expect(prisma.user.findMany.mock.calls[0]?.[0].where).toEqual({
+      id: { in: ['u', 'gone'] },
+      active: true,
+    });
+  });
+
+  it('keeps only the organization’s profiles', async () => {
+    prisma.accessProfile.findMany.mockResolvedValue([{ id: 'p' }]);
+    await expect(repository.findProfileIds(['p', 'x'])).resolves.toEqual(['p']);
   });
 
   it('keeps only active accounts', async () => {
@@ -43,29 +68,40 @@ describe('WorksiteTeamRepository', () => {
     });
   });
 
-  it('replaces the members in one transaction', async () => {
-    await repository.replaceMembers('org', 'ws', ['a']);
+  it('moves the worksite into each member’s access with that profile, in one transaction', async () => {
+    tx.userAccess.upsert.mockResolvedValue({ id: 'acc' });
 
-    expect(tx.worksiteMember.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(tx.worksiteMember.createMany).toHaveBeenCalledWith({
-      data: [{ organizationId: 'org', worksiteId: 'ws', userId: 'a' }],
+    await repository.replaceMembers('org', 'ws', [{ userId: 'a', profileId: 'chef' }]);
+
+    expect(tx.userAccessWorksite.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
+    expect(tx.userAccess.upsert).toHaveBeenCalledWith({
+      where: { userId_profileId_allWorksites: { userId: 'a', profileId: 'chef', allWorksites: false } },
+      create: { organizationId: 'org', userId: 'a', profileId: 'chef', allWorksites: false },
+      update: {},
+    });
+    expect(tx.userAccessWorksite.create).toHaveBeenCalledWith({
+      data: { organizationId: 'org', accessId: 'acc', worksiteId: 'ws' },
     });
   });
 
-  it('filters by membership, and by status unless one worksite is named', async () => {
+  it('narrows to the worksites the viewer sees, and by status unless one worksite is named', async () => {
     prisma.worksite.findMany.mockResolvedValue([]);
 
-    await repository.findVisible({ memberOf: 'u' });
-    await repository.findVisible({ id: 'ws' });
+    await repository.findVisible({ worksiteIds: ['a', 'b'] });
+    await repository.findVisible({ worksiteIds: 'all', id: 'ws' });
+    await repository.findVisible({ worksiteIds: ['a'], id: 'ws' });
 
     expect(prisma.worksite.findMany.mock.calls[0]?.[0].where).toEqual({
       deletedAt: null,
       status: { in: ['upcoming', 'in_progress'] },
-      members: { some: { userId: 'u' } },
+      AND: [{ id: { in: ['a', 'b'] } }],
     });
-    expect(prisma.worksite.findMany.mock.calls[1]?.[0].where).toEqual({
+    expect(prisma.worksite.findMany.mock.calls[1]?.[0].where).toEqual({ deletedAt: null, id: 'ws' });
+    // One worksite named outside the viewer's: still narrowed, so not found.
+    expect(prisma.worksite.findMany.mock.calls[2]?.[0].where).toEqual({
       deletedAt: null,
       id: 'ws',
+      AND: [{ id: { in: ['a'] } }],
     });
   });
 
@@ -78,7 +114,7 @@ describe('WorksiteTeamRepository', () => {
         client: { displayName: 'Client' },
         plannedStartDate: new Date('2026-01-01T00:00:00Z'),
         plannedEndDate: null,
-        _count: { members: 3 },
+        _count: { accessScopes: 3 },
         worksiteTasks: [
           {
             id: 'p',
@@ -104,7 +140,7 @@ describe('WorksiteTeamRepository', () => {
       },
     ]);
 
-    const [worksite] = await repository.findVisible({});
+    const [worksite] = await repository.findVisible({ worksiteIds: 'all' });
 
     expect(worksite).toMatchObject({
       client: 'Client',

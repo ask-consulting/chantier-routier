@@ -59,7 +59,6 @@ export interface RecordRow {
 /** No tenant in any signature: the Prisma layer scopes them to the caller (docs/09). */
 export interface AttendancePort {
   worksiteExists(worksiteId: string): Promise<boolean>;
-  isMember(worksiteId: string, userId: string): Promise<boolean>;
   findRoster(worksiteId: string): Promise<RosterRow[]>;
   findDay(worksiteId: string, date: string): Promise<DayRow[]>;
   /**

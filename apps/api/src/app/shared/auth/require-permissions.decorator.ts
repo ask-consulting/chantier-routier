@@ -14,3 +14,13 @@ export const PERMISSIONS_KEY = 'auth:permissions';
  */
 export const RequirePermissions = (...permissions: Permission[]): MethodDecorator & ClassDecorator =>
   SetMetadata(PERMISSIONS_KEY, permissions);
+
+export const WORKSITE_PARAM_KEY = 'auth:worksite-param';
+
+/**
+ * The route parameter holding the worksite the route is about. The guard then
+ * checks the permissions on *that* worksite, not anywhere. A parameter named
+ * `worksiteId` is found without this; it is for routes that call it `id`.
+ */
+export const WorksiteParam = (name: string): MethodDecorator & ClassDecorator =>
+  SetMetadata(WORKSITE_PARAM_KEY, name);

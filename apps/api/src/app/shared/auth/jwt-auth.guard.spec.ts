@@ -85,6 +85,7 @@ describe('JwtAuthGuard', () => {
       organizationId: 'org-1',
       role: UserRole.SITE_MANAGER,
       email: 'chef@chantier.fr',
+      grant: { accesses: [] },
     });
   });
 

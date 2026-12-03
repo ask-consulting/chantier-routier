@@ -65,6 +65,7 @@ export class JwtAuthGuard implements CanActivate {
       organizationId: claims.org,
       role: claims.role,
       email: claims.email,
+      grant: { accesses: [] },
     };
 
     // Publishes the tenant for the rest of the request, so the Prisma extension

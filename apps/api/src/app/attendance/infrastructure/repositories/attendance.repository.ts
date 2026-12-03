@@ -75,14 +75,6 @@ export class AttendanceRepository implements AttendancePort {
     return row !== null;
   }
 
-  async isMember(worksiteId: string, userId: string): Promise<boolean> {
-    const row = await this.prisma.worksiteMember.findFirst({
-      where: { worksiteId, userId },
-      select: { id: true },
-    });
-    return row !== null;
-  }
-
   async findRoster(worksiteId: string): Promise<RosterRow[]> {
     const live = { active: true, deletedAt: null };
     const [crew, assignments] = await Promise.all([

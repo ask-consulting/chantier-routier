@@ -13,24 +13,31 @@ const MAX_VISIBLE = 200;
 export class WorksiteTeamRepository implements WorksiteTeamPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async isMember(worksiteId: string, userId: string): Promise<boolean> {
-    return (await this.prisma.worksiteMember.count({ where: { worksiteId, userId } })) > 0;
-  }
-
   async listMembers(worksiteId: string): Promise<IWorksiteMember[]> {
-    const members = await this.prisma.worksiteMember.findMany({ where: { worksiteId } });
+    const accesses = await this.prisma.userAccess.findMany({
+      where: { OR: [{ allWorksites: true }, { worksites: { some: { worksiteId } } }] },
+      include: { profile: { select: { id: true, name: true } } },
+    });
     // Read across contexts on purpose, and only names: identity owns accounts.
     const users = await this.prisma.user.findMany({
-      where: { id: { in: members.map((member) => member.userId) } },
-      select: { id: true, firstName: true, lastName: true, role: true },
+      where: { id: { in: [...new Set(accesses.map((access) => access.userId))] }, active: true },
+      select: { id: true, firstName: true, lastName: true },
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });
-    return users.map((user) => ({
-      userId: user.id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: user.role,
-    }));
+    return users.flatMap((user) =>
+      accesses
+        .filter((access) => access.userId === user.id)
+        // Those on this worksite alone first: they are its team; the others are on all.
+        .sort((a, b) => Number(a.allWorksites) - Number(b.allWorksites))
+        .map((access) => ({
+          userId: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          profileId: access.profile.id,
+          profileName: access.profile.name,
+          allWorksites: access.allWorksites,
+        })),
+    );
   }
 
   async findActiveUserIds(userIds: string[]): Promise<string[]> {
@@ -41,20 +48,39 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
     return users.map((user) => user.id);
   }
 
+  async findProfileIds(profileIds: string[]): Promise<string[]> {
+    const profiles = await this.prisma.accessProfile.findMany({
+      where: { id: { in: profileIds } },
+      select: { id: true },
+    });
+    return profiles.map((profile) => profile.id);
+  }
+
   async replaceMembers(
     organizationId: string,
     worksiteId: string,
-    userIds: string[],
+    members: { userId: string; profileId: string }[],
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      await tx.worksiteMember.deleteMany({ where: { worksiteId } });
-      await tx.worksiteMember.createMany({
-        data: userIds.map((userId) => ({ organizationId, worksiteId, userId })),
-      });
+      // An access left with no worksite stays: it may still hold what is not
+      // about a worksite (clients, workers), and its profile is the person's.
+      await tx.userAccessWorksite.deleteMany({ where: { worksiteId } });
+      for (const { userId, profileId } of members) {
+        const access = await tx.userAccess.upsert({
+          where: {
+            userId_profileId_allWorksites: { userId, profileId, allWorksites: false },
+          },
+          create: { organizationId, userId, profileId, allWorksites: false },
+          update: {},
+        });
+        await tx.userAccessWorksite.create({
+          data: { organizationId, accessId: access.id, worksiteId },
+        });
+      }
     });
   }
 
-  async findVisible(options: { memberOf?: string; id?: string }): Promise<WorksiteWithPlan[]> {
+  async findVisible(options: { worksiteIds: 'all' | string[]; id?: string }): Promise<WorksiteWithPlan[]> {
     const rows = await this.prisma.worksite.findMany({
       where: {
         deletedAt: null,
@@ -63,14 +89,16 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
         ...(options.id
           ? { id: options.id }
           : { status: { in: [WorksiteStatus.UPCOMING, WorksiteStatus.IN_PROGRESS] } }),
-        ...(options.memberOf ? { members: { some: { userId: options.memberOf } } } : {}),
+        // Narrowed apart from `id`: one worksite named must still be one the viewer sees.
+        ...(options.worksiteIds === 'all' ? {} : { AND: [{ id: { in: options.worksiteIds } }] }),
       },
       orderBy: { name: 'asc' },
       take: MAX_VISIBLE,
       include: {
         client: { select: { displayName: true } },
         worksiteTasks: { orderBy: { sortOrder: 'asc' } },
-        _count: { select: { members: true } },
+        // Its team: those whose access names it — not everyone who holds them all.
+        _count: { select: { accessScopes: true } },
       },
     });
     return rows.map((row) => ({
@@ -80,7 +108,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
       client: row.client?.displayName ?? null,
       plannedStartDate: day(row.plannedStartDate),
       plannedEndDate: day(row.plannedEndDate),
-      memberCount: row._count.members,
+      memberCount: row._count.accessScopes,
       tasks: treeOf<(typeof row.worksiteTasks)[number], IWorksiteTask>(
         row.worksiteTasks,
         (task) => task.id,

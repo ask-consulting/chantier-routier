@@ -547,7 +547,7 @@
     "noPlanTitle": "Ce chantier n'a pas encore de planning",
     "noPlanDescription": "Créez-le depuis la bibliothèque de plans pour suivre son avancement.",
     "editTeam": "Modifier l'équipe",
-    "teamHint": "Les personnes cochées peuvent basculer sur ce chantier. Un administrateur les voit tous.",
+    "teamHint": "Chaque personne cochée voit ce chantier, avec ce que son profil lui permet d'y faire.",
     "noMembers": "Personne n'est encore affecté à ce chantier.",
     "noEquipment": "Aucun engin n'est affecté à ce chantier.",
     "save": "Enregistrer",
@@ -598,7 +598,10 @@
       "already": "Cette matière est déjà prévue sur cette tâche."
     },
     "phaseMaterialsCost": "Matières prévues sur la phase :",
-    "materialsHint": "Les quantités prévues de chaque matière, tâche par tâche."
+    "materialsHint": "Les quantités prévues de chaque matière, tâche par tâche.",
+    "onEveryWorksite": "{profile} · sur tous les chantiers",
+    "everyWorksite": "Tous les chantiers",
+    "profileOf": "Profil de {name}"
   },
   "materials": {
     "title": "Matières",

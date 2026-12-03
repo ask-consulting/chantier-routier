@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_WORK_HOURS, PayMode, UserRole } from '@chantia/shared';
+import { baseGrant, DEFAULT_WORK_HOURS, PayMode, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AttendanceDayLockedException,
@@ -24,7 +24,6 @@ import {
 
 const port = {
   worksiteExists: vi.fn(),
-  isMember: vi.fn(),
   findRoster: vi.fn(),
   findDay: vi.fn(),
   record: vi.fn(),
@@ -33,8 +32,12 @@ const port = {
 };
 
 const DAY = '2026-11-20';
-const FOREMAN = { id: 'u-foreman', role: UserRole.FOREMAN, email: 'chef@chantia.test' };
-const ADMIN = { id: 'u-admin', role: UserRole.ADMIN };
+const FOREMAN = {
+  id: 'u-foreman',
+  grant: baseGrant(UserRole.FOREMAN, ['ws']),
+  email: 'chef@chantia.test',
+};
+const ADMIN = { id: 'u-admin', grant: baseGrant(UserRole.ADMIN, 'all') };
 
 /**
  * Karim on one task that day; Sami on two; Hedi on a task that ended last
@@ -81,7 +84,6 @@ const row = (over: Partial<DayRow>): DayRow => ({
 beforeEach(() => {
   vi.resetAllMocks();
   port.worksiteExists.mockResolvedValue(true);
-  port.isMember.mockResolvedValue(true);
   port.findRoster.mockResolvedValue(ROSTER);
   port.findDay.mockResolvedValue([]);
   // 128 DT a day since November, raised to 140 DT from 1 December.
@@ -154,18 +156,17 @@ describe('the roll call of a day', () => {
     expect(await read()).toMatchObject({ validatedAt: at.toISOString(), validatedBy: 'u-foreman' });
   });
 
-  it('is reached by a member of the worksite, or an admin — anybody else gets nothing', async () => {
-    port.isMember.mockResolvedValue(false);
-    await expect(read()).rejects.toThrow(ResourceNotFoundException);
+  it('is reached through an access covering the worksite — anybody else gets nothing', async () => {
+    const elsewhere = { ...FOREMAN, grant: baseGrant(UserRole.FOREMAN, ['other']) };
+    await expect(read(elsewhere)).rejects.toThrow(ResourceNotFoundException);
     await expect(read(ADMIN)).resolves.toBeTruthy();
-    expect(port.isMember).toHaveBeenCalledTimes(1);
 
     port.worksiteExists.mockResolvedValue(false);
     await expect(read(ADMIN)).rejects.toThrow(ResourceNotFoundException);
   });
 
-  it('is not taken by a worker account', async () => {
-    await expect(read({ id: 'u', role: UserRole.WORKER })).rejects.toThrow(
+  it('is not taken by whoever may not manage the timesheets there', async () => {
+    await expect(read({ id: 'u', grant: baseGrant(UserRole.WORKER, ['ws']) })).rejects.toThrow(
       RollCallNotForWorkersException,
     );
   });

@@ -13,7 +13,11 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { Permission, UserRole, roleHasEveryPermission } from '@chantia/shared';
+import {
+  grantAllows,
+  IAccessGrant,
+  Permission,
+} from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
@@ -50,8 +54,8 @@ export class EquipmentController {
     private readonly commandBus: CommandBus,
   ) {}
 
-  private mayReadMoney(role: UserRole): boolean {
-    return roleHasEveryPermission(role, [Permission.BUDGET_READ]);
+  private mayReadMoney(grant: IAccessGrant): boolean {
+    return grantAllows(grant, Permission.BUDGET_READ);
   }
 
   @Get()
@@ -59,7 +63,7 @@ export class EquipmentController {
   @ApiOperation({ summary: 'List the fleet', description: 'By designation.' })
   @ApiResponse({ status: 200, type: PaginatedEquipmentResponseDto })
   async findAll(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Query() dto: GetEquipmentListDto,
   ): Promise<PaginatedEquipmentResponseDto> {
     const result = await this.queryBus.execute<GetEquipmentListQuery, SearchResult<Equipment>>(
@@ -78,7 +82,7 @@ export class EquipmentController {
       }),
     );
 
-    const options = { includeMoney: this.mayReadMoney(role), today: today() };
+    const options = { includeMoney: this.mayReadMoney(grant), today: today() };
     return {
       items: result.items.map((equipment) => EquipmentResponseDto.fromDomain(equipment, options)),
       total: result.total,
@@ -92,14 +96,14 @@ export class EquipmentController {
   @ApiOperation({ summary: 'Get one machine' })
   @ApiResponse({ status: 200, type: EquipmentResponseDto })
   async findOne(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<EquipmentResponseDto> {
     const equipment = await this.queryBus.execute<GetEquipmentByIdQuery, Equipment>(
       new GetEquipmentByIdQuery(id),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
-      includeMoney: this.mayReadMoney(role),
+      includeMoney: this.mayReadMoney(grant),
       today: today(),
     });
   }
@@ -117,14 +121,14 @@ export class EquipmentController {
   @ApiResponse({ status: 409, description: 'Fleet number already used' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
     const equipment = await this.commandBus.execute<CreateEquipmentCommand, Equipment>(
       new CreateEquipmentCommand(organizationId, dto),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
-      includeMoney: this.mayReadMoney(role),
+      includeMoney: this.mayReadMoney(grant),
       today: today(),
     });
   }
@@ -140,7 +144,7 @@ export class EquipmentController {
   @ApiResponse({ status: 200, type: EquipmentResponseDto })
   @ApiResponse({ status: 404, description: 'Unknown machine, or another tenant’s' })
   async update(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
@@ -148,7 +152,7 @@ export class EquipmentController {
       new UpdateEquipmentCommand(id, dto),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
-      includeMoney: this.mayReadMoney(role),
+      includeMoney: this.mayReadMoney(grant),
       today: today(),
     });
   }
