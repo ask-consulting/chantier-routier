@@ -117,4 +117,40 @@ describe('inviting a person who already has an account elsewhere', () => {
     expect(new Set(accounts.map((account) => account.personId)).size).toBe(1);
     },
   );
+
+  it('never finds an invitation by the person’s own name in B’s invitations — only by what B typed', async () => {
+    const { b, asB, known } = await scene();
+    const invitationId = randomUUID();
+    await h.base.invitation.create({
+      data: { id: invitationId, userId: known.user.id, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById: b.accounts[0]!.id },
+    });
+    const search = (text: string) => asB(() => h.invitations.search({ organizationId: b.organizationId, search: text }));
+
+    expect((await search('Mejri')).total).toBe(0);
+    expect((await search('Sana')).total).toBe(0);
+    expect((await search('San')).total).toBe(0);
+    expect((await search('Invitée')).items.map((invitation) => invitation.id)).toEqual([invitationId]);
+  });
+
+  it('two companies inviting one new address: each sees its own typed name, renames it freely, and the person is untouched', async () => {
+    const b = await h.company([{ role: UserRole.ADMIN }]);
+    const c = await h.company([{ role: UserRole.ADMIN }]);
+    const email = `${randomUUID()}@int.test`;
+    const asB = <T>(work: () => Promise<T>) => h.as(b.organizationId, work);
+    const asC = <T>(work: () => Promise<T>) => h.as(c.organizationId, work);
+    const atB = await asB(() =>
+      invite.execute(new InviteUserCommand(b.organizationId, { email, firstName: 'Nour', lastName: 'De B', role: UserRole.FOREMAN, locale: Locale.FRENCH }, b.accounts[0]!.id)),
+    );
+    const atC = await asC(() =>
+      invite.execute(new InviteUserCommand(c.organizationId, { email, firstName: 'Nour', lastName: 'De C', role: UserRole.FOREMAN, locale: Locale.FRENCH }, c.accounts[0]!.id)),
+    );
+
+    // B renames its invitation: no 409 telling it C invited the person too.
+    await expect(asB(() => h.users.change(atB.user.id, { lastName: 'Renommé par B' }))).resolves.toMatchObject({ lastName: 'Renommé par B' });
+    // C still sees what C typed — never B's name.
+    expect(await asC(() => h.users.findById(atC.user.id))).toMatchObject({ lastName: 'De C' });
+    // The person is as first made: nobody's rename wrote on it.
+    const person = await h.base.person.findFirstOrThrow({ where: { email } });
+    expect(person.lastName).toBe('De B');
+  });
 });

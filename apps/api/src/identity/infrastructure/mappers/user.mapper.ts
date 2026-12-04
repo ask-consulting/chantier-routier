@@ -48,6 +48,12 @@ export class UserMapper {
       kind: user.kind,
       externalRole: user.externalRole,
       joinedAt: user.joinedAt,
+      // Every invitation carries the name the company typed: shown to it until
+      // the person joins, and the only name a rename then changes — whether
+      // the person is new or known elsewhere, so nothing tells them apart.
+      ...(user.joinedAt === null
+        ? { invitedFirstName: user.firstName, invitedLastName: user.lastName, invitedLocale: user.locale }
+        : {}),
     };
   }
 
