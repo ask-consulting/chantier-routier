@@ -21,6 +21,7 @@ export class CreateContractItemCommand {
 
 export class UpdateContractItemCommand {
   constructor(
+    readonly organizationId: string,
     readonly id: string,
     readonly data: IUpdateContractItem,
     readonly withPrices: PricesOn,

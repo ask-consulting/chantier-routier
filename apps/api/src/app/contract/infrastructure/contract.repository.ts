@@ -127,9 +127,10 @@ function toEntry(row: EntryRow): IQuantityEntry {
  * a fixed order: two writes on one task run one after the other, and count
  * each other.
  */
-async function recomputeProgress(tx: TenantTransaction, taskIds: readonly string[]): Promise<void> {
+async function recomputeProgress(tx: TenantTransaction, organizationId: string, taskIds: readonly string[]): Promise<void> {
   for (const taskId of [...new Set(taskIds)].sort()) {
-    await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid FOR UPDATE`;
+    // Raw SQL escapes the tenant filter: the company is named here too.
+    await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
     const shares = await tx.taskContractItem.findMany({
       where: { taskId },
       select: { id: true, plannedQuantity: true, contractItem: { select: { unitPrice: true } } },
@@ -196,7 +197,12 @@ export class ContractRepository implements ContractPort {
     );
   }
 
-  async updateItem(id: string, data: IUpdateContractItem, frozenOnceMeasured: boolean): Promise<IContractItem | null> {
+  async updateItem(
+    organizationId: string,
+    id: string,
+    data: IUpdateContractItem,
+    frozenOnceMeasured: boolean,
+  ): Promise<IContractItem | null> {
     const written = await this.clashing(() =>
       this.prisma.$transaction(async (tx) => {
         // The « nothing measured » condition is in the very statement that
@@ -219,6 +225,7 @@ export class ContractRepository implements ContractPort {
           const shares = await tx.taskContractItem.findMany({ where: { contractItemId: id }, select: { taskId: true } });
           await recomputeProgress(
             tx,
+            organizationId,
             shares.map((share) => share.taskId),
           );
         }
@@ -287,7 +294,7 @@ export class ContractRepository implements ContractPort {
             update: { plannedQuantity: share.plannedQuantity },
           });
         }
-        await recomputeProgress(tx, [taskId]);
+        await recomputeProgress(tx, organizationId, [taskId]);
       });
     } catch (error) {
       if (isMeasuredShare(error)) {
@@ -305,7 +312,7 @@ export class ContractRepository implements ContractPort {
         id: true,
         taskId: true,
         contractItemId: true,
-        task: { select: { worksiteId: true, worksite: { select: { status: true } } } },
+        task: { select: { worksiteId: true, worksite: { select: { status: true, plannedStartDate: true } } } },
       },
     });
     return row
@@ -315,6 +322,7 @@ export class ContractRepository implements ContractPort {
           contractItemId: row.contractItemId,
           worksiteId: row.task.worksiteId,
           worksiteCompleted: row.task.worksite.status === WorksiteStatus.COMPLETED,
+          worksiteStartsOn: row.task.worksite.plannedStartDate?.toISOString().slice(0, 10) ?? null,
         }
       : null;
   }
@@ -340,7 +348,7 @@ export class ContractRepository implements ContractPort {
         },
         include: entryInclude,
       });
-      await recomputeProgress(tx, [share.taskId]);
+      await recomputeProgress(tx, organizationId, [share.taskId]);
       return toEntry(row);
     });
   }

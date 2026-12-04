@@ -263,7 +263,8 @@
       "dayInFuture": "Pas encore fait : au plus tard demain.",
       "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
       "pkOrder": "Le PK de fin doit être après celui du début.",
-      "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités."
+      "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
+      "dayTooEarly": "Ce jour est avant le début du chantier."
     }
   },
   "login": {

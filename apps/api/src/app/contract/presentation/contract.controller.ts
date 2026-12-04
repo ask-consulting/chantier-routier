@@ -69,12 +69,13 @@ export class ContractController {
   @ApiResponse({ status: 403, description: 'A price, without `budget:read` on the worksite' })
   @ApiResponse({ status: 409, description: 'Another item has this number; or quantities are recorded and the price or quantity changes' })
   update(
+    @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateContractItemDto,
   ): Promise<IContractItem> {
     return this.commandBus.execute(
-      new UpdateContractItemCommand(id, dto, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      new UpdateContractItemCommand(organizationId, id, dto, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 

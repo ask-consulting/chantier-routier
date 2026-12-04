@@ -16,6 +16,8 @@ export interface ShareRef {
   worksiteId: string;
   /** A completed worksite takes no more quantities. */
   worksiteCompleted: boolean;
+  /** Its planned start, `YYYY-MM-DD`: nothing is done on it before. */
+  worksiteStartsOn: string | null;
 }
 
 export const CONTRACT_PORT = Symbol('CONTRACT_PORT');
@@ -33,7 +35,12 @@ export interface ContractPort {
    * no quantity is recorded against the item, in the same statement: `null`
    * when there is one.
    */
-  updateItem(id: string, data: IUpdateContractItem, frozenOnceMeasured: boolean): Promise<IContractItem | null>;
+  updateItem(
+    organizationId: string,
+    id: string,
+    data: IUpdateContractItem,
+    frozenOnceMeasured: boolean,
+  ): Promise<IContractItem | null>;
   /**
    * Soft-deletes the item unless a task is linked to it, in one statement:
    * `'deleted'`, `'linked'`, or `'missing'` when there is no such current item.

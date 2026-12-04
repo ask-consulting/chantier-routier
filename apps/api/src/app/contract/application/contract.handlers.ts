@@ -74,7 +74,7 @@ export class CreateContractItemHandler implements ICommandHandler<CreateContract
 export class UpdateContractItemHandler implements ICommandHandler<UpdateContractItemCommand> {
   constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
 
-  async execute({ id, data, withPrices }: UpdateContractItemCommand): Promise<IContractItem> {
+  async execute({ organizationId, id, data, withPrices }: UpdateContractItemCommand): Promise<IContractItem> {
     const existing = await this.contract.findItem(id);
     if (!existing) {
       throw new ResourceNotFoundException('ContractItem', id);
@@ -91,7 +91,7 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     // The past does not move: once measured, the price and the contract's
     // quantity change through an amendment. The words stay editable.
     const frozen = data.unitPrice !== undefined || data.contractQuantity !== undefined;
-    const updated = await this.contract.updateItem(id, tidyItem(data), frozen);
+    const updated = await this.contract.updateItem(organizationId, id, tidyItem(data), frozen);
     if (!updated) {
       throw new ContractItemMeasuredException();
     }
@@ -165,7 +165,7 @@ export class RecordQuantityHandler implements ICommandHandler<RecordQuantityComm
     if (share.worksiteCompleted) {
       throw new WorksiteCompletedException();
     }
-    return this.contract.recordQuantity(organizationId, share, quantityEntry(data), userId);
+    return this.contract.recordQuantity(organizationId, share, quantityEntry(data, share.worksiteStartsOn), userId);
   }
 }
 

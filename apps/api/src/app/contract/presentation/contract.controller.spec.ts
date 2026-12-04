@@ -86,7 +86,14 @@ const entry: IQuantityEntry = {
   enteredById: 'u-1',
   createdAt: '2026-12-04T09:00:00.000Z',
 };
-const shareRef = { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false };
+const shareRef = {
+  id: 's-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  worksiteId: 'ws-1',
+  worksiteCompleted: false,
+  worksiteStartsOn: '2026-01-01',
+};
 
 const port = {
   listItems: vi.fn(async (..._args: unknown[]) => [item]),
@@ -131,7 +138,7 @@ const shares = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600 }] };
 
 const itemRoutes = {
   list: (g: IAccessGrant) => controller().list(g, 'ws-1').then((items) => items[0]!),
-  update: (g: IAccessGrant) => controller().update(g, 'ci-1', { label: 'Grave 0/31,5' }),
+  update: (g: IAccessGrant) => controller().update('org-1', g, 'ci-1', { label: 'Grave 0/31,5' }),
 };
 const shareRoutes = {
   tasks: (g: IAccessGrant) => controller().tasks(g, 't-1').then((list) => list[0]!),
@@ -179,14 +186,14 @@ describe('ContractController — money', () => {
     const refused = controller().create('org-1', foreman, 'ws-1', newItem);
     await expect(refused).rejects.toBeInstanceOf(PriceWithoutBudgetException);
     await expect(refused).rejects.toMatchObject({ kind: 'forbidden' });
-    await expect(controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
+    await expect(controller().update('org-1', foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
       PriceWithoutBudgetException,
     );
     expect(port.createItem).not.toHaveBeenCalled();
     expect(port.updateItem).not.toHaveBeenCalled();
 
-    await controller().update(manager, 'ci-1', { unitPrice: 43_000 });
-    expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ unitPrice: 43_000 });
+    await controller().update('org-1', manager, 'ci-1', { unitPrice: 43_000 });
+    expect(port.updateItem.mock.calls[0]?.[2]).toEqual({ unitPrice: 43_000 });
   });
 
   it('lets whoever may not see prices add an item, at 0 — a price to enter', async () => {
@@ -201,7 +208,7 @@ describe('ContractController — money', () => {
     await expect(controller().create('org-1', manager, 'ws-1', huge)).rejects.toBeInstanceOf(ItemValueTooLargeException);
     // The change is checked against what it leaves: the stored quantity, the new price.
     port.findItem.mockResolvedValueOnce({ ...item, contractQuantity: 99_999_999_999 });
-    await expect(controller().update(manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
+    await expect(controller().update('org-1', manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
       ItemValueTooLargeException,
     );
     expect(port.createItem).not.toHaveBeenCalled();
@@ -225,7 +232,7 @@ describe('ContractController — rules', () => {
 
   it('answers 404 on an item or a task that is not there', async () => {
     port.findItem.mockResolvedValueOnce(null);
-    await expect(controller().update(manager, 'x', { label: 'a' })).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(controller().update('org-1', manager, 'x', { label: 'a' })).rejects.toBeInstanceOf(ResourceNotFoundException);
     port.findTask.mockResolvedValueOnce(null);
     await expect(controller().tasks(manager, 'x')).rejects.toBeInstanceOf(ResourceNotFoundException);
     port.findTask.mockResolvedValueOnce(null);
@@ -251,14 +258,14 @@ describe('ContractController — rules', () => {
   });
 
   it('freezes the price and the quantity of a measured item, never its words', async () => {
-    await controller().update(manager, 'ci-1', { label: 'Grave 0/31,5' });
-    expect(port.updateItem).toHaveBeenLastCalledWith('ci-1', { label: 'Grave 0/31,5' }, false);
+    await controller().update('org-1', manager, 'ci-1', { label: 'Grave 0/31,5' });
+    expect(port.updateItem).toHaveBeenLastCalledWith('org-1', 'ci-1', { label: 'Grave 0/31,5' }, false);
 
     port.updateItem.mockResolvedValueOnce(null);
-    await expect(controller().update(manager, 'ci-1', { contractQuantity: 2000 })).rejects.toBeInstanceOf(
+    await expect(controller().update('org-1', manager, 'ci-1', { contractQuantity: 2000 })).rejects.toBeInstanceOf(
       ContractItemMeasuredException,
     );
-    expect(port.updateItem).toHaveBeenLastCalledWith('ci-1', { contractQuantity: 2000 }, true);
+    expect(port.updateItem).toHaveBeenLastCalledWith('org-1', 'ci-1', { contractQuantity: 2000 }, true);
   });
 
   it('records a quantity on a share, by who entered it; 404 on a share that is not there', async () => {
@@ -271,6 +278,9 @@ describe('ContractController — rules', () => {
     );
     port.findShare.mockResolvedValueOnce({ ...shareRef, worksiteCompleted: true });
     await expect(controller().record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
+    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, doneOn: '2025-12-31' })).rejects.toBeInstanceOf(
+      InvalidQuantityEntryException,
+    );
     port.findShare.mockResolvedValueOnce(null);
     await expect(controller().record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
