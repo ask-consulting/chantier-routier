@@ -56,6 +56,8 @@ CREATE TABLE "public"."purchase_order_counters" (
 
 CREATE INDEX "ix_purchase_orders_worksite_id" ON "public"."purchase_orders"("worksite_id");
 CREATE INDEX "ix_purchase_orders_supplier_id" ON "public"."purchase_orders"("supplier_id");
+-- No ix_purchase_orders_organization_id (docs/10): this unique index starts
+-- with organization_id and serves the tenant filter as well.
 CREATE UNIQUE INDEX "uq_purchase_orders_organization_id_year_number" ON "public"."purchase_orders"("organization_id", "year", "number");
 CREATE INDEX "ix_purchase_order_lines_organization_id" ON "public"."purchase_order_lines"("organization_id");
 CREATE INDEX "ix_purchase_order_lines_catalog_material_id" ON "public"."purchase_order_lines"("catalog_material_id");
