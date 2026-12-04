@@ -10,6 +10,11 @@ import { DELIVERY_PORT, DeliveryPort } from '../domain/delivery.port';
 import { PURCHASE_ORDER_PORT, PurchaseOrderPort } from '../domain/purchase-order.port';
 import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from './delivery.messages';
 
+/** What a delivery note's file may be: an image, or a PDF. */
+export function isNoteType(contentType: string): boolean {
+  return contentType.startsWith('image/') || contentType === 'application/pdf';
+}
+
 /**
  * What arrived, against the order it answers. The supplier is the order's —
  * a delivery cannot name another one — and the worksite too.
@@ -29,8 +34,15 @@ export class RecordDeliveryHandler implements ICommandHandler<RecordDeliveryComm
     }
     // The photo was sent to this worksite, as a delivery note — not a plan, not
     // another site's file.
-    if (data.noteFileId && !(await this.files.findForWorksite(data.noteFileId, order.worksiteId, 'delivery_note'))) {
-      throw new InvalidDeliveryException('noteFileId', 'Not a delivery note sent to this worksite');
+    if (data.noteFileId) {
+      const note = await this.files.findForWorksite(data.noteFileId, order.worksiteId, 'delivery_note');
+      if (!note) {
+        throw new InvalidDeliveryException('noteFileId', 'Not a delivery note sent to this worksite');
+      }
+      // A photo of the paper, or its scan: never a spreadsheet passed off as one.
+      if (!isNoteType(note.contentType)) {
+        throw new InvalidDeliveryException('noteFileId', 'A delivery note is a photo or a PDF');
+      }
     }
     return this.deliveries.record(
       NewDelivery.create({

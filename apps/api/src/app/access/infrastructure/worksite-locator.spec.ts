@@ -27,6 +27,15 @@ describe('PrismaWorksiteLocator', () => {
     await expect(locator.worksiteOf('file', 'f')).resolves.toBe('E');
     await expect(locator.worksiteOf('purchaseOrder', 'po')).resolves.toBe('G');
     await expect(locator.worksiteOf('delivery', 'd')).resolves.toBe('H');
+    // An order and a delivery, on a live worksite.
+    expect(prisma.purchaseOrder.findFirst).toHaveBeenCalledWith({
+      where: { id: 'po', worksite: { deletedAt: null } },
+      select: { worksiteId: true },
+    });
+    expect(prisma.delivery.findFirst).toHaveBeenCalledWith({
+      where: { id: 'd', worksite: { deletedAt: null } },
+      select: { worksiteId: true },
+    });
     // A worksite named in a route must be live; a file, on a live worksite.
     expect(prisma.worksite.findFirst).toHaveBeenCalledWith({ where: { id: 'F', deletedAt: null }, select: { id: true } });
     expect(prisma.storedFile.findFirst).toHaveBeenCalledWith({

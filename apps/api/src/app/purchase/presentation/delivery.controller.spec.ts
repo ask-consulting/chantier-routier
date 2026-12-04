@@ -65,6 +65,30 @@ describe('the delivery note’s photo', () => {
     expect(store.findForWorksite).toHaveBeenCalledWith('a-plan', 'ws-1', 'delivery_note');
   });
 
+  it.each([
+    ['a spreadsheet', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', false],
+    ['a photo', 'image/jpeg', true],
+    ['a scan', 'application/pdf', true],
+  ])('takes %s as the note: %s', async (_, contentType, accepted) => {
+    const store = {
+      findForWorksite: vi.fn(async (..._args: unknown[]) => ({ id: 'f-1', contentType })),
+      signedLink: vi.fn(),
+    } as unknown as FileStore;
+    const orders = { findById: vi.fn(async () => order) } as unknown as PurchaseOrderPort;
+    const run = new RecordDeliveryHandler(orders, deliveries(null), store).execute(
+      new RecordDeliveryCommand('org-1', 'po-1', 'u-1', {
+        deliveredOn: '2026-12-05',
+        noteFileId: 'f-1',
+        lines: [{ orderLineId: 'l-1', quantity: 1 }],
+      }),
+    );
+    if (accepted) {
+      await expect(run).resolves.toBeDefined();
+    } else {
+      await expect(run).rejects.toThrow(InvalidDeliveryException);
+    }
+  });
+
   it('is served by a link signed for that worksite and that kind, or 404', async () => {
     const signedLink = vi.fn(async (..._args: unknown[]) => ({ url: 'https://signed', expiresAt: 'soon' }));
     const store = { findForWorksite: vi.fn(), signedLink } as unknown as FileStore;
