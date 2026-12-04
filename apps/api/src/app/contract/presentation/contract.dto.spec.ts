@@ -1,7 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
-import { CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
+import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
 import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, UpdateContractItemDto } from './contract.dto';
 
 const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
@@ -12,13 +12,20 @@ const done = { doneOn: '2026-12-04', quantity: 230 };
 const item = { number: '3.2.1', label: 'Grave', unit: 'm3', contractQuantity: 1850 };
 
 describe('contract DTOs', () => {
-  it('takes an item without a price, and a price up to a trillion millimes, not beyond', () => {
+  it('takes an item without a price, a price and a quantity up to the schedule’s bounds, not beyond', () => {
     expect(errorsOn(plainToInstance(CreateContractItemDto, item))).toEqual([]);
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, unitPrice: CONTRACT_UNIT_PRICE_MAX }))).toEqual([]);
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, unitPrice: CONTRACT_UNIT_PRICE_MAX + 1 }))).toEqual([
       'unitPrice',
     ]);
     expect(errorsOn(plainToInstance(UpdateContractItemDto, { unitPrice: CONTRACT_UNIT_PRICE_MAX + 1 }))).toEqual(['unitPrice']);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: CONTRACT_QUANTITY_MAX }))).toEqual([]);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual([
+      'contractQuantity',
+    ]);
+    expect(errorsOn(plainToInstance(UpdateContractItemDto, { contractQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual([
+      'contractQuantity',
+    ]);
   });
 
   it('keeps quantities to three decimals and words to their length', () => {

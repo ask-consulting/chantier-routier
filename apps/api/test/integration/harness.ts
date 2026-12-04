@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { UserRole } from '@chantia/shared';
+import { User } from '../../src/identity/domain/entities/user.entity';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { InvitationRepository } from '../../src/identity/infrastructure/repositories/invitation.repository';
+import { UserRepository } from '../../src/identity/infrastructure/repositories/user.repository';
+import { AccessService } from '../../src/app/access/application/access.service';
+import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
+import { buildTenantPrismaClient } from '../../src/app/shared/prisma/tenant-prisma.client';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+
+/**
+ * The real repositories and the real access service, on one real client, the
+ * way the application wires them — only nothing of HTTP. Each test makes its
+ * own company: the database is shared by the whole suite, and thrown away.
+ */
+export function harness() {
+  const base = new PrismaClient();
+  const tenant = new TenantContext();
+  const prisma = buildTenantPrismaClient(base, tenant, { enabled: true });
+  const accessRepository = new AccessRepository(prisma);
+  const access = new AccessService(accessRepository);
+  const identity = new IdentityPrismaService(prisma);
+  const users = new UserRepository(identity, access);
+  const invitations = new InvitationRepository(prisma);
+
+  /** Runs `work` as a request of that company would: in its own tenant context. */
+  const as = <T>(organizationId: string, work: () => Promise<T>): Promise<T> =>
+    tenant.run(() => {
+      tenant.set(organizationId);
+      return work();
+    });
+
+  /** A company, and accounts in it — through the real repository, so each gets its role's base profile. */
+  async function company(accounts: { role: UserRole; password?: boolean; active?: boolean }[]) {
+    const organizationId = randomUUID();
+    await base.organization.create({ data: { id: organizationId, name: `Test ${organizationId.slice(0, 8)}` } });
+    const created: User[] = [];
+    for (const [index, account] of accounts.entries()) {
+      created.push(
+        await as(organizationId, () =>
+          users.save(
+            User.create({
+              id: randomUUID(),
+              organizationId,
+              email: `${organizationId.slice(0, 8)}-${index}@int.test`,
+              passwordHash: account.password === false ? null : 'scrypt$test',
+              firstName: 'Test',
+              lastName: `${index}`,
+              role: account.role,
+              active: account.active ?? true,
+            }),
+          ),
+        ),
+      );
+    }
+    return { organizationId, accounts: created };
+  }
+
+  /** Active accounts able to sign in, holding the administrator's profile — the rule's own count. */
+  async function activeAdministrators(organizationId: string): Promise<string[]> {
+    const holders = await base.userAccess.findMany({
+      where: { organizationId, profile: { isAdmin: true } },
+      select: { userId: true },
+    });
+    const rows = await base.user.findMany({
+      where: { organizationId, kind: 'staff', active: true, person: { passwordHash: { not: null } }, id: { in: holders.map((h) => h.userId) } },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  return { base, prisma, tenant, access, users, invitations, as, company, activeAdministrators };
+}
+
+/**
+ * Starts several tasks at the same instant: each waits on one gate, opened
+ * once all are waiting — so a `Promise.all` cannot run them one after the other
+ * by chance, and a race the code must survive really happens.
+ */
+export async function atOnce<T>(tasks: (() => Promise<T>)[]): Promise<PromiseSettledResult<T>[]> {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let waiting = 0;
+  const started = tasks.map(async (task) => {
+    waiting += 1;
+    if (waiting === tasks.length) {
+      setImmediate(open);
+    }
+    await gate;
+    return task();
+  });
+  return Promise.allSettled(started);
+}
+
+/** How many times each race is run: once proves little. */
+export const ROUNDS = 10;

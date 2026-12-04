@@ -111,6 +111,7 @@ export type WorksiteResource =
   | 'delivery'
   | 'contractItem'
   | 'taskContractItem'
+  | 'quantityEntry'
   | 'taskMaterial'
   | 'taskWorker'
   | 'taskEquipment'

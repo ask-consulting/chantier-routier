@@ -1,42 +1,60 @@
-import { Prisma, User as PrismaUser } from '@prisma/client';
+import { Person as PrismaPerson, Prisma, User as PrismaUser } from '@prisma/client';
 import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 
+/** An account as identity reads it: always with the person it belongs to. */
+export type AccountRow = PrismaUser & { person: PrismaPerson };
+
+/** Every read of an account: the person comes with it, through the account — never the other way. */
+export const WITH_PERSON = { include: { person: true } } as const;
+
+/**
+ * `User` is the account and its person, read together. Writing splits them
+ * again: what is the account's (`toAccount`) and what is the person's
+ * (`toPerson`) — never one for the other.
+ */
 export class UserMapper {
-  static toDomain(row: PrismaUser): User {
+  static toDomain(row: AccountRow): User {
     return User.create({
       id: row.id,
       organizationId: row.organizationId,
-      email: row.email,
-      passwordHash: row.passwordHash,
-      firstName: row.firstName,
-      lastName: row.lastName,
+      personId: row.personId,
+      email: row.person.email,
+      passwordHash: row.person.passwordHash,
+      firstName: row.person.firstName,
+      lastName: row.person.lastName,
       role: row.role as UserRole,
       active: row.active,
       workerId: row.workerId,
-      locale: row.locale as Locale,
-      lastLoginAt: row.lastLoginAt,
+      locale: row.person.locale as Locale,
+      lastLoginAt: row.person.lastLoginAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       externalRole: row.externalRole as ExternalRole | null,
     });
   }
 
-  static toPersistence(user: User): Prisma.UserUncheckedCreateInput {
+  static toAccount(user: User): Omit<Prisma.UserUncheckedCreateInput, 'personId'> {
     return {
       id: user.id,
       organizationId: user.organizationId,
-      email: user.email,
-      passwordHash: user.passwordHash,
-      firstName: user.firstName,
-      lastName: user.lastName,
       role: user.role,
       active: user.active,
       workerId: user.workerId,
-      locale: user.locale,
-      lastLoginAt: user.lastLoginAt,
       kind: user.kind,
       externalRole: user.externalRole,
+    };
+  }
+
+  static toPerson(user: User): Prisma.PersonCreateInput {
+    return {
+      id: user.personId,
+      email: User.normalizeEmail(user.email),
+      passwordHash: user.passwordHash,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      locale: user.locale,
+      lastLoginAt: user.lastLoginAt,
     };
   }
 }

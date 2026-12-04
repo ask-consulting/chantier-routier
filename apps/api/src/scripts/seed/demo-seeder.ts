@@ -102,16 +102,26 @@ export async function seedAccounts(
     update: { name: DEMO_ORGANIZATION_NAME, currency: 'TND' },
   });
   for (const account of data.accounts) {
-    const row = {
-      organizationId: DEMO_ORGANIZATION_ID,
-      email: account.email,
+    // The person, then their account in the demonstration company: the
+    // person keeps the account's id, as for every account made before people.
+    const person = {
+      email: account.email.toLowerCase(),
       passwordHash,
       firstName: account.firstName,
       lastName: account.lastName,
+      locale: Locale.FRENCH,
+    };
+    await prisma.person.upsert({
+      where: { id: account.id },
+      create: { id: account.id, ...person },
+      update: person,
+    });
+    const row = {
+      organizationId: DEMO_ORGANIZATION_ID,
+      personId: account.id,
       role: account.role,
       active: true,
       workerId: account.workerId,
-      locale: Locale.FRENCH,
     };
     await prisma.user.upsert({
       where: { id: account.id },

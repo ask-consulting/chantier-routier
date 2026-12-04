@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InvalidQuantityEntryException } from './contract.exceptions';
-import { quantityEntry } from './quantity-entry';
+import { quantityCorrection, quantityEntry } from './quantity-entry';
 
 const now = new Date('2026-12-04T10:00:00Z');
 const field = (run: () => unknown) => {
@@ -38,9 +38,13 @@ describe('a quantity, as recorded', () => {
     expect(field(() => quantityEntry({ doneOn: '0000-01-01', quantity: 1 }, '0000-01-01', now))).toBe('form.errors.invalid');
   });
 
-  it('refuses a day before the worksite started, or more than a year back without a start', () => {
-    expect(field(() => quantityEntry({ doneOn: '2026-11-30', quantity: 1 }, '2026-12-01', now))).toBe('form.errors.dayTooEarly');
-    expect(quantityEntry({ doneOn: '2026-12-01', quantity: 1 }, '2026-12-01', now).doneOn).toBe('2026-12-01');
+  it('goes back a year, or to the planned start when older — a worksite begun early is not refused', () => {
+    // Planned for 1 December, begun on 20 November: its first quantities pass.
+    expect(quantityEntry({ doneOn: '2026-11-20', quantity: 1 }, '2026-12-01', now).doneOn).toBe('2026-11-20');
+    expect(field(() => quantityEntry({ doneOn: '2025-12-03', quantity: 1 }, '2026-12-01', now))).toBe('form.errors.dayTooEarly');
+    // Planned two years ago: back to its start, not beyond.
+    expect(quantityEntry({ doneOn: '2024-12-10', quantity: 1 }, '2024-12-01', now).doneOn).toBe('2024-12-10');
+    expect(field(() => quantityEntry({ doneOn: '2024-11-30', quantity: 1 }, '2024-12-01', now))).toBe('form.errors.dayTooEarly');
     expect(field(() => quantityEntry({ doneOn: '2025-12-03', quantity: 1 }, null, now))).toBe('form.errors.dayTooEarly');
     expect(quantityEntry({ doneOn: '2025-12-04', quantity: 1 }, null, now).doneOn).toBe('2025-12-04');
   });
@@ -49,6 +53,25 @@ describe('a quantity, as recorded', () => {
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 100 }, null, now))).toBe('form.errors.pkBothEnds');
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 500, pkEndM: 100 }, null, now))).toBe(
       'form.errors.pkOrder',
+    );
+  });
+
+  it('corrects under the same rules, cancels at 0, and wants a reason', () => {
+    expect(quantityCorrection({ doneOn: '2026-12-03', quantity: 0, reason: ' Doublon ' }, null, now)).toEqual({
+      doneOn: '2026-12-03',
+      quantity: 0,
+      pkStartM: null,
+      pkEndM: null,
+      reason: 'Doublon',
+    });
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-03', quantity: 23, reason: '  ' }, null, now))).toBe(
+      'form.errors.required',
+    );
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-09', quantity: 23, reason: 'x' }, null, now))).toBe(
+      'form.errors.dayInFuture',
+    );
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-03', quantity: 23, pkEndM: 5, reason: 'x' }, null, now))).toBe(
+      'form.errors.pkBothEnds',
     );
   });
 });

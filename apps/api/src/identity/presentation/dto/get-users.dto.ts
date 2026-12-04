@@ -1,7 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { UserRole } from '@chantia/shared';
+
+export const USER_SORT_FIELDS = ['lastName', 'firstName', 'email', 'role', 'active', 'createdAt'] as const;
 
 export class GetUsersDto {
   @ApiPropertyOptional({ minimum: 1, default: 1 })
@@ -40,10 +42,11 @@ export class GetUsersDto {
   @IsOptional()
   active?: boolean;
 
-  @ApiPropertyOptional()
-  @IsString()
+  /** A list, not any column: the person's password, or a relation, is no sort key. */
+  @ApiPropertyOptional({ enum: USER_SORT_FIELDS })
+  @IsIn(USER_SORT_FIELDS)
   @IsOptional()
-  sortField?: string;
+  sortField?: (typeof USER_SORT_FIELDS)[number];
 
   @ApiPropertyOptional({ enum: ['asc', 'desc'] })
   @IsEnum(['asc', 'desc'])

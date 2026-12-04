@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTRACT_QUANTITY_MAX,
   CONTRACT_UNIT_PRICE_MAX,
   isSafeValue,
   itemAllocation,
@@ -26,8 +27,12 @@ describe('contract rules', () => {
     // Exactly 43 384 108 830 477.498: floating point says .5, and Math.round a millime more.
     expect(51_497.951 * 842_443_398).toBe(43_384_108_830_477.5);
     expect(lineValue(51_497.951, 842_443_398)).toBe(43_384_108_830_477);
-    expect(isSafeValue(99_999_999_999, CONTRACT_UNIT_PRICE_MAX)).toBe(false);
-    expect(isSafeValue(1_000_000, 1_000_000_000)).toBe(true);
+    expect(isSafeValue(99_999_999_999, 1_000_000_000_000)).toBe(false);
+  });
+
+  it('bounds the schedule so that no value of it needs checking against a price', () => {
+    expect(isSafeValue(CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX)).toBe(true);
+    expect(CONTRACT_QUANTITY_MAX * CONTRACT_UNIT_PRICE_MAX).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
   });
 
   it('adds up the shares to the thousandth, and says when they exceed the contract', () => {

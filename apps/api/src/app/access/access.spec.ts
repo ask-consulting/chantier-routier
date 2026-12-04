@@ -316,16 +316,23 @@ describe('AccessRepository', () => {
           return null;
         }),
     };
-    tx.$executeRaw.mockImplementation(async (...args: unknown[]) => {
-      order.push('lock');
-      expect(args.slice(1)).toEqual(['p', 'org-1']);
+    tx.$executeRaw.mockImplementation(async (sql: TemplateStringsArray, ...args: unknown[]) => {
+      if (sql.join('?').includes('pg_advisory_xact_lock')) {
+        order.push('company');
+        // The very key setUserAccesses and the worksite's team take.
+        expect(args).toEqual(['administrators:org-1']);
+      } else {
+        order.push('profile');
+        expect(args).toEqual(['p', 'org-1']);
+      }
     });
 
     await repository.withProfileLocked('p', async (profile) => {
       order.push(`work ${profile === null ? 'null' : 'profile'}`);
     });
 
-    expect(order).toEqual(['locate', 'lock', 'read', 'work null']);
+    // The company first, then the profile's row: one order for every writer.
+    expect(order).toEqual(['locate', 'company', 'profile', 'read', 'work null']);
   });
 
   it('writes a worksite’s rows only: takes it out of the accesses that left, puts it on the ones that came', async () => {
@@ -375,7 +382,7 @@ describe('AccessRepository', () => {
     // Active, and able to sign in: an invited administrator who has set no
     // password cannot act as one, and is not counted.
     expect(tx.user.count.mock.calls[0]?.[0]).toEqual({
-      where: { organizationId: 'org-1', kind: 'staff', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
+      where: { organizationId: 'org-1', kind: 'staff', active: true, person: { passwordHash: { not: null } }, id: { in: ['a', 'off'] } },
     });
   });
 
@@ -654,6 +661,9 @@ describe('profiles and accesses, the rules', () => {
       service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] }, 'admin'),
     ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
     expect(repo.updateProfile).not.toHaveBeenCalled();
+
+    // Who holds it is read on the locked transaction, not before.
+    expect(repo.heldByOutsideParty).toHaveBeenCalledWith('p', PROFILE_TX);
 
     await service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ] }, 'admin');
     expect(repo.updateProfile).toHaveBeenCalledTimes(1);
@@ -982,6 +992,19 @@ describe('profiles and accesses, the rules', () => {
       expect(repo.listProfiles).toHaveBeenCalledWith(TX);
       expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
       // Nothing read for the check before the lock was held.
+      expect(repo.listProfiles.mock.invocationCallOrder[0]).toBeGreaterThan(
+        repo.underAdministratorsLock.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('gives an invited person their accesses under the same lock, checked and written on its transaction', async () => {
+      await service.assign('org-1', 'new', [{ profileId: 'p', allWorksites: false, worksiteIds: ['A'] }]);
+
+      expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
+      expect(repo.underAdministratorsLock.mock.calls[0]?.[0]).toBe('org-1');
+      expect(repo.listProfiles).toHaveBeenCalledWith(TX);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledWith('org-1', 'new', expect.anything(), TX);
+      // The profile is read once the lock is held, not before.
       expect(repo.listProfiles.mock.invocationCallOrder[0]).toBeGreaterThan(
         repo.underAdministratorsLock.mock.invocationCallOrder[0]!,
       );

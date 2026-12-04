@@ -1,4 +1,4 @@
-import { IRecordQuantity, latestEntryDay, PK_MAX_METRES } from '@chantia/shared';
+import { ICorrectQuantity, IRecordQuantity, latestEntryDay, PK_MAX_METRES } from '@chantia/shared';
 import { InvalidQuantityEntryException } from './contract.exceptions';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,19 +23,22 @@ function isRealDay(day: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
 
-/** Not before the worksite's planned start; without one, a year back at most. */
+/**
+ * A year back — or further, to the worksite's planned start when that is
+ * older: the earlier of the two, so that a worksite begun ahead of its plan
+ * records its first quantities. (No actual start is stored yet; it will join
+ * this choice when it is.)
+ */
 function earliestEntryDay(worksiteStartsOn: string | null, now: Date): string {
-  if (worksiteStartsOn) {
-    return worksiteStartsOn;
-  }
   const yearAgo = new Date(now);
   yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
-  return yearAgo.toISOString().slice(0, 10);
+  const floor = yearAgo.toISOString().slice(0, 10);
+  return worksiteStartsOn && worksiteStartsOn < floor ? worksiteStartsOn : floor;
 }
 
 /**
  * A quantity as recorded: a real day, no later than tomorrow on the site's
- * clock and no earlier than the worksite's start (a year back without one);
+ * clock and no earlier than a year back, or the worksite's planned start when older;
  * a stretch with both ends, in order, or none. The amount's own limits (above
  * zero, three decimals) are the request's.
  */
@@ -44,6 +47,41 @@ export function quantityEntry(
   worksiteStartsOn: string | null,
   now: Date = new Date(),
 ): QuantityEntryData {
+  const measured = dayAndStretch(data, worksiteStartsOn, now);
+  const note = data.note?.trim() || null;
+  return { ...measured, quantity: data.quantity, note };
+}
+
+export interface QuantityCorrectionData {
+  doneOn: string;
+  /** 0 cancels the entry. */
+  quantity: number;
+  pkStartM: number | null;
+  pkEndM: number | null;
+  reason: string;
+}
+
+/**
+ * A correction: the entry as it should have been, under the same rules for
+ * the day and the stretch — or 0, which cancels it — and the reason, required.
+ */
+export function quantityCorrection(
+  data: ICorrectQuantity,
+  worksiteStartsOn: string | null,
+  now: Date = new Date(),
+): QuantityCorrectionData {
+  const reason = data.reason.trim();
+  if (!reason) {
+    throw new InvalidQuantityEntryException('reason', 'form.errors.required', 'A correction says why');
+  }
+  return { ...dayAndStretch(data, worksiteStartsOn, now), quantity: data.quantity, reason };
+}
+
+function dayAndStretch(
+  data: { doneOn: string; pkStartM?: number | null; pkEndM?: number | null },
+  worksiteStartsOn: string | null,
+  now: Date,
+): { doneOn: string; pkStartM: number | null; pkEndM: number | null } {
   if (!isRealDay(data.doneOn)) {
     throw new InvalidQuantityEntryException('doneOn', 'form.errors.invalid', 'Not a day');
   }
@@ -65,6 +103,5 @@ export function quantityEntry(
   if (start !== null && end !== null && (end < start || end > PK_MAX_METRES)) {
     throw new InvalidQuantityEntryException('pkEndM', 'form.errors.pkOrder', 'The stretch ends after it starts');
   }
-  const note = data.note?.trim() || null;
-  return { doneOn: data.doneOn, quantity: data.quantity, pkStartM: start, pkEndM: end, note };
+  return { doneOn: data.doneOn, pkStartM: start, pkEndM: end };
 }

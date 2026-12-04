@@ -69,7 +69,10 @@ export interface ISetTaskContractItems {
   items: ITaskContractItemShare[];
 }
 
-/** A quantity done on the site, on one task's share of an item. Never changed. */
+/**
+ * A quantity done on the site, on one task's share of an item. Changed only
+ * by a correction, which keeps what it said before; 0 once cancelled.
+ */
 export interface IQuantityEntry {
   id: string;
   worksiteId: string;
@@ -85,6 +88,33 @@ export interface IQuantityEntry {
   note: string | null;
   enteredById: string;
   createdAt: string;
+  /** How many times it was corrected: its history is behind `corrections`. */
+  corrections: number;
+}
+
+/** A correction of a recorded quantity: who, when, why, and both versions. */
+export interface IQuantityCorrection {
+  id: string;
+  quantityEntryId: string;
+  correctedById: string;
+  /** The account's email when it corrected. */
+  correctedByLabel: string;
+  previous: { doneOn: string; quantity: number; pkStartM: number | null; pkEndM: number | null };
+  doneOn: string;
+  quantity: number;
+  pkStartM: number | null;
+  pkEndM: number | null;
+  reason: string;
+  createdAt: string;
+}
+
+/** The entry as it should have been — 0 to cancel it — and why. */
+export interface ICorrectQuantity {
+  doneOn: string;
+  quantity: number;
+  pkStartM?: number | null;
+  pkEndM?: number | null;
+  reason: string;
 }
 
 export interface IRecordQuantity {

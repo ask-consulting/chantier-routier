@@ -130,6 +130,11 @@ export class AccessRepository implements AccessRepositoryPort {
     return this.prisma.$transaction(async (tx) => {
       const located = await tx.accessProfile.findFirst({ where: { id }, select: { organizationId: true } });
       if (located) {
+        // The company's lock first — the one every change of who holds what
+        // takes — then the profile's row: always in this order, so a profile
+        // widened and a profile handed out wait for each other, and never
+        // for each other in a circle.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`administrators:${located.organizationId}`}))`;
         // Raw SQL escapes the tenant filter: the company is named here too.
         await tx.$executeRaw`SELECT 1 FROM "public"."access_profiles" WHERE "id" = ${id}::uuid AND "organization_id" = ${located.organizationId}::uuid FOR UPDATE`;
       }
@@ -196,10 +201,11 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
   }
 
-  async heldByOutsideParty(profileId: string): Promise<boolean> {
-    const holders = await this.prisma.userAccess.findMany({ where: { profileId }, select: { userId: true } });
+  async heldByOutsideParty(profileId: string, tx?: Transaction): Promise<boolean> {
+    const db = tx ? prismaOf(tx) : this.prisma;
+    const holders = await db.userAccess.findMany({ where: { profileId }, select: { userId: true } });
     return (
-      (await this.prisma.user.count({ where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' } })) > 0
+      (await db.user.count({ where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' } })) > 0
     );
   }
 
@@ -384,7 +390,9 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
       // Staff only: an outside party is never the company's administrator.
       kind: 'staff',
       active: true,
-      passwordHash: { not: null },
+      // Able to sign in: a person with a password. Read through the account —
+      // this one boolean, nothing else of the person (docs/09).
+      person: { passwordHash: { not: null } },
       id: { in: holders.map((holder) => holder.userId) },
     },
   });

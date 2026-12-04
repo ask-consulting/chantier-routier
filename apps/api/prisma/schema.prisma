@@ -106,18 +106,14 @@ model Organization {
 /// A login account. Distinct from `Worker`: a worker is an HR record that may
 /// have no account at all (no smartphone on site), and an account may belong to
 /// office staff with no worker record.
+/// An account: a person in one company — its role, kind, activation and
+/// accesses. Tenant-scoped by `organizationId`, like every business row. Who the
+/// person is (email, password, name, language) is `Person`'s, shared by all of
+/// their accounts: no company reads or writes it except through this account.
 model User {
   id             String        @id(map: "pk_app_users") @default(uuid()) @db.Uuid
   organizationId String        @map("organization_id") @db.Uuid
-  /// Login identifier, stored lower-cased. Globally unique: a user belongs to
-  /// exactly one organization, so login needs no tenant selector.
-  email          String        @unique(map: "uq_app_users_email")
-  /// Encoded as `scrypt$N$r$p$salt$key` — never leaves the identity context.
-  /// NULL between the invitation and its acceptance: an invited account exists,
-  /// carries a role, and cannot yet authenticate.
-  passwordHash   String?       @map("password_hash")
-  firstName      String        @map("first_name")
-  lastName       String        @map("last_name")
+  personId       String        @map("person_id") @db.Uuid
   role           UserRole      @default(worker)
   /// Staff or outside party. An outside account's role column stays `worker`
   /// and grants nothing: its accesses are chosen with its invitation, within
@@ -129,13 +125,10 @@ model User {
   /// the identity context stays extractable. Nulled by the application when the
   /// worker is deleted.
   workerId       String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
-  /// Interface language. A preference of the person, not of their browser, so it
-  /// follows them from the office desktop to the phone on site.
-  locale         UserLocale    @default(fr)
-  lastLoginAt    DateTime?     @map("last_login_at")
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
+  person            Person             @relation(fields: [personId], references: [id], onDelete: Restrict, map: "fk_app_users_people")
   organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
   refreshTokens     RefreshToken[]
   invitations       Invitation[]       @relation("InvitationInvitee")
@@ -144,8 +137,38 @@ model User {
   invitationsSent   Invitation[]       @relation("InvitationInviter")
   assistantConsents AssistantConsent[]
 
+  @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
+  @@schema("identity")
+}
+
+/// A person, apart from the companies they work for: what they sign in with
+/// and what is theirs whichever company asks — email, password, name,
+/// language. **Outside the tenant**: no `organizationId`, so the tenant filter
+/// does not apply, and no business module reads this table. Identity reads a
+/// person only through one of their accounts in the caller's company, and a
+/// company never writes a person another company also has (docs/09).
+model Person {
+  id           String     @id(map: "pk_people") @default(uuid()) @db.Uuid
+  /// The sign-in identifier, unique whatever its case (citext); stored lower-cased.
+  email        String     @unique(map: "uq_people_email") @db.Citext
+  /// Encoded as `scrypt$N$r$p$salt$key` — never leaves the identity context.
+  /// NULL until a first invitation is accepted: nothing to sign in with yet.
+  passwordHash String?    @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  /// Interface language. A preference of the person, not of their browser, so it
+  /// follows them from the office desktop to the phone on site.
+  locale       UserLocale @default(fr)
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  accounts User[]
+
+  @@index([lastName], map: "ix_people_last_name")
+  @@map("people")
   @@schema("identity")
 }
 
@@ -1567,13 +1590,45 @@ model QuantityEntry {
   enteredById        String   @map("entered_by_id") @db.Uuid
   createdAt          DateTime @default(now()) @map("created_at")
 
-  worksite Worksite         @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
-  share    TaskContractItem @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+  worksite    Worksite             @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
+  share       TaskContractItem     @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+  corrections QuantityCorrection[]
 
   @@index([organizationId], map: "ix_quantity_entries_organization_id")
   @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
   @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
   @@map("quantity_entries")
+  @@schema("public")
+}
+
+/// A change made to a recorded quantity — or its cancellation, to 0: who,
+/// when, why, and what it said before and after. The entry itself is changed;
+/// this is its trace, as `timesheet_corrections` is the roll call's.
+model QuantityCorrection {
+  id               String   @id(map: "pk_quantity_corrections") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  quantityEntryId  String   @map("quantity_entry_id") @db.Uuid
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  correctedById    String   @map("corrected_by_id") @db.Uuid
+  /// The account's email when it corrected: a name changed later must not
+  /// rewrite who did it.
+  correctedByLabel String   @map("corrected_by_label")
+  previousDoneOn   DateTime @map("previous_done_on") @db.Date
+  previousQuantity Decimal  @map("previous_quantity") @db.Decimal(14, 3)
+  previousPkStartM Int?     @map("previous_pk_start_m")
+  previousPkEndM   Int?     @map("previous_pk_end_m")
+  doneOn           DateTime @map("done_on") @db.Date
+  quantity         Decimal  @db.Decimal(14, 3)
+  pkStartM         Int?     @map("pk_start_m")
+  pkEndM           Int?     @map("pk_end_m")
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  entry QuantityEntry @relation(fields: [quantityEntryId], references: [id], onDelete: Restrict, map: "fk_quantity_corrections_quantity_entries")
+
+  @@index([organizationId], map: "ix_quantity_corrections_organization_id")
+  @@index([quantityEntryId], map: "ix_quantity_corrections_quantity_entry_id")
+  @@map("quantity_corrections")
   @@schema("public")
 }
 

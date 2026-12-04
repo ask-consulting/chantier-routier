@@ -9,7 +9,7 @@ import { toStoredAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useIssuePurchaseOrder, useSupplierOptions } from '../api/purchase.queries';
-import { today, typed } from './typed';
+import { today, typed } from '@/shared/lib/typed';
 
 export type MaterialPickerComponent = ComponentType<{
   value: string;

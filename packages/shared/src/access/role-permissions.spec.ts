@@ -55,6 +55,9 @@ describe('client permissions', () => {
     expect(roleHasPermission(UserRole.WORKER, Permission.CONTRACT_READ)).toBe(false);
     expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_RECORD)).toBe(true);
     expect(roleHasPermission(UserRole.WORKER, Permission.QUANTITY_RECORD)).toBe(false);
+    // Correcting what was recorded is the site manager's, as for the roll call.
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.QUANTITY_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_CORRECT)).toBe(false);
   });
 
   it('lets the office manage clients, and the foreman only read them', () => {
