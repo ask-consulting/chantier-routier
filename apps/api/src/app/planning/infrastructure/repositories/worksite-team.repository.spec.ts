@@ -50,7 +50,7 @@ describe('WorksiteTeamRepository', () => {
       OR: [{ allWorksites: true }, { worksites: { some: { worksiteId: 'ws' } } }],
     });
     // The names are asked of identity, for the accounts the accesses name.
-    expect(accounts.activeNames).toHaveBeenCalledWith(['u', 'u', 'gone']);
+    expect(accounts.activeNames).toHaveBeenCalledWith(['u', 'u', 'gone'], { staffOnly: false });
   });
 
   it('keeps only the organization’s profiles', async () => {
