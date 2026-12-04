@@ -34,6 +34,9 @@ function isNumberClash(error: unknown): boolean {
   return Array.isArray(target) ? target.includes('number') : String(target).includes('number');
 }
 
+/** How long an import's transaction may take: 2 000 items, one by one. */
+const IMPORT_TRANSACTION_MS = 20_000;
+
 /** The quantities of a share restrict its delete, in the database. */
 function isMeasuredShare(error: unknown): boolean {
   return (
@@ -268,7 +271,10 @@ export class ContractRepository implements ContractPort {
         }
       }
       return lines.length;
-    });
+    },
+      // Up to 2 000 rows written one by one: past the default 5 s on a slow day.
+      { timeout: IMPORT_TRANSACTION_MS },
+    );
   }
 
   async updateItem(

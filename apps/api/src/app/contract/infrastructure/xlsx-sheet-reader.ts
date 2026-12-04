@@ -242,9 +242,18 @@ async function firstSheetPath(bytes: Uint8Array, budget: Budget): Promise<string
 }
 
 /** Column letters to an index: A = 0, T = 19, AA = 26. */
-function columnOf(reference: string): number {
+/**
+ * A cell reference's column, from 0 — `C7` is 2 — or null when it is not one:
+ * one to three letters then a row, as a spreadsheet writes them (XFD is the
+ * last column there is).
+ */
+function columnOf(reference: string): number | null {
+  const letters = /^\$?([A-Za-z]{1,3})\$?[0-9]+$/.exec(reference)?.[1];
+  if (!letters) {
+    return null;
+  }
   let index = 0;
-  for (const letter of reference.replace(/[0-9$]/g, '').toUpperCase()) {
+  for (const letter of letters.toUpperCase()) {
     index = index * 26 + (letter.charCodeAt(0) - 64);
   }
   return index - 1;
@@ -334,8 +343,15 @@ function sheetSink(
   let row: SheetRow | null = null;
   let nextRow = 1;
   let nextColumn = 0;
-  let cell: { column: number; type: string; value: string | null; inline: string | null; formula: boolean } | null =
-    null;
+  let cell: {
+    column: number;
+    /** Past the columns read: refused if it holds anything, ignored if empty. */
+    outside: boolean;
+    type: string;
+    value: string | null;
+    inline: string | null;
+    formula: boolean;
+  } | null = null;
   let reading: 'v' | 't' | null = null;
   let counted = 0;
 
@@ -343,16 +359,21 @@ function sheetSink(
     if (!row || !cell) {
       return;
     }
-    const { column, type, value, inline, formula } = cell;
+    const { column, outside, type, value, inline, formula } = cell;
     const written = type === 'inlineStr' ? inline : value;
-    if (written === null || written === '') {
+    const empty = written === null || written === '';
+    // Nothing is written past the columns read: `cells` stays short and dense.
+    if (outside) {
+      if (!empty || formula) {
+        budget.refuse('tooManyColumns');
+      }
+      return;
+    }
+    if (empty) {
       if (formula) {
         row.cells[column] = { text: '', kind: 'text', formulaWithoutValue: true };
       }
       return;
-    }
-    if (column >= limits.columns) {
-      budget.refuse('tooManyColumns');
     }
     if (written.length > limits.cellChars) {
       budget.refuse('cellTooLong');
@@ -377,8 +398,18 @@ function sheetSink(
       } else if (name === 'c' && row) {
         const reference = tag.attributes.r ? String(tag.attributes.r) : '';
         const column = reference ? columnOf(reference) : nextColumn;
-        nextColumn = column + 1;
-        cell = { column, type: String(tag.attributes.t ?? 'n'), value: null, inline: null, formula: false };
+        if (column === null) {
+          budget.refuse('unreadable');
+        }
+        nextColumn = column! + 1;
+        cell = {
+          column: column!,
+          outside: column! >= limits.columns,
+          type: String(tag.attributes.t ?? 'n'),
+          value: null,
+          inline: null,
+          formula: false,
+        };
       } else if (cell && name === 'v') {
         reading = 'v';
         cell.value = '';

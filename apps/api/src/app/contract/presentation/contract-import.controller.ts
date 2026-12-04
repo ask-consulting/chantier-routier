@@ -41,11 +41,11 @@ export async function receiveXlsx(request: MultipartRequest): Promise<Uint8Array
   if (!part) {
     throw new ContractImportFileException('noFile');
   }
-  if (!/\.xlsx$/i.test(part.filename ?? '')) {
-    throw new ContractImportFileException('notXlsx');
-  }
+  // Read first, within its 2 MB, whatever its name: a request left with its
+  // file unread would hang on the stream.
+  let bytes: Buffer;
   try {
-    return await part.toBuffer();
+    bytes = await part.toBuffer();
   } catch (error) {
     const code = (error as { code?: string }).code ?? '';
     if (code === 'FST_REQ_FILE_TOO_LARGE') {
@@ -56,6 +56,10 @@ export async function receiveXlsx(request: MultipartRequest): Promise<Uint8Array
     }
     throw error;
   }
+  if (!/\.xlsx$/i.test(part.filename ?? '')) {
+    throw new ContractImportFileException('notXlsx');
+  }
+  return bytes;
 }
 
 const FILE_BODY = {

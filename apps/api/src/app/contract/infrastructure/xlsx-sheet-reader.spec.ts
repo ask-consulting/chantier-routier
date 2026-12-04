@@ -111,12 +111,39 @@ describe('readFirstSheet — what it refuses', () => {
     const sheet = `<worksheet><sheetData>${rows.join('')}</sheetData></worksheet>`;
 
     expect(await refusal(() => readFirstSheet(xlsxOf([sheet])))).toBe('tooManyRows');
-  });
+    // Building and zipping the sheet is most of it: under coverage, past vitest's 5 s.
+  }, 30_000);
 
   it('refuses a value past the twentieth column, a cell past 500 characters', async () => {
     const wide = Array.from({ length: 21 }, (_, column) => letter(column));
     expect(await refusal(() => readFirstSheet(xlsx([wide])))).toBe('tooManyColumns');
     expect(await refusal(() => readFirstSheet(xlsx([['x'.repeat(501)]])))).toBe('cellTooLong');
+  });
+
+  it('refuses a far column, or a reference that is not one, at once — whatever the cell holds', async () => {
+    const sheetOf = (...cells: string[]) =>
+      sheetXml([[{ raw: '<c r="A1" t="inlineStr"><is><t>N°</t></is></c>' }], cells.map((raw) => ({ raw }))]);
+    const cases: [string, string][] = [
+      ['<c r="ZZZ2"><f>A1</f></c>', 'tooManyColumns'],
+      ['<c r="XFD2"><v>1</v></c>', 'tooManyColumns'],
+      ['<c r="FXSHRXX2"><f>A1</f></c>', 'unreadable'],
+      ['<c r="ZZZZ2"><v>1</v></c>', 'unreadable'],
+      ['<c r="2"><f>A1</f></c>', 'unreadable'],
+      ['<c r="A"><v>1</v></c>', 'unreadable'],
+    ];
+    for (const [cell, problem] of cases) {
+      const started = Date.now();
+      expect(await refusal(() => readFirstSheet(xlsxOf([sheetOf(cell)])))).toBe(problem);
+      // On the header row too: the first row is where the plan looks.
+      expect(await refusal(() => readFirstSheet(xlsxOf([sheetXml([[{ raw: cell.replace('2"', '1"') }]])])))).toBe(problem);
+      expect(Date.now() - started).toBeLessThan(100);
+    }
+  });
+
+  it('ignores an empty cell past the columns read, as some writers leave them', async () => {
+    const sheet = sheetXml([[{ raw: '<c r="A1"><v>7</v></c><c r="ZZ1" s="3"/>' }]]);
+    const [row] = await readFirstSheet(xlsxOf([sheet]));
+    expect(row?.cells.length).toBe(1);
   });
 
   it('refuses a too long shared string only when a cell reads it', async () => {
