@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
+import { AcquisitionMethod, grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
@@ -34,8 +34,12 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** What a machine cost, and costs: the company's money. */
+/**
+ * What a machine cost, and costs: the company's money. The way it was acquired
+ * too — changing it clears the prices that no longer fit.
+ */
 const MONEY_FIELDS = [
+  'acquisitionMethod',
   'purchasePrice',
   'residualValue',
   'usefulLifeMonths',
@@ -131,12 +135,12 @@ export class EquipmentController {
   }
 
   @Post()
-  @RequirePermissions(Permission.EQUIPMENT_MANAGE, Permission.BUDGET_MANAGE)
+  @RequirePermissions(Permission.EQUIPMENT_MANAGE)
   @ApiOperation({
     summary: 'Add a machine to the fleet',
     description:
-      'Needs budget:manage as well: a machine is recorded with what it cost, and a price ' +
-      'is written by somebody allowed to set money.',
+      'Its money — the acquisition method and the prices — only with budget:manage on every ' +
+      'worksite. Without it, the machine is bought outright with its price to set.',
   })
   @ApiResponse({ status: 201, type: EquipmentResponseDto })
   @ApiResponse({ status: 400, description: 'Fields that do not fit the acquisition method' })
@@ -148,8 +152,10 @@ export class EquipmentController {
     @Body() dto: CreateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
     assertMaySetMoney(grant, dto);
+    // Recorded by somebody who sets no money: bought outright, price to set.
+    const data = { ...dto, acquisitionMethod: dto.acquisitionMethod ?? AcquisitionMethod.CASH_PURCHASE };
     const equipment = await this.commandBus.execute<CreateEquipmentCommand, Equipment>(
-      new CreateEquipmentCommand(organizationId, dto),
+      new CreateEquipmentCommand(organizationId, data),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
       includeMoney: this.mayReadMoney(grant),
@@ -158,7 +164,7 @@ export class EquipmentController {
   }
 
   @Patch(':id')
-  @RequirePermissions(Permission.EQUIPMENT_MANAGE, Permission.BUDGET_MANAGE)
+  @RequirePermissions(Permission.EQUIPMENT_MANAGE)
   @ApiOperation({
     summary: 'Change a machine',
     description:
@@ -175,7 +181,7 @@ export class EquipmentController {
   ): Promise<EquipmentResponseDto> {
     assertMaySetMoney(grant, dto);
     const equipment = await this.commandBus.execute<UpdateEquipmentCommand, Equipment>(
-      new UpdateEquipmentCommand(id, dto),
+      new UpdateEquipmentCommand(id, dto, grantAllowsCompanyWide(grant, Permission.BUDGET_MANAGE)),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
       includeMoney: this.mayReadMoney(grant),

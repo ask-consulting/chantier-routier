@@ -89,6 +89,8 @@ export class RegisterHandler implements ICommandHandler<RegisterCommand> {
       firstName: data.firstName,
       lastName: data.lastName,
       role: UserRole.ADMIN,
+      // Signing up is joining: the owner chose their password just now.
+      joinedAt: new Date(),
     });
 
     const created = await this.organizations.createWithOwner(organization, owner);

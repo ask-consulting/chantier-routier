@@ -52,6 +52,7 @@
     "status": "Statut",
     "budget": "Budget",
     "variance": "Écart",
+    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",
     "emptyTitle": "Aucun chantier pour l’instant",
@@ -364,6 +365,7 @@
     "qualification": "Qualification",
     "hourlyRate": "Taux horaire",
     "hourlyRateValue": "{amount} / h",
+    "rateToSet": "Taux à saisir",
     "status": "Statut",
     "active": "Actif",
     "inactive": "Inactif",
@@ -514,7 +516,9 @@
     "correctAssignmentDescription": "Cette affectation a commencé : la supprimer retire ses jours passés du coût de {worksite}. À réserver à la correction d’une erreur.",
     "rateChangeHint": "Un nouveau tarif s’applique aux prochaines affectations ; celles déjà faites gardent le leur.",
     "noEquipmentOnWorksite": "Aucun matériel affecté à ce chantier.",
-    "openFleetPlanning": "Gérer le planning du matériel"
+    "openFleetPlanning": "Gérer le planning du matériel",
+    "priceToSet": "Prix à saisir",
+    "moneyLaterHint": "L'engin est enregistré comme acheté, prix à saisir : la personne qui gère le budget complétera son mode d'acquisition et ses prix."
   },
   "acquisitionMethod": {
     "cash_purchase": "Achat comptant",
@@ -1339,6 +1343,11 @@
       "tooPrecise": "Trop de décimales : 3 au maximum.",
       "busy": "Un autre fichier est en cours de lecture. Réessayez dans un instant.",
       "tooMany": "Trop d'imports en une minute. Réessayez dans une minute."
+    }
+  },
+  "users": {
+    "errors": {
+      "personShared": "Le nom de cette personne ne peut être modifié que par elle-même."
     }
   }
 }

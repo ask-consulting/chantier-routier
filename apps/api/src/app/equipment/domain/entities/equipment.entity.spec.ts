@@ -53,10 +53,14 @@ describe('Equipment — an owned machine', () => {
     );
   });
 
-  it('needs a price, and a residual value no higher than it', () => {
-    expect(fieldsOf(() => Equipment.create({ ...bought, purchasePrice: null }, PUBLIC_WORKS))).toEqual([
+  it('takes a real price or none yet, and a residual value no higher than it', () => {
+    expect(fieldsOf(() => Equipment.create({ ...bought, purchasePrice: 0 }, PUBLIC_WORKS))).toEqual([
       'purchasePrice',
     ]);
+    // None yet: recorded by somebody who sets no money — it costs nothing until set.
+    const unpriced = Equipment.create({ ...bought, purchasePrice: null, residualValue: null }, PUBLIC_WORKS);
+    expect(unpriced.purchasePrice).toBeNull();
+    expect(unpriced.dailyCostOn('2026-06-01')).toBe(0);
     expect(
       fieldsOf(() => Equipment.create({ ...bought, residualValue: 400_000 }, PUBLIC_WORKS)),
     ).toEqual(['residualValue']);
@@ -142,6 +146,12 @@ describe('Equipment — type, status and changes', () => {
     expect(fieldsOf(() => Equipment.create(bought))).toEqual(['usefulLifeMonths']);
   });
 
+  it('leaves the lifetime to set with the price, costing nothing meanwhile', () => {
+    const toSet = Equipment.create({ ...bought, purchasePrice: null });
+    expect(toSet.usefulLifeMonths).toBeNull();
+    expect(toSet.dailyCostOn('2026-01-01')).toBe(0);
+  });
+
   it('needs a disposal date once retired, and ignores one otherwise', () => {
     expect(fieldsOf(() => Equipment.create({ ...bought, status: EquipmentStatus.RETIRED }, PUBLIC_WORKS))).toEqual(
       ['disposalDate'],
@@ -186,5 +196,14 @@ describe('Equipment — type, status and changes', () => {
 
     expect(deleted.isDeleted()).toBe(true);
     expect(deleted.designation).toBe('Pelle CAT 320 n°2');
+  });
+});
+
+describe('Equipment — a change', () => {
+  it('refuses to clear what a machine cannot be without, on its field', () => {
+    const machine = Equipment.create({ ...bought, usefulLifeMonths: 60 });
+    for (const field of ['typeId', 'designation', 'status', 'acquisitionMethod', 'acquisitionDate']) {
+      expect(fieldsOf(() => machine.with({ [field]: null } as never))).toEqual([field]);
+    }
   });
 });

@@ -16,6 +16,18 @@ export type IdentityTransactionClient = Pick<
 >;
 
 /**
+ * The person's row, FOR UPDATE, on the transaction given: see
+ * `IdentityPrismaService.lockPerson`. A function too, for the repositories
+ * that hold the client itself (the invitations').
+ */
+export async function lockPerson(
+  personId: string,
+  tx: { $queryRaw: TenantPrismaClient['$queryRaw'] },
+): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM "identity"."people" WHERE "id" = ${personId}::uuid FOR UPDATE`;
+}
+
+/**
  * Narrow database facade for the identity context.
  *
  * Today it wraps the shared client, but it exposes strictly the three identity
@@ -62,6 +74,17 @@ export class IdentityPrismaService {
     const db = tx ?? this.prisma;
     const rows = await db.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "identity"."app_users" WHERE "person_id" = ${personId}::uuid`;
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * Takes the person's row for the rest of the transaction. Everything that
+   * decides on « the person's other accounts » — a rename, a deletion, a new
+   * account — takes it first, after the company's lock and before any
+   * account row: one order, so two companies acting on one person wait for
+   * each other instead of each deciding on what the other is undoing.
+   */
+  async lockPerson(personId: string, tx: { $queryRaw: TenantPrismaClient['$queryRaw'] }): Promise<void> {
+    await lockPerson(personId, tx);
   }
 
   get refreshToken(): TenantPrismaClient['refreshToken'] {

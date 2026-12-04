@@ -81,9 +81,13 @@ export class CreateEquipmentDto implements ICreateEquipment {
   @IsOptional()
   status?: EquipmentStatus;
 
-  @ApiProperty({ enum: AcquisitionMethod })
+  @ApiPropertyOptional({
+    enum: AcquisitionMethod,
+    description: 'Money: needs budget:manage on every worksite. Absent, the machine is bought outright.',
+  })
   @IsEnum(AcquisitionMethod)
-  acquisitionMethod: AcquisitionMethod;
+  @IsOptional()
+  acquisitionMethod?: AcquisitionMethod;
 
   @ApiProperty({ example: '2026-01-15', format: 'date' })
   @Matches(DAY, { message: `acquisitionDate ${DAY_MESSAGE}` })
