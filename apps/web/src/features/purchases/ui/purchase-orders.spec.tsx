@@ -1,0 +1,138 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MaterialUnit, Permission, PurchaseOrderStatus, type IPurchaseOrder } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { renderWithProviders } from '@/test/render';
+import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders';
+
+/**
+ * A worksite's purchase orders.
+ *
+ *   1. **A foreman sees what was ordered, never what it cost** — the API sent
+ *      no price, and no action is offered.
+ *   2. **An order is issued with its lines**, prices in the smallest unit.
+ *   3. **Cancelling asks why.**
+ */
+
+let granted = new Set<Permission>(Object.values(Permission));
+let asked: (string | undefined)[] = [];
+vi.mock('@/features/auth', () => ({
+  Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
+    granted.has(permission) ? children : null,
+  usePermission: (permission: Permission, worksiteId?: string) => {
+    asked.push(worksiteId);
+    return granted.has(permission);
+  },
+}));
+
+/** The real picker needs the catalog; this one offers gravel. */
+const Picker: MaterialPickerComponent = ({ value, onChange }) => (
+  <select
+    aria-label="Matière"
+    value={value}
+    onChange={(event) => onChange(event.target.value ? { id: event.target.value, label: 'Gravier', unit: MaterialUnit.TONNE } : null)}
+  >
+    <option value="">—</option>
+    <option value="gravel">Gravier</option>
+  </select>
+);
+
+const order: IPurchaseOrder = {
+  id: 'po-1',
+  worksiteId: 'ws-1',
+  supplierId: 's-1',
+  supplierName: 'Carrière Ben Arous',
+  reference: 'BC-2026-0007',
+  status: PurchaseOrderStatus.ORDERED,
+  orderedOn: '2026-12-04',
+  expectedOn: null,
+  notes: null,
+  cancelledAt: null,
+  cancelReason: null,
+  closedAt: null,
+  closeReason: null,
+  receiptStatus: 'pending',
+  lines: [
+    {
+      id: 'l-1',
+      materialId: 'gravel',
+      labels: { fr: 'Gravier' },
+      label: null,
+      unit: MaterialUnit.TONNE,
+      quantity: 12.5,
+      receipt: { ordered: 12.5, delivered: 0, remaining: 12.5, status: 'pending' },
+    },
+  ],
+};
+
+let mock: MockAdapter;
+
+beforeEach(() => {
+  granted = new Set(Object.values(Permission));
+  asked = [];
+  mock = new MockAdapter(apiClient);
+  mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [order]);
+  mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }], total: 1, page: 1, limit: 1 });
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  mock.restore();
+  cleanup();
+});
+
+describe('PurchaseOrders', () => {
+  it('shows a foreman the order and its quantities, with no price and no action', async () => {
+    granted = new Set([Permission.PURCHASE_READ]);
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+
+    expect(await screen.findByText('BC-2026-0007')).toBeTruthy();
+    expect(screen.getByText('Gravier')).toBeTruthy();
+    expect(screen.getByText('12.5')).toBeTruthy();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Nouvelle commande|Annuler la commande/ })).toBeNull();
+    // Asked about this worksite, not about any.
+    expect(asked.every((worksiteId) => worksiteId === 'ws-1')).toBe(true);
+  });
+
+  it('issues an order: supplier, line, price in the smallest unit', async () => {
+    mock.onPost('/worksites/ws-1/purchase-orders').reply(201, order);
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Nouvelle commande' }));
+
+    await screen.findByRole('option', { name: 'Carrière Ben Arous' });
+    fireEvent.change(screen.getByLabelText('Fournisseur'), { target: { value: 's-1' } });
+    fireEvent.change(screen.getByLabelText('Matière'), { target: { value: 'gravel' } });
+    fireEvent.change(screen.getByLabelText('Quantité (t)'), { target: { value: '12,5' } });
+    fireEvent.change(screen.getByLabelText('Prix unitaire'), { target: { value: '18,333' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Émettre la commande' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0].data as string)).toMatchObject({
+      supplierId: 's-1',
+      expectedOn: null,
+      notes: null,
+      lines: [{ materialId: 'gravel', quantity: 12.5, unitPrice: 18333 }],
+    });
+  });
+
+  it('asks why before cancelling', async () => {
+    mock.onPost('/purchase-orders/po-1/cancel').reply(200, { ...order, status: PurchaseOrderStatus.CANCELLED });
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la commande' }));
+
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Annuler la commande' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Motif'), { target: { value: 'Commandée en double' } });
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0].data as string)).toEqual({ reason: 'Commandée en double' });
+  });
+});
