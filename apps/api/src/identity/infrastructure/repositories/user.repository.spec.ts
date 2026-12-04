@@ -26,7 +26,8 @@ const delegates = () => ({
   person: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 });
 /** Outside any transaction. */
-const prisma = { ...delegates(), transaction: vi.fn() };
+/** The accounts of a person in every company: the one read the tenant filter must not narrow. */
+const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn() };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -150,10 +151,14 @@ describe('a new account', () => {
 describe('what an administrator changes', () => {
   it('renames the person only when no other company has them', async () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
-    prisma.user.count.mockResolvedValue(0);
+    prisma.allAccountIdsOf.mockResolvedValue(['u']);
     prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
 
     await repository.change('u', { firstName: ' Mehdi ' });
+
+    // Counted in every company, on the write's transaction — not through the filtered count.
+    expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', prisma);
+    expect(prisma.user.count).not.toHaveBeenCalled();
 
     expect(prisma.person.update).toHaveBeenCalledWith({ where: { id: 'p' }, data: { firstName: 'Mehdi', lastName: undefined } });
     expect(prisma.user.update.mock.calls[0]?.[0].data).toEqual({ role: undefined, active: undefined, workerId: undefined });
@@ -162,7 +167,8 @@ describe('what an administrator changes', () => {
 
   it('never renames a person another company also has — nothing is written', async () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
-    prisma.user.count.mockResolvedValue(1);
+    // Their account in another company: the filtered client would not see it.
+    prisma.allAccountIdsOf.mockResolvedValue(['u', 'at-another-company']);
 
     await expect(repository.change('u', { lastName: 'Autre' })).rejects.toBeInstanceOf(PersonSharedException);
     expect(prisma.person.update).not.toHaveBeenCalled();
@@ -223,19 +229,24 @@ describe('what a person does to themselves', () => {
 
   it('lists every account of the person — to close every session on a new password', async () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
-    prisma.user.findMany.mockResolvedValue([{ id: 'u' }, { id: 'v' }]);
+    prisma.allAccountIdsOf.mockResolvedValue(['u', 'at-another-company']);
 
-    await expect(repository.accountIdsOfPerson('u')).resolves.toEqual(['u', 'v']);
-    expect(prisma.user.findMany.mock.calls[0]?.[0]).toEqual({ where: { personId: 'p' }, select: { id: true } });
+    await expect(repository.accountIdsOfPerson('u')).resolves.toEqual(['u', 'at-another-company']);
+    expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p');
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 });
 
 describe('deleting an account', () => {
   it('takes the person away with their last account', async () => {
     prisma.user.findUnique.mockResolvedValue({ organizationId: 'org', personId: 'p' });
-    locked.user.count.mockResolvedValue(0);
+    prisma.allAccountIdsOf.mockResolvedValue([]);
 
     await repository.delete('u');
+
+    // Counted in every company, under the lock's transaction.
+    expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', locked);
+    expect(locked.user.count).not.toHaveBeenCalled();
 
     expect(locked.user.delete).toHaveBeenCalledWith({ where: { id: 'u' } });
     expect(access.forget).toHaveBeenCalledWith('u', locked);
@@ -244,7 +255,7 @@ describe('deleting an account', () => {
 
   it('keeps the person who still works for another company', async () => {
     prisma.user.findUnique.mockResolvedValue({ organizationId: 'org', personId: 'p' });
-    locked.user.count.mockResolvedValue(1);
+    prisma.allAccountIdsOf.mockResolvedValue(['at-another-company']);
 
     await repository.delete('u');
 

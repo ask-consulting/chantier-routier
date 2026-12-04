@@ -253,19 +253,20 @@ describe('InvitationRepository, the rest of the port', () => {
   describe('writes that only hold while the invitation is pending', () => {
     function transactional(count: number, accountActive = true) {
       const updateMany = vi.fn(async (..._args: unknown[]) => ({ count }));
-      const userUpdate = vi.fn(async (..._args: unknown[]) => ({ count: accountActive ? 1 : 0 }));
+      const accountUpdate = vi.fn(async (..._args: unknown[]) => ({ count: accountActive ? 1 : 0 }));
+      const userUpdate = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
       const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => ({ userId: 'user-1' }));
-      const tx = { invitation: { updateMany, findUniqueOrThrow }, person: { updateMany: userUpdate } };
+      const tx = { invitation: { updateMany, findUniqueOrThrow }, person: { updateMany: userUpdate }, user: { updateMany: accountUpdate } };
       const prisma = {
         invitation: { updateMany },
         $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
       } as unknown as TenantPrismaClient;
-      return { updateMany, userUpdate, repository: new InvitationRepository(prisma) };
+      return { updateMany, userUpdate, accountUpdate, repository: new InvitationRepository(prisma) };
     }
     const at = new Date('2026-12-04T10:00:00Z');
 
     it('accepts and sets the password together, matching a pending invitation only', async () => {
-      const { updateMany, userUpdate, repository } = transactional(1);
+      const { updateMany, userUpdate, accountUpdate, repository } = transactional(1);
 
       await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(true);
 
@@ -274,9 +275,12 @@ describe('InvitationRepository, the rest of the port', () => {
         where: { id: 'inv-1', tokenHash: 'token-hash', userId: 'user-1', acceptedAt: null, expiresAt: { gt: at } },
         data: { acceptedAt: at },
       });
-      // The person's password, if their account is still active at that instant.
+      // The account's row first, on the condition it is still active: a deactivation is serialised with this.
+      expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { updatedAt: at } });
+      expect(accountUpdate.mock.invocationCallOrder[0]).toBeLessThan(userUpdate.mock.invocationCallOrder[0]!);
+      // Then the person's password — never over one already chosen.
       expect(userUpdate).toHaveBeenCalledWith({
-        where: { accounts: { some: { id: 'user-1', active: true } } },
+        where: { accounts: { some: { id: 'user-1', active: true } }, passwordHash: null },
         data: { passwordHash: 'hash', lastLoginAt: at },
       });
     });
@@ -290,7 +294,15 @@ describe('InvitationRepository, the rest of the port', () => {
 
     it('opens nothing for an account deactivated during the acceptance — and spends no link', async () => {
       // The transaction rolls back: here, that the call says « not accepted ».
-      const { repository } = transactional(1, false);
+      const { repository, userUpdate } = transactional(1, false);
+
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      expect(userUpdate).not.toHaveBeenCalled();
+    });
+
+    it('never replaces a password the person already has — the link is not spent either', async () => {
+      const { repository, userUpdate } = transactional(1);
+      userUpdate.mockResolvedValueOnce({ count: 0 });
 
       await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
     });

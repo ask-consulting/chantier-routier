@@ -127,7 +127,8 @@ export class UserRepository implements UserRepositoryPort {
 
     const write = async (db: TenantTransaction, current: { personId: string }) => {
       if (renames) {
-        if ((await db.user.count({ where: { personId: current.personId, id: { not: id } } })) > 0) {
+        // Every company's accounts, not only this one's: the filter would hide the others.
+        if ((await this.prisma.allAccountIdsOf(current.personId, db)).some((other) => other !== id)) {
           throw new PersonSharedException();
         }
         await db.person.update({ where: { id: current.personId }, data: names });
@@ -198,11 +199,7 @@ export class UserRepository implements UserRepositoryPort {
     }
     // Across companies on purpose, ids only: a password belongs to the person,
     // so changing it closes every session of theirs, wherever it was opened.
-    const rows = await this.prisma.user.findMany({
-      where: { personId: account.personId },
-      select: { id: true },
-    });
-    return rows.map((row) => row.id);
+    return this.prisma.allAccountIdsOf(account.personId);
   }
 
   /**
@@ -219,7 +216,8 @@ export class UserRepository implements UserRepositoryPort {
       const db = tx as unknown as TenantTransaction;
       await db.user.delete({ where: { id } });
       await this.access.forget(id, tx);
-      if ((await db.user.count({ where: { personId: row.personId } })) === 0) {
+      // Their last account anywhere — not merely the last one in this company.
+      if ((await this.prisma.allAccountIdsOf(row.personId, db)).length === 0) {
         await db.person.delete({ where: { id: row.personId } });
       }
     });

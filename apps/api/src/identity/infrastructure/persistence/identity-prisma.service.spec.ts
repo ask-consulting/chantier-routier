@@ -1,0 +1,31 @@
+import { describe, expect, it, vi } from 'vitest';
+import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { IdentityPrismaService } from './identity-prisma.service';
+
+/** A person's accounts are read in every company: raw SQL, which the tenant filter does not narrow. */
+describe('IdentityPrismaService.allAccountIdsOf', () => {
+  const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
+
+  it('asks for the ids of every account of the person — no company in the query, nothing but ids out', async () => {
+    const $queryRaw = vi.fn(async () => [{ id: 'u' }, { id: 'at-another-company' }]);
+    const service = new IdentityPrismaService({ $queryRaw } as unknown as TenantPrismaClient);
+
+    await expect(service.allAccountIdsOf('p')).resolves.toEqual(['u', 'at-another-company']);
+
+    const call = $queryRaw.mock.calls[0] as unknown[];
+    expect(sqlOf(call)).toContain('"person_id" = ?');
+    expect(sqlOf(call)).toMatch(/^SELECT "id"::text AS "id" FROM "identity"\."app_users"/);
+    expect(sqlOf(call)).not.toContain('organization_id');
+    expect(call.slice(1)).toEqual(['p']);
+  });
+
+  it('reads on the transaction it is given', async () => {
+    const outside = vi.fn();
+    const tx = { $queryRaw: vi.fn(async () => []) };
+    const service = new IdentityPrismaService({ $queryRaw: outside } as unknown as TenantPrismaClient);
+
+    await expect(service.allAccountIdsOf('p', tx as never)).resolves.toEqual([]);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(outside).not.toHaveBeenCalled();
+  });
+});
