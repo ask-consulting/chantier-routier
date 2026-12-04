@@ -1,0 +1,106 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  CONTRACT_ITEM_LABEL_MAX,
+  CONTRACT_ITEM_NUMBER_MAX,
+  CONTRACT_ITEM_UNIT_MAX,
+  CONTRACT_UNIT_PRICE_MAX,
+  ICreateContractItem,
+  ISetTaskContractItems,
+  ITaskContractItemShare,
+  IUpdateContractItem,
+  MAX_QUANTITY,
+  QUANTITY_DECIMALS,
+} from '@chantia/shared';
+import { IsMoney } from '@shared/validation/is-money.decorator';
+
+const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
+
+export class CreateContractItemDto implements ICreateContractItem {
+  @ApiProperty({ description: 'As printed on the schedule', example: '3.2.1' })
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_NUMBER_MAX)
+  number: string;
+
+  @ApiProperty({ example: 'Couche de base en grave concassée 0/31,5' })
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_LABEL_MAX)
+  label: string;
+
+  @ApiProperty({ description: 'As printed too: m3, m2, ml, t, u, ft…', example: 'm3' })
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_UNIT_MAX)
+  unit: string;
+
+  @ApiPropertyOptional({
+    description: 'Per unit, in the currency’s smallest unit. Needs `budget:read` on the worksite; left out, 0 — to enter later',
+    example: 42000,
+  })
+  @IsMoney()
+  @Min(0)
+  @Max(CONTRACT_UNIT_PRICE_MAX)
+  @IsOptional()
+  unitPrice?: number;
+
+  @ApiProperty({ description: 'The quantity of the contract, up to three decimals', example: 1850 })
+  @IsNumber(QUANTITY)
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  contractQuantity: number;
+}
+
+export class UpdateContractItemDto implements IUpdateContractItem {
+  @ApiPropertyOptional({ example: '3.2.1' })
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_NUMBER_MAX)
+  @IsOptional()
+  number?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_LABEL_MAX)
+  @IsOptional()
+  label?: string;
+
+  @ApiPropertyOptional({ example: 'm3' })
+  @IsString()
+  @MaxLength(CONTRACT_ITEM_UNIT_MAX)
+  @IsOptional()
+  unit?: string;
+
+  @ApiPropertyOptional({ description: 'Refused without `budget:read` on the worksite' })
+  @IsMoney()
+  @Min(0)
+  @Max(CONTRACT_UNIT_PRICE_MAX)
+  @IsOptional()
+  unitPrice?: number;
+
+  @ApiPropertyOptional()
+  @IsNumber(QUANTITY)
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  @IsOptional()
+  contractQuantity?: number;
+}
+
+export class TaskContractItemShareDto implements ITaskContractItemShare {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  contractItemId: string;
+
+  @ApiProperty({ description: 'The part of the item this task carries', example: 600 })
+  @IsNumber(QUANTITY)
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  plannedQuantity: number;
+}
+
+export class SetTaskContractItemsDto implements ISetTaskContractItems {
+  @ApiProperty({ type: [TaskContractItemShareDto], description: 'Every item the task covers; an empty list unlinks it' })
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => TaskContractItemShareDto)
+  items: TaskContractItemShareDto[];
+}

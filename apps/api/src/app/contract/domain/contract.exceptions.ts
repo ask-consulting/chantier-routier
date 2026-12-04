@@ -1,0 +1,87 @@
+import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
+
+/** A number, a label or a unit that is empty once its spaces are gone. */
+export class InvalidContractItemException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: string) {
+    const message = `The item's ${field} cannot be empty`;
+    super(message, [{ field, code: 'form.errors.required', message }]);
+  }
+}
+
+/**
+ * A price is set by whoever may see prices: `budget:read` on the worksite.
+ * Refused rather than ignored, so that its author knows it was not taken.
+ */
+export class PriceWithoutBudgetException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    const message = 'Setting a price needs to see the worksite’s prices';
+    super(message, [{ field: 'unitPrice', code: 'form.errors.priceNeedsBudget', message }]);
+  }
+}
+
+/** Worth more than can be added up to the millime: a typing error, surely. */
+export class ItemValueTooLargeException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Quantity × price is beyond what can be counted to the millime';
+    super(message, [{ field: 'contractQuantity', code: 'form.errors.valueTooLarge', message }]);
+  }
+}
+
+/** Two current items of one worksite never share a number. */
+export class ContractItemNumberTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Another item of this worksite already has this number';
+    super(message, [{ field: 'number', code: 'form.errors.contractItemNumberTaken', message }]);
+  }
+}
+
+/** An item the planning relies on is unlinked from its tasks first, on purpose. */
+export class ContractItemInUseException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Tasks of the planning are linked to this item';
+    super(message, [{ field: 'id', code: 'form.errors.contractItemInUse', message }]);
+  }
+}
+
+/**
+ * Items go on the lowest lines of the planning: a line with lines under it
+ * takes its quantities, and its progress, from them.
+ */
+export class TaskNotLeafException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Contract items go on the lowest lines of the planning';
+    super(message, [{ field: 'taskId', code: 'form.errors.taskNotLeaf', message }]);
+  }
+}
+
+/** A share names an item that is not a current one of the task's worksite. */
+export class UnknownContractItemException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(index: number) {
+    const message = `Share ${index + 1}: no such item on this worksite`;
+    super(message, [{ field: `items.${index}.contractItemId`, code: 'form.errors.unknownContractItem', message }]);
+  }
+}
+
+/** One share per item and task: two would be added up without anyone meaning it. */
+export class DuplicateContractItemShareException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(index: number) {
+    const message = `Share ${index + 1}: this item is already on the task`;
+    super(message, [{ field: `items.${index}.contractItemId`, code: 'form.errors.alreadyOnTask', message }]);
+  }
+}

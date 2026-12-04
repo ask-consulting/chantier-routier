@@ -1,0 +1,236 @@
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { Reflector } from '@nestjs/core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ContractItemOrigin, IAccessGrant, IContractItem, ITaskContractItem, Permission } from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
+import {
+  CreateContractItemHandler,
+  DeleteContractItemHandler,
+  GetContractItemsHandler,
+  GetTaskContractItemsHandler,
+  SetTaskContractItemsHandler,
+  UpdateContractItemHandler,
+} from '../application/contract.handlers';
+import {
+  CreateContractItemCommand,
+  DeleteContractItemCommand,
+  GetContractItemsQuery,
+  GetTaskContractItemsQuery,
+  SetTaskContractItemsCommand,
+  UpdateContractItemCommand,
+} from '../application/contract.messages';
+import {
+  ContractItemInUseException,
+  DuplicateContractItemShareException,
+  ItemValueTooLargeException,
+  PriceWithoutBudgetException,
+  TaskNotLeafException,
+  UnknownContractItemException,
+} from '../domain/contract.exceptions';
+import { ContractPort } from '../domain/contract.port';
+import { ContractController } from './contract.controller';
+
+/**
+ * The controller wired to the real handlers over a fake port. The rule that
+ * matters most: **a foreman reads what the contract asks of each task, never
+ * what it pays** — on every route that returns an item or a share.
+ */
+
+const item: IContractItem = {
+  id: 'ci-1',
+  worksiteId: 'ws-1',
+  number: '3.2.1',
+  label: 'Couche de base en grave concassée',
+  unit: 'm3',
+  unitPrice: 42_000,
+  contractQuantity: 1850,
+  contractValue: 77_700_000,
+  origin: ContractItemOrigin.CONTRACT,
+  position: 1,
+  allocated: 600,
+  overAllocated: false,
+};
+const share: ITaskContractItem = {
+  id: 's-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  number: '3.2.1',
+  label: 'Couche de base en grave concassée',
+  unit: 'm3',
+  plannedQuantity: 600,
+  unitPrice: 42_000,
+  plannedValue: 25_200_000,
+};
+
+const port = {
+  listItems: vi.fn(async (..._args: unknown[]) => [item]),
+  findItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
+  createItem: vi.fn(async (..._args: unknown[]) => item),
+  updateItem: vi.fn(async (..._args: unknown[]) => item),
+  deleteItem: vi.fn(async (..._args: unknown[]): Promise<'deleted' | 'linked' | 'missing'> => 'deleted'),
+  findTask: vi.fn(async (..._args: unknown[]): Promise<{ worksiteId: string; isLeaf: boolean } | null> => ({
+    worksiteId: 'ws-1',
+    isLeaf: true,
+  })),
+  currentItemIds: vi.fn(async (..._args: unknown[]) => new Set(['ci-1'])),
+  taskShares: vi.fn(async (..._args: unknown[]) => [share]),
+  replaceShares: vi.fn(async (..._args: unknown[]) => [share]),
+} satisfies ContractPort;
+
+function controller(): ContractController {
+  const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
+    [GetContractItemsQuery, new GetContractItemsHandler(port)],
+    [CreateContractItemCommand, new CreateContractItemHandler(port)],
+    [UpdateContractItemCommand, new UpdateContractItemHandler(port)],
+    [DeleteContractItemCommand, new DeleteContractItemHandler(port)],
+    [GetTaskContractItemsQuery, new GetTaskContractItemsHandler(port)],
+    [SetTaskContractItemsCommand, new SetTaskContractItemsHandler(port)],
+  ]);
+  const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
+  return new ContractController(bus as unknown as QueryBus, bus as unknown as CommandBus);
+}
+
+const grant = (permissions: Permission[]): IAccessGrant => ({
+  accesses: [{ permissions, allWorksites: false, worksiteIds: ['ws-1'] }],
+});
+const foreman = grant([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]);
+const manager = grant([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+const newItem = { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 42_000, contractQuantity: 1850 };
+const shares = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600 }] };
+
+const itemRoutes = {
+  list: (g: IAccessGrant) => controller().list(g, 'ws-1').then((items) => items[0]!),
+  update: (g: IAccessGrant) => controller().update(g, 'ci-1', { label: 'Grave 0/31,5' }),
+};
+const shareRoutes = {
+  tasks: (g: IAccessGrant) => controller().tasks(g, 't-1').then((list) => list[0]!),
+  link: (g: IAccessGrant) => controller().link('org-1', g, 't-1', shares).then((list) => list[0]!),
+};
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('ContractController — money', () => {
+  it.each(Object.keys(itemRoutes) as (keyof typeof itemRoutes)[])('%s: a foreman gets the quantities, no price', async (route) => {
+    const shown = await itemRoutes[route](foreman);
+    expect(shown).not.toHaveProperty('unitPrice');
+    expect(shown).not.toHaveProperty('contractValue');
+    expect(shown).toMatchObject({ contractQuantity: 1850, allocated: 600 });
+  });
+
+  it.each(Object.keys(shareRoutes) as (keyof typeof shareRoutes)[])('%s: a foreman gets his share, no price', async (route) => {
+    const shown = await shareRoutes[route](foreman);
+    expect(shown).not.toHaveProperty('unitPrice');
+    expect(shown).not.toHaveProperty('plannedValue');
+    expect(shown.plannedQuantity).toBe(600);
+  });
+
+  it.each([...Object.keys(itemRoutes), ...Object.keys(shareRoutes)])('%s: budget:read on the worksite shows the prices', async (route) => {
+    const run = { ...itemRoutes, ...shareRoutes }[route as keyof typeof itemRoutes];
+    expect(await run(manager)).toHaveProperty('unitPrice', 42_000);
+  });
+
+  it('create: returns the item it wrote, prices and all, to whoever may write one', async () => {
+    expect(await controller().create('org-1', manager, 'ws-1', newItem)).toHaveProperty('contractValue', 77_700_000);
+  });
+
+  it('withholds the prices when budget:read covers another worksite only', async () => {
+    const elsewhere: IAccessGrant = {
+      accesses: [
+        { permissions: [Permission.CONTRACT_READ], allWorksites: false, worksiteIds: ['ws-1'] },
+        { permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['ws-2'] },
+      ],
+    };
+    expect(await itemRoutes.list(elsewhere)).not.toHaveProperty('unitPrice');
+    expect(await shareRoutes.tasks(elsewhere)).not.toHaveProperty('unitPrice');
+  });
+
+  it('refuses a price from whoever may not see prices — on creation and on change alike', async () => {
+    const refused = controller().create('org-1', foreman, 'ws-1', newItem);
+    await expect(refused).rejects.toBeInstanceOf(PriceWithoutBudgetException);
+    await expect(refused).rejects.toMatchObject({ kind: 'forbidden' });
+    await expect(controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
+      PriceWithoutBudgetException,
+    );
+    expect(port.createItem).not.toHaveBeenCalled();
+    expect(port.updateItem).not.toHaveBeenCalled();
+
+    await controller().update(manager, 'ci-1', { unitPrice: 43_000 });
+    expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ unitPrice: 43_000 });
+  });
+
+  it('lets whoever may not see prices add an item, at 0 — a price to enter', async () => {
+    const { unitPrice: _price, ...unpriced } = newItem;
+    const shown = await controller().create('org-1', foreman, 'ws-1', unpriced);
+    expect(port.createItem).toHaveBeenCalledWith('org-1', 'ws-1', { ...unpriced, unitPrice: 0 });
+    expect(shown).not.toHaveProperty('unitPrice');
+  });
+
+  it('refuses a value beyond what counts to the millime, on creation and on change', async () => {
+    const huge = { ...newItem, contractQuantity: 99_999_999_999, unitPrice: 1_000_000_000_000 };
+    await expect(controller().create('org-1', manager, 'ws-1', huge)).rejects.toBeInstanceOf(ItemValueTooLargeException);
+    // The change is checked against what it leaves: the stored quantity, the new price.
+    port.findItem.mockResolvedValueOnce({ ...item, contractQuantity: 99_999_999_999 });
+    await expect(controller().update(manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
+      ItemValueTooLargeException,
+    );
+    expect(port.createItem).not.toHaveBeenCalled();
+    expect(port.updateItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('ContractController — rules', () => {
+  it('stores an item tidied', async () => {
+    await controller().create('org-1', manager, 'ws-1', { ...newItem, number: ' 3.2.1 ', unit: ' m3' });
+    expect(port.createItem).toHaveBeenCalledWith('org-1', 'ws-1', { ...newItem, number: '3.2.1', unit: 'm3' });
+  });
+
+  it('deletes an item no task relies on; refuses one a task does; 404 on nothing', async () => {
+    await expect(controller().remove('ci-1')).resolves.toBeUndefined();
+    port.deleteItem.mockResolvedValueOnce('linked');
+    await expect(controller().remove('ci-1')).rejects.toBeInstanceOf(ContractItemInUseException);
+    port.deleteItem.mockResolvedValueOnce('missing');
+    await expect(controller().remove('ci-1')).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('answers 404 on an item or a task that is not there', async () => {
+    port.findItem.mockResolvedValueOnce(null);
+    await expect(controller().update(manager, 'x', { label: 'a' })).rejects.toBeInstanceOf(ResourceNotFoundException);
+    port.findTask.mockResolvedValueOnce(null);
+    await expect(controller().tasks(manager, 'x')).rejects.toBeInstanceOf(ResourceNotFoundException);
+    port.findTask.mockResolvedValueOnce(null);
+    await expect(controller().link('org-1', manager, 'x', shares)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('links items to a lowest line only, each once, of the task’s own worksite', async () => {
+    port.findTask.mockResolvedValueOnce({ worksiteId: 'ws-1', isLeaf: false });
+    await expect(controller().link('org-1', manager, 't-1', shares)).rejects.toBeInstanceOf(TaskNotLeafException);
+
+    const twice = { items: [...shares.items, { contractItemId: 'ci-1', plannedQuantity: 1 }] };
+    await expect(controller().link('org-1', manager, 't-1', twice)).rejects.toBeInstanceOf(
+      DuplicateContractItemShareException,
+    );
+
+    const foreign = { items: [...shares.items, { contractItemId: 'ci-other', plannedQuantity: 1 }] };
+    await expect(controller().link('org-1', manager, 't-1', foreign)).rejects.toBeInstanceOf(UnknownContractItemException);
+    expect(port.currentItemIds).toHaveBeenLastCalledWith('ws-1', ['ci-1', 'ci-other']);
+    expect(port.replaceShares).not.toHaveBeenCalled();
+
+    await controller().link('org-1', manager, 't-1', shares);
+    expect(port.replaceShares).toHaveBeenCalledWith('org-1', 't-1', shares.items);
+  });
+
+  it.each([
+    ['list', Permission.CONTRACT_READ, undefined],
+    ['create', Permission.CONTRACT_MANAGE, undefined],
+    ['update', Permission.CONTRACT_MANAGE, 'contractItem'],
+    ['remove', Permission.CONTRACT_MANAGE, 'contractItem'],
+    ['tasks', Permission.CONTRACT_READ, 'worksiteTask'],
+    ['link', Permission.CONTRACT_MANAGE, 'worksiteTask'],
+  ] as const)('guards %s with %s', (method, permission, resource) => {
+    const reflector = new Reflector();
+    const handler = ContractController.prototype[method];
+    expect(reflector.get(PERMISSIONS_KEY, handler)).toEqual([permission]);
+    expect(reflector.get(WORKSITE_OF_KEY, handler)?.resource).toBe(resource);
+  });
+});
