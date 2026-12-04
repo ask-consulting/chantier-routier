@@ -9,9 +9,11 @@ import { useRecordDelivery } from '../api/purchase.queries';
 import { today, typed } from './typed';
 
 /**
- * Counting what came off the truck, against the order. Each line starts at
- * what is still to come; a line left empty did not arrive. No price here: the
- * one who receives is often the one who does not see them.
+ * Counting what came off the truck, against the order. Each line starts
+ * empty — a truck rarely brings the whole rest, and a field already filled is
+ * a field nobody checks — with one button for when it did. A line left empty
+ * did not arrive. No price here: the one who receives is often the one who
+ * does not see them.
  */
 export function ReceiveDeliveryDialog({
   worksiteId,
@@ -27,9 +29,11 @@ export function ReceiveDeliveryDialog({
   const record = useRecordDelivery(worksiteId);
   const [deliveredOn, setDeliveredOn] = useState(today);
   const [noteNumber, setNoteNumber] = useState('');
-  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
-    Object.fromEntries(order.lines.map((line) => [line.id, line.receipt.remaining > 0 ? String(line.receipt.remaining) : ''])),
-  );
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const allTheRest = () =>
+    setQuantities(
+      Object.fromEntries(order.lines.map((line) => [line.id, line.receipt.remaining > 0 ? String(line.receipt.remaining) : ''])),
+    );
 
   const lines = order.lines.map((line) => ({ line, text: quantities[line.id] ?? '' }));
   const received = lines
@@ -69,7 +73,12 @@ export function ReceiveDeliveryDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-fg-muted">{t('receiveDescription')}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-fg-muted">{t('receiveDescription')}</p>
+          <Button variant="secondary" size="sm" onClick={allTheRest}>
+            {t('allTheRest')}
+          </Button>
+        </div>
         {record.isError && <Alert tone="danger">{t('receiveFailed')}</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('deliveredOn')} type="date" required value={deliveredOn} onChange={(event) => setDeliveredOn(event.target.value)} />

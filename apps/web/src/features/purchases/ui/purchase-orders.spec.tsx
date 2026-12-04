@@ -13,7 +13,7 @@ import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders'
  *      no price, and no action is offered.
  *   2. **An order is issued with its lines**, prices in the smallest unit.
  *   3. **Cancelling asks why.**
- *   4. **Receiving starts at what is still to come**, with no price in sight.
+ *   4. **Receiving starts empty**, one tap fills in what is still to come, no price in sight.
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
@@ -143,7 +143,7 @@ describe('PurchaseOrders', () => {
     expect(JSON.parse(mock.history.post[0].data as string)).toEqual({ reason: 'Commandée en double' });
   });
 
-  it('receives against the order, starting at what is still to come', async () => {
+  it('receives against the order: empty lines, one tap for all the rest', async () => {
     granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
     mock.onPost('/purchase-orders/po-1/deliveries').reply(201, {});
     renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
@@ -152,6 +152,8 @@ describe('PurchaseOrders', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Réceptionner' }));
 
     const dialog = within(screen.getByRole('dialog'));
+    expect((dialog.getByLabelText('Gravier (t)') as HTMLInputElement).value).toBe('');
+    fireEvent.click(dialog.getByRole('button', { name: 'Tout le reste est arrivé' }));
     expect((dialog.getByLabelText('Gravier (t)') as HTMLInputElement).value).toBe('7.5');
     expect(dialog.queryByText(/DT|TND|Prix/)).toBeNull();
     fireEvent.change(dialog.getByLabelText('N° du bon de livraison'), { target: { value: ' BL 4512 ' } });

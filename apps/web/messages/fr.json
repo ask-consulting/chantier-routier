@@ -745,7 +745,8 @@
       "orderNotOpen": "Cette commande n’est plus ouverte : rechargez la page.",
       "orderDelivered": "Une livraison vient d’arriver : clôturez la commande plutôt que de l’annuler.",
       "orderNotDelivered": "Rien n’est encore arrivé : annulez la commande plutôt que de la clôturer."
-    }
+    },
+    "allTheRest": "Tout le reste est arrivé"
   },
   "feed": {
     "title": "Fil d'activité",
