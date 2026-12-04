@@ -1319,6 +1319,31 @@
     "deactivate": "Désactiver",
     "reactivate": "Réactiver"
   },
+  "contractImport": {
+    "errors": {
+      "noFile": "Choisissez un fichier .xlsx.",
+      "notXlsx": "Ce fichier n'est pas un classeur Excel (.xlsx).",
+      "fileTooLarge": "Le fichier dépasse 2 Mo.",
+      "unreadable": "Ce fichier ne peut pas être lu. Enregistrez-le à nouveau depuis Excel au format .xlsx.",
+      "tooLarge": "Le classeur est trop volumineux une fois ouvert.",
+      "tooSlow": "La lecture du fichier a pris trop de temps.",
+      "tooManyRows": "La feuille dépasse 2 000 lignes.",
+      "tooManyColumns": "La feuille dépasse 20 colonnes.",
+      "cellTooLong": "Une cellule dépasse 500 caractères.",
+      "noHeader": "Aucune ligne d'en-tête trouvée : il faut les colonnes N°, Désignation, Unité et Quantité.",
+      "empty": "La feuille ne contient aucune ligne à importer.",
+      "cellError": "La cellule contient une erreur Excel.",
+      "duplicateNumber": "Ce numéro apparaît plusieurs fois dans le fichier.",
+      "formulaWithoutValue": "La formule n'a pas de résultat enregistré : ouvrez le fichier dans Excel et enregistrez-le.",
+      "notANumber": "Ce n'est pas un nombre.",
+      "numberTaken": "Ce numéro existe déjà dans le bordereau.",
+      "outOfRange": "Valeur hors limites.",
+      "tooLong": "Texte trop long.",
+      "tooPrecise": "Trop de décimales : 3 au maximum.",
+      "busy": "Un autre fichier est en cours de lecture. Réessayez dans un instant.",
+      "tooMany": "Trop d'imports en une minute. Réessayez dans une minute."
+    }
+  },
   "users": {
     "errors": {
       "personShared": "Le nom de cette personne ne peut être modifié que par elle-même."

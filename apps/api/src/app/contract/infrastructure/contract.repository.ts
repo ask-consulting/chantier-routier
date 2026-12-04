@@ -13,6 +13,7 @@ import {
   itemAllocation,
   lineValue,
   taskProgressFromQuantities,
+  IContractImportLine,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
@@ -22,6 +23,7 @@ import {
 } from '../domain/contract.exceptions';
 import { ContractPort, Corrector, EntryRef, ShareRef } from '../domain/contract.port';
 import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
+import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
 
 /** The partial unique index on the number — named or by its columns, as the driver reports it. */
 function isNumberClash(error: unknown): boolean {
@@ -31,6 +33,9 @@ function isNumberClash(error: unknown): boolean {
   const target = error.meta?.target;
   return Array.isArray(target) ? target.includes('number') : String(target).includes('number');
 }
+
+/** How long an import's transaction may take: 2 000 items, one by one. */
+const IMPORT_TRANSACTION_MS = 20_000;
 
 /** The quantities of a share restrict its delete, in the database. */
 function isMeasuredShare(error: unknown): boolean {
@@ -227,6 +232,48 @@ export class ContractRepository implements ContractPort {
         }),
         new Map(),
       ),
+    );
+  }
+
+  async itemNumbers(worksiteId: string): Promise<Set<string>> {
+    const items = await this.prisma.contractItem.findMany({ where: { worksiteId }, select: { number: true } });
+    return new Set(items.map((item) => item.number));
+  }
+
+  async createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
+      let position = last._max.position ?? 0;
+      // One by one, to say which line a number taken meanwhile is on: the
+      // partial unique index is the judge, and the transaction undoes the rest.
+      for (const line of lines) {
+        position += 1;
+        try {
+          await tx.contractItem.create({
+            data: {
+              organizationId,
+              worksiteId,
+              number: line.number,
+              label: line.label,
+              unit: line.unit,
+              unitPrice: BigInt(line.unitPrice ?? 0),
+              contractQuantity: line.contractQuantity,
+              position,
+            },
+          });
+        } catch (error) {
+          if (isNumberClash(error)) {
+            throw new ContractImportRejectedException([
+              { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
+            ]);
+          }
+          throw error;
+        }
+      }
+      return lines.length;
+    },
+      // Up to 2 000 rows written one by one: past the default 5 s on a slow day.
+      { timeout: IMPORT_TRANSACTION_MS },
     );
   }
 
