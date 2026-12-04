@@ -39,7 +39,7 @@ function setup(reissued: boolean) {
 }
 
 describe('InvitationIssuer, on a resend', () => {
-  it('rewrites the pending row, then closes any other link of the person', async () => {
+  it('rewrites the pending row — the repository closes the person’s other links with it', async () => {
     const { invitations, notifications, issuer, user } = setup(true);
 
     await expect(issuer.issueFor(user, 'admin-1', { replacing: 'inv-1' })).resolves.toMatchObject({
@@ -47,7 +47,8 @@ describe('InvitationIssuer, on a resend', () => {
     });
 
     expect(invitations.reissue).toHaveBeenCalledWith('inv-1', 'hash', expect.any(Date), expect.any(Date));
-    expect(invitations.revokeOutstandingFor).toHaveBeenCalledWith('user-1', expect.any(Date), 'inv-1');
+    // The other links close inside `reissue`, in its transaction.
+    expect(invitations.revokeOutstandingFor).not.toHaveBeenCalled();
     expect(invitations.save).not.toHaveBeenCalled();
     expect(notifications.executeDetached).toHaveBeenCalledTimes(1);
   });

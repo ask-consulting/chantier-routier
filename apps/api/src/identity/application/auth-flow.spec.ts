@@ -190,9 +190,16 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return 0;
   }
 
-  async acceptWithPassword(invitationId: string, userId: string, passwordHash: string, at: Date): Promise<boolean> {
+  async acceptWithPassword(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    passwordHash: string,
+    at: Date,
+  ): Promise<boolean> {
     const invitation = this.rows.get(invitationId);
-    if (!invitation?.isUsable(at) || invitation.userId !== userId) {
+    const account = await this.users.findById(userId);
+    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
       return false;
     }
     this.rows.set(invitationId, invitation.accept(at));
@@ -576,6 +583,16 @@ describe('accepting an invitation', () => {
     );
     expect(h.users.rows.get('user-1')?.passwordHash).toBeNull();
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('takes a link once: a second acceptance of it is refused', async () => {
+    anInvitation();
+    await h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null));
+
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', 'An-Other-Pass-99!', null))).rejects.toBeInstanceOf(
+      InvalidInvitationException,
+    );
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
   });
 
   it('lets the new account sign in normally afterwards', async () => {

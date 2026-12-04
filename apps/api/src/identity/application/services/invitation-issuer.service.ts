@@ -101,8 +101,6 @@ export class InvitationIssuer {
         const current = await this.invitations.findById(options.replacing);
         throw new InvitationNotPendingException(current ? invitationStatusOf(current) : InvitationStatus.EXPIRED);
       }
-      // Any other link still out for this person closes.
-      await this.invitations.revokeOutstandingFor(user.id, now, options.replacing);
     } else {
       // Any link already sent is closed first: re-inviting must not leave a
       // forwarded old link alive next to the new one.
