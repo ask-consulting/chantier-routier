@@ -1,0 +1,179 @@
+import { Inject } from '@nestjs/common';
+import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { IContractItem, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
+import {
+  ContractItemInUseException,
+  ContractItemMeasuredException,
+  ItemValueTooLargeException,
+  WorksiteCompletedException,
+  PriceWithoutBudgetException,
+  TaskNotLeafException,
+  UnknownContractItemException,
+} from '../domain/contract.exceptions';
+import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
+import { quantityEntry } from '../domain/quantity-entry';
+import {
+  CreateContractItemCommand,
+  DeleteContractItemCommand,
+  GetContractItemsQuery,
+  GetQuantitiesQuery,
+  GetTaskContractItemsQuery,
+  RecordQuantityCommand,
+  SetTaskContractItemsCommand,
+  UpdateContractItemCommand,
+} from './contract.messages';
+
+/**
+ * The schedule without its money: what a foreman sees — what to build and how
+ * much — never what it is paid. Prices stay behind `budget:read`.
+ */
+export function itemWithoutPrices(item: IContractItem): IContractItem {
+  const { unitPrice: _price, contractValue: _value, ...rest } = item;
+  return rest;
+}
+
+export function shareWithoutPrices(share: ITaskContractItem): ITaskContractItem {
+  const { unitPrice: _price, plannedValue: _value, ...rest } = share;
+  return rest;
+}
+
+const item = (value: IContractItem, withPrices: boolean) => (withPrices ? value : itemWithoutPrices(value));
+const shares = (values: ITaskContractItem[], withPrices: boolean) =>
+  withPrices ? values : values.map(shareWithoutPrices);
+
+@QueryHandler(GetContractItemsQuery)
+export class GetContractItemsHandler implements IQueryHandler<GetContractItemsQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ worksiteId, withPrices }: GetContractItemsQuery): Promise<IContractItem[]> {
+    return (await this.contract.listItems(worksiteId)).map((value) => item(value, withPrices));
+  }
+}
+
+@CommandHandler(CreateContractItemCommand)
+export class CreateContractItemHandler implements ICommandHandler<CreateContractItemCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, worksiteId, data, withPrices }: CreateContractItemCommand): Promise<IContractItem> {
+    // Only whoever may see prices writes one. Without, the item waits at 0 —
+    // a price still to enter — for someone who may.
+    if (data.unitPrice !== undefined && !withPrices) {
+      throw new PriceWithoutBudgetException();
+    }
+    const priced = { ...data, unitPrice: data.unitPrice ?? 0 };
+    if (!isSafeValue(priced.contractQuantity, priced.unitPrice)) {
+      throw new ItemValueTooLargeException();
+    }
+    return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(priced)), withPrices);
+  }
+}
+
+@CommandHandler(UpdateContractItemCommand)
+export class UpdateContractItemHandler implements ICommandHandler<UpdateContractItemCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, id, data, withPrices }: UpdateContractItemCommand): Promise<IContractItem> {
+    const existing = await this.contract.findItem(id);
+    if (!existing) {
+      throw new ResourceNotFoundException('ContractItem', id);
+    }
+    const prices = withPrices(existing.worksiteId);
+    // Money is changed only by whoever may see it — refused, not ignored.
+    if (data.unitPrice !== undefined && !prices) {
+      throw new PriceWithoutBudgetException();
+    }
+    const quantity = data.contractQuantity ?? existing.contractQuantity;
+    if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
+      throw new ItemValueTooLargeException();
+    }
+    // The past does not move: once measured, the price and the contract's
+    // quantity change through an amendment. The words stay editable.
+    const frozen = data.unitPrice !== undefined || data.contractQuantity !== undefined;
+    const updated = await this.contract.updateItem(organizationId, id, tidyItem(data), frozen);
+    if (!updated) {
+      throw new ContractItemMeasuredException();
+    }
+    return item(updated, prices);
+  }
+}
+
+@CommandHandler(DeleteContractItemCommand)
+export class DeleteContractItemHandler implements ICommandHandler<DeleteContractItemCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ id }: DeleteContractItemCommand): Promise<void> {
+    const outcome = await this.contract.deleteItem(id);
+    if (outcome === 'missing') {
+      throw new ResourceNotFoundException('ContractItem', id);
+    }
+    if (outcome === 'linked') {
+      throw new ContractItemInUseException();
+    }
+  }
+}
+
+@QueryHandler(GetTaskContractItemsQuery)
+export class GetTaskContractItemsHandler implements IQueryHandler<GetTaskContractItemsQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ taskId, withPrices }: GetTaskContractItemsQuery): Promise<ITaskContractItem[]> {
+    const task = await this.contract.findTask(taskId);
+    if (!task) {
+      throw new ResourceNotFoundException('WorksiteTask', taskId);
+    }
+    return shares(await this.contract.taskShares(taskId), withPrices(task.worksiteId));
+  }
+}
+
+/** Every item the task covers, replacing what it covered: the form sends the whole list. */
+@CommandHandler(SetTaskContractItemsCommand)
+export class SetTaskContractItemsHandler implements ICommandHandler<SetTaskContractItemsCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, taskId, data, withPrices }: SetTaskContractItemsCommand): Promise<ITaskContractItem[]> {
+    const task = await this.contract.findTask(taskId);
+    if (!task) {
+      throw new ResourceNotFoundException('WorksiteTask', taskId);
+    }
+    if (!task.isLeaf) {
+      throw new TaskNotLeafException();
+    }
+    const ids = data.items.map((share) => share.contractItemId);
+    assertDistinctShares(ids);
+    const known = await this.contract.currentItemIds(task.worksiteId, ids);
+    ids.forEach((id, index) => {
+      if (!known.has(id)) {
+        throw new UnknownContractItemException(index);
+      }
+    });
+    return shares(await this.contract.replaceShares(organizationId, taskId, data.items), withPrices(task.worksiteId));
+  }
+}
+
+/** A quantity done on the site, on a task's share: the task's progress follows. */
+@CommandHandler(RecordQuantityCommand)
+export class RecordQuantityHandler implements ICommandHandler<RecordQuantityCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, shareId, userId, data }: RecordQuantityCommand): Promise<IQuantityEntry> {
+    const share = await this.contract.findShare(shareId);
+    if (!share) {
+      throw new ResourceNotFoundException('TaskContractItem', shareId);
+    }
+    if (share.worksiteCompleted) {
+      throw new WorksiteCompletedException();
+    }
+    return this.contract.recordQuantity(organizationId, share, quantityEntry(data, share.worksiteStartsOn), userId);
+  }
+}
+
+@QueryHandler(GetQuantitiesQuery)
+export class GetQuantitiesHandler implements IQueryHandler<GetQuantitiesQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  execute({ worksiteId, filter }: GetQuantitiesQuery): Promise<IQuantityEntry[]> {
+    return this.contract.listQuantities(worksiteId, filter);
+  }
+}

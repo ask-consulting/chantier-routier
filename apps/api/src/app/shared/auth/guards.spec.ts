@@ -54,6 +54,7 @@ const grants = {
   grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }),
   standingOf: vi.fn(async (id: string) => ({ active: true, grant: GRANTS[id] ?? { accesses: [] }, external: false })),
   changed: vi.fn(),
+  setWorksiteMembers: vi.fn(),
 };
 const locator = {
   worksiteOf: vi.fn(async (resource: string, id: string) =>

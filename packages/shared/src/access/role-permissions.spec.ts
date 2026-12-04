@@ -48,6 +48,15 @@ describe('ROLE_PERMISSIONS', () => {
 });
 
 describe('client permissions', () => {
+  it('lets the office manage the contract schedule, and the foreman only read it', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CONTRACT_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONTRACT_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONTRACT_MANAGE)).toBe(false);
+    expect(roleHasPermission(UserRole.WORKER, Permission.CONTRACT_READ)).toBe(false);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.QUANTITY_RECORD)).toBe(false);
+  });
+
   it('lets the office manage clients, and the foreman only read them', () => {
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CLIENT_MANAGE)).toBe(true);
     expect(roleHasPermission(UserRole.FOREMAN, Permission.CLIENT_READ)).toBe(true);

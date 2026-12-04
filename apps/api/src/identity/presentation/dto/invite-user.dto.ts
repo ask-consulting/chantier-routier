@@ -9,16 +9,16 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ExternalRole, ICreateUser, IUserAccess, Locale, UserRole } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /** A profile on every worksite, or on these. */
 export class InvitedAccessDto implements IUserAccess {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   profileId: string;
 
   @ApiProperty()
@@ -28,7 +28,7 @@ export class InvitedAccessDto implements IUserAccess {
   @ApiProperty({ type: [String], format: 'uuid' })
   @IsArray()
   @ArrayMaxSize(500)
-  @IsUUID('all', { each: true })
+  @IsUuid({ each: true })
   worksiteIds: string[];
 }
 
@@ -88,7 +88,7 @@ export class InviteUserDto implements ICreateUser {
   externalRole?: ExternalRole;
 
   @ApiPropertyOptional({ nullable: true, description: 'Links the account to an existing worker record' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   workerId?: string | null;
 }

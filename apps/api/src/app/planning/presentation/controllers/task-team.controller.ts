@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  ForbiddenException,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -39,6 +27,7 @@ import {
   ChangeRateDto,
   LinkTaskEquipmentDto,
 } from '../dto/task-team.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** Who and what works on each task of a worksite. */
 @ApiTags('Planning')
@@ -61,7 +50,7 @@ export class TaskTeamController {
   async find(
     @CurrentUser('grant') grant: IAccessGrant,
     @CurrentUser('external') external: boolean,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<ITaskTeam> {
     // Who works on which task, by name, is the company's business. An outside
     // party would need worker:read, which `EXTERNAL_PERMISSIONS` never holds.
@@ -82,7 +71,7 @@ export class TaskTeamController {
   @ApiResponse({ status: 409, description: 'Already on this task' })
   async assignWorker(
     @CurrentUser('organizationId') organizationId: string,
-    @Param('id', ParseUUIDPipe) taskId: string,
+    @Param('id', UuidPipe) taskId: string,
     @Body() dto: AssignTaskWorkerDto,
     @CurrentUser('id') userId?: string,
   ): Promise<ITaskWorker> {
@@ -102,7 +91,7 @@ export class TaskTeamController {
   })
   @ApiResponse({ status: 400, description: 'A start date already past' })
   async changeTaskWorkerRate(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: ChangeRateDto,
     @CurrentUser('id') userId?: string,
   ): Promise<ITaskWorker> {
@@ -116,7 +105,7 @@ export class TaskTeamController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a worker off a task' })
-  async removeWorker(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async removeWorker(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new RemoveTaskWorkerCommand(id));
   }
 
@@ -129,7 +118,7 @@ export class TaskTeamController {
   @ApiResponse({ status: 409, description: 'Already on this task' })
   async linkEquipment(
     @CurrentUser('organizationId') organizationId: string,
-    @Param('id', ParseUUIDPipe) taskId: string,
+    @Param('id', UuidPipe) taskId: string,
     @Body() dto: LinkTaskEquipmentDto,
   ): Promise<void> {
     await this.commandBus.execute(
@@ -142,7 +131,7 @@ export class TaskTeamController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a machine off a task' })
-  async unlinkEquipment(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async unlinkEquipment(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new UnlinkTaskEquipmentCommand(id));
   }
 
@@ -154,7 +143,7 @@ export class TaskTeamController {
   @ApiResponse({ status: 409, description: 'Already attached to this worksite' })
   async attachWorker(
     @CurrentUser('organizationId') organizationId: string,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: AttachWorksiteWorkerDto,
     @CurrentUser('id') userId?: string,
   ): Promise<IWorksiteWorker> {
@@ -174,7 +163,7 @@ export class TaskTeamController {
   })
   @ApiResponse({ status: 400, description: 'A start date already past, or by the task' })
   async changeWorksiteWorkerRate(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: ChangeRateDto,
     @CurrentUser('id') userId?: string,
   ): Promise<IWorksiteWorker> {
@@ -188,7 +177,7 @@ export class TaskTeamController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Detach a worker from the worksite' })
-  async detachWorker(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async detachWorker(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DetachWorksiteWorkerCommand(id));
   }
 }

@@ -5,12 +5,12 @@ import {
   IsISO31661Alpha2,
   IsOptional,
   IsString,
-  IsUUID,
   Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
 import { IBillingAddressInput, IClientContactInput } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * Digits, spaces, `+ ( ) . -` — the way people actually type a number
@@ -52,7 +52,7 @@ export class BillingAddressDto implements IBillingAddressInput {
 
 export class ClientContactDto implements IClientContactInput {
   @ApiPropertyOptional({ description: 'Absent for a new contact; an existing one’s id to keep it.' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   id?: string;
 

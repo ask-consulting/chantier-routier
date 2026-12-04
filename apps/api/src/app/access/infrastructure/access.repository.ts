@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   BASE_PROFILES,
   baseProfileFor,
+  COMPANY_PRIVILEGES,
   externalGrant,
   IAccessGrant,
   IAccessProfile,
@@ -62,14 +63,19 @@ export class AccessRepository implements AccessRepositoryPort {
       return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
     }
     const grant: IAccessGrant = {
-      accesses: accesses.map((access) => ({
+      accesses: accesses.map((access) => {
         // The administrator's profile holds every permission, including ones
         // added after it was stored.
-        permissions: access.profile.isAdmin ? Object.values(Permission) : known(access.profile.permissions),
-        allWorksites: access.allWorksites,
-        worksiteIds: access.worksites.map((scope) => scope.worksiteId),
-        profileName: access.profile.name,
-      })),
+        const held = access.profile.isAdmin ? Object.values(Permission) : known(access.profile.permissions);
+        return {
+          // On a list of worksites, nothing that changes the company: asked
+          // « anywhere? », a grant would say yes. Whatever a row says.
+          permissions: access.allWorksites ? held : held.filter((permission) => !COMPANY_PRIVILEGES.has(permission)),
+          allWorksites: access.allWorksites,
+          worksiteIds: access.worksites.map((scope) => scope.worksiteId),
+          profileName: access.profile.name,
+        };
+      }),
     };
     // An outside party's grant is cut to the boundary whatever is stored: a row
     // written past `check` — by hand, by a migration — still opens nothing more.
@@ -206,6 +212,41 @@ export class AccessRepository implements AccessRepositoryPort {
       verify(before, await activeAdministrators(tx, organizationId));
       return result;
     });
+  }
+
+  async worksiteMembers(worksiteId: string, tx: Transaction): Promise<{ userId: string; profileId: string }[]> {
+    const rows = await prismaOf(tx).userAccess.findMany({
+      where: { allWorksites: false, worksites: { some: { worksiteId } } },
+      select: { userId: true, profileId: true },
+    });
+    return rows;
+  }
+
+  async applyWorksiteMembers(
+    organizationId: string,
+    worksiteId: string,
+    changes: {
+      remove: readonly { userId: string; profileId: string }[];
+      add: readonly { userId: string; profileId: string }[];
+    },
+    tx: Transaction,
+  ): Promise<void> {
+    const db = prismaOf(tx);
+    for (const { userId, profileId } of changes.remove) {
+      await db.userAccessWorksite.deleteMany({
+        where: { worksiteId, access: { userId, profileId, allWorksites: false } },
+      });
+    }
+    for (const { userId, profileId } of changes.add) {
+      // An access left with no worksite stays: its profile is the person's,
+      // and it may still hold what is not about a worksite.
+      const access = await db.userAccess.upsert({
+        where: { userId_profileId_allWorksites: { userId, profileId, allWorksites: false } },
+        create: { organizationId, userId, profileId, allWorksites: false },
+        update: {},
+      });
+      await db.userAccessWorksite.create({ data: { organizationId, accessId: access.id, worksiteId } });
+    }
   }
 
   async replaceUserAccesses(

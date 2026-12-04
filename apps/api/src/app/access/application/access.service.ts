@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  carriesCompanyPrivilege,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -18,6 +19,7 @@ import {
   AdministratorsOnlyException,
   BeyondExternalBoundaryException,
   CallerNoLongerActiveException,
+  CompanyWideProfileException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -95,11 +97,17 @@ export class AccessService implements AccessGrants, AccessSync {
     grants: { role?: UserRole; accesses?: readonly IUserAccess[] } = {},
     tx?: Transaction,
   ): Promise<void> {
-    const adminProfiles = grants.accesses?.length
-      ? new Set((await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id))
+    // The administrator's profile, or one that changes the company: an
+    // administrator's to give.
+    const privileged = grants.accesses?.length
+      ? new Set(
+          (await this.repository.listProfiles())
+            .filter((profile) => profile.isAdmin || carriesCompanyPrivilege(profile.permissions))
+            .map((profile) => profile.id),
+        )
       : new Set<string>();
     const makesAdministrator =
-      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => adminProfiles.has(access.profileId));
+      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
     const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
       return;
@@ -203,6 +211,14 @@ export class AccessService implements AccessGrants, AccessSync {
         throw new BeyondExternalBoundaryException();
       }
     }
+    // What changes the company is given on every worksite, never on a list.
+    if (
+      accesses.some(
+        (access) => !access.allWorksites && carriesCompanyPrivilege(profiles.get(access.profileId)?.permissions ?? []),
+      )
+    ) {
+      throw new CompanyWideProfileException();
+    }
     if (accesses.some((access) => needsWorksite(profiles.get(access.profileId)?.permissions ?? [], access))) {
       throw new AccessWithoutWorksiteException();
     }
@@ -255,6 +271,52 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.keepingAnAdministrator(caller.organizationId, (tx) =>
       this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx),
     );
+  }
+
+  /**
+   * A worksite's team. Read, checked and written under the administrators'
+   * lock, on its transaction — nothing decided on a reading that may be stale —
+   * and only this worksite's rows are written: the route never touches another
+   * worksite, nor anything else of a person's accesses.
+   */
+  async setWorksiteMembers(
+    caller: { id: string; organizationId: string },
+    worksiteId: string,
+    members: readonly { userId: string; profileId: string }[],
+  ): Promise<void> {
+    await this.assertCallerActive(caller.id);
+    const key = (member: { userId: string; profileId: string }) => `${member.userId}:${member.profileId}`;
+    await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
+      const before = await this.repository.worksiteMembers(worksiteId, tx);
+      const was = new Set(before.map(key));
+      const will = new Set(members.map(key));
+      const remove = before.filter((member) => !will.has(key(member)));
+      const add = members.filter((member) => !was.has(key(member)));
+
+      for (const member of [...remove, ...add]) {
+        // As for one person's accesses: never one's own line, and the
+        // administrator's profile — given or taken, or anything of an
+        // administrator's — by an administrator only.
+        if (member.userId === caller.id) {
+          throw new OwnAccessException();
+        }
+        await this.assertMayManage(
+          caller.id,
+          member.userId,
+          { accesses: [{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }] },
+          tx,
+        );
+      }
+      for (const member of add) {
+        // An outside party stays within its boundary here too.
+        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }], {
+          external: await this.repository.isExternal(member.userId),
+        });
+      }
+      if (remove.length > 0 || add.length > 0) {
+        await this.repository.applyWorksiteMembers(caller.organizationId, worksiteId, { remove, add }, tx);
+      }
+    });
   }
 
   /** Read from the database, never from the cache. */

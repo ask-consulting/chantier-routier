@@ -2,6 +2,7 @@
 export * from './enums/worksite.enums';
 export * from './enums/client.enums';
 export * from './enums/purchase.enums';
+export * from './enums/contract.enums';
 export * from './enums/equipment.enums';
 export * from './enums/user.enums';
 export * from './enums/permission.enums';
@@ -27,6 +28,7 @@ export * from './interfaces/worksite.interface';
 export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
+export * from './interfaces/contract.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
 export * from './interfaces/organization.interface';
@@ -70,6 +72,10 @@ export * from './clients/client-rules';
 export * from './suppliers/supplier-rules';
 export * from './purchases/purchase-rules';
 export * from './purchases/delivery-rules';
+
+// The contract schedule (bordereau): items, their value, how tasks share them
+export * from './contract/contract-rules';
+export * from './contract/pk';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';

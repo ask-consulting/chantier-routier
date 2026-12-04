@@ -1,15 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Put,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
@@ -29,6 +18,7 @@ import {
   OrganizationPlanSummaryResponseDto,
 } from '../dto/organization-plan-response.dto';
 import { CreateOrganizationPlanDto, UpdateOrganizationPlanDto } from '../dto/organization-plan.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * An organization's own plans. Reads take no tenant: the Prisma layer scopes
@@ -64,7 +54,7 @@ export class OrganizationPlanController {
     status: 404,
     description: 'Unknown plan, or another tenant’s',
   })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<OrganizationPlanResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<OrganizationPlanResponseDto> {
     const plan = await this.queryBus.execute<GetOrganizationPlanQuery, OrganizationPlan>(
       new GetOrganizationPlanQuery(id),
     );
@@ -98,7 +88,7 @@ export class OrganizationPlanController {
     description: 'Unknown plan, or another tenant’s',
   })
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateOrganizationPlanDto,
   ): Promise<OrganizationPlanResponseDto> {
     const plan = await this.commandBus.execute<UpdateOrganizationPlanCommand, OrganizationPlan>(
@@ -116,7 +106,7 @@ export class OrganizationPlanController {
     status: 404,
     description: 'Unknown plan, or another tenant’s',
   })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteOrganizationPlanCommand(id));
   }
 }

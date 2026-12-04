@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import {
   IAssignTaskWorker,
   IAttachWorksiteWorker,
@@ -8,10 +15,11 @@ import {
   PayMode,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 export class AssignTaskWorkerDto implements IAssignTaskWorker {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   workerId: string;
 
   @ApiProperty({ enum: PayMode })
@@ -31,13 +39,13 @@ export class AssignTaskWorkerDto implements IAssignTaskWorker {
 
 export class LinkTaskEquipmentDto implements ILinkTaskEquipment {
   @ApiProperty({ format: 'uuid', description: 'A booking of a machine on the worksite' })
-  @IsUUID()
+  @IsUuid()
   equipmentAssignmentId: string;
 }
 
 export class AttachWorksiteWorkerDto implements IAttachWorksiteWorker {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   workerId: string;
 
   @ApiProperty({ enum: [PayMode.DAY, PayMode.HOUR], description: 'A lump sum needs a task.' })

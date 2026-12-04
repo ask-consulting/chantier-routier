@@ -8,11 +8,11 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ISaveAccessProfile, ISetUserAccesses, IUserAccess, Permission } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 export class SaveAccessProfileDto implements ISaveAccessProfile {
   @ApiProperty({ example: 'Secrétaire' })
@@ -35,7 +35,7 @@ export class SaveAccessProfileDto implements ISaveAccessProfile {
 
 export class UserAccessDto implements IUserAccess {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   profileId: string;
 
   @ApiProperty({ description: 'Every worksite, present and future' })
@@ -45,7 +45,7 @@ export class UserAccessDto implements IUserAccess {
   @ApiProperty({ type: [String], format: 'uuid', description: 'Ignored when on every worksite' })
   @IsArray()
   @ArrayMaxSize(500)
-  @IsUUID('all', { each: true })
+  @IsUuid({ each: true })
   worksiteIds: string[];
 }
 

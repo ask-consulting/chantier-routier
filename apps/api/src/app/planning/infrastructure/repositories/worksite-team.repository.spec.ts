@@ -68,21 +68,6 @@ describe('WorksiteTeamRepository', () => {
     });
   });
 
-  it('moves the worksite into each member’s access with that profile, in one transaction', async () => {
-    tx.userAccess.upsert.mockResolvedValue({ id: 'acc' });
-
-    await repository.replaceMembers('org', 'ws', [{ userId: 'a', profileId: 'chef' }]);
-
-    expect(tx.userAccessWorksite.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(tx.userAccess.upsert).toHaveBeenCalledWith({
-      where: { userId_profileId_allWorksites: { userId: 'a', profileId: 'chef', allWorksites: false } },
-      create: { organizationId: 'org', userId: 'a', profileId: 'chef', allWorksites: false },
-      update: {},
-    });
-    expect(tx.userAccessWorksite.create).toHaveBeenCalledWith({
-      data: { organizationId: 'org', accessId: 'acc', worksiteId: 'ws' },
-    });
-  });
 
   it('narrows to the worksites the viewer sees, and by status unless one worksite is named', async () => {
     prisma.worksite.findMany.mockResolvedValue([]);
@@ -125,6 +110,7 @@ describe('WorksiteTeamRepository', () => {
             plannedStart: null,
             plannedEnd: null,
             progress: 0,
+            _count: { contractItems: 0 },
           },
           {
             id: 's',
@@ -135,6 +121,7 @@ describe('WorksiteTeamRepository', () => {
             plannedStart: new Date('2026-01-02T00:00:00Z'),
             plannedEnd: new Date('2026-01-03T00:00:00Z'),
             progress: 40,
+            _count: { contractItems: 1 },
           },
         ],
       },
@@ -150,6 +137,7 @@ describe('WorksiteTeamRepository', () => {
     });
     expect(worksite?.tasks[0]?.children[0]).toMatchObject({
       progress: 40,
+      progressFromQuantities: true,
       plannedStart: '2026-01-02',
       isControl: true,
     });
