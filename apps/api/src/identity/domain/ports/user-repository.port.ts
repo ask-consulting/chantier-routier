@@ -1,3 +1,4 @@
+import type { Transaction } from '@shared/auth';
 import { Locale, UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { User } from '../entities/user.entity';
@@ -49,7 +50,11 @@ export interface UserRepositoryPort {
    * activation are written under the administrators' lock, the account re-read
    * there and handed to `underLock` first, which may refuse.
    */
-  change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User>;
+  change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User>;
   /**
    * Writes these columns of an existing account, and only them — never its
    * activation nor its role. For what a person does to their own account

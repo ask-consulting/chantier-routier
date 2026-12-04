@@ -85,25 +85,48 @@ describe('UserRepository and accesses', () => {
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
 
-  it('writes a role or an activation under the lock, re-reading the account there first', async () => {
-    prisma.user.findUnique
-      .mockResolvedValueOnce({ organizationId: 'org' }) // which company's lock
-      .mockResolvedValueOnce(row(UserRole.ADMIN)); // the account, under the lock
-    prisma.user.update.mockResolvedValue(row(UserRole.WORKER));
+  it('writes a role or an activation under the lock, re-reading the account there first — all on the transaction', async () => {
+    // The transaction is its own object: everything under the lock must go through it.
+    const tx = { user: { findUnique: vi.fn(), update: vi.fn() } };
+    prisma.user.findUnique.mockResolvedValueOnce({ organizationId: 'org' }); // which company's lock
+    // Read before: a foreman. Under the lock: an administrator demoted it meanwhile? No — promoted it.
+    tx.user.findUnique.mockResolvedValueOnce(row(UserRole.ADMIN));
+    tx.user.update.mockResolvedValue(row(UserRole.WORKER));
     const order: string[] = [];
     access.keepingAnAdministrator.mockImplementation(async (_org: string, write: (tx: unknown) => unknown) => {
       order.push('lock');
-      return write(prisma);
+      return write(tx);
     });
 
-    await repository.change('u', { role: UserRole.WORKER }, async (current) => {
+    await repository.change('u', { role: UserRole.WORKER }, async (current, handed) => {
       order.push(`check ${current.role}`);
+      expect(handed).toBe(tx);
     });
 
     expect(order).toEqual(['lock', 'check admin']);
     expect(access.keepingAnAdministrator).toHaveBeenCalledWith('org', expect.any(Function));
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(tx.user.update).toHaveBeenCalledTimes(1);
     // The role changed from what the account was under the lock: its base profile follows, in the transaction.
-    expect(access.fromRole).toHaveBeenCalledWith({ id: 'u', organizationId: 'org', role: UserRole.WORKER }, prisma);
+    expect(access.fromRole).toHaveBeenCalledWith({ id: 'u', organizationId: 'org', role: UserRole.WORKER }, tx);
+  });
+
+  it('decides on the account as it is under the lock, not as it was read before', async () => {
+    const tx = { user: { findUnique: vi.fn(), update: vi.fn() } };
+    prisma.user.findUnique.mockResolvedValueOnce({ organizationId: 'org' });
+    // Deactivated by an administrator between the handler's read and this write.
+    tx.user.findUnique.mockResolvedValueOnce({ ...row(UserRole.FOREMAN), active: false });
+    access.keepingAnAdministrator.mockImplementation(async (_org: string, write: (tx: unknown) => unknown) => write(tx));
+    const seen: boolean[] = [];
+
+    await expect(
+      repository.change('u', { active: true }, async (current) => {
+        seen.push(current.active);
+        throw new Error('own activation');
+      }),
+    ).rejects.toThrow('own activation');
+    expect(seen).toEqual([false]);
+    expect(tx.user.update).not.toHaveBeenCalled();
   });
 
   it('never writes a password, a language or a sign-in, and a role or activation only when asked', async () => {

@@ -8,7 +8,7 @@ import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
-import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn } from '../persistence/prisma-error';
@@ -85,7 +85,11 @@ export class UserRepository implements UserRepositoryPort {
    * reading before anything is written — the role's base profile then follows
    * from what the account really was.
    */
-  async change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User> {
+  async change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User> {
     const data = {
       firstName: changes.firstName?.trim(),
       lastName: changes.lastName?.trim(),
@@ -106,7 +110,7 @@ export class UserRepository implements UserRepositoryPort {
       if (!current) {
         throw new ResourceNotFoundException('User', id);
       }
-      await underLock?.(UserMapper.toDomain(current));
+      await underLock?.(UserMapper.toDomain(current), tx);
       const written = await db.user.update({ where: { id }, data });
       if (written.role !== current.role && written.kind === 'staff') {
         await this.access.fromRole(

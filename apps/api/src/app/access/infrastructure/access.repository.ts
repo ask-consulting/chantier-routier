@@ -173,8 +173,9 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.userAccess.count({ where: { userId, profileId } })) > 0;
   }
 
-  async holdsAdministratorProfile(userId: string): Promise<boolean> {
-    return (await this.prisma.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
+  async holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean> {
+    const db = tx ? prismaOf(tx) : this.prisma;
+    return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
   }
 
   /**

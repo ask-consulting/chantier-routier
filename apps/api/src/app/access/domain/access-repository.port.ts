@@ -38,7 +38,7 @@ export interface AccessRepositoryPort {
    * only an administrator does that. Counting who *can act* as one is
    * `underAdministratorsLock`'s, which asks for active accounts with a password.
    */
-  holdsAdministratorProfile(userId: string): Promise<boolean>;
+  holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean>;
   replaceUserAccesses(
     organizationId: string,
     userId: string,

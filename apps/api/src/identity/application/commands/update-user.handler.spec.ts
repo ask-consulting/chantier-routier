@@ -25,15 +25,25 @@ function aUser(overrides: Partial<{ id: string; role: UserRole; active: boolean 
   });
 }
 
-function build(user: User, options: { actorIsAdmin?: boolean } = {}) {
+function build(user: User, options: { actorIsAdmin?: boolean; underLock?: User } = {}) {
   const users = {
     findById: vi.fn().mockResolvedValue(user),
     save: vi.fn().mockImplementation((u: User) => Promise.resolve(u)),
     // The repository's own spec checks what is written; here, the check under the lock runs, then the change.
-    change: vi.fn(async (_id: string, changes: Parameters<User['withProfile']>[0], underLock?: (u: User) => Promise<void>) => {
-      await underLock?.(user);
-      return user.withProfile(changes);
-    }),
+    // As the real one: the check under the lock runs only for a role or an
+    // activation, on the account as it is then (`options.underLock`, or as read).
+    change: vi.fn(
+      async (
+        _id: string,
+        changes: Parameters<User['withProfile']>[0],
+        underLock?: (u: User, tx: unknown) => Promise<void>,
+      ) => {
+        if (changes.role !== undefined || changes.active !== undefined) {
+          await underLock?.(options.underLock ?? user, {});
+        }
+        return user.withProfile(changes);
+      },
+    ),
   } as unknown as UserRepositoryPort;
 
   const refreshTokens = {
@@ -48,7 +58,7 @@ function build(user: User, options: { actorIsAdmin?: boolean } = {}) {
     changed: vi.fn(),
     keepingAnAdministrator: vi.fn(),
     // Here, the role says who is an administrator; the access module's own spec checks the profile.
-    assertMayManage: vi.fn(async (_actor: string, target: string | null, grants: { role?: UserRole } = {}) => {
+    assertMayManage: vi.fn(async (_actor: string, target: string | null, grants: { role?: UserRole } = {}, _tx?: unknown) => {
       const targetIsAdmin = target === user.id && user.role === UserRole.ADMIN;
       if ((grants.role === UserRole.ADMIN || targetIsAdmin) && options.actorIsAdmin === false) {
         throw new Error('administrators only');
@@ -207,13 +217,35 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     });
   });
 
-  it('writes only what was asked, and checks the administrator rule again under the lock', async () => {
+  it('writes only what was asked: a name, checked once, without the lock', async () => {
     const { handler, users, access } = build(aUser({ id: 'other', role: UserRole.ADMIN }));
 
     await handler.execute(new UpdateUserCommand('other', { firstName: 'Augusta' }, 'me'));
 
     expect(vi.mocked(users.change).mock.calls[0]?.[1]).toEqual({ firstName: 'Augusta' });
-    // Once before, once under the lock.
+    expect(access.assertMayManage).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the administrator rule again under the lock for a role or an activation', async () => {
+    const { handler, access } = build(aUser({ id: 'other', role: UserRole.WORKER }));
+
+    await handler.execute(new UpdateUserCommand('other', { active: false }, 'me'));
+
     expect(access.assertMayManage).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(access.assertMayManage).mock.calls[1]?.[3]).toEqual({});
+  });
+
+  it('never lets anyone undo a change made to their own account meanwhile', async () => {
+    // Read as a site manager, active. Under the lock: demoted to foreman, then deactivated.
+    const me = aUser({ id: 'me', role: UserRole.SITE_MANAGER });
+    const demoted = build(me, { underLock: aUser({ id: 'me', role: UserRole.FOREMAN }) });
+    await expect(
+      demoted.handler.execute(new UpdateUserCommand('me', { role: UserRole.SITE_MANAGER }, 'me')),
+    ).rejects.toBeInstanceOf(SelfTargetedActionException);
+
+    const deactivated = build(me, { underLock: aUser({ id: 'me', role: UserRole.SITE_MANAGER, active: false }) });
+    await expect(
+      deactivated.handler.execute(new UpdateUserCommand('me', { active: true }, 'me')),
+    ).rejects.toBeInstanceOf(SelfTargetedActionException);
   });
 });
