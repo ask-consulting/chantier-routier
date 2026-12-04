@@ -49,9 +49,27 @@ describe('PrismaWorksiteLocator', () => {
       where: { id: 'f', worksite: { deletedAt: null } },
       select: { worksiteId: true },
     });
-    expect(prisma.taskWorker.findFirst).toHaveBeenCalledWith({
-      where: { id: 'tw' },
-      select: { task: { select: { worksiteId: true } } },
-    });
+  });
+
+  it('finds nothing of a deleted worksite, whatever the kind', async () => {
+    const live = { worksite: { deletedAt: null } };
+    await locator.worksiteOf('worksiteTask', 't');
+    await locator.worksiteOf('worksiteWorker', 'w');
+    await locator.worksiteOf('taskMaterial', 'm');
+    await locator.worksiteOf('taskWorker', 'tw');
+    await locator.worksiteOf('taskEquipment', 'te');
+
+    expect(prisma.worksiteTask.findFirst.mock.calls.at(-1)?.[0].where).toEqual({ id: 't', ...live });
+    expect(prisma.worksiteWorker.findFirst.mock.calls.at(-1)?.[0].where).toEqual({ id: 'w', ...live });
+    for (const [model, id] of [
+      [prisma.taskMaterial, 'm'],
+      [prisma.taskWorker, 'tw'],
+      [prisma.taskEquipment, 'te'],
+    ] as const) {
+      expect(model.findFirst.mock.calls.at(-1)?.[0]).toEqual({
+        where: { id, task: live },
+        select: { task: { select: { worksiteId: true } } },
+      });
+    }
   });
 });
