@@ -7,7 +7,7 @@ import { Alert, Button, Dialog, Field } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import type { Locale } from '@/shared/i18n/config';
 import { useRecordDelivery } from '../api/purchase.queries';
-import { today, typed } from './typed';
+import { today, typed } from '@/shared/lib/typed';
 
 /**
  * Counting what came off the truck, against the order. Each line starts

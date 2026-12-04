@@ -266,7 +266,7 @@
       "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
       "pkOrder": "Le PK de fin doit être après celui du début.",
       "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
-      "dayTooEarly": "Ce jour est avant le début du chantier."
+      "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier."
     }
   },
   "login": {
@@ -664,6 +664,7 @@
     "onEveryWorksite": "{profile} · sur tous les chantiers",
     "everyWorksite": "Tous les chantiers",
     "profileOf": "Profil de {name}",
+    "progressFromQuantities": "Vient des quantités saisies au bordereau.",
     "itsYou": "C'est vous : un autre change votre ligne.",
     "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur."
   },
@@ -977,7 +978,8 @@
     "worksite": "Réglages du chantier",
     "feed": "Fil d'activité",
     "notifications": "Notifications",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "contract": "Bordereau"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1213,6 +1215,56 @@
       "consent": "Texte provisoire, à valider : pour lire un document ou préparer un brouillon, Chantia envoie à un fournisseur d'IA le document concerné et les données du chantier nécessaires — jamais la paie, les tarifs des ouvriers ni les marges. Le fournisseur ne les garde pas pour entraîner ses modèles. Vous pouvez désactiver l'assistant à tout moment ; votre accord et son retrait sont conservés.",
       "understood": "J'ai lu, et j'accepte au nom de l'entreprise."
     }
+  },
+  "contract": {
+    "addItem": "Ajouter un article",
+    "emptyTitle": "Aucun article au bordereau",
+    "emptyDescription": "Ajoutez les articles du marché : numéro, désignation, unité et quantité.",
+    "loadError": "Le bordereau n'a pas pu être chargé.",
+    "saveError": "L'enregistrement a échoué. Réessayez.",
+    "number": "N°",
+    "label": "Désignation",
+    "unit": "Unité",
+    "contractQuantity": "Qté au marché",
+    "allocated": "Répartie",
+    "done": "Faite",
+    "unitPrice": "Prix unitaire",
+    "unitPriceHint": "En dinars, jusqu'au millime. Laissez vide pour le saisir plus tard.",
+    "contractValue": "Montant",
+    "overAllocated": "Plus que le marché",
+    "edit": "Modifier",
+    "remove": "Supprimer",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "editTitle": "Article {number}",
+    "removeTitle": "Supprimer l'article {number} ?",
+    "removeDescription": "L'article quitte le bordereau. Une tâche qui le porte encore empêche la suppression.",
+    "invalidQuantity": "Un nombre, jusqu'à trois décimales.",
+    "invalidPrice": "Un montant, jusqu'au millime.",
+    "quantitiesTitle": "Quantités par tâche",
+    "task": "Tâche",
+    "noTasksTitle": "Pas encore de planning",
+    "noTasksDescription": "Les quantités se saisissent sur les tâches du planning.",
+    "taskItems": "Articles de la tâche",
+    "linkItems": "Relier des articles",
+    "noShares": "Aucun article relié : l'avancement de la tâche se saisit à la main.",
+    "doneOfPlanned": "{done} / {planned} {unit}",
+    "overPlanned": "Au-delà du prévu",
+    "plannedIn": "Prévu ({unit})",
+    "history": "Saisies",
+    "noEntries": "Aucune quantité saisie.",
+    "recordTitle": "Quantité du jour",
+    "recorded": "Quantité enregistrée.",
+    "item": "Article",
+    "doneOn": "Jour",
+    "quantityIn": "Quantité ({unit})",
+    "pkStart": "PK début",
+    "pkEnd": "PK fin",
+    "invalidPk": "Un PK s'écrit 1+200.",
+    "note": "Note",
+    "record": "Enregistrer la quantité",
+    "editItem": "Modifier l’article {number}",
+    "removeItem": "Supprimer l’article {number}"
   },
   "externals": {
     "title": "Intervenants extérieurs",

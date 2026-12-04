@@ -185,6 +185,8 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
             </div>
             {lines.map((line) => {
               const value = draft[line.id] ?? line.progress;
+              // Linked to the contract: its progress is its quantities', entered elsewhere.
+              const measured = line.progressFromQuantities === true;
               return (
                 <div key={line.id} className="flex flex-col gap-1 border-t border-border pt-3">
                   <div className="flex justify-between gap-3 text-sm">
@@ -198,6 +200,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     </label>
                     <span className="tabular-nums">{value} %</span>
                   </div>
+                  {measured && <p className="text-xs text-fg-muted">{t('progressFromQuantities')}</p>}
                   <input
                     id={`progress-${line.id}`}
                     type="range"
@@ -205,7 +208,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     max={100}
                     step={5}
                     value={value}
-                    disabled={!canRecord}
+                    disabled={!canRecord || measured}
                     onChange={(event) =>
                       setDraft((current) => ({ ...current, [line.id]: Number(event.target.value) }))
                     }
