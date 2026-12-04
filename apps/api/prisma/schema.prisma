@@ -240,6 +240,7 @@ model Worksite {
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
+  files                StoredFile[]
   workers              WorksiteWorker[]
   rateChanges          WorkerRateChange[]
 
@@ -1251,6 +1252,36 @@ model TaskMaterial {
   @@index([catalogMaterialId], map: "ix_task_materials_catalog_material_id")
   @@index([materialId], map: "ix_task_materials_material_id")
   @@map("task_materials")
+  @@schema("public")
+}
+
+/// A photo or a document sent to a worksite. The bytes live in object storage,
+/// under `storage_key` — which starts with the organization's id, so two
+/// companies never share a folder; the bucket is private, and a file is read
+/// only through a short-lived URL the API signs once the caller may see it.
+/// `uploadedById` refers to `identity.app_users` with no foreign key (docs/10).
+/// A row nothing refers to after a day is an abandoned upload: a cleanup will
+/// remove it, which is what `createdAt` is kept for.
+model StoredFile {
+  id             String   @id(map: "pk_files") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  /// What it is for — `FILE_KINDS` in `@chantia/shared`. A business document
+  /// (a delivery…) is its own table, pointing at its file.
+  kind           String
+  contentType    String   @map("content_type")
+  size           Int
+  originalName   String   @map("original_name")
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+
+  @@unique([storageKey], map: "uq_files_storage_key")
+  @@index([organizationId], map: "ix_files_organization_id")
+  @@index([worksiteId], map: "ix_files_worksite_id")
+  @@map("files")
   @@schema("public")
 }
 
