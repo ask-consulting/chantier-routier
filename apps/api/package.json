@@ -16,7 +16,8 @@
     "test": "vitest run --passWithNoTests --coverage",
     "clean": "rm -rf dist",
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
-    "seed:demo": "node dist/scripts/seed-demo.js"
+    "seed:demo": "node dist/scripts/seed-demo.js",
+    "test:int": "vitest run --config vitest.int.config.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",
