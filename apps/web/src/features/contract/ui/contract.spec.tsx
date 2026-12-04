@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -68,6 +68,7 @@ const entry: IQuantityEntry = {
   note: null,
   enteredById: 'u-1',
   createdAt: '2026-12-03T09:00:00.000Z',
+  corrections: 0,
 };
 const task = (id: string, label: string, children: unknown[] = []) => ({
   id,
@@ -190,6 +191,54 @@ describe('TaskQuantities', () => {
     fireEvent.change(screen.getByLabelText('PK début'), { target: { value: '1+650' } });
     expect(screen.getByText('Un tronçon a deux bornes, ou aucune.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Enregistrer la quantité' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('corrects an entry with its reason, 0 cancelling it, and lists what it said before', async () => {
+    mock.onGet('/quantity-entries/q-1/corrections').reply(200, [
+      {
+        id: 'c-1',
+        quantityEntryId: 'q-1',
+        correctedById: 'u-2',
+        correctedByLabel: 'chef@ex.tn',
+        previous: { doneOn: '2026-12-03', quantity: 250, pkStartM: null, pkEndM: null },
+        doneOn: '2026-12-03',
+        quantity: 230,
+        pkStartM: 1200,
+        pkEndM: 1650,
+        reason: 'Erreur de frappe',
+        createdAt: '2026-12-03T10:00:00.000Z',
+      },
+    ]);
+    mock.onPost('/quantity-entries/q-1/corrections').reply(201, { ...entry, quantity: 0, corrections: 2 });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Corriger' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Erreur de frappe/)).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer la correction' });
+    fireEvent.change(within(dialog).getByLabelText(/Quantité \(m3\)/), { target: { value: '0' } });
+    // A correction says why.
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Motif/), { target: { value: 'Doublon' } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).toEqual({
+      doneOn: '2026-12-03',
+      quantity: 0,
+      pkStartM: 1200,
+      pkEndM: 1650,
+      reason: 'Doublon',
+    });
+  });
+
+  it('shows a cancelled entry struck through, and offers no correction without quantity:correct', async () => {
+    granted = new Set([Permission.CONTRACT_READ, Permission.QUANTITY_RECORD]);
+    mock.onGet(/\/worksites\/ws-1\/quantities/).reply(200, [{ ...entry, quantity: 0, corrections: 1 }]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    expect(await screen.findByText('Annulée')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Corriger' })).toBeNull();
   });
 
   it('offers no entry to whoever may not record, nor linking to whoever may not manage', async () => {

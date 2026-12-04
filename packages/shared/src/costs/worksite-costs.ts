@@ -78,5 +78,6 @@ export function calculateActualCost(input: CalculateActualCostInput): IWorksiteC
     actualCost,
     totalBudget,
     variance: totalBudget === null ? null : totalBudget - actualCost,
+    unratedDays: input.timesheets.filter((day) => day.present && day.rate === null).length,
   };
 }
