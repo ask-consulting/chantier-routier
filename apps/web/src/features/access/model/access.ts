@@ -28,3 +28,53 @@ export function scopeSummary(
   const known = worksiteIds.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
   return known.length > 2 ? many(known.length) : known.join(', ');
 }
+
+export type AccountState = 'active' | 'inactive' | 'all';
+
+export interface UserFilters {
+  /** Name or e-mail, any case, any accent. */
+  search: string;
+  state: AccountState;
+  /** Holds this profile, in any of its accesses. Empty: any. */
+  profileId: string;
+  /** May act on this worksite — named, or through « every worksite ». Empty: any. */
+  worksiteId: string;
+}
+
+export const NO_FILTERS: UserFilters = { search: '', state: 'active', profileId: '', worksiteId: '' };
+
+const fold = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .trim();
+
+/**
+ * The accounts a filter bar keeps. On the client: a company has a few dozen
+ * accounts, and the list is loaded whole anyway to show everybody's accesses.
+ */
+export function filterUsers<U extends { id: string; firstName: string; lastName: string; email: string; active: boolean }>(
+  users: readonly U[],
+  accessesOf: (userId: string) => readonly { profileId: string; allWorksites: boolean; worksiteIds: readonly string[] }[],
+  filters: UserFilters,
+): U[] {
+  const words = fold(filters.search).split(/\s+/).filter(Boolean);
+  return users.filter((user) => {
+    if (filters.state !== 'all' && user.active !== (filters.state === 'active')) {
+      return false;
+    }
+    const haystack = fold(`${user.firstName} ${user.lastName} ${user.email}`);
+    if (!words.every((word) => haystack.includes(word))) {
+      return false;
+    }
+    const accesses = accessesOf(user.id);
+    if (filters.profileId && !accesses.some((access) => access.profileId === filters.profileId)) {
+      return false;
+    }
+    return (
+      !filters.worksiteId ||
+      accesses.some((access) => access.allWorksites || access.worksiteIds.includes(filters.worksiteId))
+    );
+  });
+}

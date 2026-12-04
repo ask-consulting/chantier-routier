@@ -17,6 +17,7 @@ const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
   forget: vi.fn(),
   check: vi.fn(),
   assign: vi.fn(),
+  changed: vi.fn(),
 };
 const repository = new UserRepository(
   prisma as unknown as IdentityPrismaService,

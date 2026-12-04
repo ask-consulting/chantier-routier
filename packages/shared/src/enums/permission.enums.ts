@@ -31,6 +31,8 @@ export enum Permission {
   PURCHASE_READ = 'purchase:read',
   /** Issue and cancel a worksite's purchase orders. */
   PURCHASE_ORDER = 'purchase:order',
+  /** Record what arrived on site against an order — quantities, no prices. */
+  DELIVERY_RECORD = 'delivery:record',
 
   /**
    * The worksite's contract schedule (bordereau): its items, and the tasks

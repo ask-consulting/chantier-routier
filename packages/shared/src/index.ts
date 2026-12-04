@@ -70,6 +70,7 @@ export * from './costs/worksite-costs';
 export * from './clients/client-rules';
 export * from './suppliers/supplier-rules';
 export * from './purchases/purchase-rules';
+export * from './purchases/delivery-rules';
 
 // The contract schedule (bordereau): items, their value, how tasks share them
 export * from './contract/contract-rules';

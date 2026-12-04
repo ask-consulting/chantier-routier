@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type IAccessProfile } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { scopeSummary, togglePermission } from '../model/access';
+import { filterUsers, NO_FILTERS, scopeSummary, togglePermission } from '../model/access';
 import { ProfileEditor } from './profile-editor';
 import { ProfilesPage } from './profiles-page';
 import { UsersPage } from './users-page';
@@ -86,6 +86,28 @@ describe('helpers', () => {
     expect(scopeSummary(['a', 'b'], names, (n) => `${n} chantiers`)).toBe('Route RR 117, Villa R+1');
     expect(scopeSummary(['a', 'b', 'c'], names, (n) => `${n} chantiers`)).toBe('3 chantiers');
     expect(scopeSummary(['gone'], names, (n) => `${n}`)).toBe('');
+  });
+});
+
+describe('filterUsers', () => {
+  const people = [
+    { id: 'a', firstName: 'Hédi', lastName: 'Ben Salah', email: 'hedi@b.tn', active: true },
+    { id: 'b', firstName: 'Mouna', lastName: 'Jaziri', email: 'mouna@b.tn', active: false },
+  ];
+  const accesses = (id: string) =>
+    id === 'a' ? [{ profileId: 'lead', allWorksites: false, worksiteIds: ['rr'] }] : [];
+
+  it('keeps active accounts by default, and reads names without accents nor case', () => {
+    expect(filterUsers(people, accesses, NO_FILTERS).map((u) => u.id)).toEqual(['a']);
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, search: 'HEDI ben' }).map((u) => u.id)).toEqual(['a']);
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, state: 'inactive' }).map((u) => u.id)).toEqual(['b']);
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, state: 'all', search: 'b.tn' })).toHaveLength(2);
+  });
+
+  it('keeps who holds a profile, and who may act on a worksite', () => {
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, profileId: 'lead' })).toHaveLength(1);
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, worksiteId: 'villa' })).toHaveLength(0);
+    expect(filterUsers(people, accesses, { ...NO_FILTERS, worksiteId: 'rr' })).toHaveLength(1);
   });
 });
 
@@ -234,14 +256,77 @@ describe('UsersPage', () => {
     renderWithProviders(<UsersPage />);
 
     expect(await screen.findByText('Leila Trabelsi')).toBeTruthy();
-    expect(screen.getByText('Secrétaire')).toBeTruthy();
+    // The span of her access, not the option of the profile filter.
+    expect(screen.getByText('Secrétaire', { selector: 'span' })).toBeTruthy();
     expect(screen.getByText(/Route RR 117, Villa R\+1/)).toBeTruthy();
     expect(screen.getByText(/Tous les chantiers/)).toBeTruthy();
     expect(screen.getByText('Aucun accès')).toBeTruthy();
-    expect(screen.getByText('Désactivé')).toBeTruthy();
     expect(screen.getByText("C'est vous")).toBeTruthy();
-    // Leila and Sami: not me, not the inactive account.
+    // Leila and Sami: not me, and the inactive account is hidden until asked for.
     expect(screen.getAllByRole('button', { name: 'Modifier les accès' })).toHaveLength(2);
+    expect(screen.queryByText('Ancien Compte')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('État'), { target: { value: 'all' } });
+    expect(screen.getByText('Ancien Compte')).toBeTruthy();
+    expect(screen.getByText('Désactivé')).toBeTruthy();
+    // Never on one's own account: deactivate Leila and Sami, reactivate the old one.
+    expect(screen.getAllByRole('button', { name: 'Désactiver' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Réactiver' })).toHaveLength(1);
+  });
+
+  it('filters by name, profile and worksite — an access to every worksite covers each one', async () => {
+    renderWithProviders(<UsersPage />);
+    await screen.findByText('Leila Trabelsi');
+
+    fireEvent.change(screen.getByLabelText('Rechercher'), { target: { value: 'trab' } });
+    expect(screen.queryByText('Sami Gharbi')).toBeNull();
+    expect(screen.getByText('Leila Trabelsi')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Rechercher'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Chantier'), { target: { value: 'villa' } });
+    expect(screen.getByText('Leila Trabelsi')).toBeTruthy();
+    expect(screen.getByText('Abdellatif E.')).toBeTruthy();
+    expect(screen.queryByText('Sami Gharbi')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'admin' } });
+    expect(screen.queryByText('Leila Trabelsi')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'lead' } });
+    expect(screen.getByText(/Aucun compte ne correspond/)).toBeTruthy();
+  });
+
+  it('deactivates an account after saying what it does, then reloads the list', async () => {
+    api.onPatch('/users/sami').reply(200, {});
+    renderWithProviders(<UsersPage />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Désactiver' }))[1]!);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/perd l'accès tout de suite/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Désactiver' }));
+
+    await waitFor(() => expect(api.history.patch).toHaveLength(1));
+    expect(JSON.parse(api.history.patch[0]?.data as string)).toEqual({ active: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.history.get.filter((call) => call.url?.startsWith('/users?')).length).toBeGreaterThan(1);
+  });
+
+  it('reactivates an account, and says when the last administrator cannot go', async () => {
+    api.onPatch('/users/old').reply(200, {});
+    api.onPatch('/users/leila').reply(409, { message: 'last admin' });
+    renderWithProviders(<UsersPage />);
+    await screen.findByText('Leila Trabelsi');
+
+    fireEvent.change(screen.getByLabelText('État'), { target: { value: 'inactive' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Réactiver' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Réactiver' }));
+    await waitFor(() => expect(api.history.patch).toHaveLength(1));
+    expect(JSON.parse(api.history.patch[0]?.data as string)).toEqual({ active: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.change(screen.getByLabelText('État'), { target: { value: 'active' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Désactiver' })[0]!);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText(/dernier administrateur actif/)).toBeTruthy();
   });
 
   it('sets someone’s accesses: a profile on a list of worksites, another on all', async () => {
