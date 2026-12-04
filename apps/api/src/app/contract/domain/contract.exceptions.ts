@@ -4,9 +4,9 @@ import { DomainErrorKind, DomainException } from '@shared/domain/domain.exceptio
 export class InvalidContractItemException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 
-  constructor(field: string, code = 'form.errors.required') {
-    const message = code === 'form.errors.required' ? `The item's ${field} cannot be empty` : `The item's ${field} is not valid`;
-    super(message, [{ field, code, message }]);
+  constructor(field: string) {
+    const message = `The item's ${field} cannot be empty`;
+    super(message, [{ field, code: 'form.errors.required', message }]);
   }
 }
 
@@ -20,16 +20,6 @@ export class PriceWithoutBudgetException extends DomainException {
   constructor() {
     const message = 'Setting a price needs to see the worksite’s prices';
     super(message, [{ field: 'unitPrice', code: 'form.errors.priceNeedsBudget', message }]);
-  }
-}
-
-/** Worth more than can be added up to the millime: a typing error, surely. */
-export class ItemValueTooLargeException extends DomainException {
-  readonly kind: DomainErrorKind = 'invalid-input';
-
-  constructor() {
-    const message = 'Quantity × price is beyond what can be counted to the millime';
-    super(message, [{ field: 'contractQuantity', code: 'form.errors.valueTooLarge', message }]);
   }
 }
 

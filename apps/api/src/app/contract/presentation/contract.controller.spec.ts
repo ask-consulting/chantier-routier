@@ -1,7 +1,7 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
+import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import {
@@ -33,8 +33,6 @@ import {
   ContractItemMeasuredException,
   DuplicateContractItemShareException,
   InvalidQuantityEntryException,
-  InvalidContractItemException,
-  ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
@@ -215,24 +213,23 @@ describe('ContractController — money', () => {
     expect(shown).not.toHaveProperty('unitPrice');
   });
 
-  it('refuses a value beyond what counts to the millime, on creation and on change', async () => {
-    const huge = { ...newItem, contractQuantity: 99_999_999_999, unitPrice: 1_000_000_000_000 };
-    await expect(controller().create('org-1', manager, 'ws-1', huge)).rejects.toBeInstanceOf(ItemValueTooLargeException);
-    // The change is checked against what it leaves: the stored quantity, the new price.
-    port.findItem.mockResolvedValueOnce({ ...item, contractQuantity: 99_999_999_999 });
-    await expect(controller().update('org-1', manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
-      ItemValueTooLargeException,
-    );
-    expect(port.createItem).not.toHaveBeenCalled();
-    expect(port.updateItem).not.toHaveBeenCalled();
-  });
+  it('answers a change of quantity the same at any stored price', async () => {
+    const answers: unknown[] = [];
+    for (const unitPrice of [1, CONTRACT_UNIT_PRICE_MAX]) {
+      port.findItem.mockResolvedValueOnce({ ...item, unitPrice });
+      port.updateItem.mockResolvedValueOnce({ ...item, unitPrice, contractQuantity: CONTRACT_QUANTITY_MAX });
+      answers.push(await controller().update('org-1', foreman, 'ci-1', { contractQuantity: CONTRACT_QUANTITY_MAX }));
+    }
+    expect(answers[0]).toEqual(answers[1]);
 
-  it('names no amount when refusing a too large value to whoever reads no prices', async () => {
-    port.findItem.mockResolvedValueOnce({ ...item, unitPrice: 1_000_000_000_000 });
-    const refused = controller().update('org-1', foreman, 'ci-1', { contractQuantity: 99_999_999_999 });
-    await expect(refused).rejects.toBeInstanceOf(InvalidContractItemException);
-    await expect(refused).rejects.not.toBeInstanceOf(ItemValueTooLargeException);
-    expect(port.updateItem).not.toHaveBeenCalled();
+    // Measured already: the same 409 at any price.
+    for (const unitPrice of [1, CONTRACT_UNIT_PRICE_MAX]) {
+      port.findItem.mockResolvedValueOnce({ ...item, unitPrice });
+      port.updateItem.mockResolvedValueOnce(null);
+      await expect(
+        controller().update('org-1', foreman, 'ci-1', { contractQuantity: CONTRACT_QUANTITY_MAX }),
+      ).rejects.toBeInstanceOf(ContractItemMeasuredException);
+    }
   });
 });
 

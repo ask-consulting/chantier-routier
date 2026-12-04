@@ -19,6 +19,7 @@ import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
   CONTRACT_ITEM_UNIT_MAX,
+  CONTRACT_QUANTITY_MAX,
   CONTRACT_UNIT_PRICE_MAX,
   ICreateContractItem,
   ICorrectQuantity,
@@ -64,7 +65,7 @@ export class CreateContractItemDto implements ICreateContractItem {
   @ApiProperty({ description: 'The quantity of the contract, up to three decimals', example: 1850 })
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   contractQuantity: number;
 }
 
@@ -97,7 +98,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
   @ApiPropertyOptional()
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   @IsOptional()
   contractQuantity?: number;
 }
@@ -110,7 +111,7 @@ export class TaskContractItemShareDto implements ITaskContractItemShare {
   @ApiProperty({ description: 'The part of the item this task carries', example: 600 })
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   plannedQuantity: number;
 }
 

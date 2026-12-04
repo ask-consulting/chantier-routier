@@ -1,13 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, IQuantityCorrection, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
   ContractItemMeasuredException,
-  InvalidContractItemException,
-  ItemValueTooLargeException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
@@ -65,10 +63,8 @@ export class CreateContractItemHandler implements ICommandHandler<CreateContract
     if (data.unitPrice !== undefined && !withPrices) {
       throw new PriceWithoutBudgetException();
     }
+    // Within the schedule's bounds, any value adds up to the millime.
     const priced = { ...data, unitPrice: data.unitPrice ?? 0 };
-    if (!isSafeValue(priced.contractQuantity, priced.unitPrice)) {
-      throw new ItemValueTooLargeException();
-    }
     return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(priced)), withPrices);
   }
 }
@@ -87,11 +83,7 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     if (data.unitPrice !== undefined && !prices) {
       throw new PriceWithoutBudgetException();
     }
-    const quantity = data.contractQuantity ?? existing.contractQuantity;
-    if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
-      // The amount is named only to whoever reads the prices.
-      throw prices ? new ItemValueTooLargeException() : new InvalidContractItemException('contractQuantity', 'form.errors.invalid');
-    }
+    // Within the schedule's bounds, any value adds up to the millime.
     // The past does not move: once measured, the price and the contract's
     // quantity change through an amendment. The words stay editable.
     const frozen = data.unitPrice !== undefined || data.contractQuantity !== undefined;
