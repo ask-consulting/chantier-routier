@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { translated, type IPurchaseOrder } from '@chantia/shared';
 import { Alert, Button, Dialog, Field } from '@/shared/ui';
+import { ApiError } from '@/shared/api/http-client';
 import type { Locale } from '@/shared/i18n/config';
 import { useRecordDelivery } from '../api/purchase.queries';
 import { today, typed } from './typed';
@@ -40,6 +41,16 @@ export function ReceiveDeliveryDialog({
     .filter(({ text }) => text.trim() !== '')
     .map(({ line, text }) => ({ orderLineId: line.id, quantity: typed(text, 0) }));
   const valid = received.length > 0 && received.every((entry) => entry.quantity !== null && entry.quantity > 0);
+
+  // The API says why it refused: the order closed meanwhile, a date ahead, a line.
+  const refused = record.error instanceof ApiError ? record.error.fields?.[0] : undefined;
+  const why = refused?.code.startsWith('purchases.errors.')
+    ? t(`errors.${refused.code.slice('purchases.errors.'.length)}`)
+    : refused?.field === 'deliveredOn'
+      ? t('errors.deliveredOn')
+      : refused?.field.startsWith('lines.')
+        ? t('errors.receivedLine')
+        : t('receiveFailed');
 
   const submit = () =>
     record.mutate(
@@ -79,7 +90,7 @@ export function ReceiveDeliveryDialog({
             {t('allTheRest')}
           </Button>
         </div>
-        {record.isError && <Alert tone="danger">{t('receiveFailed')}</Alert>}
+        {record.isError && <Alert tone="danger">{why}</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('deliveredOn')} type="date" required value={deliveredOn} onChange={(event) => setDeliveredOn(event.target.value)} />
           <Field label={t('noteNumber')} maxLength={60} value={noteNumber} onChange={(event) => setNoteNumber(event.target.value)} />

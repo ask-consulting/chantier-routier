@@ -183,4 +183,23 @@ describe('PurchaseOrders', () => {
     expect(await dialog.findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
     expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ reason: 'Le reste vient d’ailleurs' });
   });
+
+  it('says why the API refused a delivery, and keeps three decimals at most', async () => {
+    granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
+    mock.onPost('/purchase-orders/po-1/deliveries').reply(409, {
+      message: 'no longer open',
+      errors: [{ field: 'status', code: 'purchases.errors.orderNotOpen', message: 'no longer open' }],
+    });
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Réceptionner' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const receive = dialog.getByRole('button', { name: 'Réceptionner' }) as HTMLButtonElement;
+
+    fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: '7,5004' } });
+    expect(receive.disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: '7,5' } });
+    fireEvent.click(receive);
+
+    expect(await dialog.findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
+  });
 });

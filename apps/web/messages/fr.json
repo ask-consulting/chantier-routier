@@ -744,7 +744,9 @@
     "errors": {
       "orderNotOpen": "Cette commande n’est plus ouverte : rechargez la page.",
       "orderDelivered": "Une livraison vient d’arriver : clôturez la commande plutôt que de l’annuler.",
-      "orderNotDelivered": "Rien n’est encore arrivé : annulez la commande plutôt que de la clôturer."
+      "orderNotDelivered": "Rien n’est encore arrivé : annulez la commande plutôt que de la clôturer.",
+      "deliveredOn": "La date de livraison ne peut pas être après demain.",
+      "receivedLine": "Une ligne n’est pas valable : une quantité au-dessus de zéro, trois décimales au plus."
     },
     "allTheRest": "Tout le reste est arrivé"
   },
