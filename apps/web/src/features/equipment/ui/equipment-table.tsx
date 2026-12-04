@@ -6,7 +6,8 @@ import { Badge, Button, Card, CardBody, TD, TH, THead, TRow, Table } from '@/sha
 import { CalendarIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { useEveryPermission, usePermission } from '@/features/auth';
+import { usePermission } from '@/features/auth';
+import { useMayWriteMachines } from '../model/use-may-write-machines';
 import { useEquipmentCatalog } from '../api/equipment.queries';
 import { EQUIPMENT_STATUS_TONE, findType, labelOf } from '../model/equipment-display';
 import { EquipmentActions } from './equipment-actions';
@@ -78,7 +79,7 @@ export function EquipmentList(props: RowsProps) {
 function useRowPermissions() {
   return {
     showsMoney: usePermission(Permission.BUDGET_READ),
-    canManage: useEveryPermission([Permission.EQUIPMENT_MANAGE, Permission.BUDGET_MANAGE]),
+    canManage: useMayWriteMachines(),
   };
 }
 

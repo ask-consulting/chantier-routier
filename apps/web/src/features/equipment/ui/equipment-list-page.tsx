@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, type IEquipment } from '@chantia/shared';
+import type { IEquipment } from '@chantia/shared';
 import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
-import { Can } from '@/features/auth';
 import { useEquipmentCatalog, useEquipmentList } from '../api/equipment.queries';
 import { EQUIPMENT_STATUSES, labelOf } from '../model/equipment-display';
+import { useMayWriteMachines } from '../model/use-may-write-machines';
 import {
   useEquipmentFilters,
   type CategoryFilter,
@@ -17,8 +17,6 @@ import { AssignmentsDrawer, type WorksitePicker } from './assignments-drawer';
 import { EquipmentDrawer } from './equipment-drawer';
 import { EquipmentList } from './equipment-table';
 
-/** Writing a machine means writing its price — the pair the API asks for. */
-const MANAGE = [Permission.EQUIPMENT_MANAGE, Permission.BUDGET_MANAGE];
 
 /**
  * The fleet screen — the same shape as the other lists: the four states of a
@@ -37,6 +35,7 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
   const [editing, setEditing] = useState<IEquipment | null>(null);
   const [creating, setCreating] = useState(false);
   const [planning, setPlanning] = useState<IEquipment | null>(null);
+  const mayWrite = useMayWriteMachines();
   const { data, isPending, isError, error, isPlaceholderData } = useEquipmentList(filters.params);
 
   const drawerOpen = creating || editing !== null;
@@ -52,12 +51,12 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
           {data && <span className="text-sm text-fg-muted">{data.total}</span>}
         </div>
-        <Can permission={MANAGE}>
+        {mayWrite && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             <CreateIcon className="size-4 shrink-0" aria-hidden />
             {t('create')}
           </Button>
-        </Can>
+        )}
       </header>
 
       <EquipmentDrawer
@@ -134,11 +133,11 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
           title={t('emptyTitle')}
           description={t('emptyDescription')}
           action={
-            <Can permission={MANAGE}>
+            mayWrite && (
               <Button variant="primary" onClick={() => setCreating(true)}>
                 {t('create')}
               </Button>
-            </Can>
+            )
           }
         />
       )}
