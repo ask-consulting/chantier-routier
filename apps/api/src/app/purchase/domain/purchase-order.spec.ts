@@ -3,7 +3,7 @@ import { MaterialUnit } from '@chantia/shared';
 import { NewPurchaseOrder } from './purchase-order';
 import { InvalidPurchaseOrderException } from './purchase-order.exceptions';
 
-const gravel = { material: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.T, quantity: 12.5, unitPrice: 18333 };
+const gravel = { material: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.TONNE, quantity: 12.5, unitPrice: 18333 };
 const base = {
   id: 'po-1',
   organizationId: 'org-1',

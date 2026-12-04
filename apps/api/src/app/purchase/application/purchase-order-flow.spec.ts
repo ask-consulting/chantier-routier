@@ -16,7 +16,7 @@ function port(overrides: Partial<PurchaseOrderPort> = {}): PurchaseOrderPort {
   return {
     findSupplier: vi.fn(async () => ({ id: 's-1' })),
     resolveMaterial: vi.fn(async (id: string) =>
-      id === 'own' ? { ref: { materialId: 'own' }, unit: MaterialUnit.M3 } : { ref: { catalogMaterialId: id }, unit: MaterialUnit.T },
+      id === 'own' ? { ref: { materialId: 'own' }, unit: MaterialUnit.CUBIC_METRE } : { ref: { catalogMaterialId: id }, unit: MaterialUnit.TONNE },
     ),
     issue: vi.fn(async () => stored),
     findById: vi.fn(async () => stored),
@@ -42,8 +42,8 @@ describe('IssuePurchaseOrderHandler', () => {
 
     const [order, year] = vi.mocked(orders.issue).mock.calls[0];
     expect(order.lines.map((line) => [line.material, line.unit, line.lineTotal])).toEqual([
-      [{ catalogMaterialId: 'gravel' }, MaterialUnit.T, 229163],
-      [{ materialId: 'own' }, MaterialUnit.M3, 100000],
+      [{ catalogMaterialId: 'gravel' }, MaterialUnit.TONNE, 229163],
+      [{ materialId: 'own' }, MaterialUnit.CUBIC_METRE, 100000],
     ]);
     expect(order).toMatchObject({ organizationId: 'org-1', worksiteId: 'ws-1', createdById: 'u-1' });
     expect(year).toBe(new Date().getUTCFullYear());
@@ -58,7 +58,7 @@ describe('IssuePurchaseOrderHandler', () => {
   });
 
   it('names the line whose material is unknown', async () => {
-    const orders = port({ resolveMaterial: vi.fn(async (id: string) => (id === 'own' ? null : { ref: { catalogMaterialId: id }, unit: MaterialUnit.T })) });
+    const orders = port({ resolveMaterial: vi.fn(async (id: string) => (id === 'own' ? null : { ref: { catalogMaterialId: id }, unit: MaterialUnit.TONNE })) });
     await expect(
       new IssuePurchaseOrderHandler(orders).execute(new IssuePurchaseOrderCommand('org-1', 'ws-1', 'u-1', data, true)),
     ).rejects.toMatchObject({ fieldErrors: [{ field: 'lines.1.materialId' }] });

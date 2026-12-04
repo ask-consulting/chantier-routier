@@ -38,14 +38,14 @@ const order = (status = PurchaseOrderStatus.ORDERED): IPurchaseOrder => ({
   cancelledAt: null,
   cancelReason: null,
   lines: [
-    { id: 'l-1', materialId: 'gravel', labels: {}, label: null, unit: MaterialUnit.T, quantity: 12.5, unitPrice: 18333, lineTotal: 229163 },
+    { id: 'l-1', materialId: 'gravel', labels: {}, label: null, unit: MaterialUnit.TONNE, quantity: 12.5, unitPrice: 18333, lineTotal: 229163 },
   ],
   total: 229163,
 });
 
 const port: PurchaseOrderPort = {
   findSupplier: vi.fn(async () => ({ id: 's-1' })),
-  resolveMaterial: vi.fn(async () => ({ ref: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.T })),
+  resolveMaterial: vi.fn(async () => ({ ref: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.TONNE })),
   issue: vi.fn(async () => order()),
   findById: vi.fn(async () => order()),
   listForWorksite: vi.fn(async () => [order()]),

@@ -68,7 +68,7 @@ const order = NewPurchaseOrder.create({
   supplierId: 's-1',
   orderedOn: '2026-12-04',
   createdById: 'u-1',
-  lines: [{ material: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.T, quantity: 12.5, unitPrice: 18333 }],
+  lines: [{ material: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.TONNE, quantity: 12.5, unitPrice: 18333 }],
 });
 
 describe('PurchaseOrderRepository', () => {
