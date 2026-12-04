@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanNodeLevel } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -185,8 +186,26 @@ describe('WorksitePlanRepository', () => {
     await expect(repository.findTaskShape('c')).resolves.toBeNull();
   });
 
+  it('keeps a planning the contract holds on to, and rethrows anything else', async () => {
+    const restricted = new Prisma.PrismaClientKnownRequestError('restrict', {
+      code: 'P2003',
+      clientVersion: 'test',
+      meta: { modelName: 'WorksiteTask', constraint: 'fk_task_contract_items_worksite_tasks' },
+    });
+    worksiteTask.deleteMany.mockRejectedValueOnce(restricted);
+    await expect(repository.deleteAll('ws')).resolves.toBe(false);
+
+    const other = new Prisma.PrismaClientKnownRequestError('other', {
+      code: 'P2003',
+      clientVersion: 'test',
+      meta: { modelName: 'WorksiteTask', constraint: 'fk_something_else' },
+    });
+    worksiteTask.deleteMany.mockRejectedValueOnce(other);
+    await expect(repository.deleteAll('ws')).rejects.toBe(other);
+  });
+
   it('deletes and moves by what the caller can see', async () => {
-    await repository.deleteAll('ws');
+    await expect(repository.deleteAll('ws')).resolves.toBe(true);
     await repository.updateDates('t', '2026-01-01', '2026-01-02');
     await repository.updateProgress('t', 60);
 
