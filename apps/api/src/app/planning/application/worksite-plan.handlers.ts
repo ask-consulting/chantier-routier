@@ -14,6 +14,7 @@ import {
   InvalidTaskDatesException,
   TaskDatesFromChildrenException,
   WorksitePeriodRequiredException,
+  PlanHasContractItemsException,
   WorksitePlanExistsException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { NewTask, SourceNode, SourcePlan } from '../domain/plan-tree';
@@ -141,7 +142,9 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
     if (!(await this.repository.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
-    await this.repository.deleteAll(worksiteId);
+    if (!(await this.repository.deleteAll(worksiteId))) {
+      throw new PlanHasContractItemsException();
+    }
   }
 }
 

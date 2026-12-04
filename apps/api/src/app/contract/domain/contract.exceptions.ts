@@ -1,0 +1,64 @@
+import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
+
+/** A number, a label or a unit that is empty once its spaces are gone. */
+export class InvalidContractItemException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: string) {
+    const message = `The item's ${field} cannot be empty`;
+    super(message, [{ field, code: 'form.errors.required', message }]);
+  }
+}
+
+/** Two current items of one worksite never share a number. */
+export class ContractItemNumberTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Another item of this worksite already has this number';
+    super(message, [{ field: 'number', code: 'form.errors.contractItemNumberTaken', message }]);
+  }
+}
+
+/** An item the planning relies on is unlinked from its tasks first, on purpose. */
+export class ContractItemInUseException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Tasks of the planning are linked to this item';
+    super(message, [{ field: 'id', code: 'form.errors.contractItemInUse', message }]);
+  }
+}
+
+/**
+ * Items go on the lowest lines of the planning: a line with lines under it
+ * takes its quantities, and its progress, from them.
+ */
+export class TaskNotLeafException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Contract items go on the lowest lines of the planning';
+    super(message, [{ field: 'taskId', code: 'form.errors.taskNotLeaf', message }]);
+  }
+}
+
+/** A share names an item that is not a current one of the task's worksite. */
+export class UnknownContractItemException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(index: number) {
+    const message = `Share ${index + 1}: no such item on this worksite`;
+    super(message, [{ field: `items.${index}.contractItemId`, code: 'form.errors.unknownContractItem', message }]);
+  }
+}
+
+/** One share per item and task: two would be added up without anyone meaning it. */
+export class DuplicateContractItemShareException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(index: number) {
+    const message = `Share ${index + 1}: this item is already on the task`;
+    super(message, [{ field: `items.${index}.contractItemId`, code: 'form.errors.alreadyOnTask', message }]);
+  }
+}

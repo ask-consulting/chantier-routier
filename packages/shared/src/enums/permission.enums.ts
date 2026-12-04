@@ -33,6 +33,14 @@ export enum Permission {
   PURCHASE_ORDER = 'purchase:order',
 
   /**
+   * The worksite's contract schedule (bordereau): its items, and the tasks
+   * they are spread over. Prices and values stay behind `budget:read`.
+   */
+  CONTRACT_READ = 'contract:read',
+  /** Write the schedule's items, and link them to the planning's tasks. */
+  CONTRACT_MANAGE = 'contract:manage',
+
+  /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,
    * daily cost — is additionally behind `budget:read`.
    */

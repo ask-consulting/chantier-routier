@@ -28,6 +28,13 @@ export class PrismaWorksiteLocator implements WorksiteLocator {
       case 'purchaseOrder':
         return (await this.prisma.purchaseOrder.findFirst({ where: { id }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;
+      case 'contractItem':
+        return (
+          await this.prisma.contractItem.findFirst({
+            where: { id, deletedAt: null, worksite: { deletedAt: null } },
+            select: { worksiteId: true },
+          })
+        )?.worksiteId ?? null;
       case 'taskMaterial':
         return (await this.prisma.taskMaterial.findFirst({ where: { id }, ...viaTask }))?.task.worksiteId ?? null;
       case 'taskWorker':
