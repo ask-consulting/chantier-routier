@@ -265,6 +265,7 @@ model Worksite {
   timesheets           Timesheet[]
   expenses             Expense[]
   purchaseOrders       PurchaseOrder[]
+  deliveries           Delivery[]
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
@@ -1308,7 +1309,8 @@ model StoredFile {
   uploadedById   String   @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  delivery Delivery?
 
   @@unique([storageKey], map: "uq_files_storage_key")
   @@index([organizationId], map: "ix_files_organization_id")
@@ -1342,6 +1344,7 @@ model AssistantConsent {
 enum PurchaseOrderStatus {
   ordered
   cancelled
+  closed
 
   @@map("purchase_order_status")
   @@schema("public")
@@ -1365,12 +1368,16 @@ model PurchaseOrder {
   cancelledAt    DateTime?           @map("cancelled_at")
   cancelledById  String?             @map("cancelled_by_id") @db.Uuid
   cancelReason   String?             @map("cancel_reason")
+  closedAt       DateTime?           @map("closed_at")
+  closedById     String?             @map("closed_by_id") @db.Uuid
+  closeReason    String?             @map("close_reason")
   createdAt      DateTime            @default(now()) @map("created_at")
   updatedAt      DateTime            @updatedAt @map("updated_at")
 
-  worksite Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_worksites")
-  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_suppliers")
-  lines    PurchaseOrderLine[]
+  worksite   Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_worksites")
+  supplier   Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_suppliers")
+  deliveries Delivery[]
+  lines      PurchaseOrderLine[]
 
   @@unique([organizationId, year, number], map: "uq_purchase_orders_organization_id_year_number")
   @@index([worksiteId], map: "ix_purchase_orders_worksite_id")
@@ -1400,6 +1407,8 @@ model PurchaseOrderLine {
   catalogMaterial CatalogMaterial? @relation(fields: [catalogMaterialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_catalog_materials")
   material        Material?        @relation(fields: [materialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_materials")
 
+  deliveryLines DeliveryLine[]
+
   @@unique([purchaseOrderId, position], map: "uq_purchase_order_lines_purchase_order_id_position")
   @@index([organizationId], map: "ix_purchase_order_lines_organization_id")
   @@index([catalogMaterialId], map: "ix_purchase_order_lines_catalog_material_id")
@@ -1418,5 +1427,52 @@ model PurchaseOrderCounter {
 
   @@id([organizationId, year], map: "pk_purchase_order_counters")
   @@map("purchase_order_counters")
+  @@schema("public")
+}
+
+/// What arrived on site against an order, counted by whoever received it.
+/// The supplier's delivery note is its paper trail.
+model Delivery {
+  id              String   @id(map: "pk_deliveries") @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  worksiteId      String   @map("worksite_id") @db.Uuid
+  purchaseOrderId String   @map("purchase_order_id") @db.Uuid
+  deliveredOn     DateTime @map("delivered_on") @db.Date
+  /// The number printed on the supplier's delivery note.
+  noteNumber      String?  @map("note_number")
+  /// A photo of that note: a `files` row of kind `delivery_note`.
+  noteFileId      String?  @unique(map: "uq_deliveries_note_file_id") @map("note_file_id") @db.Uuid
+  notes           String?
+  /// Soft reference to `identity.app_users.id`, like other authors.
+  receivedById    String   @map("received_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  worksite      Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_deliveries_worksites")
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict, map: "fk_deliveries_purchase_orders")
+  noteFile      StoredFile?    @relation(fields: [noteFileId], references: [id], onDelete: Restrict, map: "fk_deliveries_files")
+  lines         DeliveryLine[]
+
+  @@index([organizationId], map: "ix_deliveries_organization_id")
+  @@index([worksiteId], map: "ix_deliveries_worksite_id")
+  @@index([purchaseOrderId], map: "ix_deliveries_purchase_order_id")
+  @@map("deliveries")
+  @@schema("public")
+}
+
+/// One material received, against the order line it answers.
+model DeliveryLine {
+  id                  String  @id(map: "pk_delivery_lines") @default(uuid()) @db.Uuid
+  organizationId      String  @map("organization_id") @db.Uuid
+  deliveryId          String  @map("delivery_id") @db.Uuid
+  purchaseOrderLineId String  @map("purchase_order_line_id") @db.Uuid
+  quantity            Decimal @db.Decimal(14, 3)
+
+  delivery  Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade, map: "fk_delivery_lines_deliveries")
+  orderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict, map: "fk_delivery_lines_purchase_order_lines")
+
+  @@unique([deliveryId, purchaseOrderLineId], map: "uq_delivery_lines_delivery_id_purchase_order_line_id")
+  @@index([organizationId], map: "ix_delivery_lines_organization_id")
+  @@index([purchaseOrderLineId], map: "ix_delivery_lines_purchase_order_line_id")
+  @@map("delivery_lines")
   @@schema("public")
 }

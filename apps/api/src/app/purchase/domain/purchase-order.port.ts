@@ -17,7 +17,16 @@ export interface PurchaseOrderPort {
   /** Newest first. */
   listForWorksite(worksiteId: string): Promise<IPurchaseOrder[]>;
   /** `null` when the order is not found. */
-  cancel(id: string, change: { byId: string; reason: string; at: Date }): Promise<IPurchaseOrder | null>;
+  /**
+   * Cancelled while nothing arrived, closed once something did — checked in
+   * the same statement as the write, so a delivery racing in cannot slip by.
+   * Null when the order was no longer open, or no longer in that state.
+   */
+  end(
+    id: string,
+    ending: 'cancelled' | 'closed',
+    change: { byId: string; reason: string; at: Date },
+  ): Promise<IPurchaseOrder | null>;
 }
 
 export const PURCHASE_ORDER_PORT = Symbol('PurchaseOrderPort');

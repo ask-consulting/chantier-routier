@@ -1,5 +1,6 @@
 import { PurchaseOrderStatus } from '../enums/purchase.enums';
 import { MaterialUnit } from '../enums/material.enums';
+import { LineReceipt, ReceiptStatus } from '../purchases/delivery-rules';
 import { Translations } from './equipment.interface';
 
 /**
@@ -21,6 +22,8 @@ export interface IPurchaseOrderLine {
   unitPrice?: number;
   /** `quantity × unitPrice`, rounded once. Withheld like it. */
   lineTotal?: number;
+  /** Ordered against delivered — quantities only, so shown to whoever reads the order. */
+  receipt: LineReceipt;
 }
 
 export interface IPurchaseOrder {
@@ -38,9 +41,14 @@ export interface IPurchaseOrder {
   notes: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  /** Closed once partly delivered: the rest is no longer expected. */
+  closedAt: string | null;
+  closeReason: string | null;
   lines: IPurchaseOrderLine[];
   /** The sum of the line totals. Withheld without `budget:read`. */
   total?: number;
+  /** Where the deliveries stand against the whole order. */
+  receiptStatus: ReceiptStatus;
   createdAt?: string;
 }
 
@@ -62,4 +70,46 @@ export interface ICreatePurchaseOrder {
 
 export interface ICancelPurchaseOrder {
   reason: string;
+}
+
+/** One material received, against the order line it answers. */
+export interface IDeliveryLine {
+  id: string;
+  orderLineId: string;
+  labels: Translations;
+  label: string | null;
+  unit: MaterialUnit;
+  quantity: number;
+}
+
+/**
+ * What arrived on site, against an order — counted by whoever received it.
+ * The supplier's delivery note (« bon de livraison ») is its paper trail.
+ */
+export interface IDelivery {
+  id: string;
+  worksiteId: string;
+  purchaseOrderId: string;
+  orderReference: string;
+  supplierName: string;
+  /** `YYYY-MM-DD`. */
+  deliveredOn: string;
+  /** The number printed on the supplier's delivery note, as written there. */
+  noteNumber: string | null;
+  /** A photo of that note, read through `GET /deliveries/:id/note`. */
+  hasNotePhoto: boolean;
+  notes: string | null;
+  lines: IDeliveryLine[];
+  createdAt?: string;
+}
+
+export interface ICreateDelivery {
+  /** `YYYY-MM-DD`. */
+  deliveredOn: string;
+  noteNumber?: string | null;
+  /** A file sent to the worksite as `delivery_note`, beforehand. */
+  noteFileId?: string | null;
+  notes?: string | null;
+  /** Only the lines that arrived; a quantity above zero each. */
+  lines: { orderLineId: string; quantity: number }[];
 }

@@ -69,6 +69,7 @@ export * from './costs/worksite-costs';
 export * from './clients/client-rules';
 export * from './suppliers/supplier-rules';
 export * from './purchases/purchase-rules';
+export * from './purchases/delivery-rules';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';
