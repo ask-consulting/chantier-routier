@@ -8,12 +8,13 @@ export class InvalidDeliveryException extends DomainException {
   }
 }
 
-/** Nothing is received against a cancelled order: it was never going to come. */
+/** Nothing is received against a cancelled or closed order: nothing more is expected. */
 export class DeliveryOnCancelledOrderException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
   constructor() {
-    super('This purchase order is cancelled');
+    const message = 'This purchase order is no longer open';
+    super(message, [{ field: 'status', code: 'purchases.errors.orderNotOpen', message }]);
   }
 }
 

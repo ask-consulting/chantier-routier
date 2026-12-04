@@ -41,6 +41,9 @@ export interface IPurchaseOrder {
   notes: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  /** Closed once partly delivered: the rest is no longer expected. */
+  closedAt: string | null;
+  closeReason: string | null;
   lines: IPurchaseOrderLine[];
   /** The sum of the line totals. Withheld without `budget:read`. */
   total?: number;

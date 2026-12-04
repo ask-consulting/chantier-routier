@@ -6,4 +6,6 @@
 export enum PurchaseOrderStatus {
   ORDERED = 'ordered',
   CANCELLED = 'cancelled',
+  /** Partly delivered, and the rest no longer expected. */
+  CLOSED = 'closed',
 }

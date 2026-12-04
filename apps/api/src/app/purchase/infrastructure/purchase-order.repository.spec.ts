@@ -106,12 +106,20 @@ describe('PurchaseOrderRepository', () => {
     ]);
   });
 
-  it('cancels only an order still standing — of two at once, one wins', async () => {
+  it('cancels only an open order nothing came for, closes only one something did — in the write itself', async () => {
     const { prisma, repo } = build();
-    await repo.cancel('po-1', { byId: 'u-1', reason: 'Doublon', at: new Date() });
-    expect(prisma.purchaseOrder.updateMany.mock.calls[0][0].where).toEqual({ id: 'po-1', status: 'ordered' });
+    await repo.end('po-1', 'cancelled', { byId: 'u-1', reason: 'Doublon', at: new Date() });
+    expect(prisma.purchaseOrder.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: 'po-1', status: 'ordered', deliveries: { none: {} } },
+      data: { status: 'cancelled', cancelReason: 'Doublon' },
+    });
+    await repo.end('po-1', 'closed', { byId: 'u-1', reason: 'Reste annulé', at: new Date() });
+    expect(prisma.purchaseOrder.updateMany.mock.calls[1][0]).toMatchObject({
+      where: { id: 'po-1', status: 'ordered', deliveries: { some: {} } },
+      data: { status: 'closed', closeReason: 'Reste annulé' },
+    });
 
     prisma.purchaseOrder.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(repo.cancel('po-1', { byId: 'u-1', reason: 'x', at: new Date() })).resolves.toBeNull();
+    await expect(repo.end('po-1', 'cancelled', { byId: 'u-1', reason: 'x', at: new Date() })).resolves.toBeNull();
   });
 });

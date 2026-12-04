@@ -1265,6 +1265,7 @@ model TaskMaterial {
 enum PurchaseOrderStatus {
   ordered
   cancelled
+  closed
 
   @@map("purchase_order_status")
   @@schema("public")
@@ -1288,6 +1289,9 @@ model PurchaseOrder {
   cancelledAt    DateTime?           @map("cancelled_at")
   cancelledById  String?             @map("cancelled_by_id") @db.Uuid
   cancelReason   String?             @map("cancel_reason")
+  closedAt       DateTime?           @map("closed_at")
+  closedById     String?             @map("closed_by_id") @db.Uuid
+  closeReason    String?             @map("close_reason")
   createdAt      DateTime            @default(now()) @map("created_at")
   updatedAt      DateTime            @updatedAt @map("updated_at")
 
@@ -1369,6 +1373,7 @@ model Delivery {
   noteFile      StoredFile?    @relation(fields: [noteFileId], references: [id], onDelete: Restrict, map: "fk_deliveries_files")
   lines         DeliveryLine[]
 
+  @@index([organizationId], map: "ix_deliveries_organization_id")
   @@index([worksiteId], map: "ix_deliveries_worksite_id")
   @@index([purchaseOrderId], map: "ix_deliveries_purchase_order_id")
   @@map("deliveries")
