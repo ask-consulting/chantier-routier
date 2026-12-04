@@ -10,7 +10,6 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -23,6 +22,7 @@ import {
   PLAN_LABEL_LOCALES,
   WorksiteKind,
 } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 const MAX_LABEL = 200;
 const MAX_NAME = 120;
@@ -96,7 +96,7 @@ export class CreateOrganizationPlanDto implements ICreateOrganizationPlan {
     format: 'uuid',
     description: 'Reference plan to copy',
   })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   sourceTemplateId?: string;
 

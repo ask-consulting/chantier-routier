@@ -1,6 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
@@ -14,6 +24,7 @@ import {
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 
@@ -86,7 +97,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
 
 export class TaskContractItemShareDto implements ITaskContractItemShare {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   contractItemId: string;
 
   @ApiProperty({ description: 'The part of the item this task carries', example: 600 })

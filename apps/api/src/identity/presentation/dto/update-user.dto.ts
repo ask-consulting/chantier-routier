@@ -1,6 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { IUpdateUser, UserRole } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * Email is absent on purpose: it is the login identifier, and letting it change
@@ -33,7 +41,7 @@ export class UpdateUserDto implements IUpdateUser {
   active?: boolean;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   workerId?: string | null;
 }

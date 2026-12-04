@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  carriesCompanyPrivilege,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -15,6 +16,7 @@ import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
   CallerNoLongerActiveException,
+  CompanyWideProfileException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -92,11 +94,17 @@ export class AccessService implements AccessGrants, AccessSync {
     grants: { role?: UserRole; accesses?: readonly IUserAccess[] } = {},
     tx?: Transaction,
   ): Promise<void> {
-    const adminProfiles = grants.accesses?.length
-      ? new Set((await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id))
+    // The administrator's profile, or one that changes the company: an
+    // administrator's to give.
+    const privileged = grants.accesses?.length
+      ? new Set(
+          (await this.repository.listProfiles())
+            .filter((profile) => profile.isAdmin || carriesCompanyPrivilege(profile.permissions))
+            .map((profile) => profile.id),
+        )
       : new Set<string>();
     const makesAdministrator =
-      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => adminProfiles.has(access.profileId));
+      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
     const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
       return;
@@ -173,6 +181,14 @@ export class AccessService implements AccessGrants, AccessSync {
     if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
     }
+    // What changes the company is given on every worksite, never on a list.
+    if (
+      accesses.some(
+        (access) => !access.allWorksites && carriesCompanyPrivilege(profiles.get(access.profileId)?.permissions ?? []),
+      )
+    ) {
+      throw new CompanyWideProfileException();
+    }
     if (accesses.some((access) => needsWorksite(profiles.get(access.profileId)?.permissions ?? [], access))) {
       throw new AccessWithoutWorksiteException();
     }
@@ -223,11 +239,10 @@ export class AccessService implements AccessGrants, AccessSync {
   }
 
   /**
-   * A worksite's team, written as each person's accesses: the worksite taken
-   * out of every access that named it, then put back on each member's
-   * profile. An access left on no worksite and good for nothing without one
-   * goes; one about the company stays. Everything is checked before anything
-   * is written, and written in one transaction under the administrators' lock.
+   * A worksite's team. Read, checked and written under the administrators'
+   * lock, on its transaction — nothing decided on a reading that may be stale —
+   * and only this worksite's rows are written: the route never touches another
+   * worksite, nor anything else of a person's accesses.
    */
   async setWorksiteMembers(
     caller: { id: string; organizationId: string },
@@ -235,44 +250,33 @@ export class AccessService implements AccessGrants, AccessSync {
     members: readonly { userId: string; profileId: string }[],
   ): Promise<void> {
     await this.assertCallerActive(caller.id);
-    const permissionsOf = new Map(
-      (await this.repository.listProfiles()).map((profile) => [profile.id, profile.permissions]),
-    );
-    const current = new Map((await this.repository.listUserAccesses()).map((entry) => [entry.userId, entry.accesses]));
-    const memberOf = new Map(members.map((member) => [member.userId, member.profileId]));
-
-    const changes: { userId: string; accesses: IUserAccess[] }[] = [];
-    for (const userId of new Set([...current.keys(), ...memberOf.keys()])) {
-      const before = current.get(userId) ?? [];
-      const elsewhere = before
-        .map((access) =>
-          access.allWorksites ? access : { ...access, worksiteIds: access.worksiteIds.filter((id) => id !== worksiteId) },
-        )
-        .filter((access) => !needsWorksite(permissionsOf.get(access.profileId) ?? [], access));
-      const profileId = memberOf.get(userId);
-      const after = mergeAccesses(
-        profileId ? [...elsewhere, { profileId, allWorksites: false, worksiteIds: [worksiteId] }] : elsewhere,
-      );
-      if (!sameAccesses(mergeAccesses(before), after)) {
-        changes.push({ userId, accesses: after });
-      }
-    }
-
-    for (const change of changes) {
-      // As for one person's accesses: never one's own, each checked, and the
-      // administrator's profile given or taken by an administrator only.
-      if (change.userId === caller.id) {
-        throw new OwnAccessException();
-      }
-      await this.check(change.accesses);
-      await this.assertMayManage(caller.id, change.userId, { accesses: change.accesses });
-    }
-    if (changes.length === 0) {
-      return;
-    }
+    const key = (member: { userId: string; profileId: string }) => `${member.userId}:${member.profileId}`;
     await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
-      for (const change of changes) {
-        await this.repository.replaceUserAccesses(caller.organizationId, change.userId, change.accesses, tx);
+      const before = await this.repository.worksiteMembers(worksiteId, tx);
+      const was = new Set(before.map(key));
+      const will = new Set(members.map(key));
+      const remove = before.filter((member) => !will.has(key(member)));
+      const add = members.filter((member) => !was.has(key(member)));
+
+      for (const member of [...remove, ...add]) {
+        // As for one person's accesses: never one's own line, and the
+        // administrator's profile — given or taken, or anything of an
+        // administrator's — by an administrator only.
+        if (member.userId === caller.id) {
+          throw new OwnAccessException();
+        }
+        await this.assertMayManage(
+          caller.id,
+          member.userId,
+          { accesses: [{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }] },
+          tx,
+        );
+      }
+      for (const member of add) {
+        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }]);
+      }
+      if (remove.length > 0 || add.length > 0) {
+        await this.repository.applyWorksiteMembers(caller.organizationId, worksiteId, { remove, add }, tx);
       }
     });
   }
@@ -314,14 +318,4 @@ export function mergeAccesses(accesses: readonly IUserAccess[]): IUserAccess[] {
     });
   }
   return [...byKey.values()];
-}
-
-/** The same accesses, whatever their order. */
-function sameAccesses(a: readonly IUserAccess[], b: readonly IUserAccess[]): boolean {
-  const key = (accesses: readonly IUserAccess[]) =>
-    accesses
-      .map((access) => `${access.profileId}:${access.allWorksites}:${[...access.worksiteIds].sort().join(',')}`)
-      .sort()
-      .join('|');
-  return key(a) === key(b);
 }

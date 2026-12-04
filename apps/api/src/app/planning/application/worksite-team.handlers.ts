@@ -133,10 +133,14 @@ export class SetWorksiteMembersHandler implements ICommandHandler<SetWorksiteMem
     const unique = [...new Map(members.map((member) => [member.userId, member])).values()];
     const users = unique.map((member) => member.userId);
     const profiles = [...new Set(unique.map((member) => member.profileId))];
-    if ((await this.team.findActiveUserIds(users)).length !== users.length) {
+    // Each id exactly as the database has it — not merely as many: an id that
+    // matches a row only by ignoring its case would be another string.
+    const accounts = new Set(await this.team.findActiveUserIds(users));
+    if (users.some((id) => !accounts.has(id))) {
       throw new InvalidWorksiteMembersException();
     }
-    if ((await this.team.findProfileIds(profiles)).length !== profiles.length) {
+    const known = new Set(await this.team.findProfileIds(profiles));
+    if (profiles.some((id) => !known.has(id))) {
       throw new UnknownAccessProfileException();
     }
     // Written as each person's accesses, by the access module's one path —

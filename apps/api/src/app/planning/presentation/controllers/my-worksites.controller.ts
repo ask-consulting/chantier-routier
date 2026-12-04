@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Put,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IMyWorksite, IWorksiteMember, Permission } from '@chantia/shared';
@@ -19,6 +10,7 @@ import {
   SetWorksiteMembersCommand,
 } from '../../application/worksite-plan.messages';
 import { UpdateWorksiteMembersDto } from '../dto/worksite-plan.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -48,7 +40,7 @@ export class MyWorksitesController {
   @ApiResponse({ status: 404, description: 'Unknown, or not one of the caller’s worksites' })
   async findOne(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<IMyWorksite> {
     return this.queryBus.execute<GetMyWorksiteQuery, IMyWorksite>(
       new GetMyWorksiteQuery({ id: caller.id, grant: caller.grant }, id, today()),
@@ -69,7 +61,7 @@ export class WorksiteMembersController {
   @Get()
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'Who works on a worksite, with the profile each holds on it' })
-  async find(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<IWorksiteMember[]> {
+  async find(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksiteMember[]> {
     return this.queryBus.execute<GetWorksiteMembersQuery, IWorksiteMember[]>(
       new GetWorksiteMembersQuery(worksiteId),
     );
@@ -85,7 +77,7 @@ export class WorksiteMembersController {
   async replace(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') callerId: string,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: UpdateWorksiteMembersDto,
   ): Promise<void> {
     await this.commandBus.execute(

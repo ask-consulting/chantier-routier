@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IRateChange, Permission } from '@chantia/shared';
@@ -28,6 +16,7 @@ import { GetWorkersDto } from '../dto/get-workers.dto';
 import { PaginatedWorkerResponseDto } from '../dto/paginated-worker-response.dto';
 import { UpdateWorkerDto } from '../dto/update-worker.dto';
 import { WorkerResponseDto } from '../dto/worker-response.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * The payroll: the people whose hours cost money, whether or not they can sign
@@ -77,7 +66,7 @@ export class WorkerController {
   @RequirePermissions(Permission.WORKER_READ)
   @ApiOperation({ summary: 'Get one worker' })
   @ApiResponse({ status: 200, type: WorkerResponseDto })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<WorkerResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<WorkerResponseDto> {
     const worker = await this.queryBus.execute<GetWorkerByIdQuery, Worker>(
       new GetWorkerByIdQuery(id),
     );
@@ -116,7 +105,7 @@ export class WorkerController {
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
   async update(
     @CurrentUser('id') userId: string,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorkerDto,
   ): Promise<WorkerResponseDto> {
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
@@ -132,7 +121,7 @@ export class WorkerController {
     description: 'Rates are money: `budget:read`, like the rates on the task team.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
-  async rateHistory(@Param('id', ParseUUIDPipe) id: string): Promise<IRateChange[]> {
+  async rateHistory(@Param('id', UuidPipe) id: string): Promise<IRateChange[]> {
     return this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
       new GetWorkerRateHistoryQuery(id),
     );
@@ -151,7 +140,7 @@ export class WorkerController {
   })
   @ApiResponse({ status: 204, description: 'Deleted' })
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteWorkerCommand(id));
   }
 }

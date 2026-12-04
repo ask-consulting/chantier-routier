@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -32,6 +20,7 @@ import {
   PaginatedEquipmentAssignmentResponseDto,
   UpdateEquipmentAssignmentDto,
 } from '../dto/equipment-assignment.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * Which machine is on which worksite, and when — the planning that puts a
@@ -114,7 +103,7 @@ export class EquipmentAssignmentController {
   @ApiResponse({ status: 409, description: 'Would rewrite days that already happened' })
   async update(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateEquipmentAssignmentDto,
   ): Promise<EquipmentAssignmentResponseDto> {
     const assignment = await this.commandBus.execute<
@@ -138,7 +127,7 @@ export class EquipmentAssignmentController {
   @ApiResponse({ status: 409, description: 'Already started' })
   async remove(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<void> {
     await this.commandBus.execute(
       new DeleteEquipmentAssignmentCommand(id, this.mayCorrectHistory(grant)),

@@ -107,3 +107,17 @@ export class CallerNoLongerActiveException extends DomainException {
     super('Account disabled');
   }
 }
+
+/**
+ * A profile that changes the company — accounts, profiles, its workers,
+ * clients, suppliers, fleet or materials — is given on every worksite, by an
+ * administrator: on a list of worksites, it would still reach the whole company.
+ */
+export class CompanyWideProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'This profile changes the company: give it on every worksite';
+    super(message, [{ field: 'accesses', code: 'access.errors.companyWideProfile', message }]);
+  }
+}
