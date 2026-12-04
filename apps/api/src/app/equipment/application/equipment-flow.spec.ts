@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -135,14 +136,14 @@ describe('CreateEquipmentHandler', () => {
 });
 
 describe('UpdateEquipmentHandler', () => {
-  it('retires a machine with its disposal date', async () => {
+  it('retires a machine with its disposal date — no budget right needed', async () => {
     const { repository, catalog, assignments, saved } = setup();
 
     await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
       new UpdateEquipmentCommand('eq-1', {
         status: EquipmentStatus.RETIRED,
         disposalDate: '2026-09-01',
-      }),
+      }, false),
     );
 
     expect(saved[0].dailyCostOn('2026-09-02')).toBe(0);
@@ -158,9 +159,35 @@ describe('UpdateEquipmentHandler', () => {
         new UpdateEquipmentCommand('eq-1', {
           status: EquipmentStatus.RETIRED,
           disposalDate: '2026-09-01',
-        }),
+        }, false),
       ),
     ).rejects.toBeInstanceOf(EquipmentAssignedOutsideException);
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it('moves the dates the cost is counted from only with budget:manage — a date sent back unchanged passes', async () => {
+    const { repository, catalog, assignments } = setup();
+    const handler = new UpdateEquipmentHandler(repository, catalog, assignments);
+
+    for (const change of [{ acquisitionDate: '2000-01-01' }, { contractEndDate: '2027-01-01' }]) {
+      await expect(handler.execute(new UpdateEquipmentCommand('eq-1', change, false))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(repository.save).not.toHaveBeenCalled();
+
+    await handler.execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse', acquisitionDate: '2025-03-01T00:00:00.000Z', contractEndDate: null }, false),
+    );
+    await handler.execute(new UpdateEquipmentCommand('eq-1', { acquisitionDate: '2024-01-01' }, true));
+    expect(repository.save).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a cleared acquisition date on its field — a 400, not a crash', async () => {
+    const { repository, catalog, assignments } = setup();
+    await expect(
+      new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+        new UpdateEquipmentCommand('eq-1', { acquisitionDate: null as never }, true),
+      ),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'acquisitionDate' })] });
     expect(repository.save).not.toHaveBeenCalled();
   });
 
@@ -169,7 +196,7 @@ describe('UpdateEquipmentHandler', () => {
 
     await expect(
       new UpdateEquipmentHandler(repository, catalog, assignments).execute(
-        new UpdateEquipmentCommand('eq-1', { typeId: 'spaceship' }),
+        new UpdateEquipmentCommand('eq-1', { typeId: 'spaceship' }, true),
       ),
     ).rejects.toBeInstanceOf(UnknownEquipmentTypeException);
   });
@@ -179,7 +206,7 @@ describe('UpdateEquipmentHandler', () => {
 
     await expect(
       new UpdateEquipmentHandler(repository, catalog, assignments).execute(
-        new UpdateEquipmentCommand('nope', {}),
+        new UpdateEquipmentCommand('nope', {}, true),
       ),
     ).rejects.toBeInstanceOf(ResourceNotFoundException);
   });

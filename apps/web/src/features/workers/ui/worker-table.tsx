@@ -62,7 +62,13 @@ function WorkerTable({
           <TRow key={worker.id}>
             <TD className="font-medium">{worker.name}</TD>
             <TD className="text-fg-muted">{worker.qualification ?? '—'}</TD>
-            <TD numeric>{formatAmount(worker.hourlyRate, locale, 3)}</TD>
+            <TD numeric>
+              {worker.hourlyRate === null ? (
+                <Badge tone="signal">{t('rateToSet')}</Badge>
+              ) : (
+                formatAmount(worker.hourlyRate, locale, 3)
+              )}
+            </TD>
             <TD>
               <Badge tone={workerStatusTone(worker.active)} dot>
                 {t(worker.active ? 'active' : 'inactive')}
@@ -106,9 +112,16 @@ function WorkerCards({
                 </Badge>
               </div>
 
-              <p className="text-xs text-fg-muted">
-                {t('hourlyRateValue', { amount: formatAmount(worker.hourlyRate, locale, 3) })}
-              </p>
+              {/* Absent for whoever does not read the budget everywhere: nothing said. */}
+              {worker.hourlyRate === null ? (
+                <Badge tone="signal">{t('rateToSet')}</Badge>
+              ) : (
+                worker.hourlyRate !== undefined && (
+                  <p className="text-xs text-fg-muted">
+                    {t('hourlyRateValue', { amount: formatAmount(worker.hourlyRate, locale, 3) })}
+                  </p>
+                )
+              )}
 
               <WorkerActions worker={worker} onEdit={() => onEdit(worker)} compact />
             </CardBody>
