@@ -93,28 +93,62 @@ export class InvitationRepository implements InvitationRepositoryPort {
     return count;
   }
 
-  async acceptWithPassword(invitationId: string, userId: string, passwordHash: string, at: Date): Promise<boolean> {
+  async acceptWithPassword(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    passwordHash: string,
+    at: Date,
+  ): Promise<boolean> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // The condition is the check: a cancellation, a resend (a new token),
+        // or a second acceptance that got there first leaves nothing to
+        // match, and nothing is written.
+        const { count } = await tx.invitation.updateMany({
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
+          data: { acceptedAt: at },
+        });
+        if (count !== 1) {
+          return false;
+        }
+        // The account still active at that instant: one deactivated meanwhile
+        // takes no password, opens no session — and the link is not spent.
+        const activated = await tx.user.updateMany({
+          where: { id: userId, active: true },
+          data: { passwordHash, lastLoginAt: at },
+        });
+        if (activated.count !== 1) {
+          throw new NotAccepted();
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof NotAccepted) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      // The condition is the check: a cancellation or a second acceptance that
-      // got there first leaves nothing to match, and nothing is written.
       const { count } = await tx.invitation.updateMany({
-        where: { id: invitationId, userId, acceptedAt: null, expiresAt: { gt: at } },
-        data: { acceptedAt: at },
+        where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
+        data: { tokenHash, expiresAt },
       });
       if (count !== 1) {
         return false;
       }
-      await tx.user.update({ where: { id: userId }, data: { passwordHash, lastLoginAt: at } });
+      // Any other link still out for the same person closes in the same
+      // transaction: never two live links, not even for an instant.
+      const { userId } = await tx.invitation.findUniqueOrThrow({ where: { id: invitationId }, select: { userId: true } });
+      await tx.invitation.updateMany({
+        where: { userId, id: { not: invitationId }, acceptedAt: null, expiresAt: { gt: at } },
+        data: { expiresAt: at },
+      });
       return true;
     });
-  }
-
-  async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
-    const { count } = await this.prisma.invitation.updateMany({
-      where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
-      data: { tokenHash, expiresAt },
-    });
-    return count === 1;
   }
 
   async deleteExpired(before: Date = new Date()): Promise<number> {
@@ -163,3 +197,6 @@ function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput
     ...status,
   };
 }
+
+/** Rolls the acceptance back: the account was no longer active. */
+class NotAccepted extends Error {}

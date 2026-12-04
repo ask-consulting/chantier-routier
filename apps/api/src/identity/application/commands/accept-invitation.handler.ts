@@ -82,7 +82,9 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     // invitation is still pending at that instant: one cancelled or accepted
     // since it was read above is refused like any unusable link. A refused
     // password, above, leaves the link usable.
-    if (!(await this.invitations.acceptWithPassword(invitation.id, user.id, passwordHash, new Date()))) {
+    if (
+      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date()))
+    ) {
       throw new InvalidInvitationException();
     }
     const activated = await this.users.findById(user.id);
