@@ -37,6 +37,7 @@ export interface AccessSync {
 export type WorksiteResource =
   | 'worksite'
   | 'worksiteTask'
+  | 'purchaseOrder'
   | 'taskMaterial'
   | 'taskWorker'
   | 'taskEquipment'

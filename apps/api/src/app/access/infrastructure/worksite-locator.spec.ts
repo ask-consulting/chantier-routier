@@ -10,6 +10,7 @@ const prisma = {
   taskWorker: one({ task: { worksiteId: 'D' } }),
   taskEquipment: one(null),
   worksite: one({ id: 'F' }),
+  purchaseOrder: one({ worksiteId: 'G' }),
 };
 const locator = new PrismaWorksiteLocator(prisma as unknown as TenantPrismaClient);
 
@@ -21,6 +22,7 @@ describe('PrismaWorksiteLocator', () => {
     await expect(locator.worksiteOf('taskWorker', 'tw')).resolves.toBe('D');
     await expect(locator.worksiteOf('taskEquipment', 'gone')).resolves.toBeNull();
     await expect(locator.worksiteOf('worksite', 'F')).resolves.toBe('F');
+    await expect(locator.worksiteOf('purchaseOrder', 'po')).resolves.toBe('G');
     // A worksite named in a route must be live.
     expect(prisma.worksite.findFirst).toHaveBeenCalledWith({ where: { id: 'F', deletedAt: null }, select: { id: true } });
     expect(prisma.taskWorker.findFirst).toHaveBeenCalledWith({

@@ -27,6 +27,10 @@ export enum Permission {
   /** The company's suppliers — who materials are bought from. */
   SUPPLIER_READ = 'supplier:read',
   SUPPLIER_MANAGE = 'supplier:manage',
+  /** A worksite's purchase orders. Prices stay behind `budget:read`. */
+  PURCHASE_READ = 'purchase:read',
+  /** Issue and cancel a worksite's purchase orders. */
+  PURCHASE_ORDER = 'purchase:order',
 
   /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,
