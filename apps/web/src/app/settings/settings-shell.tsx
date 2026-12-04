@@ -9,6 +9,7 @@ import {
   AccountIcon,
   BackIcon,
   ClientIcon,
+  EmailIcon,
   MaterialIcon,
   PreferencesIcon,
   RollerIcon,
@@ -31,8 +32,7 @@ interface Entry {
  * materials, who has an account, and one's own preferences.
  *
  * Each entry is gated by the permission its screen already needs: a section
- * whose page would answer 403 is not shown. Profiles and the scope of each
- * person's access land here next, under « Accès ».
+ * whose page would answer 403 is not shown.
  */
 export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] = [
   {
@@ -63,10 +63,17 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
   {
     group: 'access',
     entries: [
+      { href: '/settings/users', key: 'users', Icon: WorkerIcon, permission: Permission.USER_READ },
+      {
+        href: '/settings/profiles',
+        key: 'profiles',
+        Icon: AccountIcon,
+        permission: Permission.USER_READ,
+      },
       {
         href: '/settings/invitations',
         key: 'invitations',
-        Icon: AccountIcon,
+        Icon: EmailIcon,
         permission: Permission.USER_READ,
       },
     ],

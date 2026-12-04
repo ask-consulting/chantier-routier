@@ -1,7 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IAccessGrant, IAccessProfile, UserRole } from '@chantia/shared';
+import {
+  IAccessGrant,
+  IAccessProfile,
+  ISaveAccessProfile,
+  IUserAccess,
+  IUserAccesses,
+  UserRole,
+} from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { AccessGrants, AccessSync } from '@shared/auth';
 import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-repository.port';
+import {
+  AdminProfileLockedException,
+  LastAdministratorException,
+  OwnAccessException,
+  ProfileInUseException,
+  ProfileNameTakenException,
+  UnknownProfileException,
+  UnknownWorksiteException,
+} from '../domain/access.exceptions';
 
 /** Long enough to spare the database on a burst of requests, short enough to forget. */
 const TTL_MS = 30_000;
@@ -37,6 +54,91 @@ export class AccessService implements AccessGrants, AccessSync {
     return this.repository.listProfiles();
   }
 
+  async getProfile(id: string): Promise<IAccessProfile> {
+    const profile = await this.repository.findProfile(id);
+    if (!profile) {
+      throw new ResourceNotFoundException('AccessProfile', id);
+    }
+    return profile;
+  }
+
+  async createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+    const name = data.name.trim();
+    if (await this.repository.findProfileIdByName(name)) {
+      throw new ProfileNameTakenException(name);
+    }
+    return this.repository.createProfile(organizationId, { ...data, name });
+  }
+
+  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+    const profile = await this.getProfile(id);
+    if (profile.isAdmin) {
+      throw new AdminProfileLockedException();
+    }
+    const name = data.name.trim();
+    const holder = await this.repository.findProfileIdByName(name);
+    if (holder && holder !== id) {
+      throw new ProfileNameTakenException(name);
+    }
+    const saved = await this.repository.updateProfile(id, { ...data, name });
+    // Everybody holding it changes rights now, not in half a minute.
+    this.changed();
+    return saved;
+  }
+
+  async deleteProfile(id: string): Promise<void> {
+    const profile = await this.getProfile(id);
+    if (profile.isAdmin) {
+      throw new AdminProfileLockedException();
+    }
+    if (profile.userCount > 0) {
+      throw new ProfileInUseException(profile.userCount);
+    }
+    await this.repository.deleteProfile(id);
+  }
+
+  listUserAccesses(): Promise<IUserAccesses[]> {
+    return this.repository.listUserAccesses();
+  }
+
+  /**
+   * Sets what one person may do, and where: the list replaces theirs. One
+   * access per profile and scope — two of the same are merged. Nobody changes
+   * their own, and the company is never left without an administrator.
+   */
+  async setUserAccesses(
+    caller: { id: string; organizationId: string },
+    userId: string,
+    accesses: IUserAccess[],
+  ): Promise<void> {
+    if (caller.id === userId) {
+      throw new OwnAccessException();
+    }
+    if (!(await this.repository.isActiveUser(userId))) {
+      throw new ResourceNotFoundException('User', userId);
+    }
+    const merged = mergeAccesses(accesses);
+    const profiles = [...new Set(merged.map((access) => access.profileId))];
+    if ((await this.repository.findProfileIds(profiles)).length !== profiles.length) {
+      throw new UnknownProfileException();
+    }
+    const worksites = [...new Set(merged.flatMap((access) => access.worksiteIds))];
+    if ((await this.repository.findWorksiteIds(worksites)).length !== worksites.length) {
+      throw new UnknownWorksiteException();
+    }
+    const admins = await this.repository.findAdministrators();
+    if (admins.every((admin) => admin === userId)) {
+      const adminProfiles = (await this.repository.listProfiles())
+        .filter((profile) => profile.isAdmin)
+        .map((profile) => profile.id);
+      if (!merged.some((access) => adminProfiles.includes(access.profileId))) {
+        throw new LastAdministratorException();
+      }
+    }
+    await this.repository.replaceUserAccesses(caller.organizationId, userId, merged);
+    this.changed();
+  }
+
   async fromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void> {
     await this.repository.syncFromRole(user);
     this.changed();
@@ -46,4 +148,20 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.repository.forget(userId);
     this.changed();
   }
+}
+
+/** One access per profile and scope: worksites of two « on a list » accesses join. */
+export function mergeAccesses(accesses: readonly IUserAccess[]): IUserAccess[] {
+  const byKey = new Map<string, IUserAccess>();
+  for (const access of accesses) {
+    const key = `${access.profileId}:${access.allWorksites}`;
+    const known = byKey.get(key);
+    const worksiteIds = access.allWorksites ? [] : access.worksiteIds;
+    byKey.set(key, {
+      profileId: access.profileId,
+      allWorksites: access.allWorksites,
+      worksiteIds: [...new Set([...(known?.worksiteIds ?? []), ...worksiteIds])],
+    });
+  }
+  return [...byKey.values()];
 }

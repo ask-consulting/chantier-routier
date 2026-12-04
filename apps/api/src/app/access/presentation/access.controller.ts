@@ -1,13 +1,27 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   grantedPermissions,
   IAccessGrant,
   IAccessProfile,
+  IUserAccesses,
   Permission,
 } from '@chantia/shared';
-import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import { AccessService } from '../application/access.service';
+import { SaveAccessProfileDto, SetUserAccessesDto } from './access.dto';
 
 @ApiTags('Access')
 @ApiBearerAuth()
@@ -15,12 +29,75 @@ import { AccessService } from '../application/access.service';
 export class AccessController {
   constructor(private readonly access: AccessService) {}
 
-  /** The profiles of the company — to choose one for a member of a worksite's team. */
+  /**
+   * The profiles of the company. Open to any account: their names are what a
+   * team is built with, and they reveal nothing but what each may do.
+   */
   @Get('access-profiles')
-  @RequirePermissions(Permission.WORKSITE_MANAGE)
-  @ApiOperation({ summary: 'The access profiles of the organization' })
+  @ApiOperation({ summary: 'The access profiles of the organization, with how many hold each' })
   listProfiles(): Promise<IAccessProfile[]> {
     return this.access.listProfiles();
+  }
+
+  @Get('access-profiles/:id')
+  @ApiOperation({ summary: 'One access profile' })
+  @ApiResponse({ status: 404, description: 'Unknown, or another tenant’s' })
+  getProfile(@Param('id', ParseUUIDPipe) id: string): Promise<IAccessProfile> {
+    return this.access.getProfile(id);
+  }
+
+  @Post('access-profiles')
+  @RequirePermissions(Permission.USER_MANAGE)
+  @ApiOperation({ summary: 'Create an access profile' })
+  @ApiResponse({ status: 409, description: 'Another profile has that name' })
+  createProfile(
+    @CurrentUser('organizationId') organizationId: string,
+    @Body() dto: SaveAccessProfileDto,
+  ): Promise<IAccessProfile> {
+    return this.access.createProfile(organizationId, dto);
+  }
+
+  @Patch('access-profiles/:id')
+  @RequirePermissions(Permission.USER_MANAGE)
+  @ApiOperation({ summary: 'Rename an access profile, or change its permissions — for everybody holding it' })
+  @ApiResponse({ status: 403, description: 'The administrator profile is locked' })
+  @ApiResponse({ status: 409, description: 'Another profile has that name' })
+  updateProfile(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveAccessProfileDto,
+  ): Promise<IAccessProfile> {
+    return this.access.updateProfile(id, dto);
+  }
+
+  @Delete('access-profiles/:id')
+  @RequirePermissions(Permission.USER_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete an access profile nobody holds' })
+  @ApiResponse({ status: 403, description: 'The administrator profile is locked' })
+  @ApiResponse({ status: 409, description: 'Somebody holds it' })
+  async deleteProfile(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.access.deleteProfile(id);
+  }
+
+  @Get('user-accesses')
+  @RequirePermissions(Permission.USER_READ)
+  @ApiOperation({ summary: 'Everybody’s accesses: which profile, on which worksites' })
+  listUserAccesses(): Promise<IUserAccesses[]> {
+    return this.access.listUserAccesses();
+  }
+
+  @Put('users/:userId/accesses')
+  @RequirePermissions(Permission.USER_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Set what one person may do, and where: the list replaces theirs' })
+  @ApiResponse({ status: 403, description: 'One’s own accesses' })
+  @ApiResponse({ status: 409, description: 'It would leave no administrator' })
+  async setUserAccesses(
+    @CurrentUser() caller: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetUserAccessesDto,
+  ): Promise<void> {
+    await this.access.setUserAccesses(caller, userId, dto.accesses);
   }
 
   /** What the caller may do and where: the interface hides what would answer 403. */
