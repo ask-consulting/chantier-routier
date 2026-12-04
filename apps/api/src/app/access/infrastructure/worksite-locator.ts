@@ -61,6 +61,13 @@ export class PrismaWorksiteLocator implements WorksiteLocator {
             select: { task: { select: { worksiteId: true } } },
           })
         )?.task.worksiteId ?? null;
+      case 'quantityEntry':
+        return (
+          await this.prisma.quantityEntry.findFirst({
+            where: { id, worksite: { deletedAt: null } },
+            select: { worksiteId: true },
+          })
+        )?.worksiteId ?? null;
       case 'taskMaterial':
         return (await this.prisma.taskMaterial.findFirst({ where: ofLiveTask({ id }), ...viaTask }))?.task.worksiteId ?? null;
       case 'taskWorker':

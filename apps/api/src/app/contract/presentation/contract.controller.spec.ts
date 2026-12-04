@@ -5,20 +5,24 @@ import { ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskC
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import {
+  CorrectQuantityHandler,
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
   GetQuantitiesHandler,
+  GetQuantityCorrectionsHandler,
   GetTaskContractItemsHandler,
   RecordQuantityHandler,
   SetTaskContractItemsHandler,
   UpdateContractItemHandler,
 } from '../application/contract.handlers';
 import {
+  CorrectQuantityCommand,
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
   GetQuantitiesQuery,
+  GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
@@ -85,7 +89,9 @@ const entry: IQuantityEntry = {
   note: null,
   enteredById: 'u-1',
   createdAt: '2026-12-04T09:00:00.000Z',
+  corrections: 0,
 };
+const entryRef = { id: 'e-1', taskId: 't-1', worksiteCompleted: false, worksiteStartsOn: '2026-01-01' };
 const shareRef = {
   id: 's-1',
   taskId: 't-1',
@@ -111,6 +117,9 @@ const port = {
   findShare: vi.fn(async (..._args: unknown[]): Promise<typeof shareRef | null> => shareRef),
   recordQuantity: vi.fn(async (..._args: unknown[]) => entry),
   listQuantities: vi.fn(async (..._args: unknown[]) => [entry]),
+  findEntry: vi.fn(async (..._args: unknown[]): Promise<typeof entryRef | null> => entryRef),
+  correctQuantity: vi.fn(async (..._args: unknown[]) => entry),
+  listCorrections: vi.fn(async (..._args: unknown[]) => []),
 } satisfies ContractPort;
 
 function controller(): ContractController {
@@ -123,6 +132,8 @@ function controller(): ContractController {
     [SetTaskContractItemsCommand, new SetTaskContractItemsHandler(port)],
     [RecordQuantityCommand, new RecordQuantityHandler(port)],
     [GetQuantitiesQuery, new GetQuantitiesHandler(port)],
+    [CorrectQuantityCommand, new CorrectQuantityHandler(port)],
+    [GetQuantityCorrectionsQuery, new GetQuantityCorrectionsHandler(port)],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   return new ContractController(bus as unknown as QueryBus, bus as unknown as CommandBus);
@@ -283,6 +294,48 @@ describe('ContractController — rules', () => {
     );
     port.findShare.mockResolvedValueOnce(null);
     await expect(controller().record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('corrects an entry with its reason and who did it, cancels at 0, and keeps the rules of a new one', async () => {
+    const fixed = { doneOn: '2026-12-03', quantity: 0, reason: ' Doublon ' };
+    await expect(controller().correct('org-1', 'u-2', 'chef@ex.tn', 'e-1', fixed)).resolves.toBe(entry);
+    expect(port.correctQuantity).toHaveBeenCalledWith(
+      'org-1',
+      entryRef,
+      { doneOn: '2026-12-03', quantity: 0, pkStartM: null, pkEndM: null, reason: 'Doublon' },
+      { id: 'u-2', label: 'chef@ex.tn' },
+    );
+
+    await expect(controller().correct('org-1', 'u-2', undefined, 'e-1', { ...fixed, reason: ' ' })).rejects.toBeInstanceOf(
+      InvalidQuantityEntryException,
+    );
+    port.findEntry.mockResolvedValueOnce({ ...entryRef, worksiteCompleted: true });
+    await expect(controller().correct('org-1', 'u-2', undefined, 'e-1', fixed)).rejects.toBeInstanceOf(
+      WorksiteCompletedException,
+    );
+    port.findEntry.mockResolvedValueOnce(null);
+    await expect(controller().correct('org-1', 'u-2', undefined, 'x', fixed)).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+    // No email on the token: the account's id stands for it.
+    await controller().correct('org-1', 'u-2', undefined, 'e-1', fixed);
+    expect(port.correctQuantity).toHaveBeenLastCalledWith('org-1', entryRef, expect.anything(), { id: 'u-2', label: 'u-2' });
+  });
+
+  it('lists an entry’s corrections; 404 on an entry that is not there', async () => {
+    await expect(controller().corrections('e-1')).resolves.toEqual([]);
+    expect(port.listCorrections).toHaveBeenCalledWith('e-1');
+    port.findEntry.mockResolvedValueOnce(null);
+    await expect(controller().corrections('x')).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('guards the corrections: quantity:correct to write, contract:read to read, on the entry’s worksite', () => {
+    const reflector = new Reflector();
+    const proto = ContractController.prototype;
+    expect(reflector.get(PERMISSIONS_KEY, proto.correct)).toEqual([Permission.QUANTITY_CORRECT]);
+    expect(reflector.get(PERMISSIONS_KEY, proto.corrections)).toEqual([Permission.CONTRACT_READ]);
+    expect(reflector.get(WORKSITE_OF_KEY, proto.correct)).toMatchObject({ resource: 'quantityEntry' });
+    expect(reflector.get(WORKSITE_OF_KEY, proto.corrections)).toMatchObject({ resource: 'quantityEntry' });
   });
 
   it('lists a worksite’s quantities, narrowed as asked', async () => {

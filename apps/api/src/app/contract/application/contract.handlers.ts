@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, IQuantityCorrection, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
@@ -13,12 +13,14 @@ import {
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
-import { quantityEntry } from '../domain/quantity-entry';
+import { quantityCorrection, quantityEntry } from '../domain/quantity-entry';
 import {
+  CorrectQuantityCommand,
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
   GetQuantitiesQuery,
+  GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
@@ -175,5 +177,39 @@ export class GetQuantitiesHandler implements IQueryHandler<GetQuantitiesQuery> {
 
   execute({ worksiteId, filter }: GetQuantitiesQuery): Promise<IQuantityEntry[]> {
     return this.contract.listQuantities(worksiteId, filter);
+  }
+}
+
+/**
+ * A recorded quantity, as it should have been — or cancelled, at 0 — with the
+ * reason, kept with what it said before. The task's progress follows. An item
+ * whose quantities are all cancelled stays measured: its price moves by an
+ * amendment, as before.
+ */
+@CommandHandler(CorrectQuantityCommand)
+export class CorrectQuantityHandler implements ICommandHandler<CorrectQuantityCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, entryId, corrector, data }: CorrectQuantityCommand): Promise<IQuantityEntry> {
+    const entry = await this.contract.findEntry(entryId);
+    if (!entry) {
+      throw new ResourceNotFoundException('QuantityEntry', entryId);
+    }
+    if (entry.worksiteCompleted) {
+      throw new WorksiteCompletedException();
+    }
+    return this.contract.correctQuantity(organizationId, entry, quantityCorrection(data, entry.worksiteStartsOn), corrector);
+  }
+}
+
+@QueryHandler(GetQuantityCorrectionsQuery)
+export class GetQuantityCorrectionsHandler implements IQueryHandler<GetQuantityCorrectionsQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ entryId }: GetQuantityCorrectionsQuery): Promise<IQuantityCorrection[]> {
+    if (!(await this.contract.findEntry(entryId))) {
+      throw new ResourceNotFoundException('QuantityEntry', entryId);
+    }
+    return this.contract.listCorrections(entryId);
   }
 }

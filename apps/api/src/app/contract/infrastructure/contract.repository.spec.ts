@@ -141,6 +141,7 @@ describe('ContractRepository', () => {
       enteredById: 'u-1',
       createdAt: new Date('2026-12-04T09:00:00Z'),
       share: { taskId: 't-1', contractItemId: 'ci-1' },
+      _count: { corrections: 0 },
     });
     tx.taskContractItem.findMany.mockResolvedValueOnce([
       { id: 's-1', plannedQuantity: decimal(1000), contractItem: { unitPrice: 0n } },
