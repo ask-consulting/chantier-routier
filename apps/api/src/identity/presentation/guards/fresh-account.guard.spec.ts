@@ -25,6 +25,7 @@ function anAccount(active: boolean, passwordHash: string | null = 'hashed'): Use
     organizationId: 'org-1',
     email: 'admin@chantier.fr',
     passwordHash,
+    joinedAt: passwordHash === null ? null : new Date('2026-11-01'),
     firstName: 'Amine',
     lastName: 'Ben Salah',
     role: UserRole.ADMIN,

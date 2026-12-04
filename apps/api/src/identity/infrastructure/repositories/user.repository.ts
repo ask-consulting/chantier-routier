@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserKind, UserRole } from '@chantia/shared';
+import { isUsableAccount, UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
@@ -35,7 +35,24 @@ export class UserRepository implements UserRepositoryPort {
     @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
-  /** Sign-in runs before any tenant is known: the account of that person (one per person until PR 2b). */
+  /** Sign-in runs before any tenant is known: the usable account of that person used last. */
+  async findSignInAccount(email: string): Promise<User | null> {
+    // One query, whatever the person's accounts are, and the choice made here:
+    // the time taken says nothing of whether one of them is usable.
+    const rows = await this.prisma.user.findMany({
+      where: { person: { email: User.normalizeEmail(email) } },
+      orderBy: { createdAt: 'asc' },
+      ...WITH_PERSON,
+    });
+    const usable = rows
+      .filter((row) => isUsableAccount({ ...row, passwordHash: row.person.passwordHash }))
+      .sort((a, b) => (b.lastUsedAt?.getTime() ?? -1) - (a.lastUsedAt?.getTime() ?? -1));
+    const row = usable[0] ?? rows[0];
+    return row ? UserMapper.toDomain(row) : null;
+  }
+
+
+  /** An account at this address — in the caller's company when there is one (the tenant filter). */
   async findByEmail(email: string): Promise<User | null> {
     const row = await this.prisma.user.findFirst({
       where: { person: { email: User.normalizeEmail(email) } },
@@ -149,7 +166,10 @@ export class UserRepository implements UserRepositoryPort {
 
     const write = async (db: TenantTransaction, current: { personId: string }) => {
       if (renames) {
-        // Every company's accounts, not only this one's: the filter would hide the others.
+        // The person's row first: another company adding or removing an
+        // account of theirs waits — then every company's accounts, not only
+        // this one's (the filter would hide the others).
+        await this.prisma.lockPerson(current.personId, db);
         if ((await this.prisma.allAccountIdsOf(current.personId, db)).some((other) => other !== id)) {
           throw new PersonSharedException();
         }
@@ -208,7 +228,12 @@ export class UserRepository implements UserRepositoryPort {
       if (Object.values(person).some((value) => value !== undefined)) {
         await db.person.update({ where: { id: current.personId }, data: person });
       }
-      return db.user.update({ where: { id }, data: { workerId: changes.workerId }, ...WITH_PERSON });
+      // A sign-in is this account's last use too: the next one opens it again.
+      return db.user.update({
+        where: { id },
+        data: { workerId: changes.workerId, lastUsedAt: changes.lastLoginAt },
+        ...WITH_PERSON,
+      });
     });
     return UserMapper.toDomain(row);
   }
@@ -236,6 +261,10 @@ export class UserRepository implements UserRepositoryPort {
     }
     await this.access.keepingAnAdministrator(row.organizationId, async (tx) => {
       const db = tx as unknown as TenantTransaction;
+      // The person before the account (one order for everyone): a deletion in
+      // another company waits, then sees this one gone — the last of the two
+      // removes the person, never neither.
+      await this.prisma.lockPerson(row.personId, db);
       await db.user.delete({ where: { id } });
       await this.access.forget(id, tx);
       // Their last account anywhere — not merely the last one in this company.

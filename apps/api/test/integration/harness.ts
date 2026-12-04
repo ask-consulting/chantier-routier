@@ -8,6 +8,7 @@ import { UserRepository } from '../../src/identity/infrastructure/repositories/u
 import { AccessService } from '../../src/app/access/application/access.service';
 import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
 import { buildTenantPrismaClient } from '../../src/app/shared/prisma/tenant-prisma.client';
+import { USABLE_ACCOUNT } from '../../src/app/shared/accounts/usable-account';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 
 /**
@@ -50,6 +51,8 @@ export function harness() {
               lastName: `${index}`,
               role: account.role,
               active: account.active ?? true,
+              // A password means the account was accepted; none, an invitation.
+              joinedAt: account.password === false ? null : new Date(),
             }),
           ),
         ),
@@ -65,7 +68,7 @@ export function harness() {
       select: { userId: true },
     });
     const rows = await base.user.findMany({
-      where: { organizationId, kind: 'staff', active: true, person: { passwordHash: { not: null } }, id: { in: holders.map((h) => h.userId) } },
+      where: { organizationId, kind: 'staff', ...USABLE_ACCOUNT, id: { in: holders.map((h) => h.userId) } },
       select: { id: true },
     });
     return rows.map((row) => row.id);

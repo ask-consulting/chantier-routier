@@ -23,6 +23,7 @@ export interface AccountChanges {
 
 /** The columns `update` may write. */
 export interface AccountFieldChanges {
+  /** A sign-in: the person's time, and this account's `lastUsedAt` with it. */
   lastLoginAt?: Date;
   passwordHash?: string;
   locale?: Locale;
@@ -32,6 +33,13 @@ export interface AccountFieldChanges {
 export interface UserRepositoryPort {
   /** Lookup by login identifier. The email is expected already normalised. */
   findByEmail(email: string): Promise<User | null>;
+  /**
+   * The account a sign-in with this email opens: the usable one (active,
+   * joined, a password) used last — never a deactivated one, nor an
+   * invitation. None usable: the person's first account, so the answer stays
+   * what it was (wrong password, or a disabled account after the right one).
+   */
+  findSignInAccount(email: string): Promise<User | null>;
   findById(id: string): Promise<User | null>;
   /**
    * The account attached to an HR record, if there is one.

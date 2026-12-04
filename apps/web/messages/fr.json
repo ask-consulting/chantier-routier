@@ -1314,5 +1314,10 @@
     "pending": "Invitation en attente",
     "deactivate": "Désactiver",
     "reactivate": "Réactiver"
+  },
+  "users": {
+    "errors": {
+      "personShared": "Le nom de cette personne ne peut être modifié que par elle-même."
+    }
   }
 }

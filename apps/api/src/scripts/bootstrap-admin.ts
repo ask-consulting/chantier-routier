@@ -110,6 +110,8 @@ async function main(): Promise<void> {
         lastName,
         role: UserRole.ADMIN,
         locale: Locale.FRENCH,
+        // Created with its password by whoever runs this: joined at once.
+        joinedAt: new Date(),
       }),
     );
     console.log(`✓ Administrator created — ${admin.email}`);
