@@ -2,6 +2,8 @@
 export interface IStoredFile {
   id: string;
   worksiteId: string;
+  /** What it is for: see `FILE_KINDS`. */
+  kind: string;
   contentType: string;
   size: number;
   originalName: string;

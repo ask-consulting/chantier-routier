@@ -1232,6 +1232,9 @@ model StoredFile {
   organizationId String   @map("organization_id") @db.Uuid
   worksiteId     String   @map("worksite_id") @db.Uuid
   storageKey     String   @map("storage_key")
+  /// What it is for — `FILE_KINDS` in `@chantia/shared`. A business document
+  /// (a delivery…) is its own table, pointing at its file.
+  kind           String
   contentType    String   @map("content_type")
   size           Int
   originalName   String   @map("original_name")

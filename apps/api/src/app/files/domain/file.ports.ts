@@ -1,4 +1,4 @@
-import type { IStoredFile } from '@chantia/shared';
+import type { FileKind, IStoredFile } from '@chantia/shared';
 
 /** The bytes: put once, read through a signed URL, never listed. */
 export const BLOB_STORE = Symbol('BlobStore');
@@ -28,6 +28,7 @@ export interface StoredFileRecord extends IStoredFile {
 }
 
 export interface FileRepositoryPort {
+  findForWorksite(fileId: string, worksiteId: string, kind: string): Promise<IStoredFile | null>;
   create(record: Omit<StoredFileRecord, 'createdAt'> & { organizationId: string; uploadedById: string }): Promise<StoredFileRecord>;
   /** On a live worksite only: a deleted worksite's files are not read any more. */
   findById(id: string): Promise<StoredFileRecord | null>;
@@ -49,5 +50,11 @@ export function dispositionFor(contentType: string): 'inline' | 'attachment' {
 export const FILE_STORE = Symbol('FileStore');
 
 export interface FileStore {
-  findForWorksite(fileId: string, worksiteId: string): Promise<IStoredFile | null>;
+  /** The file, if it was sent to that worksite as that kind — a delivery cannot point at a plan. */
+  findForWorksite(fileId: string, worksiteId: string, kind: FileKind): Promise<IStoredFile | null>;
+  /**
+   * A URL that reads the file for a few minutes — for a module that serves it
+   * through its own route, once its own permission has been checked.
+   */
+  signedLink(fileId: string): Promise<{ url: string; expiresAt: string } | null>;
 }

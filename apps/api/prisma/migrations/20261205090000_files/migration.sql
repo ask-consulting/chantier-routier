@@ -5,6 +5,7 @@ CREATE TABLE "public"."files" (
     "organization_id" UUID NOT NULL,
     "worksite_id" UUID NOT NULL,
     "storage_key" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
     "content_type" TEXT NOT NULL,
     "size" INTEGER NOT NULL,
     "original_name" TEXT NOT NULL,

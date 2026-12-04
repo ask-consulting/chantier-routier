@@ -38,6 +38,24 @@ export class StorageQuotaExceededException extends DomainException {
   }
 }
 
+/** No storage on this server: production before its bucket is set up. */
+export class StorageUnavailableException extends DomainException {
+  readonly kind: DomainErrorKind = 'unavailable';
+
+  constructor() {
+    super('File storage is not configured on this server');
+  }
+}
+
+export class InvalidFileKindException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Say what the file is for: one of the known kinds';
+    super(message, [{ field: 'kind', code: 'form.errors.invalidFileKind', message }]);
+  }
+}
+
 export class MissingFileException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 

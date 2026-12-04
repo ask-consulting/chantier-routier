@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_FILE_BYTES } from '@chantia/shared';
@@ -12,10 +11,13 @@ import { displayName, GetFileLinkHandler, GetFileLinkQuery, UploadFileCommand, U
 import {
   FileTooLargeException,
   HeicNotSupportedException,
+  InvalidFileKindException,
   MissingFileException,
   StorageQuotaExceededException,
+  StorageUnavailableException,
   UnsupportedFileException,
 } from './domain/file.exceptions';
+import { FileStoreService } from './application/file-store.service';
 import { dispositionFor } from './domain/file.ports';
 import { blobStoreFor, isStorageKey, LocalBlobStore, NoBlobStore, S3BlobStore } from './infrastructure/blob-stores';
 import { FileRepository } from './infrastructure/file.repository';
@@ -38,13 +40,20 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const caller = { id: '22222222-2222-4222-8222-222222222222', organizationId: ORG };
 
 const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn() };
-const files = { create: vi.fn(), findById: vi.fn(), worksiteIsLive: vi.fn(), usedBytes: vi.fn() };
+const files = {
+  create: vi.fn(),
+  findById: vi.fn(),
+  findForWorksite: vi.fn(),
+  worksiteIsLive: vi.fn(),
+  usedBytes: vi.fn(),
+};
 const QUOTA = 1000;
 const storage = { getOrThrow: () => ({ urlTtlSeconds: 600, quotaBytes: QUOTA }) } as unknown as ConfigService;
 const upload = new UploadFileHandler(blobs, files, storage);
 const record = (over = {}) => ({
   id: 'f',
   worksiteId: WS,
+  kind: 'site_photo',
   storageKey: `${ORG}/${WS}/f`,
   contentType: 'image/jpeg',
   size: 6,
@@ -63,7 +72,7 @@ beforeEach(() => {
 
 describe('sending a file', () => {
   it('keeps it under the organization and the worksite, typed by its bytes', async () => {
-    const file = await upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: '../../bon de livraison.png' }));
+    const file = await upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: '../../bon de livraison.png', kind: 'site_photo' }));
 
     const [key, bytes, type] = blobs.put.mock.calls[0]!;
     expect(key).toMatch(new RegExp(`^${ORG}/${WS}/[0-9a-f-]{36}$`));
@@ -74,6 +83,7 @@ describe('sending a file', () => {
       id: key.split('/')[2],
       organizationId: ORG,
       worksiteId: WS,
+      kind: 'site_photo',
       contentType: 'image/jpeg',
       size: 6,
       originalName: 'bon de livraison.png',
@@ -84,8 +94,8 @@ describe('sending a file', () => {
   });
 
   it('refuses nothing, too much, an iPhone photo, and anything else', async () => {
-    const send = (bytes: Buffer | null, name = 'x') =>
-      upload.execute(new UploadFileCommand(caller, WS, bytes ? { bytes, name } : null));
+    const send = (bytes: Buffer | null, name = 'x', kind: string | null = 'site_photo') =>
+      upload.execute(new UploadFileCommand(caller, WS, bytes ? { bytes, name, kind: kind ?? undefined } : null));
     await expect(send(null)).rejects.toBeInstanceOf(MissingFileException);
     await expect(send(Buffer.alloc(0))).rejects.toBeInstanceOf(MissingFileException);
     await expect(send(Buffer.concat([JPEG, Buffer.alloc(MAX_FILE_BYTES)]))).rejects.toBeInstanceOf(FileTooLargeException);
@@ -93,13 +103,16 @@ describe('sending a file', () => {
       HeicNotSupportedException,
     );
     await expect(send(Buffer.from('MZ'), 'setup.exe')).rejects.toBeInstanceOf(UnsupportedFileException);
+    // What it is for must be said, and known.
+    await expect(send(JPEG, 'bon.jpg', null)).rejects.toBeInstanceOf(InvalidFileKindException);
+    await expect(send(JPEG, 'bon.jpg', 'toString')).rejects.toBeInstanceOf(InvalidFileKindException);
     expect(blobs.put).not.toHaveBeenCalled();
   });
 
   it('checks the worksite again before writing: another company’s, or a deleted one, is not found', async () => {
     files.worksiteIsLive.mockResolvedValue(false);
     await expect(
-      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' })),
     ).rejects.toBeInstanceOf(ResourceNotFoundException);
     expect(blobs.put).not.toHaveBeenCalled();
   });
@@ -107,24 +120,24 @@ describe('sending a file', () => {
   it('stops at the company’s quota', async () => {
     files.usedBytes.mockResolvedValue(QUOTA - JPEG.length + 1);
     await expect(
-      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' })),
     ).rejects.toBeInstanceOf(StorageQuotaExceededException);
     files.usedBytes.mockResolvedValue(QUOTA - JPEG.length);
-    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' }))).resolves.toBeTruthy();
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' }))).resolves.toBeTruthy();
   });
 
   it('refuses every file when no storage is configured', async () => {
     blobs.available = false;
     await expect(
-      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' })),
+    ).rejects.toBeInstanceOf(StorageUnavailableException);
   });
 
   it('removes the bytes when the row cannot be written', async () => {
     files.create.mockRejectedValue(new Error('db down'));
     blobs.delete.mockResolvedValue(undefined);
 
-    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' }))).rejects.toThrow(
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' }))).rejects.toThrow(
       'db down',
     );
     expect(blobs.delete).toHaveBeenCalledWith(blobs.put.mock.calls[0]![0]);
@@ -154,6 +167,12 @@ describe('reading a file', () => {
     expect(answer).toMatchObject({ id: 'f', url: 'https://bucket/signed' });
     expect(answer).not.toHaveProperty('storageKey');
     expect(Date.parse(answer.expiresAt) - Date.now()).toBeGreaterThan(590_000);
+  });
+
+  it('answers 404 for a business document’s file: its own route serves it, under its permission', async () => {
+    files.findById.mockResolvedValue(record({ kind: 'delivery_note' }));
+    await expect(link.execute(new GetFileLinkQuery('f'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(blobs.signedUrl).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a file that is not there — or not the caller’s company’s', async () => {
@@ -277,15 +296,15 @@ describe('FileRepository', () => {
       storageKey: `${ORG}/${WS}/f`,
     });
     await expect(repository.findById('f')).resolves.toMatchObject({ id: 'f' });
-    const found = await repository.findForWorksite('f', WS);
-    expect(found).toMatchObject({ id: 'f', worksiteId: WS });
+    const found = await repository.findForWorksite('f', WS, 'site_photo');
+    expect(found).toMatchObject({ id: 'f', worksiteId: WS, kind: 'site_photo' });
     expect(found).not.toHaveProperty('storageKey');
     // A deleted worksite's files are read no more.
     expect(prisma.storedFile.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'f', worksite: { deletedAt: null } } });
     expect(prisma.storedFile.findFirst.mock.calls[1]?.[0]).toEqual({
-      where: { id: 'f', worksiteId: WS, worksite: { deletedAt: null } },
+      where: { id: 'f', worksiteId: WS, kind: 'site_photo', worksite: { deletedAt: null } },
     });
-    await expect(repository.findForWorksite('f', 'other')).resolves.toBeNull();
+    await expect(repository.findForWorksite('f', 'other', 'plan')).resolves.toBeNull();
   });
 
   it('knows a live worksite, and what the company keeps', async () => {
@@ -307,13 +326,13 @@ describe('FilesController', () => {
 
   it('takes the one file of a multipart request — or none', async () => {
     const controller = new FilesController(commandBus as never, queryBus as never, blobs);
-    const part = { filename: 'bon.jpg', toBuffer: async () => JPEG };
+    const part = { filename: 'bon.jpg', fields: { kind: { value: 'plan' } }, toBuffer: async () => JPEG };
     await controller.upload(caller as never, WS, { file: async () => part } as never);
     await controller.upload(caller as never, WS, { file: async () => undefined } as never);
     await controller.upload(caller as never, WS, { file: async () => Promise.reject(new Error('not multipart')) } as never);
 
     expect(commandBus.execute.mock.calls.map((call) => (call[0] as UploadFileCommand).file)).toEqual([
-      { bytes: JPEG, name: 'bon.jpg' },
+      { bytes: JPEG, name: 'bon.jpg', kind: 'plan' },
       null,
       null,
     ]);
@@ -351,5 +370,25 @@ describe('FilesController', () => {
     const controller = new FilesController(commandBus as never, queryBus as never, blobs);
     await controller.link('f');
     expect(queryBus.execute.mock.calls[0]?.[0]).toEqual(new GetFileLinkQuery('f'));
+  });
+});
+
+describe('FileStoreService — for the modules of business documents', () => {
+  const service = new FileStoreService(blobs, files, storage);
+
+  it('checks a file was sent to a worksite as that kind', async () => {
+    files.findForWorksite.mockResolvedValue({ id: 'f' });
+    await expect(service.findForWorksite('f', WS, 'plan')).resolves.toEqual({ id: 'f' });
+    expect(files.findForWorksite).toHaveBeenCalledWith('f', WS, 'plan');
+  });
+
+  it('signs a link to any kind — the caller has checked its own permission', async () => {
+    files.findById.mockResolvedValueOnce(record({ kind: 'delivery_note' })).mockResolvedValueOnce(null);
+    blobs.signedUrl.mockResolvedValue('https://bucket/signed');
+
+    const link = await service.signedLink('f');
+    expect(link?.url).toBe('https://bucket/signed');
+    expect(blobs.signedUrl).toHaveBeenCalledWith(`${ORG}/${WS}/f`, 600, 'image/jpeg');
+    await expect(service.signedLink('gone')).resolves.toBeNull();
   });
 });

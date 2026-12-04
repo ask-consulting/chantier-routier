@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IStoredFile, IStoredFileLink, MAX_FILE_BYTES, sniffFileType } from '@chantia/shared';
+import { isFileKind, isFreeFileKind, IStoredFile, IStoredFileLink, MAX_FILE_BYTES, sniffFileType } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   FileTooLargeException,
   HeicNotSupportedException,
+  InvalidFileKindException,
   MissingFileException,
+  StorageUnavailableException,
   StorageQuotaExceededException,
   UnsupportedFileException,
 } from '../domain/file.exceptions';
@@ -18,7 +20,7 @@ export class UploadFileCommand {
   constructor(
     public readonly caller: { id: string; organizationId: string },
     public readonly worksiteId: string,
-    public readonly file: { bytes: Buffer; name: string } | null,
+    public readonly file: { bytes: Buffer; name: string; kind?: string } | null,
   ) {}
 }
 
@@ -60,10 +62,14 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
 
   async execute({ caller, worksiteId, file }: UploadFileCommand): Promise<IStoredFile> {
     if (!this.blobs.available) {
-      throw new ServiceUnavailableException('File storage is not configured on this server');
+      throw new StorageUnavailableException();
     }
     if (!file || file.bytes.length === 0) {
       throw new MissingFileException();
+    }
+    const kind = file.kind;
+    if (!isFileKind(kind)) {
+      throw new InvalidFileKindException();
     }
     if (file.bytes.length > MAX_FILE_BYTES) {
       throw new FileTooLargeException(MAX_FILE_BYTES);
@@ -79,6 +85,8 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     if (!(await this.files.worksiteIsLive(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
+    // Read, then write: two uploads at the same moment can pass the quota by a
+    // file each. A few megabytes over a limit meant for hundreds is acceptable.
     if ((await this.files.usedBytes()) + file.bytes.length > this.quotaBytes) {
       throw new StorageQuotaExceededException();
     }
@@ -92,6 +100,7 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
           id,
           organizationId: caller.organizationId,
           worksiteId,
+          kind,
           storageKey,
           contentType: type,
           size: file.bytes.length,
@@ -122,7 +131,9 @@ export class GetFileLinkHandler implements IQueryHandler<GetFileLinkQuery> {
 
   async execute({ id }: GetFileLinkQuery): Promise<IStoredFileLink> {
     const record = await this.files.findById(id);
-    if (!record) {
+    // A business document's file is served by that document's route, under its
+    // permission: here, it does not exist.
+    if (!record || !isFreeFileKind(record.kind)) {
       throw new ResourceNotFoundException('File', id);
     }
     const url = await this.blobs.signedUrl(record.storageKey, this.ttlSeconds, record.contentType);

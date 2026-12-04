@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IStoredFile } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { FileRepositoryPort, FileStore, StoredFileRecord } from '../domain/file.ports';
+import { FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
 
 type Row = {
   id: string;
   worksiteId: string;
+  kind: string;
   storageKey: string;
   contentType: string;
   size: number;
@@ -16,6 +17,7 @@ type Row = {
 const toRecord = (row: Row): StoredFileRecord => ({
   id: row.id,
   worksiteId: row.worksiteId,
+  kind: row.kind,
   storageKey: row.storageKey,
   contentType: row.contentType,
   size: row.size,
@@ -24,7 +26,7 @@ const toRecord = (row: Row): StoredFileRecord => ({
 });
 
 @Injectable()
-export class FileRepository implements FileRepositoryPort, FileStore {
+export class FileRepository implements FileRepositoryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async create(
@@ -46,9 +48,9 @@ export class FileRepository implements FileRepositoryPort, FileStore {
     return (await this.prisma.storedFile.aggregate({ _sum: { size: true } }))._sum.size ?? 0;
   }
 
-  async findForWorksite(fileId: string, worksiteId: string): Promise<IStoredFile | null> {
+  async findForWorksite(fileId: string, worksiteId: string, kind: string): Promise<IStoredFile | null> {
     const row = await this.prisma.storedFile.findFirst({
-      where: { id: fileId, worksiteId, worksite: { deletedAt: null } },
+      where: { id: fileId, worksiteId, kind, worksite: { deletedAt: null } },
     });
     if (!row) {
       return null;

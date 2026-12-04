@@ -9,11 +9,22 @@ import { FileTooLargeException, MissingFileException } from '../domain/file.exce
 import { BLOB_STORE, BlobStore, dispositionFor } from '../domain/file.ports';
 
 type MultipartRequest = FastifyRequest & {
-  file?: () => Promise<{ filename: string; toBuffer: () => Promise<Buffer> } | undefined>;
+  file?: () => Promise<
+    | { filename: string; fields?: Record<string, unknown>; toBuffer: () => Promise<Buffer> }
+    | undefined
+  >;
 };
 
-/** The one file of a multipart request, whole — or null when there is none. */
-async function receive(request: MultipartRequest): Promise<{ bytes: Buffer; name: string } | null> {
+/** A field sent before the file, as `@fastify/multipart` keeps it. */
+function fieldOf(fields: Record<string, unknown> | undefined, name: string): string | undefined {
+  const field = fields?.[name] as { value?: unknown } | undefined;
+  return typeof field?.value === 'string' ? field.value : undefined;
+}
+
+/** The one file of a multipart request, whole, and what it is for — or null when there is none. */
+async function receive(
+  request: MultipartRequest,
+): Promise<{ bytes: Buffer; name: string; kind?: string } | null> {
   let part;
   try {
     part = await request.file?.();
@@ -25,7 +36,7 @@ async function receive(request: MultipartRequest): Promise<{ bytes: Buffer; name
     return null;
   }
   try {
-    return { bytes: await part.toBuffer(), name: part.filename };
+    return { bytes: await part.toBuffer(), name: part.filename, kind: fieldOf(part.fields, 'kind') };
   } catch (error) {
     const code = (error as { code?: string }).code ?? '';
     if (code === 'FST_REQ_FILE_TOO_LARGE') {
@@ -52,9 +63,20 @@ export class FilesController {
 
   @Post('worksites/:worksiteId/files')
   @RequirePermissions(Permission.FILE_UPLOAD)
-  @ApiOperation({ summary: 'Send a photo or a document to a worksite — one file, as multipart `file`' })
+  @ApiOperation({
+    summary: 'Send a photo or a document to a worksite — multipart: `kind` first, then one `file`',
+  })
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['kind', 'file'],
+      properties: {
+        kind: { type: 'string', example: 'site_photo', description: 'What it is for: FILE_KINDS' },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
   @ApiResponse({ status: 400, description: 'No file, too large, HEIC, or not a photo, PDF or spreadsheet' })
   @ApiResponse({ status: 503, description: 'No file storage on this server' })
   async upload(
@@ -100,8 +122,11 @@ export class FilesController {
   @Get('files/:id')
   @RequirePermissions(Permission.WORKSITE_READ)
   @WorksiteOf('file')
-  @ApiOperation({ summary: 'A file, and a URL to read it for a few minutes' })
-  @ApiResponse({ status: 404, description: 'Unknown, or on a worksite the caller does not see' })
+  @ApiOperation({ summary: 'A free file (photo, plan, report), and a URL to read it for a few minutes' })
+  @ApiResponse({
+    status: 404,
+    description: 'Unknown, on a worksite the caller does not see, or a business document’s — served by its own route',
+  })
   link(@Param('id', ParseUUIDPipe) id: string): Promise<IStoredFileLink> {
     return this.queryBus.execute<GetFileLinkQuery, IStoredFileLink>(new GetFileLinkQuery(id));
   }

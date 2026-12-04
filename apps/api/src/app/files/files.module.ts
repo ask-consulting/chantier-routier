@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
 import { StorageConfig } from '@config/storage.config';
+import { FileStoreService } from './application/file-store.service';
 import { GetFileLinkHandler, UploadFileHandler } from './application/file.handlers';
 import { BLOB_STORE, FILE_REPOSITORY, FILE_STORE } from './domain/file.ports';
 import { blobStoreFor } from './infrastructure/blob-stores';
@@ -22,7 +23,7 @@ import { FilesController } from './presentation/files.controller';
     GetFileLinkHandler,
     FileRepository,
     { provide: FILE_REPOSITORY, useExisting: FileRepository },
-    { provide: FILE_STORE, useExisting: FileRepository },
+    { provide: FILE_STORE, useClass: FileStoreService },
     {
       provide: BLOB_STORE,
       inject: [ConfigService],

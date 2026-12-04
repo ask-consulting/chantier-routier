@@ -28,7 +28,7 @@ async function bootstrap(): Promise<void> {
   // One file per request, refused past the limit while it streams in rather
   // than after it has filled the memory.
   await app.register(multipart, {
-    limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0, fieldSize: 1024, parts: 1 },
+    limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 1, fieldSize: 1024, parts: 2 },
   });
 
   app.useGlobalPipes(

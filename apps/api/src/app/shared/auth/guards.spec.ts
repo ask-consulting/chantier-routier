@@ -129,7 +129,7 @@ describe('PermissionsGuard', () => {
   });
 
   it('answers 404 for a worksite of another company — even to an access on every worksite', async () => {
-    const asks = { [PERMISSIONS_KEY]: [Permission.FILE_UPLOAD] };
+    const asks = { [PERMISSIONS_KEY]: [Permission.TIMESHEET_MANAGE] };
     await expect(permissions.canActivate(contextFor(asks, lead, { worksiteId: OTHER_COMPANY }))).rejects.toThrow(
       NotFoundException,
     );
