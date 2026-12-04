@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { invitationStatusOf, isInvitationActionable } from '@chantia/shared';
+import { InvitationStatus, invitationStatusOf, isInvitationActionable } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   INVITATION_REPOSITORY_PORT,
@@ -65,6 +65,9 @@ export class CancelInvitationHandler implements ICommandHandler<CancelInvitation
     }
 
     await this.access.assertMayManage(requestedById, user.id);
-    await this.invitations.revokeOutstandingFor(invitation.userId);
+    // Conditional: accepted a moment ago, there is nothing left to cancel.
+    if ((await this.invitations.revokeOutstandingFor(invitation.userId)) === 0) {
+      throw new InvitationNotPendingException(InvitationStatus.ACCEPTED);
+    }
   }
 }

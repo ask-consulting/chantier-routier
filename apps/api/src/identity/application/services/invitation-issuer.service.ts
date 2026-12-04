@@ -8,7 +8,9 @@ import {
   NotificationLocale,
   NotificationSubject,
 } from '@notification/domain/notification.types';
+import { InvitationStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { InvitationNotPendingException } from '../../domain/exceptions/identity.exceptions';
 import { IdentityConfig } from '../../config/identity.config';
 import { Invitation } from '../../domain/entities/invitation.entity';
 import { User } from '../../domain/entities/user.entity';
@@ -88,25 +90,31 @@ export class InvitationIssuer {
       throw new ResourceNotFoundException('Organization', user.organizationId);
     }
 
-    // Any link already sent is closed first: re-inviting or resending must not
-    // leave a forwarded old link alive next to the new one. When resending, this
-    // closes the very row about to be rewritten — harmless, and it means the
-    // rule holds whichever door we came through.
-    await this.invitations.revokeOutstandingFor(user.id);
-
     const token = this.tokenIssuer.issueInvitationToken();
-    await this.invitations.save(
-      Invitation.issue({
-        // The same row when resending, so the list keeps one line per person —
-        // and the line keeps its `createdAt`, which is the date somebody was
-        // first invited rather than the date of the latest attempt.
-        id: options.replacing ?? randomUUID(),
-        userId: user.id,
-        tokenHash: token.tokenHash,
-        expiresAt: token.expiresAt,
-        invitedById,
-      }),
-    );
+    const now = new Date();
+    if (options.replacing) {
+      // The same row, so the list keeps one line per person — and its
+      // `createdAt`, the date somebody was first invited. Rewritten only while
+      // still pending: an invitation accepted a moment ago is never reopened.
+      if (!(await this.invitations.reissue(options.replacing, token.tokenHash, token.expiresAt, now))) {
+        throw new InvitationNotPendingException(InvitationStatus.ACCEPTED);
+      }
+      // Any other link still out for this person closes.
+      await this.invitations.revokeOutstandingFor(user.id, now, options.replacing);
+    } else {
+      // Any link already sent is closed first: re-inviting must not leave a
+      // forwarded old link alive next to the new one.
+      await this.invitations.revokeOutstandingFor(user.id, now);
+      await this.invitations.save(
+        Invitation.issue({
+          id: randomUUID(),
+          userId: user.id,
+          tokenHash: token.tokenHash,
+          expiresAt: token.expiresAt,
+          invitedById,
+        }),
+      );
+    }
 
     const invitationPath = `${INVITATION_PATH}/${token.token}`;
 

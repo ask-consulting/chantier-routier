@@ -81,15 +81,40 @@ export class InvitationRepository implements InvitationRepositoryPort {
     return InvitationMapper.toDomain(row);
   }
 
-  async revokeOutstandingFor(userId: string, at: Date = new Date()): Promise<void> {
+  async revokeOutstandingFor(userId: string, at: Date = new Date(), except?: string): Promise<number> {
     // Expired, not accepted, and the row is kept: it is the audit trail of who
     // invited whom and when. Marking it accepted would make it unusable too —
     // but it would also tell the invitations screen that somebody joined, which
     // is the one thing that screen exists to answer.
-    await this.prisma.invitation.updateMany({
-      where: { userId, acceptedAt: null, expiresAt: { gt: at } },
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { userId, acceptedAt: null, expiresAt: { gt: at }, ...(except ? { id: { not: except } } : {}) },
       data: { expiresAt: at },
     });
+    return count;
+  }
+
+  async acceptWithPassword(invitationId: string, userId: string, passwordHash: string, at: Date): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // The condition is the check: a cancellation or a second acceptance that
+      // got there first leaves nothing to match, and nothing is written.
+      const { count } = await tx.invitation.updateMany({
+        where: { id: invitationId, userId, acceptedAt: null, expiresAt: { gt: at } },
+        data: { acceptedAt: at },
+      });
+      if (count !== 1) {
+        return false;
+      }
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, lastLoginAt: at } });
+      return true;
+    });
+  }
+
+  async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
+      data: { tokenHash, expiresAt },
+    });
+    return count === 1;
   }
 
   async deleteExpired(before: Date = new Date()): Promise<number> {
