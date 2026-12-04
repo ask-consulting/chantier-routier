@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AccountDirectory, AccountName } from '@shared/accounts/account-directory.port';
+import { visibleIdentity } from '../mappers/visible-identity';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 
 /**
@@ -13,9 +14,20 @@ export class PrismaAccountDirectory implements AccountDirectory {
   async activeNames(accountIds: readonly string[], options: { staffOnly?: boolean } = {}): Promise<AccountName[]> {
     const rows = await this.prisma.user.findMany({
       where: { id: { in: [...new Set(accountIds)] }, active: true, ...(options.staffOnly ? { kind: 'staff' as const } : {}) },
-      select: { id: true, person: { select: { firstName: true, lastName: true } } },
-      orderBy: [{ person: { lastName: 'asc' } }, { person: { firstName: 'asc' } }],
+      select: {
+        id: true,
+        joinedAt: true,
+        invitedFirstName: true,
+        invitedLastName: true,
+        invitedLocale: true,
+        person: { select: { firstName: true, lastName: true, locale: true, lastLoginAt: true } },
+      },
     });
-    return rows.map((row) => ({ id: row.id, firstName: row.person.firstName, lastName: row.person.lastName }));
+    // The names the company may see (visibleIdentity), sorted on them — never
+    // on a name it did not type.
+    return rows
+      .map((row) => ({ id: row.id, ...visibleIdentity(row) }))
+      .map(({ id, firstName, lastName }) => ({ id, firstName, lastName }))
+      .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
   }
 }

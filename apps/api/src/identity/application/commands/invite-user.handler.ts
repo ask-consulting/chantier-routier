@@ -64,11 +64,14 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     const { organizationId, data, invitedById } = command;
 
     const email = User.normalizeEmail(data.email);
-    // Emails are unique across the whole product, not per tenant: an address
-    // already taken elsewhere is refused here too, without saying where.
+    // An account at this address here already: refused. Elsewhere is no
+    // obstacle any more (PR 2b) — and the answer says nothing of it.
     if (await this.users.findByEmail(email)) {
       throw new EmailAlreadyUsedException(email);
     }
+    // A person who already signs in elsewhere gets a second account — under
+    // the name typed here, which is all this company will see until they join.
+    const personId = await this.users.findPersonIdByEmail(email);
 
     const organization = await this.organizations.findById(organizationId);
     if (!organization) {
@@ -95,24 +98,25 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
       await this.access.check(data.accesses, { external });
     }
 
-    const user = await this.users.save(
-      User.create({
-        id: randomUUID(),
-        organizationId,
-        email,
-        // No password: the account exists, carries a role, and cannot yet
-        // authenticate. `canAuthenticate()` refuses it until acceptance.
-        passwordHash: null,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        // An outside party's role grants nothing (its accesses do) and it is
-        // nobody's worker: both stay at their neutral values.
-        role: external ? UserRole.WORKER : data.role,
-        workerId: external ? null : data.workerId,
-        locale: data.locale,
-        externalRole: data.externalRole ?? null,
-      }),
-    );
+    const draft = User.create({
+      id: randomUUID(),
+      ...(personId ? { personId } : {}),
+      organizationId,
+      email,
+      // No password: the account exists, carries a role, and cannot yet
+      // authenticate. `canAuthenticate()` refuses it until acceptance.
+      passwordHash: null,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      // An outside party's role grants nothing (its accesses do) and it is
+      // nobody's worker: both stay at their neutral values.
+      role: external ? UserRole.WORKER : data.role,
+      workerId: external ? null : data.workerId,
+      locale: data.locale,
+      externalRole: data.externalRole ?? null,
+    });
+    // The same work either way, and the same answer: no hashing, two writes.
+    const user = personId ? await this.users.addAccount(draft) : await this.users.save(draft);
 
     // Chosen with the invitation: they replace the role's base profile, given on
     // save. Not atomic with it: should this fail — unlikely once checked — the

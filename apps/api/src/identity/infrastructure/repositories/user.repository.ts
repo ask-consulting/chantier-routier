@@ -3,7 +3,6 @@ import { UserKind, UserRole } from '@chantia/shared';
 import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
-import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
@@ -15,11 +14,8 @@ import {
 import { UserMapper, WITH_PERSON } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
-import { IdentityPrismaService } from '../persistence/identity-prisma.service';
+import { AccountPageQuery, IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
-
-/** What a search may match or sort on, the person's: searched through the account, never from `people`. */
-const PERSON_FIELDS = new Set(['firstName', 'lastName', 'email']);
 
 /**
  * Accounts — a person in one company — always read with their person, and
@@ -50,6 +46,44 @@ export class UserRepository implements UserRepositoryPort {
     return row ? UserMapper.toDomain(row) : null;
   }
 
+  async findPersonIdByEmail(email: string): Promise<string | null> {
+    return this.prisma.personIdByEmail(User.normalizeEmail(email));
+  }
+
+  async addAccount(user: User): Promise<User> {
+    try {
+      const row = await this.prisma.transaction(async (tx) => {
+        const db = tx as unknown as TenantTransaction;
+        // The person's row, as a deletion elsewhere takes it: they still exist
+        // when their new account is written, or this waits and then fails.
+        await this.prisma.lockPerson(user.personId, db);
+        return db.user.create({
+          data: {
+            ...UserMapper.toAccount(user),
+            personId: user.personId,
+            invitedFirstName: user.firstName,
+            invitedLastName: user.lastName,
+            invitedLocale: user.locale,
+          },
+          ...WITH_PERSON,
+        });
+      });
+      if (user.kind === UserKind.STAFF) {
+        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      }
+      return UserMapper.toDomain(row);
+    } catch (error) {
+      // Already an account of theirs here: what an existing address answers.
+      if (isUniqueViolationOn(error, 'person_id')) {
+        throw new EmailAlreadyUsedException(user.email);
+      }
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
+      throw error;
+    }
+  }
+
   async findByEmail(email: string): Promise<User | null> {
     const row = await this.prisma.user.findFirst({
       where: { person: { email: User.normalizeEmail(email) } },
@@ -71,31 +105,32 @@ export class UserRepository implements UserRepositoryPort {
 
   async search(params: SearchParams): Promise<SearchResult<User>> {
     const { skip, take, page } = getPrismaPagination(params);
-    // No tenant clause here: the extension adds it to both queries below, on
-    // the accounts — and the person's fields are matched through them only.
-    const built = buildPrismaSearchQuery(params, 'lastName', {
-      searchableFields: ['firstName', 'lastName', 'email'],
+    const filters = params.filters ?? {};
+    // Searched and sorted on what the company may see — an invited name, not
+    // the person's (visibleIdentity) — in SQL, which names the company itself.
+    const { ids, total } = await this.prisma.accountPage({
+      search: typeof filters.search === 'string' ? filters.search : undefined,
+      role: typeof filters.role === 'string' ? filters.role : undefined,
+      active: typeof filters.active === 'boolean' ? filters.active : undefined,
+      sortField: params.sort?.field as AccountPageQuery['sortField'],
+      sortOrder: params.sort?.order,
+      skip,
+      take,
     });
-    const { OR, ...accountFilters } = built.where;
-    const where = OR ? { ...accountFilters, person: { OR } } : accountFilters;
-    const orderBy = Object.fromEntries(
-      Object.entries(built.orderBy).map(([field, order]) =>
-        PERSON_FIELDS.has(field) ? ['person', { [field]: order }] : [field, order],
-      ),
-    );
-
-    const [rows, total] = await Promise.all([
-      this.prisma.user.findMany({ where, orderBy, skip, take, ...WITH_PERSON }),
-      this.prisma.user.count({ where }),
-    ]);
-
+    // Then the rows, through the tenant-filtered client — in the page's order.
+    const rows = await this.prisma.user.findMany({ where: { id: { in: ids } }, ...WITH_PERSON });
+    const byId = new Map(rows.map((row) => [row.id, row]));
     return {
-      items: rows.map((row) => UserMapper.toDomain(row)),
+      items: ids.flatMap((id) => {
+        const row = byId.get(id);
+        return row ? [UserMapper.toDomain(row)] : [];
+      }),
       total,
       page,
       limit: take ?? total,
     };
   }
+
 
   /**
    * A new account, with its person, and only that: it gets its role's base
@@ -161,7 +196,15 @@ export class UserRepository implements UserRepositoryPort {
     const names = { firstName: changes.firstName?.trim(), lastName: changes.lastName?.trim() };
     const renames = names.firstName !== undefined || names.lastName !== undefined;
 
-    const write = async (db: TenantTransaction, current: { personId: string }) => {
+    type Current = { personId: string; joinedAt: Date | null; invitedFirstName: string | null };
+    const write = async (db: TenantTransaction, current: Current) => {
+      // An invitation under a typed name (a person not joined yet): the name
+      // is this company's own, and only it changes — the person is not theirs
+      // to rename, nor to learn about through a refusal.
+      if (renames && current.joinedAt === null && current.invitedFirstName !== null) {
+        const invited = { invitedFirstName: names.firstName, invitedLastName: names.lastName };
+        return db.user.update({ where: { id }, data: { ...account, ...invited }, ...WITH_PERSON });
+      }
       if (renames) {
         // The person's row first: another company adding or removing an
         // account of theirs waits — then every company's accounts, not only
@@ -178,7 +221,10 @@ export class UserRepository implements UserRepositoryPort {
     if (changes.role === undefined && changes.active === undefined) {
       const row = await this.prisma.transaction(async (tx) => {
         const db = tx as unknown as TenantTransaction;
-        const current = await db.user.findUnique({ where: { id }, select: { personId: true } });
+        const current = await db.user.findUnique({
+          where: { id },
+          select: { personId: true, joinedAt: true, invitedFirstName: true },
+        });
         if (!current) {
           throw new ResourceNotFoundException('User', id);
         }
