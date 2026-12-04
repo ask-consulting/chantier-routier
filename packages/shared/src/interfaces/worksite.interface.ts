@@ -80,4 +80,9 @@ export interface IWorksiteCosts {
    * count 0 in `laborCost`, which is short by that much. A count, no amount.
    */
   unratedDays: number;
+  /**
+   * Machines assigned at no price — one whose price was still to be entered
+   * when it was booked: they count 0 in `equipmentCost`. A count, no amount.
+   */
+  unpricedAssignments: number;
 }

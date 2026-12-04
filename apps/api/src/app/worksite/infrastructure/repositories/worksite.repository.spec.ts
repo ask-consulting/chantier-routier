@@ -58,7 +58,16 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     },
     expense: { findMany: vi.fn(async (..._args: unknown[]) => [{ amount: new Prisma.Decimal('150.5') }]) },
     equipmentAssignment: {
-      findMany: vi.fn(async (..._args: unknown[]) => [{ cost: new Prisma.Decimal('1350.500') }]),
+      findMany: vi.fn(async (..._args: unknown[]) => [
+        {
+          cost: new Prisma.Decimal('1350.500'),
+          pricing: { acquisitionMethod: 'short_term_rental', acquisitionDate: '2026-03-01', dailyRate: 450 },
+        },
+        {
+          cost: new Prisma.Decimal('0'),
+          pricing: { acquisitionMethod: 'cash_purchase', acquisitionDate: '2026-03-01', purchasePrice: null },
+        },
+      ]),
     },
   } as unknown as TenantPrismaClient;
 
@@ -171,7 +180,11 @@ describe('WorksiteRepository — cost inputs', () => {
     ]);
     expect(inputs.expenses).toEqual([{ amount: 150.5 }]);
     // The cost stored on each assignment — never recomputed at today's rates.
-    expect(inputs.equipment).toEqual([{ cost: 1_350.5 }]);
+    // And whether it was priced at all: a machine booked at « à saisir » costs 0.
+    expect(inputs.equipment).toEqual([
+      { cost: 1_350.5, priced: true },
+      { cost: 0, priced: false },
+    ]);
   });
 });
 
