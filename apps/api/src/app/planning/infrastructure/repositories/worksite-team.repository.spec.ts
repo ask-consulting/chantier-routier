@@ -13,7 +13,9 @@ const prisma = {
   worksite: { findMany: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
 };
-const repository = new WorksiteTeamRepository(prisma as unknown as TenantPrismaClient);
+/** Identity's directory: names come from it, never from its tables. */
+const accounts = { activeNames: vi.fn() };
+const repository = new WorksiteTeamRepository(prisma as unknown as TenantPrismaClient, accounts);
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -24,7 +26,7 @@ describe('WorksiteTeamRepository', () => {
       { userId: 'u', allWorksites: false, profile: { id: 'chef', name: 'Chef de chantier' } },
       { userId: 'gone', allWorksites: false, profile: { id: 'chef', name: 'Chef de chantier' } },
     ]);
-    prisma.user.findMany.mockResolvedValue([{ id: 'u', firstName: 'Mohamed', lastName: 'Ayari' }]);
+    accounts.activeNames.mockResolvedValue([{ id: 'u', firstName: 'Mohamed', lastName: 'Ayari' }]);
 
     await expect(repository.listMembers('ws')).resolves.toEqual([
       {
@@ -47,10 +49,8 @@ describe('WorksiteTeamRepository', () => {
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({
       OR: [{ allWorksites: true }, { worksites: { some: { worksiteId: 'ws' } } }],
     });
-    expect(prisma.user.findMany.mock.calls[0]?.[0].where).toEqual({
-      id: { in: ['u', 'gone'] },
-      active: true,
-    });
+    // The names are asked of identity, for the accounts the accesses name.
+    expect(accounts.activeNames).toHaveBeenCalledWith(['u', 'u', 'gone']);
   });
 
   it('keeps only the organization’s profiles', async () => {

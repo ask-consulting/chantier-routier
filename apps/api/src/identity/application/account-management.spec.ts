@@ -91,6 +91,11 @@ class InMemoryUsers implements UserRepositoryPort {
     return next;
   }
 
+  /** One person, one account, in these flows. */
+  async accountIdsOfPerson(id: string): Promise<string[]> {
+    return this.rows.has(id) ? [id] : [];
+  }
+
   /** Only the columns named, as the real one: activation and role are never touched. */
   async update(id: string, changes: AccountFieldChanges): Promise<User> {
     let user = this.rows.get(id);

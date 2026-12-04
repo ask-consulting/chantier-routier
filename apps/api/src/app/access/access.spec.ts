@@ -375,7 +375,7 @@ describe('AccessRepository', () => {
     // Active, and able to sign in: an invited administrator who has set no
     // password cannot act as one, and is not counted.
     expect(tx.user.count.mock.calls[0]?.[0]).toEqual({
-      where: { organizationId: 'org-1', kind: 'staff', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
+      where: { organizationId: 'org-1', kind: 'staff', active: true, person: { passwordHash: { not: null } }, id: { in: ['a', 'off'] } },
     });
   });
 
