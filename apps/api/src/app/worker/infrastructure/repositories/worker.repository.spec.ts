@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Prisma } from '@prisma/client';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
 import { WorkerMapper } from '../mappers/worker.mapper';
@@ -19,23 +18,23 @@ import { WorkerRepository } from './worker.repository';
  *      this repository at all — a soft-deleted worker only ever stops
  *      existing by never being read back. Forget the filter here and the
  *      whole scheme in `schema.prisma` and `docs/10` is decorative.
- *   4. **The Decimal rate survives a round trip.** Prisma hands one back on
+ *   4. **The rate survives a round trip.** Prisma hands a BigInt back on
  *      read and expects one on write; the mapper does both conversions.
  */
 
 function setup(rows: unknown[] = []) {
-  const findMany = vi.fn(async () => rows);
-  const count = vi.fn(async () => rows.length);
-  const findUnique = vi.fn(async () => rows[0] ?? null);
+  const findMany = vi.fn(async (..._args: unknown[]) => rows);
+  const count = vi.fn(async (..._args: unknown[]) => rows.length);
+  const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
   // Ignores what it was handed and just echoes a Decimal-shaped row: the
   // mapper's round trip is exercised on the *read* side by other tests, and
   // mixing a plain-number `create` payload into this mock would fail the
   // mapper's `.toNumber()` call for reasons that have nothing to do with what
   // each test is checking.
-  const upsert = vi.fn(async () => rows[0] ?? row());
+  const upsert = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
 
-  const historyCreate = vi.fn(async () => ({}));
-  const historyFindMany = vi.fn(async () => [] as unknown[]);
+  const historyCreate = vi.fn(async (..._args: unknown[]) => ({}));
+  const historyFindMany = vi.fn(async (..._args: unknown[]) => [] as unknown[]);
   const $transaction = vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations));
   const prisma = {
     worker: { findMany, count, findUnique, upsert },
@@ -61,9 +60,9 @@ function row(overrides: Record<string, unknown> = {}) {
     organizationId: 'org-1',
     name: 'Karim Benali',
     qualification: 'Maçon',
-    // Prisma hands back a Decimal, not a number — the mapper converts it, and
-    // this is the one place that would notice if it stopped.
-    hourlyRate: new Prisma.Decimal('18.50'),
+    // Prisma hands back a BigInt — the rate in the currency's smallest unit —
+    // and the mapper converts it: the one place that would notice if it stopped.
+    hourlyRate: BigInt(18500),
     active: true,
     deletedAt: null,
     createdAt: new Date(),
@@ -126,7 +125,7 @@ describe('WorkerRepository.search', () => {
 
     const result = await repository.search({});
 
-    expect(result.items[0].hourlyRate).toBe(18.5);
+    expect(result.items[0]?.hourlyRate).toBe(18500);
     expect(result.items[0]).toBeInstanceOf(Worker);
   });
 });
@@ -154,7 +153,7 @@ describe('WorkerRepository, the rest of the port', () => {
       id: 'worker-1',
       organizationId: 'org-1',
       name: 'Karim Benali',
-      hourlyRate: 18.5,
+      hourlyRate: 18500,
       deletedAt,
     });
 

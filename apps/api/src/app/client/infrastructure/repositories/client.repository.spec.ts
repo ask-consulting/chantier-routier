@@ -57,24 +57,24 @@ function setup(options: { existingContactIds?: string[] } = {}) {
   const calls: string[] = [];
   const tx = {
     client: {
-      upsert: vi.fn(async () => calls.push('client.upsert')),
-      findUniqueOrThrow: vi.fn(async () => clientRow()),
+      upsert: vi.fn(async (..._args: unknown[]) => calls.push('client.upsert')),
+      findUniqueOrThrow: vi.fn(async (..._args: unknown[]) => clientRow()),
     },
     clientContact: {
-      deleteMany: vi.fn(async () => calls.push('contacts.deleteMany')),
+      deleteMany: vi.fn(async (..._args: unknown[]) => calls.push('contacts.deleteMany')),
       updateMany: vi.fn(async ({ where }: { where: { id: string } }) => ({
         count: existing.has(where.id) ? 1 : 0,
       })),
-      create: vi.fn(async () => calls.push('contact.create')),
+      create: vi.fn(async (..._args: unknown[]) => calls.push('contact.create')),
     },
   };
   const prisma = {
     client: {
-      findMany: vi.fn(async () => [clientRow()]),
-      count: vi.fn(async () => 1),
-      findUnique: vi.fn(async () => clientRow()),
+      findMany: vi.fn(async (..._args: unknown[]) => [clientRow()]),
+      count: vi.fn(async (..._args: unknown[]) => 1),
+      findUnique: vi.fn(async (..._args: unknown[]) => clientRow()),
     },
-    worksite: { count: vi.fn(async () => 3) },
+    worksite: { count: vi.fn(async (..._args: unknown[]) => 3) },
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
   };
 

@@ -11,7 +11,7 @@ const existing = Supplier.create({ id: 's-1', organizationId: 'org-1', name: 'Qu
 function repository(found: Supplier | null = existing): SupplierRepositoryPort & { save: ReturnType<typeof vi.fn> } {
   return {
     search: vi.fn(),
-    findById: vi.fn(async () => found),
+    findById: vi.fn(async (..._args: unknown[]) => found),
     save: vi.fn(async (supplier: Supplier) => supplier),
   };
 }

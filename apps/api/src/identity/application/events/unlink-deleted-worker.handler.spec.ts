@@ -29,7 +29,7 @@ function linkedUser(): User {
 function setup(options: { user?: User | null; failsOn?: 'find' | 'save' } = {}) {
   const saved: User[] = [];
   const users = {
-    findByWorkerId: vi.fn(async () => {
+    findByWorkerId: vi.fn(async (..._args: unknown[]) => {
       if (options.failsOn === 'find') {
         throw new Error('base injoignable');
       }

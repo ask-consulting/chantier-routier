@@ -22,7 +22,7 @@ function setup(alreadyToday = 1) {
       saved.push(request);
       return request;
     },
-    countSince: vi.fn(async () => alreadyToday),
+    countSince: vi.fn(async (..._args: unknown[]) => alreadyToday),
   };
   const executeDetached = vi.fn();
   const handler = new CreateAccessRequestHandler(

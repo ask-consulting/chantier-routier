@@ -45,7 +45,7 @@ describe('clientNameIsComplete', () => {
 
 describe('withSinglePrimary', () => {
   it('makes the first contact primary when none is flagged', () => {
-    expect(withSinglePrimary([{ n: 1 }, { n: 2 }]).map((c) => c.isPrimary)).toEqual([true, false]);
+    expect(withSinglePrimary<{ n: number; isPrimary?: boolean }>([{ n: 1 }, { n: 2 }]).map((c) => c.isPrimary)).toEqual([true, false]);
   });
 
   it('keeps only the first flagged one when several are', () => {
