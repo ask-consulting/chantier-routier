@@ -13,6 +13,7 @@ import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders'
  *      no price, and no action is offered.
  *   2. **An order is issued with its lines**, prices in the smallest unit.
  *   3. **Cancelling asks why.**
+ *   4. **Receiving starts at what is still to come**, with no price in sight.
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
@@ -50,7 +51,18 @@ const order: IPurchaseOrder = {
   notes: null,
   cancelledAt: null,
   cancelReason: null,
-  lines: [{ id: 'l-1', materialId: 'gravel', labels: { fr: 'Gravier' }, label: null, unit: MaterialUnit.TONNE, quantity: 12.5 }],
+  lines: [
+    {
+      id: 'l-1',
+      materialId: 'gravel',
+      labels: { fr: 'Gravier' },
+      label: null,
+      unit: MaterialUnit.TONNE,
+      quantity: 12.5,
+      receipt: { ordered: 12.5, delivered: 5, remaining: 7.5, status: 'partial' },
+    },
+  ],
+  receiptStatus: 'partial',
 };
 
 let mock: MockAdapter;
@@ -121,5 +133,27 @@ describe('PurchaseOrders', () => {
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     expect(JSON.parse(mock.history.post[0].data as string)).toEqual({ reason: 'Commandée en double' });
+  });
+
+  it('receives against the order, starting at what is still to come', async () => {
+    granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
+    mock.onPost('/purchase-orders/po-1/deliveries').reply(201, {});
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    expect(await screen.findByText('Livrée en partie')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Annuler la commande' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Réceptionner' }));
+
+    const dialog = within(screen.getByRole('dialog'));
+    expect((dialog.getByLabelText('Gravier (t)') as HTMLInputElement).value).toBe('7.5');
+    expect(dialog.queryByText(/DT|TND|Prix/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText('N° du bon de livraison'), { target: { value: ' BL 4512 ' } });
+    fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: '7,5' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Réceptionner' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0].data as string)).toMatchObject({
+      noteNumber: 'BL 4512',
+      lines: [{ orderLineId: 'l-1', quantity: 7.5 }],
+    });
   });
 });

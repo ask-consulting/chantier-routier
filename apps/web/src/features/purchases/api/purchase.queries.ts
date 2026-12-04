@@ -1,12 +1,13 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ICancelPurchaseOrder, ICreatePurchaseOrder } from '@chantia/shared';
+import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
   cancelPurchaseOrder,
   fetchPurchaseOrders,
   fetchSupplierOptions,
   issuePurchaseOrder,
+  recordDelivery,
   purchaseKeys,
 } from './purchase.api';
 
@@ -30,6 +31,14 @@ export function useCancelPurchaseOrder(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: ICancelPurchaseOrder }) => cancelPurchaseOrder(id, data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
+  });
+}
+
+export function useRecordDelivery(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, data }: { orderId: string; data: ICreateDelivery }) => recordDelivery(orderId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
   });
 }

@@ -2,14 +2,18 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, PurchaseOrderStatus, translated, type IPurchaseOrder } from '@chantia/shared';
-import { Alert, Badge, Button, Card, CardBody, Dialog, EmptyState, Field, Skeleton } from '@/shared/ui';
+import { Permission, PurchaseOrderStatus, translated, type IPurchaseOrder, type ReceiptStatus } from '@chantia/shared';
+import { Alert, Badge, Button, Card, CardBody, Dialog, EmptyState, Field, Skeleton, type Tone } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { useCancelPurchaseOrder, usePurchaseOrders } from '../api/purchase.queries';
 import { PurchaseOrderDrawer, type MaterialPickerComponent } from './purchase-order-drawer';
+import { ReceiveDeliveryDialog } from './receive-delivery-dialog';
+
+/** `over` is the one to look at: more came than was ordered. */
+const RECEIPT_TONE: Record<ReceiptStatus, Tone> = { pending: 'neutral', partial: 'info', complete: 'success', over: 'signal' };
 
 export type { MaterialPickerComponent };
 
@@ -32,6 +36,8 @@ export function PurchaseOrders({
   const [cancelling, setCancelling] = useState<IPurchaseOrder | null>(null);
   // On this worksite, not anywhere: a profile may order on one site and only read on another.
   const canOrder = usePermission(Permission.PURCHASE_ORDER, worksiteId);
+  const canReceive = usePermission(Permission.DELIVERY_RECORD, worksiteId);
+  const [receiving, setReceiving] = useState<IPurchaseOrder | null>(null);
 
   const create = canOrder && (
     <Button variant="primary" onClick={() => setCreating(true)}>
@@ -46,6 +52,9 @@ export function PurchaseOrders({
 
       {creating && (
         <PurchaseOrderDrawer worksiteId={worksiteId} onClose={() => setCreating(false)} MaterialPicker={MaterialPicker} />
+      )}
+      {receiving && (
+        <ReceiveDeliveryDialog worksiteId={worksiteId} order={receiving} onClose={() => setReceiving(null)} />
       )}
       {cancelling && (
         <CancelDialog worksiteId={worksiteId} order={cancelling} onClose={() => setCancelling(null)} />
@@ -71,6 +80,9 @@ export function PurchaseOrders({
                       </span>
                       <span>{order.supplierName}</span>
                       <Badge tone={cancelled ? 'danger' : 'info'}>{t(`status.${order.status}`)}</Badge>
+                      {!cancelled && (
+                        <Badge tone={RECEIPT_TONE[order.receiptStatus]}>{t(`receipt.${order.receiptStatus}`)}</Badge>
+                      )}
                     </div>
                     {order.total !== undefined && (
                       <span className="font-semibold tabular-nums">{formatAmount(order.total, locale, 3)}</span>
@@ -89,6 +101,12 @@ export function PurchaseOrders({
                             {' · '}
                             <span className="tabular-nums">{line.quantity}</span> {line.unit}
                           </span>
+                          {line.receipt.delivered > 0 && (
+                            <span className={line.receipt.status === 'over' ? 'font-medium text-signal-on-subtle' : 'text-fg-muted'}>
+                              {' · '}
+                              {t('deliveredQuantity', { quantity: line.receipt.delivered, unit: line.unit })}
+                            </span>
+                          )}
                         </span>
                         {line.lineTotal !== undefined && (
                           <span className="tabular-nums text-fg-muted">{formatAmount(line.lineTotal, locale, 3)}</span>
@@ -99,11 +117,18 @@ export function PurchaseOrders({
                   {cancelled ? (
                     <p className="text-sm text-danger">{t('cancelledBecause', { reason: order.cancelReason ?? '' })}</p>
                   ) : (
-                    canOrder && (
-                      <div>
-                        <Button variant="ghost" size="sm" className="text-danger" onClick={() => setCancelling(order)}>
-                          {t('cancelOrder')}
-                        </Button>
+                    (canReceive || canOrder) && (
+                      <div className="flex flex-wrap gap-2">
+                        {canReceive && (
+                          <Button variant="secondary" size="sm" onClick={() => setReceiving(order)}>
+                            {t('receive')}
+                          </Button>
+                        )}
+                        {canOrder && (
+                          <Button variant="ghost" size="sm" className="text-danger" onClick={() => setCancelling(order)}>
+                            {t('cancelOrder')}
+                          </Button>
+                        )}
                       </div>
                     )
                   )}

@@ -689,7 +689,21 @@
     "cancelDescription": "La commande garde son numéro. Dites pourquoi elle est annulée.",
     "keepOrder": "Garder",
     "cancelReason": "Motif",
-    "cancelFailed": "L’annulation a échoué."
+    "cancelFailed": "L’annulation a échoué.",
+    "receive": "Réceptionner",
+    "receiveTitle": "Réception de {reference}",
+    "receiveDescription": "Comptez ce qui est arrivé. Une ligne laissée vide n’est pas arrivée.",
+    "receiveFailed": "La réception n’a pas pu être enregistrée.",
+    "deliveredOn": "Livré le",
+    "noteNumber": "N° du bon de livraison",
+    "orderedDelivered": "Commandé {ordered}, déjà livré {delivered}",
+    "deliveredQuantity": "livré {quantity} {unit}",
+    "receipt": {
+      "pending": "À livrer",
+      "partial": "Livrée en partie",
+      "complete": "Livrée",
+      "over": "Livrée en trop"
+    }
   },
   "feed": {
     "title": "Fil d'activité",

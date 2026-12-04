@@ -689,7 +689,21 @@
     "cancelDescription": "الكوموند تخلّي النومرو متاعها. قول علاش تبطّلت.",
     "keepOrder": "خلّيها",
     "cancelReason": "السبب",
-    "cancelFailed": "التبطيل ما تعدّاش."
+    "cancelFailed": "التبطيل ما تعدّاش.",
+    "receive": "استلام",
+    "receiveTitle": "استلام {reference}",
+    "receiveDescription": "احسب ما وصل. السطر الفارغ يعني أنه لم يصل.",
+    "receiveFailed": "تعذّر تسجيل الاستلام.",
+    "deliveredOn": "تاريخ التسليم",
+    "noteNumber": "رقم وصل التسليم",
+    "orderedDelivered": "المطلوب {ordered}، المُسلَّم {delivered}",
+    "deliveredQuantity": "المُسلَّم {quantity} {unit}",
+    "receipt": {
+      "pending": "في انتظار التسليم",
+      "partial": "سُلِّمت جزئيًا",
+      "complete": "سُلِّمت",
+      "over": "سُلِّمت بزيادة"
+    }
   },
   "feed": {
     "title": "آخر الأخبار",

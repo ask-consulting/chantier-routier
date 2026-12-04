@@ -1,4 +1,11 @@
-import type { ICancelPurchaseOrder, ICreatePurchaseOrder, IPurchaseOrder, ISupplier } from '@chantia/shared';
+import type {
+  ICancelPurchaseOrder,
+  ICreateDelivery,
+  ICreatePurchaseOrder,
+  IDelivery,
+  IPurchaseOrder,
+  ISupplier,
+} from '@chantia/shared';
 import { apiFetch, type Paginated } from '@/shared/api/http-client';
 
 /** The purchase order endpoints, and the only place they live. */
@@ -32,4 +39,9 @@ export function cancelPurchaseOrder(id: string, data: ICancelPurchaseOrder): Pro
  */
 export async function fetchSupplierOptions(): Promise<ISupplier[]> {
   return (await apiFetch<Paginated<ISupplier>>('/suppliers?paginated=false')).items;
+}
+
+/** What arrived against an order; the order then shows what is still to come. */
+export function recordDelivery(orderId: string, data: ICreateDelivery): Promise<IDelivery> {
+  return apiFetch<IDelivery>(`/purchase-orders/${orderId}/deliveries`, { method: 'POST', data });
 }
