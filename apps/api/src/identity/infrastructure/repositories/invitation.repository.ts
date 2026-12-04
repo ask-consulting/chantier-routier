@@ -47,7 +47,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // Both relations in the join: the invitee, whose name the screen lists,
         // and the admin who sent it. `invitedBy` became a real relation on
         // 2 September — it used to be a bare id resolved by a second query.
-        include: { user: true, invitedBy: true },
+        include: { user: { include: { person: true } }, invitedBy: { include: { person: true } } },
         // Pending first, then expired, then accepted — the default the screen
         // asks for, done in SQL rather than after the fact, so page 2 is not a
         // different sort from page 1.
@@ -114,10 +114,19 @@ export class InvitationRepository implements InvitationRepositoryPort {
         }
         // The account still active at that instant: one deactivated meanwhile
         // takes no password, opens no session — and the link is not spent.
-        const activated = await tx.user.updateMany({
-          where: { id: userId, active: true },
-          data: { passwordHash, lastLoginAt: at },
-        });
+        // The account first, on the condition that it is still active: the
+        // write takes its row, so a deactivation waits for this or is seen
+        // by it — as before people.
+        const account = await tx.user.updateMany({ where: { id: userId, active: true }, data: { updatedAt: at } });
+        // Then the password, which is the person's (PR 2a) — and only if they
+        // have none: an acceptance never replaces a password already chosen.
+        const activated =
+          account.count === 1
+            ? await tx.person.updateMany({
+                where: { accounts: { some: { id: userId, active: true } }, passwordHash: null },
+                data: { passwordHash, lastLoginAt: at },
+              })
+            : account;
         if (activated.count !== 1) {
           throw new NotAccepted();
         }
@@ -184,13 +193,16 @@ function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput
     // The tenant clause, spelled out — see the class comment.
     user: {
       organizationId: params.organizationId,
+      // The person's fields, matched through the company's account only.
       ...(search
         ? {
-            OR: [
-              { firstName: { contains: search, mode: 'insensitive' } },
-              { lastName: { contains: search, mode: 'insensitive' } },
-              { email: { contains: search, mode: 'insensitive' } },
-            ],
+            person: {
+              OR: [
+                { firstName: { contains: search, mode: 'insensitive' } },
+                { lastName: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+              ],
+            },
           }
         : {}),
     },

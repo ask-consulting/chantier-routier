@@ -36,6 +36,11 @@ export class User {
      * that says which. Every wither below carries it over.
      */
     public readonly externalRole: ExternalRole | null = null,
+    /**
+     * The person this account belongs to — who signs in, with what name and
+     * language. One person may have accounts in several companies.
+     */
+    public readonly personId: string = id,
   ) {}
 
   static create(props: {
@@ -53,6 +58,8 @@ export class User {
     createdAt?: Date;
     updatedAt?: Date;
     externalRole?: ExternalRole | null;
+    /** Defaults to the account's id: a person created with their first account takes it. */
+    personId?: string;
   }): User {
     return new User(
       props.id,
@@ -69,6 +76,7 @@ export class User {
       props.createdAt,
       props.updatedAt,
       props.externalRole ?? null,
+      props.personId ?? props.id,
     );
   }
 
@@ -119,6 +127,7 @@ export class User {
       this.createdAt,
       this.updatedAt,
       this.externalRole,
+      this.personId,
     );
   }
 
@@ -144,6 +153,7 @@ export class User {
       this.createdAt,
       this.updatedAt,
       this.externalRole,
+      this.personId,
     );
   }
 
@@ -164,6 +174,7 @@ export class User {
       this.createdAt,
       this.updatedAt,
       this.externalRole,
+      this.personId,
     );
   }
 
@@ -183,6 +194,7 @@ export class User {
       this.createdAt,
       this.updatedAt,
       this.externalRole,
+      this.personId,
     );
   }
 }

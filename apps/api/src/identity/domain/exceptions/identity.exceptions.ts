@@ -171,3 +171,16 @@ export class ExternalAccountFieldException extends DomainException {
     super(message, [{ field, code: 'access.errors.notForExternal', message }]);
   }
 }
+
+/**
+ * The person has an account in another company too: what is theirs — name,
+ * email, password — is not one company's to change (docs/02 §3.17).
+ */
+export class PersonSharedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This person also works for another company: their name is theirs to change';
+    super(message, [{ field: 'firstName', code: 'users.errors.personShared', message }]);
+  }
+}
