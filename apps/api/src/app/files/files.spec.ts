@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { baseGrant, MAX_FILE_BYTES, UserRole } from '@chantia/shared';
+import { baseGrant, Permission, MAX_FILE_BYTES, UserRole } from '@chantia/shared';
 import { storageConfigFrom } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -131,7 +131,7 @@ describe('sending a file', () => {
     await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' }))).resolves.toBeTruthy();
   });
 
-  it('wants the planning managed to send a plan — not to send a photo', async () => {
+  it('wants the worksite managed to send its plan — not to send a photo', async () => {
     const foreman = { ...caller, grant: baseGrant(UserRole.FOREMAN, [WS]) };
     await expect(
       upload.execute(new UploadFileCommand(foreman, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
@@ -141,6 +141,24 @@ describe('sending a file', () => {
     ).resolves.toMatchObject({ kind: 'site_photo' });
     await expect(
       upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
+    ).resolves.toMatchObject({ kind: 'plan' });
+  });
+
+  it('sends a plan with worksite:manage on that worksite only — not on another one', async () => {
+    const elsewhere = {
+      ...caller,
+      grant: { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE], allWorksites: false, worksiteIds: ['other'] }] },
+    };
+    await expect(
+      upload.execute(new UploadFileCommand(elsewhere, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
+    ).rejects.toBeInstanceOf(FileKindForbiddenException);
+
+    const here = {
+      ...caller,
+      grant: { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE], allWorksites: false, worksiteIds: [WS] }] },
+    };
+    await expect(
+      upload.execute(new UploadFileCommand(here, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
     ).resolves.toMatchObject({ kind: 'plan' });
   });
 

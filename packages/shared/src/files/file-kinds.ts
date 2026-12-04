@@ -16,8 +16,9 @@ import { Permission } from '../enums/permission.enums';
  */
 export const FILE_KINDS = {
   site_photo: { free: true, upload: [] },
-  // A plan is part of the planning: sending one is changing it.
-  plan: { free: true, upload: [Permission.PLAN_MANAGE] },
+  // A worksite's plan (a drawing) is the worksite's: sending one is managing
+  // it. Not `plan:manage`, which is the company's library of reference plans.
+  plan: { free: true, upload: [Permission.WORKSITE_MANAGE] },
   report: { free: true, upload: [] },
   // The supplier's delivery note: read through its delivery, sent by whoever receives.
   delivery_note: { free: false, upload: [Permission.DELIVERY_RECORD] },

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  baseProfileFor,
   carriesCompanyPrivilege,
   IAccessGrant,
   IAccessProfile,
@@ -7,6 +8,7 @@ import {
   IUserAccess,
   IUserAccesses,
   needsWorksite,
+  Permission,
   UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -98,13 +100,17 @@ export class AccessService implements AccessGrants, AccessSync {
     // administrator's to give.
     const privileged = grants.accesses?.length
       ? new Set(
-          (await this.repository.listProfiles())
+          (await this.repository.listProfiles(tx))
             .filter((profile) => profile.isAdmin || carriesCompanyPrivilege(profile.permissions))
             .map((profile) => profile.id),
         )
       : new Set<string>();
+    // A role is given as its base profile: one that changes the company (the
+    // project lead's) is an administrator's to give, like the profile itself.
+    const role = grants.role ? baseProfileFor(grants.role) : null;
     const makesAdministrator =
-      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
+      (role !== null && (grants.role === UserRole.ADMIN || carriesCompanyPrivilege(role.permissions))) ||
+      (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
     const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
       return;
@@ -126,7 +132,11 @@ export class AccessService implements AccessGrants, AccessSync {
     return profile;
   }
 
-  async createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+  async createProfile(organizationId: string, data: ISaveAccessProfile, callerId?: string): Promise<IAccessProfile> {
+    if (callerId !== undefined) {
+      await this.assertCallerActive(callerId);
+      await this.assertMayGrantPrivileges(callerId, data.permissions);
+    }
     const name = data.name.trim();
     if (await this.repository.findProfileIdByName(name)) {
       throw new ProfileNameTakenException(name);
@@ -140,30 +150,37 @@ export class AccessService implements AccessGrants, AccessSync {
    * refused (`OwnAccessException`).
    */
   async updateProfile(id: string, data: ISaveAccessProfile, callerId?: string): Promise<IAccessProfile> {
-    const profile = await this.getProfile(id);
-    if (profile.isAdmin) {
-      throw new AdminProfileLockedException();
-    }
     if (callerId !== undefined) {
       await this.assertCallerActive(callerId);
     }
-    if (
-      callerId !== undefined &&
-      (await this.repository.holdsProfile(callerId, id)) &&
-      !(await this.repository.holdsAdministratorProfile(callerId))
-    ) {
-      throw new OwnProfileException();
-    }
     const name = data.name.trim();
-    const holder = await this.repository.findProfileIdByName(name);
-    if (holder && holder !== id) {
-      throw new ProfileNameTakenException(name);
-    }
-    const saved = await this.repository.updateProfile(id, { ...data, name });
+    // Read, checked and written on the profile as it is with its row locked:
+    // what is « added » is reckoned on what is really there.
+    const saved = await this.repository.withProfileLocked(id, async (profile, tx) => {
+      if (!profile) {
+        throw new ResourceNotFoundException('AccessProfile', id);
+      }
+      if (profile.isAdmin) {
+        throw new AdminProfileLockedException();
+      }
+      const holder = await this.repository.findProfileIdByName(name);
+      if (holder && holder !== id) {
+        throw new ProfileNameTakenException(name);
+      }
+      if (callerId !== undefined) {
+        const added = data.permissions.filter((permission) => !profile.permissions.includes(permission));
+        await this.assertMayGrantPrivileges(callerId, added);
+        if ((await this.repository.holdsProfile(callerId, id)) && !(await this.repository.holdsAdministratorProfile(callerId))) {
+          throw new OwnProfileException();
+        }
+      }
+      return this.repository.updateProfile(id, { ...data, name }, tx);
+    });
     // Everybody holding it changes rights now, not in half a minute.
     this.changed();
     return saved;
   }
+
 
   async deleteProfile(id: string): Promise<void> {
     const profile = await this.getProfile(id);
@@ -176,8 +193,8 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.repository.deleteProfile(id);
   }
 
-  async check(accesses: readonly IUserAccess[]): Promise<void> {
-    const profiles = new Map((await this.repository.listProfiles()).map((profile) => [profile.id, profile]));
+  async check(accesses: readonly IUserAccess[], tx?: Transaction): Promise<void> {
+    const profiles = new Map((await this.repository.listProfiles(tx)).map((profile) => [profile.id, profile]));
     if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
     }
@@ -193,7 +210,8 @@ export class AccessService implements AccessGrants, AccessSync {
       throw new AccessWithoutWorksiteException();
     }
     const worksites = [...new Set(accesses.flatMap((access) => (access.allWorksites ? [] : access.worksiteIds)))];
-    if ((await this.repository.findWorksiteIds(worksites)).length !== worksites.length) {
+    const known = new Set(await this.repository.findWorksiteIds(worksites, tx));
+    if (worksites.some((id) => !known.has(id))) {
       throw new UnknownWorksiteException();
     }
   }
@@ -231,11 +249,12 @@ export class AccessService implements AccessGrants, AccessSync {
       throw new ResourceNotFoundException('User', userId);
     }
     const merged = mergeAccesses(accesses);
-    await this.check(merged);
-    await this.assertMayManage(caller.id, userId, { accesses: merged });
-    await this.keepingAnAdministrator(caller.organizationId, (tx) =>
-      this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx),
-    );
+    // Checked under the lock, on its transaction — as the worksite's team is.
+    await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
+      await this.check(merged, tx);
+      await this.assertMayManage(caller.id, userId, { accesses: merged }, tx);
+      await this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx);
+    });
   }
 
   /**
@@ -273,12 +292,22 @@ export class AccessService implements AccessGrants, AccessSync {
         );
       }
       for (const member of add) {
-        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }]);
+        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }], tx);
       }
       if (remove.length > 0 || add.length > 0) {
         await this.repository.applyWorksiteMembers(caller.organizationId, worksiteId, { remove, add }, tx);
       }
     });
+  }
+
+  /**
+   * A permission that changes the company — put in a profile, it reaches
+   * whoever holds it — is an administrator's to add.
+   */
+  private async assertMayGrantPrivileges(callerId: string, permissions: readonly Permission[]): Promise<void> {
+    if (carriesCompanyPrivilege(permissions) && !(await this.repository.holdsAdministratorProfile(callerId))) {
+      throw new AdministratorsOnlyException();
+    }
   }
 
   /** Read from the database, never from the cache. */
