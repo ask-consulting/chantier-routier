@@ -113,8 +113,29 @@ export class AccessRepository implements AccessRepositoryPort {
     return toProfile(row);
   }
 
-  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
-    const row = await this.prisma.accessProfile.update({
+  /**
+   * Runs `work` on the profile as it is once its row is locked — so what a
+   * change adds is reckoned on what is really there, and two changes of one
+   * profile run one after the other. `null` for an unknown profile (or
+   * another company's: the tenant filter hides it).
+   */
+  async withProfileLocked<T>(
+    id: string,
+    work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const located = await tx.accessProfile.findFirst({ where: { id }, select: { organizationId: true } });
+      if (located) {
+        // Raw SQL escapes the tenant filter: the company is named here too.
+        await tx.$executeRaw`SELECT 1 FROM "public"."access_profiles" WHERE "id" = ${id}::uuid AND "organization_id" = ${located.organizationId}::uuid FOR UPDATE`;
+      }
+      const row = located ? await tx.accessProfile.findFirst({ where: { id }, include: WITH_HOLDERS }) : null;
+      return work(row ? toProfile(row) : null, tx as unknown as Transaction);
+    });
+  }
+
+  async updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile> {
+    const row = await (tx ? prismaOf(tx) : this.prisma).accessProfile.update({
       where: { id },
       data: {
         name: data.name,

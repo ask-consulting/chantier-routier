@@ -17,10 +17,12 @@ export interface AccessRepositoryPort {
   loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }>;
   listProfiles(tx?: Transaction): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
+  /** `work` on the profile as it is once its row is locked; null when unknown. */
+  withProfileLocked<T>(id: string, work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>): Promise<T>;
   /** The id of the profile with that name, if any. */
   findProfileIdByName(name: string): Promise<string | null>;
   createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
-  updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
+  updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile>;
   deleteProfile(id: string): Promise<void>;
   listUserAccesses(): Promise<IUserAccesses[]>;
   /** The ids, among these, of the organization's profiles. */

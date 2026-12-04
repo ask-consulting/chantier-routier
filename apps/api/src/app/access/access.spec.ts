@@ -92,12 +92,19 @@ describe('AccessRepository', () => {
         profile: { isAdmin: false, name: 'RH', permissions: ['worker:manage', 'worker:read'] },
         worksites: [],
       },
+      // The company's library of plans, given on a list: dropped like any privilege.
+      {
+        allWorksites: false,
+        profile: { isAdmin: false, name: 'Plans', permissions: ['plan:manage', 'plan:read', 'worksite:read'] },
+        worksites: [{ worksiteId: 'B' }],
+      },
     ]);
     prisma.user.findFirst.mockResolvedValue({ active: true });
 
     const { grant } = await repository.loadStanding('u');
 
-    const [onList, everywhere] = grant.accesses;
+    const [onList, everywhere, plans] = grant.accesses;
+    expect(plans?.permissions).toEqual([Permission.WORKSITE_READ, Permission.PLAN_READ]);
     expect(onList?.permissions).not.toContain(Permission.USER_MANAGE);
     expect(onList?.permissions).not.toContain(Permission.ORGANIZATION_MANAGE);
     expect(onList?.permissions).toContain(Permission.WORKSITE_READ);
@@ -263,6 +270,32 @@ describe('AccessRepository', () => {
     });
     await expect(repository.isActiveUser('u')).resolves.toBe(true);
     await expect(repository.isActiveUser('gone')).resolves.toBe(false);
+  });
+
+  it('locks a profile’s row — of the company, named in the raw SQL — before reading it for a change', async () => {
+    const order: string[] = [];
+    (tx as unknown as { accessProfile: unknown }).accessProfile = {
+      findFirst: vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          order.push('locate');
+          return { organizationId: 'org-1' };
+        })
+        .mockImplementationOnce(async () => {
+          order.push('read');
+          return null;
+        }),
+    };
+    tx.$executeRaw.mockImplementation(async (...args: unknown[]) => {
+      order.push('lock');
+      expect(args.slice(1)).toEqual(['p', 'org-1']);
+    });
+
+    await repository.withProfileLocked('p', async (profile) => {
+      order.push(`work ${profile === null ? 'null' : 'profile'}`);
+    });
+
+    expect(order).toEqual(['locate', 'lock', 'read', 'work null']);
   });
 
   it('writes a worksite’s rows only: takes it out of the accesses that left, puts it on the ones that came', async () => {
@@ -482,6 +515,7 @@ describe('profiles and accesses, the rules', () => {
     findProfileIdByName: vi.fn(),
     createProfile: vi.fn(),
     updateProfile: vi.fn(),
+    withProfileLocked: vi.fn(),
     deleteProfile: vi.fn(),
     listUserAccesses: vi.fn(),
     findProfileIds: vi.fn(),
@@ -497,6 +531,14 @@ describe('profiles and accesses, the rules', () => {
     forget: vi.fn(),
   };
   const service = new AccessService(repo as unknown as AccessRepositoryPort);
+  // The row lock, as the database would run it: the profile as it is, then the work.
+  const PROFILE_TX = { profileTransaction: true };
+  beforeEach(() => {
+    repo.withProfileLocked.mockImplementation(
+      async (id: string, work: (profile: unknown, tx: unknown) => Promise<unknown>) =>
+        work(await repo.findProfile(id), PROFILE_TX),
+    );
+  });
   const profile = (
     over: Partial<{ id: string; isAdmin: boolean; userCount: number; permissions: Permission[] }> = {},
   ) => ({
@@ -565,6 +607,22 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
     repo.findProfile.mockResolvedValue(null);
     await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('reckons what a change adds on the profile as it is under the lock, not on an earlier read', async () => {
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.holdsProfile.mockResolvedValue(false);
+    repo.holdsAdministratorProfile.mockResolvedValue(false);
+    // An earlier read would say worker:manage is new; under the lock, it is already there.
+    repo.findProfile.mockResolvedValue(profile({ permissions: [Permission.WORKER_READ] }));
+    repo.withProfileLocked.mockImplementation(async (_id: string, work: (p: unknown, tx: unknown) => Promise<unknown>) =>
+      work(profile({ permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] }), PROFILE_TX),
+    );
+
+    await service.updateProfile('p', { name: 'RH', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] }, 'sec');
+
+    expect(repo.updateProfile).toHaveBeenCalledWith('p', expect.anything(), PROFILE_TX);
   });
 
   it('lets nobody but an administrator change a profile they hold', async () => {

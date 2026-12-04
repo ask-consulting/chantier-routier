@@ -134,6 +134,7 @@ export class AccessService implements AccessGrants, AccessSync {
 
   async createProfile(organizationId: string, data: ISaveAccessProfile, callerId?: string): Promise<IAccessProfile> {
     if (callerId !== undefined) {
+      await this.assertCallerActive(callerId);
       await this.assertMayGrantPrivileges(callerId, data.permissions);
     }
     const name = data.name.trim();
@@ -149,32 +150,37 @@ export class AccessService implements AccessGrants, AccessSync {
    * refused (`OwnAccessException`).
    */
   async updateProfile(id: string, data: ISaveAccessProfile, callerId?: string): Promise<IAccessProfile> {
-    const profile = await this.getProfile(id);
-    if (profile.isAdmin) {
-      throw new AdminProfileLockedException();
-    }
     if (callerId !== undefined) {
       await this.assertCallerActive(callerId);
-      const added = data.permissions.filter((permission) => !profile.permissions.includes(permission));
-      await this.assertMayGrantPrivileges(callerId, added);
-    }
-    if (
-      callerId !== undefined &&
-      (await this.repository.holdsProfile(callerId, id)) &&
-      !(await this.repository.holdsAdministratorProfile(callerId))
-    ) {
-      throw new OwnProfileException();
     }
     const name = data.name.trim();
-    const holder = await this.repository.findProfileIdByName(name);
-    if (holder && holder !== id) {
-      throw new ProfileNameTakenException(name);
-    }
-    const saved = await this.repository.updateProfile(id, { ...data, name });
+    // Read, checked and written on the profile as it is with its row locked:
+    // what is « added » is reckoned on what is really there.
+    const saved = await this.repository.withProfileLocked(id, async (profile, tx) => {
+      if (!profile) {
+        throw new ResourceNotFoundException('AccessProfile', id);
+      }
+      if (profile.isAdmin) {
+        throw new AdminProfileLockedException();
+      }
+      const holder = await this.repository.findProfileIdByName(name);
+      if (holder && holder !== id) {
+        throw new ProfileNameTakenException(name);
+      }
+      if (callerId !== undefined) {
+        const added = data.permissions.filter((permission) => !profile.permissions.includes(permission));
+        await this.assertMayGrantPrivileges(callerId, added);
+        if ((await this.repository.holdsProfile(callerId, id)) && !(await this.repository.holdsAdministratorProfile(callerId))) {
+          throw new OwnProfileException();
+        }
+      }
+      return this.repository.updateProfile(id, { ...data, name }, tx);
+    });
     // Everybody holding it changes rights now, not in half a minute.
     this.changed();
     return saved;
   }
+
 
   async deleteProfile(id: string): Promise<void> {
     const profile = await this.getProfile(id);
