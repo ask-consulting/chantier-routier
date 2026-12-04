@@ -55,7 +55,7 @@ describe('AccessRepository', () => {
       },
       {
         allWorksites: false,
-        profile: { isAdmin: false, permissions: ['worksite:read', 'retired:permission'] },
+        profile: { isAdmin: false, name: 'Lecteur', permissions: ['worksite:read', 'retired:permission'] },
         worksites: [{ worksiteId: 'A' }],
       },
     ]);
@@ -67,6 +67,7 @@ describe('AccessRepository', () => {
       permissions: [Permission.WORKSITE_READ],
       allWorksites: false,
       worksiteIds: ['A'],
+      profileName: 'Lecteur',
     });
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({ userId: 'u' });
   });

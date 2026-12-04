@@ -287,7 +287,6 @@
     "close": "إغلاق",
     "firstName": "الاسم",
     "lastName": "اللقب",
-    "role": "الدور",
     "locale": "اللغة",
     "localeHint": "لغة البريد والواجهة.",
     "error": {
@@ -296,7 +295,12 @@
       "unknown": "تعذّر إنشاء الدعوة."
     },
     "invitedBy": "دعاه",
-    "invitedByName": "دعاه {name}"
+    "invitedByName": "دعاه {name}",
+    "profile": "البروفيل",
+    "profileHint": "شنوّة باش ينجم يعمل الشخص. البروفيلات تتظبط في البروفيلات والصلاحيات.",
+    "onWhich": "في أنا أوراش",
+    "allWorksites": "الأوراش الكل، حتى اللي باش يجيو",
+    "someWorksites": "كان هاذوما:"
   },
   "workers": {
     "title": "العمال",

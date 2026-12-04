@@ -287,7 +287,6 @@
     "close": "Fermer",
     "firstName": "Prénom",
     "lastName": "Nom",
-    "role": "Rôle",
     "locale": "Langue",
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
@@ -296,7 +295,12 @@
       "unknown": "L’invitation n’a pas pu être créée."
     },
     "invitedBy": "Invité par",
-    "invitedByName": "Invité par {name}"
+    "invitedByName": "Invité par {name}",
+    "profile": "Profil",
+    "profileHint": "Ce que la personne pourra faire. Les profils se règlent dans Profils et permissions.",
+    "onWhich": "Sur quels chantiers",
+    "allWorksites": "Tous les chantiers, y compris ceux à venir",
+    "someWorksites": "Seulement ceux-ci :"
   },
   "workers": {
     "title": "Ouvriers",

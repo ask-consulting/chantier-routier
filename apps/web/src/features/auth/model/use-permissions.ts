@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   grantAllows,
   grantedPermissions,
+  profileNames,
   permissionsForRole,
   type IAccessGrant,
   type Permission,
@@ -60,6 +61,16 @@ export function usePermission(permission: Permission, worksiteId?: string): bool
     return grantAllows(grant, permission, worksiteId);
   }
   return held.includes(permission);
+}
+
+/**
+ * Who the account is, in a few words: the profiles it holds — « Chef de projet
+ * · Secrétaire » — or, until they are read, the label of its role.
+ */
+export function useAccountTitle(roleLabel: string): string {
+  const grant = useAccessGrant();
+  const names = grant ? profileNames(grant) : [];
+  return names.length > 0 ? names.join(' · ') : roleLabel;
 }
 
 export function useEveryPermission(permissions: readonly Permission[]): boolean {

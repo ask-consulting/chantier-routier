@@ -4,9 +4,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Locale, UserRole } from '@chantia/shared';
+import { Locale, UserRole, type IAccessProfile } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { useCreateInvitation } from '../api/invitation.queries';
+import { useCreateInvitation, useProfiles } from '../api/invitation.queries';
 
 /**
  * Why an invitation was refused, as a key under `invitations.*`.
@@ -27,7 +27,9 @@ const inviteSchema = z.object({
   email: z.string().trim().min(1, 'required').email('invalidEmail'),
   firstName: z.string().trim().min(1, 'required'),
   lastName: z.string().trim().min(1, 'required'),
-  role: z.nativeEnum(UserRole),
+  profileId: z.string().min(1, 'required'),
+  allWorksites: z.boolean(),
+  worksiteIds: z.array(z.string()),
   locale: z.nativeEnum(Locale),
 });
 
@@ -37,11 +39,25 @@ const EMPTY: InviteFormValues = {
   email: '',
   firstName: '',
   lastName: '',
-  // The role the product has most of, and the least dangerous to get wrong: an
-  // admin created by a slip of the wheel is a security problem, a worker is not.
-  role: UserRole.WORKER,
+  // Chosen once the profiles are read: the first that is not the administrator's.
+  // An admin created by a slip of the wheel is a security problem.
+  profileId: '',
+  allWorksites: false,
+  worksiteIds: [],
   locale: Locale.FRENCH,
 };
+
+/**
+ * The role an account still carries, from its profile: what a base profile was
+ * made from, administrator for the administrator's, and the narrowest otherwise.
+ * The accesses sent with it are what decides; the role only names the account.
+ */
+export function roleFor(profile: IAccessProfile | undefined): UserRole {
+  if (profile?.isAdmin) {
+    return UserRole.ADMIN;
+  }
+  return profile?.baseKey ?? UserRole.WORKER;
+}
 
 /**
  * The invite form's state, its submission, and what comes back.
@@ -58,12 +74,15 @@ const EMPTY: InviteFormValues = {
  * shape, not just presence, and only the API can tell address uniqueness apart
  * from either.
  */
-export function useInviteForm() {
+/** `open`: the profiles are read once the form is shown, not with the list behind it. */
+export function useInviteForm(open = true) {
   const create = useCreateInvitation();
+  const profiles = useProfiles(open);
   const {
     register,
     handleSubmit,
     watch,
+    setValue,
     reset: resetFields,
     formState: { errors },
   } = useForm<InviteFormValues>({
@@ -76,7 +95,15 @@ export function useInviteForm() {
   const isComplete =
     values.email.trim().length > 0 &&
     values.firstName.trim().length > 0 &&
-    values.lastName.trim().length > 0;
+    values.lastName.trim().length > 0 &&
+    values.profileId.length > 0;
+
+  const firstProfile = (profiles.data?.find((profile) => !profile.isAdmin) ?? profiles.data?.[0])?.id;
+  useEffect(() => {
+    if (firstProfile && !values.profileId) {
+      setValue('profileId', firstProfile);
+    }
+  }, [firstProfile, values.profileId, setValue]);
 
   // The refusal was about what was in the boxes; the moment one changes, it is
   // stale. Leaving it up makes the form look broken while it is being fixed.
@@ -86,9 +113,17 @@ export function useInviteForm() {
   }, [watch, create]);
 
   const reset = useCallback(() => {
-    resetFields(EMPTY);
+    resetFields({ ...EMPTY, profileId: firstProfile ?? '' });
     create.reset();
-  }, [create, resetFields]);
+  }, [create, resetFields, firstProfile]);
+
+  const toggleWorksite = (id: string) =>
+    setValue(
+      'worksiteIds',
+      values.worksiteIds.includes(id)
+        ? values.worksiteIds.filter((worksiteId) => worksiteId !== id)
+        : [...values.worksiteIds, id],
+    );
 
   const submit = handleSubmit(async (submitted) => {
     // `mutateAsync` rejects on failure; the mutation's own `error` is what the
@@ -98,8 +133,15 @@ export function useInviteForm() {
         email: submitted.email.trim(),
         firstName: submitted.firstName.trim(),
         lastName: submitted.lastName.trim(),
-        role: submitted.role,
+        role: roleFor(profiles.data?.find((profile) => profile.id === submitted.profileId)),
         locale: submitted.locale,
+        accesses: [
+          {
+            profileId: submitted.profileId,
+            allWorksites: submitted.allWorksites,
+            worksiteIds: submitted.allWorksites ? [] : submitted.worksiteIds,
+          },
+        ],
       })
       .catch(() => undefined);
   });
@@ -107,6 +149,11 @@ export function useInviteForm() {
   return {
     register,
     errors,
+    profiles: profiles.data ?? [],
+    allWorksites: values.allWorksites,
+    worksiteIds: values.worksiteIds,
+    setAllWorksites: (all: boolean) => setValue('allWorksites', all),
+    toggleWorksite,
     reset,
     submit,
     isComplete,

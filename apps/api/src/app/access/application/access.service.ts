@@ -97,6 +97,22 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.repository.deleteProfile(id);
   }
 
+  async check(accesses: readonly IUserAccess[]): Promise<void> {
+    const profiles = [...new Set(accesses.map((access) => access.profileId))];
+    if ((await this.repository.findProfileIds(profiles)).length !== profiles.length) {
+      throw new UnknownProfileException();
+    }
+    const worksites = [...new Set(accesses.flatMap((access) => (access.allWorksites ? [] : access.worksiteIds)))];
+    if ((await this.repository.findWorksiteIds(worksites)).length !== worksites.length) {
+      throw new UnknownWorksiteException();
+    }
+  }
+
+  async assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void> {
+    await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
+    this.changed();
+  }
+
   listUserAccesses(): Promise<IUserAccesses[]> {
     return this.repository.listUserAccesses();
   }
@@ -118,14 +134,7 @@ export class AccessService implements AccessGrants, AccessSync {
       throw new ResourceNotFoundException('User', userId);
     }
     const merged = mergeAccesses(accesses);
-    const profiles = [...new Set(merged.map((access) => access.profileId))];
-    if ((await this.repository.findProfileIds(profiles)).length !== profiles.length) {
-      throw new UnknownProfileException();
-    }
-    const worksites = [...new Set(merged.flatMap((access) => access.worksiteIds))];
-    if ((await this.repository.findWorksiteIds(worksites)).length !== worksites.length) {
-      throw new UnknownWorksiteException();
-    }
+    await this.check(merged);
     const admins = await this.repository.findAdministrators();
     if (admins.every((admin) => admin === userId)) {
       const adminProfiles = (await this.repository.listProfiles())

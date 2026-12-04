@@ -30,12 +30,29 @@ const issued = {
 let mock: MockAdapter;
 
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
+const PROFILES = [
+  { id: 'admin', name: 'Administrateur', isAdmin: true, baseKey: 'admin', permissions: [], description: null, userCount: 1 },
+  { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: [], description: null, userCount: 2 },
+  { id: 'sec', name: 'Secrétaire', isAdmin: false, baseKey: null, permissions: [], description: null, userCount: 0 },
+];
 function mockReply(status: number, body?: unknown): void {
   mock.reset();
+  mock.onGet('/access-profiles').reply(200, PROFILES);
+  mock.onGet(/\/worksites/).reply(200, {
+    items: [
+      { id: 'rr', name: 'Route RR 117' },
+      { id: 'villa', name: 'Villa R+1' },
+    ],
+    total: 2,
+    page: 1,
+    limit: 2,
+  });
   mock.onAny().reply(status, body);
 }
 
-function fill(): void {
+/** The form waits for the profiles: the first that is not the administrator's is chosen. */
+async function fill(): Promise<void> {
+  await waitFor(() => expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('chef'));
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'karim@exemple.fr' },
   });
@@ -60,19 +77,19 @@ afterEach(() => {
 });
 
 describe('InviteDrawer', () => {
-  it('cannot be sent while a required field is empty', () => {
+  it('cannot be sent while a required field is empty', async () => {
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
 
     const submit = screen.getByRole('button', { name: 'Envoyer l’invitation' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
 
-    fill();
+    await fill();
     expect(submit.disabled).toBe(false);
   });
 
   it('creates the account through POST /users, trimmed', async () => {
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
     fireEvent.change(screen.getByLabelText('Email'), {
       target: { value: '  karim@exemple.fr  ' },
     });
@@ -86,17 +103,50 @@ describe('InviteDrawer', () => {
         email: 'karim@exemple.fr',
         firstName: 'Karim',
         lastName: 'Benali',
-        // The safest default: an admin created by a slip of the wheel is a
-        // security problem, a worker is not.
-        role: UserRole.WORKER,
+        // The first profile that is not the administrator's, on no worksite yet;
+        // the role is the one it was made from.
+        role: UserRole.FOREMAN,
         locale: 'fr',
+        accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: [] }],
       });
+    });
+  });
+
+  it('gives the person a profile on the worksites chosen, or on all', async () => {
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'sec' } });
+    fireEvent.click(await screen.findByLabelText('Villa R+1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toMatchObject({
+      role: UserRole.WORKER,
+      accesses: [{ profileId: 'sec', allWorksites: false, worksiteIds: ['villa'] }],
+    });
+
+    mock.resetHistory();
+    fireEvent.click(screen.getByRole('button', { name: 'Terminé' }));
+  });
+
+  it('makes an administrator only when the administrator’s profile is chosen, on every worksite', async () => {
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'admin' } });
+    fireEvent.click(screen.getByLabelText('Tous les chantiers, y compris ceux à venir'));
+    expect(screen.queryByLabelText('Villa R+1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toMatchObject({
+      role: UserRole.ADMIN,
+      accesses: [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }],
     });
   });
 
   it('shows the link afterwards, because the API hands it over only once', async () => {
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
 
     expect(await screen.findByText(/jeton-en-clair/)).toBeTruthy();
@@ -109,7 +159,7 @@ describe('InviteDrawer', () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
     await screen.findByText(/jeton-en-clair/);
 
@@ -122,7 +172,7 @@ describe('InviteDrawer', () => {
   it('says the address is taken rather than "something went wrong"', async () => {
     mockReply(409, { message: 'Email already used' });
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
 
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
 
@@ -134,7 +184,7 @@ describe('InviteDrawer', () => {
   it('clears the refusal as soon as a field changes', async () => {
     mockReply(409, { message: 'Email already used' });
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
     await screen.findByText('Cette adresse est déjà utilisée par un compte.');
 
@@ -148,7 +198,7 @@ describe('InviteDrawer', () => {
   it('reports an unexpected failure without pretending it was the address', async () => {
     mockReply(500, { message: 'boom' });
     renderWithProviders(<InviteDrawer open onClose={() => {}} />);
-    fill();
+    await fill();
 
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
 
