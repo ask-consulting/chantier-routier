@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Card, CardBody } from '@/shared/ui';
 import { ClientContacts, ClientSelect } from '@/features/clients';
+import { ContractItems, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import {
@@ -109,6 +110,23 @@ export function PurchasesScreen() {
       {(worksite) => (
         <Section title={t('purchases')} name={worksite.name}>
           <PurchaseOrders worksiteId={worksite.id} MaterialPicker={MaterialPicker} />
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/** The schedule of items, then the quantities done task by task. */
+export function ContractScreen() {
+  const t = useTranslations('worksiteNav');
+  const tc = useTranslations('contract');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('contract')} name={worksite.name}>
+          <ContractItems worksiteId={worksite.id} />
+          <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
+          <TaskQuantities worksiteId={worksite.id} />
         </Section>
       )}
     </CurrentWorksite>

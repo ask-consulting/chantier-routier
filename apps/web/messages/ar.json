@@ -658,7 +658,8 @@
     "materialsHint": "الكميات المتوقعة من كل مادة، مهمة بمهمة.",
     "onEveryWorksite": "{profile} · في الأوراش الكل",
     "everyWorksite": "الأوراش الكل",
-    "profileOf": "البروفيل متاع {name}"
+    "profileOf": "البروفيل متاع {name}",
+    "progressFromQuantities": "يجي من الكميات المسجّلة في البوردرو."
   },
   "materials": {
     "title": "المواد",
@@ -970,7 +971,8 @@
     "worksite": "إعدادات الورش",
     "feed": "آخر الأخبار",
     "notifications": "الإشعارات",
-    "settings": "الإعدادات"
+    "settings": "الإعدادات",
+    "contract": "البوردرو"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1203,5 +1205,55 @@
       "consent": "نص مؤقت، لازم يتصادق عليه: باش يقرا وثيقة ولا يحضّر مسودة، شانتيا يبعث لمزوّد الذكاء الاصطناعي الوثيقة والمعطيات اللازمة متاع الورش — عمرو ما يبعث الخلاص ولا أسعار العمال ولا الأرباح. المزوّد ما يخبّيهمش باش يدرّب نماذجو. تنجم توقّف المساعد وقت ما تحب؛ موافقتك وسحبها يتسجّلو.",
       "understood": "قريت، ونوافق باسم الشركة."
     }
+  },
+  "contract": {
+    "addItem": "زيد فصل",
+    "emptyTitle": "ما فما حتى فصل في البوردرو",
+    "emptyDescription": "زيد فصول الصفقة: النومرو، التسمية، الوحدة والكمية.",
+    "loadError": "البوردرو ما تحمّلش.",
+    "saveError": "التسجيل ما نجحش. عاود.",
+    "number": "ن°",
+    "label": "التسمية",
+    "unit": "الوحدة",
+    "contractQuantity": "كمية الصفقة",
+    "allocated": "موزّعة",
+    "done": "منجزة",
+    "unitPrice": "السوم بالوحدة",
+    "unitPriceHint": "بالدينار، للمليم. خلّيه فارغ باش تكتبو من بعد.",
+    "contractValue": "المبلغ",
+    "overAllocated": "أكثر من الصفقة",
+    "edit": "بدّل",
+    "remove": "فسخ",
+    "cancel": "إلغاء",
+    "save": "سجّل",
+    "editTitle": "الفصل {number}",
+    "removeTitle": "تفسخ الفصل {number}؟",
+    "removeDescription": "الفصل يخرج من البوردرو. كان فما مهمة مازالت مربوطة بيه، الفسخ ما يصيرش.",
+    "invalidQuantity": "عدد، لثلاثة أرقام بعد الفاصل.",
+    "invalidPrice": "مبلغ، للمليم.",
+    "quantitiesTitle": "الكميات حسب المهمة",
+    "task": "المهمة",
+    "noTasksTitle": "مازال ما فماش بلانينغ",
+    "noTasksDescription": "الكميات تتسجّل على مهام البلانينغ.",
+    "taskItems": "فصول المهمة",
+    "linkItems": "اربط فصول",
+    "noShares": "حتى فصل مش مربوط: التقدّم متاع المهمة يتكتب باليد.",
+    "doneOfPlanned": "{done} / {planned} {unit}",
+    "overPlanned": "فات المبرمج",
+    "plannedIn": "المبرمج ({unit})",
+    "history": "التسجيلات",
+    "noEntries": "حتى كمية ما تسجّلت.",
+    "recordTitle": "كمية اليوم",
+    "recorded": "الكمية تسجّلت.",
+    "item": "الفصل",
+    "doneOn": "النهار",
+    "quantityIn": "الكمية ({unit})",
+    "pkStart": "PK البداية",
+    "pkEnd": "PK النهاية",
+    "invalidPk": "PK يتكتب 1+200.",
+    "note": "ملاحظة",
+    "record": "سجّل الكمية",
+    "editItem": "بدّل الفصل {number}",
+    "removeItem": "افسخ الفصل {number}"
   }
 }
