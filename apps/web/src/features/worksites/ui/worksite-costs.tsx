@@ -50,6 +50,9 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
       {data.unratedDays > 0 && (
         <p className="col-span-2 pt-1 text-xs text-fg-muted">{t('unratedDays', { count: data.unratedDays })}</p>
       )}
+      {data.unpricedAssignments > 0 && (
+        <p className="col-span-2 pt-1 text-xs text-fg-muted">{t('unpricedAssignments', { count: data.unpricedAssignments })}</p>
+      )}
       {data.variance !== null && (
         <>
           <dt className="text-fg-muted">{t('variance')}</dt>
