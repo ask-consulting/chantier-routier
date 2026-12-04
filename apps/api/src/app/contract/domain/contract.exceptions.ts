@@ -90,7 +90,7 @@ export class DuplicateContractItemShareException extends DomainException {
 export class InvalidQuantityEntryException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 
-  constructor(field: 'doneOn' | 'pkStartM' | 'pkEndM', code: string, message: string) {
+  constructor(field: 'doneOn' | 'pkStartM' | 'pkEndM' | 'reason', code: string, message: string) {
     super(message, [{ field, code, message }]);
   }
 }

@@ -1538,13 +1538,45 @@ model QuantityEntry {
   enteredById        String   @map("entered_by_id") @db.Uuid
   createdAt          DateTime @default(now()) @map("created_at")
 
-  worksite Worksite         @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
-  share    TaskContractItem @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+  worksite    Worksite             @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
+  share       TaskContractItem     @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+  corrections QuantityCorrection[]
 
   @@index([organizationId], map: "ix_quantity_entries_organization_id")
   @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
   @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
   @@map("quantity_entries")
+  @@schema("public")
+}
+
+/// A change made to a recorded quantity — or its cancellation, to 0: who,
+/// when, why, and what it said before and after. The entry itself is changed;
+/// this is its trace, as `timesheet_corrections` is the roll call's.
+model QuantityCorrection {
+  id               String   @id(map: "pk_quantity_corrections") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  quantityEntryId  String   @map("quantity_entry_id") @db.Uuid
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  correctedById    String   @map("corrected_by_id") @db.Uuid
+  /// The account's email when it corrected: a name changed later must not
+  /// rewrite who did it.
+  correctedByLabel String   @map("corrected_by_label")
+  previousDoneOn   DateTime @map("previous_done_on") @db.Date
+  previousQuantity Decimal  @map("previous_quantity") @db.Decimal(14, 3)
+  previousPkStartM Int?     @map("previous_pk_start_m")
+  previousPkEndM   Int?     @map("previous_pk_end_m")
+  doneOn           DateTime @map("done_on") @db.Date
+  quantity         Decimal  @db.Decimal(14, 3)
+  pkStartM         Int?     @map("pk_start_m")
+  pkEndM           Int?     @map("pk_end_m")
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  entry QuantityEntry @relation(fields: [quantityEntryId], references: [id], onDelete: Restrict, map: "fk_quantity_corrections_quantity_entries")
+
+  @@index([organizationId], map: "ix_quantity_corrections_organization_id")
+  @@index([quantityEntryId], map: "ix_quantity_corrections_quantity_entry_id")
+  @@map("quantity_corrections")
   @@schema("public")
 }
 
