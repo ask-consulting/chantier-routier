@@ -150,17 +150,30 @@ export class PurchaseOrderRepository implements PurchaseOrderPort {
     ending: 'cancelled' | 'closed',
     change: { byId: string; reason: string; at: Date },
   ): Promise<IPurchaseOrder | null> {
-    // `updateMany` on the status and the deliveries too: of two racing, one wins.
-    const { count } = await this.prisma.purchaseOrder.updateMany({
-      where:
-        ending === 'cancelled'
-          ? { id, status: 'ordered', deliveries: { none: {} } }
-          : { id, status: 'ordered', deliveries: { some: {} } },
-      data:
-        ending === 'cancelled'
-          ? { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason }
-          : { status: 'closed', closedAt: change.at, closedById: change.byId, closeReason: change.reason },
+    const ended = await this.prisma.$transaction(async (tx) => {
+      // Lock the open order first, as a delivery does: once we hold it, every
+      // delivery already written is committed, and a new one waits for us.
+      const { count } = await tx.purchaseOrder.updateMany({
+        where: { id, status: 'ordered' },
+        data: { updatedAt: change.at },
+      });
+      if (count === 0) {
+        return false;
+      }
+      // A fresh statement, so it reads what was committed before the lock.
+      const delivered = (await tx.delivery.count({ where: { purchaseOrderId: id } })) > 0;
+      if (delivered !== (ending === 'closed')) {
+        return false;
+      }
+      await tx.purchaseOrder.update({
+        where: { id },
+        data:
+          ending === 'cancelled'
+            ? { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason }
+            : { status: 'closed', closedAt: change.at, closedById: change.byId, closeReason: change.reason },
+      });
+      return true;
     });
-    return count === 0 ? null : this.findById(id);
+    return ended ? this.findById(id) : null;
   }
 }
