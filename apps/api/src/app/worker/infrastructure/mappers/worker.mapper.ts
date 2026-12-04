@@ -10,7 +10,7 @@ export class WorkerMapper {
       qualification: row.qualification,
       // Prisma hands back a BigInt; the domain works in numbers, and an hourly
       // rate at two decimals is nowhere near the precision that would hurt.
-      hourlyRate: Number(row.hourlyRate),
+      hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate),
       active: row.active,
       deletedAt: row.deletedAt,
       createdAt: row.createdAt,

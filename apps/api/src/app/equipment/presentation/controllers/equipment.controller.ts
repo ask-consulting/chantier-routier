@@ -1,11 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import {
-  grantAllows,
-  IAccessGrant,
-  Permission,
-} from '@chantia/shared';
+import { grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
@@ -26,6 +34,27 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** What a machine cost, and costs: the company's money. */
+const MONEY_FIELDS = [
+  'purchasePrice',
+  'residualValue',
+  'usefulLifeMonths',
+  'monthlyPayment',
+  'buyoutValue',
+  'dailyRate',
+] as const;
+
+/**
+ * Writing a machine's money takes `budget:manage` on every worksite, as
+ * reading it takes `budget:read` there: a machine is the company's.
+ */
+function assertMaySetMoney(grant: IAccessGrant, dto: Partial<Record<(typeof MONEY_FIELDS)[number], unknown>>): void {
+  const setsMoney = MONEY_FIELDS.some((field) => dto[field] !== undefined);
+  if (setsMoney && !grantAllowsCompanyWide(grant, Permission.BUDGET_MANAGE)) {
+    throw new ForbiddenException(`Setting a machine's prices requires ${Permission.BUDGET_MANAGE} on every worksite`);
+  }
+}
+
 /**
  * The fleet — every machine the organization owns, leases or hires, each
  * typed from the fixed catalog in `@chantia/shared`.
@@ -43,8 +72,12 @@ export class EquipmentController {
     private readonly commandBus: CommandBus,
   ) {}
 
+  /**
+   * A machine is the company's, not one worksite's: its price, payments and
+   * daily cost are read with `budget:read` on every worksite.
+   */
   private mayReadMoney(grant: IAccessGrant): boolean {
-    return grantAllows(grant, Permission.BUDGET_READ);
+    return grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
   }
 
   @Get()
@@ -107,12 +140,14 @@ export class EquipmentController {
   })
   @ApiResponse({ status: 201, type: EquipmentResponseDto })
   @ApiResponse({ status: 400, description: 'Fields that do not fit the acquisition method' })
+  @ApiResponse({ status: 403, description: 'Prices without `budget:manage` on every worksite' })
   @ApiResponse({ status: 409, description: 'Fleet number already used' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
+    assertMaySetMoney(grant, dto);
     const equipment = await this.commandBus.execute<CreateEquipmentCommand, Equipment>(
       new CreateEquipmentCommand(organizationId, dto),
     );
@@ -131,12 +166,14 @@ export class EquipmentController {
       'is `status: retired` with a `disposalDate`, not a deletion.',
   })
   @ApiResponse({ status: 200, type: EquipmentResponseDto })
+  @ApiResponse({ status: 403, description: 'Prices without `budget:manage` on every worksite' })
   @ApiResponse({ status: 404, description: 'Unknown machine, or another tenant’s' })
   async update(
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
+    assertMaySetMoney(grant, dto);
     const equipment = await this.commandBus.execute<UpdateEquipmentCommand, Equipment>(
       new UpdateEquipmentCommand(id, dto),
     );
