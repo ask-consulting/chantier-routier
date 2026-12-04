@@ -11,7 +11,7 @@ import {
   Permission,
   UserRole,
 } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { TENANT_PRISMA, TenantPrismaClient, TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
 
 /** A stored permission the code no longer knows grants nothing. */
@@ -160,21 +160,35 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
   }
 
-  async findAdministrators(): Promise<string[]> {
-    const rows = await this.prisma.userAccess.findMany({
-      where: { profile: { isAdmin: true } },
-      select: { userId: true },
-    });
-    const holders = [...new Set(rows.map((row) => row.userId))];
-    const active = await this.prisma.user.findMany({
-      where: { id: { in: holders }, active: true },
-      select: { id: true },
-    });
-    return active.map((user) => user.id);
+  async holdsAdministratorProfile(userId: string): Promise<boolean> {
+    return (await this.prisma.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
   }
 
-  async replaceUserAccesses(organizationId: string, userId: string, accesses: IUserAccess[]): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+  /**
+   * One lock per company, taken in the transaction and released with it: two
+   * writes that might each take an administrator away run one after the other,
+   * and the second counts what the first left.
+   */
+  async underAdministratorsLock<T>(
+    organizationId: string,
+    write: (tx: TenantTransaction) => Promise<T>,
+  ): Promise<{ result: T; before: number; after: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`administrators:${organizationId}`}))`;
+      const before = await activeAdministrators(tx, organizationId);
+      const result = await write(tx);
+      const after = await activeAdministrators(tx, organizationId);
+      return { result, before, after };
+    });
+  }
+
+  async replaceUserAccesses(
+    organizationId: string,
+    userId: string,
+    accesses: IUserAccess[],
+    tx?: TenantTransaction,
+  ): Promise<void> {
+    await this.inTransaction(tx, async (tx) => {
       await tx.userAccess.deleteMany({ where: { userId } });
       for (const access of accesses) {
         await tx.userAccess.create({
@@ -211,13 +225,13 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void> {
+  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: TenantTransaction): Promise<void> {
     await this.ensureBaseProfiles(user.organizationId);
     const base = baseProfileFor(user.role);
     const profile = await this.prisma.accessProfile.findFirstOrThrow({
       where: { organizationId: user.organizationId, baseKey: base.key },
     });
-    await this.prisma.$transaction(async (tx) => {
+    await this.inTransaction(tx, async (tx) => {
       const previous = await tx.userAccess.findMany({
         where: { userId: user.id },
         include: { worksites: { select: { worksiteId: true } } },
@@ -246,7 +260,28 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async forget(userId: string): Promise<void> {
-    await this.prisma.userAccess.deleteMany({ where: { userId } });
+  async forget(userId: string, tx?: TenantTransaction): Promise<void> {
+    await (tx ?? this.prisma).userAccess.deleteMany({ where: { userId } });
   }
+
+  /** Inside the caller's transaction when there is one, in a new one otherwise. */
+  private inTransaction<T>(tx: TenantTransaction | undefined, work: (tx: TenantTransaction) => Promise<T>): Promise<T> {
+    return tx ? work(tx) : this.prisma.$transaction(work);
+  }
+}
+
+/**
+ * Active accounts of the company holding the administrator's profile — the
+ * one test of « administrator ». The company is named, not left to the tenant
+ * filter: the lock above is per company, and so must be what it protects.
+ */
+async function activeAdministrators(tx: TenantTransaction, organizationId: string): Promise<number> {
+  const holders = await tx.userAccess.findMany({
+    where: { organizationId, profile: { isAdmin: true } },
+    select: { userId: true },
+    distinct: ['userId'],
+  });
+  return tx.user.count({
+    where: { organizationId, active: true, id: { in: holders.map((holder) => holder.userId) } },
+  });
 }
