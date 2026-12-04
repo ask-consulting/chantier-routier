@@ -1,6 +1,7 @@
 # 05 — Roadmap et découpage en lots
 
-*Réécrit le 8 novembre 2026. Le périmètre est dans [`02-mvp-perimetre.md`](02-mvp-perimetre.md).*
+*Réécrit le 8 novembre 2026. Révisé le 4 décembre 2026 après la revue métier
+([`02`](02-mvp-perimetre.md), §9). Le périmètre est dans [`02-mvp-perimetre.md`](02-mvp-perimetre.md).*
 
 > **La vitrine `chantia.tn` se fait en premier (§2, LV).** Tous les lots suivants font partie du
 > MVP. Leur ordre vient des dépendances entre modules, puis de la valeur : les retards arrivent
@@ -28,6 +29,16 @@ qui en a besoin.
    - puis les achats réels : fournisseurs, bons de commande, livraisons, rapprochés des
      quantités prévues.
 5. Prendre des notes sur le projet, les phases, les tâches et le personnel.
+6. **Relier les tâches au bordereau du marché** (lot L1b) : articles, quantités au marché,
+   quantités réalisées avec leurs PK, avancement calculé. À faire tôt, parce que c'est le
+   modèle de la tâche qui change : plus il y a de données, plus la reprise coûte.
+7. **Un premier chantier réel, sans attendre la fin de L3.** Le pointage mobile existe déjà :
+   avec le pointage « comme hier », les quantités du jour et les photos de bons de livraison,
+   un vrai chef de chantier peut l'utiliser deux semaines. Ses retours réordonnent la suite.
+
+> **Pourquoi ce changement d'ordre.** La revue du 4 décembre l'a dit sans détour : la base
+> technique est solide, mais aucun chantier n'a encore servi, et le premier essai n'était
+> prévu qu'après le lot L3. Deux semaines d'usage réel apprendront plus que les lots suivants.
 
 ## 1. Vue d'ensemble
 
@@ -35,12 +46,14 @@ qui en a besoin.
 LV Vitrine chantia.tn
  └─ L0 Socle
  └─ L1 Tâches et planning (retards)
-     └─ L2 Équipes, pointage, paie
-         └─ L3 Application mobile ───── premier test sur un vrai chantier
-             ├─ L4 Contrôle qualité
+     ├─ L1b Marché, bordereau, métrés, PK ─┐
+     └─ L2 Équipes, pointage, paie         │
+         └─ L3 Application mobile ───── premier test sur un vrai chantier (avancé, voir l'ordre de travail)
+             ├─ L3b Journal de chantier, ordres de service, HSE
+             ├─ L4 Contrôle qualité, intervenants extérieurs
              ├─ L5 Dépenses, matières, achats
              │   └─ L6 Coût total, prévisions, alertes
-             │       └─ L8 Argent client
+             │       └─ L8 Argent client ◄─────┘ (situations depuis les attachements)
              ├─ L7 Engins complets, sous-traitants
              └─ L9 Rapports, saisie vocale
 ```
@@ -50,13 +63,15 @@ LV Vitrine chantia.tn
 | **LV** | Vitrine `chantia.tn` | M | — |
 | **L0** | Socle : montants, fichiers, observabilité | M | — |
 | **L1** | Tâches, planning, Gantt, retards | L | L0 |
+| **L1b** | Marché, bordereau, métrés, PK, vue linéaire | L | L1 |
 | **L2** | Équipes, affectations, pointage, paie | L | L1 |
 | **L3** | Application mobile et hors-ligne | XL | L2 |
-| **L4** | Contrôle qualité | L | L1, L3 |
+| **L3b** | Journal de chantier, ordres de service, réunions, réserves, HSE | L | L3 |
+| **L4** | Contrôle qualité, intervenants extérieurs | L | L1, L3 |
 | **L5** | Dépenses, matières, achats, stock | XL | L1, L3 |
 | **L6** | Coût total, prévisions, alertes | M | L2, L5 |
 | **L7** | Engins complets, sous-traitants | M | L1 |
-| **L8** | Devis, situations, trésorerie, facture électronique | L | L6 |
+| **L8** | Devis, situations, trésorerie, facture électronique | L | L1b, L6 |
 | **L9** | Rapports WhatsApp, saisie vocale en tounsi | M | L3 |
 
 ## 2. Les lots
@@ -101,6 +116,22 @@ production est visible sans qu'un utilisateur la signale.
 **Sortie :** un conducteur planifie un chantier ; une tâche qui glisse apparaît en retard, avec
 son effet sur la date de fin.
 
+### L1b — Marché, bordereau et métrés (L)
+
+Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §1 règles 6 et 7, §3.14).
+
+- Bordereau du chantier : articles, unités, prix unitaires, quantités au marché ; import Excel.
+- Lien articles ↔ tâches ; avancement calculé à partir des quantités réalisées.
+- Saisie des quantités du jour, avec PK de début et de fin sur un ouvrage linéaire.
+- Durée d'une tâche calculée à partir d'un rendement (quantité ÷ cadence).
+- Vue linéaire « chemin de fer » pour les routes et les réseaux, prévu contre réel.
+- Métrés et attachements par période, figés une fois visés ; avenants et prix nouveaux à part.
+
+**Sortie :** sur une route, on lit jusqu'à quel PK chaque couche est faite, et l'avancement du
+chantier sort des quantités, pas d'un pourcentage saisi.
+
+**Bloqué par :** question 8 de `02` (forme réelle des bordereaux).
+
 ### L2 — Équipes, affectations, pointage, paie (L)
 
 - Tarifs par défaut sur la fiche ouvrier.
@@ -130,6 +161,28 @@ doublon. Les boutons de la vitrine reçoivent leurs vrais liens.
 
 **Jalon proposé :** dès la fin de ce lot, une entreprise peut essayer Chantia sur un vrai
 chantier, sans attendre les lots suivants, pour corriger le reste du MVP avec de vrais retours.
+*Avancé le 4 décembre 2026 : l'essai commence dès le pointage mobile et les quantités du jour
+(voir l'ordre de travail), sans attendre la fin du lot.*
+
+À ajouter à ce lot : le pointage proposé à partir de la veille, et une équipe entière pointée
+en un geste ([`02`](02-mvp-perimetre.md), §3.4).
+
+### L3b — Journal de chantier et vie contractuelle (L)
+
+Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §3.15 et §3.16).
+
+- Le fil d'activité devient le journal de chantier : une page par jour, pré-remplie par le
+  pointage, les engins et les livraisons ; météo et intempéries ; clôture quotidienne.
+- Ordres de service, délai contractuel calculé, estimation des pénalités.
+- Réunions de chantier : décisions, actions, PV.
+- Réserves localisées, levée tracée.
+- Sécurité : accidents et presqu'accidents, listes de contrôle EPI et signalisation, causeries.
+- Export PDF du journal sur une période.
+
+**Sortie :** un retard contesté se justifie depuis Chantia, jour par jour, avec les intempéries
+et les ordres de service.
+
+**Bloqué par :** questions 9 et 11 de `02`.
 
 ### L4 — Contrôle qualité (L)
 
@@ -138,9 +191,16 @@ chantier, sans attendre les lots suivants, pour corriger le reste du MVP avec de
 - Photos avant et après, liées au plan, à la tâche et au résultat.
 - Clôture de tâche bloquée sans validation, exception admin motivée et tracée.
 - Saisie sur mobile, hors ligne comprise.
+- Contrôles localisés par PK sur un ouvrage linéaire.
+- **Intervenants extérieurs** ([`02`](02-mvp-perimetre.md), §3.17) : invitation par chantier,
+  lecture sans aucun montant interne, visa des contrôles, réceptions de couche, attachements
+  et PV ; résultats d'essais déposés par le laboratoire.
 
 **Sortie :** une tâche sous contrôle obligatoire ne se clôt pas sans validation ; chaque photo
-est retrouvable depuis sa tâche, son plan et son résultat.
+est retrouvable depuis sa tâche, son plan et son résultat ; le maître d'œuvre vise une
+réception de couche depuis son téléphone.
+
+**Bloqué par :** question 10 de `02`.
 
 ### L5 — Dépenses, matières, achats, stock (XL)
 
@@ -150,6 +210,8 @@ Découpé en deux parties livrables séparément.
 - Module dépenses, justificatif en photo.
 - Catalogue de matières et unités, fournisseurs.
 - Quantités prévues par tâche, consommation réelle.
+- Matériaux en vrac en voyages et en tickets de pesée ; tonnage livré rapproché du tonnage
+  théorique du tronçon exécuté.
 
 **L5b — Achats et stock**
 - Bons de commande, bon de livraison en photo.
@@ -172,9 +234,14 @@ de ce qui n'a pas été saisi.
 ### L7 — Engins complets et sous-traitants (M)
 
 - Gasoil par engin, entretien, échéances et alertes.
+- Horomètre, heures de marche, de présence et de panne ; consommation en litres par heure,
+  écart signalé ; rendement constaté, qui alimente les durées de L1b.
+- Location avec ou sans chauffeur, à l'heure, au jour ou au mois.
 - Sous-traitants : travaux confiés, avancement, montants dus et payés.
 
-Peut démarrer dès la fin de L1. Ces coûts rejoignent L6 quand il existe.
+Peut démarrer dès la fin de L1. Ces coûts rejoignent L6 quand il existe. **À avancer pour
+les entreprises de route et de terrassement**, où les engins et le gasoil sont le premier
+poste de coût.
 
 **Sortie :** le gasoil d'un engin entre dans son coût réel ; une assurance qui expire déclenche
 une alerte.
@@ -182,10 +249,13 @@ une alerte.
 ### L8 — Argent client (L)
 
 - Devis transformé en budget.
-- Situations de travaux, encaissements, trésorerie par chantier.
+- Situations de travaux produites depuis les attachements de L1b, sans ressaisie ;
+  retenues et remboursement des avances.
+- Encaissements, trésorerie par chantier.
 - Facture électronique.
 
-**Sortie :** la direction voit, par chantier, ce qui est facturé, encaissé et en attente.
+**Sortie :** la direction voit, par chantier, ce qui est facturé, encaissé et en attente ; une
+situation sort de Chantia sans ressaisie.
 
 **Bloqué par :** question 5 de `02`.
 
@@ -217,6 +287,9 @@ la base de vrais enregistrements.
 | Règles légales de paie et de facturation mal comprises | Élevé | Expert-comptable tunisien avant L2 et L8 |
 | Fiabilité de la saisie vocale en tounsi | Moyen | Prototype avant engagement |
 | Coût du stockage des photos | Moyen | Compression à l'envoi, suivi de la consommation dès L0 |
+| Le périmètre grossit encore avec la revue du 4 décembre (L1b, L3b, intervenants) | Élevé | Essai réel dès maintenant ; ne construire de L3b que ce que le premier chantier réclame |
+| Le bordereau arrive tard et force à reprendre le modèle des tâches | Élevé | L1b juste après les matières, avant que les données s'accumulent |
+| Formules contractuelles (pénalités, retenues) mal comprises | Moyen | Ingénieur-conseil consulté avant L3b et L8 (question 11 de `02`) |
 | Limites des offres gratuites d'hébergement | Moyen | Surveillance, budget d'hébergement à prévoir avant le premier client |
 
 ## 5. Après le MVP
