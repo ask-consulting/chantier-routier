@@ -15,7 +15,11 @@ import {
   taskProgressFromQuantities,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
+import {
+  ContractItemNumberTakenException,
+  ShareMeasuredException,
+  WorksiteCompletedException,
+} from '../domain/contract.exceptions';
 import { ContractPort, Corrector, EntryRef, ShareRef } from '../domain/contract.port';
 import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
 
@@ -426,6 +430,12 @@ export class ContractRepository implements ContractPort {
       // Raw SQL escapes the tenant filter: the company is named here too.
       await tx.$queryRaw`SELECT 1 FROM "public"."quantity_entries" WHERE "id" = ${entry.id}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       const before = await tx.quantityEntry.findFirstOrThrow({ where: { id: entry.id } });
+      // The worksite read again under a share lock: a closure in progress waits
+      // for this correction, or this correction sees the worksite closed.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${before.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
+      if (site?.status === WorksiteStatus.COMPLETED) {
+        throw new WorksiteCompletedException();
+      }
       await tx.quantityCorrection.create({
         data: {
           organizationId,
