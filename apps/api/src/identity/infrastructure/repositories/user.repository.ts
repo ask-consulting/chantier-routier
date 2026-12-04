@@ -7,6 +7,7 @@ import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import {
   EmailAlreadyUsedException,
+  PersonGoneException,
   PersonSharedException,
   WorkerAlreadyLinkedException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -14,7 +15,7 @@ import { UserMapper, WITH_PERSON } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccountPageQuery, IdentityPrismaService } from '../persistence/identity-prisma.service';
-import { isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
+import { isMissingReference, isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
 
 /**
  * Accounts — a person in one company — always read with their person, and
@@ -77,6 +78,10 @@ export class UserRepository implements UserRepositoryPort {
       // Already an account of theirs here: what an existing address answers.
       if (isUniqueViolationOn(error, 'person_id')) {
         throw new EmailAlreadyUsedException(user.email);
+      }
+      // Removed since it was looked up: the caller starts over with a new person.
+      if (isMissingReference(error)) {
+        throw new PersonGoneException();
       }
       if (isWorkerLinkClash(error)) {
         throw new WorkerAlreadyLinkedException();

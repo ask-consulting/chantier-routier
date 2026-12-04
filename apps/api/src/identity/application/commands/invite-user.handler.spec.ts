@@ -10,6 +10,7 @@ import { InviteUserCommand } from './invite-user.command';
 import {
   EmailAlreadyUsedException,
   ExternalWithoutAccessException,
+  PersonGoneException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { InviteUserHandler } from './invite-user.handler';
@@ -165,5 +166,26 @@ describe('InviteUserHandler and accesses', () => {
 
     await expect(handler.execute(new InviteUserCommand('org', data, 'me'))).rejects.toBeInstanceOf(EmailAlreadyUsedException);
     expect(users.addAccount).not.toHaveBeenCalled();
+  });
+
+  it('joins the person another company made at the same instant — no 409 for an address with no account here', async () => {
+    // Both saw no person; the other company's insert landed first.
+    users.save.mockRejectedValueOnce(new EmailAlreadyUsedException('leila@batimed.tn'));
+    users.findPersonIdByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce('made-meanwhile');
+
+    const { user } = await handler.execute(new InviteUserCommand('org', data, 'me'));
+
+    expect(users.addAccount).toHaveBeenCalledTimes(1);
+    expect(user.personId).toBe('made-meanwhile');
+  });
+
+  it('makes a new person when the known one was removed meanwhile', async () => {
+    users.findPersonIdByEmail.mockResolvedValueOnce('removed');
+    users.addAccount.mockRejectedValueOnce(new PersonGoneException());
+
+    const { user } = await handler.execute(new InviteUserCommand('org', data, 'me'));
+
+    expect(users.save).toHaveBeenCalledTimes(1);
+    expect(user.personId).toBe(user.id);
   });
 });

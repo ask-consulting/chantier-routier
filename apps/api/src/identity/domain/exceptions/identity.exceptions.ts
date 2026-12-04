@@ -185,3 +185,13 @@ export class PersonSharedException extends DomainException {
     super(message, [{ field: 'firstName', code: 'users.errors.personShared', message }]);
   }
 }
+
+/**
+ * The person an invitation was giving a second account to was removed in the
+ * meantime: the invitation starts over with a new person. Never answered.
+ */
+export class PersonGoneException extends Error {
+  constructor() {
+    super('The person was removed meanwhile');
+  }
+}
