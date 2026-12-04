@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { IPurchaseOrder, PurchaseOrderStatus } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewDelivery } from '../domain/delivery';
-import { DeliveryOnCancelledOrderException } from '../domain/delivery.exceptions';
+import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from '../domain/delivery.exceptions';
 import { DeliveryRepository } from './delivery.repository';
 
 const order = { id: 'po-1', worksiteId: 'ws-1', status: PurchaseOrderStatus.ORDERED, lines: [{ id: 'l-1' }] } as unknown as IPurchaseOrder;
@@ -23,6 +23,7 @@ const row = {
   purchaseOrderId: 'po-1',
   deliveredOn: new Date('2026-12-05T00:00:00Z'),
   noteNumber: null,
+  noteFileId: null,
   notes: null,
   createdAt: new Date('2026-12-05T10:00:00Z'),
   purchaseOrder: { year: 2026, number: 7, supplier: { name: 'Carrière' } },
@@ -59,5 +60,17 @@ describe('DeliveryRepository.record', () => {
     const { tx, repo } = build(0);
     await expect(repo.record(delivery)).rejects.toThrow(DeliveryOnCancelledOrderException);
     expect(tx.delivery.create).not.toHaveBeenCalled();
+  });
+
+  it('names the photo when it is already another delivery’s note — and only then', async () => {
+    const clash = (target: unknown) =>
+      new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target } });
+    const { tx, repo } = build(1);
+
+    tx.delivery.create.mockRejectedValueOnce(clash('uq_deliveries_note_file_id'));
+    await expect(repo.record(delivery)).rejects.toThrow(InvalidDeliveryException);
+
+    tx.delivery.create.mockRejectedValueOnce(clash(['delivery_id', 'purchase_order_line_id']));
+    await expect(repo.record(delivery)).rejects.toThrow(Prisma.PrismaClientKnownRequestError);
   });
 });

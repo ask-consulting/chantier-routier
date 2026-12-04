@@ -7,7 +7,7 @@ import {
   GetPurchaseOrdersHandler,
   IssuePurchaseOrderHandler,
 } from './application/purchase-order.handlers';
-import { GetDeliveriesHandler, RecordDeliveryHandler } from './application/delivery.handlers';
+import { GetDeliveriesHandler, GetDeliveryNoteHandler, RecordDeliveryHandler } from './application/delivery.handlers';
 import { DELIVERY_PORT } from './domain/delivery.port';
 import { PURCHASE_ORDER_PORT } from './domain/purchase-order.port';
 import { DeliveryRepository } from './infrastructure/delivery.repository';
@@ -25,6 +25,7 @@ import { PurchaseOrderController } from './presentation/purchase-order.controlle
     GetPurchaseOrderHandler,
     RecordDeliveryHandler,
     GetDeliveriesHandler,
+    GetDeliveryNoteHandler,
     { provide: PURCHASE_ORDER_PORT, useClass: PurchaseOrderRepository },
     { provide: DELIVERY_PORT, useClass: DeliveryRepository },
   ],

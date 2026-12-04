@@ -400,13 +400,18 @@ describe('FileStoreService — for the modules of business documents', () => {
     expect(files.findForWorksite).toHaveBeenCalledWith('f', WS, 'plan');
   });
 
-  it('signs a link to any kind — the caller has checked its own permission', async () => {
-    files.findById.mockResolvedValueOnce(record({ kind: 'delivery_note' })).mockResolvedValueOnce(null);
+  it('signs a link to a file of that worksite and that kind — the caller has checked its own permission', async () => {
+    files.findById.mockResolvedValue(record({ kind: 'delivery_note' }));
     blobs.signedUrl.mockResolvedValue('https://bucket/signed');
 
-    const link = await service.signedLink('f');
+    const link = await service.signedLink('f', WS, 'delivery_note');
     expect(link?.url).toBe('https://bucket/signed');
     expect(blobs.signedUrl).toHaveBeenCalledWith(`${ORG}/${WS}/f`, 600, 'image/jpeg');
-    await expect(service.signedLink('gone')).resolves.toBeNull();
+    // Another worksite's file, or another kind: no link.
+    await expect(service.signedLink('f', 'another-worksite', 'delivery_note')).resolves.toBeNull();
+    await expect(service.signedLink('f', WS, 'plan')).resolves.toBeNull();
+
+    files.findById.mockResolvedValue(null);
+    await expect(service.signedLink('gone', WS, 'delivery_note')).resolves.toBeNull();
   });
 });

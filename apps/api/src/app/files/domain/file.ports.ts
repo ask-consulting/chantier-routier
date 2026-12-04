@@ -54,7 +54,9 @@ export interface FileStore {
   findForWorksite(fileId: string, worksiteId: string, kind: FileKind): Promise<IStoredFile | null>;
   /**
    * A URL that reads the file for a few minutes — for a module that serves it
-   * through its own route, once its own permission has been checked.
+   * through its own route, once its own permission has been checked. Null
+   * unless the file is of that worksite and that kind: a row pointing at the
+   * wrong file does not become a way to read it.
    */
-  signedLink(fileId: string): Promise<{ url: string; expiresAt: string } | null>;
+  signedLink(fileId: string, worksiteId: string, kind: FileKind): Promise<{ url: string; expiresAt: string } | null>;
 }
