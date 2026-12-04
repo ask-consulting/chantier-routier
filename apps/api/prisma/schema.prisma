@@ -422,10 +422,6 @@ enum ClientType {
   @@schema("public")
 }
 
-/// Who a worksite is built for — a person, or a company / municipality /
-/// ministry. The name columns depend on `type`; `displayName` is computed on
-/// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
-/// search one column whatever the type.
 /// Who the company buys its materials from. Known to the whole company, like
 /// `clients`. Removed by `deletedAt`, never a real delete: orders and
 /// deliveries will point here.
@@ -452,6 +448,10 @@ model Supplier {
   @@schema("public")
 }
 
+/// Who a worksite is built for — a person, or a company / municipality /
+/// ministry. The name columns depend on `type`; `displayName` is computed on
+/// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
+/// search one column whatever the type.
 model Client {
   id                String     @id(map: "pk_clients") @default(uuid()) @db.Uuid
   /// Soft reference to `identity.organizations.id` — no foreign key by design.
