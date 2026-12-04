@@ -2,8 +2,16 @@
 export const CONTRACT_ITEM_NUMBER_MAX = 30;
 export const CONTRACT_ITEM_UNIT_MAX = 12;
 export const CONTRACT_ITEM_LABEL_MAX = 500;
-/** A unit price, in the smallest unit: a billion dinars is already absurd. */
-export const CONTRACT_UNIT_PRICE_MAX = 1_000_000_000_000;
+/**
+ * The schedule's bounds, chosen so that any quantity of the schedule at any
+ * price is worth a whole number of millimes JavaScript adds exactly: 10
+ * million units × 900 000 dinars stays under 2^53 millimes. So the value of a
+ * line needs no check: each figure has its own bound.
+ */
+/** A unit price, in the smallest unit: 900 000 dinars. */
+export const CONTRACT_UNIT_PRICE_MAX = 900_000_000;
+/** A quantity of the schedule, or of a task's share of it: ten million units. */
+export const CONTRACT_QUANTITY_MAX = 10_000_000;
 
 /** « 3.2.1 », however it was typed: no stray spaces around or inside. */
 export function normalizeItemNumber(number: string): string {
@@ -27,7 +35,10 @@ export function lineValue(quantity: number, unitPrice: number): number {
   return Number((thousandths + 500n) / 1000n);
 }
 
-/** Whether a value can be stored and added up without losing a millime. */
+/**
+ * Whether a value can be stored and added up without losing a millime —
+ * always so within the bounds above: an assertion, not a rule to check.
+ */
 export function isSafeValue(quantity: number, unitPrice: number): boolean {
   return lineValue(quantity, unitPrice) <= Number.MAX_SAFE_INTEGER;
 }

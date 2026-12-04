@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { formatPk, latestEntryDay, parsePk, Permission, type ITaskContractItem } from '@chantia/shared';
+import { formatPk, latestEntryDay, parsePk, Permission, type IQuantityEntry, type ITaskContractItem } from '@chantia/shared';
 import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { today, typed } from '@/shared/lib/typed';
@@ -10,6 +10,8 @@ import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import {
   useContractItems,
+  useCorrectQuantity,
+  useCorrections,
   usePlanTasks,
   useRecordQuantity,
   useSetTaskShares,
@@ -59,6 +61,8 @@ function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string 
   const entries = useTaskQuantities(worksiteId, taskId);
   const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const canRecord = usePermission(Permission.QUANTITY_RECORD, worksiteId);
+  const canCorrect = usePermission(Permission.QUANTITY_CORRECT, worksiteId);
+  const [correcting, setCorrecting] = useState<IQuantityEntry | null>(null);
   const [linking, setLinking] = useState(false);
   const byItem = new Map(shares.data?.map((share) => [share.contractItemId, share]));
 
@@ -110,6 +114,14 @@ function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string 
       </Card>
 
       {canRecord && shares.data && shares.data.length > 0 && <RecordForm worksiteId={worksiteId} shares={shares.data} />}
+      {correcting && (
+        <CorrectDialog
+          worksiteId={worksiteId}
+          entry={correcting}
+          unit={byItem.get(correcting.contractItemId)?.unit ?? ''}
+          onClose={() => setCorrecting(null)}
+        />
+      )}
 
       <Card>
         <CardBody className="flex flex-col gap-3">
@@ -118,9 +130,11 @@ function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string 
           <ul className="flex flex-col gap-2 text-sm">
             {entries.data?.map((entry) => {
               const share = byItem.get(entry.contractItemId);
+              // Cancelled at 0: it stays, struck through — what was recorded, and that it was undone.
+              const cancelled = entry.quantity === 0;
               return (
                 <li key={entry.id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 first:border-t-0">
-                  <span>
+                  <span className={cancelled ? 'text-fg-muted line-through' : undefined}>
                     {formatDate(entry.doneOn, locale)}
                     {share && (
                       <span className="text-fg-muted">
@@ -139,8 +153,20 @@ function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string 
                     )}
                     {entry.note && <span className="block text-fg-muted">{entry.note}</span>}
                   </span>
-                  <span className="font-medium tabular-nums">
-                    {formatQuantity(entry.quantity, locale)} {share?.unit}
+                  <span className="flex items-center gap-2">
+                    {cancelled ? (
+                      <Badge tone="neutral">{t('cancelled')}</Badge>
+                    ) : (
+                      entry.corrections > 0 && <Badge tone="info">{t('corrected')}</Badge>
+                    )}
+                    <span className={`font-medium tabular-nums ${cancelled ? 'text-fg-muted line-through' : ''}`}>
+                      {formatQuantity(entry.quantity, locale)} {share?.unit}
+                    </span>
+                    {canCorrect && (
+                      <Button size="sm" variant="secondary" onClick={() => setCorrecting(entry)}>
+                        {t('correct')}
+                      </Button>
+                    )}
                   </span>
                 </li>
               );
@@ -256,6 +282,134 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * A recorded quantity as it should have been — or 0, which cancels it — and
+ * why. Under the same rules as a new one; what it said before is kept, and
+ * listed here.
+ */
+function CorrectDialog({
+  worksiteId,
+  entry,
+  unit,
+  onClose,
+}: {
+  worksiteId: string;
+  entry: IQuantityEntry;
+  unit: string;
+  onClose: () => void;
+}) {
+  const t = useTranslations('contract');
+  const tForm = useTranslations('form.errors');
+  const locale = useLocale() as Locale;
+  const correct = useCorrectQuantity(worksiteId);
+  const past = useCorrections(entry.id);
+  const [doneOn, setDoneOn] = useState(entry.doneOn);
+  const [amount, setAmount] = useState(String(entry.quantity));
+  const [start, setStart] = useState(entry.pkStartM === null ? '' : formatPk(entry.pkStartM));
+  const [end, setEnd] = useState(entry.pkEndM === null ? '' : formatPk(entry.pkEndM));
+  const [reason, setReason] = useState('');
+  const quantity = typed(amount, 0);
+  const pkStart = start.trim() ? parsePk(start) : null;
+  const pkEnd = end.trim() ? parsePk(end) : null;
+  const latest = latestEntryDay(new Date());
+  const badStart = start.trim() !== '' && pkStart === null;
+  const badEnd = end.trim() !== '' && pkEnd === null;
+  const oneEnd = (start.trim() === '') !== (end.trim() === '');
+  const reversed = pkStart !== null && pkEnd !== null && pkEnd < pkStart;
+  const future = doneOn > latest;
+  const ok =
+    quantity !== null && doneOn !== '' && !future && !badStart && !badEnd && !oneEnd && !reversed && reason.trim() !== '';
+  const why = refusal(correct.error, (key) => tForm.has(key));
+
+  const submit = () => {
+    if (!ok || quantity === null) {
+      return;
+    }
+    correct.mutate(
+      { entryId: entry.id, data: { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, reason: reason.trim() } },
+      { onSuccess: onClose },
+    );
+  };
+
+  return (
+    <Dialog
+      open
+      size="md"
+      title={t('correctTitle')}
+      closeLabel={t('cancel')}
+      onClose={onClose}
+      busy={correct.isPending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={correct.isPending}>
+            {t('cancel')}
+          </Button>
+          <Button variant="primary" loading={correct.isPending} disabled={!ok} onClick={submit}>
+            {t('saveCorrection')}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {correct.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label={t('doneOn')}
+            type="date"
+            required
+            max={latest}
+            value={doneOn}
+            error={future ? tForm('dayInFuture') : undefined}
+            onChange={(event) => setDoneOn(event.target.value)}
+          />
+          <Field
+            label={t('quantityIn', { unit })}
+            required
+            inputMode="decimal"
+            hint={t('zeroCancels')}
+            value={amount}
+            error={amount.trim() && quantity === null ? t('invalidQuantity') : undefined}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+          <Field
+            label={t('pkStart')}
+            dir="ltr"
+            value={start}
+            error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
+            onChange={(event) => setStart(event.target.value)}
+          />
+          <Field
+            label={t('pkEnd')}
+            dir="ltr"
+            value={end}
+            error={
+              badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
+            }
+            onChange={(event) => setEnd(event.target.value)}
+          />
+        </div>
+        <Field label={t('reason')} required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+        {past.data && past.data.length > 0 && (
+          <div className="flex flex-col gap-1 border-t border-border pt-2 text-xs text-fg-muted">
+            <p className="font-medium">{t('pastCorrections')}</p>
+            <ul className="flex flex-col gap-1">
+              {past.data.map((line) => (
+                <li key={line.id}>
+                  {formatDate(line.createdAt.slice(0, 10), locale)} · {line.correctedByLabel} ·{' '}
+                  <span className="tabular-nums">
+                    {formatQuantity(line.previous.quantity, locale)} → {formatQuantity(line.quantity, locale)}
+                  </span>{' '}
+                  · {line.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

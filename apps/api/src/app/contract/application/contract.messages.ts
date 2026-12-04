@@ -1,4 +1,10 @@
-import { ICreateContractItem, IRecordQuantity, ISetTaskContractItems, IUpdateContractItem } from '@chantia/shared';
+import {
+  ICorrectQuantity,
+  ICreateContractItem,
+  IRecordQuantity,
+  ISetTaskContractItems,
+  IUpdateContractItem,
+} from '@chantia/shared';
 
 /** Whether the caller sees money on a worksite: `budget:read` there. */
 export type PricesOn = (worksiteId: string) => boolean;
@@ -62,4 +68,18 @@ export class GetQuantitiesQuery {
     readonly worksiteId: string,
     readonly filter: { taskId?: string; contractItemId?: string },
   ) {}
+}
+
+export class CorrectQuantityCommand {
+  constructor(
+    readonly organizationId: string,
+    readonly entryId: string,
+    /** The account, and its email as it is now — kept with the correction. */
+    readonly corrector: { id: string; label: string },
+    readonly data: ICorrectQuantity,
+  ) {}
+}
+
+export class GetQuantityCorrectionsQuery {
+  constructor(readonly entryId: string) {}
 }

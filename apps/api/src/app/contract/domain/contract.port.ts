@@ -1,12 +1,13 @@
 import {
   ICreateContractItem,
+  IQuantityCorrection,
   IContractItem,
   IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,
   IUpdateContractItem,
 } from '@chantia/shared';
-import { QuantityEntryData } from './quantity-entry';
+import { QuantityCorrectionData, QuantityEntryData } from './quantity-entry';
 
 /** A task's share of an item, as a quantity is recorded against it. */
 export interface ShareRef {
@@ -18,6 +19,20 @@ export interface ShareRef {
   worksiteCompleted: boolean;
   /** Its planned start, `YYYY-MM-DD`: nothing is done on it before. */
   worksiteStartsOn: string | null;
+}
+
+/** A recorded quantity, as a correction is made to it. */
+export interface EntryRef {
+  id: string;
+  taskId: string;
+  worksiteCompleted: boolean;
+  worksiteStartsOn: string | null;
+}
+
+/** Who corrects: the account, and its email as it was then. */
+export interface Corrector {
+  id: string;
+  label: string;
 }
 
 export const CONTRACT_PORT = Symbol('CONTRACT_PORT');
@@ -68,4 +83,20 @@ export interface ContractPort {
   recordQuantity(organizationId: string, share: ShareRef, entry: QuantityEntryData, enteredById: string): Promise<IQuantityEntry>;
   /** The worksite's entries, newest first, narrowed to a task or an item. */
   listQuantities(worksiteId: string, filter: { taskId?: string; contractItemId?: string }): Promise<IQuantityEntry[]>;
+
+  /** `null` when the entry does not exist for the caller. */
+  findEntry(id: string): Promise<EntryRef | null>;
+  /**
+   * Changes the entry and writes what it said before, then recomputes the
+   * task's progress — one transaction, the entry locked first: two
+   * corrections of one entry run one after the other, each on the last.
+   */
+  correctQuantity(
+    organizationId: string,
+    entry: EntryRef,
+    correction: QuantityCorrectionData,
+    corrector: Corrector,
+  ): Promise<IQuantityEntry>;
+  /** The corrections of an entry, oldest first. */
+  listCorrections(entryId: string): Promise<IQuantityCorrection[]>;
 }
