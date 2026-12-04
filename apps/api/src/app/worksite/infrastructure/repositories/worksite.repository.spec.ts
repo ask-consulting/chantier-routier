@@ -38,27 +38,27 @@ function row(overrides: Record<string, unknown> = {}) {
 }
 
 function setup(rows: unknown[] = [], upsertError?: unknown) {
-  const findMany = vi.fn(async () => rows);
-  const count = vi.fn(async () => rows.length);
-  const findUnique = vi.fn(async () => rows[0] ?? null);
-  const upsert = vi.fn(async () => {
+  const findMany = vi.fn(async (..._args: unknown[]) => rows);
+  const count = vi.fn(async (..._args: unknown[]) => rows.length);
+  const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
+  const upsert = vi.fn(async (..._args: unknown[]) => {
     if (upsertError) throw upsertError;
     return rows[0] ?? row();
   });
 
-  const clientCount = vi.fn(async () => 1);
+  const clientCount = vi.fn(async (..._args: unknown[]) => 1);
   const prisma = {
     worksite: { findMany, count, findUnique, upsert },
     client: { count: clientCount },
     timesheet: {
-      findMany: vi.fn(async () => [
+      findMany: vi.fn(async (..._args: unknown[]) => [
         { present: true, hoursWorked: new Prisma.Decimal('8'), payMode: 'hour', rate: 20n },
         { present: false, hoursWorked: new Prisma.Decimal('0'), payMode: null, rate: null },
       ]),
     },
-    expense: { findMany: vi.fn(async () => [{ amount: new Prisma.Decimal('150.5') }]) },
+    expense: { findMany: vi.fn(async (..._args: unknown[]) => [{ amount: new Prisma.Decimal('150.5') }]) },
     equipmentAssignment: {
-      findMany: vi.fn(async () => [{ cost: new Prisma.Decimal('1350.500') }]),
+      findMany: vi.fn(async (..._args: unknown[]) => [{ cost: new Prisma.Decimal('1350.500') }]),
     },
   } as unknown as TenantPrismaClient;
 

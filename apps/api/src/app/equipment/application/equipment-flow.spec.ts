@@ -51,17 +51,17 @@ function setup(
 ) {
   const saved: Equipment[] = [];
   const repository = {
-    search: vi.fn(async () => ({ items: [existing()], total: 1, page: 1, limit: 20 })),
-    findById: vi.fn(async () => (options.found === undefined ? existing() : options.found)),
+    search: vi.fn(async (..._args: unknown[]) => ({ items: [existing()], total: 1, page: 1, limit: 20 })),
+    findById: vi.fn(async (..._args: unknown[]) => (options.found === undefined ? existing() : options.found)),
     save: vi.fn(async (equipment: Equipment) => {
       saved.push(equipment);
       return equipment;
     }),
   } satisfies EquipmentRepositoryPort;
   const catalog = {
-    findType: vi.fn(async () => (options.knownType === false ? null : { defaultUsefulLifeMonths: 60 })),
-    listCategories: vi.fn(async () => [
-      { code: 'compaction', labels: { fr: 'Compactage', ar: 'الدمك' }, types: [] },
+    findType: vi.fn(async (..._args: unknown[]) => (options.knownType === false ? null : { defaultUsefulLifeMonths: 60 })),
+    listCategories: vi.fn(async (..._args: unknown[]) => [
+      { id: 'cat-1', code: 'compaction', labels: { fr: 'Compactage', ar: 'الدمك' }, types: [] },
     ]),
   } satisfies EquipmentCatalogPort;
   const assignments = {
@@ -70,8 +70,8 @@ function setup(
     save: vi.fn(),
     delete: vi.fn(),
     findOverlapping: vi.fn(),
-    countOutside: vi.fn(async () => options.outside ?? 0),
-    countEndingFrom: vi.fn(async () => options.booked ?? 0),
+    countOutside: vi.fn(async (..._args: unknown[]) => options.outside ?? 0),
+    countEndingFrom: vi.fn(async (..._args: unknown[]) => options.booked ?? 0),
     findWorksite: vi.fn(),
   } satisfies EquipmentAssignmentRepositoryPort;
   return { repository, catalog, assignments, saved };

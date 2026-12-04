@@ -55,13 +55,13 @@ function row() {
 function setup() {
   const prisma = {
     equipmentAssignment: {
-      findMany: vi.fn(async () => [row()]),
-      count: vi.fn(async () => 3),
-      findUnique: vi.fn(async () => row()),
-      upsert: vi.fn(async () => row()),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async (..._args: unknown[]) => [row()]),
+      count: vi.fn(async (..._args: unknown[]) => 3),
+      findUnique: vi.fn(async (..._args: unknown[]) => row()),
+      upsert: vi.fn(async (..._args: unknown[]) => row()),
+      deleteMany: vi.fn(async (..._args: unknown[]) => ({ count: 1 })),
     },
-    worksite: { findFirst: vi.fn(async () => ({ id: 'ws-1', code: 'RN1', name: 'Réfection RN1' })) },
+    worksite: { findFirst: vi.fn(async (..._args: unknown[]) => ({ id: 'ws-1', code: 'RN1', name: 'Réfection RN1' })) },
   };
   return {
     prisma,

@@ -29,6 +29,7 @@ const repository = {
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
   updateDates: vi.fn(),
+  updateProgress: vi.fn(),
 };
 const sources = { findTemplate: vi.fn(), findOrganizationPlan: vi.fn() };
 const node = (label: string, children: SourceNode[] = [], isControl = false): SourceNode => ({
@@ -50,6 +51,7 @@ const task = (
   isControl: false,
   plannedStart,
   plannedEnd,
+  progress: 0,
   children,
 });
 const PERIOD = { start: '2026-01-01', end: '2026-01-10' };

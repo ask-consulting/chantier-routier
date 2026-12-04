@@ -42,7 +42,7 @@ function setup(options: { template?: NotificationTemplate | null; sendFails?: bo
   });
 
   const emailSender: ChannelSenderPort = { channel: NotificationChannel.EMAIL, send };
-  const findOne = vi.fn(async () =>
+  const findOne = vi.fn(async (..._args: unknown[]) =>
     options.template === undefined ? TEMPLATE : options.template,
   );
   const templates = { findOne } as unknown as TemplateRepositoryPort;
