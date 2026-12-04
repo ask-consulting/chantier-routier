@@ -17,6 +17,7 @@ import { UserRepository } from './user.repository';
 const delegates = () => ({
   user: {
     findUnique: vi.fn(),
+    updateMany: vi.fn(),
     findFirst: vi.fn(),
     findMany: vi.fn(),
     count: vi.fn(),
@@ -28,7 +29,15 @@ const delegates = () => ({
 });
 /** Outside any transaction. */
 /** The accounts of a person in every company: the one read the tenant filter must not narrow. */
-const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn(), accountPage: vi.fn() };
+const prisma = {
+  ...delegates(),
+  transaction: vi.fn(),
+  allAccountIdsOf: vi.fn(),
+  lockPerson: vi.fn(),
+  accountPage: vi.fn(),
+  accountChoicesOf: vi.fn(),
+  asCompany: vi.fn(async (_org: string, work: () => Promise<unknown>) => work()),
+};
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -334,5 +343,39 @@ describe('deleting an account', () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
     prisma.user.update.mockRejectedValueOnce(clash);
     await expect(repository.change('u', { workerId: 'w-2' })).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
+  });
+});
+
+describe('opening another of the person’s accounts (a switch)', () => {
+  const choice = { id: 'b', organizationId: 'org-b', organizationName: 'B', role: 'worker', externalRole: null };
+
+  it('opens it in its own company, on the condition it is still usable — and notes its use', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+    prisma.user.updateMany.mockResolvedValue({ count: 1 });
+    prisma.user.findUnique.mockResolvedValue(row(UserRole.WORKER, { id: 'b', organizationId: 'org-b' }));
+    const at = new Date('2026-12-05');
+
+    await expect(repository.openAccountOfPerson('p', 'b', at)).resolves.toMatchObject({ id: 'b', organizationId: 'org-b' });
+    expect(prisma.asCompany.mock.calls[0]?.[0]).toBe('org-b');
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b', active: true, joinedAt: { not: null } },
+      data: { lastUsedAt: at },
+    });
+  });
+
+  it('opens nothing deactivated between the list and the switch', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+    // Listed as usable; deactivated by its company the instant after.
+    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(repository.openAccountOfPerson('p', 'b', new Date())).resolves.toBeNull();
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing that is not one of the person’s usable accounts', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+
+    await expect(repository.openAccountOfPerson('p', 'someone-else', new Date())).resolves.toBeNull();
+    expect(prisma.asCompany).not.toHaveBeenCalled();
   });
 });
