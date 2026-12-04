@@ -1,10 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, isSafeValue, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
+  ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
@@ -51,11 +52,16 @@ export class CreateContractItemHandler implements ICommandHandler<CreateContract
   constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
 
   async execute({ organizationId, worksiteId, data, withPrices }: CreateContractItemCommand): Promise<IContractItem> {
-    // An item has a price: only whoever may see prices writes one.
-    if (!withPrices) {
+    // Only whoever may see prices writes one. Without, the item waits at 0 —
+    // a price still to enter — for someone who may.
+    if (data.unitPrice !== undefined && !withPrices) {
       throw new PriceWithoutBudgetException();
     }
-    return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(data)), withPrices);
+    const priced = { ...data, unitPrice: data.unitPrice ?? 0 };
+    if (!isSafeValue(priced.contractQuantity, priced.unitPrice)) {
+      throw new ItemValueTooLargeException();
+    }
+    return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(priced)), withPrices);
   }
 }
 
@@ -72,6 +78,10 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     // Money is changed only by whoever may see it — refused, not ignored.
     if (data.unitPrice !== undefined && !prices) {
       throw new PriceWithoutBudgetException();
+    }
+    const quantity = data.contractQuantity ?? existing.contractQuantity;
+    if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
+      throw new ItemValueTooLargeException();
     }
     return item(await this.contract.updateItem(id, tidyItem(data)), prices);
   }

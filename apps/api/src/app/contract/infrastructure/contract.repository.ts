@@ -98,7 +98,7 @@ export class ContractRepository implements ContractPort {
             number: data.number,
             label: data.label,
             unit: data.unit,
-            unitPrice: BigInt(data.unitPrice),
+            unitPrice: BigInt(data.unitPrice ?? 0),
             contractQuantity: data.contractQuantity,
             position: (last._max.position ?? 0) + 1,
           },

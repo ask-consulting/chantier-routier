@@ -5,6 +5,7 @@ import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
   CONTRACT_ITEM_UNIT_MAX,
+  CONTRACT_UNIT_PRICE_MAX,
   ICreateContractItem,
   ISetTaskContractItems,
   ITaskContractItemShare,
@@ -32,10 +33,15 @@ export class CreateContractItemDto implements ICreateContractItem {
   @MaxLength(CONTRACT_ITEM_UNIT_MAX)
   unit: string;
 
-  @ApiProperty({ description: 'Per unit, in the currency’s smallest unit', example: 42000 })
+  @ApiPropertyOptional({
+    description: 'Per unit, in the currency’s smallest unit. Needs `budget:read` on the worksite; left out, 0 — to enter later',
+    example: 42000,
+  })
   @IsMoney()
   @Min(0)
-  unitPrice: number;
+  @Max(CONTRACT_UNIT_PRICE_MAX)
+  @IsOptional()
+  unitPrice?: number;
 
   @ApiProperty({ description: 'The quantity of the contract, up to three decimals', example: 1850 })
   @IsNumber(QUANTITY)
@@ -66,6 +72,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
   @ApiPropertyOptional({ description: 'Refused without `budget:read` on the worksite' })
   @IsMoney()
   @Min(0)
+  @Max(CONTRACT_UNIT_PRICE_MAX)
   @IsOptional()
   unitPrice?: number;
 

@@ -31,7 +31,11 @@ export interface ICreateContractItem {
   number: string;
   label: string;
   unit: string;
-  unitPrice: number;
+  /**
+   * Set only with `budget:read` on the worksite. Left out, the item is stored
+   * at 0 — a price still to enter, by whoever may see prices.
+   */
+  unitPrice?: number;
   contractQuantity: number;
 }
 

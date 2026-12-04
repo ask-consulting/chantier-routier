@@ -23,6 +23,7 @@ import {
 import {
   ContractItemInUseException,
   DuplicateContractItemShareException,
+  ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
@@ -145,7 +146,9 @@ describe('ContractController — money', () => {
   });
 
   it('refuses a price from whoever may not see prices — on creation and on change alike', async () => {
-    await expect(controller().create('org-1', foreman, 'ws-1', newItem)).rejects.toBeInstanceOf(PriceWithoutBudgetException);
+    const refused = controller().create('org-1', foreman, 'ws-1', newItem);
+    await expect(refused).rejects.toBeInstanceOf(PriceWithoutBudgetException);
+    await expect(refused).rejects.toMatchObject({ kind: 'forbidden' });
     await expect(controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
       PriceWithoutBudgetException,
     );
@@ -154,6 +157,25 @@ describe('ContractController — money', () => {
 
     await controller().update(manager, 'ci-1', { unitPrice: 43_000 });
     expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ unitPrice: 43_000 });
+  });
+
+  it('lets whoever may not see prices add an item, at 0 — a price to enter', async () => {
+    const { unitPrice: _price, ...unpriced } = newItem;
+    const shown = await controller().create('org-1', foreman, 'ws-1', unpriced);
+    expect(port.createItem).toHaveBeenCalledWith('org-1', 'ws-1', { ...unpriced, unitPrice: 0 });
+    expect(shown).not.toHaveProperty('unitPrice');
+  });
+
+  it('refuses a value beyond what counts to the millime, on creation and on change', async () => {
+    const huge = { ...newItem, contractQuantity: 99_999_999_999, unitPrice: 1_000_000_000_000 };
+    await expect(controller().create('org-1', manager, 'ws-1', huge)).rejects.toBeInstanceOf(ItemValueTooLargeException);
+    // The change is checked against what it leaves: the stored quantity, the new price.
+    port.findItem.mockResolvedValueOnce({ ...item, contractQuantity: 99_999_999_999 });
+    await expect(controller().update(manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
+      ItemValueTooLargeException,
+    );
+    expect(port.createItem).not.toHaveBeenCalled();
+    expect(port.updateItem).not.toHaveBeenCalled();
   });
 });
 

@@ -15,11 +15,21 @@ export class InvalidContractItemException extends DomainException {
  * Refused rather than ignored, so that its author knows it was not taken.
  */
 export class PriceWithoutBudgetException extends DomainException {
-  readonly kind: DomainErrorKind = 'invalid-input';
+  readonly kind: DomainErrorKind = 'forbidden';
 
   constructor() {
     const message = 'Setting a price needs to see the worksite’s prices';
     super(message, [{ field: 'unitPrice', code: 'form.errors.priceNeedsBudget', message }]);
+  }
+}
+
+/** Worth more than can be added up to the millime: a typing error, surely. */
+export class ItemValueTooLargeException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Quantity × price is beyond what can be counted to the millime';
+    super(message, [{ field: 'contractQuantity', code: 'form.errors.valueTooLarge', message }]);
   }
 }
 
