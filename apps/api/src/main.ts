@@ -27,7 +27,9 @@ async function bootstrap(): Promise<void> {
   await app.register(helmet, securityHeaderOptions(appConfig));
   // One file per request, refused past the limit while it streams in rather
   // than after it has filled the memory.
-  await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5 } });
+  await app.register(multipart, {
+    limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0, fieldSize: 1024, parts: 1 },
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({

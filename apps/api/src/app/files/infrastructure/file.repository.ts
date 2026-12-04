@@ -34,12 +34,22 @@ export class FileRepository implements FileRepositoryPort, FileStore {
   }
 
   async findById(id: string): Promise<StoredFileRecord | null> {
-    const row = await this.prisma.storedFile.findFirst({ where: { id } });
+    const row = await this.prisma.storedFile.findFirst({ where: { id, worksite: { deletedAt: null } } });
     return row ? toRecord(row) : null;
   }
 
+  async worksiteIsLive(worksiteId: string): Promise<boolean> {
+    return (await this.prisma.worksite.count({ where: { id: worksiteId, deletedAt: null } })) > 0;
+  }
+
+  async usedBytes(): Promise<number> {
+    return (await this.prisma.storedFile.aggregate({ _sum: { size: true } }))._sum.size ?? 0;
+  }
+
   async findForWorksite(fileId: string, worksiteId: string): Promise<IStoredFile | null> {
-    const row = await this.prisma.storedFile.findFirst({ where: { id: fileId, worksiteId } });
+    const row = await this.prisma.storedFile.findFirst({
+      where: { id: fileId, worksiteId, worksite: { deletedAt: null } },
+    });
     if (!row) {
       return null;
     }

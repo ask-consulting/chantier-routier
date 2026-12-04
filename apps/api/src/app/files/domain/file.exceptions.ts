@@ -28,6 +28,16 @@ export class FileTooLargeException extends DomainException {
   }
 }
 
+/** A company's storage is full: what is there must be cleaned before more is sent. */
+export class StorageQuotaExceededException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'The company has used all of its file storage';
+    super(message, [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message }]);
+  }
+}
+
 export class MissingFileException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 

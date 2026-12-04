@@ -10,12 +10,18 @@ export class PrismaWorksiteLocator implements WorksiteLocator {
   async worksiteOf(resource: WorksiteResource, id: string): Promise<string | null> {
     const viaTask = { select: { task: { select: { worksiteId: true } } } } as const;
     switch (resource) {
+      case 'worksite':
+        return (await this.prisma.worksite.findFirst({ where: { id, deletedAt: null }, select: { id: true } }))?.id ?? null;
       case 'worksiteTask':
         return (await this.prisma.worksiteTask.findFirst({ where: { id }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;
       case 'file':
-        return (await this.prisma.storedFile.findFirst({ where: { id }, select: { worksiteId: true } }))
-          ?.worksiteId ?? null;
+        return (
+          await this.prisma.storedFile.findFirst({
+            where: { id, worksite: { deletedAt: null } },
+            select: { worksiteId: true },
+          })
+        )?.worksiteId ?? null;
       case 'worksiteWorker':
         return (await this.prisma.worksiteWorker.findFirst({ where: { id }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;

@@ -5,8 +5,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { IStoredFile, IStoredFileLink, MAX_FILE_BYTES, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, Public, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { GetFileLinkQuery, UploadFileCommand } from '../application/file.handlers';
-import { FileTooLargeException } from '../domain/file.exceptions';
-import { BLOB_STORE, BlobStore } from '../domain/file.ports';
+import { FileTooLargeException, MissingFileException } from '../domain/file.exceptions';
+import { BLOB_STORE, BlobStore, dispositionFor } from '../domain/file.ports';
 
 type MultipartRequest = FastifyRequest & {
   file?: () => Promise<{ filename: string; toBuffer: () => Promise<Buffer> } | undefined>;
@@ -27,8 +27,14 @@ async function receive(request: MultipartRequest): Promise<{ bytes: Buffer; name
   try {
     return { bytes: await part.toBuffer(), name: part.filename };
   } catch (error) {
-    if ((error as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
+    const code = (error as { code?: string }).code ?? '';
+    if (code === 'FST_REQ_FILE_TOO_LARGE') {
       throw new FileTooLargeException(MAX_FILE_BYTES);
+    }
+    // Any other broken multipart — too many parts, a field where none is
+    // expected: the request is malformed, not the server.
+    if (code.startsWith('FST_')) {
+      throw new MissingFileException();
     }
     throw error;
   }
@@ -82,7 +88,7 @@ export class FilesController {
     }
     await reply
       .header('Content-Type', found.contentType)
-      .header('Content-Disposition', 'inline')
+      .header('Content-Disposition', dispositionFor(found.contentType))
       .header('X-Content-Type-Options', 'nosniff')
       // The web runs on another origin and shows it in an <img>: the signature,
       // not the origin, is what guards it — as with a bucket's signed URL.

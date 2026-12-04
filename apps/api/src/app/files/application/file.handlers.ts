@@ -9,6 +9,7 @@ import {
   FileTooLargeException,
   HeicNotSupportedException,
   MissingFileException,
+  StorageQuotaExceededException,
   UnsupportedFileException,
 } from '../domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
@@ -30,8 +31,10 @@ const toFile = ({ storageKey: _key, ...file }: StoredFileRecord): IStoredFile =>
 /** A name kept for display only: no path, no control character, not endless. */
 export function displayName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? '';
+  // Control characters, and the ones that reverse the reading order — the
+  // latter make `gpj.exe` read as `exe.jpg`.
   // eslint-disable-next-line no-control-regex
-  const clean = base.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const clean = base.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
   return (clean || 'fichier').slice(0, 200);
 }
 
@@ -45,10 +48,15 @@ export function displayName(name: string): string {
  */
 @CommandHandler(UploadFileCommand)
 export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
+  private readonly quotaBytes: number;
+
   constructor(
     @Inject(BLOB_STORE) private readonly blobs: BlobStore,
     @Inject(FILE_REPOSITORY) private readonly files: FileRepositoryPort,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
+  }
 
   async execute({ caller, worksiteId, file }: UploadFileCommand): Promise<IStoredFile> {
     if (!this.blobs.available) {
@@ -66,6 +74,13 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     }
     if (!type) {
       throw new UnsupportedFileException();
+    }
+    // The guard checked it already; the write must not rely on that alone.
+    if (!(await this.files.worksiteIsLive(worksiteId))) {
+      throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    if ((await this.files.usedBytes()) + file.bytes.length > this.quotaBytes) {
+      throw new StorageQuotaExceededException();
     }
 
     const id = randomUUID();
@@ -110,7 +125,7 @@ export class GetFileLinkHandler implements IQueryHandler<GetFileLinkQuery> {
     if (!record) {
       throw new ResourceNotFoundException('File', id);
     }
-    const url = await this.blobs.signedUrl(record.storageKey, this.ttlSeconds);
+    const url = await this.blobs.signedUrl(record.storageKey, this.ttlSeconds, record.contentType);
     return {
       ...toFile(record),
       url,

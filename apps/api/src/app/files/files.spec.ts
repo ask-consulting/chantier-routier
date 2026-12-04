@@ -13,8 +13,10 @@ import {
   FileTooLargeException,
   HeicNotSupportedException,
   MissingFileException,
+  StorageQuotaExceededException,
   UnsupportedFileException,
 } from './domain/file.exceptions';
+import { dispositionFor } from './domain/file.ports';
 import { blobStoreFor, isStorageKey, LocalBlobStore, NoBlobStore, S3BlobStore } from './infrastructure/blob-stores';
 import { FileRepository } from './infrastructure/file.repository';
 import { FilesController } from './presentation/files.controller';
@@ -36,8 +38,10 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const caller = { id: '22222222-2222-4222-8222-222222222222', organizationId: ORG };
 
 const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn() };
-const files = { create: vi.fn(), findById: vi.fn() };
-const upload = new UploadFileHandler(blobs, files);
+const files = { create: vi.fn(), findById: vi.fn(), worksiteIsLive: vi.fn(), usedBytes: vi.fn() };
+const QUOTA = 1000;
+const storage = { getOrThrow: () => ({ urlTtlSeconds: 600, quotaBytes: QUOTA }) } as unknown as ConfigService;
+const upload = new UploadFileHandler(blobs, files, storage);
 const record = (over = {}) => ({
   id: 'f',
   worksiteId: WS,
@@ -53,6 +57,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   blobs.available = true;
   files.create.mockImplementation(async (data: Record<string, unknown>) => ({ ...data, createdAt: '2026-12-05T08:00:00.000Z' }));
+  files.worksiteIsLive.mockResolvedValue(true);
+  files.usedBytes.mockResolvedValue(0);
 });
 
 describe('sending a file', () => {
@@ -90,6 +96,23 @@ describe('sending a file', () => {
     expect(blobs.put).not.toHaveBeenCalled();
   });
 
+  it('checks the worksite again before writing: another company’s, or a deleted one, is not found', async () => {
+    files.worksiteIsLive.mockResolvedValue(false);
+    await expect(
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(blobs.put).not.toHaveBeenCalled();
+  });
+
+  it('stops at the company’s quota', async () => {
+    files.usedBytes.mockResolvedValue(QUOTA - JPEG.length + 1);
+    await expect(
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
+    ).rejects.toBeInstanceOf(StorageQuotaExceededException);
+    files.usedBytes.mockResolvedValue(QUOTA - JPEG.length);
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' }))).resolves.toBeTruthy();
+  });
+
   it('refuses every file when no storage is configured', async () => {
     blobs.available = false;
     await expect(
@@ -112,12 +135,14 @@ describe('sending a file', () => {
     expect(displayName('bo\u0000n.jpg')).toBe('bon.jpg');
     expect(displayName('   ')).toBe('fichier');
     expect(displayName('x'.repeat(300))).toHaveLength(200);
+    // Right-to-left override: « bon\u202Egpj.exe » would read as « bonexe.jpg ».
+    expect(displayName('bon\u202egpj.exe')).toBe('bongpj.exe');
+    expect(displayName('\u2066a\u2069\u200fb')).toBe('ab');
   });
 });
 
 describe('reading a file', () => {
-  const config = { getOrThrow: () => ({ urlTtlSeconds: 600 }) } as unknown as ConfigService;
-  const link = new GetFileLinkHandler(blobs, files, config);
+  const link = new GetFileLinkHandler(blobs, files, storage);
 
   it('hands a URL that expires, never the storage key', async () => {
     files.findById.mockResolvedValue(record());
@@ -125,7 +150,7 @@ describe('reading a file', () => {
 
     const answer = await link.execute(new GetFileLinkQuery('f'));
 
-    expect(blobs.signedUrl).toHaveBeenCalledWith(`${ORG}/${WS}/f`, 600);
+    expect(blobs.signedUrl).toHaveBeenCalledWith(`${ORG}/${WS}/f`, 600, 'image/jpeg');
     expect(answer).toMatchObject({ id: 'f', url: 'https://bucket/signed' });
     expect(answer).not.toHaveProperty('storageKey');
     expect(Date.parse(answer.expiresAt) - Date.now()).toBeGreaterThan(590_000);
@@ -176,6 +201,24 @@ describe('the local store', () => {
 });
 
 describe('choosing the store', () => {
+  it('shows a photo or a PDF in the page, and downloads a spreadsheet', () => {
+    expect(dispositionFor('image/jpeg')).toBe('inline');
+    expect(dispositionFor('application/pdf')).toBe('inline');
+    expect(dispositionFor('text/csv')).toBe('attachment');
+    expect(dispositionFor('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).toBe('attachment');
+  });
+
+  it('bounds the life of a link, and wants its own secret for local files in production', () => {
+    expect(storageConfigFrom({ FILE_URL_TTL_SECONDS: '5' }).urlTtlSeconds).toBe(60);
+    expect(storageConfigFrom({ FILE_URL_TTL_SECONDS: '86400' }).urlTtlSeconds).toBe(3600);
+    expect(storageConfigFrom({ FILE_URL_TTL_SECONDS: 'x' }).urlTtlSeconds).toBe(600);
+    expect(() => storageConfigFrom({ NODE_ENV: 'production', FILE_STORAGE_DRIVER: 'local' })).toThrow('FILE_URL_SECRET');
+    expect(storageConfigFrom({ NODE_ENV: 'production', FILE_STORAGE_DRIVER: 'local', FILE_URL_SECRET: 's' }).driver).toBe(
+      'local',
+    );
+    expect(storageConfigFrom({ FILE_QUOTA_BYTES: '42' }).quotaBytes).toBe(42);
+  });
+
   it('keeps files on disk in development, refuses them in production unless a bucket is set', () => {
     expect(storageConfigFrom({}).driver).toBe('local');
     expect(storageConfigFrom({ NODE_ENV: 'production' }).driver).toBe('none');
@@ -202,9 +245,11 @@ describe('choosing the store', () => {
       accessKeyId: 'id',
       secretAccessKey: 'secret',
     });
-    const url = new URL(await s3.signedUrl(`${ORG}/${WS}/f`, 600));
+    const url = new URL(await s3.signedUrl(`${ORG}/${WS}/f`, 600, 'text/csv'));
     expect(url.pathname).toBe(`/storage/v1/s3/chantia/${ORG}/${WS}/f`);
     expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
+    expect(url.searchParams.get('response-content-type')).toBe('text/csv');
+    expect(url.searchParams.get('response-content-disposition')).toBe('attachment');
   });
 
   it('refuses to put anything without storage', async () => {
@@ -218,7 +263,10 @@ describe('choosing the store', () => {
 
 describe('FileRepository', () => {
   const row = { ...record(), createdAt: new Date('2026-12-05T08:00:00.000Z'), organizationId: ORG, uploadedById: 'u' };
-  const prisma = { storedFile: { create: vi.fn(), findFirst: vi.fn() } };
+  const prisma = {
+    storedFile: { create: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn() },
+    worksite: { count: vi.fn() },
+  };
   const repository = new FileRepository(prisma as unknown as TenantPrismaClient);
 
   it('writes and reads a file, and checks one belongs to a worksite', async () => {
@@ -232,8 +280,23 @@ describe('FileRepository', () => {
     const found = await repository.findForWorksite('f', WS);
     expect(found).toMatchObject({ id: 'f', worksiteId: WS });
     expect(found).not.toHaveProperty('storageKey');
-    expect(prisma.storedFile.findFirst.mock.calls[1]?.[0]).toEqual({ where: { id: 'f', worksiteId: WS } });
+    // A deleted worksite's files are read no more.
+    expect(prisma.storedFile.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'f', worksite: { deletedAt: null } } });
+    expect(prisma.storedFile.findFirst.mock.calls[1]?.[0]).toEqual({
+      where: { id: 'f', worksiteId: WS, worksite: { deletedAt: null } },
+    });
     await expect(repository.findForWorksite('f', 'other')).resolves.toBeNull();
+  });
+
+  it('knows a live worksite, and what the company keeps', async () => {
+    prisma.worksite.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    prisma.storedFile.aggregate.mockResolvedValueOnce({ _sum: { size: 1234 } }).mockResolvedValueOnce({ _sum: { size: null } });
+
+    await expect(repository.worksiteIsLive(WS)).resolves.toBe(true);
+    expect(prisma.worksite.count).toHaveBeenCalledWith({ where: { id: WS, deletedAt: null } });
+    await expect(repository.worksiteIsLive('gone')).resolves.toBe(false);
+    await expect(repository.usedBytes()).resolves.toBe(1234);
+    await expect(repository.usedBytes()).resolves.toBe(0);
   });
 });
 
@@ -258,6 +321,13 @@ describe('FilesController', () => {
     await expect(controller.upload(caller as never, WS, { file: async () => tooLarge } as never)).rejects.toBeInstanceOf(
       FileTooLargeException,
     );
+    const broken = { filename: 'x', toBuffer: () => Promise.reject(Object.assign(new Error(), { code: 'FST_PARTS_LIMIT' })) };
+    await expect(controller.upload(caller as never, WS, { file: async () => broken } as never)).rejects.toBeInstanceOf(
+      MissingFileException,
+    );
+    await expect(
+      controller.upload(caller as never, WS, { file: async () => ({ filename: 'x', toBuffer: () => Promise.reject(new Error('disk')) }) } as never),
+    ).rejects.toThrow('disk');
   });
 
   it('serves a local file to a genuine link, and nothing to others or without a local store', async () => {
@@ -268,6 +338,7 @@ describe('FilesController', () => {
 
     await controller.raw('k', '1', 's', reply as never);
     expect(reply.header).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    expect(reply.header).toHaveBeenCalledWith('Content-Disposition', 'inline');
     expect(reply.header).toHaveBeenCalledWith('Cross-Origin-Resource-Policy', 'cross-origin');
     expect(reply.send).toHaveBeenCalledWith(JPEG);
     await expect(controller.raw('k', '1', 'forged', reply as never)).rejects.toThrow('expired');

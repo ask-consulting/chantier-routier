@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { StorageConfig } from '@config/storage.config';
-import { BlobStore } from '../domain/file.ports';
+import { BlobStore, dispositionFor } from '../domain/file.ports';
 
 /** organization / worksite / file: three ids, nothing the sender chose. */
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
@@ -33,10 +33,15 @@ export class S3BlobStore implements BlobStore {
     );
   }
 
-  signedUrl(key: string, ttlSeconds: number): Promise<string> {
+  signedUrl(key: string, ttlSeconds: number, contentType: string): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.config.bucket, Key: key, ResponseContentDisposition: 'inline' }),
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: key,
+        ResponseContentType: contentType,
+        ResponseContentDisposition: dispositionFor(contentType),
+      }),
       { expiresIn: ttlSeconds },
     );
   }
@@ -73,7 +78,7 @@ export class LocalBlobStore implements BlobStore {
     await writeFile(`${path}.type`, contentType);
   }
 
-  async signedUrl(key: string, ttlSeconds: number): Promise<string> {
+  async signedUrl(key: string, ttlSeconds: number, _contentType?: string): Promise<string> {
     const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
     const query = new URLSearchParams({ key, expires: String(expires), signature: this.sign(key, expires) });
     return `${this.config.publicUrl}/files/raw?${query.toString()}`;

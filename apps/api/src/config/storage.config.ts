@@ -14,8 +14,10 @@ export type StorageDriver = 's3' | 'local' | 'none';
 
 export interface StorageConfig {
   driver: StorageDriver;
-  /** How long a URL to read a file stays valid. */
+  /** How long a URL to read a file stays valid: between a minute and an hour. */
   urlTtlSeconds: number;
+  /** What one company may keep, in bytes — a free bucket holds 1 GB for everybody. */
+  quotaBytes: number;
   local: {
     directory: string;
     /** Signs the URLs of the local driver, which the API serves itself. */
@@ -50,9 +52,14 @@ export function storageConfigFrom(env: NodeJS.ProcessEnv): StorageConfig {
       throw new Error(`FILE_STORAGE_DRIVER=s3 needs ${missing.join(', ')}`);
     }
   }
+  if (driver === 'local' && env.NODE_ENV === 'production' && !env.FILE_URL_SECRET) {
+    throw new Error('FILE_STORAGE_DRIVER=local in production needs its own FILE_URL_SECRET');
+  }
+  const ttl = Number(env.FILE_URL_TTL_SECONDS ?? 600);
   return {
     driver,
-    urlTtlSeconds: Number(env.FILE_URL_TTL_SECONDS ?? 600),
+    urlTtlSeconds: Math.min(3600, Math.max(60, Number.isFinite(ttl) ? ttl : 600)),
+    quotaBytes: Number(env.FILE_QUOTA_BYTES ?? 500 * 1024 * 1024),
     local: {
       directory: env.FILE_STORAGE_LOCAL_DIR ?? '.storage',
       signingSecret: env.FILE_URL_SECRET ?? env.JWT_ACCESS_SECRET ?? 'local-development-only',
