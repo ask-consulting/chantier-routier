@@ -36,7 +36,9 @@ function build(user: User, activeAdmins = 2) {
     revokeAllForUser: vi.fn().mockResolvedValue(undefined),
   } as unknown as RefreshTokenRepositoryPort;
 
-  return { handler: new UpdateUserHandler(users, refreshTokens), users, refreshTokens };
+  const access = { fromRole: vi.fn(), forget: vi.fn(), check: vi.fn(), assign: vi.fn(), changed: vi.fn() };
+
+  return { handler: new UpdateUserHandler(users, refreshTokens, access), users, refreshTokens, access };
 }
 
 describe('UpdateUserHandler — acting on your own account', () => {
@@ -121,5 +123,28 @@ describe('UpdateUserHandler — acting on somebody else', () => {
 
     await handler.execute(new UpdateUserCommand('other', { active: false }, 'me'));
     expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith('other');
+  });
+
+  it('cuts a deactivated account off at its next request: what was cached about it is forgotten', async () => {
+    const { handler, access } = build(aUser({ id: 'other', role: UserRole.WORKER }));
+
+    await handler.execute(new UpdateUserCommand('other', { active: false }, 'me'));
+    expect(access.changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a reactivated account back in at once, without revoking anything', async () => {
+    const { handler, access, refreshTokens } = build(aUser({ id: 'other', role: UserRole.WORKER, active: false }));
+
+    const updated = await handler.execute(new UpdateUserCommand('other', { active: true }, 'me'));
+    expect(updated.active).toBe(true);
+    expect(access.changed).toHaveBeenCalledTimes(1);
+    expect(refreshTokens.revokeAllForUser).not.toHaveBeenCalled();
+  });
+
+  it('leaves the cache alone when the activation does not change', async () => {
+    const { handler, access } = build(aUser({ id: 'other', role: UserRole.WORKER }));
+
+    await handler.execute(new UpdateUserCommand('other', { active: true, firstName: 'Ada' }, 'me'));
+    expect(access.changed).not.toHaveBeenCalled();
   });
 });
