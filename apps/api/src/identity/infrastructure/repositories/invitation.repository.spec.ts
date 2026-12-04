@@ -46,7 +46,7 @@ function setup(rows: unknown[] = []) {
 interface WhereClause {
   acceptedAt?: unknown;
   expiresAt?: { gt?: Date; lte?: Date };
-  user: { organizationId: string; OR?: unknown[] };
+  user: { organizationId: string; person?: { OR?: unknown[] } };
 }
 
 function whereOf(mock: { mock: { calls: unknown[][] } }): WhereClause {
@@ -61,8 +61,9 @@ function row(overrides: Record<string, unknown> = {}) {
     expiresAt: new Date(Date.now() + NOW_ISH),
     acceptedAt: null,
     createdAt: new Date(),
-    user: { id: 'user-1', email: 'karim@exemple.fr', firstName: 'Karim', lastName: 'Benali' },
-    invitedBy: { id: 'admin-1', email: 'admin@exemple.fr', firstName: 'Abdellatif', lastName: 'Ellouze' },
+    // Accounts, each with its person: names and emails are the person's.
+    user: { id: 'user-1', person: { email: 'karim@exemple.fr', firstName: 'Karim', lastName: 'Benali' } },
+    invitedBy: { id: 'admin-1', person: { email: 'admin@exemple.fr', firstName: 'Abdellatif', lastName: 'Ellouze' } },
     ...overrides,
   };
 }
@@ -117,11 +118,12 @@ describe('InvitationRepository.search', () => {
     expect(where.acceptedAt).toEqual({ not: null });
   });
 
-  it('searches names and email together, case-insensitively', async () => {
+  it('searches names and email together, case-insensitively — the person’s, through the company’s account', async () => {
     await harness.repository.search({ organizationId: 'org-1', search: '  Benali ' });
 
     const where = whereOf(harness.findMany);
-    expect(where.user.OR).toEqual([
+    expect(where.user.organizationId).toBe('org-1');
+    expect(where.user.person?.OR).toEqual([
       { firstName: { contains: 'Benali', mode: 'insensitive' } },
       { lastName: { contains: 'Benali', mode: 'insensitive' } },
       { email: { contains: 'Benali', mode: 'insensitive' } },
@@ -132,7 +134,7 @@ describe('InvitationRepository.search', () => {
     await harness.repository.search({ organizationId: 'org-1', search: '   ' });
 
     const where = whereOf(harness.findMany);
-    expect(where.user.OR).toBeUndefined();
+    expect(where.user.person).toBeUndefined();
   });
 
   it('joins both sides in the same query, and hangs them off the entity', async () => {
@@ -141,7 +143,7 @@ describe('InvitationRepository.search', () => {
     const { include } = harness.findMany.mock.calls[0][0] as { include: unknown };
     // One query for the page. A second one per row to name the inviter would be
     // the classic N+1 — and it is what this replaced.
-    expect(include).toEqual({ user: true, invitedBy: true });
+    expect(include).toEqual({ user: { include: { person: true } }, invitedBy: { include: { person: true } } });
     expect(result.items[0].invitee?.email).toBe('karim@exemple.fr');
     expect(result.items[0].invitedBy?.firstName).toBe('Abdellatif');
     expect(result.items[0].invitedById).toBe('admin-1');

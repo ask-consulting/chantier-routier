@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@chantia/shared';
 import { AccessSync, Transaction } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RefreshToken } from '../domain/entities/refresh-token.entity';
 import { User } from '../domain/entities/user.entity';
 import {
@@ -239,6 +239,22 @@ describe('changing your own password', () => {
 
     expect(h.users.rows.get('user-1')?.passwordHash).toBe(`hashed:${NEW_PASSWORD}`);
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('closes the sessions of the same person in their other company too — the password is theirs', async () => {
+    anAccount(h);
+    aSession(h, 'here');
+    aSession(h, 'elsewhere', 'user-1-at-b');
+    aSession(h, 'somebody-else', 'user-9');
+    vi.spyOn(h.users, 'accountIdsOfPerson').mockResolvedValue(['user-1', 'user-1-at-b']);
+
+    await h.changePassword.execute(
+      new ChangePasswordCommand('user-1', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),
+    );
+
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+    expect(h.refreshTokens.live('user-1-at-b')).toHaveLength(0);
+    expect(h.refreshTokens.live('user-9')).toHaveLength(1);
   });
 
   it('asks for the current password, so a borrowed session cannot take the account', async () => {
