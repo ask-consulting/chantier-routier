@@ -23,6 +23,17 @@ export interface AccessGrants {
   grantFor(userId: string): Promise<IAccessGrant>;
   /** Accesses or profiles changed: forget what was loaded. */
   changed(): void;
+  /**
+   * Sets who works on a worksite, and with which profile — by changing each
+   * person's accesses through the one path that writes them, with its rules:
+   * nobody changes their own, every access is checked, only an administrator
+   * gives or takes the administrator's profile, and the company keeps one.
+   */
+  setWorksiteMembers(
+    caller: { id: string; organizationId: string },
+    worksiteId: string,
+    members: readonly { userId: string; profileId: string }[],
+  ): Promise<void>;
 }
 
 /**

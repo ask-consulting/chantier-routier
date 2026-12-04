@@ -44,6 +44,8 @@ export class GetWorksiteMembersQuery {
 export class SetWorksiteMembersCommand {
   constructor(
     public readonly organizationId: string,
+    /** Who sets the team: never their own line, nor the administrator's profile unless they hold it. */
+    public readonly callerId: string,
     public readonly worksiteId: string,
     public readonly members: { userId: string; profileId: string }[],
   ) {}

@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Header,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IMaterialCategory, IOwnMaterial, Permission } from '@chantia/shared';
@@ -23,6 +11,7 @@ import {
   UpdateOwnMaterialCommand,
 } from '../../application/material.messages';
 import { CreateOwnMaterialDto, UpdateOwnMaterialDto } from '../dto/material.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** The common material catalog, and the materials an organization adds beside it. */
 @ApiTags('Materials')
@@ -71,7 +60,7 @@ export class MaterialController {
   @ApiOperation({ summary: 'Rename, refile, or change the unit while no task counts in it' })
   @ApiResponse({ status: 409, description: 'The name is taken, or the unit is in use' })
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateOwnMaterialDto,
   ): Promise<IOwnMaterial> {
     return this.commandBus.execute<UpdateOwnMaterialCommand, IOwnMaterial>(
@@ -86,7 +75,7 @@ export class MaterialController {
     summary: 'Remove an own material',
     description: 'Never a real delete: the tasks that planned it keep it.',
   })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new RemoveOwnMaterialCommand(id));
   }
 }

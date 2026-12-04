@@ -7,7 +7,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -36,6 +35,7 @@ import { PaginatedWorksiteResponseDto } from '../dto/paginated-worksite-response
 import { UpdateWorksiteDto } from '../dto/update-worksite.dto';
 import { WorksiteCostsResponseDto } from '../dto/worksite-costs-response.dto';
 import { WorksiteResponseDto } from '../dto/worksite-response.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * Reads carry no tenant parameter: the Prisma layer scopes them to the caller's
@@ -159,7 +159,7 @@ export class WorksiteController {
   @ApiResponse({ status: 409, description: 'Another current worksite already uses this code' })
   async update(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorksiteDto,
   ): Promise<WorksiteResponseDto> {
     const worksite = await this.commandBus.execute<UpdateWorksiteCommand, Worksite>(
@@ -185,7 +185,7 @@ export class WorksiteController {
   })
   @ApiResponse({ status: 204, description: 'Deleted' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteWorksiteCommand(id));
   }
 

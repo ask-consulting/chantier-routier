@@ -1,15 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IWorksitePlan, Permission } from '@chantia/shared';
@@ -26,6 +15,7 @@ import {
   UpdateTaskProgressDto,
   UpdateWorksiteTaskDto,
 } from '../dto/worksite-plan.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** A worksite's planning: started from the plan library, then its own. */
 @ApiTags('Planning')
@@ -41,7 +31,7 @@ export class WorksitePlanController {
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'The planning of a worksite, empty until it is started' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  async find(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<IWorksitePlan> {
+  async find(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksitePlan> {
     return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(
       new GetWorksitePlanQuery(worksiteId),
     );
@@ -61,7 +51,7 @@ export class WorksitePlanController {
   @ApiResponse({ status: 409, description: 'The worksite already has a planning' })
   async initialize(
     @CurrentUser('organizationId') organizationId: string,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: InitializeWorksitePlanDto,
   ): Promise<IWorksitePlan> {
     return this.commandBus.execute<InitializeWorksitePlanCommand, IWorksitePlan>(
@@ -74,7 +64,7 @@ export class WorksitePlanController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete the planning, to start again from another plan' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  async remove(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<void> {
+  async remove(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<void> {
     await this.commandBus.execute(new DeleteWorksitePlanCommand(worksiteId));
   }
 }
@@ -93,7 +83,7 @@ export class WorksiteTaskController {
   @ApiResponse({ status: 400, description: 'Dates reversed, or a line with lines under it' })
   @ApiResponse({ status: 404, description: 'Unknown line, or another tenant’s' })
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorksiteTaskDto,
   ): Promise<void> {
     await this.commandBus.execute(new UpdateWorksiteTaskCommand(id, dto));
@@ -110,7 +100,7 @@ export class WorksiteTaskController {
   @ApiResponse({ status: 404, description: 'Unknown line, or not on the caller’s worksites' })
   async updateProgress(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateTaskProgressDto,
   ): Promise<void> {
     await this.commandBus.execute(

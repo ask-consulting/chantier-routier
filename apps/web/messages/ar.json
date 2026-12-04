@@ -659,7 +659,9 @@
     "onEveryWorksite": "{profile} · في الأوراش الكل",
     "everyWorksite": "الأوراش الكل",
     "profileOf": "البروفيل متاع {name}",
-    "progressFromQuantities": "يجي من الكميات المسجّلة في البوردرو."
+    "progressFromQuantities": "يجي من الكميات المسجّلة في البوردرو.",
+    "itsYou": "هذا إنت: واحد آخر يبدّل السطر متاعك.",
+    "notYours": "ما تنجمش تعمل التبديل هذا: السطر متاعك، ولا بروفيل خاص بالأدمين."
   },
   "materials": {
     "title": "المواد",

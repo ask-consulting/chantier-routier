@@ -659,7 +659,9 @@
     "onEveryWorksite": "{profile} · sur tous les chantiers",
     "everyWorksite": "Tous les chantiers",
     "profileOf": "Profil de {name}",
-    "progressFromQuantities": "Vient des quantités saisies au bordereau."
+    "progressFromQuantities": "Vient des quantités saisies au bordereau.",
+    "itsYou": "C'est vous : un autre change votre ligne.",
+    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur."
   },
   "materials": {
     "title": "Matières",

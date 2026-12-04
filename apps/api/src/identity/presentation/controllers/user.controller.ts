@@ -1,17 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
@@ -31,6 +18,7 @@ import { GetUsersDto } from '../dto/get-users.dto';
 import { PaginatedUserResponseDto } from '../dto/paginated-user-response.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
 import { UserResponseDto } from '../dto/user-response.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * Account administration inside one tenant.
@@ -101,7 +89,7 @@ export class UserController {
   @RequirePermissions(Permission.USER_READ)
   @ApiOperation({ summary: 'Get one account' })
   @ApiResponse({ status: 200, type: UserResponseDto })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<UserResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<UserResponseDto> {
     const user = await this.queryBus.execute<GetUserByIdQuery, User>(new GetUserByIdQuery(id));
     return UserResponseDto.fromDomain(user);
   }
@@ -113,7 +101,7 @@ export class UserController {
   @ApiResponse({ status: 409, description: 'Would leave the organization without an admin' })
   async update(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateUserDto,
   ): Promise<UserResponseDto> {
     const user = await this.commandBus.execute<UpdateUserCommand, User>(
@@ -133,7 +121,7 @@ export class UserController {
   @ApiResponse({ status: 409, description: 'Own account, or the last admin' })
   async remove(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<void> {
     await this.commandBus.execute(new DeleteUserCommand(id, caller.id));
   }

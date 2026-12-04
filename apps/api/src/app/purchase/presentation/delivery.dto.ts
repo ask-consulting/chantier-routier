@@ -8,19 +8,19 @@ import {
   IsOptional,
   IsPositive,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ICreateDelivery, MAX_QUANTITY, QUANTITY_DECIMALS } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 
 export class DeliveryLineDto {
   @ApiProperty({ format: 'uuid', description: 'A line of the order being received' })
-  @IsUUID()
+  @IsUuid()
   orderLineId: string;
 
   @ApiProperty({ description: 'In the line’s unit, up to three decimals', example: 12.5 })
@@ -42,7 +42,7 @@ export class RecordDeliveryDto implements ICreateDelivery {
   noteNumber?: string | null;
 
   @ApiPropertyOptional({ nullable: true, format: 'uuid', description: 'A file sent to the worksite as `delivery_note`' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   noteFileId?: string | null;
 
