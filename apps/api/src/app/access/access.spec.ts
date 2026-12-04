@@ -10,6 +10,7 @@ import {
   BeyondExternalBoundaryException,
   LastAdministratorException,
   OwnAccessException,
+  OwnProfileException,
   ProfileInUseException,
   ProfileNameTakenException,
   UnknownProfileException,
@@ -30,6 +31,7 @@ import { AccessController } from './presentation/access.controller';
 
 const tx = {
   userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), create: vi.fn() },
+  accessProfile: { createMany: vi.fn(), findFirstOrThrow: vi.fn() },
   user: { count: vi.fn() },
   $executeRaw: vi.fn(),
 };
@@ -143,7 +145,7 @@ describe('AccessRepository', () => {
   });
 
   it('gives a new role its base profile, keeping the worksites the account had', async () => {
-    prisma.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'worker-profile' });
+    tx.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'worker-profile' });
     tx.userAccess.findMany.mockResolvedValue([
       { worksites: [{ worksiteId: 'A' }, { worksiteId: 'B' }] },
       { worksites: [{ worksiteId: 'A' }] },
@@ -151,10 +153,11 @@ describe('AccessRepository', () => {
 
     await repository.syncFromRole({ id: 'u', organizationId: 'org', role: UserRole.WORKER });
 
-    // The base profiles exist first — a company registered after the migration.
-    expect(prisma.accessProfile.createMany.mock.calls[0]?.[0]).toMatchObject({ skipDuplicates: true });
-    expect(prisma.accessProfile.createMany.mock.calls[0]?.[0].data).toHaveLength(4);
-    expect(prisma.accessProfile.findFirstOrThrow).toHaveBeenCalledWith({
+    // The base profiles exist first — a company registered after the migration —
+    // all of it on the transaction's one connection.
+    expect(tx.accessProfile.createMany.mock.calls[0]?.[0]).toMatchObject({ skipDuplicates: true });
+    expect(tx.accessProfile.createMany.mock.calls[0]?.[0].data).toHaveLength(4);
+    expect(tx.accessProfile.findFirstOrThrow).toHaveBeenCalledWith({
       where: { organizationId: 'org', baseKey: UserRole.WORKER },
     });
     expect(tx.userAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
@@ -175,7 +178,7 @@ describe('AccessRepository', () => {
   });
 
   it('gives an administrator every worksite', async () => {
-    prisma.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'admin-profile' });
+    tx.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'admin-profile' });
     tx.userAccess.findMany.mockResolvedValue([]);
 
     await repository.syncFromRole({ id: 'u', organizationId: 'org', role: UserRole.ADMIN });
@@ -282,8 +285,10 @@ describe('AccessRepository', () => {
     expect(tx.userAccess.findMany.mock.calls[0]?.[0]).toMatchObject({
       where: { organizationId: 'org-1', profile: { isAdmin: true } },
     });
+    // Active, and able to sign in: an invited administrator who has set no
+    // password cannot act as one, and is not counted.
     expect(tx.user.count.mock.calls[0]?.[0]).toEqual({
-      where: { organizationId: 'org-1', active: true, id: { in: ['a', 'off'] } },
+      where: { organizationId: 'org-1', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
     });
   });
 
@@ -430,12 +435,12 @@ describe('AccessController', () => {
     await expect(controller.listProfiles()).resolves.toEqual([]);
     await controller.getProfile('p');
     await controller.createProfile('org', data);
-    await controller.updateProfile('p', data);
+    await controller.updateProfile('me', 'p', data);
     await controller.deleteProfile('p');
     await controller.listUserAccesses();
     await controller.setUserAccesses(caller, 'u', { accesses: [] });
     expect(service.createProfile).toHaveBeenCalledWith('org', data);
-    expect(service.updateProfile).toHaveBeenCalledWith('p', data);
+    expect(service.updateProfile).toHaveBeenCalledWith('p', data, 'me');
     expect(service.deleteProfile).toHaveBeenCalledWith('p');
     expect(service.setUserAccesses).toHaveBeenCalledWith(caller, 'u', []);
     expect(controller.mine(grant)).toEqual({
@@ -460,6 +465,7 @@ describe('profiles and accesses, the rules', () => {
     isActiveUser: vi.fn(),
     holdsAdministratorProfile: vi.fn(),
     isExternal: vi.fn(),
+    holdsProfile: vi.fn(),
     underAdministratorsLock: vi.fn(),
     replaceUserAccesses: vi.fn(),
     syncFromRole: vi.fn(),
@@ -503,6 +509,19 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
     repo.findProfile.mockResolvedValue(null);
     await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('lets nobody but an administrator change a profile they hold', async () => {
+    repo.findProfile.mockResolvedValue(profile());
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.holdsProfile.mockResolvedValue(true);
+    repo.holdsAdministratorProfile.mockResolvedValue(false);
+    await expect(service.updateProfile('p', data, 'sec')).rejects.toBeInstanceOf(OwnProfileException);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+
+    repo.holdsAdministratorProfile.mockResolvedValue(true);
+    await service.updateProfile('p', data, 'admin');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(1);
   });
 
   it('deletes a profile nobody holds, and only that', async () => {
@@ -636,6 +655,19 @@ describe('profiles and accesses, the rules', () => {
 
       await service.setUserAccesses(admin, 'x', [{ profileId: 'moe', allWorksites: false, worksiteIds: ['A'] }]);
       expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets only an administrator invite one, by profile — the account not created yet', async () => {
+      await expect(
+        service.assertMayManage('sec', null, { accesses: [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }] }),
+      ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+      await expect(service.assertMayManage('sec', null, { role: UserRole.ADMIN })).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      await expect(
+        service.assertMayManage('sec', null, { accesses: [{ profileId: 'p', allWorksites: false, worksiteIds: [] }] }),
+      ).resolves.toBeUndefined();
+      await expect(service.assertMayManage('me', null, { role: UserRole.ADMIN })).resolves.toBeUndefined();
     });
 
     it('lets only an administrator manage an administrator, or make one', async () => {

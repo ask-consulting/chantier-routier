@@ -18,6 +18,7 @@ import {
   BeyondExternalBoundaryException,
   LastAdministratorException,
   OwnAccessException,
+  OwnProfileException,
   ProfileInUseException,
   ProfileNameTakenException,
   UnknownProfileException,
@@ -86,8 +87,18 @@ export class AccessService implements AccessGrants, AccessSync {
     }
   }
 
-  async assertMayManage(actorId: string, targetId: string, makesAdministrator: boolean): Promise<void> {
-    if (!makesAdministrator && !(await this.repository.holdsAdministratorProfile(targetId))) {
+  async assertMayManage(
+    actorId: string,
+    targetId: string | null,
+    grants: { role?: UserRole; accesses?: readonly IUserAccess[] } = {},
+  ): Promise<void> {
+    const adminProfiles = grants.accesses?.length
+      ? new Set((await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id))
+      : new Set<string>();
+    const makesAdministrator =
+      grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => adminProfiles.has(access.profileId));
+    const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId));
+    if (!makesAdministrator && !isAdministrator) {
       return;
     }
     if (!(await this.repository.holdsAdministratorProfile(actorId))) {
@@ -115,10 +126,22 @@ export class AccessService implements AccessGrants, AccessSync {
     return this.repository.createProfile(organizationId, { ...data, name });
   }
 
-  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+  /**
+   * Nobody but an administrator changes a profile they hold themselves: that
+   * would be giving oneself what one likes — as changing one's own accesses is
+   * refused (`OwnAccessException`).
+   */
+  async updateProfile(id: string, data: ISaveAccessProfile, callerId?: string): Promise<IAccessProfile> {
     const profile = await this.getProfile(id);
     if (profile.isAdmin) {
       throw new AdminProfileLockedException();
+    }
+    if (
+      callerId !== undefined &&
+      (await this.repository.holdsProfile(callerId, id)) &&
+      !(await this.repository.holdsAdministratorProfile(callerId))
+    ) {
+      throw new OwnProfileException();
     }
     const name = data.name.trim();
     const holder = await this.repository.findProfileIdByName(name);
@@ -213,14 +236,7 @@ export class AccessService implements AccessGrants, AccessSync {
     }
     const merged = mergeAccesses(accesses);
     await this.check(merged, { external: await this.repository.isExternal(userId) });
-    const adminProfiles = new Set(
-      (await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id),
-    );
-    await this.assertMayManage(
-      caller.id,
-      userId,
-      merged.some((access) => adminProfiles.has(access.profileId)),
-    );
+    await this.assertMayManage(caller.id, userId, { accesses: merged });
     await this.keepingAnAdministrator(caller.organizationId, (tx) =>
       this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx),
     );

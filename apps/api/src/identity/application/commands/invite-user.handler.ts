@@ -72,6 +72,12 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (external && !data.accesses?.length) {
       throw new ExternalWithoutAccessException();
     }
+    // Making an administrator — by role or by profile — is an administrator's to do.
+    // An outside party's role is ignored (it gets none); its accesses are checked below.
+    await this.access.assertMayManage(invitedById, null, {
+      role: external ? undefined : data.role,
+      accesses: data.accesses,
+    });
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
       await this.access.check(data.accesses, { external });

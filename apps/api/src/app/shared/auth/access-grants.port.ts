@@ -61,12 +61,18 @@ export interface AccessSync {
    */
   keepingAnAdministrator<T>(organizationId: string, write: (tx: Transaction) => Promise<T>): Promise<T>;
   /**
-   * Only an administrator manages an administrator: deactivates, reactivates,
-   * deletes, changes one — or makes somebody one. `user:manage` held through
-   * another profile manages the other accounts.
+   * Only an administrator manages an administrator — deactivates, reactivates,
+   * deletes, changes one, resends or cancels their invitation — or makes
+   * somebody one, by role or by profile, an invitation included. `user:manage`
+   * held through another profile manages the other accounts.
+   * @param targetId null for an account not created yet.
    * @throws when `actorId` holds no administrator's profile and the target does, or would.
    */
-  assertMayManage(actorId: string, targetId: string, makesAdministrator: boolean): Promise<void>;
+  assertMayManage(
+    actorId: string,
+    targetId: string | null,
+    grants?: { role?: UserRole; accesses?: readonly IUserAccess[] },
+  ): Promise<void>;
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */

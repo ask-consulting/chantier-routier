@@ -38,7 +38,7 @@ export class DeleteUserHandler implements ICommandHandler<DeleteUserCommand> {
       throw new ResourceNotFoundException('User', userId);
     }
 
-    await this.access.assertMayManage(actorId, userId, false);
+    await this.access.assertMayManage(actorId, userId);
     // Refused by the delete itself if it would leave no active administrator.
     await this.users.delete(userId);
   }

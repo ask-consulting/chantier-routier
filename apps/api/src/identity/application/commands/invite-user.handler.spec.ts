@@ -22,7 +22,7 @@ const users = { findByEmail: vi.fn(), save: vi.fn(async (user: unknown) => user)
 const organizations = { findById: vi.fn() };
 const issuer = { issueFor: vi.fn() };
 const events = { publish: vi.fn() };
-const access = { fromRole: vi.fn(), forget: vi.fn(), check: vi.fn(), assign: vi.fn() };
+const access = { fromRole: vi.fn(), forget: vi.fn(), check: vi.fn(), assign: vi.fn(), assertMayManage: vi.fn() };
 const handler = new InviteUserHandler(
   users as unknown as UserRepositoryPort,
   organizations as unknown as OrganizationRepositoryPort,
@@ -99,6 +99,22 @@ describe('InviteUserHandler and accesses', () => {
     await expect(
       handler.execute(new InviteUserCommand('org', { ...data, externalRole: ExternalRole.LABORATORY, accesses: ACCESSES }, 'me')),
     ).rejects.toBeInstanceOf(EmailAlreadyUsedException);
+    expect(users.save).not.toHaveBeenCalled();
+  });
+
+  it('lets only an administrator invite an administrator — by role or by profile', async () => {
+    access.assertMayManage.mockRejectedValue(new Error('administrators only'));
+
+    await expect(
+      handler.execute(new InviteUserCommand('org', { ...data, role: UserRole.ADMIN }, 'secretary')),
+    ).rejects.toThrow('administrators only');
+    expect(access.assertMayManage).toHaveBeenCalledWith('secretary', null, { role: UserRole.ADMIN, accesses: undefined });
+    expect(users.save).not.toHaveBeenCalled();
+
+    await expect(
+      handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'secretary')),
+    ).rejects.toThrow('administrators only');
+    expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, { role: UserRole.WORKER, accesses: ACCESSES });
     expect(users.save).not.toHaveBeenCalled();
   });
 });

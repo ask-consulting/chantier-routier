@@ -1,3 +1,4 @@
+import { AccessSync } from '@shared/auth';
 import { describe, expect, it, vi } from 'vitest';
 import { InvitationStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -61,7 +62,7 @@ function pendingInvitation(): Invitation {
   });
 }
 
-function setup(options: { invitation?: Invitation | null; user?: User | null } = {}) {
+function setup(options: { invitation?: Invitation | null; user?: User | null; callerIsAdmin?: boolean } = {}) {
   const revokeOutstandingFor = vi.fn(async (..._args: unknown[]) => {});
   const invitations = {
     findById: vi.fn(async (..._args: unknown[]) =>
@@ -80,14 +81,22 @@ function setup(options: { invitation?: Invitation | null; user?: User | null } =
     expiresAt: IN_A_WEEK,
   }));
   const issuer = { issueFor } as unknown as InvitationIssuer;
+  // Here the invitee is an administrator; the access module's own spec reads profiles.
+  const assertMayManage = vi.fn(async (..._args: unknown[]) => {
+    if (options.callerIsAdmin === false) {
+      throw new Error('administrators only');
+    }
+  });
+  const access = { assertMayManage } as unknown as AccessSync;
 
   return {
     invitations,
     users,
     issueFor,
     revokeOutstandingFor,
-    resend: new ResendInvitationHandler(invitations, users, issuer),
-    cancel: new CancelInvitationHandler(invitations, users),
+    assertMayManage,
+    resend: new ResendInvitationHandler(invitations, users, issuer, access),
+    cancel: new CancelInvitationHandler(invitations, users, access),
     list: new GetInvitationsHandler(invitations),
   };
 }
@@ -154,7 +163,7 @@ describe('CancelInvitationHandler', () => {
   it('expires the outstanding link rather than deleting the row', async () => {
     const { cancel, revokeOutstandingFor } = setup();
 
-    await cancel.execute(new CancelInvitationCommand('inv-1', ORG));
+    await cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'));
 
     // The audit trail survives; only the window closes.
     expect(revokeOutstandingFor).toHaveBeenCalledWith('user-1');
@@ -163,7 +172,7 @@ describe('CancelInvitationHandler', () => {
   it('refuses another organization’s invitation, as "not found"', async () => {
     const { cancel, revokeOutstandingFor } = setup({ user: invitee(OTHER_ORG) });
 
-    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG))).rejects.toBeInstanceOf(
+    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
     expect(revokeOutstandingFor).not.toHaveBeenCalled();
@@ -174,7 +183,7 @@ describe('CancelInvitationHandler', () => {
       invitation: pendingInvitation().accept(new Date()),
     });
 
-    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG))).rejects.toBeInstanceOf(
+    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'))).rejects.toBeInstanceOf(
       InvitationNotPendingException,
     );
     expect(revokeOutstandingFor).not.toHaveBeenCalled();
@@ -183,7 +192,7 @@ describe('CancelInvitationHandler', () => {
   it('refuses an invitation whose account has vanished', async () => {
     const { cancel } = setup({ user: null });
 
-    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG))).rejects.toBeInstanceOf(
+    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
   });
@@ -202,5 +211,21 @@ describe('GetInvitationsHandler', () => {
       search: 'karim',
       status: InvitationStatus.PENDING,
     });
+  });
+});
+
+describe('an administrator’s invitation', () => {
+  it('is resent or cancelled by an administrator only — a fresh link opens the account', async () => {
+    const { resend, cancel, issueFor, revokeOutstandingFor, assertMayManage } = setup({ callerIsAdmin: false });
+
+    await expect(resend.execute(new ResendInvitationCommand('inv-1', ORG, 'secretary'))).rejects.toThrow(
+      'administrators only',
+    );
+    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'secretary'))).rejects.toThrow(
+      'administrators only',
+    );
+    expect(issueFor).not.toHaveBeenCalled();
+    expect(revokeOutstandingFor).not.toHaveBeenCalled();
+    expect(assertMayManage).toHaveBeenCalledWith('secretary', 'user-1');
   });
 });

@@ -31,6 +31,7 @@ export interface AccessRepositoryPort {
   /** The active accounts holding the administrator's profile. */
   /** An outside party's account (docs/02 §3.17). */
   isExternal(userId: string): Promise<boolean>;
+  holdsProfile(userId: string, profileId: string): Promise<boolean>;
   /** Holds the administrator's profile, active or not. */
   holdsAdministratorProfile(userId: string): Promise<boolean>;
   replaceUserAccesses(

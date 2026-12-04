@@ -43,9 +43,9 @@ function build(user: User, options: { actorIsAdmin?: boolean } = {}) {
     changed: vi.fn(),
     keepingAnAdministrator: vi.fn(),
     // Here, the role says who is an administrator; the access module's own spec checks the profile.
-    assertMayManage: vi.fn(async (_actor: string, target: string, makesAdministrator: boolean) => {
+    assertMayManage: vi.fn(async (_actor: string, target: string | null, grants: { role?: UserRole } = {}) => {
       const targetIsAdmin = target === user.id && user.role === UserRole.ADMIN;
-      if ((makesAdministrator || targetIsAdmin) && options.actorIsAdmin === false) {
+      if ((grants.role === UserRole.ADMIN || targetIsAdmin) && options.actorIsAdmin === false) {
         throw new Error('administrators only');
       }
     }),

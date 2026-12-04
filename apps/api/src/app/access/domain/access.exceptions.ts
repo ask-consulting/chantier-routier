@@ -98,3 +98,12 @@ export class BeyondExternalBoundaryException extends DomainException {
     super(message, [{ field: 'accesses', code: 'access.errors.beyondExternal', message }]);
   }
 }
+
+/** A profile one holds is changed by an administrator, not by its holder. */
+export class OwnProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('A profile you hold is changed by an administrator');
+  }
+}

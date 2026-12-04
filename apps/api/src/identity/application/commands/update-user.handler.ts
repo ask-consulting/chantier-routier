@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { UserKind, UserRole } from '@chantia/shared';
+import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
@@ -61,7 +61,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     }
 
     // Only an administrator manages an administrator, or makes one.
-    await this.access.assertMayManage(actorId, userId, data.role === UserRole.ADMIN);
+    await this.access.assertMayManage(actorId, userId, { role: data.role });
 
     // Leaving the company without an active administrator is refused by the
     // save itself: counted, under a lock, in the transaction that writes.

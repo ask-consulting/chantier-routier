@@ -234,14 +234,25 @@ changement d'activation, d'accès ou de profil fait par l'API. Deux délais rest
 
 ### Toujours un administrateur
 
-« Administrateur » veut dire : un compte actif qui tient le profil administrateur. Le rôle n'est
-plus consulté pour cela. Toute écriture qui peut en retirer un — désactiver, supprimer, changer
+« Administrateur » veut dire : un compte actif, qui a défini son mot de passe, et qui tient le
+profil administrateur. Le rôle n'est plus consulté pour cela ; un administrateur invité qui n'a
+pas encore accepté ne compte pas. Toute écriture qui peut en retirer un — désactiver, supprimer, changer
 un rôle, changer les accès de quelqu'un — passe par `AccessSync.keepingAnAdministrator` : une
 transaction qui prend un verrou consultatif propre à l'entreprise
 (`pg_advisory_xact_lock(hashtext('administrators:' || organization_id))`), compte les
 administrateurs actifs avant et après l'écriture, et annule tout si l'entreprise en avait et n'en
 a plus. Deux écritures concurrentes passent donc l'une après l'autre, et la seconde compte ce
-que la première a laissé. Seul un administrateur gère un administrateur, ou en fait un.
+que la première a laissé.
+
+Seul un administrateur gère un administrateur — le désactive, le réactive, le supprime, change
+son rôle ou ses accès, relance ou annule son invitation — ou en fait un, par le rôle ou par le
+profil, invitation comprise (`AccessSync.assertMayManage`). Personne d'autre qu'un administrateur
+ne modifie un profil qu'il tient lui-même.
+
+Ce qu'une personne fait sur son propre compte — se connecter, changer son mot de passe ou sa
+langue — et le lien vers une fiche ouvrier qu'on efface s'écrivent colonne par colonne
+(`UserRepositoryPort.update`) : ces écritures ne touchent jamais l'activation ni le rôle, et ne
+peuvent donc pas remettre ce qu'un administrateur vient de changer.
 
 ## 7. Ce que ça ne fait pas
 

@@ -13,7 +13,7 @@ import {
 import { PasswordHasherPort } from '../domain/ports/password-hasher.port';
 import { RefreshTokenRepositoryPort } from '../domain/ports/refresh-token-repository.port';
 import { TokenIssuerPort } from '../domain/ports/token-issuer.port';
-import { UserRepositoryPort } from '../domain/ports/user-repository.port';
+import { AccountFieldChanges, UserRepositoryPort } from '../domain/ports/user-repository.port';
 import { ChangePasswordCommand } from './commands/change-password.command';
 import { ChangePasswordHandler } from './commands/change-password.handler';
 import { DeleteUserCommand } from './commands/delete-user.command';
@@ -76,6 +76,20 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
+  /** Only the columns named, as the real one: activation and role are never touched. */
+  async update(id: string, changes: AccountFieldChanges): Promise<User> {
+    let user = this.rows.get(id);
+    if (!user) {
+      throw new Error(`no account ${id}`);
+    }
+    if (changes.passwordHash !== undefined) user = user.withPasswordHash(changes.passwordHash);
+    if (changes.lastLoginAt !== undefined) user = user.withLastLoginAt(changes.lastLoginAt);
+    if (changes.locale !== undefined) user = user.withLocale(changes.locale);
+    if (changes.workerId !== undefined) user = user.withProfile({ workerId: null });
+    this.rows.set(id, user);
+    return user;
+  }
+
   async delete(id: string): Promise<void> {
     this.rows.delete(id);
   }
@@ -124,8 +138,9 @@ function accessFor(users: InMemoryUsers): AccessSync {
     assign: async () => undefined,
     changed: () => undefined,
     keepingAnAdministrator: (_organizationId, write) => write({} as never),
-    assertMayManage: async (actorId, targetId, makesAdministrator) => {
-      if ((makesAdministrator || isAdmin(targetId)) && !isAdmin(actorId)) {
+    assertMayManage: async (actorId, targetId, grants = {}) => {
+      const makesAdministrator = grants.role === UserRole.ADMIN;
+      if ((makesAdministrator || (targetId !== null && isAdmin(targetId))) && !isAdmin(actorId)) {
         throw new Error('administrators only');
       }
     },

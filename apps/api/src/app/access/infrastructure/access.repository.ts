@@ -169,6 +169,10 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
   }
 
+  async holdsProfile(userId: string, profileId: string): Promise<boolean> {
+    return (await this.prisma.userAccess.count({ where: { userId, profileId } })) > 0;
+  }
+
   async holdsAdministratorProfile(userId: string): Promise<boolean> {
     return (await this.prisma.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
   }
@@ -221,8 +225,8 @@ export class AccessRepository implements AccessRepositoryPort {
    * needed: a company registered after the migration gets them with its first
    * account.
    */
-  private async ensureBaseProfiles(organizationId: string): Promise<void> {
-    await this.prisma.accessProfile.createMany({
+  private async ensureBaseProfiles(organizationId: string, tx?: TenantTransaction): Promise<void> {
+    await (tx ?? this.prisma).accessProfile.createMany({
       data: BASE_PROFILES.map((profile) => ({
         organizationId,
         name: profile.name,
@@ -236,12 +240,14 @@ export class AccessRepository implements AccessRepositoryPort {
   }
 
   async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void> {
-    await this.ensureBaseProfiles(user.organizationId);
     const base = baseProfileFor(user.role);
-    const profile = await this.prisma.accessProfile.findFirstOrThrow({
-      where: { organizationId: user.organizationId, baseKey: base.key },
-    });
+    // Everything on the one connection of the caller's transaction, when there
+    // is one: it holds the lock, and a second connection would wait on it.
     await this.inTransaction(tx, async (tx) => {
+      await this.ensureBaseProfiles(user.organizationId, tx);
+      const profile = await tx.accessProfile.findFirstOrThrow({
+        where: { organizationId: user.organizationId, baseKey: base.key },
+      });
       const previous = await tx.userAccess.findMany({
         where: { userId: user.id },
         include: { worksites: { select: { worksiteId: true } } },
@@ -286,8 +292,10 @@ function prismaOf(tx: Transaction): TenantTransaction {
 }
 
 /**
- * Active accounts of the company holding the administrator's profile — the
- * one test of « administrator ». The company is named, not left to the tenant
+ * Accounts of the company that can act as administrator: holding its profile,
+ * active, and able to sign in — an invited one who has not set a password yet
+ * cannot, and does not count. The one test of « administrator ».
+ * (A company's first administrator signs up with a password.) The company is named, not left to the tenant
  * filter: the lock above is per company, and so must be what it protects.
  */
 async function activeAdministrators(tx: TenantTransaction, organizationId: string): Promise<number> {
@@ -297,6 +305,11 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
     distinct: ['userId'],
   });
   return tx.user.count({
-    where: { organizationId, active: true, id: { in: holders.map((holder) => holder.userId) } },
+    where: {
+      organizationId,
+      active: true,
+      passwordHash: { not: null },
+      id: { in: holders.map((holder) => holder.userId) },
+    },
   });
 }

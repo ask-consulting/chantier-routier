@@ -78,9 +78,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     }
 
     const passwordHash = await this.passwordHasher.hash(command.password);
-    const activated = await this.users.save(
-      user.withPasswordHash(passwordHash).withLastLoginAt(new Date()),
-    );
+    const activated = await this.users.update(user.id, { passwordHash, lastLoginAt: new Date() });
 
     // Burned only once the password is in: a failure above must leave the link
     // usable, or an invitee mistyping their password would be locked out.

@@ -11,7 +11,7 @@ import { UserRepository } from './user.repository';
  * save leaves the accesses alone, so a profile set by the administrator stays.
  */
 
-const prisma = { user: { findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn() } };
+const prisma = { user: { findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn(), update: vi.fn() } };
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
   fromRole: vi.fn(),
   forget: vi.fn(),
@@ -136,5 +136,23 @@ describe('UserRepository and accesses', () => {
     expect(access.keepingAnAdministrator).toHaveBeenCalledWith('org', expect.any(Function));
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u' } });
     expect(access.forget).toHaveBeenCalledWith('u', prisma);
+  });
+
+  it('writes a sign-in, a password, a language or a cleared link alone — never activation nor role', async () => {
+    prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
+    const at = new Date();
+
+    for (const changes of [{ lastLoginAt: at }, { passwordHash: 'h' }, { locale: Locale.ARABIC }, { workerId: null }] as const) {
+      await repository.update('u', changes);
+    }
+
+    for (const [call] of prisma.user.update.mock.calls) {
+      const written = Object.entries(call.data).filter(([, value]) => value !== undefined).map(([key]) => key);
+      expect(written.every((key) => ['lastLoginAt', 'passwordHash', 'locale', 'workerId'].includes(key))).toBe(true);
+      expect(call.data).not.toHaveProperty('active');
+      expect(call.data).not.toHaveProperty('role');
+    }
+    expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
+    expect(access.fromRole).not.toHaveBeenCalled();
   });
 });
