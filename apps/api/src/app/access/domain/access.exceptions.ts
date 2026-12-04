@@ -85,3 +85,12 @@ export class AdministratorsOnlyException extends DomainException {
     super('Only an administrator may manage an administrator');
   }
 }
+
+/** A profile one holds is changed by an administrator, not by its holder. */
+export class OwnProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('A profile you hold is changed by an administrator');
+  }
+}

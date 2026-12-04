@@ -29,6 +29,7 @@ export interface AccessRepositoryPort {
   findWorksiteIds(ids: string[]): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
+  holdsProfile(userId: string, profileId: string): Promise<boolean>;
   /** Holds the administrator's profile, active or not. */
   holdsAdministratorProfile(userId: string): Promise<boolean>;
   replaceUserAccesses(

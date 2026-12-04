@@ -4,7 +4,7 @@ import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
-import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
@@ -96,6 +96,19 @@ export class UserRepository implements UserRepositoryPort {
       }
       throw error;
     }
+  }
+
+  async update(id: string, changes: AccountFieldChanges): Promise<User> {
+    const row = await this.prisma.user.update({
+      where: { id },
+      data: {
+        lastLoginAt: changes.lastLoginAt,
+        passwordHash: changes.passwordHash,
+        locale: changes.locale,
+        workerId: changes.workerId,
+      },
+    });
+    return UserMapper.toDomain(row);
   }
 
   /** The account and its accesses together, never leaving the company without an administrator. */
