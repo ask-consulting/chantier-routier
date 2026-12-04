@@ -21,6 +21,9 @@ export default defineConfig({
     include: ['src/**/*.spec.{ts,tsx}'],
     // Testing Library's waiting time, set once for every spec (src/test/setup.ts).
     setupFiles: ['src/test/setup.ts'],
+    // Above the 5 s a findBy may wait: when one gives up, its own message
+    // (what it looked for, what the page showed) is the one reported.
+    testTimeout: 15_000,
 
   /**
    * The ratchet (`docs/14-etat-des-lieux.md` §2.3).
