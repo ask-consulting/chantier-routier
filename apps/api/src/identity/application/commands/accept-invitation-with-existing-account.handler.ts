@@ -53,18 +53,19 @@ export class AcceptInvitationWithExistingAccountHandler
   async execute(command: AcceptInvitationWithExistingAccountCommand): Promise<IssuedSession> {
     const invitation = await this.invitations.findByTokenHash(this.tokenIssuer.hashToken(command.token));
     const user = invitation?.isUsable() ? await this.users.findById(invitation.userId) : null;
-    // One answer, one cost, for every link that cannot be accepted this way:
-    // unknown, spent, expired, another address, or a person with no password
-    // yet (they accept by choosing one).
-    if (
-      !invitation ||
-      !user?.passwordHash ||
-      User.normalizeEmail(command.email) !== user.email
-    ) {
+    // One answer, one cost, for a link that cannot be used: unknown, spent,
+    // expired, or another address than its own.
+    if (!invitation || !user || User.normalizeEmail(command.email) !== user.email) {
       await this.passwordHasher.simulateVerify();
       throw new InvalidInvitationException();
     }
-
+    // A person with no password yet answers exactly as a wrong password does,
+    // at the same cost: the inviting company holds this link too, and must not
+    // learn from it whether the person signs in elsewhere.
+    if (!user.passwordHash) {
+      await this.passwordHasher.simulateVerify();
+      throw new InvalidCredentialsException();
+    }
     if (!(await this.passwordHasher.verify(command.password, user.passwordHash))) {
       // The link is not spent: the person may type it again.
       throw new InvalidCredentialsException();

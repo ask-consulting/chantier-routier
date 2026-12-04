@@ -23,6 +23,8 @@ import { GetInvitationQuery } from './get-invitation.query';
  * Public — the token *is* the credential. Which is why it returns the invitee's
  * own name and organisation and nothing else: whoever holds the link already
  * knows who they are, and anything more would leak on a forwarded message.
+ * Never whether the person signs in elsewhere (PR 2b): the inviting company
+ * holds the link too — it is handed over to be copied.
  */
 @QueryHandler(GetInvitationQuery)
 export class GetInvitationHandler implements IQueryHandler<GetInvitationQuery> {
@@ -57,8 +59,6 @@ export class GetInvitationHandler implements IQueryHandler<GetInvitationQuery> {
       lastName: user.lastName,
       email: user.email,
       organizationName: organization?.name ?? '',
-      // The person signs in elsewhere already: the page asks for that password.
-      existingAccount: user.passwordHash !== null,
     };
   }
 }

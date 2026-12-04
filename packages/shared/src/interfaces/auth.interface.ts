@@ -67,11 +67,8 @@ export interface IInvitationPreview {
   lastName: string;
   email: string;
   organizationName: string;
-  /**
-   * The person already signs in to Chantia (PR 2b): the page asks for that
-   * password instead of a new one. Told to the link's holder only.
-   */
-  existingAccount: boolean;
+  // Never whether the person already signs in elsewhere: the inviting company
+  // holds this link too (« copy the link »). The page offers both ways.
 }
 
 /**

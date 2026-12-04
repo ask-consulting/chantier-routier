@@ -156,15 +156,14 @@ describe('previewing an invitation', () => {
       lastName: 'Ben Salah',
       email: 'chef@chantier.fr',
       organizationName: 'Travaux du Sud',
-      // The person has a password already (anAccount's): the page asks for it.
-      existingAccount: true,
     });
   });
 
-  it('asks a person with no password yet to choose one', async () => {
-    await expect(preview(invitation(FUTURE), 'X', anAccount({ passwordHash: null }))).resolves.toMatchObject({
-      existingAccount: false,
-    });
+  it('says nothing of whether the person signs in elsewhere — the inviting company holds the link too', async () => {
+    const withPassword = await preview(invitation(FUTURE), 'X', anAccount());
+    const without = await preview(invitation(FUTURE), 'X', anAccount({ passwordHash: null }));
+
+    expect(withPassword).toEqual(without);
   });
 
   it('still answers when the organization cannot be read', async () => {

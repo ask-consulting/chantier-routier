@@ -776,11 +776,13 @@ describe('accepting an invitation with the password one already has (PR 2b)', ()
     expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
   });
 
-  it('is not the way for a person with no password yet — they choose one', async () => {
+  it('answers a person with no password yet exactly as a wrong password — whoever holds the link learns nothing', async () => {
     invitedWithAccount({ passwordHash: null });
 
-    await expect(accept()).rejects.toBeInstanceOf(InvalidInvitationException);
+    // The inviting company holds the link: « no password » and « wrong password » must look alike.
+    await expect(accept()).rejects.toBeInstanceOf(InvalidCredentialsException);
     expect(h.hasher.simulateVerify).toHaveBeenCalledOnce();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
   });
 
   it('says « disabled » only to whoever knows the password, and spends nothing', async () => {
