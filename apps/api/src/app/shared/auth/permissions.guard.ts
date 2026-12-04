@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -18,6 +19,8 @@ import {
 } from './access-grants.port';
 import { AUTH_USER_KEY, RequestWithUser } from './authenticated-user';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The parameter a route names its worksite by, when it does not say otherwise. */
 const DEFAULT_WORKSITE_PARAM = 'worksiteId';
@@ -88,16 +91,27 @@ export class PermissionsGuard implements CanActivate {
       targets,
     );
     if (of) {
-      const id = params[of.param];
-      const worksiteId = id ? await this.locator.worksiteOf(of.resource, id) : null;
-      if (!worksiteId) {
-        // Unknown, or another tenant's: the same 404 the handler would give.
-        throw new NotFoundException(`${of.resource} with id ${id} not found`);
-      }
-      return worksiteId;
+      return this.locate(of.resource, params[of.param]);
     }
     const param =
       this.reflector.getAllAndOverride<string>(WORKSITE_PARAM_KEY, targets) ?? DEFAULT_WORKSITE_PARAM;
-    return params[param];
+    const named = params[param];
+    // Named in the route: it must still be one of the caller's company's, and
+    // live. An access on every worksite covers any id — the id itself has to
+    // be checked, or a route would act on a worksite that is not theirs.
+    return named === undefined ? undefined : this.locate('worksite', named);
+  }
+
+  /** The worksite of a resource, looked up within the caller's company — or 404. */
+  private async locate(resource: WorksiteResource, id: string | undefined): Promise<string> {
+    if (!id || !UUID.test(id)) {
+      throw new BadRequestException(`Invalid ${resource} id`);
+    }
+    const worksiteId = await this.locator.worksiteOf(resource, id);
+    if (!worksiteId) {
+      // Unknown, deleted, or another tenant's: the same 404 the handler would give.
+      throw new NotFoundException(`${resource} with id ${id} not found`);
+    }
+    return worksiteId;
   }
 }
