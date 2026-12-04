@@ -6,7 +6,11 @@ import { apiFetch, type Paginated } from '@/shared/api/http-client';
 export const purchaseKeys = {
   all: ['purchase-orders'] as const,
   forWorksite: (worksiteId: string) => [...purchaseKeys.all, 'worksite', worksiteId] as const,
-  supplierOptions: () => ['suppliers', 'list', { paginated: false }] as const,
+  /**
+   * Under `suppliers`, so a change there refreshes it — but `options`, not
+   * `list`: the suppliers feature keys its paginated lists there, another shape.
+   */
+  supplierOptions: () => ['suppliers', 'options'] as const,
 };
 
 /** Prices and totals are absent without `budget:read` on the worksite. */

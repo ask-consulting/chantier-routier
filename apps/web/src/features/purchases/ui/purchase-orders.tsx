@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Card, CardBody, Dialog, EmptyState, Field, Skelet
 import { CreateIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { Can } from '@/features/auth';
+import { usePermission } from '@/features/auth';
 import { useCancelPurchaseOrder, usePurchaseOrders } from '../api/purchase.queries';
 import { PurchaseOrderDrawer, type MaterialPickerComponent } from './purchase-order-drawer';
 
@@ -30,14 +30,14 @@ export function PurchaseOrders({
   const orders = usePurchaseOrders(worksiteId);
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<IPurchaseOrder | null>(null);
+  // On this worksite, not anywhere: a profile may order on one site and only read on another.
+  const canOrder = usePermission(Permission.PURCHASE_ORDER, worksiteId);
 
-  const create = (
-    <Can permission={Permission.PURCHASE_ORDER}>
-      <Button variant="primary" onClick={() => setCreating(true)}>
-        <CreateIcon className="size-4 shrink-0" aria-hidden />
-        {t('create')}
-      </Button>
-    </Can>
+  const create = canOrder && (
+    <Button variant="primary" onClick={() => setCreating(true)}>
+      <CreateIcon className="size-4 shrink-0" aria-hidden />
+      {t('create')}
+    </Button>
   );
 
   return (
@@ -99,13 +99,13 @@ export function PurchaseOrders({
                   {cancelled ? (
                     <p className="text-sm text-danger">{t('cancelledBecause', { reason: order.cancelReason ?? '' })}</p>
                   ) : (
-                    <Can permission={Permission.PURCHASE_ORDER}>
+                    canOrder && (
                       <div>
                         <Button variant="ghost" size="sm" className="text-danger" onClick={() => setCancelling(order)}>
                           {t('cancelOrder')}
                         </Button>
                       </div>
-                    </Can>
+                    )
                   )}
                 </CardBody>
               </Card>

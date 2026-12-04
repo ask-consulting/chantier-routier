@@ -16,10 +16,14 @@ import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders'
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
+let asked: (string | undefined)[] = [];
 vi.mock('@/features/auth', () => ({
   Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
     granted.has(permission) ? children : null,
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) => {
+    asked.push(worksiteId);
+    return granted.has(permission);
+  },
 }));
 
 /** The real picker needs the catalog; this one offers gravel. */
@@ -53,6 +57,7 @@ let mock: MockAdapter;
 
 beforeEach(() => {
   granted = new Set(Object.values(Permission));
+  asked = [];
   mock = new MockAdapter(apiClient);
   mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [order]);
   mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }], total: 1, page: 1, limit: 1 });
@@ -79,6 +84,8 @@ describe('PurchaseOrders', () => {
     expect(screen.getByText('12.5')).toBeTruthy();
     expect(screen.queryByText(/DT|TND/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Nouvelle commande|Annuler la commande/ })).toBeNull();
+    // Asked about this worksite, not about any.
+    expect(asked.every((worksiteId) => worksiteId === 'ws-1')).toBe(true);
   });
 
   it('issues an order: supplier, line, price in the smallest unit', async () => {
