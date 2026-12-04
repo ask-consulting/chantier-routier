@@ -28,7 +28,7 @@ describe('an invitation accepted while it is cancelled', () => {
 
     const now = new Date();
     const [acceptance, revocation] = await atOnce<boolean | number>([
-      () => h.as(organizationId, () => h.invitations.acceptWithPassword(invitationId, invitee.id, 'scrypt$chosen', now)),
+      () => h.as(organizationId, () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', now)),
       () => h.as(organizationId, () => h.invitations.revokeOutstandingFor(invitee.id, now)),
     ]);
     if (acceptance?.status !== 'fulfilled' || revocation?.status !== 'fulfilled') {
@@ -64,7 +64,7 @@ describe('an invitation accepted while it is cancelled', () => {
       },
     });
     const now = new Date();
-    await h.as(organizationId, () => h.invitations.acceptWithPassword(invitationId, invitee.id, 'scrypt$chosen', now));
+    await h.as(organizationId, () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', now));
 
     await expect(
       h.as(organizationId, () => h.invitations.reissue(invitationId, 'new-hash', new Date(Date.now() + 3_600_000), new Date())),
