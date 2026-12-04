@@ -40,19 +40,6 @@ export class InvalidRefreshTokenException extends DomainException {
   }
 }
 
-/**
- * Blocks the change that would leave an organization with no active admin —
- * nobody could then create accounts or restore access, and only a manual
- * database edit would recover the tenant.
- */
-export class LastAdminException extends DomainException {
-  readonly kind: DomainErrorKind = 'conflict';
-
-  constructor() {
-    super('An organization must keep at least one active administrator');
-  }
-}
-
 /** An admin tried to delete or deactivate their own account. */
 export class SelfTargetedActionException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

@@ -6,7 +6,6 @@ import {
   InvalidCredentialsException,
   InvalidInvitationException,
   InvalidRefreshTokenException,
-  LastAdminException,
   RegistrationClosedException,
   SelfTargetedActionException,
   WeakPasswordException,
@@ -25,7 +24,6 @@ describe('identity exceptions', () => {
     ['InvalidInvitation', new InvalidInvitationException(), 'unauthenticated'],
     ['AccountDisabled', new AccountDisabledException(), 'forbidden'],
     ['EmailAlreadyUsed', new EmailAlreadyUsedException('a@b.c'), 'conflict'],
-    ['LastAdmin', new LastAdminException(), 'conflict'],
     ['SelfTargetedAction', new SelfTargetedActionException('deactivate'), 'conflict'],
     ['WeakPassword', new WeakPasswordException([PasswordRule.DIGIT], 12), 'invalid-input'],
   ])('%s says %s', (_label, exception, kind) => {
