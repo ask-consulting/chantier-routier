@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { ExternalRole, UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
-import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
+import {
+  ExternalAccountFieldException,
+  SelfTargetedActionException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 import { UpdateUserHandler } from './update-user.handler';
 
@@ -186,6 +189,32 @@ describe('UpdateUserHandler — acting on somebody else', () => {
 
     await handler.execute(new UpdateUserCommand('other', { active: true, firstName: 'Ada' }, 'me'));
     expect(access.changed).not.toHaveBeenCalled();
+  });
+
+  it('gives an outside party no staff role and no worker record', async () => {
+    const outside = User.create({
+      id: 'moe',
+      organizationId: 'org-1',
+      email: 'moe@bureau.tn',
+      firstName: 'Sana',
+      lastName: 'Mejri',
+      externalRole: ExternalRole.ENGINEER,
+    });
+    const { handler, users } = build(outside);
+
+    await expect(
+      handler.execute(new UpdateUserCommand('moe', { role: UserRole.SITE_MANAGER }, 'me')),
+    ).rejects.toBeInstanceOf(ExternalAccountFieldException);
+    await expect(handler.execute(new UpdateUserCommand('moe', { workerId: 'w-1' }, 'me'))).rejects.toBeInstanceOf(
+      ExternalAccountFieldException,
+    );
+    expect(users.change).not.toHaveBeenCalled();
+
+    // Deactivating one is as for anybody.
+    await expect(handler.execute(new UpdateUserCommand('moe', { active: false }, 'me'))).resolves.toMatchObject({
+      active: false,
+      externalRole: ExternalRole.ENGINEER,
+    });
   });
 
   it('writes only what was asked: a name, checked once, without the lock', async () => {

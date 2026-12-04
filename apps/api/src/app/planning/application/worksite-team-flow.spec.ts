@@ -170,6 +170,18 @@ describe('who works on a worksite', () => {
     );
   });
 
+  it('shows an outside party the company’s people by name and profile name — no profile id, no other outside party', async () => {
+    plans.findPeriod.mockResolvedValue({ start: null, end: null });
+    team.listMembers.mockResolvedValue([
+      { userId: 'u', firstName: 'Leila', lastName: 'Trabelsi', profileId: 'chef', profileName: 'Chef de chantier', allWorksites: false },
+    ]);
+
+    await expect(read.execute(new GetWorksiteMembersQuery('ws', true))).resolves.toEqual([
+      { userId: 'u', firstName: 'Leila', lastName: 'Trabelsi', profileName: 'Chef de chantier', allWorksites: false },
+    ]);
+    expect(team.listMembers).toHaveBeenLastCalledWith('ws', { staffOnly: true });
+  });
+
   it('replaces them, each once with the last profile sent, through the access module', async () => {
     plans.findPeriod.mockResolvedValue({ start: null, end: null });
     team.findActiveUserIds.mockResolvedValue(['a', 'b']);
