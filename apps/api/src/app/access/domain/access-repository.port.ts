@@ -11,7 +11,8 @@ export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 
 /** No tenant in any read: the Prisma layer scopes them (docs/09). */
 export interface AccessRepositoryPort {
-  loadGrant(userId: string): Promise<IAccessGrant>;
+  /** Whether the account is active, and its grant — empty when it is not. */
+  loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }>;
   listProfiles(): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
   /** The id of the profile with that name, if any. */

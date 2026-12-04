@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { UserRole } from '@chantia/shared';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -24,6 +25,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     private readonly users: UserRepositoryPort,
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT)
     private readonly refreshTokens: RefreshTokenRepositoryPort,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
@@ -64,10 +66,14 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
 
     const updated = await this.users.save(user.withProfile(data));
 
-    // Access tokens live on until they expire, but cutting the refresh tokens
-    // bounds a deactivated account's remaining access to a few minutes.
+    // Off: the next request answers 401 — every request reads the account's
+    // standing — and no refresh token brings a session back. Back on: the
+    // accesses it kept apply at once. Either way, not in half a minute.
     if (isDeactivated) {
       await this.refreshTokens.revokeAllForUser(userId);
+    }
+    if (data.active !== undefined && data.active !== user.active) {
+      this.access.changed();
     }
 
     return updated;
