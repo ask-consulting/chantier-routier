@@ -94,3 +94,16 @@ export class OwnProfileException extends DomainException {
     super('A profile you hold is changed by an administrator');
   }
 }
+
+/**
+ * Re-read, not cached: changing who may do what is refused to an account
+ * deactivated a moment ago, whatever the few-second cache of the guard says
+ * (docs/09 §6) — as `FreshAccountGuard` does for identity's own routes.
+ */
+export class CallerNoLongerActiveException extends DomainException {
+  readonly kind: DomainErrorKind = 'unauthenticated';
+
+  constructor() {
+    super('Account disabled');
+  }
+}

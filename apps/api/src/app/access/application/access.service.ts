@@ -14,6 +14,7 @@ import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-reposi
 import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
+  CallerNoLongerActiveException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -134,6 +135,9 @@ export class AccessService implements AccessGrants, AccessSync {
     if (profile.isAdmin) {
       throw new AdminProfileLockedException();
     }
+    if (callerId !== undefined) {
+      await this.assertCallerActive(callerId);
+    }
     if (
       callerId !== undefined &&
       (await this.repository.holdsProfile(callerId, id)) &&
@@ -205,6 +209,7 @@ export class AccessService implements AccessGrants, AccessSync {
     if (caller.id === userId) {
       throw new OwnAccessException();
     }
+    await this.assertCallerActive(caller.id);
     if (!(await this.repository.isActiveUser(userId))) {
       throw new ResourceNotFoundException('User', userId);
     }
@@ -214,6 +219,13 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.keepingAnAdministrator(caller.organizationId, (tx) =>
       this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx),
     );
+  }
+
+  /** Read from the database, never from the cache. */
+  private async assertCallerActive(callerId: string): Promise<void> {
+    if (!(await this.repository.isActiveUser(callerId))) {
+      throw new CallerNoLongerActiveException();
+    }
   }
 
   /** Inside `tx`, the cache is cleared by `keepingAnAdministrator`, once committed. */

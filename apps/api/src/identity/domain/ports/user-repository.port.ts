@@ -1,4 +1,4 @@
-import { Locale } from '@chantia/shared';
+import { Locale, UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { User } from '../entities/user.entity';
 
@@ -11,6 +11,15 @@ import { User } from '../entities/user.entity';
  * known — an unauthenticated request runs unfiltered, so the lookup reaches
  * every organization, as it must.
  */
+/** What an administrator may change of an account. */
+export interface AccountChanges {
+  firstName?: string;
+  lastName?: string;
+  role?: UserRole;
+  active?: boolean;
+  workerId?: string | null;
+}
+
 /** The columns `update` may write. */
 export interface AccountFieldChanges {
   lastLoginAt?: Date;
@@ -33,7 +42,14 @@ export interface UserRepositoryPort {
    */
   findByWorkerId(workerId: string): Promise<User | null>;
   search(params: SearchParams): Promise<SearchResult<User>>;
+  /** A new account — never a later write: see `change` and `update`. */
   save(user: User): Promise<User>;
+  /**
+   * What an administrator edits: the fields present, and only them. Role or
+   * activation are written under the administrators' lock, the account re-read
+   * there and handed to `underLock` first, which may refuse.
+   */
+  change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User>;
   /**
    * Writes these columns of an existing account, and only them — never its
    * activation nor its role. For what a person does to their own account
