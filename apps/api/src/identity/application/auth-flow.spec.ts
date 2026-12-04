@@ -44,7 +44,7 @@ const ORG = 'org-1';
 const PASSWORD = 'Correct-Horse-42!';
 
 class FakePasswordHasher implements PasswordHasherPort {
-  readonly simulateVerify = vi.fn(async () => {});
+  readonly simulateVerify = vi.fn(async (..._args: unknown[]) => {});
 
   async hash(plain: string): Promise<string> {
     return `hashed:${plain}`;
@@ -96,12 +96,12 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
-  async countActiveAdmins(): Promise<number> {
-    return [...this.rows.values()].filter((u) => u.active && u.role === UserRole.ADMIN).length;
-  }
-
   async search(): Promise<never> {
     throw new Error('not used by the authentication journey');
+  }
+
+  async findByWorkerId(workerId: string): Promise<User | null> {
+    return [...this.rows.values()].find((u) => u.workerId === workerId) ?? null;
   }
 
   async delete(id: string): Promise<void> {
@@ -158,6 +158,14 @@ class InMemoryInvitations implements InvitationRepositoryPort {
   async deleteExpired(): Promise<number> {
     return 0;
   }
+
+  async findById(id: string): Promise<Invitation | null> {
+    return this.rows.get(id) ?? null;
+  }
+
+  async search(): Promise<never> {
+    throw new Error('not used by the authentication journey');
+  }
 }
 
 function setup() {
@@ -169,6 +177,9 @@ function setup() {
   const sessionIssuer = new SessionIssuer(tokenIssuer, refreshTokens, {
     findById: async () => Organization.create({ id: 'org-1', name: 'Org', currency: 'EUR' }),
     save: async (organization) => organization,
+    createWithOwner: async () => {
+      throw new Error('not used by these flows');
+    },
   });
 
   const config = {

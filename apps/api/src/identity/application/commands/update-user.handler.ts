@@ -12,10 +12,7 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import {
-  LastAdminException,
-  SelfTargetedActionException,
-} from '../../domain/exceptions/identity.exceptions';
+import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
 @CommandHandler(UpdateUserCommand)
@@ -40,8 +37,6 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     }
 
     const isDeactivated = data.active === false;
-    /** The target ends up without the admin role — demoted, whatever it held before. */
-    const losesAdmin = data.role !== undefined && data.role !== UserRole.ADMIN;
     /** Any self-inflicted role change, in either direction. Resending the same role is a no-op. */
     const changesOwnRole = data.role !== undefined && data.role !== user.role;
 
@@ -55,15 +50,11 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       );
     }
 
-    if (user.role === UserRole.ADMIN && user.active && (losesAdmin || isDeactivated)) {
-      // Losing the last admin would leave the organization with nobody able to
-      // create accounts or restore access. The count is scoped to the caller's
-      // organization like every other query.
-      if ((await this.users.countActiveAdmins()) <= 1) {
-        throw new LastAdminException();
-      }
-    }
+    // Only an administrator manages an administrator, or makes one.
+    await this.access.assertMayManage(actorId, userId, data.role === UserRole.ADMIN);
 
+    // Leaving the company without an active administrator is refused by the
+    // save itself: counted, under a lock, in the transaction that writes.
     const updated = await this.users.save(user.withProfile(data));
 
     // Off: the next request answers 401 — every request reads the account's

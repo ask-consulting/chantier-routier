@@ -58,6 +58,7 @@ function AccessesEditor({
     });
   };
   const lastAdmin = save.error instanceof ApiError && save.error.status === 409;
+  const adminsOnly = save.error instanceof ApiError && save.error.status === 403;
   const permissionsOf = (profileId: string) =>
     profiles.find((profile) => profile.id === profileId)?.permissions ?? [];
   const incomplete = accesses.some((access) => needsWorksite(permissionsOf(access.profileId), access));
@@ -168,7 +169,9 @@ function AccessesEditor({
           {t('addAccess')}
         </Button>
         <p className="text-xs text-fg-muted">{t('companyWide')}</p>
-        {save.isError && <Alert tone="danger">{lastAdmin ? t('lastAdmin') : t('saveError')}</Alert>}
+        {save.isError && (
+          <Alert tone="danger">{lastAdmin ? t('lastAdmin') : adminsOnly ? t('adminsOnly') : t('saveError')}</Alert>
+        )}
       </div>
     </Dialog>
   );
@@ -185,6 +188,7 @@ function ActivationDialog({ user, onClose }: { user: IUser; onClose: () => void 
   const turningOff = user.active;
   const lastAdmin =
     activation.error instanceof ApiError && activation.error.status === 409 && turningOff;
+  const adminsOnly = activation.error instanceof ApiError && activation.error.status === 403;
 
   return (
     <ConfirmDialog
@@ -195,7 +199,7 @@ function ActivationDialog({ user, onClose }: { user: IUser; onClose: () => void 
           {turningOff ? t('deactivateEffect') : t('reactivateEffect')}
           {activation.isError && (
             <span className="mt-3 block" role="alert">
-              <Alert tone="danger">{lastAdmin ? t('lastAdminDeactivate') : t('saveError')}</Alert>
+              <Alert tone="danger">{lastAdmin ? t('lastAdminDeactivate') : adminsOnly ? t('adminsOnly') : t('saveError')}</Alert>
             </span>
           )}
         </>

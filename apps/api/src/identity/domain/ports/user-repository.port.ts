@@ -24,11 +24,6 @@ export interface UserRepositoryPort {
    */
   findByWorkerId(workerId: string): Promise<User | null>;
   search(params: SearchParams): Promise<SearchResult<User>>;
-  /**
-   * Guards the "an organization always keeps one way in" invariant, checked
-   * before an admin is demoted, deactivated or deleted.
-   */
-  countActiveAdmins(): Promise<number>;
   save(user: User): Promise<User>;
   delete(id: string): Promise<void>;
 }

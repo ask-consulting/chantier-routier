@@ -43,13 +43,13 @@ function existing(overrides: Partial<Parameters<typeof Worksite.create>[0]> = {}
 function setup(options: { worksite?: Worksite | null; assignable?: boolean } = {}) {
   const saved: Worksite[] = [];
   const repository = {
-    findById: vi.fn(async () => (options.worksite === undefined ? existing() : options.worksite)),
+    findById: vi.fn(async (..._args: unknown[]) => (options.worksite === undefined ? existing() : options.worksite)),
     save: vi.fn(async (worksite: Worksite) => {
       saved.push(worksite);
       return worksite;
     }),
     search: vi.fn(),
-    isAssignableClient: vi.fn(async () => options.assignable ?? true),
+    isAssignableClient: vi.fn(async (..._args: unknown[]) => options.assignable ?? true),
     findCostInputs: vi.fn(),
   } as unknown as WorksiteRepositoryPort;
 

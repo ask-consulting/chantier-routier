@@ -7,7 +7,8 @@ import { User } from '../../domain/entities/user.entity';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
-import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
+import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn } from '../persistence/prisma-error';
 
@@ -54,32 +55,40 @@ export class UserRepository implements UserRepositoryPort {
     };
   }
 
-  async countActiveAdmins(): Promise<number> {
-    return this.prisma.user.count({
-      where: { role: UserRole.ADMIN, active: true },
-    });
-  }
-
   /**
    * A new account, or a change of role, gives the account its role's base
    * profile — the role is still what an invitation names. Any other save (a
    * name, the last sign-in) leaves its accesses as they are.
+   *
+   * A change of role or of activation may take an administrator away: it is
+   * written, accesses included, under `keepingAnAdministrator`, which refuses
+   * to leave the company without one.
    */
   async save(user: User): Promise<User> {
     const data = UserMapper.toPersistence(user);
     try {
       const before = await this.prisma.user.findUnique({
         where: { id: user.id },
-        select: { role: true },
+        select: { role: true, active: true },
       });
-      const row = await this.prisma.user.upsert({
-        where: { id: user.id },
-        create: data,
-        update: data,
-      });
-      if (before?.role !== row.role) {
-        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
-      }
+      const write = async (tx?: Transaction) => {
+        const row = await (tx ? (tx as unknown as TenantTransaction) : this.prisma).user.upsert({
+          where: { id: user.id },
+          create: data,
+          update: data,
+        });
+        if (before?.role !== row.role) {
+          await this.access.fromRole(
+            { id: row.id, organizationId: row.organizationId, role: row.role as UserRole },
+            tx,
+          );
+        }
+        return row;
+      };
+      const row =
+        before && (before.role !== data.role || before.active !== data.active)
+          ? await this.access.keepingAnAdministrator(user.organizationId, write)
+          : await write();
       return UserMapper.toDomain(row);
     } catch (error) {
       if (isUniqueViolationOn(error, 'email')) {
@@ -89,8 +98,15 @@ export class UserRepository implements UserRepositoryPort {
     }
   }
 
+  /** The account and its accesses together, never leaving the company without an administrator. */
   async delete(id: string): Promise<void> {
-    await this.prisma.user.delete({ where: { id } });
-    await this.access.forget(id);
+    const row = await this.prisma.user.findUnique({ where: { id }, select: { organizationId: true } });
+    if (!row) {
+      return;
+    }
+    await this.access.keepingAnAdministrator(row.organizationId, async (tx) => {
+      await (tx as unknown as TenantTransaction).user.delete({ where: { id } });
+      await this.access.forget(id, tx);
+    });
   }
 }

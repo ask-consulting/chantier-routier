@@ -7,6 +7,8 @@ import type {
   UserRole,
 } from '@chantia/shared';
 
+import type { Transaction } from '@shared/auth';
+
 export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 
 /** No tenant in any read: the Prisma layer scopes them (docs/09). */
@@ -27,8 +29,24 @@ export interface AccessRepositoryPort {
   findWorksiteIds(ids: string[]): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
-  findAdministrators(): Promise<string[]>;
-  replaceUserAccesses(organizationId: string, userId: string, accesses: IUserAccess[]): Promise<void>;
-  syncFromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void>;
-  forget(userId: string): Promise<void>;
+  /** Holds the administrator's profile, active or not. */
+  holdsAdministratorProfile(userId: string): Promise<boolean>;
+  replaceUserAccesses(
+    organizationId: string,
+    userId: string,
+    accesses: IUserAccess[],
+    tx?: Transaction,
+  ): Promise<void>;
+  syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void>;
+  forget(userId: string, tx?: Transaction): Promise<void>;
+  /**
+   * `write` in one transaction, the company's administrators locked; `verify`
+   * then sees how many were active before and after it, and rolls everything
+   * back by throwing.
+   */
+  underAdministratorsLock<T>(
+    organizationId: string,
+    write: (tx: Transaction) => Promise<T>,
+    verify: (before: number, after: number) => void,
+  ): Promise<T>;
 }

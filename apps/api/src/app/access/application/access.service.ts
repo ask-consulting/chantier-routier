@@ -9,10 +9,11 @@ import {
   UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { AccessGrants, AccessSync, IAccountStanding } from '@shared/auth';
+import { AccessGrants, AccessSync, IAccountStanding, Transaction } from '@shared/auth';
 import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-repository.port';
 import {
   AdminProfileLockedException,
+  AdministratorsOnlyException,
   LastAdministratorException,
   OwnAccessException,
   ProfileInUseException,
@@ -34,6 +35,12 @@ const TTL_MS = 30_000;
 @Injectable()
 export class AccessService implements AccessGrants, AccessSync {
   private readonly cache = new Map<string, IAccountStanding & { until: number }>();
+  /**
+   * Bumped by every `changed()`. A read started before a change and finished
+   * after it must not put back what the change replaced: it is not cached if
+   * the generation moved meanwhile.
+   */
+  private generation = 0;
 
   constructor(@Inject(ACCESS_REPOSITORY) private readonly repository: AccessRepositoryPort) {}
 
@@ -42,8 +49,11 @@ export class AccessService implements AccessGrants, AccessSync {
     if (cached && cached.until > Date.now()) {
       return { active: cached.active, grant: cached.grant };
     }
+    const generation = this.generation;
     const standing = await this.repository.loadStanding(userId);
-    this.cache.set(userId, { ...standing, until: Date.now() + TTL_MS });
+    if (generation === this.generation) {
+      this.cache.set(userId, { ...standing, until: Date.now() + TTL_MS });
+    }
     return standing;
   }
 
@@ -53,7 +63,34 @@ export class AccessService implements AccessGrants, AccessSync {
 
   /** After any change to who may do what. */
   changed(): void {
+    this.generation += 1;
     this.cache.clear();
+  }
+
+  /**
+   * The cache is cleared once the transaction is committed — before, a request
+   * arriving in between would read and keep the state being replaced.
+   */
+  async keepingAnAdministrator<T>(organizationId: string, write: (tx: Transaction) => Promise<T>): Promise<T> {
+    try {
+      // Checked inside the transaction: thrown there, it rolls the write back.
+      return await this.repository.underAdministratorsLock(organizationId, write, (before, after) => {
+        if (before > 0 && after === 0) {
+          throw new LastAdministratorException();
+        }
+      });
+    } finally {
+      this.changed();
+    }
+  }
+
+  async assertMayManage(actorId: string, targetId: string, makesAdministrator: boolean): Promise<void> {
+    if (!makesAdministrator && !(await this.repository.holdsAdministratorProfile(targetId))) {
+      return;
+    }
+    if (!(await this.repository.holdsAdministratorProfile(actorId))) {
+      throw new AdministratorsOnlyException();
+    }
   }
 
   listProfiles(): Promise<IAccessProfile[]> {
@@ -150,27 +187,32 @@ export class AccessService implements AccessGrants, AccessSync {
     }
     const merged = mergeAccesses(accesses);
     await this.check(merged);
-    const admins = await this.repository.findAdministrators();
-    if (admins.every((admin) => admin === userId)) {
-      const adminProfiles = (await this.repository.listProfiles())
-        .filter((profile) => profile.isAdmin)
-        .map((profile) => profile.id);
-      if (!merged.some((access) => adminProfiles.includes(access.profileId))) {
-        throw new LastAdministratorException();
-      }
+    const adminProfiles = new Set(
+      (await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id),
+    );
+    await this.assertMayManage(
+      caller.id,
+      userId,
+      merged.some((access) => adminProfiles.has(access.profileId)),
+    );
+    await this.keepingAnAdministrator(caller.organizationId, (tx) =>
+      this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx),
+    );
+  }
+
+  /** Inside `tx`, the cache is cleared by `keepingAnAdministrator`, once committed. */
+  async fromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void> {
+    await this.repository.syncFromRole(user, tx);
+    if (!tx) {
+      this.changed();
     }
-    await this.repository.replaceUserAccesses(caller.organizationId, userId, merged);
-    this.changed();
   }
 
-  async fromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void> {
-    await this.repository.syncFromRole(user);
-    this.changed();
-  }
-
-  async forget(userId: string): Promise<void> {
-    await this.repository.forget(userId);
-    this.changed();
+  async forget(userId: string, tx?: Transaction): Promise<void> {
+    await this.repository.forget(userId, tx);
+    if (!tx) {
+      this.changed();
+    }
   }
 }
 

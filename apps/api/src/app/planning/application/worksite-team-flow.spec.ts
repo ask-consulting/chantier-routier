@@ -40,7 +40,7 @@ const team = {
 };
 const ADMIN = { id: 'admin', grant: baseGrant(UserRole.ADMIN, 'all') };
 const FOREMAN = { id: 'chef', grant: baseGrant(UserRole.FOREMAN, ['ws', 'a']) };
-const access = { grantFor: vi.fn(), changed: vi.fn() };
+const access = { grantFor: vi.fn(), standingOf: vi.fn(), changed: vi.fn() };
 
 const leaf = (plannedEnd: string, progress: number): IWorksiteTask => ({
   id: plannedEnd,

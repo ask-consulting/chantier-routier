@@ -32,6 +32,8 @@ const template: IPlanTemplate = {
       code: 'villa.01',
       level: PlanNodeLevel.PHASE,
       isControl: false,
+      startPercent: null,
+      durationPercent: null,
       labels: { fr: 'Fondations' },
       children: [
         {
@@ -39,6 +41,8 @@ const template: IPlanTemplate = {
           code: 'villa.01.01',
           level: PlanNodeLevel.TASK,
           isControl: true,
+          startPercent: null,
+          durationPercent: null,
           labels: { fr: 'Réception', ar: 'استلام' },
           children: [],
         },

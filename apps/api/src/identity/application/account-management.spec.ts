@@ -1,12 +1,12 @@
 import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@chantia/shared';
+import { AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RefreshToken } from '../domain/entities/refresh-token.entity';
 import { User } from '../domain/entities/user.entity';
 import {
   InvalidCredentialsException,
-  LastAdminException,
   SelfTargetedActionException,
   WeakPasswordException,
 } from '../domain/exceptions/identity.exceptions';
@@ -71,10 +71,6 @@ class InMemoryUsers implements UserRepositoryPort {
     throw new Error('not used here');
   }
 
-  async countActiveAdmins(): Promise<number> {
-    return [...this.rows.values()].filter((u) => u.active && u.role === UserRole.ADMIN).length;
-  }
-
   async save(user: User): Promise<User> {
     this.rows.set(user.id, user);
     return user;
@@ -114,6 +110,28 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
   }
 }
 
+/**
+ * The access side, as far as these flows reach it: an administrator is an
+ * account of the admin role here. That a delete never leaves a company without
+ * one is the repository's, under a lock — `access.spec.ts` covers it.
+ */
+function accessFor(users: InMemoryUsers): AccessSync {
+  const isAdmin = (id: string) => users.rows.get(id)?.role === UserRole.ADMIN;
+  return {
+    fromRole: async () => undefined,
+    forget: async () => undefined,
+    check: async () => undefined,
+    assign: async () => undefined,
+    changed: () => undefined,
+    keepingAnAdministrator: (_organizationId, write) => write({} as never),
+    assertMayManage: async (actorId, targetId, makesAdministrator) => {
+      if ((makesAdministrator || isAdmin(targetId)) && !isAdmin(actorId)) {
+        throw new Error('administrators only');
+      }
+    },
+  };
+}
+
 function setup() {
   const users = new InMemoryUsers();
   const refreshTokens = new InMemoryRefreshTokens();
@@ -126,7 +144,7 @@ function setup() {
     refreshTokens,
     changePassword: new ChangePasswordHandler(users, hasher, refreshTokens, config),
     logout: new LogoutHandler(refreshTokens, tokenIssuer),
-    deleteUser: new DeleteUserHandler(users),
+    deleteUser: new DeleteUserHandler(users, accessFor(users)),
   };
 }
 
@@ -325,16 +343,14 @@ describe('deleting an account', () => {
     );
   });
 
-  it('refuses to delete the last active administrator', async () => {
-    // Reachable when the acting admin is the platform, or has just been demoted
-    // in another tab: the organization would be left with nobody to manage it.
-    anAccount(h, { id: 'last-admin', role: UserRole.ADMIN });
-    anAccount(h, { id: 'retired-admin', role: UserRole.ADMIN, active: false });
+  it('lets nobody but an administrator delete an administrator', async () => {
+    anAccount(h, { id: 'admin', role: UserRole.ADMIN });
+    anAccount(h, { id: 'secretary', role: UserRole.SITE_MANAGER });
 
-    await expect(
-      h.deleteUser.execute(new DeleteUserCommand('last-admin', 'someone')),
-    ).rejects.toThrow(LastAdminException);
-    expect(h.users.rows.has('last-admin')).toBe(true);
+    await expect(h.deleteUser.execute(new DeleteUserCommand('admin', 'secretary'))).rejects.toThrow(
+      'administrators only',
+    );
+    expect(h.users.rows.has('admin')).toBe(true);
   });
 
   it('lets an inactive administrator go — it was not counted as one', async () => {

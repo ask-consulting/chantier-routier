@@ -36,7 +36,7 @@ function build() {
         : machine,
     ),
   };
-  const commandBus = { execute: vi.fn(async () => machine) };
+  const commandBus = { execute: vi.fn(async (..._args: unknown[]) => machine) };
   return {
     queryBus,
     commandBus,
