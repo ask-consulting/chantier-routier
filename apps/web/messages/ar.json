@@ -711,7 +711,8 @@
     "emptyDescription": "بونات الكوموند متاع الورشة هذي يظهرو هوني.",
     "status": {
       "ordered": "متكوموندة",
-      "cancelled": "مبطّلة"
+      "cancelled": "مبطّلة",
+      "closed": "مُغلقة"
     },
     "orderedOnDate": "متكوموندة نهار {date}",
     "expectedOnDate": "منتظرة نهار {date}",
@@ -721,7 +722,33 @@
     "cancelDescription": "الكوموند تخلّي النومرو متاعها. قول علاش تبطّلت.",
     "keepOrder": "خلّيها",
     "cancelReason": "السبب",
-    "cancelFailed": "التبطيل ما تعدّاش."
+    "receive": "استلام",
+    "receiveTitle": "استلام {reference}",
+    "receiveDescription": "احسب ما وصل. السطر الفارغ يعني أنه لم يصل.",
+    "receiveFailed": "تعذّر تسجيل الاستلام.",
+    "deliveredOn": "تاريخ التسليم",
+    "noteNumber": "رقم وصل التسليم",
+    "orderedDelivered": "المطلوب {ordered}، المُسلَّم {delivered}",
+    "deliveredQuantity": "المُسلَّم {quantity} {unit}",
+    "receipt": {
+      "pending": "في انتظار التسليم",
+      "partial": "سُلِّمت جزئيًا",
+      "complete": "سُلِّمت",
+      "over": "سُلِّمت بزيادة"
+    },
+    "closeOrder": "إغلاق الطلبية",
+    "closeTitle": "إغلاق {reference}؟",
+    "closeDescription": "ما وصل يبقى مسجّلًا، والباقي لم يعد منتظرًا. اذكر السبب.",
+    "closedBecause": "مُغلقة: {reason}",
+    "endFailed": "تعذّرت العملية.",
+    "errors": {
+      "orderNotOpen": "هذه الطلبية لم تعد مفتوحة: أعد تحميل الصفحة.",
+      "orderDelivered": "وصل تسليم للتو: أغلق الطلبية بدل إلغائها.",
+      "orderNotDelivered": "لم يصل شيء بعد: ألغِ الطلبية بدل إغلاقها.",
+      "deliveredOn": "لا يمكن أن يكون تاريخ التسليم بعد الغد.",
+      "receivedLine": "أحد الأسطر غير صالح: كمية أكبر من الصفر، بثلاثة أرقام عشرية على الأكثر."
+    },
+    "allTheRest": "وصل كل الباقي"
   },
   "feed": {
     "title": "آخر الأخبار",
