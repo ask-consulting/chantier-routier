@@ -246,7 +246,10 @@
       "equipmentAlreadyAssigned": "هذه المعدّة مخصصة لورش آخر خلال هذه الفترة",
       "assignmentHistoryLocked": "هذه الأيام قد مضت: لا يمكن تعديلها",
       "accessWithoutWorksite": "البروفيل هذا يخدم في الأوراش: اختار ورش واحد على الأقل.",
-      "supplierTaxIdTaken": "فمّا مزوّد آخر عندو نفس المعرّف الجبائي."
+      "supplierTaxIdTaken": "فمّا مزوّد آخر عندو نفس المعرّف الجبائي.",
+      "unknownSupplier": "المزوّد هذا موش موجود ولا تفسخ.",
+      "unknownMaterial": "المادّة هذي موش موجودة ولا تفسخت.",
+      "invalid": "القيمة موش صحيحة."
     }
   },
   "login": {
@@ -988,6 +991,7 @@
       "planning": "التخطيط",
       "attendance": "الحضور",
       "expenses": "المصاريف",
+      "purchases": "الشراءات",
       "budget": "الميزانية والتكاليف",
       "workers": "العمال والخلاص",
       "clients": "العملاء",
@@ -1018,6 +1022,8 @@
       "client_manage": "يتصرّف في العملاء",
       "supplier_read": "يشوف المزوّدين",
       "supplier_manage": "يتصرّف في المزوّدين",
+      "purchase_read": "يشوف الكوموندات (بلاش أسوام)",
+      "purchase_order": "يعدّي ويبطّل الكوموندات",
       "equipment_read": "يشوف المعدات",
       "equipment_manage": "يتصرّف في المعدات",
       "equipment_correct_history": "يصلّح تاريخ الماكينات",

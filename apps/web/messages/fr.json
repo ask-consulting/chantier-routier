@@ -246,7 +246,10 @@
       "equipmentAlreadyAssigned": "Ce matériel est déjà affecté ailleurs sur cette période",
       "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés",
       "accessWithoutWorksite": "Ce profil agit sur des chantiers : choisissez-en au moins un.",
-      "supplierTaxIdTaken": "Un autre fournisseur a déjà ce matricule fiscal."
+      "supplierTaxIdTaken": "Un autre fournisseur a déjà ce matricule fiscal.",
+      "unknownSupplier": "Ce fournisseur n’existe pas ou a été supprimé.",
+      "unknownMaterial": "Cette matière n’existe pas ou a été supprimée.",
+      "invalid": "Valeur invalide."
     }
   },
   "login": {
@@ -988,6 +991,7 @@
       "planning": "Planning",
       "attendance": "Pointage",
       "expenses": "Dépenses",
+      "purchases": "Achats",
       "budget": "Budget et coûts",
       "workers": "Ouvriers et paie",
       "clients": "Clients",
@@ -1018,6 +1022,8 @@
       "client_manage": "Gérer les clients",
       "supplier_read": "Voir les fournisseurs",
       "supplier_manage": "Gérer les fournisseurs",
+      "purchase_read": "Voir les commandes (sans les prix)",
+      "purchase_order": "Passer et annuler les commandes",
       "equipment_read": "Voir le parc",
       "equipment_manage": "Gérer le parc",
       "equipment_correct_history": "Corriger l'historique des engins",

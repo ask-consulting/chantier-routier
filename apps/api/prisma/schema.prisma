@@ -237,6 +237,7 @@ model Worksite {
   client               Client?               @relation(fields: [clientId], references: [id], onDelete: NoAction, map: "fk_worksites_clients")
   timesheets           Timesheet[]
   expenses             Expense[]
+  purchaseOrders       PurchaseOrder[]
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
@@ -439,6 +440,8 @@ model Supplier {
   deletedAt      DateTime? @map("deleted_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  purchaseOrders PurchaseOrder[]
 
   /// Partial in the database — `WHERE tax_id IS NOT NULL AND deleted_at IS
   /// NULL`, on `(organization_id, tax_id)`: two current suppliers of one
@@ -1171,6 +1174,7 @@ model CatalogMaterial {
   category     MaterialCategory             @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_catalog_materials_material_categories")
   translations CatalogMaterialTranslation[]
   taskNeeds    TaskMaterial[]
+  orderLines   PurchaseOrderLine[]
 
   @@index([categoryId], map: "ix_catalog_materials_category_id")
   @@map("catalog_materials")
@@ -1216,8 +1220,9 @@ model Material {
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
-  category  MaterialCategory @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_materials_material_categories")
-  taskNeeds TaskMaterial[]
+  category   MaterialCategory    @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_materials_material_categories")
+  taskNeeds  TaskMaterial[]
+  orderLines PurchaseOrderLine[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, on `lower(label)`:
   /// two live materials of one organization never share a name.
@@ -1304,4 +1309,87 @@ model AssistantConsent {
   @@index([organizationId, createdAt], map: "ix_assistant_consents_organization_id_created_at")
   @@map("assistant_consents")
   @@schema("identity")
+}
+
+/// Where a purchase order stands. Never deleted: cancelled, keeping its number.
+enum PurchaseOrderStatus {
+  ordered
+  cancelled
+
+  @@map("purchase_order_status")
+  @@schema("public")
+}
+
+/// An order sent to a supplier for one worksite. Numbered per company and per
+/// year, with no gap and no duplicate — see `purchase_order_counters`.
+model PurchaseOrder {
+  id             String              @id(map: "pk_purchase_orders") @default(uuid()) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  worksiteId     String              @map("worksite_id") @db.Uuid
+  supplierId     String              @map("supplier_id") @db.Uuid
+  year           Int
+  number         Int
+  status         PurchaseOrderStatus @default(ordered)
+  orderedOn      DateTime            @map("ordered_on") @db.Date
+  expectedOn     DateTime?           @map("expected_on") @db.Date
+  notes          String?
+  /// Soft reference to `identity.app_users.id`, like other authors.
+  createdById    String              @map("created_by_id") @db.Uuid
+  cancelledAt    DateTime?           @map("cancelled_at")
+  cancelledById  String?             @map("cancelled_by_id") @db.Uuid
+  cancelReason   String?             @map("cancel_reason")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  worksite Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_worksites")
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_suppliers")
+  lines    PurchaseOrderLine[]
+
+  @@unique([organizationId, year, number], map: "uq_purchase_orders_organization_id_year_number")
+  @@index([worksiteId], map: "ix_purchase_orders_worksite_id")
+  @@index([supplierId], map: "ix_purchase_orders_supplier_id")
+  @@map("purchase_orders")
+  @@schema("public")
+}
+
+/// One material of an order. Unit, price and total are frozen when the order
+/// is issued: the catalog changing later does not rewrite what was sent.
+model PurchaseOrderLine {
+  id                String       @id(map: "pk_purchase_order_lines") @default(uuid()) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  purchaseOrderId   String       @map("purchase_order_id") @db.Uuid
+  position          Int
+  catalogMaterialId String?      @map("catalog_material_id") @db.Uuid
+  materialId        String?      @map("material_id") @db.Uuid
+  unit              MaterialUnit
+  quantity          Decimal      @db.Decimal(14, 3)
+  /// Per unit, in the currency's smallest unit.
+  unitPrice         BigInt       @map("unit_price")
+  /// `quantity × unit_price`, rounded once with `roundMinor`.
+  lineTotal         BigInt       @map("line_total")
+  createdAt         DateTime     @default(now()) @map("created_at")
+
+  purchaseOrder   PurchaseOrder    @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade, map: "fk_purchase_order_lines_purchase_orders")
+  catalogMaterial CatalogMaterial? @relation(fields: [catalogMaterialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_catalog_materials")
+  material        Material?        @relation(fields: [materialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_materials")
+
+  @@unique([purchaseOrderId, position], map: "uq_purchase_order_lines_purchase_order_id_position")
+  @@index([organizationId], map: "ix_purchase_order_lines_organization_id")
+  @@index([catalogMaterialId], map: "ix_purchase_order_lines_catalog_material_id")
+  @@index([materialId], map: "ix_purchase_order_lines_material_id")
+  @@map("purchase_order_lines")
+  @@schema("public")
+}
+
+/// The last order number given, per company and per year. Bumped by one
+/// `INSERT … ON CONFLICT DO UPDATE … RETURNING` inside the order's transaction,
+/// so two orders issued at once never share a number.
+model PurchaseOrderCounter {
+  organizationId String @map("organization_id") @db.Uuid
+  year           Int
+  last           Int
+
+  @@id([organizationId, year], map: "pk_purchase_order_counters")
+  @@map("purchase_order_counters")
+  @@schema("public")
 }
