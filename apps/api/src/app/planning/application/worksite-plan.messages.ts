@@ -38,7 +38,11 @@ export class UpdateTaskProgressCommand {
 }
 
 export class GetWorksiteMembersQuery {
-  constructor(public readonly worksiteId: string) {}
+  constructor(
+    public readonly worksiteId: string,
+    /** An outside party reads the company's people by name and profile name only. */
+    public readonly forOutsideParty = false,
+  ) {}
 }
 
 export class SetWorksiteMembersCommand {

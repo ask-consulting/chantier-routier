@@ -1,5 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
@@ -11,7 +12,10 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
+import {
+  ExternalAccountFieldException,
+  SelfTargetedActionException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
 @CommandHandler(UpdateUserCommand)
@@ -47,6 +51,13 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       throw new SelfTargetedActionException(
         isDeactivated ? 'deactivate' : 'change the role of',
       );
+    }
+
+    if (user.kind === UserKind.EXTERNAL && data.role !== undefined && data.role !== user.role) {
+      throw new ExternalAccountFieldException('role');
+    }
+    if (user.kind === UserKind.EXTERNAL && data.workerId) {
+      throw new ExternalAccountFieldException('workerId');
     }
 
     // Only an administrator manages an administrator, or makes one — checked

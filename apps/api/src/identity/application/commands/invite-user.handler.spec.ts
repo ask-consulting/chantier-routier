@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@nestjs/cqrs';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserKind, UserRole } from '@chantia/shared';
 import { AccessSync } from '@shared/auth';
 import { OrganizationRepositoryPort } from '../../domain/ports/organization-repository.port';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
 import { InviteUserCommand } from './invite-user.command';
+import {
+  EmailAlreadyUsedException,
+  ExternalWithoutAccessException,
+} from '../../domain/exceptions/identity.exceptions';
 import { InviteUserHandler } from './invite-user.handler';
 
 /**
@@ -38,6 +42,7 @@ const ACCESSES = [{ profileId: 'sec', allWorksites: false, worksiteIds: ['rr'] }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  access.assertMayManage.mockResolvedValue(undefined);
   users.findByEmail.mockResolvedValue(null);
   organizations.findById.mockResolvedValue({ id: 'org', name: 'Batimed' });
   issuer.issueFor.mockResolvedValue({ invitationPath: '/invitation/t', expiresAt: new Date() });
@@ -47,8 +52,8 @@ describe('InviteUserHandler and accesses', () => {
   it('gives the invited account the accesses chosen with the invitation', async () => {
     const { user } = await handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'me'));
 
-    expect(access.check).toHaveBeenCalledWith(ACCESSES);
-    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES);
+    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: false });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: false });
     expect(access.check.mock.invocationCallOrder[0]).toBeLessThan(users.save.mock.invocationCallOrder[0]!);
   });
 
@@ -68,6 +73,36 @@ describe('InviteUserHandler and accesses', () => {
     expect(access.assign).not.toHaveBeenCalled();
   });
 
+  it('invites an outside party with its accesses, checked against the boundary — never a role nor a worker', async () => {
+    const { user } = await handler.execute(
+      new InviteUserCommand(
+        'org',
+        { ...data, role: UserRole.ADMIN, workerId: 'w-1', externalRole: ExternalRole.ENGINEER, accesses: ACCESSES },
+        'me',
+      ),
+    );
+
+    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: true });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: true });
+    expect(user).toMatchObject({ externalRole: ExternalRole.ENGINEER, role: UserRole.WORKER, workerId: null });
+    expect(user.kind).toBe(UserKind.EXTERNAL);
+  });
+
+  it('refuses an outside party without accesses, before the account exists', async () => {
+    await expect(
+      handler.execute(new InviteUserCommand('org', { ...data, externalRole: ExternalRole.OWNER }, 'me')),
+    ).rejects.toBeInstanceOf(ExternalWithoutAccessException);
+    expect(users.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses the address of an account that exists elsewhere, without saying where', async () => {
+    users.findByEmail.mockResolvedValueOnce({ id: 'someone-elsewhere' });
+    await expect(
+      handler.execute(new InviteUserCommand('org', { ...data, externalRole: ExternalRole.LABORATORY, accesses: ACCESSES }, 'me')),
+    ).rejects.toBeInstanceOf(EmailAlreadyUsedException);
+    expect(users.save).not.toHaveBeenCalled();
+  });
+
   it('lets only an administrator invite an administrator — by role or by profile', async () => {
     access.assertMayManage.mockRejectedValue(new Error('administrators only'));
 
@@ -82,5 +117,14 @@ describe('InviteUserHandler and accesses', () => {
     ).rejects.toThrow('administrators only');
     expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, { role: UserRole.WORKER, accesses: ACCESSES });
     expect(users.save).not.toHaveBeenCalled();
+  });
+
+  it('makes a staff account when the outside role is null — only a named role makes an outside party', async () => {
+    const { user } = await handler.execute(
+      new InviteUserCommand('org', { ...data, externalRole: null as unknown as ExternalRole }, 'me'),
+    );
+
+    expect(user.kind).toBe(UserKind.STAFF);
+    expect(access.check).not.toHaveBeenCalled();
   });
 });

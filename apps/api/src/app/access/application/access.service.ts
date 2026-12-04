@@ -8,6 +8,8 @@ import {
   IUserAccess,
   IUserAccesses,
   needsWorksite,
+  normalizePermissions,
+  permissionsBeyondExternal,
   Permission,
   UserRole,
 } from '@chantia/shared';
@@ -17,6 +19,7 @@ import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-reposi
 import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
+  BeyondExternalBoundaryException,
   CallerNoLongerActiveException,
   CompanyWideProfileException,
   LastAdministratorException,
@@ -53,7 +56,7 @@ export class AccessService implements AccessGrants, AccessSync {
   async standingOf(userId: string): Promise<IAccountStanding> {
     const cached = this.cache.get(userId);
     if (cached && cached.until > Date.now()) {
-      return { active: cached.active, grant: cached.grant };
+      return { active: cached.active, grant: cached.grant, external: cached.external };
     }
     const generation = this.generation;
     const standing = await this.repository.loadStanding(userId);
@@ -153,6 +156,21 @@ export class AccessService implements AccessGrants, AccessSync {
     if (callerId !== undefined) {
       await this.assertCallerActive(callerId);
     }
+    // An outside party holds it: it stays within their boundary, or it would
+    // give them what no invitation could.
+    if (
+      permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
+      (await this.repository.heldByOutsideParty(id))
+    ) {
+      throw new BeyondExternalBoundaryException();
+    }
+    if (
+      callerId !== undefined &&
+      (await this.repository.holdsProfile(callerId, id)) &&
+      !(await this.repository.holdsAdministratorProfile(callerId))
+    ) {
+      throw new OwnProfileException();
+    }
     const name = data.name.trim();
     // Read, checked and written on the profile as it is with its row locked:
     // what is « added » is reckoned on what is really there.
@@ -174,6 +192,14 @@ export class AccessService implements AccessGrants, AccessSync {
           throw new OwnProfileException();
         }
       }
+      // An outside party holds it: it stays within their boundary, or it would
+      // give them what no invitation could.
+      if (
+        permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
+        (await this.repository.heldByOutsideParty(id))
+      ) {
+        throw new BeyondExternalBoundaryException();
+      }
       return this.repository.updateProfile(id, { ...data, name }, tx);
     });
     // Everybody holding it changes rights now, not in half a minute.
@@ -193,10 +219,29 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.repository.deleteProfile(id);
   }
 
-  async check(accesses: readonly IUserAccess[], tx?: Transaction): Promise<void> {
-    const profiles = new Map((await this.repository.listProfiles(tx)).map((profile) => [profile.id, profile]));
+  /**
+   * For an outside account, also the boundary: named worksites only, and no
+   * profile holding a permission beyond `EXTERNAL_PERMISSIONS` — the
+   * administrator's included, and anything about accounts, profiles or the
+   * company, none of which is on the list. Read on `tx` when given.
+   */
+  async check(accesses: readonly IUserAccess[], options: { external?: boolean; tx?: Transaction } = {}): Promise<void> {
+    const profiles = new Map((await this.repository.listProfiles(options.tx)).map((profile) => [profile.id, profile]));
     if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
+    }
+    if (options.external) {
+      const beyond = accesses.some((access) => {
+        const profile = profiles.get(access.profileId);
+        return (
+          access.allWorksites ||
+          profile?.isAdmin === true ||
+          permissionsBeyondExternal(profile?.permissions ?? []).length > 0
+        );
+      });
+      if (beyond) {
+        throw new BeyondExternalBoundaryException();
+      }
     }
     // What changes the company is given on every worksite, never on a list.
     if (
@@ -210,7 +255,7 @@ export class AccessService implements AccessGrants, AccessSync {
       throw new AccessWithoutWorksiteException();
     }
     const worksites = [...new Set(accesses.flatMap((access) => (access.allWorksites ? [] : access.worksiteIds)))];
-    const known = new Set(await this.repository.findWorksiteIds(worksites, tx));
+    const known = new Set(await this.repository.findWorksiteIds(worksites, options.tx));
     if (worksites.some((id) => !known.has(id))) {
       throw new UnknownWorksiteException();
     }
@@ -221,8 +266,13 @@ export class AccessService implements AccessGrants, AccessSync {
    * an unknown profile. The invitation calls `check` first anyway, so that a
    * refusal comes before the account exists.
    */
-  async assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void> {
-    await this.check(accesses);
+  async assign(
+    organizationId: string,
+    userId: string,
+    accesses: readonly IUserAccess[],
+    options: { external?: boolean } = {},
+  ): Promise<void> {
+    await this.check(accesses, options);
     await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
     this.changed();
   }
@@ -251,7 +301,7 @@ export class AccessService implements AccessGrants, AccessSync {
     const merged = mergeAccesses(accesses);
     // Checked under the lock, on its transaction — as the worksite's team is.
     await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
-      await this.check(merged, tx);
+      await this.check(merged, { tx, external: await this.repository.isExternal(userId) });
       await this.assertMayManage(caller.id, userId, { accesses: merged }, tx);
       await this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx);
     });
@@ -292,7 +342,11 @@ export class AccessService implements AccessGrants, AccessSync {
         );
       }
       for (const member of add) {
-        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }], tx);
+        // An outside party stays within its boundary here too.
+        await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }], {
+          tx,
+          external: await this.repository.isExternal(member.userId),
+        });
       }
       if (remove.length > 0 || add.length > 0) {
         await this.repository.applyWorksiteMembers(caller.organizationId, worksiteId, { remove, add }, tx);

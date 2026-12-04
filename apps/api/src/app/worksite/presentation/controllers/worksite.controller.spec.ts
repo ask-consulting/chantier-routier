@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
+import { baseGrant, externalGrant, grantAllowsEvery, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import { GetWorksitesDto } from '../dto/get-worksites.dto';
 import { WorksiteController } from './worksite.controller';
@@ -57,6 +57,39 @@ function build(worksite = aWorksite()) {
 
   return new WorksiteController(queryBus, commandBus);
 }
+
+/**
+ * An outside party (docs/02 §3.17), at its worst: its stored profile holds
+ * every permission on every worksite — the grant it is given is still cut to
+ * `EXTERNAL_PERMISSIONS`, on the worksite named.
+ */
+const OUTSIDE = externalGrant({
+  accesses: [
+    { permissions: Object.values(Permission), allWorksites: true, worksiteIds: [] },
+    { permissions: Object.values(Permission), allWorksites: false, worksiteIds: ['worksite-1'] },
+  ],
+});
+
+describe('WorksiteController — an outside party sees no money', () => {
+  it('on the list, nor by sorting on it', async () => {
+    const result = await build().findAll(OUTSIDE, new GetWorksitesDto());
+    expect(onTheWire(result.items[0])).not.toHaveProperty('totalBudget');
+    expect(JSON.stringify(result)).not.toContain(String(BUDGET));
+
+    const dto = new GetWorksitesDto();
+    dto.sortField = 'totalBudget';
+    await expect(build().findAll(OUTSIDE, dto)).rejects.toThrow();
+  });
+
+  it('on the detail, and the costs route is not theirs', async () => {
+    const queryBus = { execute: vi.fn().mockResolvedValue(aWorksite()) } as unknown as QueryBus;
+    const detail = await new WorksiteController(queryBus, {} as CommandBus).findOne(OUTSIDE, 'worksite-1');
+
+    expect(onTheWire(detail)).not.toHaveProperty('totalBudget');
+    // `GET /worksites/:id/costs` asks for both: the guard turns them away.
+    expect(grantAllowsEvery(OUTSIDE, [Permission.WORKSITE_READ, Permission.BUDGET_READ], 'worksite-1')).toBe(false);
+  });
+});
 
 describe('WorksiteController — who gets to see money', () => {
   it('omits the budget key entirely for a foreman', async () => {
