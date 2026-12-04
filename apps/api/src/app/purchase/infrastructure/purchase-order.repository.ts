@@ -58,6 +58,8 @@ export function toPurchaseOrder(row: Row): IPurchaseOrder {
     notes: row.notes,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     cancelReason: row.cancelReason,
+    closedAt: row.closedAt?.toISOString() ?? null,
+    closeReason: row.closeReason,
     lines,
     total: purchaseOrderTotal(lines),
     receiptStatus: orderReceipt(lines.map((line) => line.receipt)),
@@ -143,12 +145,35 @@ export class PurchaseOrderRepository implements PurchaseOrderPort {
     return rows.map(toPurchaseOrder);
   }
 
-  async cancel(id: string, change: { byId: string; reason: string; at: Date }): Promise<IPurchaseOrder | null> {
-    // `updateMany` on the status too: of two cancellations racing, one wins.
-    const { count } = await this.prisma.purchaseOrder.updateMany({
-      where: { id, status: 'ordered' },
-      data: { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason },
+  async end(
+    id: string,
+    ending: 'cancelled' | 'closed',
+    change: { byId: string; reason: string; at: Date },
+  ): Promise<IPurchaseOrder | null> {
+    const ended = await this.prisma.$transaction(async (tx) => {
+      // Lock the open order first, as a delivery does: once we hold it, every
+      // delivery already written is committed, and a new one waits for us.
+      const { count } = await tx.purchaseOrder.updateMany({
+        where: { id, status: 'ordered' },
+        data: { updatedAt: change.at },
+      });
+      if (count === 0) {
+        return false;
+      }
+      // A fresh statement, so it reads what was committed before the lock.
+      const delivered = (await tx.delivery.count({ where: { purchaseOrderId: id } })) > 0;
+      if (delivered !== (ending === 'closed')) {
+        return false;
+      }
+      await tx.purchaseOrder.update({
+        where: { id },
+        data:
+          ending === 'cancelled'
+            ? { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason }
+            : { status: 'closed', closedAt: change.at, closedById: change.byId, closeReason: change.reason },
+      });
+      return true;
     });
-    return count === 0 ? null : this.findById(id);
+    return ended ? this.findById(id) : null;
   }
 }

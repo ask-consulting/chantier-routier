@@ -78,9 +78,12 @@ export class PurchaseOrderController {
   @Post('purchase-orders/:id/cancel')
   @WorksiteOf('purchaseOrder')
   @RequirePermissions(Permission.PURCHASE_ORDER)
-  @ApiOperation({ summary: 'Cancel a purchase order', description: 'Never deleted: it keeps its number.' })
+  @ApiOperation({
+    summary: 'Cancel a purchase order nothing was delivered for',
+    description: 'Never deleted: it keeps its number. Partly delivered, it is closed instead.',
+  })
   @ApiResponse({ status: 404, description: 'Unknown order, or another tenant’s' })
-  @ApiResponse({ status: 409, description: 'Already cancelled' })
+  @ApiResponse({ status: 409, description: 'No longer open (orderNotOpen), or partly delivered (orderDelivered)' })
   cancel(
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
@@ -90,6 +93,32 @@ export class PurchaseOrderController {
     return this.commandBus.execute(
       new CancelPurchaseOrderCommand(id, userId, dto, (worksiteId) =>
         grantAllows(grant, Permission.BUDGET_READ, worksiteId),
+      ),
+    );
+  }
+
+  @Post('purchase-orders/:id/close')
+  @WorksiteOf('purchaseOrder')
+  @RequirePermissions(Permission.PURCHASE_ORDER)
+  @ApiOperation({
+    summary: 'Close a partly delivered purchase order',
+    description: 'What came stays on record; the rest is no longer expected.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown order, or another tenant’s' })
+  @ApiResponse({ status: 409, description: 'No longer open (orderNotOpen), or nothing delivered (orderNotDelivered)' })
+  close(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelPurchaseOrderDto,
+  ): Promise<IPurchaseOrder> {
+    return this.commandBus.execute(
+      new CancelPurchaseOrderCommand(
+        id,
+        userId,
+        dto,
+        (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId),
+        'closed',
       ),
     );
   }

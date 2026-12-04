@@ -29,11 +29,32 @@ export class UnknownOrderMaterialException extends DomainException {
   }
 }
 
-/** Cancelling twice would overwrite who cancelled it, and why. */
+/** Cancelled or closed already: ending it again would overwrite who did, and why. */
 export class PurchaseOrderAlreadyCancelledException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
   constructor() {
-    super('This purchase order is already cancelled');
+    const message = 'This purchase order is no longer open';
+    super(message, [{ field: 'status', code: 'purchases.errors.orderNotOpen', message }]);
+  }
+}
+
+/** Something arrived: the order is closed, not cancelled — what came stays on record. */
+export class PurchaseOrderDeliveredException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Partly delivered: close it instead';
+    super(message, [{ field: 'status', code: 'purchases.errors.orderDelivered', message }]);
+  }
+}
+
+/** Nothing arrived: there is nothing to close — cancel it. */
+export class PurchaseOrderNotDeliveredException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Nothing delivered: cancel it instead';
+    super(message, [{ field: 'status', code: 'purchases.errors.orderNotDelivered', message }]);
   }
 }

@@ -54,7 +54,13 @@ const row = {
 function build() {
   const tx = {
     $queryRaw: vi.fn(async () => [{ last: 7 }]),
-    purchaseOrder: { create: vi.fn(async () => row), findUniqueOrThrow: vi.fn(async () => row) },
+    purchaseOrder: {
+      create: vi.fn(async () => row),
+      findUniqueOrThrow: vi.fn(async () => row),
+      updateMany: vi.fn(async (..._args: unknown[]) => ({ count: 1 })),
+      update: vi.fn(async (..._args: unknown[]) => row),
+    },
+    delivery: { count: vi.fn(async (..._args: unknown[]) => 0) },
   };
   const prisma = {
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
@@ -106,12 +112,27 @@ describe('PurchaseOrderRepository', () => {
     ]);
   });
 
-  it('cancels only an order still standing — of two at once, one wins', async () => {
-    const { prisma, repo } = build();
-    await repo.cancel('po-1', { byId: 'u-1', reason: 'Doublon', at: new Date() });
-    expect(prisma.purchaseOrder.updateMany.mock.calls[0][0].where).toEqual({ id: 'po-1', status: 'ordered' });
+  it('locks the open order, then cancels it only if nothing came, closes it only if something did', async () => {
+    const { tx, repo } = build();
+    const at = new Date();
 
-    prisma.purchaseOrder.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(repo.cancel('po-1', { byId: 'u-1', reason: 'x', at: new Date() })).resolves.toBeNull();
+    await expect(repo.end('po-1', 'cancelled', { byId: 'u-1', reason: 'Doublon', at })).resolves.not.toBeNull();
+    expect(tx.purchaseOrder.updateMany.mock.calls[0]?.[0]).toMatchObject({ where: { id: 'po-1', status: 'ordered' } });
+    expect(tx.purchaseOrder.update.mock.calls[0]?.[0]).toMatchObject({ data: { status: 'cancelled', cancelReason: 'Doublon' } });
+
+    // Nothing came: no closing.
+    await expect(repo.end('po-1', 'closed', { byId: 'u-1', reason: 'x', at })).resolves.toBeNull();
+
+    // Something came: closed, and no longer cancelled.
+    tx.delivery.count.mockResolvedValue(1);
+    await expect(repo.end('po-1', 'cancelled', { byId: 'u-1', reason: 'x', at })).resolves.toBeNull();
+    await expect(repo.end('po-1', 'closed', { byId: 'u-1', reason: 'Reste annulé', at })).resolves.not.toBeNull();
+    expect(tx.purchaseOrder.update.mock.calls[1]?.[0]).toMatchObject({ data: { status: 'closed', closeReason: 'Reste annulé' } });
+    expect(tx.purchaseOrder.update).toHaveBeenCalledTimes(2);
+
+    // No longer open: nothing written.
+    tx.purchaseOrder.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(repo.end('po-1', 'closed', { byId: 'u-1', reason: 'x', at })).resolves.toBeNull();
+    expect(tx.purchaseOrder.update).toHaveBeenCalledTimes(2);
   });
 });
