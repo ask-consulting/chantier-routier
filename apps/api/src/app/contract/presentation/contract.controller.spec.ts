@@ -33,6 +33,7 @@ import {
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
+  WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractPort } from '../domain/contract.port';
 import { ContractController } from './contract.controller';
@@ -85,7 +86,7 @@ const entry: IQuantityEntry = {
   enteredById: 'u-1',
   createdAt: '2026-12-04T09:00:00.000Z',
 };
-const shareRef = { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1' };
+const shareRef = { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false };
 
 const port = {
   listItems: vi.fn(async (..._args: unknown[]) => [item]),
@@ -268,6 +269,8 @@ describe('ContractController — rules', () => {
     await expect(controller().record('org-1', 'u-1', 's-1', { ...done, pkEndM: 100 })).rejects.toBeInstanceOf(
       InvalidQuantityEntryException,
     );
+    port.findShare.mockResolvedValueOnce({ ...shareRef, worksiteCompleted: true });
+    await expect(controller().record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
     port.findShare.mockResolvedValueOnce(null);
     await expect(controller().record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
   });

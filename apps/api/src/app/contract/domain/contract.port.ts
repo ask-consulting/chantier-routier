@@ -14,6 +14,8 @@ export interface ShareRef {
   taskId: string;
   contractItemId: string;
   worksiteId: string;
+  /** A completed worksite takes no more quantities. */
+  worksiteCompleted: boolean;
 }
 
 export const CONTRACT_PORT = Symbol('CONTRACT_PORT');

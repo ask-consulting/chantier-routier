@@ -7,6 +7,7 @@ import {
   ContractItemInUseException,
   ContractItemMeasuredException,
   ItemValueTooLargeException,
+  WorksiteCompletedException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
@@ -160,6 +161,9 @@ export class RecordQuantityHandler implements ICommandHandler<RecordQuantityComm
     const share = await this.contract.findShare(shareId);
     if (!share) {
       throw new ResourceNotFoundException('TaskContractItem', shareId);
+    }
+    if (share.worksiteCompleted) {
+      throw new WorksiteCompletedException();
     }
     return this.contract.recordQuantity(organizationId, share, quantityEntry(data), userId);
   }

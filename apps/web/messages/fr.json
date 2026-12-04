@@ -262,7 +262,8 @@
       "progressFromQuantities": "L'avancement de cette tâche vient des quantités saisies.",
       "dayInFuture": "Pas encore fait : au plus tard demain.",
       "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
-      "pkOrder": "Le PK de fin doit être après celui du début."
+      "pkOrder": "Le PK de fin doit être après celui du début.",
+      "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités."
     }
   },
   "login": {

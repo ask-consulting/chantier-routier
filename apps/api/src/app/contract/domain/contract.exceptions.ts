@@ -108,6 +108,16 @@ export class ContractItemMeasuredException extends DomainException {
   }
 }
 
+/** A completed worksite is closed to new quantities. */
+export class WorksiteCompletedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This worksite is completed: no more quantities are recorded on it';
+    super(message, [{ field: 'doneOn', code: 'form.errors.worksiteCompleted', message }]);
+  }
+}
+
 /** A share that carries quantities is not removed: they would be lost with it. */
 export class ShareMeasuredException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

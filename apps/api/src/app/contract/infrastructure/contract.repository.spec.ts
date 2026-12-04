@@ -145,7 +145,7 @@ describe('ContractRepository', () => {
     tx.quantityEntry.groupBy.mockResolvedValueOnce([{ taskContractItemId: 's-1', _sum: { quantity: decimal(230) } }]);
     const entry = await repository.recordQuantity(
       'org-1',
-      { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1' },
+      { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false },
       { doneOn: '2026-12-04', quantity: 230, pkStartM: 1200, pkEndM: 1650, note: null },
       'u-1',
     );

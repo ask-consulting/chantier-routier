@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ContractItemOrigin,
+  WorksiteStatus,
   ICreateContractItem,
   IContractItem,
   IQuantityEntry,
@@ -300,9 +301,22 @@ export class ContractRepository implements ContractPort {
   async findShare(id: string): Promise<ShareRef | null> {
     const row = await this.prisma.taskContractItem.findFirst({
       where: { id },
-      select: { id: true, taskId: true, contractItemId: true, task: { select: { worksiteId: true } } },
+      select: {
+        id: true,
+        taskId: true,
+        contractItemId: true,
+        task: { select: { worksiteId: true, worksite: { select: { status: true } } } },
+      },
     });
-    return row ? { id: row.id, taskId: row.taskId, contractItemId: row.contractItemId, worksiteId: row.task.worksiteId } : null;
+    return row
+      ? {
+          id: row.id,
+          taskId: row.taskId,
+          contractItemId: row.contractItemId,
+          worksiteId: row.task.worksiteId,
+          worksiteCompleted: row.task.worksite.status === WorksiteStatus.COMPLETED,
+        }
+      : null;
   }
 
   async recordQuantity(
