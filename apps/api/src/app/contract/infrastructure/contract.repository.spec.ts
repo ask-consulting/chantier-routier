@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
+  ScheduleClosedException,
   ShareMeasuredException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
+import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
 import { ContractRepository } from './contract.repository';
 
 const decimal = (value: number) => new Prisma.Decimal(value);
@@ -31,7 +33,7 @@ const row = {
 
 const tx = {
   taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
-  contractItem: { updateMany: vi.fn() },
+  contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn() },
   quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn() },
   quantityCorrection: { create: vi.fn() },
   worksiteTask: { updateMany: vi.fn() },
@@ -69,6 +71,8 @@ beforeEach(() => {
   prisma.quantityEntry.groupBy.mockResolvedValue([]);
   tx.quantityEntry.groupBy.mockResolvedValue([]);
   tx.taskContractItem.findMany.mockResolvedValue([]);
+  // An open worksite, unless a test says otherwise.
+  tx.$queryRaw.mockReset().mockResolvedValue([{ status: 'in_progress' }]);
 });
 
 describe('ContractRepository', () => {
@@ -89,12 +93,40 @@ describe('ContractRepository', () => {
   });
 
   it('places a new item after the last one, deleted ones included', async () => {
-    prisma.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
-    prisma.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
+    tx.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
+    tx.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
     await repository.createItem('org-1', 'ws-1', { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 42_000, contractQuantity: 1000 });
 
-    expect(prisma.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
-    expect(prisma.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+    expect(tx.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
+    expect(tx.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+  });
+
+  it('adds no item, typed or imported, and records no quantity on a completed worksite — read under its lock', async () => {
+    const closed = () => tx.$queryRaw.mockResolvedValueOnce([{ status: 'completed' }]);
+    const line = { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 };
+
+    closed();
+    await expect(
+      repository.createItem('org-1', 'ws-1', { number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 }),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'number', code: 'form.errors.scheduleClosed' })] });
+    closed();
+    await expect(repository.createItems('org-1', 'ws-1', [line])).rejects.toBeInstanceOf(ScheduleClosedException);
+    closed();
+    await expect(
+      repository.recordQuantity(
+        'org-1',
+        { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null },
+        { doneOn: '2026-12-04', quantity: 1, pkStartM: null, pkEndM: null, note: null },
+        'u-1',
+      ),
+    ).rejects.toBeInstanceOf(WorksiteCompletedException);
+
+    const lock = (tx.$queryRaw.mock.calls[0]?.[0] as string[]).join('?');
+    expect(lock).toContain('"worksites"');
+    expect(lock).toContain('"organization_id"');
+    expect(lock).toContain('FOR SHARE');
+    expect(tx.contractItem.create).not.toHaveBeenCalled();
+    expect(tx.quantityEntry.create).not.toHaveBeenCalled();
   });
 
   it('says a number is taken, by the index or by its columns — and nothing else', async () => {
@@ -236,6 +268,28 @@ describe('ContractRepository', () => {
     ]);
     const [share] = await repository.taskShares('t-1');
     expect(share).toMatchObject({ number: '3.2.1', plannedQuantity: 0.5, unitPrice: 1001, plannedValue: 501 });
+  });
+
+  it('imports the lines after the last item, and turns a number taken meanwhile into that line’s problem', async () => {
+    const lines = [
+      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000 },
+      { row: 3, number: '2', label: 'Enrobé', unit: 't', contractQuantity: 5 },
+    ];
+    tx.contractItem.aggregate.mockResolvedValue({ _max: { position: 4 } });
+    tx.contractItem.create.mockReset().mockResolvedValue({});
+
+    await expect(repository.createItems('org-1', 'ws-1', lines)).resolves.toBe(2);
+    expect(tx.contractItem.create.mock.calls.map(([args]) => args.data)).toEqual([
+      expect.objectContaining({ number: '1', unitPrice: 42000n, position: 5, organizationId: 'org-1', worksiteId: 'ws-1' }),
+      expect.objectContaining({ number: '2', unitPrice: 0n, position: 6 }),
+    ]);
+
+    tx.contractItem.create.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(clash(['worksite_id', 'number']));
+    const refused = repository.createItems('org-1', 'ws-1', lines);
+    await expect(refused).rejects.toBeInstanceOf(ContractImportRejectedException);
+    await expect(refused).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: '3.number', code: 'contractImport.errors.numberTaken' })],
+    });
   });
 
   it('corrects under the entry’s lock, keeps what it said, and recomputes the task in the same transaction', async () => {

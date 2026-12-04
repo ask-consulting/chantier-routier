@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, externalGrant, grantAllowsEvery, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
+import { PERMISSIONS_KEY, WORKSITE_PARAM_KEY } from '@shared/auth/require-permissions.decorator';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import { GetWorksitesDto } from '../dto/get-worksites.dto';
 import { WorksiteController } from './worksite.controller';
@@ -88,6 +89,18 @@ describe('WorksiteController — an outside party sees no money', () => {
     expect(onTheWire(detail)).not.toHaveProperty('totalBudget');
     // `GET /worksites/:id/costs` asks for both: the guard turns them away.
     expect(grantAllowsEvery(OUTSIDE, [Permission.WORKSITE_READ, Permission.BUDGET_READ], 'worksite-1')).toBe(false);
+  });
+});
+
+describe('WorksiteController — the costs route', () => {
+  it('answers only budget:read on that worksite — the counts of what is not priced included', () => {
+    const asks = Reflect.getMetadata(PERMISSIONS_KEY, WorksiteController.prototype.costs) as Permission[];
+    expect(asks).toEqual([Permission.WORKSITE_READ, Permission.BUDGET_READ]);
+    expect(Reflect.getMetadata(WORKSITE_PARAM_KEY, WorksiteController.prototype.costs)).toBe('id');
+    // A foreman reads the worksite, not its money: unratedDays and
+    // unpricedAssignments never reach them, as no amount does.
+    expect(grantAllowsEvery(baseGrant(UserRole.FOREMAN, 'all'), asks, 'worksite-1')).toBe(false);
+    expect(grantAllowsEvery(baseGrant(UserRole.SITE_MANAGER, 'all'), asks, 'worksite-1')).toBe(true);
   });
 });
 
