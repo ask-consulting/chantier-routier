@@ -28,7 +28,7 @@ const delegates = () => ({
 });
 /** Outside any transaction. */
 /** The accounts of a person in every company: the one read the tenant filter must not narrow. */
-const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn() };
+const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn() };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -187,7 +187,9 @@ describe('what an administrator changes', () => {
 
     await repository.change('u', { firstName: ' Mehdi ' });
 
-    // Counted in every company, on the write's transaction — not through the filtered count.
+    // The person's row taken first, then counted in every company, on the write's transaction.
+    expect(prisma.lockPerson).toHaveBeenCalledWith('p', prisma);
+    expect(prisma.lockPerson.mock.invocationCallOrder[0]).toBeLessThan(prisma.allAccountIdsOf.mock.invocationCallOrder[0]!);
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', prisma);
     expect(prisma.user.count).not.toHaveBeenCalled();
 
@@ -276,7 +278,9 @@ describe('deleting an account', () => {
 
     await repository.delete('u');
 
-    // Counted in every company, under the lock's transaction.
+    // The person's row before the account's, then counted in every company, under the lock's transaction.
+    expect(prisma.lockPerson).toHaveBeenCalledWith('p', locked);
+    expect(prisma.lockPerson.mock.invocationCallOrder[0]).toBeLessThan(locked.user.delete.mock.invocationCallOrder[0]!);
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', locked);
     expect(locked.user.count).not.toHaveBeenCalled();
 

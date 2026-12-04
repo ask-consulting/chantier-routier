@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
-import { harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 /**
  * One person, an account in each of two companies — with the real tenant
@@ -103,5 +103,43 @@ describe('a person with accounts in two companies', () => {
     ).rejects.toThrow();
     expect(await h.activeAdministrators(b.organizationId)).toEqual([admin!.id]);
     expect(await h.activeAdministrators(b.organizationId)).not.toContain(atB);
+  });
+
+  it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+    'two companies deleting the person’s two accounts at once: the person goes, exactly once (round %i)',
+    async () => {
+      const { a, b, personId, atA, atB } = await personInTwoCompanies();
+
+      const results = await atOnce<void>([
+        () => h.as(a.organizationId, () => h.users.delete(atA.id)),
+        () => h.as(b.organizationId, () => h.users.delete(atB)),
+      ]);
+
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+      expect(await h.base.user.count({ where: { personId } })).toBe(0);
+      // No person left behind with their password and their name.
+      expect(await h.base.person.findUnique({ where: { id: personId } })).toBeNull();
+    },
+  );
+
+  it('without the person’s lock, the same race leaves a person with no account', async () => {
+    let orphans = 0;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { personId, atA, atB } = await personInTwoCompanies();
+      const naive = (accountId: string) =>
+        h.base.$transaction(async (tx) => {
+          await tx.user.delete({ where: { id: accountId } });
+          await tx.$executeRawUnsafe('SELECT pg_sleep(0.05)');
+          const left = await tx.user.count({ where: { personId } });
+          if (left === 0) {
+            await tx.person.delete({ where: { id: personId } });
+          }
+        });
+      await atOnce([() => naive(atA.id), () => naive(atB)]);
+      if (await h.base.person.findUnique({ where: { id: personId } })) {
+        orphans += 1;
+      }
+    }
+    expect(orphans).toBeGreaterThan(0);
   });
 });

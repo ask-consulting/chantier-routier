@@ -163,7 +163,10 @@ export class UserRepository implements UserRepositoryPort {
 
     const write = async (db: TenantTransaction, current: { personId: string }) => {
       if (renames) {
-        // Every company's accounts, not only this one's: the filter would hide the others.
+        // The person's row first: another company adding or removing an
+        // account of theirs waits — then every company's accounts, not only
+        // this one's (the filter would hide the others).
+        await this.prisma.lockPerson(current.personId, db);
         if ((await this.prisma.allAccountIdsOf(current.personId, db)).some((other) => other !== id)) {
           throw new PersonSharedException();
         }
@@ -255,6 +258,10 @@ export class UserRepository implements UserRepositoryPort {
     }
     await this.access.keepingAnAdministrator(row.organizationId, async (tx) => {
       const db = tx as unknown as TenantTransaction;
+      // The person before the account (one order for everyone): a deletion in
+      // another company waits, then sees this one gone — the last of the two
+      // removes the person, never neither.
+      await this.prisma.lockPerson(row.personId, db);
       await db.user.delete({ where: { id } });
       await this.access.forget(id, tx);
       // Their last account anywhere — not merely the last one in this company.
