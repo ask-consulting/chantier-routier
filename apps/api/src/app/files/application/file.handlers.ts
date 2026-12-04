@@ -1,0 +1,120 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { IStoredFile, IStoredFileLink, MAX_FILE_BYTES, sniffFileType } from '@chantia/shared';
+import { StorageConfig } from '@config/storage.config';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import {
+  FileTooLargeException,
+  HeicNotSupportedException,
+  MissingFileException,
+  UnsupportedFileException,
+} from '../domain/file.exceptions';
+import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
+
+export class UploadFileCommand {
+  constructor(
+    public readonly caller: { id: string; organizationId: string },
+    public readonly worksiteId: string,
+    public readonly file: { bytes: Buffer; name: string } | null,
+  ) {}
+}
+
+export class GetFileLinkQuery {
+  constructor(public readonly id: string) {}
+}
+
+const toFile = ({ storageKey: _key, ...file }: StoredFileRecord): IStoredFile => file;
+
+/** A name kept for display only: no path, no control character, not endless. */
+export function displayName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  // eslint-disable-next-line no-control-regex
+  const clean = base.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return (clean || 'fichier').slice(0, 200);
+}
+
+/**
+ * Keeps a file sent to a worksite.
+ *
+ * What it is comes from its first bytes, not from its name or the type the
+ * client claims. The key starts with the organization's id and goes on with a
+ * random one: nothing in it comes from the sender, and two companies never
+ * share a prefix.
+ */
+@CommandHandler(UploadFileCommand)
+export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
+  constructor(
+    @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+    @Inject(FILE_REPOSITORY) private readonly files: FileRepositoryPort,
+  ) {}
+
+  async execute({ caller, worksiteId, file }: UploadFileCommand): Promise<IStoredFile> {
+    if (!this.blobs.available) {
+      throw new ServiceUnavailableException('File storage is not configured on this server');
+    }
+    if (!file || file.bytes.length === 0) {
+      throw new MissingFileException();
+    }
+    if (file.bytes.length > MAX_FILE_BYTES) {
+      throw new FileTooLargeException(MAX_FILE_BYTES);
+    }
+    const type = sniffFileType(file.bytes, file.name);
+    if (type === 'image/heic') {
+      throw new HeicNotSupportedException();
+    }
+    if (!type) {
+      throw new UnsupportedFileException();
+    }
+
+    const id = randomUUID();
+    const storageKey = `${caller.organizationId}/${worksiteId}/${id}`;
+    await this.blobs.put(storageKey, file.bytes, type);
+    try {
+      return toFile(
+        await this.files.create({
+          id,
+          organizationId: caller.organizationId,
+          worksiteId,
+          storageKey,
+          contentType: type,
+          size: file.bytes.length,
+          originalName: displayName(file.name),
+          uploadedById: caller.id,
+        }),
+      );
+    } catch (error) {
+      // No row, no bytes: an object nothing points to is a leak nobody would find.
+      await this.blobs.delete(storageKey).catch(() => undefined);
+      throw error;
+    }
+  }
+}
+
+/** A file, and a URL to read it for a few minutes — only once the guard let the caller see its worksite. */
+@QueryHandler(GetFileLinkQuery)
+export class GetFileLinkHandler implements IQueryHandler<GetFileLinkQuery> {
+  private readonly ttlSeconds: number;
+
+  constructor(
+    @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+    @Inject(FILE_REPOSITORY) private readonly files: FileRepositoryPort,
+    config: ConfigService,
+  ) {
+    this.ttlSeconds = config.getOrThrow<StorageConfig>('storage').urlTtlSeconds;
+  }
+
+  async execute({ id }: GetFileLinkQuery): Promise<IStoredFileLink> {
+    const record = await this.files.findById(id);
+    if (!record) {
+      throw new ResourceNotFoundException('File', id);
+    }
+    const url = await this.blobs.signedUrl(record.storageKey, this.ttlSeconds);
+    return {
+      ...toFile(record),
+      url,
+      expiresAt: new Date(Date.now() + this.ttlSeconds * 1000).toISOString(),
+    };
+  }
+}

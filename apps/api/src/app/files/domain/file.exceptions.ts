@@ -1,0 +1,38 @@
+import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
+
+export class UnsupportedFileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Accepted: a photo (JPEG, PNG, WebP), a PDF, or a spreadsheet (XLSX, CSV)';
+    super(message, [{ field: 'file', code: 'form.errors.unsupportedFile', message }]);
+  }
+}
+
+/** The iPhone's photo format: the phone converts to JPEG before sending. */
+export class HeicNotSupportedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'HEIC photos are not accepted: convert to JPEG before sending';
+    super(message, [{ field: 'file', code: 'form.errors.heicNotSupported', message }]);
+  }
+}
+
+export class FileTooLargeException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(maxBytes: number) {
+    const message = `A file may weigh ${Math.round(maxBytes / 1024 / 1024)} MB at most`;
+    super(message, [{ field: 'file', code: 'form.errors.fileTooLarge', message }]);
+  }
+}
+
+export class MissingFileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'No file was sent';
+    super(message, [{ field: 'file', code: 'form.errors.missingFile', message }]);
+  }
+}

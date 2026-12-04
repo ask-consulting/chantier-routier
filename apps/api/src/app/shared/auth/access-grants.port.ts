@@ -35,7 +35,8 @@ export type WorksiteResource =
   | 'taskMaterial'
   | 'taskWorker'
   | 'taskEquipment'
-  | 'worksiteWorker';
+  | 'worksiteWorker'
+  | 'file';
 
 export const WORKSITE_LOCATOR = Symbol('WorksiteLocator');
 

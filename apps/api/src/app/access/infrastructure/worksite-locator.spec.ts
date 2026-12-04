@@ -9,6 +9,7 @@ const prisma = {
   taskMaterial: one({ task: { worksiteId: 'C' } }),
   taskWorker: one({ task: { worksiteId: 'D' } }),
   taskEquipment: one(null),
+  storedFile: one({ worksiteId: 'E' }),
 };
 const locator = new PrismaWorksiteLocator(prisma as unknown as TenantPrismaClient);
 
@@ -19,6 +20,7 @@ describe('PrismaWorksiteLocator', () => {
     await expect(locator.worksiteOf('taskMaterial', 'm')).resolves.toBe('C');
     await expect(locator.worksiteOf('taskWorker', 'tw')).resolves.toBe('D');
     await expect(locator.worksiteOf('taskEquipment', 'gone')).resolves.toBeNull();
+    await expect(locator.worksiteOf('file', 'f')).resolves.toBe('E');
     expect(prisma.taskWorker.findFirst).toHaveBeenCalledWith({
       where: { id: 'tw' },
       select: { task: { select: { worksiteId: true } } },

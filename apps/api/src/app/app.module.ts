@@ -5,6 +5,7 @@ import authConfig from '@config/auth.config';
 import multiTenantConfig from '@config/multi-tenant.config';
 import throttlingConfig from '@config/throttling.config';
 import demoConfig from '@config/demo.config';
+import storageConfig from '@config/storage.config';
 import { IdentityModule } from '@identity/identity.module';
 import { AccessControlModule } from '@shared/auth';
 import { PrismaModule } from '@shared/prisma/prisma.module';
@@ -12,6 +13,7 @@ import { TenantContextMiddleware, TenantModule } from '@shared/tenant';
 import { ThrottlingModule } from '@shared/throttling';
 import { AccessRequestModule } from './access-request/access-request.module';
 import { AccessModule } from './access/access.module';
+import { FilesModule } from './files/files.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { PlanLibraryModule } from './plan-library/plan-library.module';
 import { PlanningModule } from './planning/planning.module';
@@ -31,7 +33,7 @@ const ENV = process.env.NODE_ENV;
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: !ENV ? '.env' : `.env.${ENV}`,
-      load: [appConfig, authConfig, multiTenantConfig, throttlingConfig, demoConfig],
+      load: [appConfig, authConfig, multiTenantConfig, throttlingConfig, demoConfig, storageConfig],
     }),
     // Must precede PrismaModule: the tenant-filtered client is built from it.
     TenantModule,
@@ -56,6 +58,7 @@ const ENV = process.env.NODE_ENV;
     PlanLibraryModule,
     PlanningModule,
     AttendanceModule,
+    FilesModule,
     DemoModule,
   ],
 })

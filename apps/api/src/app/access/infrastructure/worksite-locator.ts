@@ -13,6 +13,9 @@ export class PrismaWorksiteLocator implements WorksiteLocator {
       case 'worksiteTask':
         return (await this.prisma.worksiteTask.findFirst({ where: { id }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;
+      case 'file':
+        return (await this.prisma.storedFile.findFirst({ where: { id }, select: { worksiteId: true } }))
+          ?.worksiteId ?? null;
       case 'worksiteWorker':
         return (await this.prisma.worksiteWorker.findFirst({ where: { id }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;

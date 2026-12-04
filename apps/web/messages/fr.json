@@ -950,7 +950,8 @@
       "clients": "Clients",
       "equipment": "Parc matériel",
       "materials": "Matières",
-      "accounts": "Comptes et entreprise"
+      "accounts": "Comptes et entreprise",
+      "documents": "Documents et photos"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -979,7 +980,8 @@
       "organization_read": "Voir l'entreprise",
       "organization_manage": "Modifier l'entreprise",
       "user_read": "Voir les comptes",
-      "user_manage": "Gérer les comptes et les profils"
+      "user_manage": "Gérer les comptes et les profils",
+      "file_upload": "Envoyer des photos et des documents"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",

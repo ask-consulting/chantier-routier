@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chantia · Mes chantiers</title>
+<style>
+/* Jetons copiés de apps/web/src/app/globals.css. data-theme="dark" sur <html> active le thème sombre. */
+:root {
+  --blue-50: #eff6ff;
+  --blue-100: #dbeafe;
+  --blue-200: #bfdbfe;
+  --blue-400: #60a5fa;
+  --blue-500: #3b82f6;
+  --blue-600: #1d4ed8;
+  --blue-700: #1e40af;
+  --blue-900: #172554;
+  --blue-950: #10193a;
+  --yellow-50: #fffbeb;
+  --yellow-100: #fef3c7;
+  --yellow-400: #fbbf24;
+  --yellow-500: #f5a623;
+  --yellow-700: #b45309;
+  --yellow-950: #2c1a04;
+  --green-50: #f0fdf4;
+  --green-100: #dcfce7;
+  --green-400: #4ade80;
+  --green-600: #15803d;
+  --green-700: #166534;
+  --green-950: #0a2417;
+  --red-50: #fef2f2;
+  --red-100: #fee2e2;
+  --red-400: #f87171;
+  --red-600: #b91c1c;
+  --red-700: #991b1b;
+  --red-950: #300f0f;
+  --brand-ring: #2c3e50; 
+  --brand-shell: #ffc627; 
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+  --slate-950: #020617;
+  --white: #ffffff;
+  --r-control: .375rem; --r-surface: .5rem;
+  --s-raised: 0 1px 2px hsl(var(--shadow-color) / .06);
+  --s-overlay: 0 10px 15px -3px hsl(var(--shadow-color) / .1), 0 4px 6px -4px hsl(var(--shadow-color) / .1);
+}
+:root, [data-theme='light'] {
+  --surface-sunken: var(--slate-100); 
+  --surface: var(--slate-50); 
+  --surface-raised: var(--white); 
+  --surface-overlay: var(--white); 
+  --surface-muted: var(--slate-100); 
+  --fg: var(--slate-900);
+  --fg-muted: var(--slate-500);
+  --fg-subtle: var(--slate-400);
+  --fg-on-accent: var(--white);
+  --border: var(--slate-200);
+  --border-strong: var(--slate-300);
+  --primary: var(--blue-600);
+  --primary-hover: var(--blue-700);
+  --primary-subtle: var(--blue-50);
+  --primary-on-subtle: var(--blue-700);
+  --signal: var(--yellow-500);
+  --signal-subtle: var(--yellow-50);
+  --signal-on-subtle: var(--yellow-700);
+  --success: var(--green-600);
+  --success-subtle: var(--green-50);
+  --success-on-subtle: var(--green-700);
+  --danger: var(--red-600);
+  --danger-hover: var(--red-700);
+  --danger-subtle: var(--red-50);
+  --danger-on-subtle: var(--red-700);
+  --neutral-subtle: var(--slate-100);
+  --neutral-on-subtle: var(--slate-700);
+  --ring: var(--blue-500);
+  --scrim: color-mix(in srgb, var(--slate-900) 45%, transparent);
+  --shadow-color: 215 25% 27%;
+  color-scheme: light;}
+[data-theme='dark'] {
+  --surface-sunken: var(--slate-950);
+  --surface: #0b1220;
+  --surface-raised: var(--slate-900);
+  --surface-overlay: var(--slate-800);
+  --surface-muted: var(--slate-800);
+  --fg: var(--slate-200);
+  --fg-muted: var(--slate-400);
+  --fg-subtle: var(--slate-500);
+  --fg-on-accent: var(--white);
+  --border: #1e293b;
+  --border-strong: var(--slate-700);
+  --primary: var(--blue-500);
+  --primary-hover: var(--blue-400);
+  --primary-subtle: var(--blue-950);
+  --primary-on-subtle: var(--blue-200);
+  --signal: var(--yellow-400);
+  --signal-subtle: var(--yellow-950);
+  --signal-on-subtle: var(--yellow-400);
+  --success: var(--green-400);
+  --success-subtle: var(--green-950);
+  --success-on-subtle: var(--green-400);
+  --danger: var(--red-400);
+  --danger-hover: #fca5a5;
+  --danger-subtle: var(--red-950);
+  --danger-on-subtle: var(--red-400);
+  --neutral-subtle: var(--slate-800);
+  --neutral-on-subtle: var(--slate-300);
+  --ring: var(--blue-400);
+  --scrim: color-mix(in srgb, var(--slate-950) 70%, transparent);
+  --shadow-color: 220 60% 2%;
+  color-scheme: dark;}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--surface); color: var(--fg); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, p, ul { margin: 0; }
+ul { list-style: none; padding: 0; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.i { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.shell { display: flex; min-height: 100vh; }
+.side { width: 256px; flex: none; position: sticky; top: 0; height: 100vh; display: none; flex-direction: column; background: var(--surface-raised); border-inline-end: 1px solid var(--border); }
+.side-head, .top { height: 56px; display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.side-head { padding: 0 12px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; font-weight: 600; font-size: 18px; }
+.nav { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.nav-item { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--r-control); color: var(--fg-muted); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color .15s, color .15s; }
+.nav-item:hover { background: var(--surface-muted); color: var(--fg); }
+.nav-item.is-active { background: var(--primary-subtle); color: var(--primary-on-subtle); }
+.body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.top { position: sticky; top: 0; z-index: 5; justify-content: space-between; padding: 0 16px; background: var(--surface-raised); }
+.icon-btn { width: 36px; height: 36px; display: grid; place-items: center; background: none; border: none; color: var(--fg-muted); border-radius: var(--r-control); }
+main { width: 100%; max-width: 1280px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 24px; font-weight: 600; letter-spacing: -.015em; }
+h2 { font-size: 16px; font-weight: 600; }
+.muted { color: var(--fg-muted); }
+.small { font-size: 14px; }
+.xs { font-size: 12px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.num { font-variant-numeric: tabular-nums; }
+.card { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-surface); box-shadow: var(--s-raised); }
+.pad { padding: 16px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; flex: none; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 500; }
+.badge i { width: 6px; height: 6px; border-radius: 50%; }
+.t-late { background: var(--danger-subtle); color: var(--danger-on-subtle); } .t-late i { background: var(--danger); }
+.t-control { background: var(--signal-subtle); color: var(--signal-on-subtle); } .t-control i { background: var(--signal); }
+.t-ok { background: var(--primary-subtle); color: var(--primary-on-subtle); } .t-ok i { background: var(--primary); }
+.t-neutral { background: var(--neutral-subtle); color: var(--neutral-on-subtle); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--r-control); font-size: 14px; font-weight: 500; border: 1px solid var(--border-strong); background: var(--surface-raised); color: var(--fg); transition: background-color .15s; }
+.btn:hover { background: var(--surface-muted); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--fg-on-accent); }
+.btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.ghost { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; margin-inline-start: -12px; background: none; border: none; border-radius: var(--r-control); color: var(--fg-muted); font-size: 14px; font-weight: 500; }
+.tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.search { position: relative; flex: 1 1 240px; display: block; }
+.search .i { position: absolute; inset-inline-start: 12px; top: 12px; color: var(--fg-subtle); }
+.search input { width: 100%; height: 40px; padding: 0 12px 0 36px; font-size: 14px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--r-control); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.chip { flex: none; height: 32px; padding: 0 12px; font-size: 14px; font-weight: 500; border-radius: var(--r-control); background: var(--surface-raised); color: var(--fg-muted); border: 1px solid var(--border-strong); }
+.chip[aria-pressed=true] { background: var(--primary-subtle); color: var(--primary-on-subtle); border-color: var(--primary); }
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ws { width: 100%; height: 100%; text-align: start; padding: 16px; display: flex; flex-direction: column; gap: 14px; transition: box-shadow .15s; }
+.ws:hover { box-shadow: var(--s-overlay); }
+.ws .name { font-size: 16px; font-weight: 600; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.baseline { align-items: baseline; }
+.pct { font-size: 24px; font-weight: 600; }
+.segs { display: flex; gap: 3px; }
+.segs span { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-muted); }
+.segs .done { background: var(--primary); }
+.segs .late { background: var(--danger); }
+.next { display: flex; align-items: center; gap: 8px; font-size: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+.empty { padding: 32px; text-align: center; color: var(--fg-muted); }
+.dhead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.dhead > div:first-child { flex: 1 1 280px; min-width: 0; }
+.dactions { display: none; gap: 8px; }
+.g4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.stat { padding: 14px 16px; min-width: 0; }
+.stat b { display: block; font-size: 22px; font-weight: 600; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.tab { flex: none; height: 44px; padding: 0 12px; background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-muted); font-size: 14px; font-weight: 500; }
+.tab[aria-selected=true] { border-bottom-color: var(--primary); color: var(--primary-on-subtle); }
+.over { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.panel { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+.row > div { min-width: 0; }
+.medium { font-weight: 500; }
+.right { display: flex; justify-content: flex-end; }
+.gantt { display: flex; flex-direction: column; gap: 6px; }
+.gline { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: center; }
+.gline span:first-child { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { position: relative; height: 22px; border-radius: 4px; background: var(--surface-muted); }
+.track span { position: absolute; top: 5px; bottom: 5px; border-radius: 3px; }
+.bar { height: 8px; border-radius: 4px; background: var(--surface-muted); }
+.bar div { height: 8px; border-radius: 4px; background: var(--primary); }
+.sub { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+input[type=range] { width: 100%; height: 24px; accent-color: var(--primary); }
+.link { background: none; border: none; color: var(--primary); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+.sticky-act { position: sticky; bottom: 0; margin: 0 -16px -24px; padding: 12px 16px; background: var(--surface-raised); border-top: 1px solid var(--border); }
+.sticky-act .btn { width: 100%; height: 48px; }
+dialog.drawer { margin: 0; height: 100%; max-height: none; width: 280px; padding: 0; border: none; background: var(--surface-overlay); color: var(--fg); box-shadow: var(--s-overlay); }
+dialog.drawer::backdrop { background: var(--scrim); }
+@media (min-width: 640px) {
+  main { padding: 24px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gline { grid-template-columns: 190px minmax(0, 1fr); }
+  .dactions { display: flex; }
+  .sticky-act { display: none; }
+}
+@media (min-width: 1024px) {
+  .side { display: flex; }
+  .top { display: none; }
+  main { padding: 32px; }
+}
+@media (min-width: 1280px) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .over { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></symbol><symbol id="i-hard-hat" viewBox="0 0 24 24"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"></path><path d="M14 6a6 6 0 0 1 6 6v3"></path><path d="M4 15v-3a6 6 0 0 1 6-6"></path><rect x="2" y="15" width="20" height="4" rx="1"></rect></symbol><symbol id="i-handshake" viewBox="0 0 24 24"><path d="m11 17 2 2a1 1 0 1 0 3-3"></path><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"></path><path d="m21 3 1 11h-2"></path><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"></path><path d="M3 4h8"></path></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></symbol><symbol id="i-user-cog" viewBox="0 0 24 24"><path d="M10 15H6a4 4 0 0 0-4 4v2"></path><path d="m14.305 16.53.923-.382"></path><path d="m15.228 13.852-.923-.383"></path><path d="m16.852 12.228-.383-.923"></path><path d="m16.852 17.772-.383.924"></path><path d="m19.148 12.228.383-.923"></path><path d="m19.53 18.696-.382-.924"></path><path d="m20.772 13.852.924-.383"></path><path d="m20.772 16.148.924.383"></path><circle cx="18" cy="15" r="3"></circle><circle cx="9" cy="7" r="4"></circle></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol><symbol id="i-calendar-range" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M16 2v3"></path><path d="M3 9h18"></path><path d="M8 2v3"></path><path d="M17 13h-6"></path><path d="M13 17H7"></path><path d="M7 13h.01"></path><path d="M17 17h.01"></path></symbol><symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></symbol><symbol id="i-sticky-note" viewBox="0 0 24 24"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z"></path><path d="M15 3v5a1 1 0 0 0 1 1h5"></path></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M4 12h16"></path><path d="M4 19h16"></path></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></symbol><symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></symbol><symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="m9 14 2 2 4-4"></path></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></symbol><symbol id="i-shopping-cart" viewBox="0 0 24 24"><path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"></path><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"></path><circle cx="18" cy="20" r="2"></circle><circle cx="8" cy="20" r="2"></circle></symbol><symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="14" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></symbol><symbol id="i-roller" viewBox="0 0 24 24"><circle cx="7" cy="15" r="5"></circle><circle cx="18" cy="17" r="3"></circle><path d="M12 12h6a3 3 0 0 1 3 3"></path><path d="M13 12V8a1 1 0 0 1 1-1h3"></path></symbol></svg>
+<div class="shell">
+  <aside class="side"><div class="side-head"><a href="#" class="brand"><svg width="28" height="28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="168 105 683 685"><path d="M791.30 447.10A282 282 0 0 1 789.76 476.58L838.00 499.16A332.8 332.8 0 0 1 820.00 566.36L766.92 561.80L753.52 588.10A282 282 0 0 1 737.44 612.86L767.93 656.54A332.8 332.8 0 0 1 718.74 705.73L675.06 675.24L650.30 691.32A282 282 0 0 1 624.00 704.72L628.56 757.80A332.8 332.8 0 0 1 561.36 775.80L538.78 727.56L509.30 729.10A282 282 0 0 1 479.82 727.56L457.24 775.80A332.8 332.8 0 0 1 390.04 757.80L394.60 704.72L368.30 691.32A282 282 0 0 1 343.54 675.24L299.86 705.73A332.8 332.8 0 0 1 250.67 656.54L281.16 612.86L265.08 588.10A282 282 0 0 1 251.68 561.80L198.60 566.36A332.8 332.8 0 0 1 180.60 499.16L228.84 476.58L227.30 447.10A282 282 0 0 1 228.84 417.62L180.60 395.04A332.8 332.8 0 0 1 198.60 327.84L251.68 332.40L265.08 306.10A282 282 0 0 1 281.16 281.34L250.67 237.66A332.8 332.8 0 0 1 299.86 188.47L343.54 218.96L368.30 202.88A282 282 0 0 1 394.60 189.48L390.04 136.40A332.8 332.8 0 0 1 457.24 118.40L479.82 166.64L509.30 165.10A282 282 0 0 1 538.78 166.64L561.36 118.40A332.8 332.8 0 0 1 628.56 136.40L624.00 189.48L650.30 202.88A282 282 0 0 1 675.06 218.96L718.74 188.47A332.8 332.8 0 0 1 767.93 237.66L737.44 281.34L753.52 306.10A282 282 0 0 1 766.92 332.40L820.00 327.84A332.8 332.8 0 0 1 838.00 395.04L789.76 417.62Z" fill="#2c3e50" stroke="#2c3e50" stroke-width="14" stroke-linejoin="round"/><circle cx="509.3" cy="447.1" r="213" fill="#ffffff"/><g transform="translate(0,1024) scale(0.1,-0.1)"><g transform="translate(5093 5769) scale(1.7) translate(-5270 -6785)"><path fill="#ffc627" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11z"/><path fill-rule="evenodd" fill="#2c3e50" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11zM5337 7459c43 -6 82 -14 87 -19c5 -5 1 -111 -10 -252c-10 -134 -15 -252 -11 -262c4 -10 15 -16 24 -14c16 3 20 30 35 227c9 123 19 226 22 229c9 8 128 -41 133 -55c3 -6 -2 -46 -11 -88c-22 -108 -21 -127 7 -123c19 3 24 13 36 73c8 39 16 72 17 74c7 8 106 -73 153 -125c139 -152 207 -350 199 -576l-3 -81l47 -14c51 -14 66 -39 54 -86c-9 -37 -46 -47 -173 -47c-99 0 -118 3 -129 18c-23 30 -16 39 49 62c69 26 98 46 91 64c-3 7 -42 35 -87 62c-45 27 -131 80 -192 118c-277 174 -306 189 -319 167c-4 -7 30 -208 49 -288l5 -23l-334 0c-222 0 -337 -4 -341 -10c-4 -6 -1 -17 5 -25c11 -13 66 -15 345 -15l333 0l11 -50c6 -28 11 -58 11 -65c0 -13 -70 -15 -505 -15l-506 0l-25 26c-20 19 -24 31 -19 52c9 38 28 54 72 61l38 6l-3 115c-8 266 86 469 292 632c27 21 50 37 52 36c2 -3 54 -244 54 -254c0 -7 39 -4 43 4c6 8 -38 242 -52 284c-9 24 -7 30 12 42c28 18 125 52 131 46c2 -3 12 -93 22 -200c17 -196 29 -239 56 -212c11 11 1 182 -23 391c-6 53 -6 88 -1 93c10 10 91 24 149 27c17 0 67 -4 110 -10zM5678 6586c106 -66 192 -122 192 -126c0 -4 -26 -17 -59 -29c-93 -34 -93 -34 -12 -155c39 -58 71 -108 71 -110c0 -7 -72 -56 -82 -56c-4 0 -39 47 -78 105c-39 58 -76 105 -83 105c-6 0 -35 -25 -62 -56l-51 -56l-23 123c-13 68 -36 189 -52 269c-16 80 -29 146 -29 148c0 4 22 -9 268 -162z"/></g></g></svg><span>Chantia</span></a></div><nav class="nav" aria-label="Navigation principale"><a href="#" class="nav-item is-active" aria-current=page><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-house"></use></svg><span>Accueil</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-hard-hat"></use></svg><span>Chantiers</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-handshake"></use></svg><span>Clients</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-users"></use></svg><span>Ouvriers</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-roller"></use></svg><span>Matériel</span></a></nav></aside>
+  <div class="body">
+    <header class="top"><a href="#" class="brand"><svg width="28" height="28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="168 105 683 685"><path d="M791.30 447.10A282 282 0 0 1 789.76 476.58L838.00 499.16A332.8 332.8 0 0 1 820.00 566.36L766.92 561.80L753.52 588.10A282 282 0 0 1 737.44 612.86L767.93 656.54A332.8 332.8 0 0 1 718.74 705.73L675.06 675.24L650.30 691.32A282 282 0 0 1 624.00 704.72L628.56 757.80A332.8 332.8 0 0 1 561.36 775.80L538.78 727.56L509.30 729.10A282 282 0 0 1 479.82 727.56L457.24 775.80A332.8 332.8 0 0 1 390.04 757.80L394.60 704.72L368.30 691.32A282 282 0 0 1 343.54 675.24L299.86 705.73A332.8 332.8 0 0 1 250.67 656.54L281.16 612.86L265.08 588.10A282 282 0 0 1 251.68 561.80L198.60 566.36A332.8 332.8 0 0 1 180.60 499.16L228.84 476.58L227.30 447.10A282 282 0 0 1 228.84 417.62L180.60 395.04A332.8 332.8 0 0 1 198.60 327.84L251.68 332.40L265.08 306.10A282 282 0 0 1 281.16 281.34L250.67 237.66A332.8 332.8 0 0 1 299.86 188.47L343.54 218.96L368.30 202.88A282 282 0 0 1 394.60 189.48L390.04 136.40A332.8 332.8 0 0 1 457.24 118.40L479.82 166.64L509.30 165.10A282 282 0 0 1 538.78 166.64L561.36 118.40A332.8 332.8 0 0 1 628.56 136.40L624.00 189.48L650.30 202.88A282 282 0 0 1 675.06 218.96L718.74 188.47A332.8 332.8 0 0 1 767.93 237.66L737.44 281.34L753.52 306.10A282 282 0 0 1 766.92 332.40L820.00 327.84A332.8 332.8 0 0 1 838.00 395.04L789.76 417.62Z" fill="#2c3e50" stroke="#2c3e50" stroke-width="14" stroke-linejoin="round"/><circle cx="509.3" cy="447.1" r="213" fill="#ffffff"/><g transform="translate(0,1024) scale(0.1,-0.1)"><g transform="translate(5093 5769) scale(1.7) translate(-5270 -6785)"><path fill="#ffc627" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11z"/><path fill-rule="evenodd" fill="#2c3e50" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11zM5337 7459c43 -6 82 -14 87 -19c5 -5 1 -111 -10 -252c-10 -134 -15 -252 -11 -262c4 -10 15 -16 24 -14c16 3 20 30 35 227c9 123 19 226 22 229c9 8 128 -41 133 -55c3 -6 -2 -46 -11 -88c-22 -108 -21 -127 7 -123c19 3 24 13 36 73c8 39 16 72 17 74c7 8 106 -73 153 -125c139 -152 207 -350 199 -576l-3 -81l47 -14c51 -14 66 -39 54 -86c-9 -37 -46 -47 -173 -47c-99 0 -118 3 -129 18c-23 30 -16 39 49 62c69 26 98 46 91 64c-3 7 -42 35 -87 62c-45 27 -131 80 -192 118c-277 174 -306 189 -319 167c-4 -7 30 -208 49 -288l5 -23l-334 0c-222 0 -337 -4 -341 -10c-4 -6 -1 -17 5 -25c11 -13 66 -15 345 -15l333 0l11 -50c6 -28 11 -58 11 -65c0 -13 -70 -15 -505 -15l-506 0l-25 26c-20 19 -24 31 -19 52c9 38 28 54 72 61l38 6l-3 115c-8 266 86 469 292 632c27 21 50 37 52 36c2 -3 54 -244 54 -254c0 -7 39 -4 43 4c6 8 -38 242 -52 284c-9 24 -7 30 12 42c28 18 125 52 131 46c2 -3 12 -93 22 -200c17 -196 29 -239 56 -212c11 11 1 182 -23 391c-6 53 -6 88 -1 93c10 10 91 24 149 27c17 0 67 -4 110 -10zM5678 6586c106 -66 192 -122 192 -126c0 -4 -26 -17 -59 -29c-93 -34 -93 -34 -12 -155c39 -58 71 -108 71 -110c0 -7 -72 -56 -82 -56c-4 0 -39 47 -78 105c-39 58 -76 105 -83 105c-6 0 -35 -25 -62 -56l-51 -56l-23 123c-13 68 -36 189 -52 269c-16 80 -29 146 -29 148c0 4 22 -9 268 -162z"/></g></g></svg><span>Chantia</span></a><button type="button" class="icon-btn" id="open-menu" aria-label="Ouvrir le menu"><svg class="i" width="20" height="20" aria-hidden="true"><use href="#i-menu"></use></svg></button></header>
+    <main id="app"></main>
+  </div>
+</div>
+<dialog class="drawer" id="menu" aria-label="Menu"><div class="between" style="height: 56px; padding: 0 12px; border-bottom: 1px solid var(--border)"><a href="#" class="brand"><svg width="28" height="28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="168 105 683 685"><path d="M791.30 447.10A282 282 0 0 1 789.76 476.58L838.00 499.16A332.8 332.8 0 0 1 820.00 566.36L766.92 561.80L753.52 588.10A282 282 0 0 1 737.44 612.86L767.93 656.54A332.8 332.8 0 0 1 718.74 705.73L675.06 675.24L650.30 691.32A282 282 0 0 1 624.00 704.72L628.56 757.80A332.8 332.8 0 0 1 561.36 775.80L538.78 727.56L509.30 729.10A282 282 0 0 1 479.82 727.56L457.24 775.80A332.8 332.8 0 0 1 390.04 757.80L394.60 704.72L368.30 691.32A282 282 0 0 1 343.54 675.24L299.86 705.73A332.8 332.8 0 0 1 250.67 656.54L281.16 612.86L265.08 588.10A282 282 0 0 1 251.68 561.80L198.60 566.36A332.8 332.8 0 0 1 180.60 499.16L228.84 476.58L227.30 447.10A282 282 0 0 1 228.84 417.62L180.60 395.04A332.8 332.8 0 0 1 198.60 327.84L251.68 332.40L265.08 306.10A282 282 0 0 1 281.16 281.34L250.67 237.66A332.8 332.8 0 0 1 299.86 188.47L343.54 218.96L368.30 202.88A282 282 0 0 1 394.60 189.48L390.04 136.40A332.8 332.8 0 0 1 457.24 118.40L479.82 166.64L509.30 165.10A282 282 0 0 1 538.78 166.64L561.36 118.40A332.8 332.8 0 0 1 628.56 136.40L624.00 189.48L650.30 202.88A282 282 0 0 1 675.06 218.96L718.74 188.47A332.8 332.8 0 0 1 767.93 237.66L737.44 281.34L753.52 306.10A282 282 0 0 1 766.92 332.40L820.00 327.84A332.8 332.8 0 0 1 838.00 395.04L789.76 417.62Z" fill="#2c3e50" stroke="#2c3e50" stroke-width="14" stroke-linejoin="round"/><circle cx="509.3" cy="447.1" r="213" fill="#ffffff"/><g transform="translate(0,1024) scale(0.1,-0.1)"><g transform="translate(5093 5769) scale(1.7) translate(-5270 -6785)"><path fill="#ffc627" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11z"/><path fill-rule="evenodd" fill="#2c3e50" d="M5169 7509c-101 -10 -149 -30 -149 -62c0 -19 -9 -26 -52 -42c-99 -34 -150 -65 -145 -85c3 -13 -9 -28 -49 -55c-105 -72 -217 -211 -267 -330c-47 -112 -61 -182 -61 -312c-1 -89 -4 -123 -13 -123c-25 0 -60 -23 -76 -50c-22 -36 -21 -99 1 -126c39 -49 35 -49 585 -52c435 -3 517 -5 517 -17c0 -8 5 -37 11 -65c8 -35 15 -50 27 -50c9 0 42 27 72 61l56 61l63 -96c35 -52 69 -101 77 -107c11 -9 28 -2 78 31c94 60 93 60 52 122c-20 29 -36 56 -36 60c0 5 56 8 124 8l124 0l31 35c54 62 34 148 -42 180l-29 12l-3 124c-3 147 -24 230 -90 359c-52 100 -136 197 -234 269c-45 34 -68 57 -65 66c8 19 -38 46 -126 76c-58 19 -70 27 -70 45c0 29 -15 39 -75 52c-77 16 -152 20 -236 11zM5337 7459c43 -6 82 -14 87 -19c5 -5 1 -111 -10 -252c-10 -134 -15 -252 -11 -262c4 -10 15 -16 24 -14c16 3 20 30 35 227c9 123 19 226 22 229c9 8 128 -41 133 -55c3 -6 -2 -46 -11 -88c-22 -108 -21 -127 7 -123c19 3 24 13 36 73c8 39 16 72 17 74c7 8 106 -73 153 -125c139 -152 207 -350 199 -576l-3 -81l47 -14c51 -14 66 -39 54 -86c-9 -37 -46 -47 -173 -47c-99 0 -118 3 -129 18c-23 30 -16 39 49 62c69 26 98 46 91 64c-3 7 -42 35 -87 62c-45 27 -131 80 -192 118c-277 174 -306 189 -319 167c-4 -7 30 -208 49 -288l5 -23l-334 0c-222 0 -337 -4 -341 -10c-4 -6 -1 -17 5 -25c11 -13 66 -15 345 -15l333 0l11 -50c6 -28 11 -58 11 -65c0 -13 -70 -15 -505 -15l-506 0l-25 26c-20 19 -24 31 -19 52c9 38 28 54 72 61l38 6l-3 115c-8 266 86 469 292 632c27 21 50 37 52 36c2 -3 54 -244 54 -254c0 -7 39 -4 43 4c6 8 -38 242 -52 284c-9 24 -7 30 12 42c28 18 125 52 131 46c2 -3 12 -93 22 -200c17 -196 29 -239 56 -212c11 11 1 182 -23 391c-6 53 -6 88 -1 93c10 10 91 24 149 27c17 0 67 -4 110 -10zM5678 6586c106 -66 192 -122 192 -126c0 -4 -26 -17 -59 -29c-93 -34 -93 -34 -12 -155c39 -58 71 -108 71 -110c0 -7 -72 -56 -82 -56c-4 0 -39 47 -78 105c-39 58 -76 105 -83 105c-6 0 -35 -25 -62 -56l-51 -56l-23 123c-13 68 -36 189 -52 269c-16 80 -29 146 -29 148c0 4 22 -9 268 -162z"/></g></g></svg><span>Chantia</span></a><button type="button" class="icon-btn" id="close-menu" aria-label="Fermer le menu"><svg class="i" width="20" height="20" aria-hidden="true"><use href="#i-x"></use></svg></button></div><nav class="nav" aria-label="Navigation principale"><a href="#" class="nav-item is-active" aria-current=page><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-house"></use></svg><span>Accueil</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-hard-hat"></use></svg><span>Chantiers</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-handshake"></use></svg><span>Clients</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-users"></use></svg><span>Ouvriers</span></a><a href="#" class="nav-item"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-roller"></use></svg><span>Matériel</span></a></nav></dialog>
+<script>
+'use strict';
+const ic = (n, s = 16) => `<svg class="i" width="${s}" height="${s}" aria-hidden="true"><use href="#i-${n}"></use></svg>`;
+const LABEL = { late: 'En retard', control: 'À contrôler', ok: 'Dans les temps' };
+const WORKSITES = [
+  { id: 'rn1', code: 'RN1-01', name: 'Réfection de la RN1, Sousse nord', client: 'Direction régionale de l’Équipement', tone: 'late', phase: 'Corps de chaussée', phaseIndex: 4, phases: 8, progress: 54, planned: 63, next: 'Essai de densité et de portance', when: 'Mardi', delay: '9 j', team: 14, gear: 5, spend: 58 },
+  { id: 'im4', code: 'IMM-03', name: 'Immeuble Les Oliviers, Sahloul', client: 'SCI Les Oliviers', tone: 'late', phase: 'Lots techniques', phaseIndex: 3, phases: 7, progress: 61, planned: 70, next: 'Essai de pression des canalisations', when: 'Lundi', delay: '6 j', team: 22, gear: 4, spend: 74 },
+  { id: 'hg6', code: 'HAN-01', name: 'Hangar logistique, Enfidha', client: 'Trans Sahel', tone: 'control', phase: 'Charpente métallique', phaseIndex: 2, phases: 8, progress: 42, planned: 40, next: 'Contrôle du serrage et de l’aplomb', when: 'Aujourd’hui', delay: 'Aucun', team: 11, gear: 2, spend: 39 },
+  { id: 'vl2', code: 'VIL-07', name: 'Villa R+1, Hammam Sousse', client: 'M. Ben Salah', tone: 'control', phase: 'Gros œuvre', phaseIndex: 2, phases: 7, progress: 37, planned: 35, next: 'Contrôle du plancher avant coulage', when: 'Demain', delay: 'Aucun', team: 8, gear: 2, spend: 34 },
+  { id: 'ep3', code: 'EP-12', name: 'Réseau d’eau potable, Msaken', client: 'SONEDE', tone: 'ok', phase: 'Pose des conduites', phaseIndex: 2, phases: 8, progress: 46, planned: 44, next: 'Essai de pression', when: 'Vendredi', delay: 'Aucun', team: 9, gear: 3, spend: 41 },
+  { id: 'pr5', code: 'PIS-02', name: 'Piste rurale de Bembla', client: 'Conseil régional', tone: 'ok', phase: 'Assainissement', phaseIndex: 2, phases: 6, progress: 28, planned: 26, next: 'Pose des buses', when: 'Jeudi', delay: 'Aucun', team: 6, gear: 3, spend: 25 },
+];
+const GANTT = [['Préparation du chantier', 0, 6, 'primary'], ['Dégagement des emprises', 5, 8, 'primary'], ['Ouvrages hydrauliques', 12, 18, 'primary'], ['Terrassements', 22, 24, 'primary'], ['Corps de chaussée', 44, 24, 'danger'], ['Revêtement', 66, 14, 'fg-subtle'], ['Signalisation', 78, 14, 'fg-subtle'], ['Réception', 94, 6, 'fg-subtle']];
+const TODO = [['Essai de densité et de portance', 'Point de contrôle · mardi', 'Contrôle', 't-control'], ['Commander l’émulsion de bitume', '18 t prévues, rien de commandé', 'Achat', 't-neutral'], ['Remplacer un ouvrier absent', 'Couche de base · aujourd’hui', 'Équipe', 't-neutral']];
+const LISTS = {
+  team: ['Affecter une personne', [['Mohamed Ayari', 'Chef de chantier', 'Présent'], ['Slim Gharbi', 'Conducteur de niveleuse', 'Présent'], ['Anis Trabelsi', 'Ouvrier', 'Absent aujourd’hui']]],
+  gear: ['Affecter un engin', [['Niveleuse N-02', 'Couche de base', 'Jusqu’au 20 novembre'], ['Compacteur HAMM HD12', 'Couche de base', 'Jusqu’au 24 novembre'], ['Camion benne Volvo FMX', 'Approvisionnement', 'En location']]],
+  buy: ['Nouvel achat', [['Grave concassée 0/31,5', '420 m³ prévus, 310 m³ reçus', 'Livré le 6 novembre'], ['Émulsion de bitume', '18 t prévues, 0 t reçue', 'À commander']]],
+  notes: ['Ajouter une note', [['Mohamed Ayari, aujourd’hui', 'Livraison de grave retardée de deux jours.', 'Tâche : couche de base'], ['Conducteur de travaux, hier', 'Réunion avec le client mercredi à 9 h.', 'Projet']]],
+};
+const TABS = [['overview', 'Vue d’ensemble'], ['planning', 'Planning'], ['progress', 'Avancement'], ['team', 'Personnel'], ['gear', 'Matériel'], ['buy', 'Achats'], ['notes', 'Notes']];
+const SUBS = [['Mise en place de la grave', 100], ['Réglage', 70], ['Compactage', 40], ['Essai de densité', 0]];
+const state = { filter: 'all', query: '', id: null, tab: 'overview' };
+const app = document.getElementById('app');
+const count = (tone) => WORKSITES.filter((w) => w.tone === tone).length;
+const badge = (w) => `<span class="badge t-${w.tone}"><i></i>${LABEL[w.tone]}</span>`;
+const segs = (w) => `<div class="segs" aria-hidden="true">${Array.from({ length: w.phases }, (_, i) => `<span class="${i < w.phaseIndex ? 'done' : i === w.phaseIndex ? (w.tone === 'late' ? 'late' : 'done') : ''}"></span>`).join('')}</div>`;
+
+function card(w) {
+  return `<li><button type="button" class="card ws" data-open="${w.id}" aria-label="Ouvrir ${w.name}">
+    <div class="between"><span class="mono xs muted">${w.code}</span>${badge(w)}</div>
+    <div><div class="name">${w.name}</div><div class="small muted">${w.client}</div></div>
+    <div class="stack"><div class="between baseline"><span class="pct num">${w.progress} %</span><span class="xs muted">Phase ${w.phaseIndex + 1} sur ${w.phases} · ${w.phase}</span></div>${segs(w)}</div>
+    <div class="next"><span class="muted" style="display: inline-flex">${ic('clock', 14)}</span><span><strong class="medium">${w.when}</strong><span class="muted"> · ${w.next}</span></span></div>
+  </button></li>`;
+}
+function renderCards() {
+  const q = state.query.trim().toLowerCase();
+  const list = WORKSITES.filter((w) => (state.filter === 'all' || w.tone === state.filter) && (!q || (w.name + w.code + w.client).toLowerCase().includes(q)));
+  document.getElementById('cards').innerHTML = list.map(card).join('');
+  document.getElementById('none').hidden = list.length > 0;
+  document.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === state.filter)));
+}
+function renderHome() {
+  const chips = [['all', 'Tous', WORKSITES.length], ['late', 'En retard', count('late')], ['control', 'À contrôler', count('control')], ['ok', 'Dans les temps', count('ok')]];
+  app.innerHTML = `<header class="stack" style="gap: 4px"><h1>Mes chantiers en cours</h1><p class="small muted">${count('late')} en retard et ${count('control')} à contrôler demandent votre attention. Données d’exemple.</p></header>
+    <div class="tools"><label class="search">${ic('search')}<input id="q" type="search" placeholder="Rechercher un chantier" aria-label="Rechercher un chantier" value="${state.query}"></label>
+    <div class="chips">${chips.map(([k, l, n]) => `<button type="button" class="chip" data-filter="${k}">${l} · ${n}</button>`).join('')}</div></div>
+    <ul class="cards" id="cards"></ul><p class="empty" id="none" hidden>Aucun chantier ne correspond à cette recherche.</p>`;
+  renderCards();
+}
+const stat = (l, v, s, c) => `<div class="card stat"><div class="xs muted">${l}</div><b class="num"${c ? ` style="color: var(--${c})"` : ''}>${v}</b><div class="xs muted">${s}</div></div>`;
+const gantt = () => `<div class="gantt">${GANTT.map(([l, a, b, c]) => `<div class="gline"><span>${l}</span><div class="track"><span style="left: ${a}%; width: ${b}%; background: var(--${c})"></span></div></div>`).join('')}</div>`;
+function panel() {
+  if (state.tab === 'overview') return `<div class="over"><section class="card pad panel"><div class="between"><h2>Planning</h2><button type="button" class="link" data-tab="planning">Tout voir${ic('chevron-right', 14)}</button></div>${gantt()}</section>
+    <section class="card pad"><h2 style="margin-bottom: 4px">À faire maintenant</h2><ul>${TODO.map(([a, b, c, d]) => `<li class="row" style="flex-wrap: nowrap"><div><div class="small medium">${a}</div><div class="small muted">${b}</div></div><span class="badge ${d}">${c}</span></li>`).join('')}</ul></section></div>`;
+  if (state.tab === 'planning') return `<section class="card pad">${gantt()}</section>`;
+  if (state.tab === 'progress') return `<section class="card pad panel"><div class="between baseline"><h2>Couche de base</h2><strong class="num" id="avg" style="font-size: 20px; font-weight: 600"></strong></div><div class="bar"><div id="avg-bar"></div></div><p class="small muted">La tâche, la phase et le chantier se recalculent quand une sous-tâche avance.</p>
+    ${SUBS.map(([n, v], i) => `<div class="sub"><div class="between small"><label class="medium" for="s${i}">${n}</label><span class="num" id="v${i}">${v} %</span></div><input id="s${i}" data-sub="${i}" type="range" min="0" max="100" step="5" value="${v}"></div>`).join('')}</section>`;
+  const [action, rows] = LISTS[state.tab];
+  return `<section class="card pad panel"><div class="right"><button type="button" class="btn">${ic('plus')}${action}</button></div><ul>${rows.map(([a, b, c]) => `<li class="row"><div><div class="small medium">${a}</div><div class="small muted">${b}</div></div><div class="xs muted">${c}</div></li>`).join('')}</ul></section>`;
+}
+function renderAverage() {
+  const avg = Math.round(SUBS.reduce((t, s) => t + s[1], 0) / SUBS.length);
+  document.getElementById('avg').textContent = avg + ' %';
+  document.getElementById('avg-bar').style.width = avg + '%';
+}
+function renderPanel() {
+  document.getElementById('panel').innerHTML = panel();
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === state.tab)));
+  if (state.tab === 'progress') renderAverage();
+}
+function renderDetail() {
+  const w = WORKSITES.find((x) => x.id === state.id);
+  const quick = [['Note', 'sticky-note', 'notes'], ['Personnel', 'users', 'team'], ['Matériel', 'roller', 'gear'], ['Achat', 'shopping-cart', 'buy']];
+  const primary = `<button type="button" class="btn primary" data-tab="progress">${ic('list-checks')}Saisir l’avancement</button>`;
+  app.innerHTML = `<div><button type="button" class="ghost" id="back">${ic('arrow-left')}Mes chantiers</button></div>
+    <header class="dhead"><div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap"><span class="mono small muted">${w.code}</span>${badge(w)}</div><h1 style="margin-top: 4px">${w.name}</h1><p class="muted">${w.client}</p></div><div class="dactions"><button type="button" class="btn">${ic('pencil')}Modifier</button>${primary}</div></header>
+    <div class="g4">${stat('Avancement réel', w.progress + ' %', 'Prévu à cette date : ' + w.planned + ' %')}${stat('Retard', w.delay, w.phase, w.tone === 'late' ? 'danger-on-subtle' : '')}${stat('Budget consommé', w.spend + ' %', 'Sur le budget total')}${stat('Sur le chantier', w.team, 'Personnes, ' + w.gear + ' engins')}</div>
+    <div class="g4" style="gap: 8px">${quick.map(([l, i, t]) => `<button type="button" class="btn" data-tab="${t}">${ic(i)}${l}</button>`).join('')}</div>
+    <nav class="tabs" aria-label="Sections du chantier" role="tablist">${TABS.map(([k, l]) => `<button type="button" class="tab" role="tab" data-tab="${k}">${l}</button>`).join('')}</nav>
+    <div id="panel"></div>
+    <div class="sticky-act">${primary}</div>`;
+  renderPanel();
+  window.scrollTo(0, 0);
+}
+app.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]');
+  if (open) { state.id = open.dataset.open; state.tab = 'overview'; renderDetail(); return; }
+  const filter = e.target.closest('[data-filter]');
+  if (filter) { state.filter = filter.dataset.filter; renderCards(); return; }
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { state.tab = tab.dataset.tab; renderPanel(); return; }
+  if (e.target.closest('#back')) renderHome();
+});
+app.addEventListener('input', (e) => {
+  if (e.target.id === 'q') { state.query = e.target.value; renderCards(); }
+  if (e.target.dataset.sub) {
+    const i = Number(e.target.dataset.sub);
+    SUBS[i][1] = Number(e.target.value);
+    document.getElementById('v' + i).textContent = SUBS[i][1] + ' %';
+    renderAverage();
+  }
+});
+const menu = document.getElementById('menu');
+document.getElementById('open-menu').addEventListener('click', () => menu.showModal());
+document.getElementById('close-menu').addEventListener('click', () => menu.close());
+renderHome();
+</script>
+</body>
+</html>

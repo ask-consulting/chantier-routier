@@ -1,0 +1,284 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_FILE_BYTES } from '@chantia/shared';
+import { storageConfigFrom } from '@config/storage.config';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { displayName, GetFileLinkHandler, GetFileLinkQuery, UploadFileCommand, UploadFileHandler } from './application/file.handlers';
+import {
+  FileTooLargeException,
+  HeicNotSupportedException,
+  MissingFileException,
+  UnsupportedFileException,
+} from './domain/file.exceptions';
+import { blobStoreFor, isStorageKey, LocalBlobStore, NoBlobStore, S3BlobStore } from './infrastructure/blob-stores';
+import { FileRepository } from './infrastructure/file.repository';
+import { FilesController } from './presentation/files.controller';
+
+/**
+ * Files sent to a worksite.
+ *
+ *   1. **What a file is comes from its bytes**, never from its name.
+ *   2. **The key is ours**: organization, worksite, a random id — so two
+ *      companies never share a folder, and nothing the sender typed reaches it.
+ *   3. **A file is read through a URL that expires**, and a forged one reads nothing.
+ *   4. **No storage, no upload**: production without a bucket refuses, rather
+ *      than keeping files on a disk wiped at the next deploy.
+ */
+
+const ORG = '0de00000-0000-4000-8000-000000000001';
+const WS = '11111111-1111-4111-8111-111111111111';
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const caller = { id: '22222222-2222-4222-8222-222222222222', organizationId: ORG };
+
+const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn() };
+const files = { create: vi.fn(), findById: vi.fn() };
+const upload = new UploadFileHandler(blobs, files);
+const record = (over = {}) => ({
+  id: 'f',
+  worksiteId: WS,
+  storageKey: `${ORG}/${WS}/f`,
+  contentType: 'image/jpeg',
+  size: 6,
+  originalName: 'bon.jpg',
+  createdAt: '2026-12-05T08:00:00.000Z',
+  ...over,
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  blobs.available = true;
+  files.create.mockImplementation(async (data: Record<string, unknown>) => ({ ...data, createdAt: '2026-12-05T08:00:00.000Z' }));
+});
+
+describe('sending a file', () => {
+  it('keeps it under the organization and the worksite, typed by its bytes', async () => {
+    const file = await upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: '../../bon de livraison.png' }));
+
+    const [key, bytes, type] = blobs.put.mock.calls[0]!;
+    expect(key).toMatch(new RegExp(`^${ORG}/${WS}/[0-9a-f-]{36}$`));
+    expect(isStorageKey(key)).toBe(true);
+    expect(bytes).toBe(JPEG);
+    expect(type).toBe('image/jpeg');
+    expect(file).toEqual({
+      id: key.split('/')[2],
+      organizationId: ORG,
+      worksiteId: WS,
+      contentType: 'image/jpeg',
+      size: 6,
+      originalName: 'bon de livraison.png',
+      uploadedById: caller.id,
+      createdAt: '2026-12-05T08:00:00.000Z',
+    });
+    expect(file).not.toHaveProperty('storageKey');
+  });
+
+  it('refuses nothing, too much, an iPhone photo, and anything else', async () => {
+    const send = (bytes: Buffer | null, name = 'x') =>
+      upload.execute(new UploadFileCommand(caller, WS, bytes ? { bytes, name } : null));
+    await expect(send(null)).rejects.toBeInstanceOf(MissingFileException);
+    await expect(send(Buffer.alloc(0))).rejects.toBeInstanceOf(MissingFileException);
+    await expect(send(Buffer.concat([JPEG, Buffer.alloc(MAX_FILE_BYTES)]))).rejects.toBeInstanceOf(FileTooLargeException);
+    await expect(send(Buffer.from([0, 0, 0, 24, ...Buffer.from('ftypheic')]))).rejects.toBeInstanceOf(
+      HeicNotSupportedException,
+    );
+    await expect(send(Buffer.from('MZ'), 'setup.exe')).rejects.toBeInstanceOf(UnsupportedFileException);
+    expect(blobs.put).not.toHaveBeenCalled();
+  });
+
+  it('refuses every file when no storage is configured', async () => {
+    blobs.available = false;
+    await expect(
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' })),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('removes the bytes when the row cannot be written', async () => {
+    files.create.mockRejectedValue(new Error('db down'));
+    blobs.delete.mockResolvedValue(undefined);
+
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg' }))).rejects.toThrow(
+      'db down',
+    );
+    expect(blobs.delete).toHaveBeenCalledWith(blobs.put.mock.calls[0]![0]);
+  });
+
+  it('keeps a name fit for display only', () => {
+    expect(displayName('C:\\Users\\chef\\bon.jpg')).toBe('bon.jpg');
+    expect(displayName('bo\u0000n.jpg')).toBe('bon.jpg');
+    expect(displayName('   ')).toBe('fichier');
+    expect(displayName('x'.repeat(300))).toHaveLength(200);
+  });
+});
+
+describe('reading a file', () => {
+  const config = { getOrThrow: () => ({ urlTtlSeconds: 600 }) } as unknown as ConfigService;
+  const link = new GetFileLinkHandler(blobs, files, config);
+
+  it('hands a URL that expires, never the storage key', async () => {
+    files.findById.mockResolvedValue(record());
+    blobs.signedUrl.mockResolvedValue('https://bucket/signed');
+
+    const answer = await link.execute(new GetFileLinkQuery('f'));
+
+    expect(blobs.signedUrl).toHaveBeenCalledWith(`${ORG}/${WS}/f`, 600);
+    expect(answer).toMatchObject({ id: 'f', url: 'https://bucket/signed' });
+    expect(answer).not.toHaveProperty('storageKey');
+    expect(Date.parse(answer.expiresAt) - Date.now()).toBeGreaterThan(590_000);
+  });
+
+  it('answers 404 for a file that is not there — or not the caller’s company’s', async () => {
+    files.findById.mockResolvedValue(null);
+    await expect(link.execute(new GetFileLinkQuery('x'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+});
+
+describe('the local store', () => {
+  let directory: string;
+  const KEY = `${ORG}/${WS}/33333333-3333-4333-8333-333333333333`;
+  const store = async () => {
+    directory = await mkdtemp(join(tmpdir(), 'chantia-files-'));
+    return new LocalBlobStore({ directory, signingSecret: 'secret', publicUrl: 'http://api.test' });
+  };
+  afterAll(() => rm(directory, { recursive: true, force: true }));
+
+  it('writes, signs a URL back to the API, reads it, then forgets it', async () => {
+    const local = await store();
+    await local.put(KEY, JPEG, 'image/jpeg');
+
+    const url = new URL(await local.signedUrl(KEY, 60));
+    expect(url.origin + url.pathname).toBe('http://api.test/files/raw');
+    const [key, expires, signature] = ['key', 'expires', 'signature'].map((name) => url.searchParams.get(name)!);
+    await expect(local.read(key, Number(expires), signature)).resolves.toEqual({ bytes: JPEG, contentType: 'image/jpeg' });
+
+    await local.delete(KEY);
+    await expect(local.read(key, Number(expires), signature)).resolves.toBeNull();
+  });
+
+  it('reads nothing with a forged signature, an expired link, or a key that is not ours', async () => {
+    const local = await store();
+    await local.put(KEY, JPEG, 'image/jpeg');
+    const url = new URL(await local.signedUrl(KEY, 60));
+    const expires = Number(url.searchParams.get('expires'));
+    const signature = url.searchParams.get('signature')!;
+
+    await expect(local.read(KEY, expires, `${signature}x`)).resolves.toBeNull();
+    await expect(local.read(KEY, expires, 'short')).resolves.toBeNull();
+    await expect(local.read(KEY, expires + 1, signature)).resolves.toBeNull();
+    await expect(local.read(KEY, expires, signature, expires + 1)).resolves.toBeNull();
+    await expect(local.read('../../etc/passwd', expires, signature)).resolves.toBeNull();
+    await expect(local.put('../escape', JPEG, 'image/jpeg')).rejects.toThrow('Not a storage key');
+  });
+});
+
+describe('choosing the store', () => {
+  it('keeps files on disk in development, refuses them in production unless a bucket is set', () => {
+    expect(storageConfigFrom({}).driver).toBe('local');
+    expect(storageConfigFrom({ NODE_ENV: 'production' }).driver).toBe('none');
+    expect(() => storageConfigFrom({ FILE_STORAGE_DRIVER: 's3', S3_BUCKET: 'b' })).toThrow(
+      'S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY',
+    );
+    const s3 = storageConfigFrom({
+      FILE_STORAGE_DRIVER: 's3',
+      S3_ENDPOINT: 'https://x.supabase.co/storage/v1/s3',
+      S3_BUCKET: 'chantia',
+      S3_ACCESS_KEY_ID: 'id',
+      S3_SECRET_ACCESS_KEY: 'secret',
+    });
+    expect(blobStoreFor(s3)).toBeInstanceOf(S3BlobStore);
+    expect(blobStoreFor(storageConfigFrom({}))).toBeInstanceOf(LocalBlobStore);
+    expect(blobStoreFor(storageConfigFrom({ NODE_ENV: 'production' }))).toBeInstanceOf(NoBlobStore);
+  });
+
+  it('signs an S3 URL that expires, without sending anything', async () => {
+    const s3 = new S3BlobStore({
+      endpoint: 'https://x.supabase.co/storage/v1/s3',
+      region: 'eu-north-1',
+      bucket: 'chantia',
+      accessKeyId: 'id',
+      secretAccessKey: 'secret',
+    });
+    const url = new URL(await s3.signedUrl(`${ORG}/${WS}/f`, 600));
+    expect(url.pathname).toBe(`/storage/v1/s3/chantia/${ORG}/${WS}/f`);
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
+  });
+
+  it('refuses to put anything without storage', async () => {
+    const none = new NoBlobStore();
+    expect(none.available).toBe(false);
+    await expect(none.put()).rejects.toThrow();
+    await expect(none.signedUrl()).rejects.toThrow();
+    await expect(none.delete()).resolves.toBeUndefined();
+  });
+});
+
+describe('FileRepository', () => {
+  const row = { ...record(), createdAt: new Date('2026-12-05T08:00:00.000Z'), organizationId: ORG, uploadedById: 'u' };
+  const prisma = { storedFile: { create: vi.fn(), findFirst: vi.fn() } };
+  const repository = new FileRepository(prisma as unknown as TenantPrismaClient);
+
+  it('writes and reads a file, and checks one belongs to a worksite', async () => {
+    prisma.storedFile.create.mockResolvedValue(row);
+    prisma.storedFile.findFirst.mockResolvedValueOnce(row).mockResolvedValueOnce(row).mockResolvedValueOnce(null);
+
+    await expect(repository.create({ ...record(), organizationId: ORG, uploadedById: 'u' })).resolves.toMatchObject({
+      storageKey: `${ORG}/${WS}/f`,
+    });
+    await expect(repository.findById('f')).resolves.toMatchObject({ id: 'f' });
+    const found = await repository.findForWorksite('f', WS);
+    expect(found).toMatchObject({ id: 'f', worksiteId: WS });
+    expect(found).not.toHaveProperty('storageKey');
+    expect(prisma.storedFile.findFirst.mock.calls[1]?.[0]).toEqual({ where: { id: 'f', worksiteId: WS } });
+    await expect(repository.findForWorksite('f', 'other')).resolves.toBeNull();
+  });
+});
+
+describe('FilesController', () => {
+  const commandBus = { execute: vi.fn() };
+  const queryBus = { execute: vi.fn() };
+  const reply = { header: vi.fn().mockReturnThis(), send: vi.fn() };
+
+  it('takes the one file of a multipart request — or none', async () => {
+    const controller = new FilesController(commandBus as never, queryBus as never, blobs);
+    const part = { filename: 'bon.jpg', toBuffer: async () => JPEG };
+    await controller.upload(caller as never, WS, { file: async () => part } as never);
+    await controller.upload(caller as never, WS, { file: async () => undefined } as never);
+    await controller.upload(caller as never, WS, { file: async () => Promise.reject(new Error('not multipart')) } as never);
+
+    expect(commandBus.execute.mock.calls.map((call) => (call[0] as UploadFileCommand).file)).toEqual([
+      { bytes: JPEG, name: 'bon.jpg' },
+      null,
+      null,
+    ]);
+    const tooLarge = { filename: 'x', toBuffer: () => Promise.reject(Object.assign(new Error(), { code: 'FST_REQ_FILE_TOO_LARGE' })) };
+    await expect(controller.upload(caller as never, WS, { file: async () => tooLarge } as never)).rejects.toBeInstanceOf(
+      FileTooLargeException,
+    );
+  });
+
+  it('serves a local file to a genuine link, and nothing to others or without a local store', async () => {
+    const local = { ...blobs, read: vi.fn().mockResolvedValueOnce({ bytes: JPEG, contentType: 'image/jpeg' }).mockResolvedValueOnce(null) };
+    const controller = new FilesController(commandBus as never, queryBus as never, local);
+    // `resetAllMocks` above wipes the chaining.
+    reply.header.mockReturnThis();
+
+    await controller.raw('k', '1', 's', reply as never);
+    expect(reply.header).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    expect(reply.header).toHaveBeenCalledWith('Cross-Origin-Resource-Policy', 'cross-origin');
+    expect(reply.send).toHaveBeenCalledWith(JPEG);
+    await expect(controller.raw('k', '1', 'forged', reply as never)).rejects.toThrow('expired');
+    await expect(
+      new FilesController(commandBus as never, queryBus as never, blobs).raw('k', '1', 's', reply as never),
+    ).rejects.toThrow('expired');
+  });
+
+  it('asks for the link of a file', async () => {
+    const controller = new FilesController(commandBus as never, queryBus as never, blobs);
+    await controller.link('f');
+    expect(queryBus.execute.mock.calls[0]?.[0]).toEqual(new GetFileLinkQuery('f'));
+  });
+});

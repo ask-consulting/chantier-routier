@@ -1,0 +1,34 @@
+import { Global, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { CqrsModule } from '@nestjs/cqrs';
+import { StorageConfig } from '@config/storage.config';
+import { GetFileLinkHandler, UploadFileHandler } from './application/file.handlers';
+import { BLOB_STORE, FILE_REPOSITORY, FILE_STORE } from './domain/file.ports';
+import { blobStoreFor } from './infrastructure/blob-stores';
+import { FileRepository } from './infrastructure/file.repository';
+import { FilesController } from './presentation/files.controller';
+
+/**
+ * Files sent to a worksite: photos of delivery notes, schedules of prices,
+ * plans. Global, so that a module writing about a delivery can check its photo
+ * through `FILE_STORE` without importing this one.
+ */
+@Global()
+@Module({
+  imports: [CqrsModule],
+  controllers: [FilesController],
+  providers: [
+    UploadFileHandler,
+    GetFileLinkHandler,
+    FileRepository,
+    { provide: FILE_REPOSITORY, useExisting: FileRepository },
+    { provide: FILE_STORE, useExisting: FileRepository },
+    {
+      provide: BLOB_STORE,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => blobStoreFor(config.getOrThrow<StorageConfig>('storage')),
+    },
+  ],
+  exports: [FILE_STORE],
+})
+export class FilesModule {}

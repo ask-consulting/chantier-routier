@@ -5,6 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
+import { MAX_FILE_BYTES } from '@chantia/shared';
 import { AppModule } from './app/app.module';
 import { AppConfig } from '@config/app.config';
 import { DomainExceptionFilter } from '@shared/presentation/domain-exception.filter';
@@ -23,6 +25,9 @@ async function bootstrap(): Promise<void> {
   // Registered before the routes exist: Nest mounts them during `init()`, which
   // `listen()` calls, and a Fastify hook only sees what is registered after it.
   await app.register(helmet, securityHeaderOptions(appConfig));
+  // One file per request, refused past the limit while it streams in rather
+  // than after it has filled the memory.
+  await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5 } });
 
   app.useGlobalPipes(
     new ValidationPipe({

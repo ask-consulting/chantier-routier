@@ -76,4 +76,7 @@ export enum Permission {
    */
   BUDGET_READ = 'budget:read',
   BUDGET_MANAGE = 'budget:manage',
+
+  /** Send a photo or a document to a worksite. Reading one needs only `worksite:read`. */
+  FILE_UPLOAD = 'file:upload',
 }
