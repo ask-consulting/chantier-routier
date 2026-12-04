@@ -33,6 +33,7 @@ import {
   ContractItemMeasuredException,
   DuplicateContractItemShareException,
   InvalidQuantityEntryException,
+  InvalidContractItemException,
   ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
@@ -223,6 +224,14 @@ describe('ContractController — money', () => {
       ItemValueTooLargeException,
     );
     expect(port.createItem).not.toHaveBeenCalled();
+    expect(port.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('refuses a too large value without the prices in plain terms, so the hidden price is not guessed', async () => {
+    port.findItem.mockResolvedValueOnce({ ...item, unitPrice: 1_000_000_000_000 });
+    const refused = controller().update('org-1', foreman, 'ci-1', { contractQuantity: 99_999_999_999 });
+    await expect(refused).rejects.toBeInstanceOf(InvalidContractItemException);
+    await expect(refused).rejects.not.toBeInstanceOf(ItemValueTooLargeException);
     expect(port.updateItem).not.toHaveBeenCalled();
   });
 });

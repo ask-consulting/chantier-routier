@@ -6,6 +6,7 @@ import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-
 import {
   ContractItemInUseException,
   ContractItemMeasuredException,
+  InvalidContractItemException,
   ItemValueTooLargeException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
@@ -88,7 +89,8 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     }
     const quantity = data.contractQuantity ?? existing.contractQuantity;
     if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
-      throw new ItemValueTooLargeException();
+      // Without the prices, the price is not to be guessed from the refusal.
+      throw prices ? new ItemValueTooLargeException() : new InvalidContractItemException('contractQuantity', 'form.errors.invalid');
     }
     // The past does not move: once measured, the price and the contract's
     // quantity change through an amendment. The words stay editable.

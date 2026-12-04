@@ -4,9 +4,9 @@ import { DomainErrorKind, DomainException } from '@shared/domain/domain.exceptio
 export class InvalidContractItemException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 
-  constructor(field: string) {
-    const message = `The item's ${field} cannot be empty`;
-    super(message, [{ field, code: 'form.errors.required', message }]);
+  constructor(field: string, code = 'form.errors.required') {
+    const message = code === 'form.errors.required' ? `The item's ${field} cannot be empty` : `The item's ${field} is not valid`;
+    super(message, [{ field, code, message }]);
   }
 }
 
