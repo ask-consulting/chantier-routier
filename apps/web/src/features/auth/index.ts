@@ -12,7 +12,9 @@ export {
   useAccessGrant,
   useAccountTitle,
   useEveryPermission,
+  useIsAdministrator,
   usePermission,
+  usePermissionEverywhere,
   usePermissions,
 } from './model/use-permissions';
 

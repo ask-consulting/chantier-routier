@@ -154,7 +154,9 @@ function accessFor(users: InMemoryUsers): AccessSync {
     changed: () => undefined,
     keepingAnAdministrator: (_organizationId, write) => write({} as never),
     assertMayManage: async (actorId, targetId, grants = {}) => {
-      const makesAdministrator = grants.role === UserRole.ADMIN;
+      // As the real one: the administrator's role, or the project lead's, whose
+      // base profile changes the company.
+      const makesAdministrator = grants.role === UserRole.ADMIN || grants.role === UserRole.SITE_MANAGER;
       if ((makesAdministrator || (targetId !== null && isAdmin(targetId))) && !isAdmin(actorId)) {
         throw new Error('administrators only');
       }

@@ -1016,7 +1016,8 @@
       "preferences": "Préférences",
       "users": "Utilisateurs",
       "profiles": "Profils et permissions",
-      "organization": "Organisation"
+      "organization": "Organisation",
+      "externals": "Intervenants"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -1029,7 +1030,8 @@
       "preferences": "La langue et le thème",
       "users": "Qui a un compte, et ce que chacun peut faire, où",
       "profiles": "Regrouper des permissions et les donner à des personnes",
-      "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA"
+      "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA",
+      "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez"
     }
   },
   "access": {
@@ -1088,7 +1090,8 @@
       "materials": "Matières",
       "accounts": "Comptes et entreprise",
       "documents": "Documents et photos",
-      "contract": "Marché et bordereau"
+      "contract": "Marché et bordereau",
+      "planLibrary": "Bibliothèque de plans"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1266,5 +1269,45 @@
     "pastCorrections": "Corrections précédentes",
     "cancelled": "Annulée",
     "corrected": "Corrigée"
+  },
+  "externals": {
+    "title": "Intervenants extérieurs",
+    "intro": "Le maître d'ouvrage, le maître d'œuvre ou le bureau d'études, le bureau de contrôle, le laboratoire : ils voient les chantiers où vous les invitez, jamais vos coûts, votre paie ni vos marges.",
+    "invite": "Inviter un intervenant",
+    "inviteTitle": "Inviter un intervenant extérieur",
+    "inviteIntro": "Il recevra un lien pour choisir son mot de passe. Il ne verra que les chantiers cochés.",
+    "firstName": "Prénom",
+    "lastName": "Nom",
+    "email": "Adresse e-mail",
+    "role": "Rôle",
+    "roles": {
+      "owner": "Maître d'ouvrage",
+      "engineer": "Maître d'œuvre ou bureau d'études",
+      "inspector": "Bureau de contrôle",
+      "laboratory": "Laboratoire"
+    },
+    "profile": "Profil",
+    "profileHint": "Seuls les profils qui tiennent dans les droits d'un intervenant sont proposés.",
+    "noOutsideProfile": "Aucun profil ne convient encore à un intervenant.",
+    "createReaderProfile": "Créer le profil « Intervenant — lecture »",
+    "readerProfileName": "Intervenant — lecture",
+    "readerProfileDescription": "Lire les chantiers où il est invité.",
+    "worksites": "Chantiers",
+    "pickWorksite": "Cochez au moins un chantier.",
+    "emailTaken": "Cette adresse a déjà un compte dans Chantia. Un intervenant ne peut pas encore appartenir à deux entreprises.",
+    "inviteFailed": "L'invitation a échoué. Réessayez.",
+    "invitedTitle": "{name} est invité",
+    "invitedLink": "Transmettez-lui ce lien : il n'est affiché qu'une fois.",
+    "close": "Fermer",
+    "cancel": "Annuler",
+    "loadError": "La liste n'a pas pu être chargée.",
+    "empty": "Aucun intervenant extérieur",
+    "emptyHint": "Invitez le maître d'œuvre ou le laboratoire d'un chantier pour qu'il suive le chantier avec vous.",
+    "worksiteCount": "{count} chantiers",
+    "noWorksite": "Aucun chantier",
+    "inactive": "Désactivé",
+    "pending": "Invitation en attente",
+    "deactivate": "Désactiver",
+    "reactivate": "Réactiver"
   }
 }

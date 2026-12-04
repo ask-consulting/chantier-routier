@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ISaveAccessProfile, IUserAccess } from '@chantia/shared';
+import type { ICreateUser, ISaveAccessProfile, IUserAccess } from '@chantia/shared';
 import {
   createProfile,
   deleteProfile,
@@ -10,6 +10,7 @@ import {
   fetchUserAccesses,
   fetchUsers,
   fetchWorksiteOptions,
+  inviteExternal,
   setUserAccesses,
   setUserActive,
   updateProfile,
@@ -68,5 +69,18 @@ export function useSetUserActive() {
     mutationFn: ({ userId, active }: { userId: string; active: boolean }) => setUserActive(userId, active),
     // A profile counts the people holding it: a deactivated one still holds it.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS }),
+  });
+}
+
+export function useInviteExternal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ICreateUser) => inviteExternal(payload),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: USERS }),
+        queryClient.invalidateQueries({ queryKey: USER_ACCESSES }),
+        queryClient.invalidateQueries({ queryKey: PROFILES }),
+      ]),
   });
 }

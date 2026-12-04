@@ -1,5 +1,5 @@
 import { Prisma, User as PrismaUser } from '@prisma/client';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 
 export class UserMapper {
@@ -18,6 +18,7 @@ export class UserMapper {
       lastLoginAt: row.lastLoginAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      externalRole: row.externalRole as ExternalRole | null,
     });
   }
 
@@ -34,6 +35,8 @@ export class UserMapper {
       workerId: user.workerId,
       locale: user.locale,
       lastLoginAt: user.lastLoginAt,
+      kind: user.kind,
+      externalRole: user.externalRole,
     };
   }
 }

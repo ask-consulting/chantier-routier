@@ -1,6 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, UserRole } from '@chantia/shared';
+import { baseGrant, externalGrant, Permission, UserRole } from '@chantia/shared';
 import {
   GetTaskMaterialsQuery,
   PlanTaskMaterialCommand,
@@ -38,5 +38,16 @@ describe('the task materials routes', () => {
       new UpdateTaskMaterialCommand('n', { unitPrice: null }),
       new RemoveTaskMaterialCommand('n'),
     ]);
+  });
+
+  it('withholds prices from an outside party, whatever its stored profile holds', async () => {
+    query.mockClear();
+    const outside = externalGrant({
+      accesses: [{ permissions: Object.values(Permission), allWorksites: false, worksiteIds: ['ws'] }],
+    });
+
+    await controller.find(outside, 'ws');
+
+    expect(query.mock.calls[0]?.[0]).toEqual(new GetTaskMaterialsQuery('ws', false));
   });
 });

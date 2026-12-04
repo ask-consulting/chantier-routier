@@ -5,10 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import {
   grantAllows,
   grantedPermissions,
+  Permission,
   profileNames,
   permissionsForRole,
+  worksitesAllowed,
   type IAccessGrant,
-  type Permission,
 } from '@chantia/shared';
 import { fetchMyAccess } from '../api/auth.api';
 import { useSession } from './session-provider';
@@ -76,4 +77,23 @@ export function useAccountTitle(roleLabel: string): string {
 export function useEveryPermission(permissions: readonly Permission[]): boolean {
   const held = usePermissions();
   return permissions.every((permission) => held.includes(permission));
+}
+
+/**
+ * The permission on every worksite — present and future — not on a list. What
+ * the API asks to create a worksite, for one.
+ */
+export function usePermissionEverywhere(permission: Permission): boolean {
+  const grant = useAccessGrant();
+  return grant !== null && worksitesAllowed(grant, permission) === 'all';
+}
+
+/**
+ * Whether the account holds every permission there is — the administrator's
+ * profile. A hint for the screen only, to offer what it may give: the API
+ * decides, on the profile itself.
+ */
+export function useIsAdministrator(): boolean {
+  const held = usePermissions();
+  return Object.values(Permission).every((permission) => held.includes(permission));
 }

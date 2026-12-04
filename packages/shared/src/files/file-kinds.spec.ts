@@ -11,8 +11,8 @@ describe('file kinds', () => {
     expect(isFileKind(undefined)).toBe(false);
   });
 
-  it('asks to manage the planning to send a plan, nothing more for a photo', () => {
-    expect(uploadPermissionsOf('plan')).toEqual([Permission.PLAN_MANAGE]);
+  it('asks to manage the worksite to send its plan — not the company’s plan library — nothing more for a photo', () => {
+    expect(uploadPermissionsOf('plan')).toEqual([Permission.WORKSITE_MANAGE]);
     expect(uploadPermissionsOf('site_photo')).toEqual([]);
   });
 

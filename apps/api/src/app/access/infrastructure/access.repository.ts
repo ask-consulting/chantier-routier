@@ -3,6 +3,7 @@ import {
   BASE_PROFILES,
   baseProfileFor,
   COMPANY_PRIVILEGES,
+  externalGrant,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -48,9 +49,9 @@ const WITH_HOLDERS = { accesses: { select: { userId: true } } } as const;
 export class AccessRepository implements AccessRepositoryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }> {
+  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }> {
     const [account, accesses] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true } }),
+      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true, kind: true } }),
       this.prisma.userAccess.findMany({
         where: { userId },
         include: { profile: true, worksites: { select: { worksiteId: true } } },
@@ -59,7 +60,7 @@ export class AccessRepository implements AccessRepositoryPort {
     // A deactivated account — or one deleted since its token was signed — may
     // do nothing, whatever accesses are still stored for it.
     if (!account?.active) {
-      return { active: false, grant: { accesses: [] } };
+      return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
     }
     const grant: IAccessGrant = {
       accesses: accesses.map((access) => {
@@ -76,11 +77,14 @@ export class AccessRepository implements AccessRepositoryPort {
         };
       }),
     };
-    return { active: true, grant };
+    // An outside party's grant is cut to the boundary whatever is stored: a row
+    // written past `check` — by hand, by a migration — still opens nothing more.
+    const external = account.kind === 'external';
+    return { active: true, grant: external ? externalGrant(grant) : grant, external };
   }
 
-  async listProfiles(): Promise<IAccessProfile[]> {
-    const rows = await this.prisma.accessProfile.findMany({
+  async listProfiles(tx?: Transaction): Promise<IAccessProfile[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).accessProfile.findMany({
       orderBy: [{ isAdmin: 'desc' }, { name: 'asc' }],
       include: WITH_HOLDERS,
     });
@@ -113,8 +117,29 @@ export class AccessRepository implements AccessRepositoryPort {
     return toProfile(row);
   }
 
-  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
-    const row = await this.prisma.accessProfile.update({
+  /**
+   * Runs `work` on the profile as it is once its row is locked — so what a
+   * change adds is reckoned on what is really there, and two changes of one
+   * profile run one after the other. `null` for an unknown profile (or
+   * another company's: the tenant filter hides it).
+   */
+  async withProfileLocked<T>(
+    id: string,
+    work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const located = await tx.accessProfile.findFirst({ where: { id }, select: { organizationId: true } });
+      if (located) {
+        // Raw SQL escapes the tenant filter: the company is named here too.
+        await tx.$executeRaw`SELECT 1 FROM "public"."access_profiles" WHERE "id" = ${id}::uuid AND "organization_id" = ${located.organizationId}::uuid FOR UPDATE`;
+      }
+      const row = located ? await tx.accessProfile.findFirst({ where: { id }, include: WITH_HOLDERS }) : null;
+      return work(row ? toProfile(row) : null, tx as unknown as Transaction);
+    });
+  }
+
+  async updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile> {
+    const row = await (tx ? prismaOf(tx) : this.prisma).accessProfile.update({
       where: { id },
       data: {
         name: data.name,
@@ -154,8 +179,8 @@ export class AccessRepository implements AccessRepositoryPort {
     return rows.map((row) => row.id);
   }
 
-  async findWorksiteIds(ids: string[]): Promise<string[]> {
-    const rows = await this.prisma.worksite.findMany({
+  async findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).worksite.findMany({
       where: { id: { in: ids }, deletedAt: null },
       select: { id: true },
     });
@@ -167,12 +192,27 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
   }
 
+  async isExternal(userId: string): Promise<boolean> {
+    return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
+  }
+
+  async heldByOutsideParty(profileId: string): Promise<boolean> {
+    const holders = await this.prisma.userAccess.findMany({ where: { profileId }, select: { userId: true } });
+    return (
+      (await this.prisma.user.count({ where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' } })) > 0
+    );
+  }
+
   async holdsProfile(userId: string, profileId: string): Promise<boolean> {
     return (await this.prisma.userAccess.count({ where: { userId, profileId } })) > 0;
   }
 
   async holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean> {
     const db = tx ? prismaOf(tx) : this.prisma;
+    // Staff only: an outside party never acts as one, whatever a row says.
+    if ((await db.user.count({ where: { id: userId, kind: 'staff' } })) === 0) {
+      return false;
+    }
     return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
   }
 
@@ -341,6 +381,8 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
   return tx.user.count({
     where: {
       organizationId,
+      // Staff only: an outside party is never the company's administrator.
+      kind: 'staff',
       active: true,
       passwordHash: { not: null },
       id: { in: holders.map((holder) => holder.userId) },

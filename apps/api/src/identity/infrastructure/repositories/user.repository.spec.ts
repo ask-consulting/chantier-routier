@@ -1,8 +1,10 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { AccessSync } from '@shared/auth';
 import { User } from '../../domain/entities/user.entity';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
+import { WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
 import { UserRepository } from './user.repository';
 
 /**
@@ -44,6 +46,8 @@ const row = (role: UserRole) => ({
   firstName: 'Mohamed',
   lastName: 'Ayari',
   role,
+  kind: 'staff',
+  externalRole: null,
   active: true,
   workerId: null,
   locale: 'fr',
@@ -156,6 +160,24 @@ describe('UserRepository and accesses', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
+  it('never derives an outside party’s accesses from its role', async () => {
+    prisma.user.create.mockResolvedValue({ ...row(UserRole.WORKER), kind: 'external', externalRole: 'engineer' });
+
+    await repository.save(
+      User.create({
+        id: 'u',
+        organizationId: 'org',
+        email: 'moe@bureau.tn',
+        firstName: 'Sana',
+        lastName: 'Mejri',
+        externalRole: ExternalRole.ENGINEER,
+      }),
+    );
+
+    expect(access.fromRole).not.toHaveBeenCalled();
+    expect(prisma.user.create.mock.calls[0]?.[0].data).toMatchObject({ kind: 'external', externalRole: 'engineer' });
+  });
+
   it('forgets the accesses of a deleted account', async () => {
     prisma.user.findUnique.mockResolvedValue({ organizationId: 'org' });
 
@@ -182,5 +204,18 @@ describe('UserRepository and accesses', () => {
     }
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
     expect(access.fromRole).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the worker already has an account — on creation and on a change', async () => {
+    const clash = new Prisma.PrismaClientKnownRequestError('unique', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target: 'uq_app_users_worker_id' },
+    });
+    prisma.user.create.mockRejectedValueOnce(clash);
+    await expect(repository.save(user(UserRole.WORKER))).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
+
+    prisma.user.update.mockRejectedValueOnce(clash);
+    await expect(repository.change('u', { workerId: 'w-2' })).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
   });
 });
