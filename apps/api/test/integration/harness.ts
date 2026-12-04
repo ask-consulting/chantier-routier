@@ -65,7 +65,7 @@ export function harness() {
       select: { userId: true },
     });
     const rows = await base.user.findMany({
-      where: { organizationId, active: true, passwordHash: { not: null }, id: { in: holders.map((h) => h.userId) } },
+      where: { organizationId, kind: 'staff', active: true, person: { passwordHash: { not: null } }, id: { in: holders.map((h) => h.userId) } },
       select: { id: true },
     });
     return rows.map((row) => row.id);
