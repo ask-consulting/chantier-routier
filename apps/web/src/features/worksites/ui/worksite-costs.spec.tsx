@@ -52,6 +52,24 @@ describe('WorksiteCosts', () => {
     expect(await screen.findByText(/3 jours pointés sans taux/)).toBeTruthy();
   });
 
+  it('says how many machines were assigned at no price — a count, not an amount', async () => {
+    mock.onGet('/worksites/ws-1/costs').reply(200, {
+      worksiteId: 'ws-1',
+      laborCost: 0,
+      expensesCost: 0,
+      equipmentCost: 0,
+      actualCost: 0,
+      totalBudget: null,
+      variance: null,
+      unratedDays: 0,
+      unpricedAssignments: 2,
+    });
+    renderWithProviders(<WorksiteCosts worksiteId="ws-1" />);
+
+    expect(await screen.findByText(/2 engins affectés sans prix/)).toBeTruthy();
+    expect(screen.queryByText(/sans taux/)).toBeNull();
+  });
+
   it('shows no variance without a budget', async () => {
     mock.onGet('/worksites/ws-1/costs').reply(200, {
       worksiteId: 'ws-1',

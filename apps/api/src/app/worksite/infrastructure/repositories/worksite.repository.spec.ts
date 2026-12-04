@@ -58,7 +58,16 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     },
     expense: { findMany: vi.fn(async (..._args: unknown[]) => [{ amount: new Prisma.Decimal('150.5') }]) },
     equipmentAssignment: {
-      findMany: vi.fn(async (..._args: unknown[]) => [{ cost: new Prisma.Decimal('1350.500') }]),
+      findMany: vi.fn(async (..._args: unknown[]) => [
+        {
+          cost: new Prisma.Decimal('1350.500'),
+          pricing: { acquisitionMethod: 'short_term_rental', acquisitionDate: '2026-03-01', dailyRate: 450 },
+        },
+        {
+          cost: new Prisma.Decimal('0'),
+          pricing: { acquisitionMethod: 'cash_purchase', acquisitionDate: '2026-03-01', purchasePrice: null },
+        },
+      ]),
     },
   } as unknown as TenantPrismaClient;
 
@@ -68,6 +77,7 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     findUnique,
     upsert,
     clientCount,
+    prisma,
     repository: new WorksiteRepository(prisma),
   };
 }
@@ -160,7 +170,7 @@ describe('WorksiteRepository — the client', () => {
 
 describe('WorksiteRepository — cost inputs', () => {
   it('reads timesheets, expenses and the assignments’ stored costs as plain numbers', async () => {
-    const { repository } = setup();
+    const { repository, prisma } = setup();
 
     const inputs = await repository.findCostInputs('worksite-1');
 
@@ -171,7 +181,17 @@ describe('WorksiteRepository — cost inputs', () => {
     ]);
     expect(inputs.expenses).toEqual([{ amount: 150.5 }]);
     // The cost stored on each assignment — never recomputed at today's rates.
-    expect(inputs.equipment).toEqual([{ cost: 1_350.5 }]);
+    // And whether it was priced at all — from the pricing frozen on the
+    // assignment, never the machine's of today: one booked at « à saisir »
+    // costs 0 and stays counted once the price is entered, until it is repriced.
+    expect(prisma.equipmentAssignment.findMany).toHaveBeenCalledWith({
+      where: { worksiteId: 'worksite-1' },
+      select: { cost: true, pricing: true },
+    });
+    expect(inputs.equipment).toEqual([
+      { cost: 1_350.5, priced: true },
+      { cost: 0, priced: false },
+    ]);
   });
 });
 

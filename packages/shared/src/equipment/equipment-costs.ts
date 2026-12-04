@@ -147,6 +147,24 @@ function withinContract(equipment: EquipmentCostInput, day: string): boolean {
 }
 
 /**
+ * Whether the pricing names what the machine costs: the price and lifetime of
+ * one owned, the payment of one leased, the rate of one hired. Without it the
+ * machine costs 0 — a price still to be entered, not a free machine.
+ */
+export function isPriced(equipment: EquipmentCostInput): boolean {
+  switch (equipment.acquisitionMethod) {
+    case AcquisitionMethod.CASH_PURCHASE:
+    case AcquisitionMethod.CREDIT_PURCHASE:
+      return equipment.purchasePrice != null && equipment.usefulLifeMonths != null;
+    case AcquisitionMethod.LEASING:
+    case AcquisitionMethod.LONG_TERM_RENTAL:
+      return equipment.monthlyPayment != null;
+    case AcquisitionMethod.SHORT_TERM_RENTAL:
+      return equipment.dailyRate != null;
+  }
+}
+
+/**
  * The cost of the machine from `from` to `to`, both included — what an
  * assignment to a worksite adds to that worksite's cost. Summed day by day,
  * so a period that straddles the end of depreciation or of a contract counts

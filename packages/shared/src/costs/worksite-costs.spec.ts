@@ -70,6 +70,17 @@ describe('calculateActualCost', () => {
     expect(result.unratedDays).toBe(2);
   });
 
+  it('counts the machines assigned at no price, without pricing them', () => {
+    const result = calculateActualCost({
+      worksiteId: 'w1',
+      timesheets: [],
+      expenses: [],
+      equipment: [{ cost: 900, priced: true }, { cost: 0, priced: false }, { cost: 300 }],
+    });
+    expect(result.equipmentCost).toBe(1_200);
+    expect(result.unpricedAssignments).toBe(1);
+  });
+
   it('returns a null variance when there is no budget', () => {
     const result = calculateActualCost({
       worksiteId: 'w1',
