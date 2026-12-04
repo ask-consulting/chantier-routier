@@ -81,14 +81,73 @@ export class InvitationRepository implements InvitationRepositoryPort {
     return InvitationMapper.toDomain(row);
   }
 
-  async revokeOutstandingFor(userId: string, at: Date = new Date()): Promise<void> {
+  async revokeOutstandingFor(userId: string, at: Date = new Date(), except?: string): Promise<number> {
     // Expired, not accepted, and the row is kept: it is the audit trail of who
     // invited whom and when. Marking it accepted would make it unusable too —
     // but it would also tell the invitations screen that somebody joined, which
     // is the one thing that screen exists to answer.
-    await this.prisma.invitation.updateMany({
-      where: { userId, acceptedAt: null, expiresAt: { gt: at } },
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { userId, acceptedAt: null, expiresAt: { gt: at }, ...(except ? { id: { not: except } } : {}) },
       data: { expiresAt: at },
+    });
+    return count;
+  }
+
+  async acceptWithPassword(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    passwordHash: string,
+    at: Date,
+  ): Promise<boolean> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // The condition is the check: a cancellation, a resend (a new token),
+        // or a second acceptance that got there first leaves nothing to
+        // match, and nothing is written.
+        const { count } = await tx.invitation.updateMany({
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
+          data: { acceptedAt: at },
+        });
+        if (count !== 1) {
+          return false;
+        }
+        // The account still active at that instant: one deactivated meanwhile
+        // takes no password, opens no session — and the link is not spent.
+        const activated = await tx.user.updateMany({
+          where: { id: userId, active: true },
+          data: { passwordHash, lastLoginAt: at },
+        });
+        if (activated.count !== 1) {
+          throw new NotAccepted();
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof NotAccepted) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.invitation.updateMany({
+        where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
+        data: { tokenHash, expiresAt },
+      });
+      if (count !== 1) {
+        return false;
+      }
+      // Any other link still out for the same person closes in the same
+      // transaction: never two live links, not even for an instant.
+      const { userId } = await tx.invitation.findUniqueOrThrow({ where: { id: invitationId }, select: { userId: true } });
+      await tx.invitation.updateMany({
+        where: { userId, id: { not: invitationId }, acceptedAt: null, expiresAt: { gt: at } },
+        data: { expiresAt: at },
+      });
+      return true;
     });
   }
 
@@ -138,3 +197,6 @@ function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput
     ...status,
   };
 }
+
+/** Rolls the acceptance back: the account was no longer active. */
+class NotAccepted extends Error {}

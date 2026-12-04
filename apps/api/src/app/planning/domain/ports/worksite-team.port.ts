@@ -17,7 +17,8 @@ export interface WorksiteWithPlan {
 /** Who works where. No tenant in any signature: the Prisma layer scopes them. */
 export interface WorksiteTeamPort {
   /** Whoever an access covers the worksite for, with the profile they hold on it. */
-  listMembers(worksiteId: string): Promise<IWorksiteMember[]>;
+  /** `staffOnly`: the company's own accounts, no outside party. */
+  listMembers(worksiteId: string, options?: { staffOnly?: boolean }): Promise<IWorksiteMember[]>;
   /** The ids, among these, of the organization's active accounts. */
   findActiveUserIds(userIds: string[]): Promise<string[]>;
   /** The ids, among these, of the organization's profiles. */

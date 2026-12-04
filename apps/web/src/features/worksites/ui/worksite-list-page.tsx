@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Permission, type IWorksite } from '@chantia/shared';
 import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
-import { Can } from '@/features/auth';
+import { usePermissionEverywhere } from '@/features/auth';
 import { useWorksites } from '../api/worksite.queries';
 import { WORKSITE_STATUS } from '../model/worksite-display';
 import { useWorksiteFilters, type StatusFilter } from '../model/use-worksite-filters';
@@ -24,6 +24,7 @@ export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker
   const t = useTranslations('worksites');
   const tStatus = useTranslations('worksiteStatus');
   const filters = useWorksiteFilters();
+  const canCreate = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
   // One slot for the target, not two booleans, so the drawer can never be
   // asked to both create and edit at once.
   const [editing, setEditing] = useState<IWorksite | null>(null);
@@ -48,14 +49,14 @@ export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
           {data && <span className="text-sm text-fg-muted">{data.total}</span>}
         </div>
-        {/* Hidden for a foreman, who may read worksites but not create one. The
-          * API enforces the same rule; this only spares a pointless 403. */}
-        <Can permission={Permission.WORKSITE_MANAGE}>
+        {/* Shown to whoever manages every worksite: a new worksite is the
+          * company's, and the API asks the same. This only spares a pointless 403. */}
+        {canCreate && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             <CreateIcon className="size-4 shrink-0" aria-hidden />
             {t('create')}
           </Button>
-        </Can>
+        )}
       </header>
 
       {/* Remounted per target (`worksite-1`, or `create`) so the form always
@@ -114,11 +115,11 @@ export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker
           title={t('emptyTitle')}
           description={t('emptyDescription')}
           action={
-            <Can permission={Permission.WORKSITE_MANAGE}>
+            canCreate && (
               <Button variant="primary" onClick={() => setCreating(true)}>
                 {t('create')}
               </Button>
-            </Can>
+            )
           }
         />
       )}

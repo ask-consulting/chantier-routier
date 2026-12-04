@@ -85,6 +85,12 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
         permission: Permission.USER_READ,
       },
       {
+        href: '/settings/externals',
+        key: 'externals',
+        Icon: ClientIcon,
+        permission: Permission.USER_READ,
+      },
+      {
         href: '/settings/invitations',
         key: 'invitations',
         Icon: EmailIcon,

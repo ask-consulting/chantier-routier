@@ -1,11 +1,12 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Locale, needsWorksite, UserRole, type IAccessProfile } from '@chantia/shared';
+import { carriesCompanyPrivilege, Locale, needsWorksite, UserRole, type IAccessProfile } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { useIsAdministrator } from '@/features/auth';
 import { useCreateInvitation, useProfiles } from '../api/invitation.queries';
 
 /**
@@ -77,7 +78,19 @@ export function roleFor(profile: IAccessProfile | undefined): UserRole {
 /** `open`: the profiles are read once the form is shown, not with the list behind it. */
 export function useInviteForm(open = true) {
   const create = useCreateInvitation();
-  const profiles = useProfiles(open);
+  const fetched = useProfiles(open);
+  const administrator = useIsAdministrator();
+  // What this account may give: an administrator, every profile; anybody else,
+  // none that makes an administrator or changes the company (the project
+  // lead's base profile among them). The API refuses the same.
+  const offered = useMemo(
+    () =>
+      administrator
+        ? fetched.data
+        : fetched.data?.filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions)),
+    [administrator, fetched.data],
+  );
+  const profiles = { ...fetched, data: offered };
   const {
     register,
     handleSubmit,

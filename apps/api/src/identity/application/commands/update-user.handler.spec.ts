@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { ExternalRole, UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
-import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
+import {
+  ExternalAccountFieldException,
+  SelfTargetedActionException,
+  UnknownWorkerException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 import { UpdateUserHandler } from './update-user.handler';
 
@@ -63,7 +67,14 @@ function build(user: User, options: { actorIsAdmin?: boolean; underLock?: User }
     }),
   };
 
-  return { handler: new UpdateUserHandler(users, refreshTokens, access), users, refreshTokens, access };
+  const workers = { isCompanyWorker: vi.fn(async (id: string) => id === 'w-1') };
+
+  return {
+    handler: new UpdateUserHandler(users, refreshTokens, access, workers),
+    users,
+    refreshTokens,
+    access,
+  };
 }
 
 describe('UpdateUserHandler — acting on your own account', () => {
@@ -188,6 +199,32 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     expect(access.changed).not.toHaveBeenCalled();
   });
 
+  it('gives an outside party no staff role and no worker record', async () => {
+    const outside = User.create({
+      id: 'moe',
+      organizationId: 'org-1',
+      email: 'moe@bureau.tn',
+      firstName: 'Sana',
+      lastName: 'Mejri',
+      externalRole: ExternalRole.ENGINEER,
+    });
+    const { handler, users } = build(outside);
+
+    await expect(
+      handler.execute(new UpdateUserCommand('moe', { role: UserRole.SITE_MANAGER }, 'me')),
+    ).rejects.toBeInstanceOf(ExternalAccountFieldException);
+    await expect(handler.execute(new UpdateUserCommand('moe', { workerId: 'w-1' }, 'me'))).rejects.toBeInstanceOf(
+      ExternalAccountFieldException,
+    );
+    expect(users.change).not.toHaveBeenCalled();
+
+    // Deactivating one is as for anybody.
+    await expect(handler.execute(new UpdateUserCommand('moe', { active: false }, 'me'))).resolves.toMatchObject({
+      active: false,
+      externalRole: ExternalRole.ENGINEER,
+    });
+  });
+
   it('writes only what was asked: a name, checked once, without the lock', async () => {
     const { handler, users, access } = build(aUser({ id: 'other', role: UserRole.ADMIN }));
 
@@ -218,5 +255,19 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     await expect(
       deactivated.handler.execute(new UpdateUserCommand('me', { active: true }, 'me')),
     ).rejects.toBeInstanceOf(SelfTargetedActionException);
+  });
+
+  it('links an account to a worker of the company only', async () => {
+    const { handler, users } = build(aUser({ id: 'other', role: UserRole.WORKER }));
+
+    await expect(handler.execute(new UpdateUserCommand('other', { workerId: 'elsewhere' }, 'me'))).rejects.toBeInstanceOf(
+      UnknownWorkerException,
+    );
+    expect(users.change).not.toHaveBeenCalled();
+
+    await handler.execute(new UpdateUserCommand('other', { workerId: 'w-1' }, 'me'));
+    // Unlinking needs no check.
+    await handler.execute(new UpdateUserCommand('other', { workerId: null }, 'me'));
+    expect(users.change).toHaveBeenCalledTimes(2);
   });
 });
