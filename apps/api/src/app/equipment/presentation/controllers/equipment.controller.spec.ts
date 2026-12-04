@@ -164,6 +164,10 @@ describe('EquipmentController — requests', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(commandBus.execute).not.toHaveBeenCalled();
 
+    // The way it was acquired clears the prices that no longer fit: money too.
+    await expect(
+      controller.update(onOne, 'eq-1', { acquisitionMethod: AcquisitionMethod.SHORT_TERM_RENTAL }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     // A change with no money in it is not a price.
     await controller.update(onOne, 'eq-1', { designation: 'Pelle CAT' });
     expect(commandBus.execute).toHaveBeenCalledTimes(1);

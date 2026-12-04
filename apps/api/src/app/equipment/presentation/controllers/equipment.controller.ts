@@ -34,8 +34,12 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** What a machine cost, and costs: the company's money. */
+/**
+ * What a machine cost, and costs: the company's money. The way it was acquired
+ * too — changing it clears the prices that no longer fit.
+ */
 const MONEY_FIELDS = [
+  'acquisitionMethod',
   'purchasePrice',
   'residualValue',
   'usefulLifeMonths',

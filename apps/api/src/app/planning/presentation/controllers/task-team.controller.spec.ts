@@ -1,6 +1,8 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, PayMode, UserRole } from '@chantia/shared';
+import { Reflector } from '@nestjs/core';
+import { baseGrant, PayMode, Permission, UserRole } from '@chantia/shared';
+import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import {
   AssignTaskWorkerCommand,
   AttachWorksiteWorkerCommand,
@@ -54,5 +56,15 @@ describe('the task team routes', () => {
       new ChangeTaskWorkerRateCommand('a', { rate: 56000 }, 'u'),
       new ChangeWorksiteWorkerRateCommand('c', { rate: 60000 }, null),
     ]);
+  });
+
+  it('asks budget:read on the worksite to change a rate, as money', () => {
+    const reflector = new Reflector();
+    const proto = TaskTeamController.prototype;
+    for (const route of [proto.changeTaskWorkerRate, proto.changeWorksiteWorkerRate]) {
+      expect(reflector.get(PERMISSIONS_KEY, route)).toEqual([Permission.WORKSITE_MANAGE, Permission.BUDGET_READ]);
+    }
+    expect(reflector.get(WORKSITE_OF_KEY, proto.changeTaskWorkerRate)).toMatchObject({ resource: 'taskWorker' });
+    expect(reflector.get(WORKSITE_OF_KEY, proto.changeWorksiteWorkerRate)).toMatchObject({ resource: 'worksiteWorker' });
   });
 });
