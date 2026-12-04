@@ -9,8 +9,10 @@ import {
   AccountIcon,
   BackIcon,
   ClientIcon,
+  DeliveryIcon,
   EmailIcon,
   MaterialIcon,
+  OrganizationIcon,
   PreferencesIcon,
   RollerIcon,
   WorkerIcon,
@@ -38,8 +40,20 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
   {
     group: 'company',
     entries: [
+      {
+        href: '/settings/organization',
+        key: 'organization',
+        Icon: OrganizationIcon,
+        permission: Permission.ORGANIZATION_READ,
+      },
       { href: '/settings/worksites', key: 'worksites', Icon: WorksiteIcon },
       { href: '/settings/clients', key: 'clients', Icon: ClientIcon, permission: Permission.CLIENT_READ },
+      {
+        href: '/settings/suppliers',
+        key: 'suppliers',
+        Icon: DeliveryIcon,
+        permission: Permission.SUPPLIER_READ,
+      },
     ],
   },
   {
