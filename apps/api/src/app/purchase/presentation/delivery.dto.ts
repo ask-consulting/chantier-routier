@@ -1,0 +1,57 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+import { ICreateDelivery, MAX_QUANTITY, QUANTITY_DECIMALS } from '@chantia/shared';
+
+const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
+
+export class DeliveryLineDto {
+  @ApiProperty({ format: 'uuid', description: 'A line of the order being received' })
+  @IsUUID()
+  orderLineId: string;
+
+  @ApiProperty({ description: 'In the line’s unit, up to three decimals', example: 12.5 })
+  @IsNumber(QUANTITY)
+  @IsPositive()
+  @Max(MAX_QUANTITY)
+  quantity: number;
+}
+
+export class RecordDeliveryDto implements ICreateDelivery {
+  @ApiProperty({ example: '2026-12-05' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  deliveredOn: string;
+
+  @ApiPropertyOptional({ nullable: true, example: 'BL 004512', description: 'As printed on the supplier’s note' })
+  @IsString()
+  @MaxLength(60)
+  @IsOptional()
+  noteNumber?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsString()
+  @MaxLength(2000)
+  @IsOptional()
+  notes?: string | null;
+
+  @ApiProperty({ type: [DeliveryLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => DeliveryLineDto)
+  lines: DeliveryLineDto[];
+}

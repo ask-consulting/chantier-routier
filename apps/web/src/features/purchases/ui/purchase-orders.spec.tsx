@@ -50,7 +50,20 @@ const order: IPurchaseOrder = {
   notes: null,
   cancelledAt: null,
   cancelReason: null,
-  lines: [{ id: 'l-1', materialId: 'gravel', labels: { fr: 'Gravier' }, label: null, unit: MaterialUnit.TONNE, quantity: 12.5 }],
+  closedAt: null,
+  closeReason: null,
+  receiptStatus: 'pending',
+  lines: [
+    {
+      id: 'l-1',
+      materialId: 'gravel',
+      labels: { fr: 'Gravier' },
+      label: null,
+      unit: MaterialUnit.TONNE,
+      quantity: 12.5,
+      receipt: { ordered: 12.5, delivered: 0, remaining: 12.5, status: 'pending' },
+    },
+  ],
 };
 
 let mock: MockAdapter;

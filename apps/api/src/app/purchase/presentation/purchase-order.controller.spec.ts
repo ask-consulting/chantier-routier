@@ -37,10 +37,23 @@ const order = (status = PurchaseOrderStatus.ORDERED): IPurchaseOrder => ({
   notes: null,
   cancelledAt: null,
   cancelReason: null,
+  closedAt: null,
+  closeReason: null,
   lines: [
-    { id: 'l-1', materialId: 'gravel', labels: {}, label: null, unit: MaterialUnit.TONNE, quantity: 12.5, unitPrice: 18333, lineTotal: 229163 },
+    {
+      id: 'l-1',
+      materialId: 'gravel',
+      labels: {},
+      label: null,
+      unit: MaterialUnit.TONNE,
+      quantity: 12.5,
+      unitPrice: 18333,
+      lineTotal: 229163,
+      receipt: { ordered: 12.5, delivered: 0, remaining: 12.5, status: 'pending' },
+    },
   ],
   total: 229163,
+  receiptStatus: 'pending',
 });
 
 const port: PurchaseOrderPort = {
@@ -49,7 +62,7 @@ const port: PurchaseOrderPort = {
   issue: vi.fn(async () => order()),
   findById: vi.fn(async () => order()),
   listForWorksite: vi.fn(async () => [order()]),
-  cancel: vi.fn(async () => order(PurchaseOrderStatus.CANCELLED)),
+  end: vi.fn(async () => order(PurchaseOrderStatus.CANCELLED)),
 };
 
 function controller(): PurchaseOrderController {

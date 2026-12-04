@@ -18,6 +18,8 @@ export class CancelPurchaseOrderCommand {
     public readonly data: ICancelPurchaseOrder,
     /** Decided per worksite, once the order's worksite is known. */
     public readonly withPrices: (worksiteId: string) => boolean,
+    /** Cancel one nothing came for; close one partly delivered. */
+    public readonly ending: 'cancelled' | 'closed' = 'cancelled',
   ) {}
 }
 
