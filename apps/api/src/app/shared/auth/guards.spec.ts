@@ -52,7 +52,7 @@ const GRANTS: Record<string, IAccessGrant> = {
 };
 const grants = {
   grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }),
-  standingOf: vi.fn(async (id: string) => ({ active: true, grant: GRANTS[id] ?? { accesses: [] } })),
+  standingOf: vi.fn(async (id: string) => ({ active: true, grant: GRANTS[id] ?? { accesses: [] }, external: false })),
   changed: vi.fn(),
 };
 const locator = {

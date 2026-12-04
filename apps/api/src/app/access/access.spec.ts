@@ -7,6 +7,7 @@ import {
   AccessWithoutWorksiteException,
   AdminProfileLockedException,
   AdministratorsOnlyException,
+  BeyondExternalBoundaryException,
   LastAdministratorException,
   OwnAccessException,
   ProfileInUseException,
@@ -80,6 +81,24 @@ describe('AccessRepository', () => {
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({ userId: 'u' });
   });
 
+  it('cuts an outside party’s grant to the boundary, whatever is stored', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { allWorksites: true, profile: { isAdmin: true, permissions: [] }, worksites: [] },
+      {
+        allWorksites: false,
+        profile: { isAdmin: false, name: 'MOE', permissions: ['worksite:read', 'budget:read'] },
+        worksites: [{ worksiteId: 'A' }],
+      },
+    ]);
+    prisma.user.findFirst.mockResolvedValue({ active: true, kind: 'external' });
+
+    await expect(repository.loadStanding('u')).resolves.toEqual({
+      active: true,
+      external: true,
+      grant: { accesses: [{ permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['A'], profileName: 'MOE' }] },
+    });
+  });
+
   it.each([
     ['deactivated', { active: false }],
     ['gone — deleted, or of another company: the tenant filter hides it', null],
@@ -89,8 +108,8 @@ describe('AccessRepository', () => {
     ]);
     prisma.user.findFirst.mockResolvedValue(row);
 
-    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] } });
-    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true } });
+    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] }, external: false });
+    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true, kind: true } });
   });
 
   it('lists the profiles, the administrator’s first', async () => {
@@ -406,7 +425,7 @@ describe('AccessController', () => {
     const controller = new AccessController(service as unknown as AccessService);
     const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
-    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant };
+    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false };
 
     await expect(controller.listProfiles()).resolves.toEqual([]);
     await controller.getProfile('p');
@@ -440,6 +459,7 @@ describe('profiles and accesses, the rules', () => {
     findWorksiteIds: vi.fn(),
     isActiveUser: vi.fn(),
     holdsAdministratorProfile: vi.fn(),
+    isExternal: vi.fn(),
     underAdministratorsLock: vi.fn(),
     replaceUserAccesses: vi.fn(),
     syncFromRole: vi.fn(),
@@ -590,6 +610,32 @@ describe('profiles and accesses, the rules', () => {
       await service.setUserAccesses(admin, 'w', [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }]);
       await service.setUserAccesses(admin, 'u', []);
       expect([...activeAdministrators]).toEqual(['w']);
+    });
+
+    it('keeps an outside party within its boundary: named worksites, an outside profile', async () => {
+      repo.isExternal.mockResolvedValue(true);
+      repo.listProfiles.mockResolvedValue([
+        profile({ id: 'admin', isAdmin: true, permissions: Object.values(Permission) }),
+        profile({ id: 'moe', permissions: [Permission.WORKSITE_READ] }),
+        profile({ id: 'chef', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_MANAGE] }),
+      ]);
+
+      for (const accesses of [
+        [{ profileId: 'moe', allWorksites: true, worksiteIds: [] }],
+        [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }],
+        [{ profileId: 'admin', allWorksites: false, worksiteIds: ['A'] }],
+      ]) {
+        await expect(service.setUserAccesses(admin, 'x', accesses)).rejects.toBeInstanceOf(
+          BeyondExternalBoundaryException,
+        );
+      }
+      await expect(
+        service.assign('org', 'x', [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }], { external: true }),
+      ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+
+      await service.setUserAccesses(admin, 'x', [{ profileId: 'moe', allWorksites: false, worksiteIds: ['A'] }]);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
     });
 
     it('lets only an administrator manage an administrator, or make one', async () => {

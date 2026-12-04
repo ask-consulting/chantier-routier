@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { AccessSync } from '@shared/auth';
 import { User } from '../../domain/entities/user.entity';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
@@ -97,6 +97,25 @@ describe('UserRepository and accesses', () => {
     access.keepingAnAdministrator.mockRejectedValueOnce(new Error('last administrator'));
 
     await expect(repository.save(user(UserRole.WORKER))).rejects.toThrow('last administrator');
+  });
+
+  it('never derives an outside party’s accesses from its role', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.upsert.mockResolvedValue({ ...row(UserRole.WORKER), kind: 'external', externalRole: 'engineer' });
+
+    await repository.save(
+      User.create({
+        id: 'u',
+        organizationId: 'org',
+        email: 'moe@bureau.tn',
+        firstName: 'Sana',
+        lastName: 'Mejri',
+        externalRole: ExternalRole.ENGINEER,
+      }),
+    );
+
+    expect(access.fromRole).not.toHaveBeenCalled();
+    expect(prisma.user.upsert.mock.calls[0]?.[0].create).toMatchObject({ kind: 'external', externalRole: 'engineer' });
   });
 
   it('leaves the accesses alone when the role stays', async () => {

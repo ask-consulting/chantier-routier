@@ -72,7 +72,7 @@ describe('JwtAuthGuard', () => {
 
   beforeEach(() => {
     tenant = new TenantContext();
-    standing = { active: true, grant: GRANT };
+    standing = { active: true, grant: GRANT, external: false };
     grants = {
       // Reads the tenant it is called under, as the Prisma extension would.
       standingOf: vi.fn(async (_userId: string) => ({ ...standing, tenant: tenant.current() })),
@@ -99,11 +99,12 @@ describe('JwtAuthGuard', () => {
       role: UserRole.SITE_MANAGER,
       email: 'chef@chantier.fr',
       grant: GRANT,
+      external: false,
     });
   });
 
   it('refuses a deactivated account with a 401, valid token or not — on any route, permission or none', async () => {
-    standing = { active: false, grant: { accesses: [] } };
+    standing = { active: false, grant: { accesses: [] }, external: false };
     const { token } = await issuer.issueAccessToken(CLAIMS);
     const request = withAuthorization(`Bearer ${token}`);
 
