@@ -899,6 +899,10 @@ model WorksiteTask {
   materials     TaskMaterial[]
   timesheets    Timesheet[]
   rateChanges   WorkerRateChange[]
+  /// A task linked to contract items must stay a leaf: its quantities, and
+  /// soon its progress, are its own. A route that adds a line under a task
+  /// refuses one that carries items (form.errors.taskHasContractItems) — see
+  /// contract/task-leaf.sentinel.spec.ts.
   contractItems TaskContractItem[]
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
