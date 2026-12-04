@@ -10,6 +10,19 @@ export class InvalidContractItemException extends DomainException {
   }
 }
 
+/**
+ * A price is set by whoever may see prices: `budget:read` on the worksite.
+ * Refused rather than ignored, so that its author knows it was not taken.
+ */
+export class PriceWithoutBudgetException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Setting a price needs to see the worksite’s prices';
+    super(message, [{ field: 'unitPrice', code: 'form.errors.priceNeedsBudget', message }]);
+  }
+}
+
 /** Two current items of one worksite never share a number. */
 export class ContractItemNumberTakenException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

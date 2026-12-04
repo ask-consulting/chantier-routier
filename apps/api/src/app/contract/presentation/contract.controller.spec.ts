@@ -23,6 +23,7 @@ import {
 import {
   ContractItemInUseException,
   DuplicateContractItemShareException,
+  PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
@@ -99,7 +100,6 @@ const shares = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600 }] };
 
 const itemRoutes = {
   list: (g: IAccessGrant) => controller().list(g, 'ws-1').then((items) => items[0]!),
-  create: (g: IAccessGrant) => controller().create('org-1', g, 'ws-1', newItem),
   update: (g: IAccessGrant) => controller().update(g, 'ci-1', { label: 'Grave 0/31,5' }),
 };
 const shareRoutes = {
@@ -129,6 +129,10 @@ describe('ContractController — money', () => {
     expect(await run(manager)).toHaveProperty('unitPrice', 42_000);
   });
 
+  it('create: returns the item it wrote, prices and all, to whoever may write one', async () => {
+    expect(await controller().create('org-1', manager, 'ws-1', newItem)).toHaveProperty('contractValue', 77_700_000);
+  });
+
   it('withholds the prices when budget:read covers another worksite only', async () => {
     const elsewhere: IAccessGrant = {
       accesses: [
@@ -140,12 +144,16 @@ describe('ContractController — money', () => {
     expect(await shareRoutes.tasks(elsewhere)).not.toHaveProperty('unitPrice');
   });
 
-  it('never lets a change rewrite a price its author was not shown', async () => {
-    await controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 });
-    expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ label: 'Grave', unitPrice: undefined });
+  it('refuses a price from whoever may not see prices — on creation and on change alike', async () => {
+    await expect(controller().create('org-1', foreman, 'ws-1', newItem)).rejects.toBeInstanceOf(PriceWithoutBudgetException);
+    await expect(controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
+      PriceWithoutBudgetException,
+    );
+    expect(port.createItem).not.toHaveBeenCalled();
+    expect(port.updateItem).not.toHaveBeenCalled();
 
     await controller().update(manager, 'ci-1', { unitPrice: 43_000 });
-    expect(port.updateItem.mock.calls[1]?.[1]).toEqual({ unitPrice: 43_000 });
+    expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ unitPrice: 43_000 });
   });
 });
 

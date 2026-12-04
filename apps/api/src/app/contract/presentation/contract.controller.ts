@@ -41,6 +41,7 @@ export class ContractController {
   @Post('worksites/:worksiteId/contract-items')
   @RequirePermissions(Permission.CONTRACT_MANAGE)
   @ApiOperation({ summary: 'Add an item to the schedule, after the last one', description: PRICES })
+  @ApiResponse({ status: 400, description: 'A price, without `budget:read` on the worksite' })
   @ApiResponse({ status: 409, description: 'Another item of the worksite has this number' })
   create(
     @CurrentUser('organizationId') organizationId: string,
@@ -56,7 +57,8 @@ export class ContractController {
   @Patch('contract-items/:id')
   @WorksiteOf('contractItem')
   @RequirePermissions(Permission.CONTRACT_MANAGE)
-  @ApiOperation({ summary: 'Change an item', description: `${PRICES} The price is left alone without it.` })
+  @ApiOperation({ summary: 'Change an item', description: `${PRICES} Changing the price needs it too.` })
+  @ApiResponse({ status: 400, description: 'A price, without `budget:read` on the worksite' })
   @ApiResponse({ status: 409, description: 'Another item of the worksite has this number' })
   update(
     @CurrentUser('grant') grant: IAccessGrant,

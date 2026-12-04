@@ -63,7 +63,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
   @IsOptional()
   unit?: string;
 
-  @ApiPropertyOptional({ description: 'Ignored without `budget:read` on the worksite' })
+  @ApiPropertyOptional({ description: 'Refused without `budget:read` on the worksite' })
   @IsMoney()
   @Min(0)
   @IsOptional()

@@ -3,7 +3,12 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import { IContractItem, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
-import { ContractItemInUseException, TaskNotLeafException, UnknownContractItemException } from '../domain/contract.exceptions';
+import {
+  ContractItemInUseException,
+  PriceWithoutBudgetException,
+  TaskNotLeafException,
+  UnknownContractItemException,
+} from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
 import {
   CreateContractItemCommand,
@@ -46,6 +51,10 @@ export class CreateContractItemHandler implements ICommandHandler<CreateContract
   constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
 
   async execute({ organizationId, worksiteId, data, withPrices }: CreateContractItemCommand): Promise<IContractItem> {
+    // An item has a price: only whoever may see prices writes one.
+    if (!withPrices) {
+      throw new PriceWithoutBudgetException();
+    }
     return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(data)), withPrices);
   }
 }
@@ -59,10 +68,12 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     if (!existing) {
       throw new ResourceNotFoundException('ContractItem', id);
     }
-    // Money is changed only by whoever may see it: a foreman's PATCH never
-    // rewrites a price he was not shown.
-    const allowed = withPrices(existing.worksiteId) ? data : { ...data, unitPrice: undefined };
-    return item(await this.contract.updateItem(id, tidyItem(allowed)), withPrices(existing.worksiteId));
+    const prices = withPrices(existing.worksiteId);
+    // Money is changed only by whoever may see it — refused, not ignored.
+    if (data.unitPrice !== undefined && !prices) {
+      throw new PriceWithoutBudgetException();
+    }
+    return item(await this.contract.updateItem(id, tidyItem(data)), prices);
   }
 }
 
