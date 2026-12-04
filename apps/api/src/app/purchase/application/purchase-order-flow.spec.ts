@@ -3,6 +3,8 @@ import { IPurchaseOrder, MaterialUnit, PurchaseOrderStatus } from '@chantia/shar
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   PurchaseOrderAlreadyCancelledException,
+  PurchaseOrderDeliveredException,
+  PurchaseOrderNotDeliveredException,
   UnknownOrderMaterialException,
   UnknownSupplierException,
 } from '../domain/purchase-order.exceptions';
@@ -11,7 +13,13 @@ import { PurchaseOrderPort } from '../domain/purchase-order.port';
 import { CancelPurchaseOrderHandler, GetPurchaseOrderHandler, IssuePurchaseOrderHandler } from './purchase-order.handlers';
 import { CancelPurchaseOrderCommand, GetPurchaseOrderQuery, IssuePurchaseOrderCommand } from './purchase-order.messages';
 
-const stored = { id: 'po-1', worksiteId: 'ws-1', status: PurchaseOrderStatus.ORDERED, lines: [] } as unknown as IPurchaseOrder;
+const stored = {
+  id: 'po-1',
+  worksiteId: 'ws-1',
+  status: PurchaseOrderStatus.ORDERED,
+  receiptStatus: 'pending',
+  lines: [],
+} as unknown as IPurchaseOrder;
 
 function port(overrides: Partial<PurchaseOrderPort> = {}): PurchaseOrderPort {
   return {
@@ -22,7 +30,7 @@ function port(overrides: Partial<PurchaseOrderPort> = {}): PurchaseOrderPort {
     issue: vi.fn(async () => stored),
     findById: vi.fn(async () => stored),
     listForWorksite: vi.fn(async () => []),
-    cancel: vi.fn(async () => ({ ...stored, status: PurchaseOrderStatus.CANCELLED })),
+    end: vi.fn(async (..._args: unknown[]) => ({ ...stored, status: PurchaseOrderStatus.CANCELLED })),
     ...overrides,
   };
 }
@@ -70,20 +78,39 @@ describe('IssuePurchaseOrderHandler', () => {
 });
 
 describe('CancelPurchaseOrderHandler', () => {
-  const cancel = (orders: PurchaseOrderPort) =>
-    new CancelPurchaseOrderHandler(orders).execute(new CancelPurchaseOrderCommand('po-1', 'u-1', { reason: ' Doublon ' }, () => true));
+  const end = (orders: PurchaseOrderPort, ending: 'cancelled' | 'closed' = 'cancelled') =>
+    new CancelPurchaseOrderHandler(orders).execute(
+      new CancelPurchaseOrderCommand('po-1', 'u-1', { reason: ' Doublon ' }, () => true, ending),
+    );
+  const cancel = (orders: PurchaseOrderPort) => end(orders);
+  const delivered = { ...stored, receiptStatus: 'partial' } as IPurchaseOrder;
 
   it('records who cancelled and why, trimmed', async () => {
     const orders = port();
     await cancel(orders);
-    expect(orders.cancel).toHaveBeenCalledWith('po-1', expect.objectContaining({ byId: 'u-1', reason: 'Doublon' }));
+    expect(orders.end).toHaveBeenCalledWith('po-1', 'cancelled', expect.objectContaining({ byId: 'u-1', reason: 'Doublon' }));
+  });
+
+  it('closes, not cancels, an order something arrived for — and the reverse', async () => {
+    await expect(cancel(port({ findById: vi.fn(async () => delivered) }))).rejects.toThrow(PurchaseOrderDeliveredException);
+    await expect(end(port(), 'closed')).rejects.toThrow(PurchaseOrderNotDeliveredException);
+
+    const orders = port({ findById: vi.fn(async () => delivered) });
+    await end(orders, 'closed');
+    expect(orders.end).toHaveBeenCalledWith('po-1', 'closed', expect.objectContaining({ reason: 'Doublon' }));
+  });
+
+  it('refuses to end a closed order', async () => {
+    await expect(
+      end(port({ findById: vi.fn(async () => ({ ...delivered, status: PurchaseOrderStatus.CLOSED })) }), 'closed'),
+    ).rejects.toThrow(PurchaseOrderAlreadyCancelledException);
   });
 
   it('refuses to cancel twice, and when another cancellation won the race', async () => {
     await expect(cancel(port({ findById: vi.fn(async () => ({ ...stored, status: PurchaseOrderStatus.CANCELLED })) }))).rejects.toThrow(
       PurchaseOrderAlreadyCancelledException,
     );
-    await expect(cancel(port({ cancel: vi.fn(async () => null) }))).rejects.toThrow(PurchaseOrderAlreadyCancelledException);
+    await expect(cancel(port({ end: vi.fn(async () => null) }))).rejects.toThrow(PurchaseOrderAlreadyCancelledException);
   });
 
   it('answers 404 for an unknown order', async () => {

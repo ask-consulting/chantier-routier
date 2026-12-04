@@ -58,6 +58,8 @@ export function toPurchaseOrder(row: Row): IPurchaseOrder {
     notes: row.notes,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     cancelReason: row.cancelReason,
+    closedAt: row.closedAt?.toISOString() ?? null,
+    closeReason: row.closeReason,
     lines,
     total: purchaseOrderTotal(lines),
     receiptStatus: orderReceipt(lines.map((line) => line.receipt)),
@@ -143,11 +145,21 @@ export class PurchaseOrderRepository implements PurchaseOrderPort {
     return rows.map(toPurchaseOrder);
   }
 
-  async cancel(id: string, change: { byId: string; reason: string; at: Date }): Promise<IPurchaseOrder | null> {
-    // `updateMany` on the status too: of two cancellations racing, one wins.
+  async end(
+    id: string,
+    ending: 'cancelled' | 'closed',
+    change: { byId: string; reason: string; at: Date },
+  ): Promise<IPurchaseOrder | null> {
+    // `updateMany` on the status and the deliveries too: of two racing, one wins.
     const { count } = await this.prisma.purchaseOrder.updateMany({
-      where: { id, status: 'ordered' },
-      data: { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason },
+      where:
+        ending === 'cancelled'
+          ? { id, status: 'ordered', deliveries: { none: {} } }
+          : { id, status: 'ordered', deliveries: { some: {} } },
+      data:
+        ending === 'cancelled'
+          ? { status: 'cancelled', cancelledAt: change.at, cancelledById: change.byId, cancelReason: change.reason }
+          : { status: 'closed', closedAt: change.at, closedById: change.byId, closeReason: change.reason },
     });
     return count === 0 ? null : this.findById(id);
   }

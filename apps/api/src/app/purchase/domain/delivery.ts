@@ -22,6 +22,11 @@ export class NewDelivery {
     public readonly lines: readonly { orderLineId: string; quantity: number }[],
   ) {}
 
+  /** Tomorrow, `YYYY-MM-DD`, on the company's clock. */
+  static latestDay(now: Date, timeZone = 'Africa/Tunis'): string {
+    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() + 24 * 3600 * 1000));
+  }
+
   /** @throws DeliveryOnCancelledOrderException, InvalidDeliveryException */
   static create(props: {
     id: string;
@@ -32,13 +37,18 @@ export class NewDelivery {
     notes?: string | null;
     receivedById: string;
     lines: readonly { orderLineId: string; quantity: number }[];
+    now?: Date;
   }): NewDelivery {
     const { order } = props;
-    if (order.status === PurchaseOrderStatus.CANCELLED) {
+    if (order.status !== PurchaseOrderStatus.ORDERED) {
       throw new DeliveryOnCancelledOrderException();
     }
     if (!DAY.test(props.deliveredOn) || Number.isNaN(Date.parse(`${props.deliveredOn}T00:00:00Z`))) {
       throw new InvalidDeliveryException('deliveredOn', 'Not a date');
+    }
+    // A day of slack, on Tunis time: a note dated tomorrow happens, next week does not.
+    if (props.deliveredOn > NewDelivery.latestDay(props.now ?? new Date())) {
+      throw new InvalidDeliveryException('deliveredOn', 'Not in the future');
     }
     if (props.lines.length === 0) {
       throw new InvalidDeliveryException('lines', 'A delivery brings at least one line');

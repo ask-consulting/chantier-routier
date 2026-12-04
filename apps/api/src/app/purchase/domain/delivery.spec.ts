@@ -15,6 +15,7 @@ const base = {
   organizationId: 'org-1',
   order,
   deliveredOn: '2026-12-05',
+  now: new Date('2026-12-05T10:00:00Z'),
   receivedById: 'u-1',
   lines: [{ orderLineId: 'l-1', quantity: 12.5 }],
 };
@@ -27,6 +28,19 @@ describe('NewDelivery', () => {
 
   it('accepts more than ordered — the receipt will say so', () => {
     expect(() => NewDelivery.create({ ...base, lines: [{ orderLineId: 'l-1', quantity: 9999 }] })).not.toThrow();
+  });
+
+  it('refuses a date beyond tomorrow, on Tunis time', () => {
+    // 23:30 UTC on 4 December is already the 5th in Tunis: the 6th is still allowed, not the 7th.
+    const now = new Date('2026-12-04T23:30:00Z');
+    expect(() => NewDelivery.create({ ...base, deliveredOn: '2026-12-06', now })).not.toThrow();
+    expect(() => NewDelivery.create({ ...base, deliveredOn: '2026-12-07', now })).toThrow(InvalidDeliveryException);
+  });
+
+  it('refuses a closed order: nothing more is expected', () => {
+    expect(() => NewDelivery.create({ ...base, order: { ...order, status: PurchaseOrderStatus.CLOSED } })).toThrow(
+      DeliveryOnCancelledOrderException,
+    );
   });
 
   it('refuses a cancelled order', () => {

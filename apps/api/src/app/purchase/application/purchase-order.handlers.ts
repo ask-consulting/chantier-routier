@@ -6,6 +6,8 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { NewPurchaseOrder } from '../domain/purchase-order';
 import {
   PurchaseOrderAlreadyCancelledException,
+  PurchaseOrderDeliveredException,
+  PurchaseOrderNotDeliveredException,
   UnknownOrderMaterialException,
   UnknownSupplierException,
 } from '../domain/purchase-order.exceptions';
@@ -68,25 +70,36 @@ export class IssuePurchaseOrderHandler implements ICommandHandler<IssuePurchaseO
   }
 }
 
-/** Never a deletion: the order keeps its number, and says who cancelled it and why. */
+/**
+ * Never a deletion: the order keeps its number, and says who ended it and why.
+ * Cancelled while nothing came; closed once something did — the deliveries
+ * stay on record, the rest is no longer expected.
+ */
 @CommandHandler(CancelPurchaseOrderCommand)
 export class CancelPurchaseOrderHandler implements ICommandHandler<CancelPurchaseOrderCommand> {
   constructor(@Inject(PURCHASE_ORDER_PORT) private readonly orders: PurchaseOrderPort) {}
 
-  async execute({ id, userId, data, withPrices }: CancelPurchaseOrderCommand): Promise<IPurchaseOrder> {
+  async execute({ id, userId, data, withPrices, ending }: CancelPurchaseOrderCommand): Promise<IPurchaseOrder> {
     const order = await this.orders.findById(id);
     if (!order) {
       throw new ResourceNotFoundException('PurchaseOrder', id);
     }
-    if (order.status === PurchaseOrderStatus.CANCELLED) {
+    if (order.status !== PurchaseOrderStatus.ORDERED) {
       throw new PurchaseOrderAlreadyCancelledException();
     }
-    const cancelled = await this.orders.cancel(id, { byId: userId, reason: data.reason.trim(), at: new Date() });
-    if (!cancelled) {
-      // Another cancellation got there between the read and the write.
+    const delivered = order.receiptStatus !== 'pending';
+    if (ending === 'cancelled' && delivered) {
+      throw new PurchaseOrderDeliveredException();
+    }
+    if (ending === 'closed' && !delivered) {
+      throw new PurchaseOrderNotDeliveredException();
+    }
+    const ended = await this.orders.end(id, ending, { byId: userId, reason: data.reason.trim(), at: new Date() });
+    if (!ended) {
+      // Ended by someone else, or a first delivery came, between the read and the write.
       throw new PurchaseOrderAlreadyCancelledException();
     }
-    return shown(cancelled, withPrices(cancelled.worksiteId));
+    return shown(ended, withPrices(ended.worksiteId));
   }
 }
 

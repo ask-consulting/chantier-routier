@@ -1,3 +1,10 @@
+-- Partly delivered, an order is no longer cancelled but closed: what came
+-- stays on record, the rest is no longer expected.
+ALTER TYPE "public"."purchase_order_status" ADD VALUE 'closed';
+ALTER TABLE "public"."purchase_orders" ADD COLUMN "closed_at" TIMESTAMP(3),
+ADD COLUMN "closed_by_id" UUID,
+ADD COLUMN "close_reason" TEXT;
+
 -- What arrived on site against a purchase order, counted by whoever received
 -- it, line by line. Quantities only: prices stay on the order.
 CREATE TABLE "public"."deliveries" (
@@ -25,6 +32,7 @@ CREATE TABLE "public"."delivery_lines" (
     CONSTRAINT "ck_delivery_lines_quantity_positive" CHECK ("quantity" > 0)
 );
 
+CREATE INDEX "ix_deliveries_organization_id" ON "public"."deliveries"("organization_id");
 CREATE INDEX "ix_deliveries_worksite_id" ON "public"."deliveries"("worksite_id");
 CREATE INDEX "ix_deliveries_purchase_order_id" ON "public"."deliveries"("purchase_order_id");
 CREATE INDEX "ix_delivery_lines_organization_id" ON "public"."delivery_lines"("organization_id");
