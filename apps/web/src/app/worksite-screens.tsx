@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Card, CardBody } from '@/shared/ui';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { WorksiteEquipment } from '@/features/equipment';
-import { TaskMaterials } from '@/features/materials';
+import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import {
   CurrentWorksite,
   WorksiteHome,
@@ -13,6 +13,7 @@ import {
   currentPhaseIndex,
 } from '@/features/my-worksites';
 import { WorksitePlanning } from '@/features/planning';
+import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
 
@@ -95,6 +96,19 @@ export function MaterialsScreen() {
               />
             </CardBody>
           </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function PurchasesScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('purchases')} name={worksite.name}>
+          <PurchaseOrders worksiteId={worksite.id} MaterialPicker={MaterialPicker} />
         </Section>
       )}
     </CurrentWorksite>
