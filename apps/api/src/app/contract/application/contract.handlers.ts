@@ -89,7 +89,7 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     }
     const quantity = data.contractQuantity ?? existing.contractQuantity;
     if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
-      // Without the prices, the price is not to be guessed from the refusal.
+      // The amount is named only to whoever reads the prices.
       throw prices ? new ItemValueTooLargeException() : new InvalidContractItemException('contractQuantity', 'form.errors.invalid');
     }
     // The past does not move: once measured, the price and the contract's
