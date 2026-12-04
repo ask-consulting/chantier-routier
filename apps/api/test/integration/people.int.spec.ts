@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
-import { PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
+import { SwitchAccountCommand } from '../../src/identity/application/commands/switch-account.command';
+import { SwitchAccountHandler } from '../../src/identity/application/commands/switch-account.handler';
+import { InvalidRefreshTokenException, PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { RefreshToken } from '../../src/identity/domain/entities/refresh-token.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { RefreshTokenRepository } from '../../src/identity/infrastructure/repositories/refresh-token.repository';
@@ -193,6 +195,36 @@ describe('a person with accounts in two companies', () => {
       const opened = await h.as(a.organizationId, () => h.users.openAccountOfPerson(personId, atB, new Date()));
       expect(opened).toMatchObject({ id: atB, organizationId: b.organizationId });
       expect((await h.base.user.findUniqueOrThrow({ where: { id: atB } })).lastUsedAt).not.toBeNull();
+    });
+
+    it('leaves the request in its own company: after opening B’s account, the next query still sees A only', async () => {
+      const { a, personId, atA, atB } = await joinedInBoth();
+
+      await h.as(a.organizationId, async () => {
+        await h.users.openAccountOfPerson(personId, atB, new Date());
+        // Same request, after the switch's read: A's filter again.
+        expect(await h.users.findById(atA.id)).not.toBeNull();
+        expect(await h.users.findById(atB)).toBeNull();
+      });
+    });
+
+    it('refuses a switch made with someone else’s refresh token — end to end, nothing changes', async () => {
+      const { a, atA, atB } = await joinedInBoth();
+      const stranger = (await h.company([{ role: UserRole.ADMIN }])).accounts[0]!;
+      const theirs = await tokens.save(liveToken(stranger.id));
+      const switching = new SwitchAccountHandler(
+        h.users,
+        tokens,
+        { hashToken: (clear: string) => clear } as never,
+        { issueFor: async () => ({}) } as never,
+      );
+
+      await expect(
+        h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, theirs.tokenHash, null))),
+      ).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+      // The stranger's session lives on; B was not opened.
+      expect((await h.base.refreshToken.findUniqueOrThrow({ where: { id: theirs.id } })).revokedAt).toBeNull();
+      expect((await h.base.user.findUniqueOrThrow({ where: { id: atB } })).lastUsedAt).toBeNull();
     });
 
     it('never opens a deactivated account, one not joined, or another person’s', async () => {

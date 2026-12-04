@@ -884,10 +884,13 @@ describe('switching to another of one’s accounts (PR 2b)', () => {
     const { refreshToken } = await twoCompanies();
     await h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null));
 
-    // Used once already: switching again with it does nothing.
+    // Used once already: switching again with it is a reuse — every session of A ends, as on /auth/refresh.
+    await h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, null));
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
     await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null))).rejects.toBeInstanceOf(
       InvalidRefreshTokenException,
     );
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
     await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', 'forged', null))).rejects.toBeInstanceOf(
       InvalidRefreshTokenException,
     );
