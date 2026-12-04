@@ -50,7 +50,11 @@ const GRANTS: Record<string, IAccessGrant> = {
   lead: { accesses: [{ permissions: ROLE_PERMISSIONS[UserRole.SITE_MANAGER], allWorksites: true, worksiteIds: [] }] },
   foreman: { accesses: [{ permissions: ROLE_PERMISSIONS[UserRole.FOREMAN], allWorksites: false, worksiteIds: [A] }] },
 };
-const grants = { grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }) };
+const grants = {
+  grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }),
+  standingOf: vi.fn(async (id: string) => ({ active: true, grant: GRANTS[id] ?? { accesses: [] } })),
+  changed: vi.fn(),
+};
 const locator = {
   worksiteOf: vi.fn(async (resource: string, id: string) =>
     resource === 'worksite'
