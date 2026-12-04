@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@nestjs/cqrs';
 import { Locale, UserRole } from '@chantia/shared';
 import { AccessSync } from '@shared/auth';
+import { WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { OrganizationRepositoryPort } from '../../domain/ports/organization-repository.port';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
 import { InviteUserCommand } from './invite-user.command';
+import { UnknownWorkerException } from '../../domain/exceptions/identity.exceptions';
 import { InviteUserHandler } from './invite-user.handler';
 
 /**
@@ -19,12 +21,15 @@ const organizations = { findById: vi.fn() };
 const issuer = { issueFor: vi.fn() };
 const events = { publish: vi.fn() };
 const access = { fromRole: vi.fn(), forget: vi.fn(), check: vi.fn(), assign: vi.fn(), assertMayManage: vi.fn() };
+/** Worker « w-1 » is the company's; any other id is not. */
+const workers = { isCompanyWorker: vi.fn(async (id: string) => id === 'w-1') };
 const handler = new InviteUserHandler(
   users as unknown as UserRepositoryPort,
   organizations as unknown as OrganizationRepositoryPort,
   issuer as unknown as InvitationIssuer,
   events as unknown as EventBus,
   access as unknown as AccessSync,
+  workers as unknown as WorkerLookup,
 );
 
 const data = {
@@ -38,6 +43,8 @@ const ACCESSES = [{ profileId: 'sec', allWorksites: false, worksiteIds: ['rr'] }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  workers.isCompanyWorker.mockImplementation(async (id: string) => id === 'w-1');
+  access.assertMayManage.mockResolvedValue(undefined);
   users.findByEmail.mockResolvedValue(null);
   organizations.findById.mockResolvedValue({ id: 'org', name: 'Batimed' });
   issuer.issueFor.mockResolvedValue({ invitationPath: '/invitation/t', expiresAt: new Date() });
@@ -82,5 +89,15 @@ describe('InviteUserHandler and accesses', () => {
     ).rejects.toThrow('administrators only');
     expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, { role: UserRole.WORKER, accesses: ACCESSES });
     expect(users.save).not.toHaveBeenCalled();
+  });
+
+  it('links the account to a worker of the company only — another company’s reads as unknown', async () => {
+    await expect(
+      handler.execute(new InviteUserCommand('org', { ...data, workerId: 'elsewhere' }, 'me')),
+    ).rejects.toBeInstanceOf(UnknownWorkerException);
+    expect(users.save).not.toHaveBeenCalled();
+
+    const { user } = await handler.execute(new InviteUserCommand('org', { ...data, workerId: 'w-1' }, 'me'));
+    expect(user.workerId).toBe('w-1');
   });
 });

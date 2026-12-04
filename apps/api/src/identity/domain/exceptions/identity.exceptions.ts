@@ -131,3 +131,23 @@ export class WeakPasswordException extends DomainException {
     super(errors[0]?.message ?? 'Password does not meet the security policy', errors);
   }
 }
+
+/** The worker named is not one of the company's — another company's, deleted, or none. */
+export class UnknownWorkerException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Not a worker of the company';
+    super(message, [{ field: 'workerId', code: 'users.errors.unknownWorker', message }]);
+  }
+}
+
+/** A worker has one account at most: this one is linked to another already. */
+export class WorkerAlreadyLinkedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This worker already has an account';
+    super(message, [{ field: 'workerId', code: 'users.errors.workerLinked', message }]);
+  }
+}

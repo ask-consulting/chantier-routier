@@ -1,8 +1,10 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Locale, UserRole } from '@chantia/shared';
 import { AccessSync } from '@shared/auth';
 import { User } from '../../domain/entities/user.entity';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
+import { WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
 import { UserRepository } from './user.repository';
 
 /**
@@ -182,5 +184,18 @@ describe('UserRepository and accesses', () => {
     }
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
     expect(access.fromRole).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the worker already has an account — on creation and on a change', async () => {
+    const clash = new Prisma.PrismaClientKnownRequestError('unique', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target: 'uq_app_users_worker_id' },
+    });
+    prisma.user.create.mockRejectedValueOnce(clash);
+    await expect(repository.save(user(UserRole.WORKER))).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
+
+    prisma.user.update.mockRejectedValueOnce(clash);
+    await expect(repository.change('u', { workerId: 'w-2' })).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
   });
 });

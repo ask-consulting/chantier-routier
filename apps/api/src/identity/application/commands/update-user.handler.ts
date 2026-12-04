@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -11,7 +12,10 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
+import {
+  SelfTargetedActionException,
+  UnknownWorkerException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
 @CommandHandler(UpdateUserCommand)
@@ -22,6 +26,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT)
     private readonly refreshTokens: RefreshTokenRepositoryPort,
     @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+    @Inject(WORKER_LOOKUP) private readonly workers: WorkerLookup,
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
@@ -47,6 +52,10 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       throw new SelfTargetedActionException(
         isDeactivated ? 'deactivate' : 'change the role of',
       );
+    }
+
+    if (data.workerId && !(await this.workers.isCompanyWorker(data.workerId))) {
+      throw new UnknownWorkerException();
     }
 
     // Only an administrator manages an administrator, or makes one — checked
