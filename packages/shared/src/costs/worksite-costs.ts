@@ -21,6 +21,8 @@ export interface ExpenseCost {
  */
 export interface EquipmentAssignmentCost {
   cost: number;
+  /** False when the agreed pricing had no price (`isPriced`): its cost of 0 is short. */
+  priced?: boolean;
 }
 
 export interface CalculateActualCostInput {
@@ -79,5 +81,6 @@ export function calculateActualCost(input: CalculateActualCostInput): IWorksiteC
     totalBudget,
     variance: totalBudget === null ? null : totalBudget - actualCost,
     unratedDays: input.timesheets.filter((day) => day.present && day.rate === null).length,
+    unpricedAssignments: (input.equipment ?? []).filter((a) => a.priced === false).length,
   };
 }

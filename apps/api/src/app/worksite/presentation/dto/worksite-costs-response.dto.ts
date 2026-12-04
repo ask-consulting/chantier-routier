@@ -13,6 +13,8 @@ export class WorksiteCostsResponseDto implements IWorksiteCosts {
   @ApiProperty({ nullable: true }) totalBudget: number | null;
   @ApiProperty({ nullable: true, description: 'totalBudget - actualCost' }) variance: number | null;
   @ApiProperty({ description: 'Days worked at no rate yet: counted 0 in laborCost' }) unratedDays: number;
+  @ApiProperty({ description: 'Machines assigned at no price yet: counted 0 in equipmentCost' })
+  unpricedAssignments: number;
 
   static fromDomain(costs: IWorksiteCosts): WorksiteCostsResponseDto {
     const dto = new WorksiteCostsResponseDto();
@@ -24,6 +26,7 @@ export class WorksiteCostsResponseDto implements IWorksiteCosts {
     dto.totalBudget = costs.totalBudget;
     dto.variance = costs.variance;
     dto.unratedDays = costs.unratedDays;
+    dto.unpricedAssignments = costs.unpricedAssignments;
     return dto;
   }
 }

@@ -7,6 +7,7 @@ import {
   equipmentCostOverPeriod,
   equipmentAvailability,
   equipmentDailyCost,
+  isPriced,
   netBookValue,
   periodsOverlap,
   type EquipmentCostInput,
@@ -151,5 +152,20 @@ describe('periods', () => {
     // An owned machine's lifetime does not end its availability: it still
     // works, it just stops costing.
     expect(equipmentAvailability(excavator)).toEqual({ from: '2026-01-01', until: null });
+  });
+});
+
+describe('isPriced', () => {
+  it('asks each kind of machine for what it is paid by', () => {
+    expect(isPriced(excavator)).toBe(true);
+    expect(isPriced({ ...excavator, purchasePrice: null })).toBe(false);
+    expect(isPriced({ ...excavator, usefulLifeMonths: null })).toBe(false);
+    const lease = { acquisitionMethod: AcquisitionMethod.LEASING, acquisitionDate: '2026-01-01' };
+    expect(isPriced(lease)).toBe(false);
+    expect(isPriced({ ...lease, monthlyPayment: 3_000 })).toBe(true);
+    expect(isPriced({ ...lease, acquisitionMethod: AcquisitionMethod.LONG_TERM_RENTAL, monthlyPayment: 0 })).toBe(true);
+    const hire = { acquisitionMethod: AcquisitionMethod.SHORT_TERM_RENTAL, acquisitionDate: '2026-01-01' };
+    expect(isPriced(hire)).toBe(false);
+    expect(isPriced({ ...hire, dailyRate: 450 })).toBe(true);
   });
 });
