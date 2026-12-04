@@ -1,6 +1,5 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { UserRole } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
@@ -12,10 +11,7 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import {
-  LastAdminException,
-  SelfTargetedActionException,
-} from '../../domain/exceptions/identity.exceptions';
+import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
 @CommandHandler(UpdateUserCommand)
@@ -40,8 +36,6 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     }
 
     const isDeactivated = data.active === false;
-    /** The target ends up without the admin role — demoted, whatever it held before. */
-    const losesAdmin = data.role !== undefined && data.role !== UserRole.ADMIN;
     /** Any self-inflicted role change, in either direction. Resending the same role is a no-op. */
     const changesOwnRole = data.role !== undefined && data.role !== user.role;
 
@@ -55,16 +49,23 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       );
     }
 
-    if (user.role === UserRole.ADMIN && user.active && (losesAdmin || isDeactivated)) {
-      // Losing the last admin would leave the organization with nobody able to
-      // create accounts or restore access. The count is scoped to the caller's
-      // organization like every other query.
-      if ((await this.users.countActiveAdmins()) <= 1) {
-        throw new LastAdminException();
-      }
-    }
+    // Only an administrator manages an administrator, or makes one — checked
+    // now, and again under the lock when the role or the activation changes.
+    await this.access.assertMayManage(actorId, userId, { role: data.role });
 
-    const updated = await this.users.save(user.withProfile(data));
+    // Only what was asked is written. Leaving the company without an active
+    // administrator is refused there: counted under the lock that writes.
+    // The same rules again, on the account as it is under the lock — not as it
+    // was read above: an administrator may have changed it in between, and
+    // resending one's own former role or `active: true` must not undo that.
+    const updated = await this.users.change(userId, data, async (current, tx) => {
+      const ownRole = data.role !== undefined && data.role !== current.role;
+      const ownActivation = data.active !== undefined && data.active !== current.active;
+      if (userId === actorId && (ownRole || ownActivation)) {
+        throw new SelfTargetedActionException(ownActivation ? 'change the activation of' : 'change the role of');
+      }
+      await this.access.assertMayManage(actorId, userId, { role: data.role }, tx);
+    });
 
     // Off: the next request answers 401 — every request reads the account's
     // standing — and no refresh token brings a session back. Back on: the

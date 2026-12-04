@@ -76,3 +76,34 @@ export class OwnAccessException extends DomainException {
     super('You cannot change your own accesses');
   }
 }
+
+/** Only an administrator manages an administrator, or makes somebody one. */
+export class AdministratorsOnlyException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('Only an administrator may manage an administrator');
+  }
+}
+
+/** A profile one holds is changed by an administrator, not by its holder. */
+export class OwnProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('A profile you hold is changed by an administrator');
+  }
+}
+
+/**
+ * Re-read, not cached: changing who may do what is refused to an account
+ * deactivated a moment ago, whatever the few-second cache of the guard says
+ * (docs/09 §6) — as `FreshAccountGuard` does for identity's own routes.
+ */
+export class CallerNoLongerActiveException extends DomainException {
+  readonly kind: DomainErrorKind = 'unauthenticated';
+
+  constructor() {
+    super('Account disabled');
+  }
+}

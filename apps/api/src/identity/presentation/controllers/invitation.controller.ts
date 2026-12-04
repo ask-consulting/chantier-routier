@@ -129,6 +129,6 @@ export class InvitationController {
     @CurrentUser() caller: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
-    await this.commandBus.execute(new CancelInvitationCommand(id, caller.organizationId));
+    await this.commandBus.execute(new CancelInvitationCommand(id, caller.organizationId, caller.id));
   }
 }

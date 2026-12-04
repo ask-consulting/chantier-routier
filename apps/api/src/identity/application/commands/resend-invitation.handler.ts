@@ -1,4 +1,5 @@
 import { Inject } from '@nestjs/common';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { invitationStatusOf, isInvitationActionable } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -35,6 +36,7 @@ export class ResendInvitationHandler implements ICommandHandler<ResendInvitation
     @Inject(USER_REPOSITORY_PORT)
     private readonly users: UserRepositoryPort,
     private readonly invitationIssuer: InvitationIssuer,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
   async execute(command: ResendInvitationCommand): Promise<IssuedInvitationLink> {
@@ -64,6 +66,9 @@ export class ResendInvitationHandler implements ICommandHandler<ResendInvitation
     // already in somebody's inbox stops working the moment this succeeds. The
     // row is *rewritten* rather than duplicated: one person, one line, whatever
     // the number of attempts.
+    // A fresh link opens the account it is for: an administrator's is an administrator's to hand out.
+    await this.access.assertMayManage(requestedById, user.id);
+
     return this.invitationIssuer.issueFor(user, requestedById, { replacing: invitation.id });
   }
 }

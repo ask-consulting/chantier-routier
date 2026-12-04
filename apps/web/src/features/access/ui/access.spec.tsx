@@ -329,6 +329,15 @@ describe('UsersPage', () => {
     expect(await screen.findByText(/dernier administrateur actif/)).toBeTruthy();
   });
 
+  it('says when only an administrator may do it', async () => {
+    api.onPatch('/users/leila').reply(403, { message: 'administrators only' });
+    renderWithProviders(<UsersPage />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Désactiver' }))[0]!);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText(/Seul un administrateur/)).toBeTruthy();
+  });
+
   it('sets someone’s accesses: a profile on a list of worksites, another on all', async () => {
     api.onPut('/users/leila/accesses').reply(204);
     renderWithProviders(<UsersPage />);
