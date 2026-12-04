@@ -23,7 +23,7 @@ function build() {
   };
   const controller = new SupplierController(
     queryBus as unknown as QueryBus,
-    { execute: vi.fn(async () => supplier) } as unknown as CommandBus,
+    { execute: vi.fn(async (..._args: unknown[]) => supplier) } as unknown as CommandBus,
   );
   return { queryBus, controller };
 }

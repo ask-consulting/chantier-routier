@@ -44,13 +44,13 @@ function existing(): Client {
 function setup(options: { client?: Client | null; worksites?: number } = {}) {
   const saved: Client[] = [];
   const repository = {
-    search: vi.fn(async () => ({ items: [existing()], total: 1, page: 1, limit: 20 })),
-    findById: vi.fn(async () => (options.client === undefined ? existing() : options.client)),
+    search: vi.fn(async (..._args: unknown[]) => ({ items: [existing()], total: 1, page: 1, limit: 20 })),
+    findById: vi.fn(async (..._args: unknown[]) => (options.client === undefined ? existing() : options.client)),
     save: vi.fn(async (client: Client) => {
       saved.push(client);
       return client;
     }),
-    countActiveWorksites: vi.fn(async () => options.worksites ?? 0),
+    countActiveWorksites: vi.fn(async (..._args: unknown[]) => options.worksites ?? 0),
   } satisfies ClientRepositoryPort;
   return { repository, saved };
 }

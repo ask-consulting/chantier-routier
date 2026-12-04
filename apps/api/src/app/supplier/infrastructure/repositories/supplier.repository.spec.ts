@@ -19,11 +19,14 @@ const row = {
   updatedAt: new Date(),
 };
 
-function build(upsert = vi.fn(async () => row)) {
+/** What the repository hands Prisma, as far as these tests read it. */
+type Query = { where: Record<string, unknown> & { OR?: unknown[] } };
+
+function build(upsert = vi.fn(async (..._args: unknown[]) => row)) {
   const supplier = {
-    findMany: vi.fn(async () => [row]),
-    count: vi.fn(async () => 1),
-    findFirst: vi.fn(async () => row),
+    findMany: vi.fn(async (_query: Query) => [row]),
+    count: vi.fn(async (_query: Query) => 1),
+    findFirst: vi.fn(async (..._args: unknown[]) => row),
     upsert,
   };
   return { supplier, repo: new SupplierRepository({ supplier } as unknown as TenantPrismaClient) };
@@ -56,19 +59,19 @@ describe('SupplierRepository', () => {
     'turns a clash on the tax id index (%j) into a 409 the form can show',
     async (target) => {
       const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target } });
-      const { repo } = build(vi.fn(async () => Promise.reject(clash)));
+      const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(clash)));
       await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow(SupplierTaxIdTakenException);
     },
   );
 
   it('leaves a clash on any other unique index as it is', async () => {
     const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target: 'pk_suppliers' } });
-    const { repo } = build(vi.fn(async () => Promise.reject(clash)));
+    const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(clash)));
     await expect(repo.save(Supplier.create({ ...row }))).rejects.toBe(clash);
   });
 
   it('lets any other database error through', async () => {
-    const { repo } = build(vi.fn(async () => Promise.reject(new Error('down'))));
+    const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(new Error('down'))));
     await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow('down');
   });
 });

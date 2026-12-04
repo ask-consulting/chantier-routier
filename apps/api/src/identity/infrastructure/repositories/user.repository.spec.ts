@@ -15,6 +15,9 @@ const prisma = { user: { findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn() }
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
   fromRole: vi.fn(),
   forget: vi.fn(),
+  check: vi.fn(),
+  assign: vi.fn(),
+  changed: vi.fn(),
 };
 const repository = new UserRepository(
   prisma as unknown as IdentityPrismaService,
