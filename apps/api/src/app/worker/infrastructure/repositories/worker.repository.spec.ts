@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Prisma } from '@prisma/client';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
 import { WorkerMapper } from '../mappers/worker.mapper';
@@ -19,7 +18,7 @@ import { WorkerRepository } from './worker.repository';
  *      this repository at all — a soft-deleted worker only ever stops
  *      existing by never being read back. Forget the filter here and the
  *      whole scheme in `schema.prisma` and `docs/10` is decorative.
- *   4. **The Decimal rate survives a round trip.** Prisma hands one back on
+ *   4. **The rate survives a round trip.** Prisma hands a BigInt back on
  *      read and expects one on write; the mapper does both conversions.
  */
 
