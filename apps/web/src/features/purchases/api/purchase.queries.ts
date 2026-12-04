@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
-  cancelPurchaseOrder,
+  endPurchaseOrder,
   fetchPurchaseOrders,
   fetchSupplierOptions,
   issuePurchaseOrder,
@@ -27,10 +27,11 @@ export function useIssuePurchaseOrder(worksiteId: string) {
   });
 }
 
-export function useCancelPurchaseOrder(worksiteId: string) {
+export function useEndPurchaseOrder(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: ICancelPurchaseOrder }) => cancelPurchaseOrder(id, data),
+    mutationFn: ({ id, ending, data }: { id: string; ending: 'cancel' | 'close'; data: ICancelPurchaseOrder }) =>
+      endPurchaseOrder(id, ending, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
   });
 }

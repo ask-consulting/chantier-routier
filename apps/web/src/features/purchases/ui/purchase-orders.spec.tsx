@@ -121,8 +121,14 @@ describe('PurchaseOrders', () => {
     });
   });
 
-  it('asks why before cancelling', async () => {
-    mock.onPost('/purchase-orders/po-1/cancel').reply(200, { ...order, status: PurchaseOrderStatus.CANCELLED });
+  it('asks why before cancelling an order nothing came for', async () => {
+    const pending: IPurchaseOrder = {
+      ...order,
+      receiptStatus: 'pending',
+      lines: order.lines.map((line) => ({ ...line, receipt: { ordered: 12.5, delivered: 0, remaining: 12.5, status: 'pending' } })),
+    };
+    mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [pending]);
+    mock.onPost('/purchase-orders/po-1/cancel').reply(200, { ...pending, status: PurchaseOrderStatus.CANCELLED });
     renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Annuler la commande' }));
 
@@ -155,5 +161,22 @@ describe('PurchaseOrders', () => {
       noteNumber: 'BL 4512',
       lines: [{ orderLineId: 'l-1', quantity: 7.5 }],
     });
+  });
+
+  it('closes, not cancels, an order something came for — and says why the API refused', async () => {
+    mock.onPost('/purchase-orders/po-1/close').reply(409, {
+      message: 'This purchase order is no longer open',
+      errors: [{ field: 'status', code: 'purchases.errors.orderNotOpen', message: 'no longer open' }],
+    });
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Clôturer la commande' }));
+    expect(screen.queryByRole('button', { name: 'Annuler la commande' })).toBeNull();
+
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Motif'), { target: { value: 'Le reste vient d’ailleurs' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Clôturer la commande' }));
+
+    expect(await dialog.findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ reason: 'Le reste vient d’ailleurs' });
   });
 });

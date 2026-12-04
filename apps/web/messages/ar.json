@@ -711,7 +711,8 @@
     "emptyDescription": "بونات الكوموند متاع الورشة هذي يظهرو هوني.",
     "status": {
       "ordered": "متكوموندة",
-      "cancelled": "مبطّلة"
+      "cancelled": "مبطّلة",
+      "closed": "مُغلقة"
     },
     "orderedOnDate": "متكوموندة نهار {date}",
     "expectedOnDate": "منتظرة نهار {date}",
@@ -721,7 +722,6 @@
     "cancelDescription": "الكوموند تخلّي النومرو متاعها. قول علاش تبطّلت.",
     "keepOrder": "خلّيها",
     "cancelReason": "السبب",
-    "cancelFailed": "التبطيل ما تعدّاش.",
     "receive": "استلام",
     "receiveTitle": "استلام {reference}",
     "receiveDescription": "احسب ما وصل. السطر الفارغ يعني أنه لم يصل.",
@@ -735,6 +735,16 @@
       "partial": "سُلِّمت جزئيًا",
       "complete": "سُلِّمت",
       "over": "سُلِّمت بزيادة"
+    },
+    "closeOrder": "إغلاق الطلبية",
+    "closeTitle": "إغلاق {reference}؟",
+    "closeDescription": "ما وصل يبقى مسجّلًا، والباقي لم يعد منتظرًا. اذكر السبب.",
+    "closedBecause": "مُغلقة: {reason}",
+    "endFailed": "تعذّرت العملية.",
+    "errors": {
+      "orderNotOpen": "هذه الطلبية لم تعد مفتوحة: أعد تحميل الصفحة.",
+      "orderDelivered": "وصل تسليم للتو: أغلق الطلبية بدل إلغائها.",
+      "orderNotDelivered": "لم يصل شيء بعد: ألغِ الطلبية بدل إغلاقها."
     }
   },
   "feed": {

@@ -29,8 +29,13 @@ export function issuePurchaseOrder(worksiteId: string, data: ICreatePurchaseOrde
   return apiFetch<IPurchaseOrder>(`/worksites/${worksiteId}/purchase-orders`, { method: 'POST', data });
 }
 
-export function cancelPurchaseOrder(id: string, data: ICancelPurchaseOrder): Promise<IPurchaseOrder> {
-  return apiFetch<IPurchaseOrder>(`/purchase-orders/${id}/cancel`, { method: 'POST', data });
+/** Cancelled while nothing came; closed once something did — the rest no longer expected. */
+export function endPurchaseOrder(
+  id: string,
+  ending: 'cancel' | 'close',
+  data: ICancelPurchaseOrder,
+): Promise<IPurchaseOrder> {
+  return apiFetch<IPurchaseOrder>(`/purchase-orders/${id}/${ending}`, { method: 'POST', data });
 }
 
 /**
