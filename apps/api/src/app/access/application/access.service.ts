@@ -222,6 +222,61 @@ export class AccessService implements AccessGrants, AccessSync {
     );
   }
 
+  /**
+   * A worksite's team, written as each person's accesses: the worksite taken
+   * out of every access that named it, then put back on each member's
+   * profile. An access left on no worksite and good for nothing without one
+   * goes; one about the company stays. Everything is checked before anything
+   * is written, and written in one transaction under the administrators' lock.
+   */
+  async setWorksiteMembers(
+    caller: { id: string; organizationId: string },
+    worksiteId: string,
+    members: readonly { userId: string; profileId: string }[],
+  ): Promise<void> {
+    await this.assertCallerActive(caller.id);
+    const permissionsOf = new Map(
+      (await this.repository.listProfiles()).map((profile) => [profile.id, profile.permissions]),
+    );
+    const current = new Map((await this.repository.listUserAccesses()).map((entry) => [entry.userId, entry.accesses]));
+    const memberOf = new Map(members.map((member) => [member.userId, member.profileId]));
+
+    const changes: { userId: string; accesses: IUserAccess[] }[] = [];
+    for (const userId of new Set([...current.keys(), ...memberOf.keys()])) {
+      const before = current.get(userId) ?? [];
+      const elsewhere = before
+        .map((access) =>
+          access.allWorksites ? access : { ...access, worksiteIds: access.worksiteIds.filter((id) => id !== worksiteId) },
+        )
+        .filter((access) => !needsWorksite(permissionsOf.get(access.profileId) ?? [], access));
+      const profileId = memberOf.get(userId);
+      const after = mergeAccesses(
+        profileId ? [...elsewhere, { profileId, allWorksites: false, worksiteIds: [worksiteId] }] : elsewhere,
+      );
+      if (!sameAccesses(mergeAccesses(before), after)) {
+        changes.push({ userId, accesses: after });
+      }
+    }
+
+    for (const change of changes) {
+      // As for one person's accesses: never one's own, each checked, and the
+      // administrator's profile given or taken by an administrator only.
+      if (change.userId === caller.id) {
+        throw new OwnAccessException();
+      }
+      await this.check(change.accesses);
+      await this.assertMayManage(caller.id, change.userId, { accesses: change.accesses });
+    }
+    if (changes.length === 0) {
+      return;
+    }
+    await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
+      for (const change of changes) {
+        await this.repository.replaceUserAccesses(caller.organizationId, change.userId, change.accesses, tx);
+      }
+    });
+  }
+
   /** Read from the database, never from the cache. */
   private async assertCallerActive(callerId: string): Promise<void> {
     if (!(await this.repository.isActiveUser(callerId))) {
@@ -259,4 +314,14 @@ export function mergeAccesses(accesses: readonly IUserAccess[]): IUserAccess[] {
     });
   }
   return [...byKey.values()];
+}
+
+/** The same accesses, whatever their order. */
+function sameAccesses(a: readonly IUserAccess[], b: readonly IUserAccess[]): boolean {
+  const key = (accesses: readonly IUserAccess[]) =>
+    accesses
+      .map((access) => `${access.profileId}:${access.allWorksites}:${[...access.worksiteIds].sort().join(',')}`)
+      .sort()
+      .join('|');
+  return key(a) === key(b);
 }

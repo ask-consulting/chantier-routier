@@ -644,6 +644,84 @@ describe('profiles and accesses, the rules', () => {
       await expect(service.assertMayManage('me', null, { role: UserRole.ADMIN })).resolves.toBeUndefined();
     });
 
+    describe('a worksite’s team', () => {
+      const conductor = { id: 'cond', organizationId: 'org' };
+      beforeEach(() => {
+        repo.isActiveUser.mockResolvedValue(true);
+        repo.listUserAccesses.mockResolvedValue([
+          // A conductor on two worksites, a foreman on this one only, a secretary about the company.
+          { userId: 'cond', accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: ['ws', 'other'] }] },
+          { userId: 'f', accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: ['ws'] }] },
+          { userId: 'sec', accesses: [{ profileId: 'p', allWorksites: false, worksiteIds: [] }] },
+        ]);
+      });
+
+      it('never lets the caller change their own line — not even to the administrator’s profile', async () => {
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'admin' },
+            { userId: 'f', profileId: 'chef' },
+          ]),
+        ).rejects.toBeInstanceOf(OwnAccessException);
+        expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+      });
+
+      it('gives or takes the administrator’s profile only from an administrator', async () => {
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'f', profileId: 'admin' },
+          ]),
+        ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+
+        // Taken off: 'w' held it on this worksite.
+        repo.listUserAccesses.mockResolvedValue([
+          { userId: 'cond', accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: ['ws'] }] },
+          { userId: 'w', accesses: [{ profileId: 'admin', allWorksites: false, worksiteIds: ['ws'] }] },
+        ]);
+        holders.add('w');
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [{ userId: 'cond', profileId: 'chef' }]),
+        ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+        expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+      });
+
+      it('moves the worksite between accesses, keeps the rest, and writes only who changed — in one go', async () => {
+        await service.setWorksiteMembers(conductor, 'ws', [
+          { userId: 'cond', profileId: 'chef' },
+          { userId: 'sec', profileId: 'chef' },
+        ]);
+
+        // The foreman leaves: an access good for nothing without a worksite goes.
+        expect(repo.replaceUserAccesses).toHaveBeenCalledWith('org', 'f', [], TX);
+        // The secretary joins: the company access stays, the worksite one is added.
+        expect(repo.replaceUserAccesses).toHaveBeenCalledWith(
+          'org',
+          'sec',
+          [
+            { profileId: 'p', allWorksites: false, worksiteIds: [] },
+            { profileId: 'chef', allWorksites: false, worksiteIds: ['ws'] },
+          ],
+          TX,
+        );
+        // The conductor's own line did not change: not written, and not refused.
+        expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(2);
+        expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
+      });
+
+      it('checks each new access like any other', async () => {
+        // The worksite is not the company's (or was deleted meanwhile).
+        repo.findWorksiteIds.mockImplementation(async (ids: string[]) => ids.filter((id) => id !== 'ws'));
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'sec', profileId: 'chef' },
+          ]),
+        ).rejects.toBeInstanceOf(UnknownWorksiteException);
+        expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+      });
+    });
+
     it('lets only an administrator manage an administrator, or make one', async () => {
       const secretary = { id: 'sec', organizationId: 'org' };
       holders.add('u');

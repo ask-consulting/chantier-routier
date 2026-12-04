@@ -84,11 +84,12 @@ export class WorksiteMembersController {
   @ApiResponse({ status: 400, description: 'An account or a profile unknown, inactive or another tenant’s' })
   async replace(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') callerId: string,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
     @Body() dto: UpdateWorksiteMembersDto,
   ): Promise<void> {
     await this.commandBus.execute(
-      new SetWorksiteMembersCommand(organizationId, worksiteId, dto.members),
+      new SetWorksiteMembersCommand(organizationId, callerId, worksiteId, dto.members),
     );
   }
 }

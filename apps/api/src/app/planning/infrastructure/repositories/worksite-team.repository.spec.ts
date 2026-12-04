@@ -68,21 +68,6 @@ describe('WorksiteTeamRepository', () => {
     });
   });
 
-  it('moves the worksite into each member’s access with that profile, in one transaction', async () => {
-    tx.userAccess.upsert.mockResolvedValue({ id: 'acc' });
-
-    await repository.replaceMembers('org', 'ws', [{ userId: 'a', profileId: 'chef' }]);
-
-    expect(tx.userAccessWorksite.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(tx.userAccess.upsert).toHaveBeenCalledWith({
-      where: { userId_profileId_allWorksites: { userId: 'a', profileId: 'chef', allWorksites: false } },
-      create: { organizationId: 'org', userId: 'a', profileId: 'chef', allWorksites: false },
-      update: {},
-    });
-    expect(tx.userAccessWorksite.create).toHaveBeenCalledWith({
-      data: { organizationId: 'org', accessId: 'acc', worksiteId: 'ws' },
-    });
-  });
 
   it('narrows to the worksites the viewer sees, and by status unless one worksite is named', async () => {
     prisma.worksite.findMany.mockResolvedValue([]);

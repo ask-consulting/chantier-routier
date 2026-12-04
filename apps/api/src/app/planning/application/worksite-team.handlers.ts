@@ -125,7 +125,7 @@ export class SetWorksiteMembersHandler implements ICommandHandler<SetWorksiteMem
     @Inject(ACCESS_GRANTS) private readonly access: AccessGrants,
   ) {}
 
-  async execute({ organizationId, worksiteId, members }: SetWorksiteMembersCommand): Promise<void> {
+  async execute({ organizationId, callerId, worksiteId, members }: SetWorksiteMembersCommand): Promise<void> {
     if (!(await this.plans.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
@@ -139,7 +139,8 @@ export class SetWorksiteMembersHandler implements ICommandHandler<SetWorksiteMem
     if ((await this.team.findProfileIds(profiles)).length !== profiles.length) {
       throw new UnknownAccessProfileException();
     }
-    await this.team.replaceMembers(organizationId, worksiteId, unique);
-    this.access.changed();
+    // Written as each person's accesses, by the access module's one path —
+    // with its rules — never by a second path of this module's own.
+    await this.access.setWorksiteMembers({ id: callerId, organizationId }, worksiteId, unique);
   }
 }

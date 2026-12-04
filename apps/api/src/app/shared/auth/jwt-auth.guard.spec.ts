@@ -78,6 +78,7 @@ describe('JwtAuthGuard', () => {
       standingOf: vi.fn(async (_userId: string) => ({ ...standing, tenant: tenant.current() })),
       grantFor: vi.fn(),
       changed: vi.fn(),
+      setWorksiteMembers: vi.fn(),
     };
     guard = new JwtAuthGuard(
       new Reflector(),
