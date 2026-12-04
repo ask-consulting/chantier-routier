@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InvalidQuantityEntryException } from './contract.exceptions';
-import { quantityEntry } from './quantity-entry';
+import { quantityCorrection, quantityEntry } from './quantity-entry';
 
 const now = new Date('2026-12-04T10:00:00Z');
 const field = (run: () => unknown) => {
@@ -53,6 +53,25 @@ describe('a quantity, as recorded', () => {
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 100 }, null, now))).toBe('form.errors.pkBothEnds');
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 500, pkEndM: 100 }, null, now))).toBe(
       'form.errors.pkOrder',
+    );
+  });
+
+  it('corrects under the same rules, cancels at 0, and wants a reason', () => {
+    expect(quantityCorrection({ doneOn: '2026-12-03', quantity: 0, reason: ' Doublon ' }, null, now)).toEqual({
+      doneOn: '2026-12-03',
+      quantity: 0,
+      pkStartM: null,
+      pkEndM: null,
+      reason: 'Doublon',
+    });
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-03', quantity: 23, reason: '  ' }, null, now))).toBe(
+      'form.errors.required',
+    );
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-09', quantity: 23, reason: 'x' }, null, now))).toBe(
+      'form.errors.dayInFuture',
+    );
+    expect(field(() => quantityCorrection({ doneOn: '2026-12-03', quantity: 23, pkEndM: 5, reason: 'x' }, null, now))).toBe(
+      'form.errors.pkBothEnds',
     );
   });
 });

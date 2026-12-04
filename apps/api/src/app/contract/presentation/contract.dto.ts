@@ -5,6 +5,7 @@ import {
   IsArray,
   IsInt,
   IsNumber,
+  IsNotEmpty,
   IsOptional,
   IsPositive,
   IsString,
@@ -18,8 +19,10 @@ import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
   CONTRACT_ITEM_UNIT_MAX,
+  CONTRACT_QUANTITY_MAX,
   CONTRACT_UNIT_PRICE_MAX,
   ICreateContractItem,
+  ICorrectQuantity,
   IRecordQuantity,
   ISetTaskContractItems,
   ITaskContractItemShare,
@@ -62,7 +65,7 @@ export class CreateContractItemDto implements ICreateContractItem {
   @ApiProperty({ description: 'The quantity of the contract, up to three decimals', example: 1850 })
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   contractQuantity: number;
 }
 
@@ -95,7 +98,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
   @ApiPropertyOptional()
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   @IsOptional()
   contractQuantity?: number;
 }
@@ -108,7 +111,7 @@ export class TaskContractItemShareDto implements ITaskContractItemShare {
   @ApiProperty({ description: 'The part of the item this task carries', example: 600 })
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   plannedQuantity: number;
 }
 
@@ -151,6 +154,39 @@ export class RecordQuantityDto implements IRecordQuantity {
   @MaxLength(2000)
   @IsOptional()
   note?: string | null;
+}
+
+/** The entry as it should have been — 0 cancels it — and why. */
+export class CorrectQuantityDto implements ICorrectQuantity {
+  @ApiProperty({ description: 'The day it was done, under the same rules as a new entry', example: '2026-12-04' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  doneOn: string;
+
+  @ApiProperty({ description: 'In the item’s unit, up to three decimals; 0 cancels the entry', example: 210 })
+  @IsNumber(QUANTITY)
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  quantity: number;
+
+  @ApiPropertyOptional({ nullable: true, example: 1200 })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  pkStartM?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 1600 })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  pkEndM?: number | null;
+
+  @ApiProperty({ description: 'Why: kept with the correction', example: 'Saisie en double' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  reason: string;
 }
 
 export class GetQuantitiesDto {

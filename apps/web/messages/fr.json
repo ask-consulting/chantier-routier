@@ -1134,7 +1134,8 @@
       "delivery_record": "Réceptionner les livraisons",
       "contract_read": "Voir le bordereau (sans les prix)",
       "contract_manage": "Gérer le bordereau et ses liens aux tâches",
-      "quantity_record": "Saisir les quantités faites"
+      "quantity_record": "Saisir les quantités faites",
+      "quantity_correct": "Corriger ou annuler les quantités saisies"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",
@@ -1264,7 +1265,15 @@
     "note": "Note",
     "record": "Enregistrer la quantité",
     "editItem": "Modifier l’article {number}",
-    "removeItem": "Supprimer l’article {number}"
+    "removeItem": "Supprimer l’article {number}",
+    "correct": "Corriger",
+    "correctTitle": "Corriger la saisie",
+    "saveCorrection": "Enregistrer la correction",
+    "zeroCancels": "0 annule la saisie : elle reste, barrée.",
+    "reason": "Motif",
+    "pastCorrections": "Corrections précédentes",
+    "cancelled": "Annulée",
+    "corrected": "Corrigée"
   },
   "externals": {
     "title": "Intervenants extérieurs",
