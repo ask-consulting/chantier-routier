@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsPositive, IsUUID, Max, Min, ValidateIf } from 'class-validator';
+import {
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import {
   IPlanTaskMaterial,
   IUpdateTaskMaterial,
@@ -7,12 +14,13 @@ import {
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 
 export class PlanTaskMaterialDto implements IPlanTaskMaterial {
   @ApiProperty({ format: 'uuid', description: 'A catalog material, or one of the organization’s own' })
-  @IsUUID()
+  @IsUuid()
   materialId: string;
 
   @ApiProperty({ description: 'In the material’s unit, up to three decimals', example: 12.5 })

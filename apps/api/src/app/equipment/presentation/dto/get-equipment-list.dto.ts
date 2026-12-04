@@ -7,10 +7,10 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  IsUUID,
   Min,
 } from 'class-validator';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * Sortable columns. No money among them: sorting by price would hand the
@@ -54,7 +54,7 @@ export class GetEquipmentListDto {
   search?: string;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'A category id of `GET /equipment-catalog`.' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   category?: string;
 

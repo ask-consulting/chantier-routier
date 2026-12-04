@@ -45,10 +45,10 @@ describe('the « mes chantiers » routes', () => {
     );
 
     await controller.find('ws');
-    await controller.replace('org', 'ws', { members: [{ userId: 'a', profileId: 'p' }] });
+    await controller.replace('org', 'me', 'ws', { members: [{ userId: 'a', profileId: 'p' }] });
 
     expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksiteMembersQuery('ws'));
-    expect(command.mock.calls[0]?.[0]).toEqual(new SetWorksiteMembersCommand('org', 'ws', [{ userId: 'a', profileId: 'p' }]));
+    expect(command.mock.calls[0]?.[0]).toEqual(new SetWorksiteMembersCommand('org', 'me', 'ws', [{ userId: 'a', profileId: 'p' }]));
   });
 
   it('enter progress as the caller', async () => {

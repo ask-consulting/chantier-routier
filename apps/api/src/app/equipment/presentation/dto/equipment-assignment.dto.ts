@@ -5,7 +5,6 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  IsUUID,
   Matches,
   MaxLength,
   Min,
@@ -17,17 +16,18 @@ import {
   IUpdateEquipmentAssignment,
 } from '@chantia/shared';
 import { EquipmentAssignment } from '../../domain/entities/equipment-assignment.entity';
+import { IsUuid } from '@shared/validation/uuid';
 
 /** A day, not an instant — the same rule as the machine's own dates. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class CreateEquipmentAssignmentDto implements ICreateEquipmentAssignment {
   @ApiProperty()
-  @IsUUID()
+  @IsUuid()
   equipmentId: string;
 
   @ApiProperty()
-  @IsUUID()
+  @IsUuid()
   worksiteId: string;
 
   @ApiProperty({ format: 'date', example: '2026-10-01' })
@@ -50,7 +50,7 @@ export class CreateEquipmentAssignmentDto implements ICreateEquipmentAssignment 
 /** Other dates or another worksite. The machine is not changed — that is another assignment. */
 export class UpdateEquipmentAssignmentDto implements IUpdateEquipmentAssignment {
   @ApiPropertyOptional()
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   worksiteId?: string;
 
@@ -89,12 +89,12 @@ export class GetEquipmentAssignmentsDto {
   limit?: number;
 
   @ApiPropertyOptional({ description: 'One machine’s planning.' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   equipmentId?: string;
 
   @ApiPropertyOptional({ description: 'What is on one worksite.' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   worksiteId?: string;
 }

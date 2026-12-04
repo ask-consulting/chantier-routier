@@ -37,6 +37,22 @@ export interface AccessRepositoryPort {
    * `underAdministratorsLock`'s, which asks for active accounts with a password.
    */
   holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean>;
+  /** Who is on this worksite through an access limited to a list, with which profile — read on `tx`. */
+  worksiteMembers(worksiteId: string, tx: Transaction): Promise<{ userId: string; profileId: string }[]>;
+  /**
+   * Writes this worksite's rows only: takes it out of the accesses listed,
+   * puts it on the profiles listed (making the access if the person has none).
+   * No other worksite's row is touched.
+   */
+  applyWorksiteMembers(
+    organizationId: string,
+    worksiteId: string,
+    changes: {
+      remove: readonly { userId: string; profileId: string }[];
+      add: readonly { userId: string; profileId: string }[];
+    },
+    tx: Transaction,
+  ): Promise<void>;
   replaceUserAccesses(
     organizationId: string,
     userId: string,
