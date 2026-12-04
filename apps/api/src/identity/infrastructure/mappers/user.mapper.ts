@@ -59,16 +59,4 @@ export class UserMapper {
       lastLoginAt: user.lastLoginAt,
     };
   }
-
-  static toPerson(user: User): Prisma.PersonCreateInput {
-    return {
-      id: user.personId,
-      email: User.normalizeEmail(user.email),
-      passwordHash: user.passwordHash,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      locale: user.locale,
-      lastLoginAt: user.lastLoginAt,
-    };
-  }
 }
