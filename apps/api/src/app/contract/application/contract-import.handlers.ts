@@ -34,7 +34,7 @@ export class PreviewContractImportHandler implements IQueryHandler<PreviewContra
   ) {}
 
   async execute({ worksiteId, bytes, withPrices }: PreviewContractImportQuery): Promise<IContractImportPreview> {
-    const rows = this.sheets.read(bytes);
+    const rows = await this.sheets.read(bytes);
     return planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
   }
 }
@@ -48,7 +48,7 @@ export class ImportContractItemsHandler implements ICommandHandler<ImportContrac
 
   /** Read and checked again: the file may not be the one previewed, and the schedule may have moved. */
   async execute({ organizationId, worksiteId, bytes, withPrices }: ImportContractItemsCommand): Promise<IContractImportResult> {
-    const rows = this.sheets.read(bytes);
+    const rows = await this.sheets.read(bytes);
     const plan = planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
     if (plan.problems.length > 0) {
       throw new ContractImportRejectedException(plan.problems);

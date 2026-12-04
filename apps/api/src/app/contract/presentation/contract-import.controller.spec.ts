@@ -16,6 +16,7 @@ import type { ContractPort } from '../domain/contract.port';
 import type { ImportRow } from '../domain/contract-import';
 import type { SheetReader } from '../domain/sheet-reader.port';
 import { ContractImportController, receiveXlsx } from './contract-import.controller';
+import { ContractImportGate } from './contract-import.gate';
 
 /**
  * The sheet as bytes, for a reader double: the real reader is the
@@ -30,7 +31,7 @@ const xlsx = (values: (string | number)[][]): Uint8Array =>
       })),
     ),
   );
-const reader: SheetReader = { read: (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as ImportRow[] };
+const reader: SheetReader = { read: async (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as ImportRow[] };
 
 /** A multipart body by hand: the parts given, in order. */
 function multipartBody(parts: ({ field: string; value: string } | { file: string; bytes: Uint8Array })[]) {
@@ -123,7 +124,11 @@ describe('ContractImportController', () => {
     [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader)],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
-  const controller = new ContractImportController(bus as unknown as CommandBus, bus as unknown as QueryBus);
+  const controller = new ContractImportController(
+    bus as unknown as CommandBus,
+    bus as unknown as QueryBus,
+    new ContractImportGate(),
+  );
   const request = (bytes: Uint8Array) => ({
     file: async () => ({ filename: 'b.xlsx', toBuffer: async () => Buffer.from(bytes) }),
   });
@@ -133,12 +138,12 @@ describe('ContractImportController', () => {
   };
 
   it('previews the lines, prices included for whoever sees them', async () => {
-    const preview = await controller.preview(manager, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    const preview = await controller.preview('u-1', manager, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(preview.lines).toEqual([{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000 }]);
   });
 
   it('previews no price — not even the file’s — for whoever does not see the worksite’s', async () => {
-    const preview = await controller.preview(blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    const preview = await controller.preview('u-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(preview.lines[0]).not.toHaveProperty('unitPrice');
     expect(preview.pricesIgnored).toBe(true);
   });
@@ -146,6 +151,7 @@ describe('ContractImportController', () => {
   it('imports nothing when a single line is in error, and says it on its row', async () => {
     port.createItems.mockClear();
     const refused = controller.import(
+      'u-1',
       'org-1',
       manager,
       'ws-1',
@@ -159,11 +165,36 @@ describe('ContractImportController', () => {
   });
 
   it('imports every line otherwise, prices left out without the right', async () => {
-    const result = await controller.import('org-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    const result = await controller.import('u-1', 'org-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(result).toEqual({ created: 1 });
     expect(port.createItems).toHaveBeenLastCalledWith('org-1', 'ws-1', [
       { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10 },
     ]);
+  });
+
+  it('answers 429 to a second file while one is being read, and to an eleventh read in a minute', async () => {
+    let release!: () => void;
+    const slow: SheetReader = {
+      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes) as never))),
+    };
+    const slowBus = {
+      execute: (message: object) =>
+        new PreviewContractImportHandler(port as unknown as ContractPort, slow).execute(message as never),
+    };
+    const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, new ContractImportGate());
+    const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
+
+    const first = gated.preview('u-1', manager, 'ws-1', file());
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await expect(gated.preview('u-2', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
+    release();
+    await expect(first).resolves.toMatchObject({ lines: [expect.objectContaining({ number: '1' })] });
+
+    const limited = new ContractImportController(bus as unknown as CommandBus, bus as unknown as QueryBus, new ContractImportGate());
+    for (let i = 0; i < 10; i += 1) {
+      await limited.preview('u-3', manager, 'ws-1', file());
+    }
+    await expect(limited.import('u-3', 'org-1', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
   });
 
   it('asks contract:manage on the worksite of the path, as a typed item does', () => {

@@ -56,7 +56,7 @@ export const SHEET_LIMITS: SheetLimits = {
   cellChars: CONTRACT_IMPORT_LIMITS.cellChars,
   inflatedBytes: 24 * 1024 * 1024,
   sharedStrings: 100_000,
-  deadlineMs: 5_000,
+  deadlineMs: 2_000,
 };
 
 /** Input fed to the inflater at a time: a deflated byte inflates to at most ~1 KB. */
@@ -95,6 +95,11 @@ class Budget {
     return this.first;
   }
 
+  /** Whether this many bytes, inflated, would be past the budget. */
+  exceeds(bytes: number): boolean {
+    return bytes > this.limits.inflatedBytes;
+  }
+
   spend(bytes: number): void {
     this.spent += bytes;
     if (this.spent > this.limits.inflatedBytes) {
@@ -116,18 +121,21 @@ interface Sink {
   close(): void;
 }
 
+/** How long one read holds the process before letting the others run. */
+const YIELD_AFTER_MS = 20;
+
 /**
  * One pass over the zip: the parts `pick` names are inflated into their sink,
  * every other part is skipped without being inflated.
  */
-function inflateParts(bytes: Uint8Array, budget: Budget, pick: (name: string) => Sink | null): void {
+async function inflateParts(bytes: Uint8Array, budget: Budget, pick: (name: string) => Sink | null): Promise<void> {
   const unzip = new Unzip((file) => {
     const sink = pick(file.name);
     if (!sink) {
       return;
     }
     // A size announced past the budget is not worth starting on.
-    if (file.originalSize !== undefined && file.originalSize > SHEET_LIMITS.inflatedBytes) {
+    if (file.originalSize !== undefined && budget.exceeds(file.originalSize)) {
       budget.refuse('tooLarge');
     }
     const decoder = new TextDecoder('utf-8');
@@ -145,10 +153,17 @@ function inflateParts(bytes: Uint8Array, budget: Budget, pick: (name: string) =>
   });
   unzip.register(UnzipInflate);
   try {
+    let held = Date.now();
     for (let offset = 0; offset < bytes.length; offset += SLICE) {
       const end = Math.min(offset + SLICE, bytes.length);
       unzip.push(bytes.subarray(offset, end), end === bytes.length);
       budget.checkTime();
+      // The server's other requests run in between: a heavy file takes its
+      // time, not everybody's — and the deadline is then a real one.
+      if (Date.now() - held >= YIELD_AFTER_MS) {
+        await new Promise((resolve) => setImmediate(resolve));
+        held = Date.now();
+      }
     }
   } catch (error) {
     // A broken zip, an unknown compression, malformed XML — or a limit, said first.
@@ -184,10 +199,10 @@ function xmlSink(budget: Budget, handlers: {
 }
 
 /** The workbook's first sheet, as a path in the zip. */
-function firstSheetPath(bytes: Uint8Array, budget: Budget): string {
+async function firstSheetPath(bytes: Uint8Array, budget: Budget): Promise<string> {
   let firstId: string | null = null;
   const targets = new Map<string, string>();
-  inflateParts(bytes, budget, (name) => {
+  await inflateParts(bytes, budget, (name) => {
     if (name === 'xl/workbook.xml') {
       return xmlSink(budget, {
         open: (tag) => {
@@ -239,19 +254,19 @@ function columnOf(reference: string): number {
 const TOO_LONG = Symbol('too long');
 
 /** The first sheet's rows that hold anything, within the limits — or the file refused. */
-export function readFirstSheet(bytes: Uint8Array, limits: SheetLimits = SHEET_LIMITS): SheetRow[] {
+export async function readFirstSheet(bytes: Uint8Array, limits: SheetLimits = SHEET_LIMITS): Promise<SheetRow[]> {
   if (bytes.length < 4 || ZIP_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
     return refuse('notXlsx');
   }
   const budget = new Budget(limits);
-  const sheetPath = firstSheetPath(bytes, budget);
+  const sheetPath = await firstSheetPath(bytes, budget);
 
   const shared: (string | typeof TOO_LONG)[] = [];
   const rows: SheetRow[] = [];
   /** Cells that point into the shared strings, resolved once both parts are read. */
   const pointers: { cells: (SheetCell | undefined)[]; column: number; index: number }[] = [];
 
-  inflateParts(bytes, budget, (name) => {
+  await inflateParts(bytes, budget, (name) => {
     if (name === 'xl/sharedStrings.xml') {
       return sharedStringsSink(shared, limits, budget);
     }
@@ -407,7 +422,7 @@ function sheetSink(
 
 /** The reader the import is given: nothing kept, nothing logged — the bytes are dropped once read. */
 export class XlsxSheetReader implements SheetReader {
-  read(bytes: Uint8Array): SheetRow[] {
+  read(bytes: Uint8Array): Promise<SheetRow[]> {
     return readFirstSheet(bytes);
   }
 }

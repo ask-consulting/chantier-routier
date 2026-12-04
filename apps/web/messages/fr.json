@@ -1335,7 +1335,9 @@
       "numberTaken": "Ce numéro existe déjà dans le bordereau.",
       "outOfRange": "Valeur hors limites.",
       "tooLong": "Texte trop long.",
-      "tooPrecise": "Trop de décimales : 3 au maximum."
+      "tooPrecise": "Trop de décimales : 3 au maximum.",
+      "busy": "Un autre fichier est en cours de lecture. Réessayez dans un instant.",
+      "tooMany": "Trop d'imports en une minute. Réessayez dans une minute."
     }
   }
 }
