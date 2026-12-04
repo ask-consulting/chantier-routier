@@ -86,31 +86,37 @@ beforeEach(() => {
 });
 
 describe('reading an account, with its person', () => {
-  it('signs in to the usable account used last — never a deactivated one, nor an invitation', async () => {
-    prisma.user.findFirst.mockResolvedValueOnce(row(UserRole.FOREMAN));
+  it('signs in to the usable account used last — never a deactivated one, nor an invitation — in one query', async () => {
+    // A person who signs in: they have a password.
+    const signsIn = (over: Record<string, unknown>) =>
+      row(UserRole.FOREMAN, { ...over, person: { ...row(UserRole.FOREMAN).person, passwordHash: 'scrypt$x' } });
+    prisma.user.findMany.mockResolvedValueOnce([
+      signsIn({ id: 'off', active: false, lastUsedAt: new Date('2026-12-03') }),
+      signsIn({ id: 'invited', joinedAt: null, lastUsedAt: null }),
+      signsIn({ id: 'older', lastUsedAt: new Date('2026-11-01') }),
+      signsIn({ id: 'latest', lastUsedAt: new Date('2026-12-01') }),
+    ]);
 
-    await repository.findSignInAccount(' Chef@Chantia.TEST ');
+    const found = await repository.findSignInAccount(' Chef@Chantia.TEST ');
 
-    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toMatchObject({
-      where: {
-        active: true,
-        joinedAt: { not: null },
-        person: { email: 'chef@chantia.test', passwordHash: { not: null } },
-      },
-      orderBy: [{ lastUsedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }],
-    });
-    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
-  });
-
-  it('with no usable account, takes the person’s first — the answer stays the one of a disabled account', async () => {
-    prisma.user.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(row(UserRole.FOREMAN, { active: false }));
-
-    const found = await repository.findSignInAccount('chef@chantia.test');
-
-    expect(prisma.user.findFirst.mock.calls[1]?.[0]).toMatchObject({
+    expect(found?.id).toBe('latest');
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({
       where: { person: { email: 'chef@chantia.test' } },
       orderBy: { createdAt: 'asc' },
     });
+  });
+
+  it('with no usable account, takes the person’s first — the answer stays the one of a disabled account', async () => {
+    prisma.user.findMany.mockResolvedValueOnce([
+      row(UserRole.FOREMAN, { id: 'first', active: false }),
+      row(UserRole.FOREMAN, { id: 'invited', joinedAt: null }),
+    ]);
+
+    const found = await repository.findSignInAccount('chef@chantia.test');
+
+    expect(found?.id).toBe('first');
     expect(found?.canAuthenticate()).toBe(false);
   });
 

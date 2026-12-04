@@ -30,7 +30,7 @@ export class DemoLoginHandler implements ICommandHandler<DemoLoginCommand> {
       throw new DemoUnavailableException();
     }
     const user = await this.users.findSignInAccount(DEMO_ACCOUNT_EMAIL);
-    if (!user || user.organizationId !== DEMO_ORGANIZATION_ID || !user.active) {
+    if (!user || user.organizationId !== DEMO_ORGANIZATION_ID || !user.canAuthenticate()) {
       throw new DemoUnavailableException();
     }
     return this.sessionIssuer.issueFor(user, { userAgent });

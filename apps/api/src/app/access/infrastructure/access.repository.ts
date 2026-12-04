@@ -4,6 +4,7 @@ import {
   baseProfileFor,
   COMPANY_PRIVILEGES,
   externalGrant,
+  isUsableAccount,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -52,7 +53,10 @@ export class AccessRepository implements AccessRepositoryPort {
 
   async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }> {
     const [account, accesses] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true, kind: true, joinedAt: true } }),
+      this.prisma.user.findFirst({
+        where: { id: userId },
+        select: { active: true, kind: true, joinedAt: true, person: { select: { passwordHash: true } } },
+      }),
       this.prisma.userAccess.findMany({
         where: { userId },
         include: { profile: true, worksites: { select: { worksiteId: true } } },
@@ -60,8 +64,9 @@ export class AccessRepository implements AccessRepositoryPort {
     ]);
     // A deactivated account — or one deleted since its token was signed — may
     // do nothing, whatever accesses are still stored for it.
-    // An invitation not yet accepted neither: it has no standing until joined.
-    if (!account?.active || account.joinedAt === null) {
+    // Nor an account that cannot be used — an invitation not yet accepted, a
+    // person without a password: the one rule, isUsableAccount.
+    if (!account || !isUsableAccount({ ...account, passwordHash: account.person.passwordHash })) {
       return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
     }
     const grant: IAccessGrant = {
