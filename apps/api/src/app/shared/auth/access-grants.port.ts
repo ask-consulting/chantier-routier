@@ -24,3 +24,22 @@ export interface AccessSync {
   /** The account is gone: so are its accesses. */
   forget(userId: string): Promise<void>;
 }
+
+/**
+ * What a route names by its own id but belongs to one worksite: a task, a
+ * material planned on it, a worker on it, a machine on it, a worker attached
+ * to the worksite. The guard finds the worksite to check the caller's scope.
+ */
+export type WorksiteResource =
+  | 'worksiteTask'
+  | 'taskMaterial'
+  | 'taskWorker'
+  | 'taskEquipment'
+  | 'worksiteWorker';
+
+export const WORKSITE_LOCATOR = Symbol('WorksiteLocator');
+
+export interface WorksiteLocator {
+  /** The worksite the resource belongs to; null when there is no such resource. */
+  worksiteOf(resource: WorksiteResource, id: string): Promise<string | null>;
+}

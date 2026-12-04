@@ -13,7 +13,7 @@ import {
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAccessGrant, ITaskMaterial, Permission } from '@chantia/shared';
-import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   GetTaskMaterialsQuery,
   PlanTaskMaterialCommand,
@@ -49,6 +49,7 @@ export class TaskMaterialsController {
   }
 
   @Post('worksite-tasks/:id/materials')
+  @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({ summary: 'Plan how much of a material a task needs' })
   @ApiResponse({ status: 400, description: 'A phase, or an unknown material' })
@@ -64,6 +65,7 @@ export class TaskMaterialsController {
   }
 
   @Patch('task-materials/:id')
+  @WorksiteOf('taskMaterial')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({ summary: 'Change a planned quantity or its expected price' })
   async update(
@@ -76,6 +78,7 @@ export class TaskMaterialsController {
   }
 
   @Delete('task-materials/:id')
+  @WorksiteOf('taskMaterial')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a material off a task' })

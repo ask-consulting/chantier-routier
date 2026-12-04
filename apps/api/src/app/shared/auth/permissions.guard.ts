@@ -9,9 +9,15 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { grantAllows, grantAllowsEvery, Permission } from '@chantia/shared';
-import { ACCESS_GRANTS, AccessGrants } from './access-grants.port';
+import {
+  ACCESS_GRANTS,
+  AccessGrants,
+  WORKSITE_LOCATOR,
+  WorksiteLocator,
+  WorksiteResource,
+} from './access-grants.port';
 import { AUTH_USER_KEY, RequestWithUser } from './authenticated-user';
-import { PERMISSIONS_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
+import { PERMISSIONS_KEY, WORKSITE_OF_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
 
 /** The parameter a route names its worksite by, when it does not say otherwise. */
 const DEFAULT_WORKSITE_PARAM = 'worksiteId';
@@ -23,7 +29,8 @@ const DEFAULT_WORKSITE_PARAM = 'worksiteId';
  * worksites — read on every request (cached by the access module), not from
  * the token: a profile changed by the administrator applies at once.
  *
- * **On a route about one worksite**, the permissions must hold *on it*. A
+ * **On a route about one worksite** — named in it, or found from a task, a
+ * worker or a machine of it (`@WorksiteOf`) — the permissions must hold *on it*. A
  * worksite outside every access the caller holds does not exist for them —
  * `404`, as a row of another tenant; one they see but may not act on is a
  * `403`. Elsewhere, a permission held on any access is enough: clients or
@@ -34,6 +41,7 @@ export class PermissionsGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     @Inject(ACCESS_GRANTS) private readonly grants: AccessGrants,
+    @Inject(WORKSITE_LOCATOR) private readonly locator: WorksiteLocator,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -59,9 +67,7 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const param =
-      this.reflector.getAllAndOverride<string>(WORKSITE_PARAM_KEY, targets) ?? DEFAULT_WORKSITE_PARAM;
-    const worksiteId = request.params?.[param];
+    const worksiteId = await this.worksiteOf(targets, request.params ?? {});
 
     if (worksiteId !== undefined && !grantAllows(user.grant, Permission.WORKSITE_READ, worksiteId)) {
       throw new NotFoundException(`Worksite with id ${worksiteId} not found`);
@@ -70,5 +76,28 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException(`Missing permission: ${required.join(', ')}`);
     }
     return true;
+  }
+
+  /** The worksite the route is about: named in it, found from a resource of it, or none. */
+  private async worksiteOf(
+    targets: Parameters<Reflector['getAllAndOverride']>[1],
+    params: Record<string, string>,
+  ): Promise<string | undefined> {
+    const of = this.reflector.getAllAndOverride<{ resource: WorksiteResource; param: string }>(
+      WORKSITE_OF_KEY,
+      targets,
+    );
+    if (of) {
+      const id = params[of.param];
+      const worksiteId = id ? await this.locator.worksiteOf(of.resource, id) : null;
+      if (!worksiteId) {
+        // Unknown, or another tenant's: the same 404 the handler would give.
+        throw new NotFoundException(`${of.resource} with id ${id} not found`);
+      }
+      return worksiteId;
+    }
+    const param =
+      this.reflector.getAllAndOverride<string>(WORKSITE_PARAM_KEY, targets) ?? DEFAULT_WORKSITE_PARAM;
+    return params[param];
   }
 }
