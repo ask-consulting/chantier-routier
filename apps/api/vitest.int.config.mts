@@ -19,6 +19,9 @@ export default defineConfig({
   oxc: base.oxc,
   test: {
     include: ['test/integration/**/*.int.spec.ts'],
+    // Finding nothing is a failure, not a pass: a green run that ran nothing
+    // is the worst kind (it happened once — see the CI step that counts).
+    passWithNoTests: false,
     exclude: [...configDefaults.exclude],
     setupFiles: ['test/integration/guard.ts'],
     fileParallelism: false,

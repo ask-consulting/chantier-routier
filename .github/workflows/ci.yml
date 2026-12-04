@@ -109,5 +109,20 @@ jobs:
         # on anything else.
         run: node scripts/check-migration-drift.mjs
 
+      # The suite collects integration files and nothing else — at least the
+      # two there are today. A config that silently picked up the unit tests,
+      # or none, once ran green while testing nothing.
+      - name: The integration suite finds its own files
+        working-directory: apps/api
+        run: |
+          files=$(pnpm exec vitest list --config vitest.int.config.mts --filesOnly)
+          echo "$files"
+          count=$(echo "$files" | grep -c '\.int\.spec\.ts$' || true)
+          others=$(echo "$files" | grep '\.spec\.ts$' | grep -vc '\.int\.spec\.ts$' || true)
+          if [ "$count" -lt 2 ] || [ "$others" -ne 0 ]; then
+            echo "Expected integration files only, at least 2: found $count, and $others other spec files."
+            exit 1
+          fi
+
       - name: Integration tests
         run: pnpm --filter @chantia/api test:int
