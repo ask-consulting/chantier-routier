@@ -47,6 +47,10 @@ export class IdentityPrismaService {
     return this.prisma.refreshToken;
   }
 
+  get assistantConsent(): TenantPrismaClient['assistantConsent'] {
+    return this.prisma.assistantConsent;
+  }
+
   transaction<T>(handler: (tx: IdentityTransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => handler(tx));
   }

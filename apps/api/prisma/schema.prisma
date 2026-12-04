@@ -64,10 +64,18 @@ model Organization {
   name      String
   /// Gives every amount of the organization its meaning: it never changes once there is data.
   currency  String   @default("TND")
+  /// What the company's papers say — shown on documents it sends. All optional.
+  legalName String?  @map("legal_name")
+  /// Matricule fiscal. Free text: its format is checked by people, not here.
+  taxId     String?  @map("tax_id")
+  address   String?
+  phone     String?
+  email     String?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users User[]
+  users             User[]
+  assistantConsents AssistantConsent[]
 
   @@map("organizations")
   @@schema("identity")
@@ -101,12 +109,13 @@ model User {
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
-  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
-  refreshTokens   RefreshToken[]
-  invitations     Invitation[]   @relation("InvitationInvitee")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
+  refreshTokens     RefreshToken[]
+  invitations       Invitation[]       @relation("InvitationInvitee")
   /// Invitations this account sent. Nulled — not cascaded — when it is deleted:
   /// an invitation outlives the admin who left.
-  invitationsSent Invitation[]   @relation("InvitationInviter")
+  invitationsSent   Invitation[]       @relation("InvitationInviter")
+  assistantConsents AssistantConsent[]
 
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
@@ -1274,4 +1283,25 @@ model StoredFile {
   @@index([worksiteId], map: "ix_files_worksite_id")
   @@map("files")
   @@schema("public")
+}
+
+/// Each time the company turns the AI assistant on or off: who, and when.
+/// Rows are only ever added — never changed nor removed — so that who agreed to
+/// send the company's data to an AI provider, and who withdrew, can always be
+/// shown (docs/02, question 12). The current state is the latest row. Hence no
+/// `updated_at`. `byName` keeps the name as it was: the account may go.
+model AssistantConsent {
+  id             String   @id(map: "pk_assistant_consents") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  enabled        Boolean
+  byId           String?  @map("by_id") @db.Uuid
+  byName         String   @map("by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_assistant_consents_organizations")
+  by           User?        @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_assistant_consents_app_users")
+
+  @@index([organizationId, createdAt], map: "ix_assistant_consents_organization_id_created_at")
+  @@map("assistant_consents")
+  @@schema("identity")
 }
