@@ -35,6 +35,7 @@ export interface AccessSync {
  * to the worksite. The guard finds the worksite to check the caller's scope.
  */
 export type WorksiteResource =
+  | 'worksite'
   | 'worksiteTask'
   | 'taskMaterial'
   | 'taskWorker'

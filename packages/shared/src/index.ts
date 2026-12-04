@@ -21,6 +21,7 @@ export * from './access/permission-catalog';
 // Interfaces (shared transport contracts API <-> web <-> mobile)
 export * from './interfaces/worksite.interface';
 export * from './interfaces/client.interface';
+export * from './interfaces/supplier.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
 export * from './interfaces/organization.interface';
@@ -60,6 +61,7 @@ export * from './costs/worksite-costs';
 
 // Client naming and contact rules — the API stores what the form previews
 export * from './clients/client-rules';
+export * from './suppliers/supplier-rules';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';

@@ -213,7 +213,8 @@
       "unknownWorksite": "Ce chantier n’existe pas ou plus",
       "equipmentAlreadyAssigned": "Ce matériel est déjà affecté ailleurs sur cette période",
       "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés",
-      "accessWithoutWorksite": "Ce profil agit sur des chantiers : choisissez-en au moins un."
+      "accessWithoutWorksite": "Ce profil agit sur des chantiers : choisissez-en au moins un.",
+      "supplierTaxIdTaken": "Un autre fournisseur a déjà ce matricule fiscal."
     }
   },
   "login": {
@@ -956,6 +957,7 @@
       "budget": "Budget et coûts",
       "workers": "Ouvriers et paie",
       "clients": "Clients",
+      "suppliers": "Fournisseurs",
       "equipment": "Parc matériel",
       "materials": "Matières",
       "accounts": "Comptes et entreprise"
@@ -979,6 +981,8 @@
       "worker_manage": "Gérer les ouvriers et leurs tarifs",
       "client_read": "Voir les clients",
       "client_manage": "Gérer les clients",
+      "supplier_read": "Voir les fournisseurs",
+      "supplier_manage": "Gérer les fournisseurs",
       "equipment_read": "Voir le parc",
       "equipment_manage": "Gérer le parc",
       "equipment_correct_history": "Corriger l'historique des engins",

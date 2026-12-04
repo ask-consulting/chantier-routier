@@ -213,7 +213,8 @@
       "unknownWorksite": "هذا الورش غير موجود",
       "equipmentAlreadyAssigned": "هذه المعدّة مخصصة لورش آخر خلال هذه الفترة",
       "assignmentHistoryLocked": "هذه الأيام قد مضت: لا يمكن تعديلها",
-      "accessWithoutWorksite": "البروفيل هذا يخدم في الأوراش: اختار ورش واحد على الأقل."
+      "accessWithoutWorksite": "البروفيل هذا يخدم في الأوراش: اختار ورش واحد على الأقل.",
+      "supplierTaxIdTaken": "فمّا مزوّد آخر عندو نفس المعرّف الجبائي."
     }
   },
   "login": {
@@ -956,6 +957,7 @@
       "budget": "الميزانية والتكاليف",
       "workers": "العمال والخلاص",
       "clients": "العملاء",
+      "suppliers": "المزوّدين",
       "equipment": "المعدات",
       "materials": "المواد",
       "accounts": "الحسابات والشركة"
@@ -979,6 +981,8 @@
       "worker_manage": "يتصرّف في العمال والأسعار متاعهم",
       "client_read": "يشوف العملاء",
       "client_manage": "يتصرّف في العملاء",
+      "supplier_read": "يشوف المزوّدين",
+      "supplier_manage": "يتصرّف في المزوّدين",
       "equipment_read": "يشوف المعدات",
       "equipment_manage": "يتصرّف في المعدات",
       "equipment_correct_history": "يصلّح تاريخ الماكينات",

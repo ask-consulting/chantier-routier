@@ -425,6 +425,32 @@ enum ClientType {
 /// ministry. The name columns depend on `type`; `displayName` is computed on
 /// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
 /// search one column whatever the type.
+/// Who the company buys its materials from. Known to the whole company, like
+/// `clients`. Removed by `deletedAt`, never a real delete: orders and
+/// deliveries will point here.
+model Supplier {
+  id             String    @id(map: "pk_suppliers") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  /// The matricule fiscal, normalized on write (no spaces, upper case).
+  taxId          String?   @map("tax_id")
+  phone          String?
+  email          String?
+  address        String?
+  notes          String?
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  /// Partial in the database — `WHERE tax_id IS NOT NULL AND deleted_at IS
+  /// NULL`, on `(organization_id, tax_id)`: two current suppliers of one
+  /// company never share a matricule fiscal. Written in the migration only.
+  @@index([organizationId], map: "ix_suppliers_organization_id")
+  @@map("suppliers")
+  @@schema("public")
+}
+
 model Client {
   id                String     @id(map: "pk_clients") @default(uuid()) @db.Uuid
   /// Soft reference to `identity.organizations.id` — no foreign key by design.
