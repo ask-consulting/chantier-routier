@@ -88,8 +88,12 @@ export class DeliveryRepository implements DeliveryPort {
     return toDelivery(row);
   }
 
-  async noteFileOf(deliveryId: string): Promise<string | null> {
-    return (await this.prisma.delivery.findFirst({ where: { id: deliveryId }, select: { noteFileId: true } }))?.noteFileId ?? null;
+  async noteFileOf(deliveryId: string): Promise<{ fileId: string | null; worksiteId: string } | null> {
+    const row = await this.prisma.delivery.findFirst({
+      where: { id: deliveryId },
+      select: { noteFileId: true, worksiteId: true },
+    });
+    return row && { fileId: row.noteFileId, worksiteId: row.worksiteId };
   }
 
   async listForWorksite(worksiteId: string): Promise<IDelivery[]> {

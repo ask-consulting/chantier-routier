@@ -65,8 +65,8 @@ export class GetDeliveryNoteHandler implements IQueryHandler<GetDeliveryNoteQuer
   ) {}
 
   async execute({ deliveryId }: GetDeliveryNoteQuery): Promise<{ url: string; expiresAt: string }> {
-    const fileId = await this.deliveries.noteFileOf(deliveryId);
-    const link = fileId ? await this.files.signedLink(fileId) : null;
+    const note = await this.deliveries.noteFileOf(deliveryId);
+    const link = note?.fileId ? await this.files.signedLink(note.fileId, note.worksiteId, 'delivery_note') : null;
     if (!link) {
       throw new NoDeliveryNoteException();
     }
