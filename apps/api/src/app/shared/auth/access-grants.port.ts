@@ -6,7 +6,20 @@ import type { IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
  */
 export const ACCESS_GRANTS = Symbol('AccessGrants');
 
+/** Whether the account may still sign in, and what it may do. */
+export interface IAccountStanding {
+  /** False for a deactivated account — or one that no longer exists. */
+  active: boolean;
+  /** Empty when not active. */
+  grant: IAccessGrant;
+}
+
 export interface AccessGrants {
+  /**
+   * Read on every authenticated request, so cached a few seconds — and cleared
+   * at once by `changed()`, which a deactivation calls.
+   */
+  standingOf(userId: string): Promise<IAccountStanding>;
   grantFor(userId: string): Promise<IAccessGrant>;
   /** Accesses or profiles changed: forget what was loaded. */
   changed(): void;
@@ -23,6 +36,8 @@ export interface AccessSync {
   fromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void>;
   /** The account is gone: so are its accesses. */
   forget(userId: string): Promise<void>;
+  /** The account was deactivated or reactivated: forget what was loaded about it. */
+  changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
   check(accesses: readonly IUserAccess[]): Promise<void>;
   /** A new account's accesses, chosen with its invitation, in place of its role's. */

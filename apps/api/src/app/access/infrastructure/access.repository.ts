@@ -46,12 +46,20 @@ const WITH_HOLDERS = { accesses: { select: { userId: true } } } as const;
 export class AccessRepository implements AccessRepositoryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async loadGrant(userId: string): Promise<IAccessGrant> {
-    const accesses = await this.prisma.userAccess.findMany({
-      where: { userId },
-      include: { profile: true, worksites: { select: { worksiteId: true } } },
-    });
-    return {
+  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }> {
+    const [account, accesses] = await Promise.all([
+      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true } }),
+      this.prisma.userAccess.findMany({
+        where: { userId },
+        include: { profile: true, worksites: { select: { worksiteId: true } } },
+      }),
+    ]);
+    // A deactivated account — or one deleted since its token was signed — may
+    // do nothing, whatever accesses are still stored for it.
+    if (!account?.active) {
+      return { active: false, grant: { accesses: [] } };
+    }
+    const grant: IAccessGrant = {
       accesses: accesses.map((access) => ({
         // The administrator's profile holds every permission, including ones
         // added after it was stored.
@@ -61,6 +69,7 @@ export class AccessRepository implements AccessRepositoryPort {
         profileName: access.profile.name,
       })),
     };
+    return { active: true, grant };
   }
 
   async listProfiles(): Promise<IAccessProfile[]> {
