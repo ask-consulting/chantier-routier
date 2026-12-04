@@ -1,15 +1,4 @@
-import {
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
@@ -27,6 +16,7 @@ import {
   PaginatedInvitationResponseDto,
   ResentInvitationDto,
 } from '../dto/invitation-list-response.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * The invitations already sent — who is still waiting, who never came.
@@ -100,7 +90,7 @@ export class InvitationController {
   @ApiResponse({ status: 409, description: 'Already accepted, or expired' })
   async resend(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<ResentInvitationDto> {
     const issued = await this.commandBus.execute<ResendInvitationCommand, IssuedInvitationLink>(
       new ResendInvitationCommand(id, caller.organizationId, caller.id),
@@ -127,7 +117,7 @@ export class InvitationController {
   @ApiResponse({ status: 409, description: 'Already accepted, or expired' })
   async cancel(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<void> {
     await this.commandBus.execute(new CancelInvitationCommand(id, caller.organizationId, caller.id));
   }

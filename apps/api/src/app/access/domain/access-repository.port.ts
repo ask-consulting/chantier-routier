@@ -15,18 +15,20 @@ export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 export interface AccessRepositoryPort {
   /** Whether the account is active, and its grant — empty when it is not. */
   loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }>;
-  listProfiles(): Promise<IAccessProfile[]>;
+  listProfiles(tx?: Transaction): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
+  /** `work` on the profile as it is once its row is locked; null when unknown. */
+  withProfileLocked<T>(id: string, work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>): Promise<T>;
   /** The id of the profile with that name, if any. */
   findProfileIdByName(name: string): Promise<string | null>;
   createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
-  updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
+  updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile>;
   deleteProfile(id: string): Promise<void>;
   listUserAccesses(): Promise<IUserAccesses[]>;
   /** The ids, among these, of the organization's profiles. */
   findProfileIds(ids: string[]): Promise<string[]>;
   /** The ids, among these, of the organization's live worksites. */
-  findWorksiteIds(ids: string[]): Promise<string[]>;
+  findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
   holdsProfile(userId: string, profileId: string): Promise<boolean>;
@@ -37,6 +39,22 @@ export interface AccessRepositoryPort {
    * `underAdministratorsLock`'s, which asks for active accounts with a password.
    */
   holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean>;
+  /** Who is on this worksite through an access limited to a list, with which profile — read on `tx`. */
+  worksiteMembers(worksiteId: string, tx: Transaction): Promise<{ userId: string; profileId: string }[]>;
+  /**
+   * Writes this worksite's rows only: takes it out of the accesses listed,
+   * puts it on the profiles listed (making the access if the person has none).
+   * No other worksite's row is touched.
+   */
+  applyWorksiteMembers(
+    organizationId: string,
+    worksiteId: string,
+    changes: {
+      remove: readonly { userId: string; profileId: string }[];
+      add: readonly { userId: string; profileId: string }[];
+    },
+    tx: Transaction,
+  ): Promise<void>;
   replaceUserAccesses(
     organizationId: string,
     userId: string,

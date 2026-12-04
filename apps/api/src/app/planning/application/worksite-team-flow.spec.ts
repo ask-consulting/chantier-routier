@@ -4,6 +4,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  TaskProgressFromQuantitiesException,
   UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { WorksiteWithPlan } from '../domain/ports/worksite-team.port';
@@ -29,18 +30,17 @@ const plans = {
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
   updateDates: vi.fn(),
-  updateProgress: vi.fn(),
+  updateProgress: vi.fn(async (..._args: unknown[]) => true),
 };
 const team = {
   listMembers: vi.fn(),
   findActiveUserIds: vi.fn(),
   findProfileIds: vi.fn(),
-  replaceMembers: vi.fn(),
   findVisible: vi.fn(),
 };
 const ADMIN = { id: 'admin', grant: baseGrant(UserRole.ADMIN, 'all') };
 const FOREMAN = { id: 'chef', grant: baseGrant(UserRole.FOREMAN, ['ws', 'a']) };
-const access = { grantFor: vi.fn(), standingOf: vi.fn(), changed: vi.fn() };
+const access = { grantFor: vi.fn(), standingOf: vi.fn(), changed: vi.fn(), setWorksiteMembers: vi.fn() };
 
 const leaf = (plannedEnd: string, progress: number): IWorksiteTask => ({
   id: plannedEnd,
@@ -145,6 +145,13 @@ describe('entering progress', () => {
 
     await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromChildrenException);
   });
+
+  it('refuses a line whose progress is its quantities’', async () => {
+    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
+    plans.updateProgress.mockResolvedValueOnce(false);
+
+    await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromQuantitiesException);
+  });
 });
 
 describe('who works on a worksite', () => {
@@ -163,24 +170,24 @@ describe('who works on a worksite', () => {
     );
   });
 
-  it('replaces them, each once with the last profile sent, and forgets the grants loaded', async () => {
+  it('replaces them, each once with the last profile sent, through the access module', async () => {
     plans.findPeriod.mockResolvedValue({ start: null, end: null });
     team.findActiveUserIds.mockResolvedValue(['a', 'b']);
     team.findProfileIds.mockResolvedValue(['lead', 'chef']);
 
     await set.execute(
-      new SetWorksiteMembersCommand('org', 'ws', [
+      new SetWorksiteMembersCommand('org', 'caller', 'ws', [
         { userId: 'a', profileId: 'chef' },
         { userId: 'b', profileId: 'chef' },
         { userId: 'a', profileId: 'lead' },
       ]),
     );
 
-    expect(team.replaceMembers).toHaveBeenCalledWith('org', 'ws', [
+    // Written by the access module's one path, with the caller — and its rules.
+    expect(access.setWorksiteMembers).toHaveBeenCalledWith({ id: 'caller', organizationId: 'org' }, 'ws', [
       { userId: 'a', profileId: 'lead' },
       { userId: 'b', profileId: 'chef' },
     ]);
-    expect(access.changed).toHaveBeenCalled();
   });
 
   it('refuses a profile that is not one of the organization’s', async () => {
@@ -189,9 +196,9 @@ describe('who works on a worksite', () => {
     team.findProfileIds.mockResolvedValue([]);
 
     await expect(
-      set.execute(new SetWorksiteMembersCommand('org', 'ws', [{ userId: 'a', profileId: 'x' }])),
+      set.execute(new SetWorksiteMembersCommand('org', 'caller', 'ws', [{ userId: 'a', profileId: 'x' }])),
     ).rejects.toBeInstanceOf(UnknownAccessProfileException);
-    expect(team.replaceMembers).not.toHaveBeenCalled();
+    expect(access.setWorksiteMembers).not.toHaveBeenCalled();
   });
 
   it('refuses an account that is unknown, inactive or another organization’s', async () => {
@@ -200,19 +207,19 @@ describe('who works on a worksite', () => {
 
     await expect(
       set.execute(
-        new SetWorksiteMembersCommand('org', 'ws', [
+        new SetWorksiteMembersCommand('org', 'caller', 'ws', [
           { userId: 'a', profileId: 'p' },
           { userId: 'b', profileId: 'p' },
         ]),
       ),
     ).rejects.toBeInstanceOf(InvalidWorksiteMembersException);
-    expect(team.replaceMembers).not.toHaveBeenCalled();
+    expect(access.setWorksiteMembers).not.toHaveBeenCalled();
   });
 
   it('answers 404 for an unknown worksite', async () => {
     plans.findPeriod.mockResolvedValue(null);
 
-    await expect(set.execute(new SetWorksiteMembersCommand('org', 'x', []))).rejects.toBeInstanceOf(
+    await expect(set.execute(new SetWorksiteMembersCommand('org', 'caller', 'x', []))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
   });

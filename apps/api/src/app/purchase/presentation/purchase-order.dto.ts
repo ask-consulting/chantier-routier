@@ -8,7 +8,6 @@ import {
   IsOptional,
   IsPositive,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -24,6 +23,7 @@ import {
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 /** A calendar day, without a time: what an order date is on paper. */
@@ -31,7 +31,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PurchaseOrderLineDto implements ICreatePurchaseOrderLine {
   @ApiProperty({ format: 'uuid', description: 'A catalog material, or one of the organization’s own' })
-  @IsUUID()
+  @IsUuid()
   materialId: string;
 
   @ApiProperty({ description: 'In the material’s unit, up to three decimals', example: 12.5 })
@@ -48,7 +48,7 @@ export class PurchaseOrderLineDto implements ICreatePurchaseOrderLine {
 
 export class IssuePurchaseOrderDto implements ICreatePurchaseOrder {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   supplierId: string;
 
   @ApiProperty({ example: '2026-12-04' })

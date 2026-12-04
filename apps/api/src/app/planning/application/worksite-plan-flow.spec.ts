@@ -4,6 +4,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidPlanSourceException,
   InvalidTaskDatesException,
+  PlanHasContractItemsException,
   TaskDatesFromChildrenException,
   WorksitePeriodRequiredException,
   WorksitePlanExistsException,
@@ -165,8 +166,18 @@ describe('reading a planning', () => {
 describe('deleting a planning', () => {
   const remove = new DeleteWorksitePlanHandler(repository);
 
+  it('keeps a planning whose tasks carry contract items', async () => {
+    repository.findPeriod.mockResolvedValueOnce(PERIOD);
+    repository.deleteAll.mockResolvedValueOnce(false);
+
+    await expect(remove.execute(new DeleteWorksitePlanCommand('ws-1'))).rejects.toBeInstanceOf(
+      PlanHasContractItemsException,
+    );
+  });
+
   it('deletes only what the caller can see', async () => {
     repository.findPeriod.mockResolvedValueOnce(PERIOD).mockResolvedValueOnce(null);
+    repository.deleteAll.mockResolvedValueOnce(true);
 
     await remove.execute(new DeleteWorksitePlanCommand('ws-1'));
     await expect(remove.execute(new DeleteWorksitePlanCommand('x'))).rejects.toBeInstanceOf(

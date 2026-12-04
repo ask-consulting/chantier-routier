@@ -1,7 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BadRequestException, PipeTransform } from '@nestjs/common';
-import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { IRecordAttendance, MAX_WORK_HOURS } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * A `YYYY-MM-DD` day of the calendar, checked to exist: « 2026-02-31 » is
@@ -43,7 +52,7 @@ export class RecordAttendanceDto implements IRecordAttendance {
       'task — a general cost. Needed when the worker is on several tasks.',
   })
   // `IsOptional` lets `null` through untouched: it is a choice, not a missing value.
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   taskId?: string | null;
 
