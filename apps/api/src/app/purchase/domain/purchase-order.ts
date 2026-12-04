@@ -86,8 +86,12 @@ export class NewPurchaseOrder {
     );
   }
 
-  /** The year its number is counted in — the year it is issued. */
-  static yearOf(at: Date): number {
-    return at.getUTCFullYear();
+  /**
+   * The year its number is counted in — the year it is issued, on the
+   * company's clock: an order sent at 00:30 on 1 January in Tunis is of the
+   * new year, though it is still 31 December in UTC.
+   */
+  static yearOf(at: Date, timeZone = 'Africa/Tunis'): number {
+    return Number(new Intl.DateTimeFormat('en', { timeZone, year: 'numeric' }).format(at));
   }
 }

@@ -6,6 +6,7 @@ import {
   UnknownOrderMaterialException,
   UnknownSupplierException,
 } from '../domain/purchase-order.exceptions';
+import { NewPurchaseOrder } from '../domain/purchase-order';
 import { PurchaseOrderPort } from '../domain/purchase-order.port';
 import { CancelPurchaseOrderHandler, GetPurchaseOrderHandler, IssuePurchaseOrderHandler } from './purchase-order.handlers';
 import { CancelPurchaseOrderCommand, GetPurchaseOrderQuery, IssuePurchaseOrderCommand } from './purchase-order.messages';
@@ -46,7 +47,7 @@ describe('IssuePurchaseOrderHandler', () => {
       [{ materialId: 'own' }, MaterialUnit.CUBIC_METRE, 100000],
     ]);
     expect(order).toMatchObject({ organizationId: 'org-1', worksiteId: 'ws-1', createdById: 'u-1' });
-    expect(year).toBe(new Date().getUTCFullYear());
+    expect(year).toBe(NewPurchaseOrder.yearOf(new Date()));
   });
 
   it('refuses a supplier the company does not have — another company’s included', async () => {

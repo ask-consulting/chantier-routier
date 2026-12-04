@@ -39,7 +39,9 @@ describe('NewPurchaseOrder', () => {
     }
   });
 
-  it('counts the number in the year the order is issued', () => {
-    expect(NewPurchaseOrder.yearOf(new Date('2027-01-01T00:30:00Z'))).toBe(2027);
+  it('counts the number in the year the order is issued, on Tunis time', () => {
+    // 23:30 UTC on 31 December is already 00:30 on 1 January in Tunis.
+    expect(NewPurchaseOrder.yearOf(new Date('2026-12-31T23:30:00Z'))).toBe(2027);
+    expect(NewPurchaseOrder.yearOf(new Date('2026-12-31T22:30:00Z'))).toBe(2026);
   });
 });
