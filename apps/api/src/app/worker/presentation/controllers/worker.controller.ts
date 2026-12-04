@@ -29,6 +29,7 @@ import { PaginatedWorkerResponseDto } from '../dto/paginated-worker-response.dto
 import { UpdateWorkerDto } from '../dto/update-worker.dto';
 import { WorkerResponseDto } from '../dto/worker-response.dto';
 import { UuidPipe } from '@shared/validation/uuid';
+import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without-budget.exception';
 
 /**
  * The payroll: the people whose hours cost money, whether or not they can sign
@@ -41,6 +42,13 @@ import { UuidPipe } from '@shared/validation/uuid';
  */
 /** A worker's rate is the company's money: read with `budget:read` on every worksite. */
 const money = (grant: IAccessGrant) => ({ includeMoney: grantAllowsCompanyWide(grant, Permission.BUDGET_READ) });
+
+/** Writing a rate takes reading it: a creation always does, an update when it sends one. */
+function assertMaySetRate(grant: IAccessGrant, hourlyRate: number | undefined): void {
+  if (hourlyRate !== undefined && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
+    throw new RateWithoutBudgetException();
+  }
+}
 
 @ApiTags('Workers')
 @ApiBearerAuth()
@@ -109,6 +117,7 @@ export class WorkerController {
     @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateWorkerDto,
   ): Promise<WorkerResponseDto> {
+    assertMaySetRate(grant, dto.hourlyRate);
     const worker = await this.commandBus.execute<CreateWorkerCommand, Worker>(
       new CreateWorkerCommand(organizationId, dto, userId),
     );
@@ -131,6 +140,7 @@ export class WorkerController {
     @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorkerDto,
   ): Promise<WorkerResponseDto> {
+    assertMaySetRate(grant, dto.hourlyRate);
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
       new UpdateWorkerCommand(id, dto, userId),
     );

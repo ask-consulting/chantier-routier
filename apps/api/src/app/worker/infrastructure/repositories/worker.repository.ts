@@ -60,7 +60,8 @@ export class WorkerRepository implements WorkerRepositoryPort {
       create: data,
       update: data,
     });
-    if (!rateChange) {
+    // No rate yet, no line: the history starts with the first rate set.
+    if (!rateChange || worker.hourlyRate === null) {
       return WorkerMapper.toDomain(await upsert);
     }
     // The worker's own rate is by the hour; it applies from today.

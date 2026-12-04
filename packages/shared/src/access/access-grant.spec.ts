@@ -6,11 +6,13 @@ import {
   baseGrant,
   baseProfileFor,
   grantAllows,
+  grantAllowsCompanyWide,
   grantAllowsEvery,
   grantedPermissions,
   profileNames,
   worksitesAllowed,
-  type IAccessGrant, grantAllowsCompanyWide } from './access-grant';
+  type IAccessGrant,
+} from './access-grant';
 import { ROLE_PERMISSIONS } from './role-permissions';
 
 /** Sami: project lead on A, plain reader on B; secretary-like rights on the company. */
@@ -117,5 +119,19 @@ describe('grantAllowsCompanyWide', () => {
     expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_READ)).toBe(true);
     expect(grantAllowsCompanyWide(on(false, ['ws-1', 'ws-2']), Permission.BUDGET_READ)).toBe(false);
     expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_MANAGE)).toBe(false);
+  });
+
+  it('never adds up two accesses: every worksite without the budget, the budget on a list', () => {
+    const mixed = {
+      accesses: [
+        { permissions: [Permission.WORKSITE_READ], allWorksites: true, worksiteIds: [] },
+        { permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['ws-1'] },
+      ],
+    };
+
+    expect(grantAllowsCompanyWide(mixed, Permission.BUDGET_READ)).toBe(false);
+    expect(grantAllowsCompanyWide(mixed, Permission.WORKSITE_READ)).toBe(true);
+    expect(grantAllows(mixed, Permission.BUDGET_READ, 'ws-1')).toBe(true);
+    expect(grantAllows(mixed, Permission.BUDGET_READ, 'ws-2')).toBe(false);
   });
 });

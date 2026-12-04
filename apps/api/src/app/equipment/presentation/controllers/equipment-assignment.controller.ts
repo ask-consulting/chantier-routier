@@ -33,14 +33,15 @@ export class EquipmentAssignmentController {
   ) {}
 
   /**
-   * An assignment's cost is its worksite's: `budget:read` on that worksite,
-   * or on every worksite — never on another one.
+   * An assignment's cost is its worksite's: `budget:read` on that worksite.
+   * The machine's pricing is the company's: `budget:read` on every worksite.
+   * A worksite the caller cannot see is named by its id only.
    */
-  private includeMoney(grant: IAccessGrant, assignment: EquipmentAssignment): { includeMoney: boolean } {
+  private shown(grant: IAccessGrant, assignment: EquipmentAssignment) {
     return {
-      includeMoney:
-        grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ||
-        grantAllows(grant, Permission.BUDGET_READ, assignment.worksiteId),
+      includeCost: grantAllows(grant, Permission.BUDGET_READ, assignment.worksiteId),
+      includePricing: grantAllowsCompanyWide(grant, Permission.BUDGET_READ),
+      namesWorksite: grantAllows(grant, Permission.WORKSITE_READ, assignment.worksiteId),
     };
   }
 
@@ -68,7 +69,7 @@ export class EquipmentAssignmentController {
     );
     return {
       items: result.items.map((item) =>
-        EquipmentAssignmentResponseDto.fromDomain(item, this.includeMoney(grant, item)),
+        EquipmentAssignmentResponseDto.fromDomain(item, this.shown(grant, item)),
       ),
       total: result.total,
       page: result.page,
@@ -91,7 +92,7 @@ export class EquipmentAssignmentController {
       CreateEquipmentAssignmentCommand,
       EquipmentAssignment
     >(new CreateEquipmentAssignmentCommand(organizationId, dto));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant, assignment));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.shown(grant, assignment));
   }
 
   @Patch(':id')
@@ -115,7 +116,7 @@ export class EquipmentAssignmentController {
       UpdateEquipmentAssignmentCommand,
       EquipmentAssignment
     >(new UpdateEquipmentAssignmentCommand(id, dto, this.mayCorrectHistory(grant)));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant, assignment));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.shown(grant, assignment));
   }
 
   @Delete(':id')

@@ -34,21 +34,22 @@ describe('the task team routes', () => {
 
   it('passes each change down', async () => {
     const data = { workerId: 'w', payMode: PayMode.HOUR };
-    await controller.assignWorker('org', 't', data);
+    const grant = baseGrant(UserRole.SITE_MANAGER, 'all');
+    await controller.assignWorker('org', 't', data, grant);
     await controller.removeWorker('a');
     await controller.linkEquipment('org', 't', { equipmentAssignmentId: 'b' });
     await controller.unlinkEquipment('l');
-    await controller.attachWorker('org', 'ws', { workerId: 'g', payMode: PayMode.DAY });
+    await controller.attachWorker('org', 'ws', { workerId: 'g', payMode: PayMode.DAY }, grant);
     await controller.detachWorker('c');
     await controller.changeTaskWorkerRate('a', { rate: 56000 }, 'u');
     await controller.changeWorksiteWorkerRate('c', { rate: 60000 });
 
     expect(command.mock.calls.map((call) => call[0])).toEqual([
-      new AssignTaskWorkerCommand('org', 't', data),
+      new AssignTaskWorkerCommand('org', 't', data, grant, null),
       new RemoveTaskWorkerCommand('a'),
       new LinkTaskEquipmentCommand('org', 't', 'b'),
       new UnlinkTaskEquipmentCommand('l'),
-      new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY }),
+      new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY }, grant, null),
       new DetachWorksiteWorkerCommand('c'),
       new ChangeTaskWorkerRateCommand('a', { rate: 56000 }, 'u'),
       new ChangeWorksiteWorkerRateCommand('c', { rate: 60000 }, null),

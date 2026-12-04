@@ -48,7 +48,7 @@ export function grantAllows(grant: IAccessGrant, permission: Permission, worksit
  * read with this, never with a permission held on one worksite only.
  */
 export function grantAllowsCompanyWide(grant: IAccessGrant, permission: Permission): boolean {
-  return grant.accesses.some((access) => access.allWorksites && access.permissions.includes(permission));
+  return worksitesAllowed(grant, permission) === 'all';
 }
 
 export function grantAllowsEvery(

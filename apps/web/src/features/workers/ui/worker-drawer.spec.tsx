@@ -1,10 +1,21 @@
+import { Permission, type IAccessGrant, type IWorker } from '@chantia/shared';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IWorker } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { WorkerDrawer } from './worker-drawer';
+
+/** The budget read on every worksite by default: the rate is shown and set. */
+const EVERYWHERE: IAccessGrant = {
+  accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }],
+};
+let grant: IAccessGrant | null = EVERYWHERE;
+vi.mock('@/features/auth', () => ({
+  usePermission: () => true,
+  useAccessGrant: () => grant,
+}));
+
 
 /**
  * One drawer, two doors — create when `worker` is `null`, edit otherwise.
@@ -37,6 +48,7 @@ function fillCreate(): void {
 }
 
 beforeEach(() => {
+  grant = EVERYWHERE;
   mock = new MockAdapter(apiClient);
   mockReply(200, { id: 'worker-9' });
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -189,17 +201,34 @@ describe('WorkerDrawer, editing', () => {
     expect(screen.queryByText('Ajouter un ouvrier')).toBeNull();
   });
 
-  it('keeps a rate it was not shown: blank, and not sent', async () => {
+  it('keeps a rate it may not set: the field is locked, and nothing is sent', async () => {
+    grant = { accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['ws-1'] }] };
     const { hourlyRate: _hidden, ...withoutRate } = existing;
     renderWithProviders(<WorkerDrawer open worker={withoutRate} onClose={() => {}} />);
 
-    expect((screen.getByLabelText('Taux horaire') as HTMLInputElement).value).toBe('');
+    const field = screen.getByLabelText('Taux horaire') as HTMLInputElement;
+    expect(field.value).toBe('');
+    expect(field.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     await waitFor(() => {
       const sent = JSON.parse(mock.history.patch[0]?.data as string) as Record<string, unknown>;
       expect(sent.name).toBe('Karim B.');
+      expect(sent).not.toHaveProperty('hourlyRate');
+    });
+  });
+
+  it('adds a worker whose rate is still to be set, for whoever may not set it', async () => {
+    grant = null;
+    renderWithProviders(<WorkerDrawer open worker={null} onClose={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Amina Cherif' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => {
+      const sent = JSON.parse(mock.history.post[0]?.data as string) as Record<string, unknown>;
+      expect(sent.name).toBe('Amina Cherif');
       expect(sent).not.toHaveProperty('hourlyRate');
     });
   });

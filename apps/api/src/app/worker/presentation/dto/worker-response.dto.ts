@@ -11,8 +11,14 @@ export class WorkerResponseDto implements IWorker {
   @ApiProperty() organizationId: string;
   @ApiProperty() name: string;
   @ApiProperty({ nullable: true, type: String }) qualification: string | null;
-  @ApiProperty({ example: 18_500, required: false, description: 'Absent without `budget:read` on every worksite' })
-  hourlyRate?: number;
+  @ApiProperty({
+    example: 18_500,
+    required: false,
+    nullable: true,
+    type: Number,
+    description: 'Absent without `budget:read` on every worksite; `null` while still to be set',
+  })
+  hourlyRate?: number | null;
   @ApiProperty() active: boolean;
   @ApiProperty({ required: false }) createdAt?: string;
   @ApiProperty({ required: false }) updatedAt?: string;

@@ -117,19 +117,23 @@ export class EquipmentAssignmentResponseDto implements IEquipmentAssignment {
   cost?: number;
   @ApiProperty({
     required: false,
-    description: 'The machine’s pricing when the assignment was made. Omitted without budget:read.',
+    description: 'The machine’s pricing when the assignment was made. Omitted without budget:read on every worksite.',
   })
   pricing?: EquipmentCostInput;
   @ApiProperty({ required: false }) createdAt?: string;
   @ApiProperty({ required: false }) updatedAt?: string;
 
   /**
-   * @param options.includeMoney when false, `cost` and `pricing` are left
-   *   unset and never reach the client — the rule of every money field.
+   * Money left unset never reaches the client — the rule of every money field.
+   *
+   * @param options.includeCost the assignment's cost: its worksite's money.
+   * @param options.includePricing the machine's pricing: the company's money.
+   * @param options.namesWorksite false for a worksite the caller cannot see:
+   *   its id stays — the machine is busy there — not its code or name.
    */
   static fromDomain(
     assignment: EquipmentAssignment,
-    options: { includeMoney: boolean },
+    options: { includeCost: boolean; includePricing: boolean; namesWorksite: boolean },
   ): EquipmentAssignmentResponseDto {
     const dto = new EquipmentAssignmentResponseDto();
     dto.id = assignment.id;
@@ -149,9 +153,14 @@ export class EquipmentAssignmentResponseDto implements IEquipmentAssignment {
       typeId: machine?.typeId ?? '',
       fleetNumber: machine?.fleetNumber ?? null,
     };
-    dto.worksite = assignment.worksite ?? { id: assignment.worksiteId, code: '', name: '' };
-    if (options.includeMoney) {
+    dto.worksite =
+      options.namesWorksite && assignment.worksite
+        ? assignment.worksite
+        : { id: assignment.worksiteId, code: '', name: '' };
+    if (options.includeCost) {
       dto.cost = assignment.cost;
+    }
+    if (options.includePricing) {
       dto.pricing = assignment.pricing;
     }
     dto.createdAt = assignment.createdAt?.toISOString();

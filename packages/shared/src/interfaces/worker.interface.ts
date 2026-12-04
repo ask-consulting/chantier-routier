@@ -17,9 +17,10 @@ export interface IWorker {
   qualification: string | null;
   /**
    * What an hour of this person costs the company. Feeds every labour cost.
-   * Absent without `budget:read` on every worksite: a rate is the company's money.
+   * Absent without `budget:read` on every worksite: a rate is the company's
+   * money. `null` while still to be set — their days cost nothing until then.
    */
-  hourlyRate?: number;
+  hourlyRate?: number | null;
   /**
    * Still on the payroll.
    *
@@ -34,7 +35,8 @@ export interface IWorker {
 export interface ICreateWorker {
   name: string;
   qualification?: string | null;
-  hourlyRate: number;
+  /** Left out, still to be set. Needs `budget:read` on every worksite. */
+  hourlyRate?: number;
   active?: boolean;
 }
 

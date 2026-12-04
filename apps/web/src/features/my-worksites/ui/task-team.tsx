@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  grantAllowsCompanyWide,
   defaultTaskRate,
   PayMode,
   Permission,
@@ -26,7 +27,7 @@ import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
-import { usePermission } from '@/features/auth';
+import { useAccessGrant, usePermission } from '@/features/auth';
 import {
   useActiveWorkers,
   useAssignments,
@@ -45,7 +46,10 @@ function errorKey(error: unknown): string {
     case 'form.errors.alreadyOnTask':
       return 'teamErrors.already';
     case 'form.errors.taskRateRequired':
+    case 'form.errors.rateToSet':
       return 'teamErrors.rateRequired';
+    case 'form.errors.rateNeedsBudget':
+      return 'teamErrors.rateNeedsBudget';
     case 'form.errors.equipmentNotOnWorksite':
       return 'teamErrors.notOnWorksite';
     default:
@@ -63,7 +67,10 @@ function AssignDialog({
   onClose: () => void;
 }) {
   const t = useTranslations('myWorksites');
-  const seesMoney = usePermission(Permission.BUDGET_READ);
+  // A rate on this worksite is its money; the worker's own rate, the company's.
+  const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
+  const grant = useAccessGrant();
+  const seesWorkerRates = grant !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
   const seesEquipment = usePermission(Permission.EQUIPMENT_READ);
   const workers = useActiveWorkers(true);
   const bookings = useAssignments(worksiteId, seesEquipment);
@@ -74,10 +81,11 @@ function AssignDialog({
   const [bookingId, setBookingId] = useState('');
 
   const worker = workers.data?.find((candidate) => candidate.id === workerId);
-  const proposed = worker?.hourlyRate === undefined ? null : defaultTaskRate(payMode, worker.hourlyRate);
+  // The worker's rate is a default only for whoever reads it — the API's rule.
+  const proposed =
+    seesWorkerRates && worker?.hourlyRate != null ? defaultTaskRate(payMode, worker.hourlyRate) : null;
   const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
-  const rateOk =
-    typed === null ? payMode !== PayMode.TASK || !seesMoney : Number.isFinite(typed) && typed >= 0;
+  const rateOk = typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0;
 
   const addWorker = () =>
     changes.assignWorker.mutate(
@@ -136,12 +144,19 @@ function AssignDialog({
                 label={t(`rateLabel.${payMode}`)}
                 inputMode="decimal"
                 placeholder={proposed === null ? '' : String(fromStoredAmount(proposed))}
-                hint={payMode === PayMode.TASK ? t('rateRequiredHint') : t('rateDefaultHint')}
+                hint={
+                  payMode === PayMode.TASK
+                    ? t('rateRequiredHint')
+                    : proposed === null
+                      ? t('rateToSetHint')
+                      : t('rateDefaultHint')
+                }
                 value={rate}
                 onChange={(event) => setRate(event.target.value)}
               />
             )}
           </div>
+          {!seesMoney && <p className="text-sm text-fg-muted">{t('teamErrors.rateNeedsBudget')}</p>}
           {changes.assignWorker.isError && (
             <Alert tone="danger">{t(errorKey(changes.assignWorker.error))}</Alert>
           )}

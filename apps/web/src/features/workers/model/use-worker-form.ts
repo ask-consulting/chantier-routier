@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { IWorker } from '@chantia/shared';
+import { grantAllowsCompanyWide, Permission, type IWorker } from '@chantia/shared';
+import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
@@ -27,9 +28,9 @@ function valuesOf(worker: IWorker | null): WorkerFormValues {
     ? {
         name: worker.name,
         qualification: worker.qualification ?? '',
-        // Absent for whoever does not read the budget everywhere: left blank,
-        // and left unchanged unless typed.
-        hourlyRate: worker.hourlyRate === undefined ? '' : String(fromStoredAmount(worker.hourlyRate)),
+        // Absent for whoever does not read the budget everywhere, null while
+        // still to be set: blank either way.
+        hourlyRate: worker.hourlyRate == null ? '' : String(fromStoredAmount(worker.hourlyRate)),
         active: worker.active,
       }
     : { name: '', qualification: '', hourlyRate: '', active: true };
@@ -75,13 +76,17 @@ export function useWorkerForm(worker: IWorker | null = null) {
     update.reset();
   }, [worker, create, update]);
 
+  const grant = useAccessGrant();
+  // A rate is the company's money: set by whoever reads the budget everywhere.
+  // Anybody else adds or edits the person, and the rate stays as it is — still
+  // to be set, for a new one.
+  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
   const parsedRate = Number(values.hourlyRate);
-  const rateBlank = values.hourlyRate.trim().length === 0;
-  // Editing a worker whose rate this reader cannot see: blank keeps it.
-  const mayKeepRate = isEditing && worker.hourlyRate === undefined;
-  const isComplete =
-    values.name.trim().length > 0 &&
-    (rateBlank ? mayKeepRate : Number.isFinite(parsedRate) && parsedRate > 0);
+  const rateBlank = !maySetRate || values.hourlyRate.trim().length === 0;
+  // Blank is « unchanged » on an edit, « still to be set » on a creation by
+  // somebody who may not set it; whoever may, gives one to a new worker.
+  const rateOk = rateBlank ? isEditing || !maySetRate : Number.isFinite(parsedRate) && parsedRate > 0;
+  const isComplete = values.name.trim().length > 0 && rateOk;
 
   /**
    * Returns whether it worked, so the drawer knows to close — there is no
@@ -105,8 +110,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
       if (isEditing) {
         await update.mutateAsync({ id: worker.id, data: payload });
       } else {
-        // A creation always has its rate: `isComplete` refuses a blank one.
-        await create.mutateAsync({ ...payload, hourlyRate: toStoredAmount(parsedRate) });
+        await create.mutateAsync(payload);
       }
       return true;
     } catch (caught) {
@@ -115,7 +119,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
     }
   }
 
-  return { values, setValue, reset, submit, isComplete, pending, error, isEditing, mayKeepRate };
+  return { values, setValue, reset, submit, isComplete, pending, error, isEditing, maySetRate };
 }
 
 function toErrorKey(caught: unknown): WorkerErrorKey {

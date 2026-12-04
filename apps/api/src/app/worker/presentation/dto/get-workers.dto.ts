@@ -1,6 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+
+export const WORKER_SORT_FIELDS = ['name', 'qualification', 'active', 'createdAt'] as const;
 
 export class GetWorkersDto {
   @ApiPropertyOptional({ minimum: 1, default: 1 })
@@ -34,10 +36,11 @@ export class GetWorkersDto {
   @IsOptional()
   active?: boolean;
 
-  @ApiPropertyOptional()
-  @IsString()
+  /** What a list may be sorted by — never the rate, which would rank the pay. */
+  @ApiPropertyOptional({ enum: WORKER_SORT_FIELDS })
+  @IsIn(WORKER_SORT_FIELDS)
   @IsOptional()
-  sortField?: string;
+  sortField?: (typeof WORKER_SORT_FIELDS)[number];
 
   @ApiPropertyOptional({ enum: ['asc', 'desc'] })
   @IsEnum(['asc', 'desc'])

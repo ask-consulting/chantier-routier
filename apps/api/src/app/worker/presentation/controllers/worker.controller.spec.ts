@@ -8,6 +8,7 @@ import { UpdateWorkerCommand } from '../../application/commands/update-worker.co
 import { GetWorkerByIdQuery } from '../../application/queries/get-worker-by-id.query';
 import { GetWorkersQuery } from '../../application/queries/get-workers.query';
 import { Worker } from '../../domain/entities/worker.entity';
+import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without-budget.exception';
 import { WorkerController } from './worker.controller';
 
 /**
@@ -87,13 +88,13 @@ describe('WorkerController', () => {
   it('passes the filters down without inventing a tenant', async () => {
     const { controller, queryBus } = build();
 
-    await controller.findAll(budgetEverywhere, { search: 'maçon', active: true, page: 2, sortField: 'hourlyRate' });
+    await controller.findAll(budgetEverywhere, { search: 'maçon', active: true, page: 2, sortField: 'name' });
 
     const query = (queryBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as GetWorkersQuery;
     expect(query.params.filters).toEqual({ search: 'maçon', active: true });
     expect(query.params.page).toBe(2);
-    expect(query.params.sort).toEqual({ field: 'hourlyRate', order: 'asc' });
+    expect(query.params.sort).toEqual({ field: 'name', order: 'asc' });
     // Reads are scoped by the Prisma extension from the token — never by a
     // parameter a caller could set.
     expect(JSON.stringify(query)).not.toContain('organizationId');
@@ -177,10 +178,22 @@ describe('WorkerController', () => {
     it('leaves it out of a write’s answer too', async () => {
       const { controller } = build();
 
-      const created = await controller.create('org-1', 'user-1', noBudget, { name: 'Amina Cherif', hourlyRate: 16 });
-      expect(onTheWire(created)).not.toHaveProperty('hourlyRate');
       const updated = await controller.update('user-1', noBudget, 'worker-1', { active: false });
       expect(onTheWire(updated)).not.toHaveProperty('hourlyRate');
+    });
+
+    it('lets only whoever reads it everywhere write a rate', async () => {
+      const { controller, commandBus } = build();
+
+      for (const grant of [noBudget, budgetOnOne]) {
+        await expect(
+          controller.create('org-1', 'user-1', grant, { name: 'Amina Cherif', hourlyRate: 16 }),
+        ).rejects.toBeInstanceOf(RateWithoutBudgetException);
+        await expect(controller.update('user-1', grant, 'worker-1', { hourlyRate: 20 })).rejects.toBeInstanceOf(
+          RateWithoutBudgetException,
+        );
+      }
+      expect(commandBus.execute).not.toHaveBeenCalled();
     });
 
     it('gives the rate history only with budget:read on every worksite', async () => {
