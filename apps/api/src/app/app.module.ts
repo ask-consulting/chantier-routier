@@ -20,6 +20,7 @@ import { PlanningModule } from './planning/planning.module';
 import { DemoModule } from './demo/demo.module';
 import { ClientModule } from './client/client.module';
 import { SupplierModule } from './supplier/supplier.module';
+import { PurchaseModule } from './purchase/purchase.module';
 import { EquipmentModule } from './equipment/equipment.module';
 import { MaterialModule } from './material/material.module';
 import { HealthModule } from './health/health.module';
@@ -53,6 +54,7 @@ const ENV = process.env.NODE_ENV;
     WorkerModule,
     ClientModule,
     SupplierModule,
+    PurchaseModule,
     EquipmentModule,
     MaterialModule,
     WorksiteModule,

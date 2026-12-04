@@ -1,6 +1,7 @@
 // Enums
 export * from './enums/worksite.enums';
 export * from './enums/client.enums';
+export * from './enums/purchase.enums';
 export * from './enums/equipment.enums';
 export * from './enums/user.enums';
 export * from './enums/permission.enums';
@@ -24,6 +25,7 @@ export * from './files/file-kinds';
 export * from './interfaces/worksite.interface';
 export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
+export * from './interfaces/purchase.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
 export * from './interfaces/organization.interface';
@@ -65,6 +67,7 @@ export * from './costs/worksite-costs';
 // Client naming and contact rules — the API stores what the form previews
 export * from './clients/client-rules';
 export * from './suppliers/supplier-rules';
+export * from './purchases/purchase-rules';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';
