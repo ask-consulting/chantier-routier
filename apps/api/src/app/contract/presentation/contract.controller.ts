@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
@@ -20,6 +20,7 @@ import {
   SetTaskContractItemsDto,
   UpdateContractItemDto,
 } from './contract.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 const PRICES = 'Prices and values are money: withheld from a caller without `budget:read` on the worksite.';
 
@@ -39,7 +40,7 @@ export class ContractController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   list(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<IContractItem[]> {
     return this.queryBus.execute(
       new GetContractItemsQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
@@ -54,7 +55,7 @@ export class ContractController {
   create(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: CreateContractItemDto,
   ): Promise<IContractItem> {
     return this.commandBus.execute(
@@ -71,7 +72,7 @@ export class ContractController {
   update(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateContractItemDto,
   ): Promise<IContractItem> {
     return this.commandBus.execute(
@@ -85,7 +86,7 @@ export class ContractController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take an item off the schedule' })
   @ApiResponse({ status: 409, description: 'Tasks are linked to it: unlink them first' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteContractItemCommand(id));
   }
 
@@ -95,7 +96,7 @@ export class ContractController {
   @ApiOperation({ summary: 'The items a task covers, and its share of each', description: PRICES })
   tasks(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) taskId: string,
+    @Param('id', UuidPipe) taskId: string,
   ): Promise<ITaskContractItem[]> {
     return this.queryBus.execute(
       new GetTaskContractItemsQuery(taskId, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
@@ -111,7 +112,7 @@ export class ContractController {
   link(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) taskId: string,
+    @Param('id', UuidPipe) taskId: string,
     @Body() dto: SetTaskContractItemsDto,
   ): Promise<ITaskContractItem[]> {
     return this.commandBus.execute(
@@ -132,7 +133,7 @@ export class ContractController {
   record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @Param('id', ParseUUIDPipe) shareId: string,
+    @Param('id', UuidPipe) shareId: string,
     @Body() dto: RecordQuantityDto,
   ): Promise<IQuantityEntry> {
     return this.commandBus.execute(new RecordQuantityCommand(organizationId, shareId, userId, dto));
@@ -142,7 +143,7 @@ export class ContractController {
   @RequirePermissions(Permission.CONTRACT_READ)
   @ApiOperation({ summary: 'The quantities recorded on a worksite, newest first (500 at most)' })
   quantities(
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Query() query: GetQuantitiesDto,
   ): Promise<IQuantityEntry[]> {
     return this.queryBus.execute(

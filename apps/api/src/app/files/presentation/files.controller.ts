@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, NotFoundException, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -7,6 +7,7 @@ import { AuthenticatedUser, CurrentUser, Public, RequirePermissions, WorksiteOf 
 import { GetFileLinkQuery, UploadFileCommand } from '../application/file.handlers';
 import { FileTooLargeException, MissingFileException } from '../domain/file.exceptions';
 import { BLOB_STORE, BlobStore, dispositionFor } from '../domain/file.ports';
+import { UuidPipe } from '@shared/validation/uuid';
 
 type MultipartRequest = FastifyRequest & {
   file?: () => Promise<
@@ -81,7 +82,7 @@ export class FilesController {
   @ApiResponse({ status: 503, description: 'No file storage on this server' })
   async upload(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Req() request: MultipartRequest,
   ): Promise<IStoredFile> {
     return this.commandBus.execute<UploadFileCommand, IStoredFile>(
@@ -127,7 +128,7 @@ export class FilesController {
     status: 404,
     description: 'Unknown, on a worksite the caller does not see, or a business document’s — served by its own route',
   })
-  link(@Param('id', ParseUUIDPipe) id: string): Promise<IStoredFileLink> {
+  link(@Param('id', UuidPipe) id: string): Promise<IStoredFileLink> {
     return this.queryBus.execute<GetFileLinkQuery, IStoredFileLink>(new GetFileLinkQuery(id));
   }
 }

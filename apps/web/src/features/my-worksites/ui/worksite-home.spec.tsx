@@ -13,8 +13,12 @@ import { WorksiteHome } from "./worksite-home";
 import { WorksiteMembers } from "./worksite-members";
 
 let granted = new Set<Permission>();
+/** Who is signed in: by default somebody not on the team edited. */
+let meId = "me-not-on-the-team";
 vi.mock("@/features/auth", () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  // Signed in as somebody who is not on the team edited.
+  useSession: () => ({ user: { id: meId } }),
 }));
 vi.mock("next/link", () => ({
   default: ({
@@ -251,6 +255,69 @@ describe("WorksiteMembers", () => {
         { userId: "u2", profileId: "sec" },
       ],
     });
+  });
+
+  it("never lets the caller change their own line, and says why a change is refused", async () => {
+    const profile = (id: string, name: string, baseKey: string | null, isAdmin = false) => ({
+      id,
+      name,
+      description: null,
+      permissions: [],
+      isAdmin,
+      baseKey,
+    });
+    mock.onGet(`/worksites/${ID}/members`).reply(200, [
+      {
+        userId: "u1",
+        firstName: "Mohamed",
+        lastName: "Ayari",
+        profileId: "chef",
+        profileName: "Chef de chantier",
+        allWorksites: false,
+      },
+      {
+        userId: "u3",
+        firstName: "Leila",
+        lastName: "Trabelsi",
+        profileId: "admin",
+        profileName: "Administrateur",
+        allWorksites: true,
+      },
+    ]);
+    mock.onGet("/access-profiles").reply(200, [
+      profile("admin", "Administrateur", "admin", true),
+      profile("chef", "Chef de chantier", "foreman"),
+      profile("lead", "Chef de projet", "site_manager"),
+      profile("sec", "Secrétaire", null),
+    ]);
+    mock.onGet(/\/users/).reply(200, {
+      items: [
+        { id: "u1", firstName: "Mohamed", lastName: "Ayari", role: "foreman" },
+        { id: "u2", firstName: "Slim", lastName: "Gharbi", role: "site_manager" },
+        { id: "u3", firstName: "Leila", lastName: "Trabelsi", role: "admin" },
+      ],
+      total: 3,
+      page: 1,
+      limit: 3,
+    });
+    mock.onPut(`/worksites/${ID}/members`).reply(204);
+    meId = "u1";
+    mock.onPut(`/worksites/${ID}/members`).reply(403, { message: "forbidden" });
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Modifier l'équipe" }));
+
+    // One's own line is shown, and not editable.
+    expect(((await screen.findByLabelText("Mohamed Ayari")) as HTMLInputElement).disabled).toBe(true);
+    // The administrator's profile is never offered on one worksite.
+    fireEvent.click(screen.getByLabelText("Slim Gharbi"));
+    const offered = Array.from((screen.getByLabelText("Profil de Slim Gharbi") as HTMLSelectElement).options).map(
+      (option) => option.value,
+    );
+    expect(offered).not.toContain("admin");
+
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByText(/Vous ne pouvez pas faire ce changement/)).toBeTruthy();
+    meId = "me-not-on-the-team";
   });
 
   it("takes somebody off the team", async () => {

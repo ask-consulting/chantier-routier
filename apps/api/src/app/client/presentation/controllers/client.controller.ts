@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
@@ -27,6 +15,7 @@ import { CreateClientDto } from '../dto/create-client.dto';
 import { GetClientsDto } from '../dto/get-clients.dto';
 import { PaginatedClientResponseDto } from '../dto/paginated-client-response.dto';
 import { UpdateClientDto } from '../dto/update-client.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * Who the worksites are built for — a person or a legal entity — with the
@@ -72,7 +61,7 @@ export class ClientController {
   @RequirePermissions(Permission.CLIENT_READ)
   @ApiOperation({ summary: 'Get one client, with its contacts' })
   @ApiResponse({ status: 200, type: ClientResponseDto })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<ClientResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<ClientResponseDto> {
     const client = await this.queryBus.execute<GetClientByIdQuery, Client>(
       new GetClientByIdQuery(id),
     );
@@ -105,7 +94,7 @@ export class ClientController {
   @ApiResponse({ status: 200, type: ClientResponseDto })
   @ApiResponse({ status: 404, description: 'Unknown client, or another tenant’s' })
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateClientDto,
   ): Promise<ClientResponseDto> {
     const client = await this.commandBus.execute<UpdateClientCommand, Client>(
@@ -126,7 +115,7 @@ export class ClientController {
   @ApiResponse({ status: 204, description: 'Deleted' })
   @ApiResponse({ status: 404, description: 'Unknown client, or another tenant’s' })
   @ApiResponse({ status: 409, description: 'Current worksites still point at this client' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteClientCommand(id));
   }
 }

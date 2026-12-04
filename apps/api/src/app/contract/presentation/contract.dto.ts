@@ -8,7 +8,6 @@ import {
   IsOptional,
   IsPositive,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -30,6 +29,7 @@ import {
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 
@@ -102,7 +102,7 @@ export class UpdateContractItemDto implements IUpdateContractItem {
 
 export class TaskContractItemShareDto implements ITaskContractItemShare {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   contractItemId: string;
 
   @ApiProperty({ description: 'The part of the item this task carries', example: 600 })
@@ -155,12 +155,12 @@ export class RecordQuantityDto implements IRecordQuantity {
 
 export class GetQuantitiesDto {
   @ApiPropertyOptional({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   taskId?: string;
 
   @ApiPropertyOptional({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   contractItemId?: string;
 }
