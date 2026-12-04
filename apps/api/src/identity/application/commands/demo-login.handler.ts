@@ -29,7 +29,7 @@ export class DemoLoginHandler implements ICommandHandler<DemoLoginCommand> {
     if (!this.config.getOrThrow<DemoConfig>('demo').enabled) {
       throw new DemoUnavailableException();
     }
-    const user = await this.users.findByEmail(DEMO_ACCOUNT_EMAIL);
+    const user = await this.users.findSignInAccount(DEMO_ACCOUNT_EMAIL);
     if (!user || user.organizationId !== DEMO_ORGANIZATION_ID || !user.active) {
       throw new DemoUnavailableException();
     }

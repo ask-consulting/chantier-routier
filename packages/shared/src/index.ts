@@ -16,6 +16,7 @@ export * from './access/role-permissions';
 export * from './access/access-grant';
 export * from './access/permission-catalog';
 export * from './access/external-access';
+export * from './access/usable-account';
 export * from './files/file-type';
 export * from './files/file-kinds';
 

@@ -117,7 +117,8 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // The account first, on the condition that it is still active: the
         // write takes its row, so a deactivation waits for this or is seen
         // by it — as before people.
-        const account = await tx.user.updateMany({ where: { id: userId, active: true }, data: { updatedAt: at } });
+        // Joined now: until this, the account was an invitation, usable by nobody.
+        const account = await tx.user.updateMany({ where: { id: userId, active: true }, data: { joinedAt: at } });
         // Then the password, which is the person's (PR 2a) — and only if they
         // have none: an acceptance never replaces a password already chosen.
         const activated =

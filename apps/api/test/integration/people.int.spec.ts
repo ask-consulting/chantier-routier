@@ -55,4 +55,53 @@ describe('a person with accounts in two companies', () => {
     await h.as(b.organizationId, () => h.users.delete(atB));
     expect(await h.base.person.findUnique({ where: { id: personId } })).toBeNull();
   });
+
+  /**
+   * PR 2b: an account in B for a person who already signs in at A. Until the
+   * person accepts it, it is an invitation — however much the password says
+   * they could sign in.
+   */
+  async function invitedToB(role: UserRole) {
+    const a = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const b = await h.company([{ role: UserRole.ADMIN }]);
+    const atA = a.accounts[1]!;
+    const { personId } = await h.base.user.findUniqueOrThrow({ where: { id: atA.id }, select: { personId: true } });
+    const atB = randomUUID();
+    await h.base.user.create({ data: { id: atB, organizationId: b.organizationId, personId, role, active: true } });
+    await h.as(b.organizationId, () => h.access.fromRole({ id: atB, organizationId: b.organizationId, role }));
+    return { a, b, personId, atA, atB };
+  }
+
+  it('does not count an invited administrator as one, until they accept', async () => {
+    const { b, atB } = await invitedToB(UserRole.ADMIN);
+    const before = await h.activeAdministrators(b.organizationId);
+
+    expect(before).not.toContain(atB);
+    expect(before).toHaveLength(1);
+
+    await h.base.user.update({ where: { id: atB }, data: { joinedAt: new Date() } });
+    expect(await h.activeAdministrators(b.organizationId)).toContain(atB);
+  });
+
+  it('never signs in to an invitation, and gives it no standing — the person’s own account opens', async () => {
+    const { atA, atB } = await invitedToB(UserRole.ADMIN);
+    const { person } = await h.base.user.findUniqueOrThrow({ where: { id: atA.id }, include: { person: true } });
+
+    const opened = await h.users.findSignInAccount(person.email);
+    expect(opened?.id).toBe(atA.id);
+    expect((await h.access.standingOf(atB)).active).toBe(false);
+  });
+
+  it('will not let the only administrator step down on the strength of an invited one', async () => {
+    // The company's only administrator steps down while an invited one waits:
+    // refused — the invitation is nobody yet.
+    const { b, atB } = await invitedToB(UserRole.ADMIN);
+    const [admin] = b.accounts;
+
+    await expect(
+      h.as(b.organizationId, () => h.users.change(admin!.id, { role: UserRole.FOREMAN })),
+    ).rejects.toThrow();
+    expect(await h.activeAdministrators(b.organizationId)).toEqual([admin!.id]);
+    expect(await h.activeAdministrators(b.organizationId)).not.toContain(atB);
+  });
 });

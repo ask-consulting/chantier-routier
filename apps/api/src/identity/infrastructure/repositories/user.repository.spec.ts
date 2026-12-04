@@ -62,6 +62,8 @@ const row = (role: UserRole, overrides: Record<string, unknown> = {}) => ({
   externalRole: null,
   active: true,
   workerId: null,
+  joinedAt: new Date('2026-11-01'),
+  lastUsedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
   person: {
@@ -84,6 +86,34 @@ beforeEach(() => {
 });
 
 describe('reading an account, with its person', () => {
+  it('signs in to the usable account used last — never a deactivated one, nor an invitation', async () => {
+    prisma.user.findFirst.mockResolvedValueOnce(row(UserRole.FOREMAN));
+
+    await repository.findSignInAccount(' Chef@Chantia.TEST ');
+
+    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        active: true,
+        joinedAt: { not: null },
+        person: { email: 'chef@chantia.test', passwordHash: { not: null } },
+      },
+      orderBy: [{ lastUsedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }],
+    });
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no usable account, takes the person’s first — the answer stays the one of a disabled account', async () => {
+    prisma.user.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(row(UserRole.FOREMAN, { active: false }));
+
+    const found = await repository.findSignInAccount('chef@chantia.test');
+
+    expect(prisma.user.findFirst.mock.calls[1]?.[0]).toMatchObject({
+      where: { person: { email: 'chef@chantia.test' } },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(found?.canAuthenticate()).toBe(false);
+  });
+
   it('finds the account of a person by email, whatever its case — starting from the accounts', async () => {
     prisma.user.findFirst.mockResolvedValue(row(UserRole.FOREMAN));
 
@@ -223,7 +253,8 @@ describe('what a person does to themselves', () => {
       data: { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC },
     });
     for (const [call] of prisma.user.update.mock.calls) {
-      expect(Object.keys(call.data)).toEqual(['workerId']);
+      // The account's last use goes with a sign-in: the next one opens it again.
+      expect(Object.keys(call.data)).toEqual(['workerId', 'lastUsedAt']);
     }
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });

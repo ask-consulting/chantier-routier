@@ -276,7 +276,7 @@ describe('InvitationRepository, the rest of the port', () => {
         data: { acceptedAt: at },
       });
       // The account's row first, on the condition it is still active: a deactivation is serialised with this.
-      expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { updatedAt: at } });
+      expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { joinedAt: at } });
       expect(accountUpdate.mock.invocationCallOrder[0]).toBeLessThan(userUpdate.mock.invocationCallOrder[0]!);
       // Then the person's password — never over one already chosen.
       expect(userUpdate).toHaveBeenCalledWith({

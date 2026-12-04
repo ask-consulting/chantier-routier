@@ -125,6 +125,11 @@ model User {
   /// the identity context stays extractable. Nulled by the application when the
   /// worker is deleted.
   workerId       String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
+  /// When the person accepted this account: null while it is an invitation.
+  /// Usable means active, joined, and a person with a password (USABLE_ACCOUNT).
+  joinedAt       DateTime?     @map("joined_at")
+  /// The last sign-in to or switch to this account: sign-in opens the latest usable one.
+  lastUsedAt     DateTime?     @map("last_used_at")
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 

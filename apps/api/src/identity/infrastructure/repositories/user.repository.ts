@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { UserKind, UserRole } from '@chantia/shared';
+import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
@@ -36,6 +37,19 @@ export class UserRepository implements UserRepositoryPort {
   ) {}
 
   /** Sign-in runs before any tenant is known: the account of that person (one per person until PR 2b). */
+  async findSignInAccount(email: string): Promise<User | null> {
+    const person = { email: User.normalizeEmail(email) };
+    const usable = await this.prisma.user.findFirst({
+      where: { ...USABLE_ACCOUNT, person: { ...USABLE_ACCOUNT.person, ...person } },
+      orderBy: [{ lastUsedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }],
+      ...WITH_PERSON,
+    });
+    const row =
+      usable ??
+      (await this.prisma.user.findFirst({ where: { person }, orderBy: { createdAt: 'asc' }, ...WITH_PERSON }));
+    return row ? UserMapper.toDomain(row) : null;
+  }
+
   async findByEmail(email: string): Promise<User | null> {
     const row = await this.prisma.user.findFirst({
       where: { person: { email: User.normalizeEmail(email) } },
@@ -208,7 +222,12 @@ export class UserRepository implements UserRepositoryPort {
       if (Object.values(person).some((value) => value !== undefined)) {
         await db.person.update({ where: { id: current.personId }, data: person });
       }
-      return db.user.update({ where: { id }, data: { workerId: changes.workerId }, ...WITH_PERSON });
+      // A sign-in is this account's last use too: the next one opens it again.
+      return db.user.update({
+        where: { id },
+        data: { workerId: changes.workerId, lastUsedAt: changes.lastLoginAt },
+        ...WITH_PERSON,
+      });
     });
     return UserMapper.toDomain(row);
   }
