@@ -45,10 +45,10 @@ describe('the « mes chantiers » routes', () => {
       { execute: command } as unknown as CommandBus,
     );
 
-    await controller.find('ws');
+    await controller.find(false, 'ws');
     await controller.replace('org', 'me', 'ws', { members: [{ userId: 'a', profileId: 'p' }] });
 
-    expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksiteMembersQuery('ws'));
+    expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksiteMembersQuery('ws', false));
     expect(command.mock.calls[0]?.[0]).toEqual(new SetWorksiteMembersCommand('org', 'me', 'ws', [{ userId: 'a', profileId: 'p' }]));
   });
 

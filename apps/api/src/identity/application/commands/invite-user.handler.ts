@@ -68,7 +68,8 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (!organization) {
       throw new ResourceNotFoundException('Organization', organizationId);
     }
-    const external = data.externalRole !== undefined;
+    // `null` is no role at all: only a named outside role makes an outside account.
+    const external = data.externalRole != null;
     if (external && !data.accesses?.length) {
       throw new ExternalWithoutAccessException();
     }

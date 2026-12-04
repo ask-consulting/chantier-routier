@@ -42,6 +42,7 @@ const ACCESSES = [{ profileId: 'sec', allWorksites: false, worksiteIds: ['rr'] }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  access.assertMayManage.mockResolvedValue(undefined);
   users.findByEmail.mockResolvedValue(null);
   organizations.findById.mockResolvedValue({ id: 'org', name: 'Batimed' });
   issuer.issueFor.mockResolvedValue({ invitationPath: '/invitation/t', expiresAt: new Date() });
@@ -116,5 +117,14 @@ describe('InviteUserHandler and accesses', () => {
     ).rejects.toThrow('administrators only');
     expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, { role: UserRole.WORKER, accesses: ACCESSES });
     expect(users.save).not.toHaveBeenCalled();
+  });
+
+  it('makes a staff account when the outside role is null — only a named role makes an outside party', async () => {
+    const { user } = await handler.execute(
+      new InviteUserCommand('org', { ...data, externalRole: null as unknown as ExternalRole }, 'me'),
+    );
+
+    expect(user.kind).toBe(UserKind.STAFF);
+    expect(access.check).not.toHaveBeenCalled();
   });
 });

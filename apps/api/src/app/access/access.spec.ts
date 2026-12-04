@@ -39,7 +39,7 @@ const tx = {
   $executeRaw: vi.fn(),
 };
 const prisma = {
-  userAccess: { findMany: vi.fn(), deleteMany: vi.fn() },
+  userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   accessProfile: {
     findMany: vi.fn(),
     createMany: vi.fn(),
@@ -58,6 +58,16 @@ const repository = new AccessRepository(prisma as unknown as TenantPrismaClient)
 beforeEach(() => vi.resetAllMocks());
 
 describe('AccessRepository', () => {
+  it('counts only staff as administrators — an outside party never is one, whatever a row says', async () => {
+    prisma.user.count.mockResolvedValue(0);
+    prisma.userAccess.count.mockResolvedValue(1);
+
+    await expect(repository.holdsAdministratorProfile('moe')).resolves.toBe(false);
+    expect(prisma.user.count.mock.calls[0]?.[0]).toEqual({ where: { id: 'moe', kind: 'staff' } });
+    // Not even asked about the profile.
+    expect(prisma.userAccess.count).not.toHaveBeenCalled();
+  });
+
   it('reads a grant from the accesses — every permission for the administrator', async () => {
     prisma.userAccess.findMany.mockResolvedValue([
       {
