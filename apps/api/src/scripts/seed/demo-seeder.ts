@@ -57,6 +57,7 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.equipment.deleteMany({ where: inDemo }),
     // The contract schedule restricts the delete of its tasks and worksites:
     // the links first, then the items.
+    prisma.quantityEntry.deleteMany({ where: inDemo }),
     prisma.taskContractItem.deleteMany({ where: inDemo }),
     prisma.contractItem.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, expenses, task assignments and crews.
@@ -392,6 +393,7 @@ export async function seedPlans(
 
     await prisma.$transaction([
       // Restricted by the contract's links to the tasks: they go first.
+      prisma.quantityEntry.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.taskContractItem.deleteMany({ where: { task: { worksiteId: worksite.id } } }),
       prisma.worksiteTask.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.createMany({ data: rows }),

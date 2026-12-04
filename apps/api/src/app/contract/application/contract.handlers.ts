@@ -1,21 +1,25 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, isSafeValue, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
+  ContractItemMeasuredException,
   ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
+import { quantityEntry } from '../domain/quantity-entry';
 import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetQuantitiesQuery,
   GetTaskContractItemsQuery,
+  RecordQuantityCommand,
   SetTaskContractItemsCommand,
   UpdateContractItemCommand,
 } from './contract.messages';
@@ -83,7 +87,14 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
       throw new ItemValueTooLargeException();
     }
-    return item(await this.contract.updateItem(id, tidyItem(data)), prices);
+    // The past does not move: once measured, the price and the contract's
+    // quantity change through an amendment. The words stay editable.
+    const frozen = data.unitPrice !== undefined || data.contractQuantity !== undefined;
+    const updated = await this.contract.updateItem(id, tidyItem(data), frozen);
+    if (!updated) {
+      throw new ContractItemMeasuredException();
+    }
+    return item(updated, prices);
   }
 }
 
@@ -137,5 +148,28 @@ export class SetTaskContractItemsHandler implements ICommandHandler<SetTaskContr
       }
     });
     return shares(await this.contract.replaceShares(organizationId, taskId, data.items), withPrices(task.worksiteId));
+  }
+}
+
+/** A quantity done on the site, on a task's share: the task's progress follows. */
+@CommandHandler(RecordQuantityCommand)
+export class RecordQuantityHandler implements ICommandHandler<RecordQuantityCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, shareId, userId, data }: RecordQuantityCommand): Promise<IQuantityEntry> {
+    const share = await this.contract.findShare(shareId);
+    if (!share) {
+      throw new ResourceNotFoundException('TaskContractItem', shareId);
+    }
+    return this.contract.recordQuantity(organizationId, share, quantityEntry(data), userId);
+  }
+}
+
+@QueryHandler(GetQuantitiesQuery)
+export class GetQuantitiesHandler implements IQueryHandler<GetQuantitiesQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  execute({ worksiteId, filter }: GetQuantitiesQuery): Promise<IQuantityEntry[]> {
+    return this.contract.listQuantities(worksiteId, filter);
   }
 }

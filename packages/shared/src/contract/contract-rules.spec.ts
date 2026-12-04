@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRACT_UNIT_PRICE_MAX, isSafeValue, itemAllocation, lineValue, normalizeItemNumber } from './contract-rules';
+import {
+  CONTRACT_UNIT_PRICE_MAX,
+  isSafeValue,
+  itemAllocation,
+  latestEntryDay,
+  lineValue,
+  normalizeItemNumber,
+  taskProgressFromQuantities,
+} from './contract-rules';
 
 describe('contract rules', () => {
   it('keeps an item number as printed, without stray spaces', () => {
@@ -26,5 +34,32 @@ describe('contract rules', () => {
     expect(itemAllocation(100, [33.3, 33.3, 33.4])).toEqual({ allocated: 100, overAllocated: false });
     expect(itemAllocation(100, [60, 40.001])).toEqual({ allocated: 100.001, overAllocated: true });
     expect(itemAllocation(100, [])).toEqual({ allocated: 0, overAllocated: false });
+  });
+
+  it('weighs a task’s lines by what they are worth, each done to 100 % at most', () => {
+    expect(
+      taskProgressFromQuantities([
+        { planned: 100, done: 50, unitPrice: 3000 }, // worth 300 000, half done
+        { planned: 10, done: 20, unitPrice: 10_000 }, // worth 100 000, over: counted 100 %
+      ]),
+    ).toBe(63); // (150 000 + 100 000) / 400 000
+  });
+
+  it('weighs by quantity while no line has a price, and skips a line planned at 0', () => {
+    expect(
+      taskProgressFromQuantities([
+        { planned: 30, done: 30, unitPrice: 0 },
+        { planned: 10, done: 0, unitPrice: 0 },
+        { planned: 0, done: 5, unitPrice: 0 },
+      ]),
+    ).toBe(75);
+    expect(taskProgressFromQuantities([{ planned: 0, done: 0, unitPrice: 1000 }])).toBeNull();
+    expect(taskProgressFromQuantities([])).toBeNull();
+  });
+
+  it('accepts a quantity for tomorrow at the latest, on Tunis time', () => {
+    // 23:30 UTC on 4 December is already 00:30 on the 5th in Tunis.
+    expect(latestEntryDay(new Date('2026-12-04T23:30:00Z'))).toBe('2026-12-06');
+    expect(latestEntryDay(new Date('2026-12-04T10:00:00Z'))).toBe('2026-12-05');
   });
 });

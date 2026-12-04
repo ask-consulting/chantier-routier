@@ -85,3 +85,35 @@ export class DuplicateContractItemShareException extends DomainException {
     super(message, [{ field: `items.${index}.contractItemId`, code: 'form.errors.alreadyOnTask', message }]);
   }
 }
+
+/** A quantity's day, amount or stretch that cannot be a measurement. */
+export class InvalidQuantityEntryException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: 'doneOn' | 'pkStartM' | 'pkEndM', code: string, message: string) {
+    super(message, [{ field, code, message }]);
+  }
+}
+
+/**
+ * The past does not move: once quantities are recorded against an item, its
+ * price and its contract quantity change through an amendment (L1b-6).
+ */
+export class ContractItemMeasuredException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Quantities are recorded against this item: its price and quantity are those of the contract';
+    super(message, [{ field: 'unitPrice', code: 'form.errors.contractItemMeasured', message }]);
+  }
+}
+
+/** A share that carries quantities is not removed: they would be lost with it. */
+export class ShareMeasuredException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Quantities are recorded on an item taken off this task';
+    super(message, [{ field: 'items', code: 'form.errors.shareMeasured', message }]);
+  }
+}

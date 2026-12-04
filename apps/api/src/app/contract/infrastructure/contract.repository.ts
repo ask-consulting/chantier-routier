@@ -4,15 +4,18 @@ import {
   ContractItemOrigin,
   ICreateContractItem,
   IContractItem,
+  IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,
   IUpdateContractItem,
   itemAllocation,
   lineValue,
+  taskProgressFromQuantities,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ContractItemNumberTakenException } from '../domain/contract.exceptions';
-import { ContractPort } from '../domain/contract.port';
+import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
+import { ContractPort, ShareRef } from '../domain/contract.port';
+import { QuantityEntryData } from '../domain/quantity-entry';
 
 /** The partial unique index on the number — named or by its columns, as the driver reports it. */
 function isNumberClash(error: unknown): boolean {
@@ -23,11 +26,36 @@ function isNumberClash(error: unknown): boolean {
   return Array.isArray(target) ? target.includes('number') : String(target).includes('number');
 }
 
-const current = { deletedAt: null } as const;
-const withShares = { tasks: { select: { plannedQuantity: true } } } as const;
-type ItemRow = Prisma.ContractItemGetPayload<{ include: typeof withShares }>;
+/** The quantities of a share restrict its delete, in the database. */
+function isMeasuredShare(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2003' &&
+    String(error.meta?.constraint ?? error.meta?.field_name ?? '').includes('fk_quantity_entries_task_contract_items')
+  );
+}
 
-function toItem(row: ItemRow): IContractItem {
+const current = { deletedAt: null } as const;
+const withShares = { tasks: { select: { id: true, plannedQuantity: true } } } as const;
+type ItemRow = Prisma.ContractItemGetPayload<{ include: typeof withShares }>;
+/** The client inside an interactive transaction of the tenant client. */
+type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+type Db = TenantPrismaClient | TenantTransaction;
+
+/** What was recorded on each share, summed in the database. */
+async function doneByShare(db: Db, shareIds: readonly string[]): Promise<Map<string, number>> {
+  if (shareIds.length === 0) {
+    return new Map();
+  }
+  const sums = await db.quantityEntry.groupBy({
+    by: ['taskContractItemId'],
+    where: { taskContractItemId: { in: [...shareIds] } },
+    _sum: { quantity: true },
+  });
+  return new Map(sums.map((sum) => [sum.taskContractItemId, sum._sum.quantity?.toNumber() ?? 0]));
+}
+
+function toItem(row: ItemRow, done: Map<string, number>): IContractItem {
   const unitPrice = Number(row.unitPrice);
   const contractQuantity = row.contractQuantity.toNumber();
   const { allocated, overAllocated } = itemAllocation(
@@ -47,13 +75,14 @@ function toItem(row: ItemRow): IContractItem {
     position: row.position,
     allocated,
     overAllocated,
+    done: Math.round(row.tasks.reduce((sum, share) => sum + (done.get(share.id) ?? 0), 0) * 1000) / 1000,
   };
 }
 
 const shareInclude = { contractItem: { select: { number: true, label: true, unit: true, unitPrice: true } } } as const;
 type ShareRow = Prisma.TaskContractItemGetPayload<{ include: typeof shareInclude }>;
 
-function toShare(row: ShareRow): ITaskContractItem {
+function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
   const plannedQuantity = row.plannedQuantity.toNumber();
   const unitPrice = Number(row.contractItem.unitPrice);
   return {
@@ -64,9 +93,62 @@ function toShare(row: ShareRow): ITaskContractItem {
     label: row.contractItem.label,
     unit: row.contractItem.unit,
     plannedQuantity,
+    done: done.get(row.id) ?? 0,
     unitPrice,
     plannedValue: lineValue(plannedQuantity, unitPrice),
   };
+}
+
+const entryInclude = { share: { select: { taskId: true, contractItemId: true } } } as const;
+type EntryRow = Prisma.QuantityEntryGetPayload<{ include: typeof entryInclude }>;
+
+function toEntry(row: EntryRow): IQuantityEntry {
+  return {
+    id: row.id,
+    worksiteId: row.worksiteId,
+    taskId: row.share.taskId,
+    contractItemId: row.share.contractItemId,
+    taskContractItemId: row.taskContractItemId,
+    doneOn: row.doneOn.toISOString().slice(0, 10),
+    quantity: row.quantity.toNumber(),
+    pkStartM: row.pkStartM,
+    pkEndM: row.pkEndM,
+    note: row.note,
+    enteredById: row.enteredById,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * A linked task's progress is its quantities': written on the task itself, in
+ * the transaction that changes them, so that every reader of the planning
+ * sees it without knowing where it comes from. The tasks are locked first, in
+ * a fixed order: two writes on one task run one after the other, and count
+ * each other.
+ */
+async function recomputeProgress(tx: TenantTransaction, taskIds: readonly string[]): Promise<void> {
+  for (const taskId of [...new Set(taskIds)].sort()) {
+    await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid FOR UPDATE`;
+    const shares = await tx.taskContractItem.findMany({
+      where: { taskId },
+      select: { id: true, plannedQuantity: true, contractItem: { select: { unitPrice: true } } },
+    });
+    const done = await doneByShare(
+      tx,
+      shares.map((share) => share.id),
+    );
+    const progress = taskProgressFromQuantities(
+      shares.map((share) => ({
+        planned: share.plannedQuantity.toNumber(),
+        done: done.get(share.id) ?? 0,
+        unitPrice: Number(share.contractItem.unitPrice),
+      })),
+    );
+    // No line that weighs anything: the progress stays as it was entered.
+    if (progress !== null) {
+      await tx.worksiteTask.updateMany({ where: { id: taskId }, data: { progress } });
+    }
+  }
 }
 
 @Injectable()
@@ -79,12 +161,16 @@ export class ContractRepository implements ContractPort {
       include: withShares,
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
     });
-    return rows.map(toItem);
+    const done = await doneByShare(
+      this.prisma,
+      rows.flatMap((row) => row.tasks.map((share) => share.id)),
+    );
+    return rows.map((row) => toItem(row, done));
   }
 
   async findItem(id: string): Promise<IContractItem | null> {
     const row = await this.prisma.contractItem.findFirst({ where: { id, ...current }, include: withShares });
-    return row ? toItem(row) : null;
+    return row ? toItem(row, await doneByShare(this.prisma, row.tasks.map((share) => share.id))) : null;
   }
 
   async createItem(organizationId: string, worksiteId: string, data: ICreateContractItem): Promise<IContractItem> {
@@ -104,15 +190,18 @@ export class ContractRepository implements ContractPort {
           },
           include: withShares,
         }),
+        new Map(),
       ),
     );
   }
 
-  async updateItem(id: string, data: IUpdateContractItem): Promise<IContractItem> {
-    return this.clashing(async () =>
-      toItem(
-        await this.prisma.contractItem.update({
-          where: { id },
+  async updateItem(id: string, data: IUpdateContractItem, frozenOnceMeasured: boolean): Promise<IContractItem | null> {
+    const written = await this.clashing(() =>
+      this.prisma.$transaction(async (tx) => {
+        // The « nothing measured » condition is in the very statement that
+        // writes: an entry recorded a moment earlier keeps the price.
+        const { count } = await tx.contractItem.updateMany({
+          where: { id, ...current, ...(frozenOnceMeasured ? { tasks: { none: { entries: { some: {} } } } } : {}) },
           data: {
             number: data.number,
             label: data.label,
@@ -120,10 +209,22 @@ export class ContractRepository implements ContractPort {
             unitPrice: data.unitPrice === undefined ? undefined : BigInt(data.unitPrice),
             contractQuantity: data.contractQuantity,
           },
-          include: withShares,
-        }),
-      ),
+        });
+        if (count === 0) {
+          return false;
+        }
+        // A price weighs the lines of every task that carries the item.
+        if (data.unitPrice !== undefined) {
+          const shares = await tx.taskContractItem.findMany({ where: { contractItemId: id }, select: { taskId: true } });
+          await recomputeProgress(
+            tx,
+            shares.map((share) => share.taskId),
+          );
+        }
+        return true;
+      }),
     );
+    return written ? this.findItem(id) : null;
   }
 
   async deleteItem(id: string): Promise<'deleted' | 'linked' | 'missing'> {
@@ -161,7 +262,11 @@ export class ContractRepository implements ContractPort {
       include: shareInclude,
       orderBy: { contractItem: { position: 'asc' } },
     });
-    return rows.map(toShare);
+    const done = await doneByShare(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => toShare(row, done));
   }
 
   async replaceShares(
@@ -169,19 +274,76 @@ export class ContractRepository implements ContractPort {
     taskId: string,
     shares: readonly ITaskContractItemShare[],
   ): Promise<ITaskContractItem[]> {
-    await this.prisma.$transaction(async (tx) => {
-      await tx.taskContractItem.deleteMany({
-        where: { taskId, contractItemId: { notIn: shares.map((share) => share.contractItemId) } },
-      });
-      for (const share of shares) {
-        await tx.taskContractItem.upsert({
-          where: { taskId_contractItemId: { taskId, contractItemId: share.contractItemId } },
-          create: { organizationId, taskId, contractItemId: share.contractItemId, plannedQuantity: share.plannedQuantity },
-          update: { plannedQuantity: share.plannedQuantity },
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.taskContractItem.deleteMany({
+          where: { taskId, contractItemId: { notIn: shares.map((share) => share.contractItemId) } },
         });
+        for (const share of shares) {
+          await tx.taskContractItem.upsert({
+            where: { taskId_contractItemId: { taskId, contractItemId: share.contractItemId } },
+            create: { organizationId, taskId, contractItemId: share.contractItemId, plannedQuantity: share.plannedQuantity },
+            update: { plannedQuantity: share.plannedQuantity },
+          });
+        }
+        await recomputeProgress(tx, [taskId]);
+      });
+    } catch (error) {
+      if (isMeasuredShare(error)) {
+        throw new ShareMeasuredException();
       }
-    });
+      throw error;
+    }
     return this.taskShares(taskId);
+  }
+
+  async findShare(id: string): Promise<ShareRef | null> {
+    const row = await this.prisma.taskContractItem.findFirst({
+      where: { id },
+      select: { id: true, taskId: true, contractItemId: true, task: { select: { worksiteId: true } } },
+    });
+    return row ? { id: row.id, taskId: row.taskId, contractItemId: row.contractItemId, worksiteId: row.task.worksiteId } : null;
+  }
+
+  async recordQuantity(
+    organizationId: string,
+    share: ShareRef,
+    entry: QuantityEntryData,
+    enteredById: string,
+  ): Promise<IQuantityEntry> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.quantityEntry.create({
+        data: {
+          organizationId,
+          worksiteId: share.worksiteId,
+          taskContractItemId: share.id,
+          doneOn: new Date(`${entry.doneOn}T00:00:00Z`),
+          quantity: entry.quantity,
+          pkStartM: entry.pkStartM,
+          pkEndM: entry.pkEndM,
+          note: entry.note,
+          enteredById,
+        },
+        include: entryInclude,
+      });
+      await recomputeProgress(tx, [share.taskId]);
+      return toEntry(row);
+    });
+  }
+
+  async listQuantities(worksiteId: string, filter: { taskId?: string; contractItemId?: string }): Promise<IQuantityEntry[]> {
+    const rows = await this.prisma.quantityEntry.findMany({
+      where: {
+        worksiteId,
+        ...(filter.taskId || filter.contractItemId
+          ? { share: { taskId: filter.taskId, contractItemId: filter.contractItemId } }
+          : {}),
+      },
+      include: entryInclude,
+      orderBy: [{ doneOn: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    return rows.map(toEntry);
   }
 
   private async clashing<T>(write: () => Promise<T>): Promise<T> {

@@ -55,6 +55,7 @@ export type WorksiteResource =
   | 'purchaseOrder'
   | 'delivery'
   | 'contractItem'
+  | 'taskContractItem'
   | 'taskMaterial'
   | 'taskWorker'
   | 'taskEquipment'

@@ -74,6 +74,7 @@ export * from './purchases/delivery-rules';
 
 // The contract schedule (bordereau): items, their value, how tasks share them
 export * from './contract/contract-rules';
+export * from './contract/pk';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';
