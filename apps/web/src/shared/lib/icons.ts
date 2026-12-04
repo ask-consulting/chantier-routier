@@ -53,6 +53,7 @@ export {
   Search as SearchIcon,
   SlidersHorizontal as FilterIcon,
   Download as ExportIcon,
+  Upload as ImportIcon,
   RefreshCw as RefreshIcon,
 
   // --- Navigation -----------------------------------------------------------
