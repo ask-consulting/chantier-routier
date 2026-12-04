@@ -181,6 +181,16 @@ describe('UpdateEquipmentHandler', () => {
     expect(repository.save).toHaveBeenCalledTimes(2);
   });
 
+  it('answers a cleared acquisition date on its field — a 400, not a crash', async () => {
+    const { repository, catalog, assignments } = setup();
+    await expect(
+      new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+        new UpdateEquipmentCommand('eq-1', { acquisitionDate: null as never }, true),
+      ),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'acquisitionDate' })] });
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
   it('refuses a new type the catalog does not have', async () => {
     const { repository, catalog, assignments } = setup({ knownType: false });
 

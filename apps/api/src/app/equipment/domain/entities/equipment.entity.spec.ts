@@ -198,3 +198,12 @@ describe('Equipment — type, status and changes', () => {
     expect(deleted.designation).toBe('Pelle CAT 320 n°2');
   });
 });
+
+describe('Equipment — a change', () => {
+  it('refuses to clear what a machine cannot be without, on its field', () => {
+    const machine = Equipment.create({ ...bought, usefulLifeMonths: 60 });
+    for (const field of ['typeId', 'designation', 'status', 'acquisitionMethod', 'acquisitionDate']) {
+      expect(fieldsOf(() => machine.with({ [field]: null } as never))).toEqual([field]);
+    }
+  });
+});
