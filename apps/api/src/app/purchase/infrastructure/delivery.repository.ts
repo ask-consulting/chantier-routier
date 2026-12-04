@@ -4,6 +4,7 @@ import { IDelivery, MaterialUnit, purchaseOrderReference } from '@chantia/shared
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewDelivery } from '../domain/delivery';
 import { DeliveryPort } from '../domain/delivery.port';
+import { InvalidDeliveryException } from '../domain/delivery.exceptions';
 
 const FULL = {
   purchaseOrder: { select: { year: true, number: true, supplier: { select: { name: true } } } },
@@ -32,6 +33,7 @@ export function toDelivery(row: Row): IDelivery {
     supplierName: row.purchaseOrder.supplier.name,
     deliveredOn: row.deliveredOn.toISOString().slice(0, 10),
     noteNumber: row.noteNumber,
+    hasNotePhoto: row.noteFileId !== null,
     notes: row.notes,
     lines: [...row.lines]
       .sort((a, b) => a.orderLine.position - b.orderLine.position)
@@ -54,7 +56,8 @@ export class DeliveryRepository implements DeliveryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async record(delivery: NewDelivery): Promise<IDelivery> {
-    const row = await this.prisma.delivery.create({
+    const row = await this.prisma.delivery
+      .create({
       data: {
         id: delivery.id,
         organizationId: delivery.organizationId,
@@ -62,6 +65,7 @@ export class DeliveryRepository implements DeliveryPort {
         purchaseOrderId: delivery.purchaseOrderId,
         deliveredOn: new Date(`${delivery.deliveredOn}T00:00:00Z`),
         noteNumber: delivery.noteNumber,
+        noteFileId: delivery.noteFileId,
         notes: delivery.notes,
         receivedById: delivery.receivedById,
         lines: {
@@ -73,8 +77,19 @@ export class DeliveryRepository implements DeliveryPort {
         },
       },
       include: FULL,
-    });
+    })
+      .catch((error: unknown) => {
+        // The one unique a valid delivery can hit: a note's photo is one delivery's.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new InvalidDeliveryException('noteFileId', 'This photo is already another delivery’s note');
+        }
+        throw error;
+      });
     return toDelivery(row);
+  }
+
+  async noteFileOf(deliveryId: string): Promise<string | null> {
+    return (await this.prisma.delivery.findFirst({ where: { id: deliveryId }, select: { noteFileId: true } }))?.noteFileId ?? null;
   }
 
   async listForWorksite(worksiteId: string): Promise<IDelivery[]> {

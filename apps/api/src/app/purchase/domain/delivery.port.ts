@@ -4,6 +4,8 @@ import { NewDelivery } from './delivery';
 /** Deliveries, scoped to the caller's company by the `deliveries` table (docs/09). */
 export interface DeliveryPort {
   record(delivery: NewDelivery): Promise<IDelivery>;
+  /** The note's photo, if the delivery has one. */
+  noteFileOf(deliveryId: string): Promise<string | null>;
   /** Newest first. */
   listForWorksite(worksiteId: string): Promise<IDelivery[]>;
 }
