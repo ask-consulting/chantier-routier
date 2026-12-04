@@ -6,7 +6,7 @@ import { InviteUserHandler } from '../../src/identity/application/commands/invit
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { UserResponseDto } from '../../src/identity/presentation/dto/user-response.dto';
-import { harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 /**
  * PR 2b: a person P who signs in at A is invited by B under another name. B,
@@ -131,4 +131,24 @@ describe('inviting a person who already has an account elsewhere', () => {
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
     expect((await h.base.user.findUniqueOrThrow({ where: { id: known.user.id } })).joinedAt).toBeNull();
   });
+
+  it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+    'two companies inviting one new address at once: both invitations, one person, no 409 (round %i)',
+    async () => {
+    const a = await h.company([{ role: UserRole.ADMIN }]);
+    const b = await h.company([{ role: UserRole.ADMIN }]);
+    const email = `${randomUUID()}@int.test`;
+    const typed = { firstName: 'Nour', lastName: 'Saidi', role: UserRole.FOREMAN, locale: Locale.FRENCH, email };
+
+    const results = await atOnce<unknown>([
+      () => h.as(a.organizationId, () => invite.execute(new InviteUserCommand(a.organizationId, typed, a.accounts[0]!.id))),
+      () => h.as(b.organizationId, () => invite.execute(new InviteUserCommand(b.organizationId, typed, b.accounts[0]!.id))),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    const accounts = await h.base.user.findMany({ where: { person: { email } } });
+    expect(accounts).toHaveLength(2);
+    expect(new Set(accounts.map((account) => account.personId)).size).toBe(1);
+    },
+  );
 });
