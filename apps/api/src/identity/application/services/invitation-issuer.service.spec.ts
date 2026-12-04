@@ -14,6 +14,8 @@ function setup(reissued: boolean) {
     reissue: vi.fn(async (..._args: unknown[]) => reissued),
     revokeOutstandingFor: vi.fn(async (..._args: unknown[]) => 0),
     save: vi.fn(async (invitation: unknown) => invitation),
+    // What the row became meanwhile: accepted.
+    findById: vi.fn(async (..._args: unknown[]) => ({ acceptedAt: new Date(), expiresAt: new Date(Date.now() + 1000) })),
   };
   const notifications = { executeDetached: vi.fn() };
   const issuer = new InvitationIssuer(
@@ -53,9 +55,10 @@ describe('InvitationIssuer, on a resend', () => {
   it('never reopens an invitation accepted in the meantime — no link, no mail', async () => {
     const { invitations, notifications, issuer, user } = setup(false);
 
-    await expect(issuer.issueFor(user, 'admin-1', { replacing: 'inv-1' })).rejects.toBeInstanceOf(
-      InvitationNotPendingException,
-    );
+    const refusal = issuer.issueFor(user, 'admin-1', { replacing: 'inv-1' });
+    await expect(refusal).rejects.toBeInstanceOf(InvitationNotPendingException);
+    // It says what the invitation became, not a guess.
+    await expect(refusal).rejects.toMatchObject({ message: expect.stringContaining('accepted') });
     expect(invitations.save).not.toHaveBeenCalled();
     expect(notifications.executeDetached).not.toHaveBeenCalled();
   });

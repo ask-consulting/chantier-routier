@@ -67,7 +67,8 @@ export class CancelInvitationHandler implements ICommandHandler<CancelInvitation
     await this.access.assertMayManage(requestedById, user.id);
     // Conditional: accepted a moment ago, there is nothing left to cancel.
     if ((await this.invitations.revokeOutstandingFor(invitation.userId)) === 0) {
-      throw new InvitationNotPendingException(InvitationStatus.ACCEPTED);
+      const current = await this.invitations.findById(invitationId);
+      throw new InvitationNotPendingException(current ? invitationStatusOf(current) : InvitationStatus.EXPIRED);
     }
   }
 }

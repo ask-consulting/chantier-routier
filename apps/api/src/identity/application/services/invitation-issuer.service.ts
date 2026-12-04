@@ -8,7 +8,7 @@ import {
   NotificationLocale,
   NotificationSubject,
 } from '@notification/domain/notification.types';
-import { InvitationStatus } from '@chantia/shared';
+import { InvitationStatus, invitationStatusOf } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { InvitationNotPendingException } from '../../domain/exceptions/identity.exceptions';
 import { IdentityConfig } from '../../config/identity.config';
@@ -97,7 +97,9 @@ export class InvitationIssuer {
       // `createdAt`, the date somebody was first invited. Rewritten only while
       // still pending: an invitation accepted a moment ago is never reopened.
       if (!(await this.invitations.reissue(options.replacing, token.tokenHash, token.expiresAt, now))) {
-        throw new InvitationNotPendingException(InvitationStatus.ACCEPTED);
+        // Say what it became: accepted, or expired, in the meantime.
+        const current = await this.invitations.findById(options.replacing);
+        throw new InvitationNotPendingException(current ? invitationStatusOf(current) : InvitationStatus.EXPIRED);
       }
       // Any other link still out for this person closes.
       await this.invitations.revokeOutstandingFor(user.id, now, options.replacing);
