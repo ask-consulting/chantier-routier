@@ -12,3 +12,8 @@ export class RecordDeliveryCommand {
 export class GetDeliveriesQuery {
   constructor(public readonly worksiteId: string) {}
 }
+
+/** A short-lived link to the photo of the delivery's note. */
+export class GetDeliveryNoteQuery {
+  constructor(public readonly deliveryId: string) {}
+}

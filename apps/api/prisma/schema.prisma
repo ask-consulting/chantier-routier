@@ -1282,7 +1282,8 @@ model StoredFile {
   uploadedById   String   @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  delivery Delivery?
 
   @@unique([storageKey], map: "uq_files_storage_key")
   @@index([organizationId], map: "ix_files_organization_id")
@@ -1412,6 +1413,8 @@ model Delivery {
   deliveredOn     DateTime @map("delivered_on") @db.Date
   /// The number printed on the supplier's delivery note.
   noteNumber      String?  @map("note_number")
+  /// A photo of that note: a `files` row of kind `delivery_note`.
+  noteFileId      String?  @unique(map: "uq_deliveries_note_file_id") @map("note_file_id") @db.Uuid
   notes           String?
   /// Soft reference to `identity.app_users.id`, like other authors.
   receivedById    String   @map("received_by_id") @db.Uuid
@@ -1419,6 +1422,7 @@ model Delivery {
 
   worksite      Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_deliveries_worksites")
   purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict, map: "fk_deliveries_purchase_orders")
+  noteFile      StoredFile?    @relation(fields: [noteFileId], references: [id], onDelete: Restrict, map: "fk_deliveries_files")
   lines         DeliveryLine[]
 
   @@index([organizationId], map: "ix_deliveries_organization_id")
