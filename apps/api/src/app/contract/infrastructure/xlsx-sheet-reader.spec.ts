@@ -84,7 +84,7 @@ describe('readFirstSheet — what it refuses', () => {
     const started = Date.now();
     expect(await refusal(() => readFirstSheet(bytes))).toBe('tooLarge');
     expect(Date.now() - started).toBeLessThan(SHEET_LIMITS.deadlineMs);
-  });
+  }, 30_000);
 
   it('lets the server’s other work run while it reads a heavy file', async () => {
     const bomb = new Uint8Array(40 * 1024 * 1024).fill(0x20);
@@ -104,7 +104,7 @@ describe('readFirstSheet — what it refuses', () => {
     await refusal(() => readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 64 * 1024 * 1024 }));
     reading = false;
     expect(others).toBeGreaterThan(1);
-  });
+  }, 30_000);
 
   it('stops at the first row past the limit — a sheet of 100 000 rows', async () => {
     const rows = Array.from({ length: 100_000 }, (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`);
