@@ -19,6 +19,11 @@ import { IS_PUBLIC_KEY } from './public.decorator';
  * from the same few-second cache as its permissions, which a deactivation
  * clears at once. An inactive or vanished account gets a 401, like an expired
  * token: the client signs it out, and its refresh tokens are revoked already.
+ *
+ * The cache lives in this process. With one API instance that is exact; with
+ * several, `changed()` clears only the instance that made the change, and the
+ * others catch up within the cache's 30 seconds — the day there are several,
+ * the clearing has to travel between them.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
