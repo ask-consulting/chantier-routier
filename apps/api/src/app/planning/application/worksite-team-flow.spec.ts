@@ -162,10 +162,10 @@ describe('who works on a worksite', () => {
     plans.findPeriod.mockResolvedValueOnce({ start: null, end: null }).mockResolvedValueOnce(null);
     team.listMembers.mockResolvedValue([{ userId: 'u' }]);
 
-    await expect(read.execute(new GetWorksiteMembersQuery('ws'))).resolves.toEqual([
+    await expect(read.execute(new GetWorksiteMembersQuery('ws', false))).resolves.toEqual([
       { userId: 'u' },
     ]);
-    await expect(read.execute(new GetWorksiteMembersQuery('x'))).rejects.toBeInstanceOf(
+    await expect(read.execute(new GetWorksiteMembersQuery('x', false))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
   });

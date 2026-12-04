@@ -81,7 +81,7 @@ describe('AccessRepository', () => {
         worksites: [{ worksiteId: 'A' }],
       },
     ]);
-    prisma.user.findFirst.mockResolvedValue({ active: true });
+    prisma.user.findFirst.mockResolvedValue({ active: true, joinedAt: new Date('2026-11-01'), person: { passwordHash: 'scrypt$x' } });
 
     const { active, grant } = await repository.loadStanding('u');
 
@@ -105,7 +105,7 @@ describe('AccessRepository', () => {
         worksites: [{ worksiteId: 'A' }],
       },
     ]);
-    prisma.user.findFirst.mockResolvedValue({ active: true, kind: 'external' });
+    prisma.user.findFirst.mockResolvedValue({ active: true, kind: 'external', joinedAt: new Date('2026-11-01'), person: { passwordHash: 'scrypt$x' } });
 
     await expect(repository.loadStanding('u')).resolves.toEqual({
       active: true,
@@ -129,7 +129,7 @@ describe('AccessRepository', () => {
         worksites: [{ worksiteId: 'B' }],
       },
     ]);
-    prisma.user.findFirst.mockResolvedValue({ active: true });
+    prisma.user.findFirst.mockResolvedValue({ active: true, joinedAt: new Date('2026-11-01'), person: { passwordHash: 'scrypt$x' } });
 
     const { grant } = await repository.loadStanding('u');
 
@@ -142,8 +142,9 @@ describe('AccessRepository', () => {
   });
 
   it.each([
-    ['deactivated', { active: false }],
-    ['an invitation not yet accepted — even of a person who signs in elsewhere', { active: true, kind: 'staff', joinedAt: null }],
+    ['deactivated', { active: false, joinedAt: new Date('2026-11-01'), person: { passwordHash: 'scrypt$x' } }],
+    ['an invitation not yet accepted — even of a person who signs in elsewhere', { active: true, kind: 'staff', joinedAt: null, person: { passwordHash: 'scrypt$x' } }],
+    ['of a person with no password', { active: true, kind: 'staff', joinedAt: new Date('2026-11-01'), person: { passwordHash: null } }],
     ['gone — deleted, or of another company: the tenant filter hides it', null],
   ])('gives an account that is %s no standing, and no grant, whatever accesses remain', async (_label, row) => {
     prisma.userAccess.findMany.mockResolvedValue([
@@ -152,7 +153,10 @@ describe('AccessRepository', () => {
     prisma.user.findFirst.mockResolvedValue(row);
 
     await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] }, external: false });
-    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true, kind: true, joinedAt: true } });
+    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({
+      where: { id: 'u' },
+      select: { active: true, kind: true, joinedAt: true, person: { select: { passwordHash: true } } },
+    });
   });
 
   it('lists the profiles, the administrator’s first', async () => {

@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserKind, UserRole } from '@chantia/shared';
-import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
+import { isUsableAccount, UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
@@ -32,17 +31,19 @@ export class UserRepository implements UserRepositoryPort {
     @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
-  /** Sign-in runs before any tenant is known: the account of that person (one per person until PR 2b). */
+  /** Sign-in runs before any tenant is known: the usable account of that person used last. */
   async findSignInAccount(email: string): Promise<User | null> {
-    const person = { email: User.normalizeEmail(email) };
-    const usable = await this.prisma.user.findFirst({
-      where: { ...USABLE_ACCOUNT, person: { ...USABLE_ACCOUNT.person, ...person } },
-      orderBy: [{ lastUsedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }],
+    // One query, whatever the person's accounts are, and the choice made here:
+    // the time taken says nothing of whether one of them is usable.
+    const rows = await this.prisma.user.findMany({
+      where: { person: { email: User.normalizeEmail(email) } },
+      orderBy: { createdAt: 'asc' },
       ...WITH_PERSON,
     });
-    const row =
-      usable ??
-      (await this.prisma.user.findFirst({ where: { person }, orderBy: { createdAt: 'asc' }, ...WITH_PERSON }));
+    const usable = rows
+      .filter((row) => isUsableAccount({ ...row, passwordHash: row.person.passwordHash }))
+      .sort((a, b) => (b.lastUsedAt?.getTime() ?? -1) - (a.lastUsedAt?.getTime() ?? -1));
+    const row = usable[0] ?? rows[0];
     return row ? UserMapper.toDomain(row) : null;
   }
 
@@ -84,6 +85,7 @@ export class UserRepository implements UserRepositoryPort {
     }
   }
 
+  /** An account at this address — in the caller's company when there is one (the tenant filter). */
   async findByEmail(email: string): Promise<User | null> {
     const row = await this.prisma.user.findFirst({
       where: { person: { email: User.normalizeEmail(email) } },

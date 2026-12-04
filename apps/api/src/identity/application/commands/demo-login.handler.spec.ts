@@ -14,23 +14,23 @@ const handler = (enabled: boolean) =>
     { issueFor } as unknown as SessionIssuer,
     { getOrThrow: () => ({ enabled }) } as unknown as ConfigService,
   );
-const account = (over: object = {}) => ({
-  id: 'u',
-  organizationId: DEMO_ORGANIZATION_ID,
-  active: true,
-  ...over,
-});
+const account = (over: { active?: boolean; organizationId?: string } = {}) => {
+  const fields = { id: 'u', organizationId: DEMO_ORGANIZATION_ID, active: true, ...over };
+  // Usable means active, joined, with a password — the one rule.
+  return { ...fields, canAuthenticate: () => fields.active };
+};
 
 beforeEach(() => vi.resetAllMocks());
 
 describe('opening the demonstration', () => {
   it('opens a session on the demo account', async () => {
-    users.findSignInAccount.mockResolvedValue(account());
+    const demo = account();
+    users.findSignInAccount.mockResolvedValue(demo);
     issueFor.mockResolvedValue('session');
 
     await expect(handler(true).execute(new DemoLoginCommand('Safari'))).resolves.toBe('session');
     expect(users.findSignInAccount).toHaveBeenCalledWith(DEMO_ACCOUNT_EMAIL);
-    expect(issueFor).toHaveBeenCalledWith(account(), { userAgent: 'Safari' });
+    expect(issueFor).toHaveBeenCalledWith(demo, { userAgent: 'Safari' });
   });
 
   it('does not exist while the demo is off', async () => {

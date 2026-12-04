@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
+import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
 import { PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { atOnce, harness, ROUNDS } from './harness';
 
@@ -100,7 +101,7 @@ describe('a person with accounts in two companies', () => {
 
     await expect(
       h.as(b.organizationId, () => h.users.change(admin!.id, { role: UserRole.FOREMAN })),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(LastAdministratorException);
     expect(await h.activeAdministrators(b.organizationId)).toEqual([admin!.id]);
     expect(await h.activeAdministrators(b.organizationId)).not.toContain(atB);
   });
@@ -142,4 +143,28 @@ describe('a person with accounts in two companies', () => {
     }
     expect(orphans).toBeGreaterThan(0);
   });
+
+  it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+    'a rename during the acceptance: both land, neither waits on the other forever (round %i)',
+    async () => {
+      // A new person's invitation: renamed by the company while they accept it.
+      const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN, password: false }]);
+      const [admin, invitee] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+      const invitationId = randomUUID();
+      await h.base.invitation.create({
+        data: { id: invitationId, userId: invitee.id, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById: admin.id },
+      });
+
+      const [rename, acceptance] = await atOnce<unknown>([
+        () => h.as(organizationId, () => h.users.change(invitee.id, { lastName: 'Renommé' })),
+        () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', new Date()),
+      ]);
+
+      expect(rename?.status).toBe('fulfilled');
+      expect(acceptance).toMatchObject({ status: 'fulfilled', value: true });
+      const row = await h.base.user.findUniqueOrThrow({ where: { id: invitee.id }, include: { person: true } });
+      expect(row.person).toMatchObject({ lastName: 'Renommé', passwordHash: 'scrypt$chosen' });
+      expect(row.joinedAt).not.toBeNull();
+    },
+  );
 });
