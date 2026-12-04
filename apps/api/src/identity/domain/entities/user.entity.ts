@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, Locale, UserRole } from '@chantia/shared';
+import { DEFAULT_LOCALE, ExternalRole, Locale, UserKind, UserRole } from '@chantia/shared';
 
 /**
  * Account aggregate root.
@@ -26,6 +26,11 @@ export class User {
     public readonly lastLoginAt: Date | null,
     public readonly createdAt?: Date,
     public readonly updatedAt?: Date,
+    /**
+     * Set for an outside party (docs/02 §3.17), null for staff: the one field
+     * that says which. Every wither below carries it over.
+     */
+    public readonly externalRole: ExternalRole | null = null,
   ) {}
 
   static create(props: {
@@ -42,6 +47,7 @@ export class User {
     lastLoginAt?: Date | null;
     createdAt?: Date;
     updatedAt?: Date;
+    externalRole?: ExternalRole | null;
   }): User {
     return new User(
       props.id,
@@ -57,6 +63,7 @@ export class User {
       props.lastLoginAt ?? null,
       props.createdAt,
       props.updatedAt,
+      props.externalRole ?? null,
     );
   }
 
@@ -66,6 +73,10 @@ export class User {
    */
   static normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
+  }
+
+  get kind(): UserKind {
+    return this.externalRole ? UserKind.EXTERNAL : UserKind.STAFF;
   }
 
   get fullName(): string {
@@ -102,6 +113,7 @@ export class User {
       this.lastLoginAt,
       this.createdAt,
       this.updatedAt,
+      this.externalRole,
     );
   }
 
@@ -126,6 +138,7 @@ export class User {
       this.lastLoginAt,
       this.createdAt,
       this.updatedAt,
+      this.externalRole,
     );
   }
 
@@ -145,6 +158,7 @@ export class User {
       this.lastLoginAt,
       this.createdAt,
       this.updatedAt,
+      this.externalRole,
     );
   }
 
@@ -163,6 +177,7 @@ export class User {
       lastLoginAt,
       this.createdAt,
       this.updatedAt,
+      this.externalRole,
     );
   }
 }

@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, EventBus, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
+import { UserRole } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
@@ -12,7 +13,7 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
+import { EmailAlreadyUsedException, ExternalWithoutAccessException } from '../../domain/exceptions/identity.exceptions';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
 import { UserInvitedEvent } from '../events/user-invited.event';
 import { InviteUserCommand } from './invite-user.command';
@@ -67,9 +68,13 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (!organization) {
       throw new ResourceNotFoundException('Organization', organizationId);
     }
+    const external = data.externalRole !== undefined;
+    if (external && !data.accesses?.length) {
+      throw new ExternalWithoutAccessException();
+    }
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
-      await this.access.check(data.accesses);
+      await this.access.check(data.accesses, { external });
     }
 
     const user = await this.users.save(
@@ -82,9 +87,12 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
         passwordHash: null,
         firstName: data.firstName,
         lastName: data.lastName,
-        role: data.role,
-        workerId: data.workerId,
+        // An outside party's role grants nothing (its accesses do) and it is
+        // nobody's worker: both stay at their neutral values.
+        role: external ? UserRole.WORKER : data.role,
+        workerId: external ? null : data.workerId,
         locale: data.locale,
+        externalRole: data.externalRole ?? null,
       }),
     );
 
@@ -92,7 +100,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     // save. Not atomic with it: should this fail — unlikely once checked — the
     // account keeps its role's base profile, and no invitation is sent.
     if (data.accesses) {
-      await this.access.assign(organizationId, user.id, data.accesses);
+      await this.access.assign(organizationId, user.id, data.accesses, { external });
     }
 
     const { invitationPath, expiresAt } = await this.invitationIssuer.issueFor(user, invitedById);

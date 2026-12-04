@@ -1,6 +1,12 @@
 import { Permission } from '../enums/permission.enums';
 import type { IAccessGrant } from './access-grant';
 
+/** Staff, or an outside party: the latter only ever holds `EXTERNAL_PERMISSIONS`. */
+export enum UserKind {
+  STAFF = 'staff',
+  EXTERNAL = 'external',
+}
+
 /**
  * Who an outside party is on a worksite (docs/02 §3.17). Not staff: never
  * paid, never timed, never counted among the company's seats.

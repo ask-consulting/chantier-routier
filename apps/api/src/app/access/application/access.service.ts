@@ -6,6 +6,7 @@ import {
   IUserAccess,
   IUserAccesses,
   needsWorksite,
+  permissionsBeyondExternal,
   UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -14,6 +15,7 @@ import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-reposi
 import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
+  BeyondExternalBoundaryException,
   LastAdministratorException,
   OwnAccessException,
   ProfileInUseException,
@@ -47,7 +49,7 @@ export class AccessService implements AccessGrants, AccessSync {
   async standingOf(userId: string): Promise<IAccountStanding> {
     const cached = this.cache.get(userId);
     if (cached && cached.until > Date.now()) {
-      return { active: cached.active, grant: cached.grant };
+      return { active: cached.active, grant: cached.grant, external: cached.external };
     }
     const generation = this.generation;
     const standing = await this.repository.loadStanding(userId);
@@ -140,10 +142,29 @@ export class AccessService implements AccessGrants, AccessSync {
     await this.repository.deleteProfile(id);
   }
 
-  async check(accesses: readonly IUserAccess[]): Promise<void> {
+  /**
+   * For an outside account, also the boundary: named worksites only, and no
+   * profile holding a permission beyond `EXTERNAL_PERMISSIONS` — the
+   * administrator's included, and anything about accounts, profiles or the
+   * company, none of which is on the list.
+   */
+  async check(accesses: readonly IUserAccess[], options: { external?: boolean } = {}): Promise<void> {
     const profiles = new Map((await this.repository.listProfiles()).map((profile) => [profile.id, profile]));
     if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
+    }
+    if (options.external) {
+      const beyond = accesses.some((access) => {
+        const profile = profiles.get(access.profileId);
+        return (
+          access.allWorksites ||
+          profile?.isAdmin === true ||
+          permissionsBeyondExternal(profile?.permissions ?? []).length > 0
+        );
+      });
+      if (beyond) {
+        throw new BeyondExternalBoundaryException();
+      }
     }
     if (accesses.some((access) => needsWorksite(profiles.get(access.profileId)?.permissions ?? [], access))) {
       throw new AccessWithoutWorksiteException();
@@ -159,8 +180,13 @@ export class AccessService implements AccessGrants, AccessSync {
    * an unknown profile. The invitation calls `check` first anyway, so that a
    * refusal comes before the account exists.
    */
-  async assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void> {
-    await this.check(accesses);
+  async assign(
+    organizationId: string,
+    userId: string,
+    accesses: readonly IUserAccess[],
+    options: { external?: boolean } = {},
+  ): Promise<void> {
+    await this.check(accesses, options);
     await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
     this.changed();
   }
@@ -186,7 +212,7 @@ export class AccessService implements AccessGrants, AccessSync {
       throw new ResourceNotFoundException('User', userId);
     }
     const merged = mergeAccesses(accesses);
-    await this.check(merged);
+    await this.check(merged, { external: await this.repository.isExternal(userId) });
     const adminProfiles = new Set(
       (await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id),
     );

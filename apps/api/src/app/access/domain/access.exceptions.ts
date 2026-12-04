@@ -85,3 +85,16 @@ export class AdministratorsOnlyException extends DomainException {
     super('Only an administrator may manage an administrator');
   }
 }
+
+/**
+ * An outside party holds a profile within `EXTERNAL_PERMISSIONS`, on named
+ * worksites: never every worksite, never money, people or the company's settings.
+ */
+export class BeyondExternalBoundaryException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'An outside party holds only an outside profile, on named worksites';
+    super(message, [{ field: 'accesses', code: 'access.errors.beyondExternal', message }]);
+  }
+}

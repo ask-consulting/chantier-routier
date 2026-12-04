@@ -12,6 +12,8 @@ export interface IAccountStanding {
   active: boolean;
   /** Empty when not active. */
   grant: IAccessGrant;
+  /** An outside party (docs/02 §3.17): its grant is already cut to `EXTERNAL_PERMISSIONS`. */
+  external: boolean;
 }
 
 export interface AccessGrants {
@@ -68,9 +70,14 @@ export interface AccessSync {
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
-  check(accesses: readonly IUserAccess[]): Promise<void>;
+  check(accesses: readonly IUserAccess[], options?: { external?: boolean }): Promise<void>;
   /** A new account's accesses, chosen with its invitation, in place of its role's. */
-  assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void>;
+  assign(
+    organizationId: string,
+    userId: string,
+    accesses: readonly IUserAccess[],
+    options?: { external?: boolean },
+  ): Promise<void>;
 }
 
 /**

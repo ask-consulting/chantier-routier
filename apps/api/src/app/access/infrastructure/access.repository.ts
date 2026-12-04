@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   BASE_PROFILES,
   baseProfileFor,
+  externalGrant,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -47,9 +48,9 @@ const WITH_HOLDERS = { accesses: { select: { userId: true } } } as const;
 export class AccessRepository implements AccessRepositoryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }> {
+  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }> {
     const [account, accesses] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true } }),
+      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true, kind: true } }),
       this.prisma.userAccess.findMany({
         where: { userId },
         include: { profile: true, worksites: { select: { worksiteId: true } } },
@@ -58,7 +59,7 @@ export class AccessRepository implements AccessRepositoryPort {
     // A deactivated account — or one deleted since its token was signed — may
     // do nothing, whatever accesses are still stored for it.
     if (!account?.active) {
-      return { active: false, grant: { accesses: [] } };
+      return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
     }
     const grant: IAccessGrant = {
       accesses: accesses.map((access) => ({
@@ -70,7 +71,10 @@ export class AccessRepository implements AccessRepositoryPort {
         profileName: access.profile.name,
       })),
     };
-    return { active: true, grant };
+    // An outside party's grant is cut to the boundary whatever is stored: a row
+    // written past `check` — by hand, by a migration — still opens nothing more.
+    const external = account.kind === 'external';
+    return { active: true, grant: external ? externalGrant(grant) : grant, external };
   }
 
   async listProfiles(): Promise<IAccessProfile[]> {
@@ -159,6 +163,10 @@ export class AccessRepository implements AccessRepositoryPort {
   async isActiveUser(userId: string): Promise<boolean> {
     // Read across contexts on purpose: identity owns accounts.
     return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
+  }
+
+  async isExternal(userId: string): Promise<boolean> {
+    return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
   }
 
   async holdsAdministratorProfile(userId: string): Promise<boolean> {

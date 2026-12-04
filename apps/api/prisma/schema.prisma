@@ -57,6 +57,28 @@ enum UserRole {
   @@schema("identity")
 }
 
+/// Staff, or an outside party (docs/02 §3.17): the latter sees only the
+/// worksites it is invited on, through `EXTERNAL_PERMISSIONS`.
+enum UserKind {
+  staff
+  external
+
+  @@map("user_kind")
+  @@schema("identity")
+}
+
+/// Who an outside party is on a worksite. Set exactly when `kind` is external
+/// (`ck_app_users_external_role`).
+enum ExternalRole {
+  owner
+  engineer
+  inspector
+  laboratory
+
+  @@map("external_role")
+  @@schema("identity")
+}
+
 /// Tenant registry. Source of truth for organizations; business rows only carry
 /// the id. Lives in the identity context because sign-up creates it.
 model Organization {
@@ -85,29 +107,34 @@ model Organization {
 /// have no account at all (no smartphone on site), and an account may belong to
 /// office staff with no worker record.
 model User {
-  id             String     @id(map: "pk_app_users") @default(uuid()) @db.Uuid
-  organizationId String     @map("organization_id") @db.Uuid
+  id             String        @id(map: "pk_app_users") @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
   /// Login identifier, stored lower-cased. Globally unique: a user belongs to
   /// exactly one organization, so login needs no tenant selector.
-  email          String     @unique(map: "uq_app_users_email")
+  email          String        @unique(map: "uq_app_users_email")
   /// Encoded as `scrypt$N$r$p$salt$key` — never leaves the identity context.
   /// NULL between the invitation and its acceptance: an invited account exists,
   /// carries a role, and cannot yet authenticate.
-  passwordHash   String?    @map("password_hash")
-  firstName      String     @map("first_name")
-  lastName       String     @map("last_name")
-  role           UserRole   @default(worker)
-  active         Boolean    @default(true)
+  passwordHash   String?       @map("password_hash")
+  firstName      String        @map("first_name")
+  lastName       String        @map("last_name")
+  role           UserRole      @default(worker)
+  /// Staff or outside party. An outside account's role column stays `worker`
+  /// and grants nothing: its accesses are chosen with its invitation, within
+  /// `EXTERNAL_PERMISSIONS`, never derived from the role.
+  kind           UserKind      @default(staff)
+  externalRole   ExternalRole? @map("external_role")
+  active         Boolean       @default(true)
   /// Soft reference to `public.workers.id` — deliberately NOT a foreign key, so
   /// the identity context stays extractable. Nulled by the application when the
   /// worker is deleted.
-  workerId       String?    @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
+  workerId       String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
   /// Interface language. A preference of the person, not of their browser, so it
   /// follows them from the office desktop to the phone on site.
-  locale         UserLocale @default(fr)
-  lastLoginAt    DateTime?  @map("last_login_at")
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
+  locale         UserLocale    @default(fr)
+  lastLoginAt    DateTime?     @map("last_login_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
 
   organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
   refreshTokens     RefreshToken[]

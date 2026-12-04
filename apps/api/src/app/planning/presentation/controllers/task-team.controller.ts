@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -56,10 +57,17 @@ export class TaskTeamController {
     description: 'Rates are money: withheld from a caller without `budget:read`.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
+  @ApiResponse({ status: 403, description: 'An outside party: the company’s workers are not theirs to see' })
   async find(
     @CurrentUser('grant') grant: IAccessGrant,
+    @CurrentUser('external') external: boolean,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
   ): Promise<ITaskTeam> {
+    // Who works on which task, by name, is the company's business. An outside
+    // party would need worker:read, which `EXTERNAL_PERMISSIONS` never holds.
+    if (external && !grantAllows(grant, Permission.WORKER_READ, worksiteId)) {
+      throw new ForbiddenException('The team of the tasks is not shown to an outside party');
+    }
     return this.queryBus.execute<GetTaskTeamQuery, ITaskTeam>(
       new GetTaskTeamQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserRole } from '@chantia/shared';
+import { UserKind, UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
@@ -77,7 +77,8 @@ export class UserRepository implements UserRepositoryPort {
           create: data,
           update: data,
         });
-        if (before?.role !== row.role) {
+        // An outside party's accesses are chosen with its invitation, never derived from a role.
+        if (before?.role !== row.role && user.kind === UserKind.STAFF) {
           await this.access.fromRole(
             { id: row.id, organizationId: row.organizationId, role: row.role as UserRole },
             tx,
