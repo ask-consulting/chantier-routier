@@ -44,7 +44,7 @@ const ORG = 'org-1';
 const PASSWORD = 'Correct-Horse-42!';
 
 class FakePasswordHasher implements PasswordHasherPort {
-  readonly simulateVerify = vi.fn(async () => {});
+  readonly simulateVerify = vi.fn(async (..._args: unknown[]) => {});
 
   async hash(plain: string): Promise<string> {
     return `hashed:${plain}`;
@@ -169,6 +169,9 @@ function setup() {
   const sessionIssuer = new SessionIssuer(tokenIssuer, refreshTokens, {
     findById: async () => Organization.create({ id: 'org-1', name: 'Org', currency: 'EUR' }),
     save: async (organization) => organization,
+    createWithOwner: async () => {
+      throw new Error('not used by these flows');
+    },
   });
 
   const config = {

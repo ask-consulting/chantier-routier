@@ -31,10 +31,10 @@ const worksite = Worksite.create({
 
 function repositoryWith(found: Worksite | null) {
   return {
-    search: vi.fn(async () => ({ items: [worksite], total: 1, page: 1, limit: 20 })),
-    findById: vi.fn(async () => found),
+    search: vi.fn(async (..._args: unknown[]) => ({ items: [worksite], total: 1, page: 1, limit: 20 })),
+    findById: vi.fn(async (..._args: unknown[]) => found),
     save: vi.fn(),
-    findCostInputs: vi.fn(async () => ({
+    findCostInputs: vi.fn(async (..._args: unknown[]) => ({
       timesheets: [{ present: true, hours: 8, payMode: PayMode.HOUR, rate: 20 }],
       expenses: [{ amount: 1_000 }],
       // One machine, its stay stored at 300.

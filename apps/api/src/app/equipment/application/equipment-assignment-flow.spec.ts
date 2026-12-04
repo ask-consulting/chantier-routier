@@ -69,21 +69,21 @@ function setup(
 ) {
   const saved: EquipmentAssignment[] = [];
   const assignments = {
-    search: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
-    findById: vi.fn(async () => (options.current === undefined ? booked() : options.current)),
+    search: vi.fn(async (..._args: unknown[]) => ({ items: [], total: 0, page: 1, limit: 20 })),
+    findById: vi.fn(async (..._args: unknown[]) => (options.current === undefined ? booked() : options.current)),
     save: vi.fn(async (assignment: EquipmentAssignment) => {
       saved.push(assignment);
       return assignment;
     }),
-    delete: vi.fn(async () => undefined),
-    findOverlapping: vi.fn(async () => options.overlapping ?? []),
+    delete: vi.fn(async (..._args: unknown[]) => undefined),
+    findOverlapping: vi.fn(async (..._args: unknown[]) => options.overlapping ?? []),
     countOutside: vi.fn(),
     countEndingFrom: vi.fn(),
-    findWorksite: vi.fn(async () => (options.worksite === undefined ? MONASTIR : options.worksite)),
+    findWorksite: vi.fn(async (..._args: unknown[]) => (options.worksite === undefined ? MONASTIR : options.worksite)),
   } satisfies EquipmentAssignmentRepositoryPort;
   const equipment = {
     search: vi.fn(),
-    findById: vi.fn(async () => (options.machine === undefined ? roller : options.machine)),
+    findById: vi.fn(async (..._args: unknown[]) => (options.machine === undefined ? roller : options.machine)),
     save: vi.fn(),
   } satisfies EquipmentRepositoryPort;
   return { assignments, equipment, saved };

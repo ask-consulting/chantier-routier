@@ -19,11 +19,11 @@ const row = {
   updatedAt: new Date(),
 };
 
-function build(upsert = vi.fn(async () => row)) {
+function build(upsert = vi.fn(async (..._args: unknown[]) => row)) {
   const supplier = {
-    findMany: vi.fn(async () => [row]),
-    count: vi.fn(async () => 1),
-    findFirst: vi.fn(async () => row),
+    findMany: vi.fn(async (..._args: unknown[]) => [row]),
+    count: vi.fn(async (..._args: unknown[]) => 1),
+    findFirst: vi.fn(async (..._args: unknown[]) => row),
     upsert,
   };
   return { supplier, repo: new SupplierRepository({ supplier } as unknown as TenantPrismaClient) };
@@ -44,12 +44,12 @@ describe('SupplierRepository', () => {
 
   it('turns the unique tax id violation into a 409 the form can show', async () => {
     const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
-    const { repo } = build(vi.fn(async () => Promise.reject(clash)));
+    const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(clash)));
     await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow(SupplierTaxIdTakenException);
   });
 
   it('lets any other database error through', async () => {
-    const { repo } = build(vi.fn(async () => Promise.reject(new Error('down'))));
+    const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(new Error('down'))));
     await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow('down');
   });
 });

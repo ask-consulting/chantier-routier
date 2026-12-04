@@ -69,7 +69,7 @@ describe('ThrottlingModule', () => {
   });
 
   function post(url: string, payload: unknown = {}): Promise<{ statusCode: number }> {
-    return app.inject({ method: 'POST', url, payload });
+    return app.inject({ method: 'POST', url, payload: payload as Record<string, unknown> });
   }
 
   it('refuses once the address has spent its allowance', async () => {

@@ -76,6 +76,8 @@ describe('OrganizationPlan', () => {
       level: PlanNodeLevel.PHASE,
       label: 'x',
       isControl: false,
+      startPercent: null,
+      durationPercent: null,
       children: [],
     };
     expect(() => aPlan(Array.from({ length: MAX_PLAN_NODES + 1 }, () => line))).toThrow(

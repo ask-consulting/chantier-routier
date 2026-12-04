@@ -22,7 +22,7 @@ const REQUEST = AccessRequest.create({
 describe('AccessRequestRepository', () => {
   const accessRequest = {
     create: vi.fn(async ({ data }) => ({ ...data, createdAt: CREATED_AT })),
-    count: vi.fn(async () => 7),
+    count: vi.fn(async (..._args: unknown[]) => 7),
   };
   const repository = new AccessRequestRepository({ accessRequest } as unknown as PrismaService);
 
@@ -51,7 +51,7 @@ describe('AccessRequestController', () => {
   const create = AccessRequestController.prototype.create;
 
   it('hands the request to the command bus', async () => {
-    const execute = vi.fn(async () => undefined);
+    const execute = vi.fn(async (..._args: unknown[]) => undefined);
     const controller = new AccessRequestController({ execute } as unknown as CommandBus);
     const dto = {
       company: 'A',
