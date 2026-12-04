@@ -10,6 +10,7 @@ import { InviteUserCommand } from './invite-user.command';
 import {
   EmailAlreadyUsedException,
   ExternalWithoutAccessException,
+  PersonGoneException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { InviteUserHandler } from './invite-user.handler';
@@ -20,7 +21,12 @@ import { InviteUserHandler } from './invite-user.handler';
  * made, so a refused profile leaves nothing behind.
  */
 
-const users = { findByEmail: vi.fn(), save: vi.fn(async (user: unknown) => user) };
+const users = {
+  findByEmail: vi.fn(),
+  findPersonIdByEmail: vi.fn(),
+  save: vi.fn(async (user: unknown) => user),
+  addAccount: vi.fn(async (user: unknown) => user),
+};
 const organizations = { findById: vi.fn() };
 const issuer = { issueFor: vi.fn() };
 const events = { publish: vi.fn() };
@@ -50,6 +56,7 @@ beforeEach(() => {
   workers.isCompanyWorker.mockImplementation(async (id: string) => id === 'w-1');
   access.assertMayManage.mockResolvedValue(undefined);
   users.findByEmail.mockResolvedValue(null);
+  users.findPersonIdByEmail.mockResolvedValue(null);
   organizations.findById.mockResolvedValue({ id: 'org', name: 'Batimed' });
   issuer.issueFor.mockResolvedValue({ invitationPath: '/invitation/t', expiresAt: new Date() });
 });
@@ -142,5 +149,43 @@ describe('InviteUserHandler and accesses', () => {
 
     expect(user.kind).toBe(UserKind.STAFF);
     expect(access.check).not.toHaveBeenCalled();
+  });
+
+  it('gives a person who signs in elsewhere a second account here — under the name typed, their person untouched', async () => {
+    users.findPersonIdByEmail.mockResolvedValueOnce('person-elsewhere');
+
+    const { user } = await handler.execute(new InviteUserCommand('org', data, 'me'));
+
+    expect(users.addAccount).toHaveBeenCalledTimes(1);
+    expect(users.save).not.toHaveBeenCalled();
+    expect(user).toMatchObject({ personId: 'person-elsewhere', firstName: 'Leila', lastName: 'Trabelsi', passwordHash: null });
+  });
+
+  it('still refuses an address that already has an account in this company', async () => {
+    users.findByEmail.mockResolvedValueOnce({ id: 'here' });
+
+    await expect(handler.execute(new InviteUserCommand('org', data, 'me'))).rejects.toBeInstanceOf(EmailAlreadyUsedException);
+    expect(users.addAccount).not.toHaveBeenCalled();
+  });
+
+  it('joins the person another company made at the same instant — no 409 for an address with no account here', async () => {
+    // Both saw no person; the other company's insert landed first.
+    users.save.mockRejectedValueOnce(new EmailAlreadyUsedException('leila@batimed.tn'));
+    users.findPersonIdByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce('made-meanwhile');
+
+    const { user } = await handler.execute(new InviteUserCommand('org', data, 'me'));
+
+    expect(users.addAccount).toHaveBeenCalledTimes(1);
+    expect(user.personId).toBe('made-meanwhile');
+  });
+
+  it('makes a new person when the known one was removed meanwhile', async () => {
+    users.findPersonIdByEmail.mockResolvedValueOnce('removed');
+    users.addAccount.mockRejectedValueOnce(new PersonGoneException());
+
+    const { user } = await handler.execute(new InviteUserCommand('org', data, 'me'));
+
+    expect(users.save).toHaveBeenCalledTimes(1);
+    expect(user.personId).toBe(user.id);
   });
 });

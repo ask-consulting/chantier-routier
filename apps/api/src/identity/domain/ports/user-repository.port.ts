@@ -40,6 +40,15 @@ export interface UserRepositoryPort {
    * what it was (wrong password, or a disabled account after the right one).
    */
   findSignInAccount(email: string): Promise<User | null>;
+  /** The person behind this address, in any company — an id, nothing else of them. */
+  findPersonIdByEmail(email: string): Promise<string | null>;
+  /**
+   * A new account for a person who already has one elsewhere (PR 2b): only the
+   * account is written, under the person's lock, with the name and language
+   * the inviting company typed — shown to it until the person joins. Their
+   * person is never touched. An account they already have here: 409.
+   */
+  addAccount(user: User): Promise<User>;
   findById(id: string): Promise<User | null>;
   /**
    * The account attached to an HR record, if there is one.

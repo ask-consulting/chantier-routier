@@ -28,7 +28,7 @@ const delegates = () => ({
 });
 /** Outside any transaction. */
 /** The accounts of a person in every company: the one read the tenant filter must not narrow. */
-const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn() };
+const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn(), accountPage: vi.fn() };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -132,27 +132,33 @@ describe('reading an account, with its person', () => {
     expect(found).toMatchObject({ id: 'u', personId: 'p', email: 'chef@chantia.test', firstName: 'Mohamed' });
   });
 
-  it('searches the person’s name and email through the company’s accounts, and sorts on the person', async () => {
-    prisma.user.findMany.mockResolvedValue([]);
-    prisma.user.count.mockResolvedValue(0);
+  it('lists a page searched and sorted on what the company may see, then reads its rows in that order', async () => {
+    prisma.accountPage.mockResolvedValue({ ids: ['b', 'a'], total: 7 });
+    prisma.user.findMany.mockResolvedValue([row(UserRole.FOREMAN, { id: 'a' }), row(UserRole.FOREMAN, { id: 'b' })]);
 
-    await repository.search({ filters: { search: 'ayari', active: true } });
-
-    const query = prisma.user.findMany.mock.calls[0]?.[0];
-    expect(query.where).toEqual({
-      active: true,
-      person: {
-        OR: [
-          { firstName: { contains: 'ayari', mode: 'insensitive' } },
-          { lastName: { contains: 'ayari', mode: 'insensitive' } },
-          { email: { contains: 'ayari', mode: 'insensitive' } },
-        ],
-      },
+    const page = await repository.search({
+      filters: { search: 'ayari', active: true, role: 'foreman' },
+      sort: { field: 'lastName', order: 'desc' },
+      page: 2,
+      limit: 2,
     });
-    // No tenant clause here — the extension puts it on the accounts — and never a read from `people`.
-    expect(query.where).not.toHaveProperty('organizationId');
-    expect(query.orderBy).toEqual({ person: { lastName: 'asc' } });
+
+    // The page in SQL, on the visible names (visibleIdentity): never on a name the company did not type.
+    expect(prisma.accountPage).toHaveBeenCalledWith({
+      search: 'ayari',
+      role: 'foreman',
+      active: true,
+      sortField: 'lastName',
+      sortOrder: 'desc',
+      skip: 2,
+      take: 2,
+    });
+    // The rows through the tenant-filtered client, by id — and in the page's order.
+    expect(prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({ where: { id: { in: ['b', 'a'] } } });
+    expect(page.items.map((user) => user.id)).toEqual(['b', 'a']);
+    expect(page.total).toBe(7);
   });
+
 });
 
 describe('a new account', () => {
@@ -202,6 +208,17 @@ describe('what an administrator changes', () => {
     expect(prisma.person.update).toHaveBeenCalledWith({ where: { id: 'p' }, data: { firstName: 'Mehdi', lastName: undefined } });
     expect(prisma.user.update.mock.calls[0]?.[0].data).toEqual({ role: undefined, active: undefined, workerId: undefined });
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
+  });
+
+  it('renames an invitation under a typed name on the account — never the person, never a refusal that tells', async () => {
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', joinedAt: null, invitedFirstName: 'S.' });
+    prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
+
+    await repository.change('u', { lastName: ' Zz ' });
+
+    expect(prisma.user.update.mock.calls[0]?.[0].data).toMatchObject({ invitedFirstName: undefined, invitedLastName: 'Zz' });
+    expect(prisma.person.update).not.toHaveBeenCalled();
+    expect(prisma.allAccountIdsOf).not.toHaveBeenCalled();
   });
 
   it('never renames a person another company also has — nothing is written', async () => {
