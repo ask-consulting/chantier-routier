@@ -16,7 +16,7 @@ import type { ContractPort } from '../domain/contract.port';
 import type { ImportRow } from '../domain/contract-import';
 import type { SheetReader } from '../domain/sheet-reader.port';
 import { ContractImportController, receiveXlsx } from './contract-import.controller';
-import { ContractImportGate } from './contract-import.gate';
+import { ContractImportGate } from '../application/contract-import.gate';
 
 /**
  * The sheet as bytes, for a reader double: the real reader is the
@@ -120,8 +120,8 @@ describe('ContractImportController', () => {
     createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => lines.length),
   };
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
-    [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader)],
-    [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader)],
+    [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader, new ContractImportGate())],
+    [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader, new ContractImportGate())],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   const controller = new ContractImportController(
@@ -177,10 +177,8 @@ describe('ContractImportController', () => {
     const slow: SheetReader = {
       read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes) as never))),
     };
-    const slowBus = {
-      execute: (message: object) =>
-        new PreviewContractImportHandler(port as unknown as ContractPort, slow).execute(message as never),
-    };
+    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, new ContractImportGate());
+    const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
     const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, new ContractImportGate());
     const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
 
@@ -195,6 +193,26 @@ describe('ContractImportController', () => {
       await limited.preview('u-3', manager, 'ws-1', file());
     }
     await expect(limited.import('u-3', 'org-1', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('holds no one up while it writes: only the reading is one at a time', async () => {
+    const gate = new ContractImportGate();
+    let written!: () => void;
+    const writing = {
+      itemNumbers: port.itemNumbers,
+      createItems: vi.fn(() => new Promise<number>((resolve) => (written = () => resolve(1)))),
+    };
+    const importer = new ImportContractItemsHandler(writing as unknown as ContractPort, reader, gate);
+    const previewer = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate);
+    const sheet = xlsx([HEADER, ['1', 'Grave', 'm3', 10]]);
+
+    const imported = importer.execute(new ImportContractItemsCommand('org-1', 'ws-1', sheet, true));
+    await vi.waitFor(() => expect(writing.createItems).toHaveBeenCalled());
+    await expect(previewer.execute(new PreviewContractImportQuery('ws-1', sheet, true))).resolves.toMatchObject({
+      lines: [expect.objectContaining({ number: '1' })],
+    });
+    written();
+    await expect(imported).resolves.toEqual({ created: 1 });
   });
 
   it('asks contract:manage on the worksite of the path, as a typed item does', () => {

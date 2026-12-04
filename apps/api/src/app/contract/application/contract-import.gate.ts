@@ -17,8 +17,8 @@ const tooMany = (code: 'busy' | 'tooMany', message: string) =>
 
 /**
  * What an import's reading may take of the server: one file read at a time
- * in the process — a second one is told to come back, not queued — and ten
- * a minute per account. In memory: right for one instance, as the sign-in's
+ * in the process — a second one is told to come back, not queued; only the
+ * reading, never the writing that follows — and ten a minute per account. In memory: right for one instance, as the sign-in's
  * limits are.
  */
 @Injectable()

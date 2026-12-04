@@ -19,7 +19,7 @@ import { SHEET_READER } from './domain/sheet-reader.port';
 import { ContractRepository } from './infrastructure/contract.repository';
 import { XlsxSheetReader } from './infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from './presentation/contract-import.controller';
-import { ContractImportGate } from './presentation/contract-import.gate';
+import { ContractImportGate } from './application/contract-import.gate';
 import { ContractController } from './presentation/contract.controller';
 
 @Module({

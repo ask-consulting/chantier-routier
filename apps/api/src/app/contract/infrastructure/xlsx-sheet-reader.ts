@@ -59,8 +59,8 @@ export const SHEET_LIMITS: SheetLimits = {
   deadlineMs: 2_000,
 };
 
-/** Input fed to the inflater at a time: a deflated byte inflates to at most ~1 KB. */
-const SLICE = 4 * 1024;
+/** Input fed to the inflater at a time: a deflated byte inflates to at most ~1 KB, so one push is at most ~512 KB parsed. */
+const SLICE = 512;
 const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
 
 type Problem = ConstructorParameters<typeof ContractImportFileException>[0];
