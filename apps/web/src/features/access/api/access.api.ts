@@ -41,6 +41,14 @@ export async function fetchUsers(): Promise<IUser[]> {
   return (await apiFetch<Paginated<IUser>>('/users?paginated=false')).items;
 }
 
+/**
+ * Off: the account is out at its next request, and its sessions are revoked.
+ * On: back in, with the accesses it kept. Never one's own — the API refuses it.
+ */
+export async function setUserActive(userId: string, active: boolean): Promise<void> {
+  await apiFetch<IUser>(`/users/${userId}`, { method: 'PATCH', data: { active } });
+}
+
 /** The company's worksites, to choose a scope from. */
 export async function fetchWorksiteOptions(): Promise<Pick<IWorksite, 'id' | 'name' | 'code'>[]> {
   const page = await apiFetch<Paginated<IWorksite>>('/worksites?paginated=false&sortField=name&sortOrder=asc');

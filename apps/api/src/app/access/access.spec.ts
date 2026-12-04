@@ -39,7 +39,7 @@ const prisma = {
     delete: vi.fn(),
   },
   worksite: { findMany: vi.fn() },
-  user: { count: vi.fn(), findMany: vi.fn() },
+  user: { count: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
 };
 const repository = new AccessRepository(prisma as unknown as TenantPrismaClient);
@@ -60,9 +60,11 @@ describe('AccessRepository', () => {
         worksites: [{ worksiteId: 'A' }],
       },
     ]);
+    prisma.user.findFirst.mockResolvedValue({ active: true });
 
-    const grant = await repository.loadGrant('u');
+    const { active, grant } = await repository.loadStanding('u');
 
+    expect(active).toBe(true);
     expect(grant.accesses[0]?.permissions).toEqual(Object.values(Permission));
     expect(grant.accesses[1]).toEqual({
       permissions: [Permission.WORKSITE_READ],
@@ -71,6 +73,19 @@ describe('AccessRepository', () => {
       profileName: 'Lecteur',
     });
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({ userId: 'u' });
+  });
+
+  it.each([
+    ['deactivated', { active: false }],
+    ['gone — deleted, or of another company: the tenant filter hides it', null],
+  ])('gives an account that is %s no standing, and no grant, whatever accesses remain', async (_label, row) => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { allWorksites: true, profile: { isAdmin: true, permissions: [] }, worksites: [] },
+    ]);
+    prisma.user.findFirst.mockResolvedValue(row);
+
+    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] } });
+    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true } });
   });
 
   it('lists the profiles, the administrator’s first', async () => {
@@ -255,7 +270,7 @@ describe('AccessRepository', () => {
 
 describe('AccessService', () => {
   const store = {
-    loadGrant: vi.fn(),
+    loadStanding: vi.fn(),
     listProfiles: vi.fn(),
     syncFromRole: vi.fn(),
     forget: vi.fn(),
@@ -264,32 +279,47 @@ describe('AccessService', () => {
 
   it('keeps a grant a moment, and forgets it when accesses change', async () => {
     const service = new AccessService(store as unknown as AccessRepositoryPort);
-    store.loadGrant.mockResolvedValue(grant);
+    store.loadStanding.mockResolvedValue({ active: true, grant });
 
     await service.grantFor('u');
     await service.grantFor('u');
-    expect(store.loadGrant).toHaveBeenCalledTimes(1);
+    expect(store.loadStanding).toHaveBeenCalledTimes(1);
 
     await service.fromRole({ id: 'u', organizationId: 'org', role: UserRole.WORKER });
     await service.grantFor('u');
-    expect(store.loadGrant).toHaveBeenCalledTimes(2);
+    expect(store.loadStanding).toHaveBeenCalledTimes(2);
 
     await service.forget('u');
     await service.grantFor('u');
-    expect(store.loadGrant).toHaveBeenCalledTimes(3);
+    expect(store.loadStanding).toHaveBeenCalledTimes(3);
     expect(store.forget).toHaveBeenCalledWith('u');
+  });
+
+  it('tells an inactive account from an active one, from the same cache, and forgets it on a change', async () => {
+    const service = new AccessService(store as unknown as AccessRepositoryPort);
+    store.loadStanding.mockResolvedValue({ active: false, grant: { accesses: [] } });
+
+    await expect(service.standingOf('u')).resolves.toEqual({ active: false, grant: { accesses: [] } });
+    await expect(service.grantFor('u')).resolves.toEqual({ accesses: [] });
+    expect(store.loadStanding).toHaveBeenCalledTimes(1);
+
+    // Reactivated: the next request sees it, not the one in half a minute.
+    store.loadStanding.mockResolvedValue({ active: true, grant });
+    service.changed();
+    await expect(service.standingOf('u')).resolves.toEqual({ active: true, grant });
+    expect(store.loadStanding).toHaveBeenCalledTimes(2);
   });
 
   it('reads it again once it is old', async () => {
     vi.useFakeTimers();
     const service = new AccessService(store as unknown as AccessRepositoryPort);
-    store.loadGrant.mockResolvedValue(grant);
+    store.loadStanding.mockResolvedValue({ active: true, grant });
 
     await service.grantFor('u');
     vi.advanceTimersByTime(31_000);
     await service.grantFor('u');
 
-    expect(store.loadGrant).toHaveBeenCalledTimes(2);
+    expect(store.loadStanding).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -336,7 +366,7 @@ describe('AccessController', () => {
 
 describe('profiles and accesses, the rules', () => {
   const repo = {
-    loadGrant: vi.fn(),
+    loadStanding: vi.fn(),
     listProfiles: vi.fn(),
     findProfile: vi.fn(),
     findProfileIdByName: vi.fn(),
@@ -378,11 +408,11 @@ describe('profiles and accesses, the rules', () => {
   it('changes a profile — for everybody at once — but never the administrator’s', async () => {
     repo.findProfile.mockResolvedValue(profile());
     repo.findProfileIdByName.mockResolvedValue('p');
-    repo.loadGrant.mockResolvedValue({ accesses: [] });
+    repo.loadStanding.mockResolvedValue({ active: true, grant: { accesses: [] } });
     await service.grantFor('u');
     await service.updateProfile('p', data);
     await service.grantFor('u');
-    expect(repo.loadGrant).toHaveBeenCalledTimes(2);
+    expect(repo.loadStanding).toHaveBeenCalledTimes(2);
 
     repo.findProfileIdByName.mockResolvedValue('other');
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(ProfileNameTakenException);
