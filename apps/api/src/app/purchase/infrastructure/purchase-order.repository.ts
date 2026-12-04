@@ -2,7 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   IPurchaseOrder,
+  lineReceipt,
   MaterialUnit,
+  orderReceipt,
   PurchaseOrderStatus,
   purchaseOrderReference,
   purchaseOrderTotal,
@@ -18,6 +20,7 @@ const FULL = {
     include: {
       catalogMaterial: { select: { translations: { select: { locale: true, label: true } } } },
       material: { select: { label: true } },
+      deliveryLines: { select: { quantity: true } },
     },
   },
 } as const;
@@ -38,6 +41,10 @@ export function toPurchaseOrder(row: Row): IPurchaseOrder {
     quantity: line.quantity.toNumber(),
     unitPrice: Number(line.unitPrice),
     lineTotal: Number(line.lineTotal),
+    receipt: lineReceipt(
+      line.quantity.toNumber(),
+      line.deliveryLines.map((delivered) => delivered.quantity.toNumber()),
+    ),
   }));
   return {
     id: row.id,
@@ -53,6 +60,7 @@ export function toPurchaseOrder(row: Row): IPurchaseOrder {
     cancelReason: row.cancelReason,
     lines,
     total: purchaseOrderTotal(lines),
+    receiptStatus: orderReceipt(lines.map((line) => line.receipt)),
     createdAt: row.createdAt.toISOString(),
   };
 }

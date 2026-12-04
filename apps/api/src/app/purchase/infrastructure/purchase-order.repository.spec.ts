@@ -34,6 +34,7 @@ const row = {
       lineTotal: BigInt(229163),
       catalogMaterial: { translations: [{ locale: 'fr', label: 'Gravier' }] },
       material: null,
+      deliveryLines: [{ quantity: new Prisma.Decimal('10') }, { quantity: new Prisma.Decimal('2.5') }],
     },
     {
       id: 'l-2',
@@ -45,6 +46,7 @@ const row = {
       lineTotal: BigInt(100000),
       catalogMaterial: null,
       material: { label: 'Tout-venant 0/31,5' },
+      deliveryLines: [],
     },
   ],
 };
@@ -96,6 +98,8 @@ describe('PurchaseOrderRepository', () => {
       supplierName: 'Carrière Ben Arous',
       total: 329163,
     });
+    expect(found?.lines.map((line) => line.receipt.status)).toEqual(['complete', 'pending']);
+    expect(found?.receiptStatus).toBe('partial');
     expect(found?.lines.map((line) => [line.labels, line.label, line.unit, line.quantity])).toEqual([
       [{ fr: 'Gravier' }, null, 't', 12.5],
       [{}, 'Tout-venant 0/31,5', 'm3', 2],
