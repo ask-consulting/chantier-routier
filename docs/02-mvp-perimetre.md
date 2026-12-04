@@ -1,7 +1,8 @@
 # 02 — Périmètre fonctionnel du MVP
 
 *Réécrit le 8 novembre 2026. Remplace le périmètre d'origine, centré sur la route et limité
-aux chantiers, dépenses et pointage.*
+aux chantiers, dépenses et pointage. Révisé le 4 décembre 2026 après une revue métier, du
+point de vue d'un ingénieur-conseil et d'un chef de chantier (§9).*
 
 > **Chantia suit un chantier de bout en bout, pour les entreprises tunisiennes, quel que soit
 > le type de chantier** : bâtiment, routes, réseaux, terrassement.
@@ -13,7 +14,7 @@ Le découpage en lots et l'ordre de construction sont dans [`05-roadmap.md`](05-
 
 ## 1. Principes
 
-Ces cinq règles traversent tous les modules. Les changer après coup coûte cher.
+Ces sept règles traversent tous les modules. Les changer après coup coûte cher.
 
 1. **La tâche relie tout.** Une heure pointée, une tonne consommée, un jour d'engin, une
    photo et un contrôle sont rattachés à une tâche d'un chantier. Le planning et le coût sont
@@ -29,6 +30,16 @@ Ces cinq règles traversent tous les modules. Les changer après coup coûte che
 5. **Un montant est un nombre entier de la plus petite unité de la devise** : des millimes pour
    le dinar, des centimes pour l'euro (`BIGINT`). La devise de l'organisation lui donne son
    sens, elle ne change donc plus dès qu'il y a des données ([`10`](10-conventions-base-de-donnees.md), §5 bis).
+6. **Le marché donne les quantités.** Une entreprise est payée aux quantités exécutées,
+   multipliées par les prix du bordereau (BPU, DQE). Une tâche se rattache à un ou plusieurs
+   articles du bordereau, avec une quantité au marché et une quantité réalisée. Quand une
+   tâche a une quantité, **son avancement se calcule à partir d'elle**, et non d'un
+   pourcentage saisi. L'avancement, le coût prévu et la situation de travaux viennent de la
+   même donnée.
+7. **Un ouvrage linéaire se localise.** Sur une route ou un réseau, ce qui est fait, mesuré
+   ou contrôlé l'est entre deux points kilométriques (PK). Une quantité réalisée, un contrôle
+   et une photo y portent leur tronçon : « couche de base, PK 0+000 à 2+350 », et pas
+   seulement « 60 % ».
 
 ## 2. Rôles
 
@@ -38,6 +49,13 @@ Ces cinq règles traversent tous les modules. Les changer après coup coûte che
 | **Conducteur de travaux** | `site_manager` | Web et mobile |
 | **Chef de chantier** | `foreman` | Mobile |
 | **Ouvrier** | `worker` | Mobile |
+| **Intervenant extérieur** : maître d'ouvrage, maître d'œuvre ou bureau d'études, bureau de contrôle, laboratoire | à créer | Web et mobile, sur invitation, limité aux chantiers où il est invité |
+
+Un intervenant extérieur n'appartient pas à l'entreprise. Il **lit** le chantier où il est
+invité (planning, journal, contrôles, métrés) et **vise** ce qui lui revient : un contrôle, une
+réception de couche, un attachement, un PV. Son visa est daté, nominatif et ne se modifie plus.
+C'est ce qui donne une valeur aux validations faites dans Chantia, puisqu'en pratique c'est
+souvent lui qui autorise à passer à la couche suivante.
 
 Les droits suivent la matrice statique de `packages/shared`. Chaque nouveau module y ajoute
 ses permissions.
@@ -61,6 +79,10 @@ L'état est celui du dépôt au 8 novembre 2026.
 | 3.11 | Coût total, prévisions, alertes | Coût des engins seulement |
 | 3.12 | Argent client | À faire |
 | 3.13 | Rapports et saisie vocale | À faire |
+| 3.14 | Marché, bordereau et métrés | À faire — ajouté le 4 décembre 2026 |
+| 3.15 | Journal de chantier et vie contractuelle | À faire — ajouté le 4 décembre 2026 |
+| 3.16 | Sécurité (HSE) | À faire — ajouté le 4 décembre 2026 |
+| 3.17 | Intervenants extérieurs | À faire — ajouté le 4 décembre 2026 |
 
 ### 3.1 Comptes
 
@@ -77,6 +99,13 @@ L'état est celui du dépôt au 8 novembre 2026.
 
 - Hiérarchie sur trois niveaux à l'intérieur d'un chantier (§7, question 2 sur les noms).
 - Dates prévues et réelles, avancement, dépendances entre tâches, jalons.
+- Avancement calculé à partir des quantités réalisées quand la tâche est liée au bordereau
+  (§1, règle 6 ; §3.14) ; saisi en pourcentage sinon.
+- **Durée calculée à partir d'un rendement** : quantité ÷ cadence de l'atelier (m³ par jour,
+  tonnes par jour, mètres par jour). Les pourcentages de la bibliothèque de plans restent une
+  valeur de départ quand il n'y a ni quantité ni rendement.
+- Sur une route ou un réseau, **vue linéaire** (dite « chemin de fer ») : les PK en abscisse,
+  le temps en ordonnée, une bande par couche ou par atelier, prévu contre réel.
 - Attribution d'une tâche à une ou plusieurs personnes.
 - Budget par tâche.
 - Diagramme de Gantt prévu contre réel, liste, vue calendrier.
@@ -90,6 +119,8 @@ L'état est celui du dépôt au 8 novembre 2026.
 - Affectation d'un ouvrier **à une tâche**, avec son mode de paie pour cette tâche.
 - Affectation d'un engin à une tâche, en prolongeant l'affectation au chantier existante.
 - Pointage quotidien par le chef de chantier : présence, heures, tâche.
+- **Le pointage part de la veille** : l'équipe d'hier, sur les mêmes tâches, est proposée par
+  défaut ; le chef ne corrige que les écarts. Une équipe entière se pointe en un geste.
 - Un ouvrier peut travailler sur plusieurs tâches le même jour.
 - Hors ligne : saisie sans réseau, synchronisation au retour du réseau, sans doublon.
 - Position GPS au moment du pointage, comme preuve de présence.
@@ -136,12 +167,22 @@ pour iOS et Android.
 - Stock par chantier, transferts entre chantiers.
 - **Consommation prévue contre réelle** par tâche, pour faire ressortir pertes et vols.
 - Dépenses diverses avec justificatif en photo.
+- **Matériaux en vrac, comptés comme sur le terrain** : en voyages de camion et en tickets de
+  pont-bascule (pesée), pour les granulats, la grave et les enrobés. Le tonnage livré se
+  rapproche du **tonnage théorique** (surface × épaisseur × densité) sur le tronçon exécuté :
+  c'est là qu'apparaissent les écarts.
 
 ### 3.9 Parc matériel
 
 - En place : catalogue de 74 types en 11 catégories, engins, mode d'acquisition, coût par jour,
   affectations sans double réservation, prix figé, jours passés verrouillés.
 - À faire : gasoil par engin, entretien, échéances (assurance, visite technique).
+- À faire, **en priorité pour les entreprises de route et de terrassement**, où les engins et
+  le gasoil sont le premier poste de coût :
+  - relevé de l'horomètre, heures de marche, de présence et de panne ;
+  - gasoil délivré par engin, consommation en litres par heure, écart signalé ;
+  - rendement constaté (m³ par heure, tonnes par jour), qui alimente les durées du §3.3 ;
+  - location avec ou sans chauffeur, facturée à l'heure, au jour ou au mois.
 
 ### 3.10 Sous-traitants
 
@@ -158,7 +199,8 @@ pour iOS et Android.
 ### 3.12 Argent client
 
 - Devis, qui devient le budget du chantier sans ressaisie.
-- Situations de travaux.
+- Situations de travaux, **produites à partir des attachements** (§3.14) : quantités cumulées
+  × prix du bordereau, moins les situations précédentes, retenue de garantie et avances.
 - Encaissements et trésorerie par chantier : qui doit quoi.
 - Facture électronique (El Fatoora, Tunisie TradeNet).
 
@@ -166,6 +208,61 @@ pour iOS et Android.
 
 - Rapport journalier (avancement, photos, incidents) envoyé au client sur WhatsApp.
 - Note vocale en tounsi transformée en saisie.
+
+### 3.14 Marché, bordereau et métrés
+
+La colonne vertébrale contractuelle d'un chantier, et la base de son avancement (§1, règle 6).
+
+- **Bordereau du marché** : articles numérotés, désignation, unité, prix unitaire, quantité
+  au marché (BPU et DQE). Import depuis Excel, la forme sous laquelle il arrive en pratique.
+- Lien entre les articles et les tâches du planning : une tâche peut couvrir plusieurs
+  articles, un article peut se répartir entre plusieurs tâches.
+- **Quantités réalisées**, saisies au jour le jour par le chef de chantier, avec leur tronçon
+  (PK de début et de fin) sur un ouvrage linéaire.
+- **Métrés et attachements** : relevé contradictoire des quantités sur une période, établi par
+  le conducteur, visé par le maître d'œuvre (§3.17). Un attachement visé ne bouge plus.
+- Quantités supplémentaires et prix nouveaux, tracés séparément du marché initial (avenants).
+- Écart entre quantité au marché et quantité réalisée, par article, visible en permanence.
+
+### 3.15 Journal de chantier et vie contractuelle
+
+Ce qui protège l'entreprise en cas de réclamation, et ce sur quoi l'ingénieur-conseil passe son
+temps.
+
+- **Journal de chantier**, une page par jour : météo, journées d'intempéries, effectifs, engins
+  présents, travaux faits, livraisons, visites, incidents. Pré-rempli à partir du pointage, des
+  affectations d'engins et des bons de livraison ; le chef n'ajoute que ce qui manque.
+- Le fil d'activité de l'application **est** ce journal : chaque publication est horodatée, géolocalisée, et ne se modifie plus après la
+  clôture de la journée. Une correction s'ajoute, elle n'efface pas.
+- **Ordres de service** : démarrage, arrêt, reprise, modification. Ils fixent les délais
+  contractuels ; un arrêt suspend le délai, une reprise le relance.
+- **Délai contractuel** calculé : date de démarrage + délai du marché + prolongations
+  (intempéries, ordres d'arrêt), comparé à la fin prévue du planning. **Pénalités de retard**
+  estimées selon la formule du marché.
+- **Réunions de chantier** : participants, décisions, actions avec un responsable et une
+  échéance, PV diffusé aux intervenants.
+- **Réserves** : émises à une visite ou à la réception, localisées (tâche, plan, PK), photos,
+  levée tracée. La réception définitive attend la levée de toutes les réserves.
+
+### 3.16 Sécurité (HSE)
+
+Souvent exigée par les marchés, et absente jusqu'ici.
+
+- Accidents et presqu'accidents : déclaration depuis le mobile, photos, victime, gravité,
+  suites données.
+- Contrôle des équipements de protection et de la signalisation temporaire, sous forme de
+  listes de contrôle (mêmes modèles que §3.7).
+- Causeries sécurité : date, sujet, participants (repris du pointage).
+
+### 3.17 Intervenants extérieurs
+
+- Invitation d'une personne extérieure sur un ou plusieurs chantiers, avec un rôle : maître
+  d'ouvrage, maître d'œuvre ou bureau d'études, bureau de contrôle, laboratoire (§2).
+- Lecture du chantier ; **visa** de ce qui lui revient : contrôle, réception de couche,
+  attachement, PV de réunion, levée de réserve.
+- Le laboratoire dépose ses résultats d'essais (densité, portance, carottes) sur le point de
+  contrôle concerné.
+- Un intervenant ne voit jamais les coûts internes, la paie ni les marges de l'entreprise.
 
 ## 4. User stories
 
@@ -197,6 +294,26 @@ afin de repérer une perte avant la fin du chantier.
 En tant qu'ouvrier,
 je veux voir où je travaille cette semaine et ce qui m'est dû,
 afin de ne pas avoir à le demander.
+
+En tant que conducteur de travaux,
+je veux que la situation de travaux sorte des quantités réalisées et du bordereau,
+afin de facturer sans ressaisie et sans oublier une quantité.
+
+En tant que chef de chantier,
+je veux noter « couche de base, PK 1+200 à 1+650, 230 m³ » en fin de journée,
+afin que l'avancement et le métré se fassent seuls.
+
+En tant qu'ingénieur-conseil,
+je veux viser une réception de couche depuis mon téléphone,
+afin que l'entreprise puisse passer à la suivante sans attendre un papier.
+
+En tant que direction,
+je veux voir les jours d'intempéries et les ordres d'arrêt de chaque chantier,
+afin de justifier un retard et d'éviter les pénalités.
+
+En tant que direction,
+je veux voir qu'un engin consomme plus de gasoil par heure que d'habitude,
+afin de repérer une panne ou un détournement.
 ```
 
 ## 5. Règles de gestion
@@ -214,6 +331,18 @@ afin de ne pas avoir à le demander.
 - Le planning initial est figé au démarrage du chantier. Le replanifier crée une nouvelle
   référence et garde l'ancienne.
 - Seuils d'alerte paramétrables par entreprise.
+- **Avancement d'une tâche liée au bordereau** = quantité réalisée ÷ quantité prévue pour
+  cette tâche, plafonné à 100 % ; un dépassement de quantité est une alerte, pas un
+  avancement au-delà de 100 %.
+- **Situation de travaux** = Σ (quantité cumulée attachée × prix unitaire) − situations
+  précédentes − retenues prévues au marché.
+- Un attachement, un visa ou une journée du journal clôturée ne se modifient plus ; une
+  correction s'ajoute avec son motif.
+- **Délai contractuel** = délai du marché + prolongations accordées ; les jours couverts par
+  un ordre d'arrêt ne comptent pas.
+- Une quantité réalisée sur un ouvrage linéaire porte ses PK de début et de fin ; deux
+  saisies sur le même tronçon et la même couche se signalent comme doublon.
+- Un intervenant extérieur ne lit aucun montant interne : coûts, paie, marges, prix d'achat.
 
 ## 6. Critères de réussite
 
@@ -221,11 +350,16 @@ Chacun se mesure sur un vrai chantier.
 
 - Un retard est visible **le jour où il apparaît**, avec son effet sur la date de fin.
 - Aucune tâche sous contrôle obligatoire ne se clôt sans validation ou exception tracée.
-- Un chef de chantier pointe son équipe en **moins de 2 minutes par jour**.
+- Un chef de chantier pointe son équipe, même de 40 ouvriers, en **moins de 2 minutes par
+  jour**, en partant de la veille.
 - Le pointage fonctionne **sans réseau** et se synchronise sans perte ni doublon.
 - Le coût d'un chantier, tâche par tâche, correspond à ce que l'entreprise a réellement payé.
 - Un écart entre commandé, livré et facturé est signalé dès la livraison.
 - L'entreprise abandonne le papier et Excel sur ce que Chantia couvre.
+- Une situation de travaux sort de Chantia **sans ressaisie**, et le maître d'œuvre la
+  reconnaît comme la sienne.
+- Sur une route, on lit en un coup d'œil **jusqu'à quel PK** chaque couche est faite.
+- Un retard contesté se justifie depuis le journal : intempéries, ordres de service, réserves.
 
 ## 7. Questions ouvertes
 
@@ -238,6 +372,10 @@ Chacun se mesure sur un vrai chantier.
 | 5 | Facture électronique : quelles entreprises sont concernées, et par quelle voie se raccorder ? | À valider avec le même expert ; les sources publiques consultées se contredisent |
 | 6 | Rapport WhatsApp : API officielle (validation, coût par message) ou simple partage depuis le téléphone ? | Partage depuis le téléphone d'abord |
 | 7 | La note vocale en tounsi est-elle assez fiable ? | Prototype sur de vrais enregistrements avant de s'y engager |
+| 8 | Sous quelle forme arrivent les bordereaux (BPU, DQE) des marchés publics tunisiens : Excel, PDF, numérotation des articles ? | Recueillir trois vrais bordereaux auprès d'entreprises avant de fixer l'import |
+| 9 | Le journal de chantier de Chantia peut-il remplacer le cahier papier, ou seulement le doubler ? | Le doubler d'abord ; l'export PDF signé suffit à le produire en cas de litige |
+| 10 | Les intervenants extérieurs comptent-ils dans l'offre payante de l'entreprise ? | Gratuits et illimités : ce sont eux qui font connaître l'application à d'autres entreprises |
+| 11 | Pénalités et retenues : quelles formules dans les cahiers des clauses administratives (CCAG) tunisiens ? | À établir avec un ingénieur-conseil avant de calculer quoi que ce soit |
 
 ## 8. Hors MVP
 
@@ -247,3 +385,23 @@ Chacun se mesure sur un vrai chantier.
 - Suivi GPS des engins.
 - Signature électronique.
 - Intégrations directes avec les logiciels comptables, au-delà des exports.
+
+## 9. Revue métier du 4 décembre 2026
+
+Une relecture du produit du point de vue d'un ingénieur-conseil et d'un chef de chantier
+routier. Ce qui tenait déjà : la tâche qui relie tout, le prévu séparé du réel, le passé
+figé, le mode de paie par tâche, le bon de livraison en photo, et l'ordre des travaux du
+modèle « Route neuve ». Ce qui manquait, et qui est désormais au périmètre :
+
+| Manque | Où il est traité |
+|---|---|
+| Le marché (bordereau, quantités, attachements) absent ; avancement en pourcentage saisi | §1 règle 6, §3.3, §3.14, §3.12 |
+| Les ouvrages linéaires suivis sans PK | §1 règle 7, §3.3 (vue linéaire) |
+| Ordres de service, journal, intempéries, réunions, réserves | §3.15 |
+| Maître d'œuvre, bureau de contrôle et laboratoire sans place | §2, §3.17 |
+| Engins comptés au jour seulement, sans horomètre ni gasoil | §3.9 |
+| Matériaux en vrac sans voyages ni tickets de pesée | §3.8 |
+| Durées des modèles en pourcentage, sans rendement | §3.3 |
+| Aucune sécurité (HSE) | §3.16 |
+| Pointage trop long pour une grande équipe | §3.4 |
+| Aucun chantier réel n'a encore utilisé l'application | [`05`](05-roadmap.md), ordre de travail |
