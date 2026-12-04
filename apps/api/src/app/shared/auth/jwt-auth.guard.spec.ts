@@ -3,8 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@chantia/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantContext } from '../tenant/tenant-context';
+import { AccessGrants, IAccountStanding } from './access-grants.port';
 import { AUTH_USER_KEY, RequestWithUser } from './authenticated-user';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { IS_PUBLIC_KEY } from './public.decorator';
@@ -61,16 +62,28 @@ function contextFor(
 const withAuthorization = (authorization: string | string[] | undefined) =>
   ({ headers: { authorization } }) as unknown as RequestWithUser;
 
+const GRANT = { accesses: [{ permissions: [], allWorksites: true, worksiteIds: [], profileName: 'Chef' }] };
+
 describe('JwtAuthGuard', () => {
   let tenant: TenantContext;
   let guard: JwtAuthGuard;
+  let standing: IAccountStanding;
+  let grants: AccessGrants & { standingOf: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     tenant = new TenantContext();
+    standing = { active: true, grant: GRANT };
+    grants = {
+      // Reads the tenant it is called under, as the Prisma extension would.
+      standingOf: vi.fn(async (_userId: string) => ({ ...standing, tenant: tenant.current() })),
+      grantFor: vi.fn(),
+      changed: vi.fn(),
+    };
     guard = new JwtAuthGuard(
       new Reflector(),
       jwt,
       tenant,
+      grants,
       configFor({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } }),
     );
   });
@@ -85,8 +98,26 @@ describe('JwtAuthGuard', () => {
       organizationId: 'org-1',
       role: UserRole.SITE_MANAGER,
       email: 'chef@chantier.fr',
-      grant: { accesses: [] },
+      grant: GRANT,
     });
+  });
+
+  it('refuses a deactivated account with a 401, valid token or not — on any route, permission or none', async () => {
+    standing = { active: false, grant: { accesses: [] } };
+    const { token } = await issuer.issueAccessToken(CLAIMS);
+    const request = withAuthorization(`Bearer ${token}`);
+
+    await expect(guard.canActivate(contextFor(request))).rejects.toThrow(UnauthorizedException);
+    expect(grants.standingOf).toHaveBeenCalledWith('user-1');
+    expect(request[AUTH_USER_KEY]).toBeUndefined();
+  });
+
+  it('reads the standing under the token’s tenant, so another company’s account is not found', async () => {
+    const { token } = await issuer.issueAccessToken(CLAIMS);
+
+    await tenant.run(() => guard.canActivate(contextFor(withAuthorization(`Bearer ${token}`))));
+
+    expect(await grants.standingOf.mock.results[0]?.value).toMatchObject({ tenant: 'org-1' });
   });
 
   it('publishes the tenant for the rest of the request', async () => {

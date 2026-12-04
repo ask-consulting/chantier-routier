@@ -11,6 +11,7 @@ import {
   fetchUsers,
   fetchWorksiteOptions,
   setUserAccesses,
+  setUserActive,
   updateProfile,
 } from './access.api';
 
@@ -23,7 +24,9 @@ export const useProfiles = () => useQuery({ queryKey: PROFILES, queryFn: fetchPr
 export const useProfile = (id: string | null) =>
   useQuery({ queryKey: [...PROFILES, id], queryFn: () => fetchProfile(id ?? ''), enabled: id !== null });
 
-export const useUsers = () => useQuery({ queryKey: ['access', 'users'], queryFn: fetchUsers });
+const USERS = ['access', 'users'] as const;
+
+export const useUsers = () => useQuery({ queryKey: USERS, queryFn: fetchUsers });
 
 export const useUserAccesses = () => useQuery({ queryKey: USER_ACCESSES, queryFn: fetchUserAccesses });
 
@@ -56,5 +59,14 @@ export function useSetUserAccesses(userId: string) {
         queryClient.invalidateQueries({ queryKey: USER_ACCESSES }),
         queryClient.invalidateQueries({ queryKey: PROFILES }),
       ]),
+  });
+}
+
+export function useSetUserActive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, active }: { userId: string; active: boolean }) => setUserActive(userId, active),
+    // A profile counts the people holding it: a deactivated one still holds it.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS }),
   });
 }
