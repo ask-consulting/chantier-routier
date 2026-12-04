@@ -75,28 +75,18 @@ function teamRate(
   payMode: PayMode,
   given: number | undefined,
   fileRate: number | null,
-): { rate: number | null; seesRate: boolean } {
-  const seesRate = grantAllows(grant, Permission.BUDGET_READ, worksiteId);
+): number | null {
   if (given !== undefined && given !== null) {
-    if (!seesRate) {
+    if (!grantAllows(grant, Permission.BUDGET_READ, worksiteId)) {
       throw new TeamRateWithoutBudgetException();
     }
-    return { rate: given, seesRate };
+    return given;
   }
-  const fromFile =
-    fileRate !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ)
-      ? defaultTaskRate(payMode, fileRate)
-      : null;
-  return { rate: fromFile, seesRate };
-}
-
-/** The line as the caller may see it: without its rate, unless they read that budget. */
-function shown<T extends { rate?: number }>(line: T, seesRate: boolean): T {
-  if (seesRate) {
-    return line;
-  }
-  const { rate: _money, ...rest } = line;
-  return rest as T;
+  // The budget on every worksite covers this one: whoever gets a rate back
+  // from here may read it on the line it lands on.
+  return fileRate !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ)
+    ? defaultTaskRate(payMode, fileRate)
+    : null;
 }
 
 @QueryHandler(GetTaskTeamQuery)
@@ -144,12 +134,12 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
     if (await this.team.isWorkerOnTask(taskId, data.workerId)) {
       throw new AlreadyOnTaskException('workerId');
     }
-    const { rate, seesRate } = teamRate(grant, task.worksiteId, data.payMode, data.rate, worker.hourlyRate);
+    const rate = teamRate(grant, task.worksiteId, data.payMode, data.rate, worker.hourlyRate);
     if (rate === null) {
       // By the task there is never a default; otherwise, none the caller may use.
       throw data.payMode === PayMode.TASK ? new TaskRateRequiredException() : new RateToSetException();
     }
-    const line = await this.team.addWorker({
+    return this.team.addWorker({
       organizationId,
       taskId,
       workerId: data.workerId,
@@ -157,7 +147,6 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
       rate,
       changedById,
     });
-    return shown(line, seesRate);
   }
 }
 
@@ -237,11 +226,11 @@ export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksi
     if (await this.team.isWorkerOnWorksite(worksiteId, data.workerId)) {
       throw new AlreadyOnWorksiteException();
     }
-    const { rate, seesRate } = teamRate(grant, worksiteId, data.payMode, data.rate, worker.hourlyRate);
+    const rate = teamRate(grant, worksiteId, data.payMode, data.rate, worker.hourlyRate);
     if (rate === null) {
       throw new RateToSetException();
     }
-    const line = await this.team.attachWorker({
+    return this.team.attachWorker({
       organizationId,
       worksiteId,
       workerId: data.workerId,
@@ -249,7 +238,6 @@ export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksi
       rate,
       changedById,
     });
-    return shown(line, seesRate);
   }
 }
 

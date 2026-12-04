@@ -143,10 +143,14 @@ export class Equipment {
     }
 
     if (isOwned(method)) {
-      if (!props.purchasePrice || props.purchasePrice <= 0) {
+      // Null is « to set »: recorded by somebody who sets no money. A price
+      // given is a real one.
+      if (props.purchasePrice !== null && props.purchasePrice <= 0) {
         fail('purchasePrice', 'required', 'An owned machine needs a purchase price');
       }
-      if (!props.usefulLifeMonths || props.usefulLifeMonths <= 0) {
+      // The lifetime spreads the price: to set with it, when the type has none.
+      const lifetimeToSet = props.purchasePrice === null && props.usefulLifeMonths === null;
+      if (!lifetimeToSet && (!props.usefulLifeMonths || props.usefulLifeMonths <= 0)) {
         fail('usefulLifeMonths', 'required', 'An owned machine needs a lifetime');
       }
       if (
@@ -289,6 +293,13 @@ export class Equipment {
    * leased machine to "bought", say.
    */
   with(changes: EquipmentChanges, typeDefaults?: EquipmentTypeDefaults): Equipment {
+    // `null` clears a field — not one a machine cannot be without.
+    const cleared = REQUIRED_ON_CHANGE.filter((field) => (changes as Record<string, unknown>)[field] === null);
+    if (cleared.length > 0) {
+      throw new InvalidEquipmentException(
+        cleared.map((field) => ({ field, code: 'form.errors.required', message: `${field} cannot be cleared` })),
+      );
+    }
     const merged: EquipmentProps = { ...this.props };
     for (const [key, value] of Object.entries(changes)) {
       if (value !== undefined) {
@@ -303,6 +314,9 @@ export class Equipment {
     return new Equipment({ ...this.props, deletedAt: at });
   }
 }
+
+/** What a change may leave out, never clear. */
+const REQUIRED_ON_CHANGE = ['typeId', 'designation', 'status', 'acquisitionMethod', 'acquisitionDate'] as const;
 
 function clean(value: string | null | undefined): string | null {
   const trimmed = value?.trim();

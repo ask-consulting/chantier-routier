@@ -206,5 +206,34 @@ describe('WorkerController', () => {
 
       await expect(controller.rateHistory(budgetEverywhere, 'worker-1')).resolves.toEqual([]);
     });
+
+    it('names in the history only the worksites the reader sees', async () => {
+      const { controller, queryBus } = build();
+      const line = (worksiteId: string | null) => ({
+        id: `l-${worksiteId}`,
+        workerId: 'worker-1',
+        worksiteId,
+        worksiteName: worksiteId ? `Chantier ${worksiteId}` : null,
+        taskId: worksiteId ? 't' : null,
+        taskLabel: worksiteId ? 'Fondations' : null,
+      });
+      (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue([line(null), line('ws-1'), line('ws-2')]);
+      const reader: IAccessGrant = {
+        accesses: [
+          { permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] },
+          { permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['ws-1'] },
+        ],
+      };
+
+      const history = await controller.rateHistory(reader, 'worker-1');
+
+      expect(history.map((entry) => [entry.worksiteName, entry.taskLabel])).toEqual([
+        [null, null],
+        ['Chantier ws-1', 'Fondations'],
+        [null, null],
+      ]);
+      // The rate and the id stay: the reader reads the budget everywhere.
+      expect(history[2]).toMatchObject({ worksiteId: 'ws-2' });
+    });
   });
 });

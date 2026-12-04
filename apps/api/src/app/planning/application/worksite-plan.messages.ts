@@ -40,8 +40,12 @@ export class UpdateTaskProgressCommand {
 export class GetWorksiteMembersQuery {
   constructor(
     public readonly worksiteId: string,
-    /** An outside party reads the company's people by name and profile name only. */
-    public readonly forOutsideParty = false,
+    /**
+     * An outside party reads the company's people by name and profile name
+     * only. Required, never defaulted: a forgotten value must not open the
+     * full view (a right passed to a query is required, or closed by default).
+     */
+    public readonly forOutsideParty: boolean,
   ) {}
 }
 
