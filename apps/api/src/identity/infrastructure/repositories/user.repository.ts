@@ -64,16 +64,8 @@ export class UserRepository implements UserRepositoryPort {
         // The person's row, as a deletion elsewhere takes it: they still exist
         // when their new account is written, or this waits and then fails.
         await this.prisma.lockPerson(user.personId, db);
-        return db.user.create({
-          data: {
-            ...UserMapper.toAccount(user),
-            personId: user.personId,
-            invitedFirstName: user.firstName,
-            invitedLastName: user.lastName,
-            invitedLocale: user.locale,
-          },
-          ...WITH_PERSON,
-        });
+        // The typed name rides on the account (toAccount): the person is untouched.
+        return db.user.create({ data: { ...UserMapper.toAccount(user), personId: user.personId }, ...WITH_PERSON });
       });
       if (user.kind === UserKind.STAFF) {
         await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
@@ -238,20 +230,21 @@ export class UserRepository implements UserRepositoryPort {
     const names = { firstName: changes.firstName?.trim(), lastName: changes.lastName?.trim() };
     const renames = names.firstName !== undefined || names.lastName !== undefined;
 
-    type Current = { personId: string; joinedAt: Date | null; invitedFirstName: string | null };
+    type Current = { personId: string };
     const write = async (db: TenantTransaction, current: Current) => {
-      // An invitation under a typed name (a person not joined yet): the name
-      // is this company's own, and only it changes — the person is not theirs
-      // to rename, nor to learn about through a refusal.
-      if (renames && current.joinedAt === null && current.invitedFirstName !== null) {
-        const invited = { invitedFirstName: names.firstName, invitedLastName: names.lastName };
-        return db.user.update({ where: { id }, data: { ...account, ...invited }, ...WITH_PERSON });
-      }
+      // An invitation (not joined yet): the typed name is this company's own,
+      // and only it changes — never the person, whom another company may have
+      // invited too, and never a refusal that would say so.
       if (renames) {
-        // The person's row first: another company adding or removing an
-        // account of theirs waits — then every company's accounts, not only
-        // this one's (the filter would hide the others).
+        // The person's row first — an acceptance, a deletion, another
+        // company's new account wait — then this account read again under
+        // it: joined meanwhile, it is the person's name that changes.
         await this.prisma.lockPerson(current.personId, db);
+        const fresh = await db.user.findUnique({ where: { id }, select: { joinedAt: true } });
+        if (fresh && fresh.joinedAt === null) {
+          const invited = { invitedFirstName: names.firstName, invitedLastName: names.lastName };
+          return db.user.update({ where: { id }, data: { ...account, ...invited }, ...WITH_PERSON });
+        }
         if ((await this.prisma.allAccountIdsOf(current.personId, db)).some((other) => other !== id)) {
           throw new PersonSharedException();
         }
@@ -263,10 +256,7 @@ export class UserRepository implements UserRepositoryPort {
     if (changes.role === undefined && changes.active === undefined) {
       const row = await this.prisma.transaction(async (tx) => {
         const db = tx as unknown as TenantTransaction;
-        const current = await db.user.findUnique({
-          where: { id },
-          select: { personId: true, joinedAt: true, invitedFirstName: true },
-        });
+        const current = await db.user.findUnique({ where: { id }, select: { personId: true } });
         if (!current) {
           throw new ResourceNotFoundException('User', id);
         }
