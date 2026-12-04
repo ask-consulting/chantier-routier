@@ -108,6 +108,19 @@ export class WorksiteCompletedException extends DomainException {
   }
 }
 
+/**
+ * A completed worksite is closed to new items too — typed or imported. Said
+ * on `field`: the item's number, or the imported file.
+ */
+export class ScheduleClosedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor(field: 'number' | 'file') {
+    const message = 'This worksite is completed: no more items are added to its schedule';
+    super(message, [{ field, code: 'form.errors.scheduleClosed', message }]);
+  }
+}
+
 /** A share that carries quantities is not removed: they would be lost with it. */
 export class ShareMeasuredException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

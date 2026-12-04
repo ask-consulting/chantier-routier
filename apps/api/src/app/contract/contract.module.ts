@@ -13,13 +13,18 @@ import {
   SetTaskContractItemsHandler,
   UpdateContractItemHandler,
 } from './application/contract.handlers';
+import { ImportContractItemsHandler, PreviewContractImportHandler } from './application/contract-import.handlers';
 import { CONTRACT_PORT } from './domain/contract.port';
+import { SHEET_READER } from './domain/sheet-reader.port';
 import { ContractRepository } from './infrastructure/contract.repository';
+import { XlsxSheetReader } from './infrastructure/xlsx-sheet-reader';
+import { ContractImportController } from './presentation/contract-import.controller';
+import { ContractImportGate } from './application/contract-import.gate';
 import { ContractController } from './presentation/contract.controller';
 
 @Module({
   imports: [CqrsModule, PrismaModule],
-  controllers: [ContractController],
+  controllers: [ContractController, ContractImportController],
   providers: [
     GetContractItemsHandler,
     CreateContractItemHandler,
@@ -29,9 +34,13 @@ import { ContractController } from './presentation/contract.controller';
     SetTaskContractItemsHandler,
     RecordQuantityHandler,
     GetQuantitiesHandler,
+    PreviewContractImportHandler,
+    ImportContractItemsHandler,
     CorrectQuantityHandler,
     GetQuantityCorrectionsHandler,
     { provide: CONTRACT_PORT, useClass: ContractRepository },
+    { provide: SHEET_READER, useClass: XlsxSheetReader },
+    { provide: ContractImportGate, useFactory: () => new ContractImportGate() },
   ],
 })
 export class ContractModule {}

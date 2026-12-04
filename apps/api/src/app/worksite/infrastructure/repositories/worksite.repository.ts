@@ -1,4 +1,4 @@
-import { PayMode } from '@chantia/shared';
+import { EquipmentCostInput, isPriced, PayMode } from '@chantia/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -125,7 +125,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
       // rates.
       this.prisma.equipmentAssignment.findMany({
         where: { worksiteId },
-        select: { cost: true },
+        select: { cost: true, pricing: true },
       }),
     ]);
 
@@ -137,7 +137,10 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         rate: t.rate === null ? null : Number(t.rate),
       })),
       expenses: expenseRows.map((e) => ({ amount: Number(e.amount) })),
-      equipment: assignmentRows.map((a) => ({ cost: Number(a.cost) })),
+      equipment: assignmentRows.map((a) => ({
+        cost: Number(a.cost),
+        priced: isPriced(a.pricing as unknown as EquipmentCostInput),
+      })),
     };
   }
 }
