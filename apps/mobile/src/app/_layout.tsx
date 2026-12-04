@@ -34,6 +34,7 @@ export default function RootLayout() {
         <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
         <Stack.Screen name="expense" options={{ title: 'Nouvelle dépense', headerBackTitle: 'Retour' }} />
+        <Stack.Screen name="delivery" options={{ title: 'Réception', headerBackTitle: 'Retour' }} />
         <Stack.Screen name="posts/[id]" options={{ title: 'Commentaires', headerBackTitle: 'Retour' }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications', headerBackTitle: 'Retour' }} />
         <Stack.Screen name="team/[id]" options={{ title: 'Fiche ouvrier', headerBackTitle: 'Équipe' }} />
