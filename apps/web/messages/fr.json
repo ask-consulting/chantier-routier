@@ -924,7 +924,8 @@
       "invitations": "Invitations",
       "preferences": "Préférences",
       "users": "Utilisateurs",
-      "profiles": "Profils et permissions"
+      "profiles": "Profils et permissions",
+      "organization": "Organisation"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -936,7 +937,8 @@
       "invitations": "Inviter une personne à ouvrir un compte",
       "preferences": "La langue et le thème",
       "users": "Qui a un compte, et ce que chacun peut faire, où",
-      "profiles": "Regrouper des permissions et les donner à des personnes"
+      "profiles": "Regrouper des permissions et les donner à des personnes",
+      "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA"
     }
   },
   "access": {
@@ -1049,5 +1051,41 @@
     "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc…) valent quels que soient les chantiers choisis.",
     "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre.",
     "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
+  },
+  "organization": {
+    "title": "Organisation",
+    "details": "L'entreprise",
+    "field": {
+      "name": "Nom",
+      "legalName": "Raison sociale",
+      "taxId": "Matricule fiscal",
+      "address": "Adresse",
+      "phone": "Téléphone",
+      "email": "E-mail",
+      "currency": "Devise"
+    },
+    "taxIdHint": "Tel qu’il figure sur la carte d’identification fiscale.",
+    "currencyHint": "Fixée : tous les montants déjà saisis sont dans cette devise.",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "saveError": "L'enregistrement a échoué. Réessayez.",
+    "loadError": "Impossible de charger l'entreprise.",
+    "cancel": "Annuler",
+    "assistant": {
+      "title": "Assistant IA",
+      "on": "Activé",
+      "off": "Désactivé",
+      "turnOn": "Activer l'assistant",
+      "turnOff": "Désactiver",
+      "what": "L'assistant lit des documents (bons de livraison, bordereaux) et prépare des brouillons (journal, rapports). Une personne valide toujours ce qu'il propose.",
+      "onSince": "Activé par {by}, le {when}.",
+      "offSince": "Désactivé par {by}, le {when}.",
+      "history": "Historique",
+      "turnedOn": "{when} — activé par {by}",
+      "turnedOff": "{when} — désactivé par {by}",
+      "confirmTitle": "Activer l'assistant IA ?",
+      "consent": "Texte provisoire, à valider : pour lire un document ou préparer un brouillon, Chantia envoie à un fournisseur d'IA le document concerné et les données du chantier nécessaires — jamais la paie, les tarifs des ouvriers ni les marges. Le fournisseur ne les garde pas pour entraîner ses modèles. Vous pouvez désactiver l'assistant à tout moment ; votre accord et son retrait sont conservés.",
+      "understood": "J'ai lu, et j'accepte au nom de l'entreprise."
+    }
   }
 }
