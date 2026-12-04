@@ -14,7 +14,7 @@ Le découpage en lots et l'ordre de construction sont dans [`05-roadmap.md`](05-
 
 ## 1. Principes
 
-Ces sept règles traversent tous les modules. Les changer après coup coûte cher.
+Ces huit règles traversent tous les modules. Les changer après coup coûte cher.
 
 1. **La tâche relie tout.** Une heure pointée, une tonne consommée, un jour d'engin, une
    photo et un contrôle sont rattachés à une tâche d'un chantier. Le planning et le coût sont
@@ -40,6 +40,10 @@ Ces sept règles traversent tous les modules. Les changer après coup coûte che
    ou contrôlé l'est entre deux points kilométriques (PK). Une quantité réalisée, un contrôle
    et une photo y portent leur tronçon : « couche de base, PK 0+000 à 2+350 », et pas
    seulement « 60 % ».
+8. **L'IA propose, une personne valide.** Ce que l'IA lit ou rédige (bon de livraison,
+   bordereau, PV, rapport, courrier) arrive comme un **brouillon** ; rien n'entre dans les
+   données du chantier ni ne part chez un tiers sans qu'une personne l'ait relu et accepté.
+   On garde qui a validé, quand, et ce que l'IA avait proposé.
 
 ## 2. Rôles
 
@@ -83,6 +87,7 @@ L'état est celui du dépôt au 8 novembre 2026.
 | 3.15 | Journal de chantier et vie contractuelle | À faire — ajouté le 4 décembre 2026 |
 | 3.16 | Sécurité (HSE) | À faire — ajouté le 4 décembre 2026 |
 | 3.17 | Intervenants extérieurs | À faire — ajouté le 4 décembre 2026 |
+| 3.18 | Assistant IA | À faire — ajouté le 4 décembre 2026 |
 
 ### 3.1 Comptes
 
@@ -206,8 +211,9 @@ pour iOS et Android.
 
 ### 3.13 Rapports et saisie vocale
 
-- Rapport journalier (avancement, photos, incidents) envoyé au client sur WhatsApp.
-- Note vocale en tounsi transformée en saisie.
+- Rapport journalier (avancement, photos, incidents) envoyé au client sur WhatsApp, rédigé
+  par l'assistant IA à partir des données du jour (§3.18).
+- Note vocale en tounsi transformée en saisie (§3.18).
 
 ### 3.14 Marché, bordereau et métrés
 
@@ -263,6 +269,49 @@ Souvent exigée par les marchés, et absente jusqu'ici.
 - Le laboratoire dépose ses résultats d'essais (densité, portance, carottes) sur le point de
   contrôle concerné.
 - Un intervenant ne voit jamais les coûts internes, la paie ni les marges de l'entreprise.
+
+### 3.18 Assistant IA
+
+L'IA de Chantia ne demande pas à l'utilisateur de rassembler et coller ses données dans un
+outil à part : **elle part de ce que le chantier contient déjà** (pointage, journal, ordres de
+service, quantités, photos, livraisons). C'est ce qui la distingue d'un assistant générique.
+Toutes ses sorties suivent la règle 8 du §1 : un brouillon, validé par une personne.
+
+**Lire** — transformer un document en données :
+- **Bon de livraison photographié** : fournisseur, matière, quantité, unité, numéro de camion,
+  date ; proposé au chef, rapproché de la commande (§3.8). *Première fonction à construire.*
+- **Ticket de pont-bascule** : tonnage net, comparé au tonnage théorique du tronçon (§3.8).
+- **Bordereau du marché** (PDF ou Excel) : articles, unités, prix, quantités (§3.14).
+- **Note vocale en tounsi** : « couche de base PK 1+200 à 1+650, 230 m³ » devient une saisie
+  de quantité ; la transcription est à prototyper d'abord (question 7).
+
+**Rédiger** — produire un document à partir des données :
+- Brouillon du **journal de chantier** du jour (§3.15).
+- **PV de réunion** à partir de notes prises en vrac ou d'une note vocale (§3.15).
+- **Rapport** journalier, hebdomadaire ou mensuel pour le client ou la direction (§3.13).
+- **Demande de prolongation de délai** à partir du journal : intempéries, ordres d'arrêt,
+  retards imputables au maître d'ouvrage, avec les dates et les pièces (§3.15).
+- **Courriers aux sous-traitants** : mise en demeure, constat de défaut (§3.10).
+- **Commentaire des écarts** budget contre réel et de la prévision de fin, pour la direction
+  (§3.11).
+
+**Règles propres à l'IA :**
+- Une référence à un article de loi, du CCAG ou du marché n'est jamais inventée : l'assistant
+  ne cite que les textes et clauses présents dans les données du chantier, et le signale
+  quand il en manque un.
+- Les documents sont rédigés selon le cadre tunisien (marchés publics, CCAG), pas selon FIDIC
+  ou NEC ; les modèles de documents sont relus par un ingénieur-conseil (question 11).
+- Langues : français et arabe pour les documents officiels ; tounsi accepté en entrée.
+- Le coût de l'IA est suivi par entreprise et par fonction, dès la première fonction.
+- Chaque fonction a son jeu d'essai de vrais documents (bons, tickets, bordereaux), et sa
+  fiabilité est mesurée avant d'être ouverte aux clients.
+- Aucune donnée n'est envoyée au fournisseur d'IA sans que l'entreprise l'ait accepté
+  (question 12).
+
+Source d'idées : la formation *Claude AI for Construction Managers* (Udemy, Chartered
+Engineers) recense une cinquantaine de documents de conduite de travaux qu'un assistant peut
+rédiger. Elle sert de catalogue de besoins et de prompts de départ, à adapter au droit
+tunisien ; elle ne traite pas de l'intégration dans une application.
 
 ## 4. User stories
 
@@ -376,11 +425,13 @@ Chacun se mesure sur un vrai chantier.
 | 9 | Le journal de chantier de Chantia peut-il remplacer le cahier papier, ou seulement le doubler ? | Le doubler d'abord ; l'export PDF signé suffit à le produire en cas de litige |
 | 10 | Les intervenants extérieurs comptent-ils dans l'offre payante de l'entreprise ? | Gratuits et illimités : ce sont eux qui font connaître l'application à d'autres entreprises |
 | 11 | Pénalités et retenues : quelles formules dans les cahiers des clauses administratives (CCAG) tunisiens ? | À établir avec un ingénieur-conseil avant de calculer quoi que ce soit |
+| 12 | Données envoyées à un fournisseur d'IA : quel accord demander à l'entreprise, et que dire dans les conditions d'utilisation ? | Activation explicite par entreprise, et mention dans les conditions avant la première fonction ouverte aux clients |
+| 13 | Le coût de l'IA est-il compris dans l'abonnement, ou facturé à l'usage au-delà d'un quota ? | Un quota mensuel compris, à fixer d'après le coût mesuré sur le premier chantier réel |
 
 ## 8. Hors MVP
 
-- **Modules d'IA** : analyse approfondie des photos, détection des défauts d'exécution à partir
-  des plans.
+- **IA au-delà de l'assistant du §3.18** : analyse approfondie des photos de chantier,
+  détection des défauts d'exécution à partir des plans.
 - BIM et métrés sur plans.
 - Suivi GPS des engins.
 - Signature électronique.
