@@ -5,6 +5,7 @@ import {
   ISaveAccessProfile,
   IUserAccess,
   IUserAccesses,
+  needsWorksite,
   UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -17,6 +18,7 @@ import {
   ProfileInUseException,
   ProfileNameTakenException,
   UnknownProfileException,
+  AccessWithoutWorksiteException,
   UnknownWorksiteException,
 } from '../domain/access.exceptions';
 
@@ -98,9 +100,12 @@ export class AccessService implements AccessGrants, AccessSync {
   }
 
   async check(accesses: readonly IUserAccess[]): Promise<void> {
-    const profiles = [...new Set(accesses.map((access) => access.profileId))];
-    if ((await this.repository.findProfileIds(profiles)).length !== profiles.length) {
+    const profiles = new Map((await this.repository.listProfiles()).map((profile) => [profile.id, profile]));
+    if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
+    }
+    if (accesses.some((access) => needsWorksite(profiles.get(access.profileId)?.permissions ?? [], access))) {
+      throw new AccessWithoutWorksiteException();
     }
     const worksites = [...new Set(accesses.flatMap((access) => (access.allWorksites ? [] : access.worksiteIds)))];
     if ((await this.repository.findWorksiteIds(worksites)).length !== worksites.length) {
@@ -108,7 +113,13 @@ export class AccessService implements AccessGrants, AccessSync {
     }
   }
 
+  /**
+   * Checks again — `check` is cheap, and a caller that forgot it must not write
+   * an unknown profile. The invitation calls `check` first anyway, so that a
+   * refusal comes before the account exists.
+   */
   async assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void> {
+    await this.check(accesses);
     await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
     this.changed();
   }

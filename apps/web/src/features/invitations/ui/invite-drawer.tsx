@@ -165,6 +165,9 @@ export function InviteDrawer({ open, onClose }: { open: boolean; onClose: () => 
               />
               {t('someWorksites')}
             </label>
+            {form.missingWorksite && (
+              <p className="text-sm text-signal-on-subtle">{t('pickWorksite')}</p>
+            )}
             {!form.allWorksites && (
               <div className="ms-6 flex max-h-56 flex-col gap-1.5 overflow-y-auto">
                 {worksites.data?.map((worksite) => (

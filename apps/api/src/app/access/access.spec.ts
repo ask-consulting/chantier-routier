@@ -4,6 +4,7 @@ import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AccessService, mergeAccesses } from './application/access.service';
 import { AccessRepositoryPort } from './domain/access-repository.port';
 import {
+  AccessWithoutWorksiteException,
   AdminProfileLockedException,
   LastAdministratorException,
   OwnAccessException,
@@ -352,7 +353,9 @@ describe('profiles and accesses, the rules', () => {
     forget: vi.fn(),
   };
   const service = new AccessService(repo as unknown as AccessRepositoryPort);
-  const profile = (over: Partial<{ id: string; isAdmin: boolean; userCount: number }> = {}) => ({
+  const profile = (
+    over: Partial<{ id: string; isAdmin: boolean; userCount: number; permissions: Permission[] }> = {},
+  ) => ({
     id: 'p',
     name: 'Secrétaire',
     description: null,
@@ -406,7 +409,22 @@ describe('profiles and accesses, the rules', () => {
       repo.findProfileIds.mockImplementation(async (ids: string[]) => ids);
       repo.findWorksiteIds.mockImplementation(async (ids: string[]) => ids);
       repo.findAdministrators.mockResolvedValue(['me']);
-      repo.listProfiles.mockResolvedValue([profile({ id: 'admin', isAdmin: true })]);
+      repo.listProfiles.mockResolvedValue([
+        profile({ id: 'admin', isAdmin: true, permissions: Object.values(Permission) }),
+        profile({ id: 'p', permissions: [Permission.CLIENT_READ] }),
+        profile({ id: 'chef', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_MANAGE] }),
+      ]);
+    });
+
+    it('refuses an access that works on worksites but covers none — and checks again when assigning', async () => {
+      const none = [{ profileId: 'chef', allWorksites: false, worksiteIds: [] }];
+      await expect(service.setUserAccesses(admin, 'u', none)).rejects.toBeInstanceOf(
+        AccessWithoutWorksiteException,
+      );
+      await expect(service.assign('org', 'u', none)).rejects.toBeInstanceOf(AccessWithoutWorksiteException);
+      // A profile about the company alone is whole without a worksite.
+      await service.assign('org', 'u', [{ profileId: 'p', allWorksites: false, worksiteIds: [] }]);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
     });
 
     it('replaces them, merged per profile and scope', async () => {
@@ -425,7 +443,6 @@ describe('profiles and accesses, the rules', () => {
       repo.isActiveUser.mockResolvedValueOnce(false);
       await expect(service.setUserAccesses(admin, 'u', [])).rejects.toBeInstanceOf(ResourceNotFoundException);
 
-      repo.findProfileIds.mockResolvedValueOnce([]);
       await expect(
         service.setUserAccesses(admin, 'u', [{ profileId: 'x', allWorksites: true, worksiteIds: [] }]),
       ).rejects.toBeInstanceOf(UnknownProfileException);

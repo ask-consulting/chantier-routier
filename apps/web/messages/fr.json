@@ -300,7 +300,8 @@
     "profileHint": "Ce que la personne pourra faire. Les profils se règlent dans Profils et permissions.",
     "onWhich": "Sur quels chantiers",
     "allWorksites": "Tous les chantiers, y compris ceux à venir",
-    "someWorksites": "Seulement ceux-ci :"
+    "someWorksites": "Seulement ceux-ci :",
+    "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
   },
   "workers": {
     "title": "Ouvriers",
@@ -1007,6 +1008,7 @@
     "someWorksites": "Seulement ceux-ci :",
     "addAccess": "Ajouter un autre accès",
     "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc…) valent quels que soient les chantiers choisis.",
-    "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre."
+    "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre.",
+    "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
   }
 }

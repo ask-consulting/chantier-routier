@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Locale, UserRole, type IAccessProfile } from '@chantia/shared';
+import { Locale, needsWorksite, UserRole, type IAccessProfile } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { useCreateInvitation, useProfiles } from '../api/invitation.queries';
 
@@ -92,13 +92,18 @@ export function useInviteForm(open = true) {
   });
 
   const values = watch();
+  const chosen = profiles.data?.find((profile) => profile.id === values.profileId);
+  // A profile that works on worksites, on none: the person could act nowhere.
+  const missingWorksite = chosen ? needsWorksite(chosen.permissions, values) : false;
   const isComplete =
+    !missingWorksite &&
     values.email.trim().length > 0 &&
     values.firstName.trim().length > 0 &&
     values.lastName.trim().length > 0 &&
     values.profileId.length > 0;
 
-  const firstProfile = (profiles.data?.find((profile) => !profile.isAdmin) ?? profiles.data?.[0])?.id;
+  // Never the administrator's by default — with only that one, the choice is left to the reader.
+  const firstProfile = profiles.data?.find((profile) => !profile.isAdmin)?.id;
   useEffect(() => {
     if (firstProfile && !values.profileId) {
       setValue('profileId', firstProfile);
@@ -151,6 +156,7 @@ export function useInviteForm(open = true) {
     errors,
     profiles: profiles.data ?? [],
     allWorksites: values.allWorksites,
+    missingWorksite,
     worksiteIds: values.worksiteIds,
     setAllWorksites: (all: boolean) => setValue('allWorksites', all),
     toggleWorksite,

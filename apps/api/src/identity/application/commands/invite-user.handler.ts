@@ -88,7 +88,9 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
       }),
     );
 
-    // Chosen with the invitation: they replace the role's base profile, given on save.
+    // Chosen with the invitation: they replace the role's base profile, given on
+    // save. Not atomic with it: should this fail — unlikely once checked — the
+    // account keeps its role's base profile, and no invitation is sent.
     if (data.accesses) {
       await this.access.assign(organizationId, user.id, data.accesses);
     }

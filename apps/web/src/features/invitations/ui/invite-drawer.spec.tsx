@@ -32,7 +32,7 @@ let mock: MockAdapter;
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
 const PROFILES = [
   { id: 'admin', name: 'Administrateur', isAdmin: true, baseKey: 'admin', permissions: [], description: null, userCount: 1 },
-  { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: [], description: null, userCount: 2 },
+  { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: ['worksite:read'], description: null, userCount: 2 },
   { id: 'sec', name: 'Secrétaire', isAdmin: false, baseKey: null, permissions: [], description: null, userCount: 0 },
 ];
 function mockReply(status: number, body?: unknown): void {
@@ -53,6 +53,8 @@ function mockReply(status: number, body?: unknown): void {
 /** The form waits for the profiles: the first that is not the administrator's is chosen. */
 async function fill(): Promise<void> {
   await waitFor(() => expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('chef'));
+  // A foreman works on worksites: one must be chosen.
+  fireEvent.click(await screen.findByLabelText('Route RR 117'));
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'karim@exemple.fr' },
   });
@@ -107,7 +109,7 @@ describe('InviteDrawer', () => {
         // the role is the one it was made from.
         role: UserRole.FOREMAN,
         locale: 'fr',
-        accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: [] }],
+        accesses: [{ profileId: 'chef', allWorksites: false, worksiteIds: ['rr'] }],
       });
     });
   });
@@ -122,7 +124,7 @@ describe('InviteDrawer', () => {
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     expect(JSON.parse(mock.history.post[0]?.data as string)).toMatchObject({
       role: UserRole.WORKER,
-      accesses: [{ profileId: 'sec', allWorksites: false, worksiteIds: ['villa'] }],
+      accesses: [{ profileId: 'sec', allWorksites: false, worksiteIds: ['rr', 'villa'] }],
     });
 
     mock.resetHistory();
@@ -142,6 +144,19 @@ describe('InviteDrawer', () => {
       role: UserRole.ADMIN,
       accesses: [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }],
     });
+  });
+
+  it('will not invite somebody to work on worksites without one', async () => {
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.click(screen.getByLabelText('Route RR 117'));
+    const send = screen.getByRole('button', { name: 'Envoyer l’invitation' }) as HTMLButtonElement;
+
+    expect(send.disabled).toBe(true);
+    expect(screen.getByText(/cochez-en au moins un/)).toBeTruthy();
+    // A profile about the company alone needs none.
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'sec' } });
+    expect(send.disabled).toBe(false);
   });
 
   it('shows the link afterwards, because the API hands it over only once', async () => {

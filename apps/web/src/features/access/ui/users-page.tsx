@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Permission, type IAccessProfile, type IUser, type IUserAccess } from '@chantia/shared';
+import { needsWorksite, Permission, type IAccessProfile, type IUser, type IUserAccess } from '@chantia/shared';
 import { Alert, Avatar, Badge, Button, ButtonLink, Card, Checkbox, Dialog, Select, Skeleton } from '@/shared/ui';
 import { CloseIcon, CreateIcon, EditIcon } from '@/shared/lib/icons';
 import { ApiError } from '@/shared/api/http-client';
@@ -44,6 +44,9 @@ function AccessesEditor({
     });
   };
   const lastAdmin = save.error instanceof ApiError && save.error.status === 409;
+  const permissionsOf = (profileId: string) =>
+    profiles.find((profile) => profile.id === profileId)?.permissions ?? [];
+  const incomplete = accesses.some((access) => needsWorksite(permissionsOf(access.profileId), access));
 
   return (
     <Dialog
@@ -59,7 +62,7 @@ function AccessesEditor({
           <Button onClick={onClose}>{t('cancel')}</Button>
           <Button
             variant="primary"
-            disabled={save.isPending}
+            disabled={save.isPending || incomplete}
             onClick={() => save.mutate(accesses, { onSuccess: onClose })}
           >
             {t('save')}
@@ -114,6 +117,9 @@ function AccessesEditor({
                 />
                 {t('someWorksites')}
               </label>
+              {needsWorksite(permissionsOf(access.profileId), access) && (
+                <p className="text-sm text-signal-on-subtle">{t('pickWorksite')}</p>
+              )}
               {!access.allWorksites && (
                 <div className="ms-6 flex flex-col gap-1.5">
                   {worksites.isPending && <Skeleton className="h-16 w-full" />}
