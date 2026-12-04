@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ExternalRole, IUser, Locale, Permission, UserKind, UserRole, permissionsForRole } from '@chantia/shared';
+import {
+  ExternalRole,
+  grantedPermissions,
+  IAccessGrant,
+  IUser,
+  Locale,
+  Permission,
+  permissionsForRole,
+  UserKind,
+  UserRole,
+} from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 
 /**
@@ -57,9 +67,10 @@ export class CurrentUserResponseDto extends UserResponseDto {
   @ApiProperty({ enum: Permission, isArray: true })
   permissions: Permission[];
 
-  static fromDomain(user: User): CurrentUserResponseDto {
+  /** @param grant for an outside party: its permissions are the grant's, never its stored role's. */
+  static fromDomain(user: User, grant?: IAccessGrant): CurrentUserResponseDto {
     const dto = Object.assign(new CurrentUserResponseDto(), UserResponseDto.fromDomain(user));
-    dto.permissions = [...permissionsForRole(user.role)];
+    dto.permissions = grant ? grantedPermissions(grant) : [...permissionsForRole(user.role)];
     return dto;
   }
 }

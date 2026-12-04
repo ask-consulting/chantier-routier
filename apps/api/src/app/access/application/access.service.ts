@@ -6,6 +6,7 @@ import {
   IUserAccess,
   IUserAccesses,
   needsWorksite,
+  normalizePermissions,
   permissionsBeyondExternal,
   UserRole,
 } from '@chantia/shared';
@@ -140,6 +141,14 @@ export class AccessService implements AccessGrants, AccessSync {
     }
     if (callerId !== undefined) {
       await this.assertCallerActive(callerId);
+    }
+    // An outside party holds it: it stays within their boundary, or it would
+    // give them what no invitation could.
+    if (
+      permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
+      (await this.repository.heldByOutsideParty(id))
+    ) {
+      throw new BeyondExternalBoundaryException();
     }
     if (
       callerId !== undefined &&

@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, IAccessGrant, Permission, UserRole } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -289,7 +290,7 @@ describe('AccessRepository', () => {
     // Active, and able to sign in: an invited administrator who has set no
     // password cannot act as one, and is not counted.
     expect(tx.user.count.mock.calls[0]?.[0]).toEqual({
-      where: { organizationId: 'org-1', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
+      where: { organizationId: 'org-1', kind: 'staff', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
     });
   });
 
@@ -433,8 +434,11 @@ describe('AccessController', () => {
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
     const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false };
 
-    await expect(controller.listProfiles()).resolves.toEqual([]);
-    await controller.getProfile('p');
+    await expect(controller.listProfiles(false)).resolves.toEqual([]);
+    await controller.getProfile(false, 'p');
+    // An outside party does not read how the company splits its rights.
+    expect(() => controller.listProfiles(true)).toThrow(ForbiddenException);
+    expect(() => controller.getProfile(true, 'p')).toThrow(ForbiddenException);
     await controller.createProfile('org', data);
     await controller.updateProfile('me', 'p', data);
     await controller.deleteProfile('p');
@@ -467,6 +471,7 @@ describe('profiles and accesses, the rules', () => {
     holdsAdministratorProfile: vi.fn(),
     isExternal: vi.fn(),
     holdsProfile: vi.fn(),
+    heldByOutsideParty: vi.fn(),
     underAdministratorsLock: vi.fn(),
     replaceUserAccesses: vi.fn(),
     syncFromRole: vi.fn(),
@@ -510,6 +515,21 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
     repo.findProfile.mockResolvedValue(null);
     await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('keeps a profile an outside party holds within the outside boundary', async () => {
+    repo.findProfile.mockResolvedValue(profile());
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.heldByOutsideParty.mockResolvedValue(true);
+
+    await expect(
+      service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] }, 'admin'),
+    ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+
+    await service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ] }, 'admin');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(1);
   });
 
   it('lets nobody but an administrator change a profile they hold', async () => {

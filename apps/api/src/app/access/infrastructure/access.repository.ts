@@ -169,12 +169,23 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
   }
 
+  async heldByOutsideParty(profileId: string): Promise<boolean> {
+    const holders = await this.prisma.userAccess.findMany({ where: { profileId }, select: { userId: true } });
+    return (
+      (await this.prisma.user.count({ where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' } })) > 0
+    );
+  }
+
   async holdsProfile(userId: string, profileId: string): Promise<boolean> {
     return (await this.prisma.userAccess.count({ where: { userId, profileId } })) > 0;
   }
 
   async holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean> {
     const db = tx ? prismaOf(tx) : this.prisma;
+    // Staff only: an outside party never acts as one, whatever a row says.
+    if ((await db.user.count({ where: { id: userId, kind: 'staff' } })) === 0) {
+      return false;
+    }
     return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
   }
 
@@ -308,6 +319,8 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
   return tx.user.count({
     where: {
       organizationId,
+      // Staff only: an outside party is never the company's administrator.
+      kind: 'staff',
       active: true,
       passwordHash: { not: null },
       id: { in: holders.map((holder) => holder.userId) },

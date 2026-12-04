@@ -32,6 +32,8 @@ export interface AccessRepositoryPort {
   /** An outside party's account (docs/02 §3.17). */
   isExternal(userId: string): Promise<boolean>;
   holdsProfile(userId: string, profileId: string): Promise<boolean>;
+  /** Held by at least one outside party's account. */
+  heldByOutsideParty(profileId: string): Promise<boolean>;
   /**
    * Holds the administrator's profile, active or not — on purpose: a
    * deactivated administrator is still one to manage (reactivate, delete), and

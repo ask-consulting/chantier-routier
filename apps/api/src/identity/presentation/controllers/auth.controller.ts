@@ -236,6 +236,8 @@ export class AuthController {
     const user = await this.queryBus.execute<GetUserByIdQuery, User>(
       new GetUserByIdQuery(caller.id),
     );
-    return CurrentUserResponseDto.fromDomain(user);
+    // An outside party's role grants nothing: what it may do is its grant, cut
+    // to the boundary — not what « worker » would carry.
+    return CurrentUserResponseDto.fromDomain(user, caller.external ? caller.grant : undefined);
   }
 }

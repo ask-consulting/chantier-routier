@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -30,19 +31,27 @@ export class AccessController {
   constructor(private readonly access: AccessService) {}
 
   /**
-   * The profiles of the company. Open to any account: their names are what a
-   * team is built with, and they reveal nothing but what each may do.
+   * The profiles of the company. Open to its staff: their names are what a
+   * team is built with. Not to an outside party: how the company splits its
+   * rights is its own business.
    */
   @Get('access-profiles')
   @ApiOperation({ summary: 'The access profiles of the organization, with how many hold each' })
-  listProfiles(): Promise<IAccessProfile[]> {
+  @ApiResponse({ status: 403, description: 'An outside party' })
+  listProfiles(@CurrentUser('external') external: boolean): Promise<IAccessProfile[]> {
+    staffOnly(external);
     return this.access.listProfiles();
   }
 
   @Get('access-profiles/:id')
   @ApiOperation({ summary: 'One access profile' })
   @ApiResponse({ status: 404, description: 'Unknown, or another tenant’s' })
-  getProfile(@Param('id', ParseUUIDPipe) id: string): Promise<IAccessProfile> {
+  @ApiResponse({ status: 403, description: 'An outside party' })
+  getProfile(
+    @CurrentUser('external') external: boolean,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<IAccessProfile> {
+    staffOnly(external);
     return this.access.getProfile(id);
   }
 
@@ -107,5 +116,11 @@ export class AccessController {
   @ApiOperation({ summary: 'The caller’s permissions, and the worksites each holds on' })
   mine(@CurrentUser('grant') grant: IAccessGrant): IAccessGrant & { permissions: Permission[] } {
     return { ...grant, permissions: grantedPermissions(grant) };
+  }
+}
+
+function staffOnly(external: boolean): void {
+  if (external) {
+    throw new ForbiddenException('The company’s profiles are not shown to an outside party');
   }
 }
