@@ -8,6 +8,7 @@ import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
   BeyondExternalBoundaryException,
+  CallerNoLongerActiveException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -514,6 +515,7 @@ describe('profiles and accesses, the rules', () => {
   it('lets nobody but an administrator change a profile they hold', async () => {
     repo.findProfile.mockResolvedValue(profile());
     repo.findProfileIdByName.mockResolvedValue('p');
+    repo.isActiveUser.mockResolvedValue(true);
     repo.holdsProfile.mockResolvedValue(true);
     repo.holdsAdministratorProfile.mockResolvedValue(false);
     await expect(service.updateProfile('p', data, 'sec')).rejects.toBeInstanceOf(OwnProfileException);
@@ -604,8 +606,9 @@ describe('profiles and accesses, the rules', () => {
     it('refuses one’s own, an unknown account, profile or worksite', async () => {
       await expect(service.setUserAccesses(admin, 'me', [])).rejects.toBeInstanceOf(OwnAccessException);
 
-      repo.isActiveUser.mockResolvedValueOnce(false);
+      repo.isActiveUser.mockImplementation(async (id: string) => id !== 'u');
       await expect(service.setUserAccesses(admin, 'u', [])).rejects.toBeInstanceOf(ResourceNotFoundException);
+      repo.isActiveUser.mockResolvedValue(true);
 
       await expect(
         service.setUserAccesses(admin, 'u', [{ profileId: 'x', allWorksites: true, worksiteIds: [] }]),
@@ -655,6 +658,14 @@ describe('profiles and accesses, the rules', () => {
 
       await service.setUserAccesses(admin, 'x', [{ profileId: 'moe', allWorksites: false, worksiteIds: ['A'] }]);
       expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a caller deactivated a moment ago — read again, not from the cache', async () => {
+      repo.isActiveUser.mockImplementation(async (id: string) => id !== 'me');
+      await expect(
+        service.setUserAccesses(admin, 'u', [{ profileId: 'p', allWorksites: false, worksiteIds: [] }]),
+      ).rejects.toBeInstanceOf(CallerNoLongerActiveException);
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
     });
 
     it('lets only an administrator invite one, by profile — the account not created yet', async () => {

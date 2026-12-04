@@ -32,7 +32,12 @@ export interface AccessRepositoryPort {
   /** An outside party's account (docs/02 §3.17). */
   isExternal(userId: string): Promise<boolean>;
   holdsProfile(userId: string, profileId: string): Promise<boolean>;
-  /** Holds the administrator's profile, active or not. */
+  /**
+   * Holds the administrator's profile, active or not — on purpose: a
+   * deactivated administrator is still one to manage (reactivate, delete), and
+   * only an administrator does that. Counting who *can act* as one is
+   * `underAdministratorsLock`'s, which asks for active accounts with a password.
+   */
   holdsAdministratorProfile(userId: string): Promise<boolean>;
   replaceUserAccesses(
     organizationId: string,

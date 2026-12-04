@@ -29,6 +29,11 @@ function build(user: User, options: { actorIsAdmin?: boolean } = {}) {
   const users = {
     findById: vi.fn().mockResolvedValue(user),
     save: vi.fn().mockImplementation((u: User) => Promise.resolve(u)),
+    // The repository's own spec checks what is written; here, the check under the lock runs, then the change.
+    change: vi.fn(async (_id: string, changes: Parameters<User['withProfile']>[0], underLock?: (u: User) => Promise<void>) => {
+      await underLock?.(user);
+      return user.withProfile(changes);
+    }),
   } as unknown as UserRepositoryPort;
 
   const refreshTokens = {
@@ -120,13 +125,13 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     await expect(
       promote.handler.execute(new UpdateUserCommand('other', { role: UserRole.ADMIN }, 'me')),
     ).rejects.toThrow('administrators only');
-    expect(promote.users.save).not.toHaveBeenCalled();
+    expect(promote.users.change).not.toHaveBeenCalled();
 
     const demote = build(aUser({ id: 'other', role: UserRole.ADMIN }), { actorIsAdmin: false });
     await expect(
       demote.handler.execute(new UpdateUserCommand('other', { active: false }, 'me')),
     ).rejects.toThrow('administrators only');
-    expect(demote.users.save).not.toHaveBeenCalled();
+    expect(demote.users.change).not.toHaveBeenCalled();
   });
 
   it('lets a profile with user:manage manage the other accounts', async () => {
@@ -137,7 +142,7 @@ describe('UpdateUserHandler — acting on somebody else', () => {
 
   it('leaves the last administrator to the save — refused there, under a lock, nothing revoked', async () => {
     const { handler, users, refreshTokens, access } = build(aUser({ id: 'other', role: UserRole.ADMIN }));
-    vi.mocked(users.save).mockRejectedValueOnce(new Error('last administrator'));
+    vi.mocked(users.change).mockRejectedValueOnce(new Error('last administrator'));
 
     await expect(handler.execute(new UpdateUserCommand('other', { active: false }, 'me'))).rejects.toThrow(
       'last administrator',
@@ -193,12 +198,22 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     await expect(handler.execute(new UpdateUserCommand('moe', { workerId: 'w-1' }, 'me'))).rejects.toBeInstanceOf(
       ExternalAccountFieldException,
     );
-    expect(users.save).not.toHaveBeenCalled();
+    expect(users.change).not.toHaveBeenCalled();
 
     // Deactivating one is as for anybody.
     await expect(handler.execute(new UpdateUserCommand('moe', { active: false }, 'me'))).resolves.toMatchObject({
       active: false,
       externalRole: ExternalRole.ENGINEER,
     });
+  });
+
+  it('writes only what was asked, and checks the administrator rule again under the lock', async () => {
+    const { handler, users, access } = build(aUser({ id: 'other', role: UserRole.ADMIN }));
+
+    await handler.execute(new UpdateUserCommand('other', { firstName: 'Augusta' }, 'me'));
+
+    expect(vi.mocked(users.change).mock.calls[0]?.[1]).toEqual({ firstName: 'Augusta' });
+    // Once before, once under the lock.
+    expect(access.assertMayManage).toHaveBeenCalledTimes(2);
   });
 });

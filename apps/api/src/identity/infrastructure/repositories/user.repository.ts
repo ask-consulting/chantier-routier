@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { UserKind, UserRole } from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
-import { AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
-import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn } from '../persistence/prisma-error';
@@ -56,40 +57,18 @@ export class UserRepository implements UserRepositoryPort {
   }
 
   /**
-   * A new account, or a change of role, gives the account its role's base
-   * profile — the role is still what an invitation names. Any other save (a
-   * name, the last sign-in) leaves its accesses as they are.
-   *
-   * A change of role or of activation may take an administrator away: it is
-   * written, accesses included, under `keepingAnAdministrator`, which refuses
-   * to leave the company without one.
+   * A new account, and only that: it gets its role's base profile. Every later
+   * write names its columns — `change` for what an administrator edits,
+   * `update` for what a person does to their own account — so that no write
+   * puts back a column somebody else changed in the meantime.
    */
   async save(user: User): Promise<User> {
-    const data = UserMapper.toPersistence(user);
     try {
-      const before = await this.prisma.user.findUnique({
-        where: { id: user.id },
-        select: { role: true, active: true },
-      });
-      const write = async (tx?: Transaction) => {
-        const row = await (tx ? (tx as unknown as TenantTransaction) : this.prisma).user.upsert({
-          where: { id: user.id },
-          create: data,
-          update: data,
-        });
-        // An outside party's accesses are chosen with its invitation, never derived from a role.
-        if (before?.role !== row.role && user.kind === UserKind.STAFF) {
-          await this.access.fromRole(
-            { id: row.id, organizationId: row.organizationId, role: row.role as UserRole },
-            tx,
-          );
-        }
-        return row;
-      };
-      const row =
-        before && (before.role !== data.role || before.active !== data.active)
-          ? await this.access.keepingAnAdministrator(user.organizationId, write)
-          : await write();
+      const row = await this.prisma.user.create({ data: UserMapper.toPersistence(user) });
+      // An outside party's accesses are chosen with its invitation, never derived from a role.
+      if (user.kind === UserKind.STAFF) {
+        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      }
       return UserMapper.toDomain(row);
     } catch (error) {
       if (isUniqueViolationOn(error, 'email')) {
@@ -98,6 +77,48 @@ export class UserRepository implements UserRepositoryPort {
       throw error;
     }
   }
+
+  /**
+   * The fields present, and only them. A change of role or of activation may
+   * take an administrator away: it is written under `keepingAnAdministrator`,
+   * the account re-read there, under the lock, and `underLock` run on that
+   * reading before anything is written — the role's base profile then follows
+   * from what the account really was.
+   */
+  async change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User> {
+    const data = {
+      firstName: changes.firstName?.trim(),
+      lastName: changes.lastName?.trim(),
+      role: changes.role,
+      active: changes.active,
+      workerId: changes.workerId,
+    };
+    if (changes.role === undefined && changes.active === undefined) {
+      return UserMapper.toDomain(await this.prisma.user.update({ where: { id }, data }));
+    }
+    const located = await this.prisma.user.findUnique({ where: { id }, select: { organizationId: true } });
+    if (!located) {
+      throw new ResourceNotFoundException('User', id);
+    }
+    const row = await this.access.keepingAnAdministrator(located.organizationId, async (tx) => {
+      const db = tx as unknown as TenantTransaction;
+      const current = await db.user.findUnique({ where: { id } });
+      if (!current) {
+        throw new ResourceNotFoundException('User', id);
+      }
+      await underLock?.(UserMapper.toDomain(current));
+      const written = await db.user.update({ where: { id }, data });
+      if (written.role !== current.role && written.kind === 'staff') {
+        await this.access.fromRole(
+          { id: written.id, organizationId: written.organizationId, role: written.role as UserRole },
+          tx,
+        );
+      }
+      return written;
+    });
+    return UserMapper.toDomain(row);
+  }
+
 
   async update(id: string, changes: AccountFieldChanges): Promise<User> {
     const row = await this.prisma.user.update({

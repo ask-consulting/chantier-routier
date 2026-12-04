@@ -13,7 +13,7 @@ import {
 import { PasswordHasherPort } from '../domain/ports/password-hasher.port';
 import { RefreshTokenRepositoryPort } from '../domain/ports/refresh-token-repository.port';
 import { TokenIssuerPort } from '../domain/ports/token-issuer.port';
-import { AccountFieldChanges, UserRepositoryPort } from '../domain/ports/user-repository.port';
+import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../domain/ports/user-repository.port';
 import { ChangePasswordCommand } from './commands/change-password.command';
 import { ChangePasswordHandler } from './commands/change-password.handler';
 import { DeleteUserCommand } from './commands/delete-user.command';
@@ -74,6 +74,17 @@ class InMemoryUsers implements UserRepositoryPort {
   async save(user: User): Promise<User> {
     this.rows.set(user.id, user);
     return user;
+  }
+
+  async change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User> {
+    const current = this.rows.get(id);
+    if (!current) {
+      throw new Error(`no account ${id}`);
+    }
+    await underLock?.(current);
+    const next = current.withProfile(changes);
+    this.rows.set(id, next);
+    return next;
   }
 
   /** Only the columns named, as the real one: activation and role are never touched. */

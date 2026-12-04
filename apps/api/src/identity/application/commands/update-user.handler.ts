@@ -60,12 +60,15 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       throw new ExternalAccountFieldException('workerId');
     }
 
-    // Only an administrator manages an administrator, or makes one.
+    // Only an administrator manages an administrator, or makes one — checked
+    // now, and again under the lock when the role or the activation changes.
     await this.access.assertMayManage(actorId, userId, { role: data.role });
 
-    // Leaving the company without an active administrator is refused by the
-    // save itself: counted, under a lock, in the transaction that writes.
-    const updated = await this.users.save(user.withProfile(data));
+    // Only what was asked is written. Leaving the company without an active
+    // administrator is refused there: counted under the lock that writes.
+    const updated = await this.users.change(userId, data, () =>
+      this.access.assertMayManage(actorId, userId, { role: data.role }),
+    );
 
     // Off: the next request answers 401 — every request reads the account's
     // standing — and no refresh token brings a session back. Back on: the
