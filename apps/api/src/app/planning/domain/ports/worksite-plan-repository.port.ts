@@ -16,9 +16,18 @@ export interface WorksitePlanRepositoryPort {
   findTree(worksiteId: string): Promise<IWorksiteTask[]>;
   /** Writes every line, unless the worksite has some. `false` when it does. */
   createIfEmpty(organizationId: string, worksiteId: string, tasks: NewTask[]): Promise<boolean>;
-  deleteAll(worksiteId: string): Promise<void>;
+  /**
+   * Deletes every line — unless the contract's items are linked to some:
+   * `false` then, and nothing is deleted.
+   */
+  deleteAll(worksiteId: string): Promise<boolean>;
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null>;
   updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void>;
-  updateProgress(id: string, progress: number): Promise<void>;
+  /**
+   * Writes an entered progress, unless the line is linked to contract items —
+   * checked in the same statement: `false` then, its progress being its
+   * quantities'.
+   */
+  updateProgress(id: string, progress: number): Promise<boolean>;
 }

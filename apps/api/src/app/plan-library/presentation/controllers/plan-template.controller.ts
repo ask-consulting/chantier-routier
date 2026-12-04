@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Header, Param } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IPlanTemplate, IPlanTemplateSummary, Permission } from '@chantia/shared';
@@ -7,6 +7,7 @@ import {
   GetPlanTemplateQuery,
   GetPlanTemplatesQuery,
 } from '../../application/queries/plan-library.queries';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * The reference plans. The same for every organization and written only by
@@ -38,7 +39,7 @@ export class PlanTemplateController {
     summary: 'One reference plan with its phases, tasks and subtasks',
   })
   @ApiResponse({ status: 404, description: 'Unknown reference plan' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<IPlanTemplate> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<IPlanTemplate> {
     return this.queryBus.execute<GetPlanTemplateQuery, IPlanTemplate>(new GetPlanTemplateQuery(id));
   }
 }

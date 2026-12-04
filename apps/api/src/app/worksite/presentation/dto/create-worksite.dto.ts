@@ -5,11 +5,11 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
 } from 'class-validator';
 import { ICreateWorksite, WorksiteStatus } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 export class CreateWorksiteDto implements ICreateWorksite {
   @ApiProperty({ example: 'RN7-2026' })
@@ -26,7 +26,7 @@ export class CreateWorksiteDto implements ICreateWorksite {
     nullable: true,
     description: 'A client of the same organization. `null` detaches the worksite from it.',
   })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   clientId?: string | null;
 

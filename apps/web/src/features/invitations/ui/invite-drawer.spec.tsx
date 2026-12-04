@@ -6,6 +6,11 @@ import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { InviteDrawer } from './invite-drawer';
 
+/** An administrator: every profile is offered. */
+/** Whether the inviter is an administrator: by default yes, every profile is offered. */
+let administrator = true;
+vi.mock('@/features/auth', () => ({ useIsAdministrator: () => administrator }));
+
 /**
  * Creating an invitation, and the one thing that must not be lost on the way.
  *
@@ -34,6 +39,8 @@ const PROFILES = [
   { id: 'admin', name: 'Administrateur', isAdmin: true, baseKey: 'admin', permissions: [], description: null, userCount: 1 },
   { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: ['worksite:read'], description: null, userCount: 2 },
   { id: 'sec', name: 'Secrétaire', isAdmin: false, baseKey: null, permissions: [], description: null, userCount: 0 },
+  // The project lead's: changes the company (workers, clients…).
+  { id: 'lead', name: 'Chef de projet', isAdmin: false, baseKey: 'site_manager', permissions: ['worker:manage'], description: null, userCount: 1 },
 ];
 function mockReply(status: number, body?: unknown): void {
   mock.reset();
@@ -144,6 +151,16 @@ describe('InviteDrawer', () => {
       role: UserRole.ADMIN,
       accesses: [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }],
     });
+  });
+
+  it('offers a non-administrator neither the administrator’s profile nor one that changes the company', async () => {
+    administrator = false;
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+
+    const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
+    expect(offered).toEqual(['chef', 'sec']);
+    administrator = true;
   });
 
   it('will not invite somebody to work on worksites without one', async () => {

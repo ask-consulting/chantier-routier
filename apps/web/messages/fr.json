@@ -249,7 +249,22 @@
       "supplierTaxIdTaken": "Un autre fournisseur a déjà ce matricule fiscal.",
       "unknownSupplier": "Ce fournisseur n’existe pas ou a été supprimé.",
       "unknownMaterial": "Cette matière n’existe pas ou a été supprimée.",
-      "invalid": "Valeur invalide."
+      "invalid": "Valeur invalide.",
+      "contractItemNumberTaken": "Un autre article du bordereau a déjà ce numéro.",
+      "contractItemInUse": "Des tâches du planning sont liées à cet article : retirez-les d’abord.",
+      "taskNotLeaf": "Les articles se lient aux tâches du dernier niveau.",
+      "unknownContractItem": "Cet article n’existe pas ou plus sur ce chantier.",
+      "planHasContractItems": "Des tâches de ce planning sont liées au bordereau : retirez ces liens avant de le supprimer.",
+      "priceNeedsBudget": "Fixer un prix demande de voir le budget du chantier.",
+      "valueTooLarge": "Quantité × prix dépasse ce qui se compte au millime : vérifiez la saisie.",
+      "contractItemMeasured": "Des quantités sont déjà saisies sur cet article : son prix et sa quantité sont ceux du marché, ils changent par avenant.",
+      "shareMeasured": "Des quantités sont saisies sur un article retiré de cette tâche : on ne peut pas le retirer.",
+      "progressFromQuantities": "L'avancement de cette tâche vient des quantités saisies.",
+      "dayInFuture": "Pas encore fait : au plus tard demain.",
+      "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
+      "pkOrder": "Le PK de fin doit être après celui du début.",
+      "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
+      "dayTooEarly": "Ce jour est avant le début du chantier."
     }
   },
   "login": {
@@ -643,7 +658,9 @@
     "materialsHint": "Les quantités prévues de chaque matière, tâche par tâche.",
     "onEveryWorksite": "{profile} · sur tous les chantiers",
     "everyWorksite": "Tous les chantiers",
-    "profileOf": "Profil de {name}"
+    "profileOf": "Profil de {name}",
+    "itsYou": "C'est vous : un autre change votre ligne.",
+    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur."
   },
   "materials": {
     "title": "Matières",
@@ -1068,7 +1085,9 @@
       "equipment": "Parc matériel",
       "materials": "Matières",
       "accounts": "Comptes et entreprise",
-      "documents": "Documents et photos"
+      "documents": "Documents et photos",
+      "contract": "Marché et bordereau",
+      "planLibrary": "Bibliothèque de plans"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1102,7 +1121,11 @@
       "organization_manage": "Modifier l'entreprise",
       "user_read": "Voir les comptes",
       "user_manage": "Gérer les comptes et les profils",
-      "file_upload": "Envoyer des photos et des documents"
+      "file_upload": "Envoyer des photos et des documents",
+      "delivery_record": "Réceptionner les livraisons",
+      "contract_read": "Voir le bordereau (sans les prix)",
+      "contract_manage": "Gérer le bordereau et ses liens aux tâches",
+      "quantity_record": "Saisir les quantités faites"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",

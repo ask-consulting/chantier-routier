@@ -56,30 +56,6 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
     return profiles.map((profile) => profile.id);
   }
 
-  async replaceMembers(
-    organizationId: string,
-    worksiteId: string,
-    members: { userId: string; profileId: string }[],
-  ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      // An access left with no worksite stays: it may still hold what is not
-      // about a worksite (clients, workers), and its profile is the person's.
-      await tx.userAccessWorksite.deleteMany({ where: { worksiteId } });
-      for (const { userId, profileId } of members) {
-        const access = await tx.userAccess.upsert({
-          where: {
-            userId_profileId_allWorksites: { userId, profileId, allWorksites: false },
-          },
-          create: { organizationId, userId, profileId, allWorksites: false },
-          update: {},
-        });
-        await tx.userAccessWorksite.create({
-          data: { organizationId, accessId: access.id, worksiteId },
-        });
-      }
-    });
-  }
-
   async findVisible(options: { worksiteIds: 'all' | string[]; id?: string }): Promise<WorksiteWithPlan[]> {
     const rows = await this.prisma.worksite.findMany({
       where: {
@@ -96,7 +72,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
       take: MAX_VISIBLE,
       include: {
         client: { select: { displayName: true } },
-        worksiteTasks: { orderBy: { sortOrder: 'asc' } },
+        worksiteTasks: { orderBy: { sortOrder: 'asc' }, include: { _count: { select: { contractItems: true } } } },
         // Its team: those whose access names it — not everyone who holds them all.
         _count: { select: { accessScopes: true } },
       },
@@ -121,6 +97,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
           plannedStart: day(task.plannedStart),
           plannedEnd: day(task.plannedEnd),
           progress: task.progress,
+          progressFromQuantities: task._count.contractItems > 0,
           children,
         }),
       ),

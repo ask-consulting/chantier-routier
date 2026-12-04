@@ -5,13 +5,13 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
 import { IUpdateWorksite, WorksiteStatus } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * Every field optional. `null` clears a field that may be empty; `undefined`
@@ -39,7 +39,7 @@ export class UpdateWorksiteDto implements IUpdateWorksite {
     nullable: true,
     description: 'A client of the same organization. `null` detaches the worksite from it.',
   })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   clientId?: string | null;
 

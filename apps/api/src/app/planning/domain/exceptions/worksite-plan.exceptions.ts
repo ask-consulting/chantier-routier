@@ -12,6 +12,19 @@ export class WorksitePeriodRequiredException extends DomainException {
   }
 }
 
+/**
+ * The contract's items are linked to tasks of this planning: deleting it would
+ * drop what the contract says they are for. They are unlinked first.
+ */
+export class PlanHasContractItemsException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Contract items are linked to tasks of this planning';
+    super(message, [{ field: 'worksiteId', code: 'form.errors.planHasContractItems', message }]);
+  }
+}
+
 /** Starting over is deliberate: the planning has to be deleted first. */
 export class WorksitePlanExistsException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
@@ -57,6 +70,16 @@ export class TaskProgressFromChildrenException extends DomainException {
   constructor() {
     const message = 'This line takes its progress from the lines under it';
     super(message, [{ field: 'progress', code: 'form.errors.taskProgressFromChildren', message }]);
+  }
+}
+
+/** A line linked to contract items takes its progress from the quantities done. */
+export class TaskProgressFromQuantitiesException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'This line takes its progress from the quantities recorded';
+    super(message, [{ field: 'progress', code: 'form.errors.progressFromQuantities', message }]);
   }
 }
 

@@ -20,11 +20,9 @@ export interface IPermissionDomain {
 
 export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
   { key: 'worksite', scope: 'worksite', permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE] },
-  {
-    key: 'planning',
-    scope: 'worksite',
-    permissions: [Permission.PLAN_READ, Permission.PLAN_MANAGE, Permission.PROGRESS_RECORD],
-  },
+  { key: 'planning', scope: 'worksite', permissions: [Permission.PROGRESS_RECORD] },
+  // The company's library of reference plans: one for all its worksites.
+  { key: 'planLibrary', scope: 'company', permissions: [Permission.PLAN_READ, Permission.PLAN_MANAGE] },
   {
     key: 'attendance',
     scope: 'worksite',
@@ -41,6 +39,7 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
     permissions: [Permission.EXPENSE_READ, Permission.EXPENSE_RECORD, Permission.EXPENSE_MANAGE],
   },
   { key: 'purchases', scope: 'worksite', permissions: [Permission.PURCHASE_READ, Permission.PURCHASE_ORDER, Permission.DELIVERY_RECORD] },
+  { key: 'contract', scope: 'worksite', permissions: [Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.QUANTITY_RECORD] },
   { key: 'budget', scope: 'worksite', permissions: [Permission.BUDGET_READ, Permission.BUDGET_MANAGE] },
   { key: 'documents', scope: 'worksite', permissions: [Permission.FILE_UPLOAD] },
   { key: 'workers', scope: 'company', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] },
@@ -90,4 +89,21 @@ export function normalizePermissions(permissions: readonly string[]): Permission
   return PERMISSION_CATALOG.flatMap((domain) => domain.permissions).filter((permission) =>
     wanted.has(permission),
   );
+}
+
+/**
+ * What, held on the company, changes the company — and so is never given on a
+ * list of worksites (a grant asked « may you, anywhere? » would say yes): the
+ * company-wide permissions that are not reads — accounts, profiles, the
+ * company itself, its workers, clients, suppliers, fleet, materials. Given
+ * only by an administrator, only on every worksite; on a list, dropped.
+ */
+export const COMPANY_PRIVILEGES: ReadonlySet<Permission> = new Set(
+  PERMISSION_CATALOG.filter((domain) => domain.scope === 'company')
+    .flatMap((domain) => domain.permissions)
+    .filter((permission) => !permission.endsWith(':read')),
+);
+
+export function carriesCompanyPrivilege(permissions: readonly Permission[]): boolean {
+  return permissions.some((permission) => COMPANY_PRIVILEGES.has(permission));
 }

@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, UserRole, WorksiteStatus } from '@chantia/shared';
+import { baseGrant, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import { GetWorksitesDto } from '../dto/get-worksites.dto';
 import { WorksiteController } from './worksite.controller';
@@ -126,5 +126,18 @@ describe('WorksiteController — writes', () => {
 
   it('answers nothing on delete', async () => {
     await expect(build().remove('worksite-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('WorksiteController — creating a worksite', () => {
+  const dto = { code: 'CH-002', name: 'Pont sud' } as never;
+
+  it('takes managing every worksite: an access on a list of them is not enough', async () => {
+    const onAList = { accesses: [{ permissions: [Permission.WORKSITE_MANAGE], allWorksites: false, worksiteIds: ['worksite-1'] }] };
+    await expect(build().create('org-1', onAList, dto)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('is open to whoever manages every worksite', async () => {
+    await expect(build().create('org-1', baseGrant(UserRole.SITE_MANAGER, 'all'), dto)).resolves.toBeTruthy();
   });
 });

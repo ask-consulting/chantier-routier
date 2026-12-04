@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
@@ -27,6 +28,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     const rows = await this.prisma.worksiteTask.findMany({
       where: { worksiteId },
       orderBy: { sortOrder: 'asc' },
+      include: { _count: { select: { contractItems: true } } },
     });
     return treeOf<(typeof rows)[number], IWorksiteTask>(
       rows,
@@ -40,6 +42,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         plannedStart: day(row.plannedStart),
         plannedEnd: day(row.plannedEnd),
         progress: row.progress,
+        progressFromQuantities: row._count.contractItems > 0,
         children,
       }),
     );
@@ -70,8 +73,22 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<void> {
-    await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
+  async deleteAll(worksiteId: string): Promise<boolean> {
+    try {
+      await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
+      return true;
+    } catch (error) {
+      // The links to the contract restrict the delete, in the database: no
+      // check-then-delete gap for a link made in between.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003' &&
+        String(error.meta?.field_name ?? error.meta?.constraint ?? '').includes('task_contract_items')
+      ) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null> {
@@ -89,7 +106,11 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async updateProgress(id: string, progress: number): Promise<void> {
-    await this.prisma.worksiteTask.updateMany({ where: { id }, data: { progress } });
+  async updateProgress(id: string, progress: number): Promise<boolean> {
+    const { count } = await this.prisma.worksiteTask.updateMany({
+      where: { id, contractItems: { none: {} } },
+      data: { progress },
+    });
+    return count === 1;
   }
 }

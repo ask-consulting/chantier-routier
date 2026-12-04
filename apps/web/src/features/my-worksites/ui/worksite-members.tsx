@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Permission, type IAccessProfile, type IUser, type IWorksiteMember } from '@chantia/shared';
+import { carriesCompanyPrivilege, Permission, type IAccessProfile, type IUser, type IWorksiteMember } from '@chantia/shared';
 import { Alert, Badge, Button, Checkbox, Dialog, Select, Skeleton } from '@/shared/ui';
 import { WorkerIcon } from '@/shared/lib/icons';
-import { usePermission } from '@/features/auth';
+import { ApiError } from '@/shared/api/http-client';
+import { usePermission, useSession } from '@/features/auth';
 import { useAccounts, useMembers, useProfiles, useSetMembers } from '../api/my-worksites.queries';
 
 /**
@@ -29,6 +30,7 @@ function TeamEditor({
   onClose: () => void;
 }) {
   const t = useTranslations('myWorksites');
+  const { user: me } = useSession();
   const accounts = useAccounts(true);
   const profiles = useProfiles(true);
   const save = useSetMembers(worksiteId);
@@ -43,7 +45,12 @@ function TeamEditor({
   const everywhere = new Map(
     members.filter((member) => member.allWorksites).map((member) => [member.userId, member.profileName]),
   );
-  const options = (profiles.data ?? []).map((profile) => ({ value: profile.id, label: profile.name }));
+  // What may be given on one worksite: never the administrator's profile, nor
+  // one that changes the company — those are given on every worksite, in Paramètres.
+  const options = (profiles.data ?? [])
+    .filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions))
+    .map((profile) => ({ value: profile.id, label: profile.name }));
+  const refused = save.error instanceof ApiError && save.error.status === 403;
 
   const toggle = (account: IUser) =>
     setChosen((current) => {
@@ -107,6 +114,19 @@ function TeamEditor({
               );
             }
             const profileId = chosen.get(account.id);
+            if (account.id === me?.id) {
+              // One's own line is somebody else's to change.
+              return (
+                <Checkbox
+                  key={account.id}
+                  label={name}
+                  hint={t('itsYou')}
+                  checked={profileId !== undefined}
+                  disabled
+                  onChange={() => undefined}
+                />
+              );
+            }
             return (
               <div key={account.id} className="flex flex-wrap items-center justify-between gap-2">
                 <Checkbox label={name} checked={profileId !== undefined} onChange={() => toggle(account)} />
@@ -124,7 +144,7 @@ function TeamEditor({
               </div>
             );
           })}
-        {save.isError && <Alert tone="danger">{t('saveError')}</Alert>}
+        {save.isError && <Alert tone="danger">{refused ? t('notYours') : t('saveError')}</Alert>}
       </div>
     </Dialog>
   );

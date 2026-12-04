@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Put,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   grantedPermissions,
@@ -22,6 +10,7 @@ import {
 import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import { AccessService } from '../application/access.service';
 import { SaveAccessProfileDto, SetUserAccessesDto } from './access.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 @ApiTags('Access')
 @ApiBearerAuth()
@@ -42,7 +31,7 @@ export class AccessController {
   @Get('access-profiles/:id')
   @ApiOperation({ summary: 'One access profile' })
   @ApiResponse({ status: 404, description: 'Unknown, or another tenant’s' })
-  getProfile(@Param('id', ParseUUIDPipe) id: string): Promise<IAccessProfile> {
+  getProfile(@Param('id', UuidPipe) id: string): Promise<IAccessProfile> {
     return this.access.getProfile(id);
   }
 
@@ -50,11 +39,13 @@ export class AccessController {
   @RequirePermissions(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Create an access profile' })
   @ApiResponse({ status: 409, description: 'Another profile has that name' })
+  @ApiResponse({ status: 403, description: 'A permission that changes the company, from a non-administrator' })
   createProfile(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') callerId: string,
     @Body() dto: SaveAccessProfileDto,
   ): Promise<IAccessProfile> {
-    return this.access.createProfile(organizationId, dto);
+    return this.access.createProfile(organizationId, dto, callerId);
   }
 
   @Patch('access-profiles/:id')
@@ -65,7 +56,7 @@ export class AccessController {
   @ApiResponse({ status: 403, description: 'A profile the caller holds, and the caller is no administrator' })
   updateProfile(
     @CurrentUser('id') callerId: string,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: SaveAccessProfileDto,
   ): Promise<IAccessProfile> {
     return this.access.updateProfile(id, dto, callerId);
@@ -77,7 +68,7 @@ export class AccessController {
   @ApiOperation({ summary: 'Delete an access profile nobody holds' })
   @ApiResponse({ status: 403, description: 'The administrator profile is locked' })
   @ApiResponse({ status: 409, description: 'Somebody holds it' })
-  async deleteProfile(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async deleteProfile(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.access.deleteProfile(id);
   }
 
@@ -96,7 +87,7 @@ export class AccessController {
   @ApiResponse({ status: 409, description: 'It would leave no administrator' })
   async setUserAccesses(
     @CurrentUser() caller: AuthenticatedUser,
-    @Param('userId', ParseUUIDPipe) userId: string,
+    @Param('userId', UuidPipe) userId: string,
     @Body() dto: SetUserAccessesDto,
   ): Promise<void> {
     await this.access.setUserAccesses(caller, userId, dto.accesses);

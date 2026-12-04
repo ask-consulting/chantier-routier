@@ -1,15 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAccessGrant, ITaskMaterial, Permission } from '@chantia/shared';
@@ -21,6 +10,7 @@ import {
   UpdateTaskMaterialCommand,
 } from '../../application/task-materials.messages';
 import { PlanTaskMaterialDto, UpdateTaskMaterialDto } from '../dto/task-materials.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** What each task of a worksite is planned to need, material by material. */
 @ApiTags('Planning')
@@ -41,7 +31,7 @@ export class TaskMaterialsController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   async find(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<ITaskMaterial[]> {
     return this.queryBus.execute<GetTaskMaterialsQuery, ITaskMaterial[]>(
       new GetTaskMaterialsQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
@@ -56,7 +46,7 @@ export class TaskMaterialsController {
   @ApiResponse({ status: 409, description: 'Already planned on this task' })
   async plan(
     @CurrentUser('organizationId') organizationId: string,
-    @Param('id', ParseUUIDPipe) taskId: string,
+    @Param('id', UuidPipe) taskId: string,
     @Body() dto: PlanTaskMaterialDto,
   ): Promise<ITaskMaterial> {
     return this.commandBus.execute<PlanTaskMaterialCommand, ITaskMaterial>(
@@ -69,7 +59,7 @@ export class TaskMaterialsController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({ summary: 'Change a planned quantity or its expected price' })
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateTaskMaterialDto,
   ): Promise<ITaskMaterial> {
     return this.commandBus.execute<UpdateTaskMaterialCommand, ITaskMaterial>(
@@ -82,7 +72,7 @@ export class TaskMaterialsController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a material off a task' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new RemoveTaskMaterialCommand(id));
   }
 }

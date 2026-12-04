@@ -25,6 +25,8 @@ vi.mock('@/features/auth', () => ({
   Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
     granted.has(permission) ? children : null,
   usePermission: (permission: Permission) => granted.has(permission),
+  // Granted means granted on every worksite, here.
+  usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
 
 const rn7: IWorksite = {

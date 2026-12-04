@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Put,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAttendanceDay, Permission } from '@chantia/shared';
@@ -19,6 +9,7 @@ import {
   ValidateAttendanceDayCommand,
 } from '../../application/attendance.messages';
 import { ParseDayPipe, RecordAttendanceDto } from '../dto/attendance.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * The daily roll call of a worksite. Every write answers with the whole day,
@@ -46,7 +37,7 @@ export class AttendanceController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or not one of the caller’s' })
   async find(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Param('date', ParseDayPipe) date: string,
   ): Promise<IAttendanceDay> {
     return this.day(user, worksiteId, date);
@@ -62,8 +53,8 @@ export class AttendanceController {
   @ApiResponse({ status: 403, description: 'The day is validated and the caller may not correct it' })
   async record(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
-    @Param('workerId', ParseUUIDPipe) workerId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('workerId', UuidPipe) workerId: string,
     @Param('date', ParseDayPipe) date: string,
     @Body() dto: RecordAttendanceDto,
   ): Promise<IAttendanceDay> {
@@ -90,7 +81,7 @@ export class AttendanceController {
   @ApiResponse({ status: 400, description: 'A day to come, or nobody on the roll call' })
   async validate(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Param('date', ParseDayPipe) date: string,
   ): Promise<IAttendanceDay> {
     await this.commandBus.execute(

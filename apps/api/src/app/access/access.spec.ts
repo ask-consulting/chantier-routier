@@ -8,6 +8,7 @@ import {
   AdminProfileLockedException,
   AdministratorsOnlyException,
   CallerNoLongerActiveException,
+  CompanyWideProfileException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -30,7 +31,7 @@ import { AccessController } from './presentation/access.controller';
  */
 
 const tx = {
-  userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), create: vi.fn() },
+  userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), create: vi.fn(), upsert: vi.fn() },
   accessProfile: { createMany: vi.fn(), findFirstOrThrow: vi.fn() },
   user: { count: vi.fn() },
   $executeRaw: vi.fn(),
@@ -81,6 +82,33 @@ describe('AccessRepository', () => {
       profileName: 'Lecteur',
     });
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({ userId: 'u' });
+  });
+
+  it('drops what changes the company from an access on a list of worksites, whatever its profile says', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { allWorksites: false, profile: { isAdmin: true, name: 'Administrateur', permissions: [] }, worksites: [{ worksiteId: 'A' }] },
+      {
+        allWorksites: true,
+        profile: { isAdmin: false, name: 'RH', permissions: ['worker:manage', 'worker:read'] },
+        worksites: [],
+      },
+      // The company's library of plans, given on a list: dropped like any privilege.
+      {
+        allWorksites: false,
+        profile: { isAdmin: false, name: 'Plans', permissions: ['plan:manage', 'plan:read', 'worksite:read'] },
+        worksites: [{ worksiteId: 'B' }],
+      },
+    ]);
+    prisma.user.findFirst.mockResolvedValue({ active: true });
+
+    const { grant } = await repository.loadStanding('u');
+
+    const [onList, everywhere, plans] = grant.accesses;
+    expect(plans?.permissions).toEqual([Permission.WORKSITE_READ, Permission.PLAN_READ]);
+    expect(onList?.permissions).not.toContain(Permission.USER_MANAGE);
+    expect(onList?.permissions).not.toContain(Permission.ORGANIZATION_MANAGE);
+    expect(onList?.permissions).toContain(Permission.WORKSITE_READ);
+    expect(everywhere?.permissions).toContain(Permission.WORKER_MANAGE);
   });
 
   it.each([
@@ -242,6 +270,53 @@ describe('AccessRepository', () => {
     });
     await expect(repository.isActiveUser('u')).resolves.toBe(true);
     await expect(repository.isActiveUser('gone')).resolves.toBe(false);
+  });
+
+  it('locks a profile’s row — of the company, named in the raw SQL — before reading it for a change', async () => {
+    const order: string[] = [];
+    (tx as unknown as { accessProfile: unknown }).accessProfile = {
+      findFirst: vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          order.push('locate');
+          return { organizationId: 'org-1' };
+        })
+        .mockImplementationOnce(async () => {
+          order.push('read');
+          return null;
+        }),
+    };
+    tx.$executeRaw.mockImplementation(async (...args: unknown[]) => {
+      order.push('lock');
+      expect(args.slice(1)).toEqual(['p', 'org-1']);
+    });
+
+    await repository.withProfileLocked('p', async (profile) => {
+      order.push(`work ${profile === null ? 'null' : 'profile'}`);
+    });
+
+    expect(order).toEqual(['locate', 'lock', 'read', 'work null']);
+  });
+
+  it('writes a worksite’s rows only: takes it out of the accesses that left, puts it on the ones that came', async () => {
+    tx.userAccess.upsert = vi.fn(async () => ({ id: 'acc-sec' }));
+    const deleteMany = vi.fn();
+    const create = vi.fn();
+    (tx as unknown as { userAccessWorksite: unknown }).userAccessWorksite = { deleteMany, create };
+
+    await repository.applyWorksiteMembers(
+      'org',
+      'ws',
+      { remove: [{ userId: 'f', profileId: 'chef' }], add: [{ userId: 'sec', profileId: 'chef' }] },
+      tx as never,
+    );
+
+    // The link to this worksite only, never another worksite's, never the access itself.
+    expect(deleteMany).toHaveBeenCalledWith({
+      where: { worksiteId: 'ws', access: { userId: 'f', profileId: 'chef', allWorksites: false } },
+    });
+    expect(tx.userAccess.deleteMany).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledWith({ data: { organizationId: 'org', accessId: 'acc-sec', worksiteId: 'ws' } });
   });
 
   it('writes under the company’s lock, and counts its active administrators before and after', async () => {
@@ -416,12 +491,12 @@ describe('AccessController', () => {
 
     await expect(controller.listProfiles()).resolves.toEqual([]);
     await controller.getProfile('p');
-    await controller.createProfile('org', data);
+    await controller.createProfile('org', 'me', data);
     await controller.updateProfile('me', 'p', data);
     await controller.deleteProfile('p');
     await controller.listUserAccesses();
     await controller.setUserAccesses(caller, 'u', { accesses: [] });
-    expect(service.createProfile).toHaveBeenCalledWith('org', data);
+    expect(service.createProfile).toHaveBeenCalledWith('org', data, 'me');
     expect(service.updateProfile).toHaveBeenCalledWith('p', data, 'me');
     expect(service.deleteProfile).toHaveBeenCalledWith('p');
     expect(service.setUserAccesses).toHaveBeenCalledWith(caller, 'u', []);
@@ -440,12 +515,15 @@ describe('profiles and accesses, the rules', () => {
     findProfileIdByName: vi.fn(),
     createProfile: vi.fn(),
     updateProfile: vi.fn(),
+    withProfileLocked: vi.fn(),
     deleteProfile: vi.fn(),
     listUserAccesses: vi.fn(),
     findProfileIds: vi.fn(),
     findWorksiteIds: vi.fn(),
     isActiveUser: vi.fn(),
     holdsAdministratorProfile: vi.fn(),
+    worksiteMembers: vi.fn(),
+    applyWorksiteMembers: vi.fn(),
     holdsProfile: vi.fn(),
     underAdministratorsLock: vi.fn(),
     replaceUserAccesses: vi.fn(),
@@ -453,6 +531,14 @@ describe('profiles and accesses, the rules', () => {
     forget: vi.fn(),
   };
   const service = new AccessService(repo as unknown as AccessRepositoryPort);
+  // The row lock, as the database would run it: the profile as it is, then the work.
+  const PROFILE_TX = { profileTransaction: true };
+  beforeEach(() => {
+    repo.withProfileLocked.mockImplementation(
+      async (id: string, work: (profile: unknown, tx: unknown) => Promise<unknown>) =>
+        work(await repo.findProfile(id), PROFILE_TX),
+    );
+  });
   const profile = (
     over: Partial<{ id: string; isAdmin: boolean; userCount: number; permissions: Permission[] }> = {},
   ) => ({
@@ -467,6 +553,37 @@ describe('profiles and accesses, the rules', () => {
   });
   const data = { name: '  Secrétaire ', permissions: [Permission.CLIENT_READ] };
   const admin = { id: 'me', organizationId: 'org' };
+
+  it('lets only an administrator put a permission that changes the company in a profile', async () => {
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.findProfileIdByName.mockResolvedValue(null);
+    repo.holdsAdministratorProfile.mockImplementation(async (id: string) => id === 'admin');
+    const hr = { name: 'RH', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] };
+
+    await expect(service.createProfile('org', hr, 'sec')).rejects.toBeInstanceOf(AdministratorsOnlyException);
+    expect(repo.createProfile).not.toHaveBeenCalled();
+    await service.createProfile('org', hr, 'admin');
+    expect(repo.createProfile).toHaveBeenCalledTimes(1);
+
+    // Changing a profile: adding one is refused; keeping one already there is not an addition.
+    repo.findProfile.mockResolvedValue(profile({ permissions: [Permission.WORKER_READ] }));
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.holdsProfile.mockResolvedValue(false);
+    await expect(service.updateProfile('p', hr, 'sec')).rejects.toBeInstanceOf(AdministratorsOnlyException);
+    repo.findProfile.mockResolvedValue(profile({ permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] }));
+    await service.updateProfile('p', { ...hr, name: 'RH et paie' }, 'sec');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the project lead’s role — its base profile changes the company — only as an administrator', async () => {
+    repo.holdsAdministratorProfile.mockImplementation(async (id: string) => id === 'admin');
+
+    await expect(service.assertMayManage('sec', null, { role: UserRole.SITE_MANAGER })).rejects.toBeInstanceOf(
+      AdministratorsOnlyException,
+    );
+    await expect(service.assertMayManage('sec', null, { role: UserRole.FOREMAN })).resolves.toBeUndefined();
+    await expect(service.assertMayManage('admin', null, { role: UserRole.SITE_MANAGER })).resolves.toBeUndefined();
+  });
 
   it('creates a profile under a name nobody else uses', async () => {
     repo.findProfileIdByName.mockResolvedValueOnce(null).mockResolvedValueOnce('other');
@@ -490,6 +607,22 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
     repo.findProfile.mockResolvedValue(null);
     await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('reckons what a change adds on the profile as it is under the lock, not on an earlier read', async () => {
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.holdsProfile.mockResolvedValue(false);
+    repo.holdsAdministratorProfile.mockResolvedValue(false);
+    // An earlier read would say worker:manage is new; under the lock, it is already there.
+    repo.findProfile.mockResolvedValue(profile({ permissions: [Permission.WORKER_READ] }));
+    repo.withProfileLocked.mockImplementation(async (_id: string, work: (p: unknown, tx: unknown) => Promise<unknown>) =>
+      work(profile({ permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] }), PROFILE_TX),
+    );
+
+    await service.updateProfile('p', { name: 'RH', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] }, 'sec');
+
+    expect(repo.updateProfile).toHaveBeenCalledWith('p', expect.anything(), PROFILE_TX);
   });
 
   it('lets nobody but an administrator change a profile they hold', async () => {
@@ -565,7 +698,24 @@ describe('profiles and accesses, the rules', () => {
         profile({ id: 'admin', isAdmin: true, permissions: Object.values(Permission) }),
         profile({ id: 'p', permissions: [Permission.CLIENT_READ] }),
         profile({ id: 'chef', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_MANAGE] }),
+        // Changes the company: workers' records.
+        profile({ id: 'hr', permissions: [Permission.WORKSITE_READ, Permission.WORKER_MANAGE] }),
       ]);
+    });
+
+    it('gives a profile that changes the company on every worksite only, and only as an administrator', async () => {
+      const onAList = [{ profileId: 'hr', allWorksites: false, worksiteIds: ['A'] }];
+      await expect(service.setUserAccesses(admin, 'u', onAList)).rejects.toBeInstanceOf(CompanyWideProfileException);
+
+      const secretary = { id: 'sec', organizationId: 'org' };
+      const everywhere = [{ profileId: 'hr', allWorksites: true, worksiteIds: [] }];
+      await expect(service.setUserAccesses(secretary, 'u', everywhere)).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+
+      await service.setUserAccesses(admin, 'u', everywhere);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
     });
 
     it('refuses an access that works on worksites but covers none — and checks again when assigning', async () => {
@@ -642,6 +792,111 @@ describe('profiles and accesses, the rules', () => {
         service.assertMayManage('sec', null, { accesses: [{ profileId: 'p', allWorksites: false, worksiteIds: [] }] }),
       ).resolves.toBeUndefined();
       await expect(service.assertMayManage('me', null, { role: UserRole.ADMIN })).resolves.toBeUndefined();
+    });
+
+    describe('a worksite’s team', () => {
+      const conductor = { id: 'cond', organizationId: 'org' };
+      /** The team as it is when the lock is held — read on the transaction. */
+      let onWorksite: { userId: string; profileId: string }[];
+      beforeEach(() => {
+        repo.isActiveUser.mockResolvedValue(true);
+        onWorksite = [
+          { userId: 'cond', profileId: 'chef' },
+          { userId: 'f', profileId: 'chef' },
+        ];
+        repo.worksiteMembers.mockImplementation(async () => onWorksite);
+      });
+
+      it('never lets the caller change their own line — not even to the administrator’s profile', async () => {
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'admin' },
+            { userId: 'f', profileId: 'chef' },
+          ]),
+        ).rejects.toBeInstanceOf(OwnAccessException);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+
+      it('gives or takes the administrator’s profile only from an administrator', async () => {
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'f', profileId: 'admin' },
+          ]),
+        ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+
+        // Taken off: 'w', an administrator, held this worksite.
+        onWorksite = [
+          { userId: 'cond', profileId: 'chef' },
+          { userId: 'w', profileId: 'chef' },
+        ];
+        holders.add('w');
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [{ userId: 'cond', profileId: 'chef' }]),
+        ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+
+      it('reads the team under the lock, and writes this worksite’s rows only — who left, who came', async () => {
+        await service.setWorksiteMembers(conductor, 'ws', [
+          { userId: 'cond', profileId: 'chef' },
+          { userId: 'sec', profileId: 'chef' },
+        ]);
+
+        // Read on the transaction the lock holds, not before it.
+        expect(repo.worksiteMembers).toHaveBeenCalledWith('ws', TX);
+        expect(repo.applyWorksiteMembers).toHaveBeenCalledWith(
+          'org',
+          'ws',
+          { remove: [{ userId: 'f', profileId: 'chef' }], add: [{ userId: 'sec', profileId: 'chef' }] },
+          TX,
+        );
+        // Nothing else of anyone's accesses is rewritten — other worksites included.
+        expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+        expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
+      });
+
+      it('writes nothing when the team does not change', async () => {
+        await service.setWorksiteMembers(conductor, 'ws', [
+          { userId: 'f', profileId: 'chef' },
+          { userId: 'cond', profileId: 'chef' },
+        ]);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+
+      it('refuses a profile that changes the company: 403 from a non-administrator', async () => {
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'f', profileId: 'chef' },
+            { userId: 'sec', profileId: 'hr' },
+          ]),
+        ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+
+      it('checks each new access like any other', async () => {
+        // The worksite is not the company's (or was deleted meanwhile).
+        repo.findWorksiteIds.mockImplementation(async (ids: string[]) => ids.filter((id) => id !== 'ws'));
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'sec', profileId: 'chef' },
+          ]),
+        ).rejects.toBeInstanceOf(UnknownWorksiteException);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+    });
+
+    it('checks a person’s accesses under the lock, on its transaction', async () => {
+      await service.setUserAccesses(admin, 'u', [{ profileId: 'p', allWorksites: false, worksiteIds: [] }]);
+
+      expect(repo.listProfiles).toHaveBeenCalledWith(TX);
+      expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
+      // Nothing read for the check before the lock was held.
+      expect(repo.listProfiles.mock.invocationCallOrder[0]).toBeGreaterThan(
+        repo.underAdministratorsLock.mock.invocationCallOrder[0]!,
+      );
     });
 
     it('lets only an administrator manage an administrator, or make one', async () => {
