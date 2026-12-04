@@ -29,6 +29,7 @@ export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
 export * from './interfaces/contract.interface';
+export * from './interfaces/contract-import.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
 export * from './interfaces/organization.interface';
@@ -76,6 +77,7 @@ export * from './purchases/delivery-rules';
 // The contract schedule (bordereau): items, their value, how tasks share them
 export * from './contract/contract-rules';
 export * from './contract/pk';
+export * from './contract/contract-import';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';

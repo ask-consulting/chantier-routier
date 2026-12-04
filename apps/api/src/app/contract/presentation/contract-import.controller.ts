@@ -1,0 +1,121 @@
+import { Controller, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { FastifyRequest } from 'fastify';
+import {
+  CONTRACT_IMPORT_LIMITS,
+  grantAllows,
+  IAccessGrant,
+  IContractImportPreview,
+  IContractImportResult,
+  Permission,
+} from '@chantia/shared';
+import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { UuidPipe } from '@shared/validation/uuid';
+import { ImportContractItemsCommand, PreviewContractImportQuery } from '../application/contract-import.handlers';
+import { ContractImportFileException } from '../domain/contract-import.exceptions';
+
+type MultipartRequest = FastifyRequest & {
+  file?: (options: {
+    limits: { fileSize: number; files: number; fields: number; parts: number };
+  }) => Promise<{ filename: string; toBuffer: () => Promise<Buffer> } | undefined>;
+};
+
+/**
+ * The one .xlsx of the request, in memory, under the import's own limits —
+ * tighter than the files module's: 2 MB, one file, no field. Its name must end
+ * in .xlsx; what it really is, the reader checks from its first bytes. It is
+ * never stored, nor logged: dropped once read.
+ */
+export async function receiveXlsx(request: MultipartRequest): Promise<Uint8Array> {
+  let part;
+  try {
+    part = await request.file?.({
+      limits: { fileSize: CONTRACT_IMPORT_LIMITS.fileBytes, files: 1, fields: 0, parts: 1 },
+    });
+  } catch {
+    // Not a multipart request, or a field where none is expected.
+    throw new ContractImportFileException('noFile');
+  }
+  if (!part) {
+    throw new ContractImportFileException('noFile');
+  }
+  if (!/\.xlsx$/i.test(part.filename ?? '')) {
+    throw new ContractImportFileException('notXlsx');
+  }
+  try {
+    return await part.toBuffer();
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? '';
+    if (code === 'FST_REQ_FILE_TOO_LARGE') {
+      throw new ContractImportFileException('fileTooLarge');
+    }
+    if (code.startsWith('FST_')) {
+      throw new ContractImportFileException('noFile');
+    }
+    throw error;
+  }
+}
+
+const FILE_BODY = {
+  schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } },
+};
+
+/** A worksite's schedule, from a spreadsheet: looked at first, then imported whole. */
+@ApiTags('Contract')
+@ApiBearerAuth()
+@Controller()
+export class ContractImportController {
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @Post('worksites/:worksiteId/contract-items/import/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.CONTRACT_MANAGE)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @ApiOperation({
+    summary: 'What importing an .xlsx would add — nothing is written',
+    description:
+      'The first sheet, under a header naming N°, désignation, unité, quantité (prix unitaire optional), ' +
+      'in French or Arabic. Prices are read only with `budget:read` on the worksite; without, none is ' +
+      'returned, not even the file’s.',
+  })
+  @ApiResponse({ status: 200, description: 'The lines, and the problems on their rows' })
+  @ApiResponse({ status: 400, description: 'Not an .xlsx, or past a limit: 2 MB, 2 000 rows, 20 columns, 500 characters a cell' })
+  preview(
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Req() request: MultipartRequest,
+  ): Promise<IContractImportPreview> {
+    return receiveXlsx(request).then((bytes) =>
+      this.queryBus.execute(
+        new PreviewContractImportQuery(worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      ),
+    );
+  }
+
+  @Post('worksites/:worksiteId/contract-items/import')
+  @RequirePermissions(Permission.CONTRACT_MANAGE)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @ApiOperation({
+    summary: 'Add the items of an .xlsx after the last one — all of them, or none',
+    description: 'Read and checked again; a single line in error, or a number taken meanwhile, and nothing is written.',
+  })
+  @ApiResponse({ status: 201, description: 'How many items were added' })
+  @ApiResponse({ status: 400, description: 'The file refused, or its lines in error — `field` reads `<row>.<column>`' })
+  async import(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Req() request: MultipartRequest,
+  ): Promise<IContractImportResult> {
+    const bytes = await receiveXlsx(request);
+    return this.commandBus.execute(
+      new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+    );
+  }
+}

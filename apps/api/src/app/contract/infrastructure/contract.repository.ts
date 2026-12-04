@@ -12,9 +12,11 @@ import {
   itemAllocation,
   lineValue,
   taskProgressFromQuantities,
+  IContractImportLine,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
+import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
 import { ContractPort, ShareRef } from '../domain/contract.port';
 import { QuantityEntryData } from '../domain/quantity-entry';
 
@@ -195,6 +197,45 @@ export class ContractRepository implements ContractPort {
         new Map(),
       ),
     );
+  }
+
+  async itemNumbers(worksiteId: string): Promise<Set<string>> {
+    const items = await this.prisma.contractItem.findMany({ where: { worksiteId }, select: { number: true } });
+    return new Set(items.map((item) => item.number));
+  }
+
+  async createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
+      let position = last._max.position ?? 0;
+      // One by one, to say which line a number taken meanwhile is on: the
+      // partial unique index is the judge, and the transaction undoes the rest.
+      for (const line of lines) {
+        position += 1;
+        try {
+          await tx.contractItem.create({
+            data: {
+              organizationId,
+              worksiteId,
+              number: line.number,
+              label: line.label,
+              unit: line.unit,
+              unitPrice: BigInt(line.unitPrice ?? 0),
+              contractQuantity: line.contractQuantity,
+              position,
+            },
+          });
+        } catch (error) {
+          if (isNumberClash(error)) {
+            throw new ContractImportRejectedException([
+              { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
+            ]);
+          }
+          throw error;
+        }
+      }
+      return lines.length;
+    });
   }
 
   async updateItem(

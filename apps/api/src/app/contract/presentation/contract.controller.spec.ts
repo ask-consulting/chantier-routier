@@ -111,6 +111,8 @@ const port = {
   findShare: vi.fn(async (..._args: unknown[]): Promise<typeof shareRef | null> => shareRef),
   recordQuantity: vi.fn(async (..._args: unknown[]) => entry),
   listQuantities: vi.fn(async (..._args: unknown[]) => [entry]),
+  itemNumbers: vi.fn(async (..._args: unknown[]) => new Set<string>()),
+  createItems: vi.fn(async (..._args: unknown[]) => 0),
 } satisfies ContractPort;
 
 function controller(): ContractController {

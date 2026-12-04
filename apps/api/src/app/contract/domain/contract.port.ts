@@ -5,6 +5,7 @@ import {
   ITaskContractItem,
   ITaskContractItemShare,
   IUpdateContractItem,
+  IContractImportLine,
 } from '@chantia/shared';
 import { QuantityEntryData } from './quantity-entry';
 
@@ -30,6 +31,13 @@ export interface ContractPort {
   findItem(id: string): Promise<IContractItem | null>;
   /** Placed after the worksite's last item. Throws on a number already taken. */
   createItem(organizationId: string, worksiteId: string, data: ICreateContractItem): Promise<IContractItem>;
+  /** The numbers the worksite's schedule already uses. */
+  itemNumbers(worksiteId: string): Promise<Set<string>>;
+  /**
+   * The lines of an imported file, after the last item, all or none. A number
+   * taken in the meantime refuses the whole import, on that line's row.
+   */
+  createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number>;
   /**
    * Throws on a number already taken. With `frozenOnceMeasured`, writes only if
    * no quantity is recorded against the item, in the same statement: `null`

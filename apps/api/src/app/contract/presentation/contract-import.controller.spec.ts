@@ -1,0 +1,161 @@
+import multipart from '@fastify/multipart';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { Reflector } from '@nestjs/core';
+import Fastify from 'fastify';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { baseGrant, MAX_FILE_BYTES, Permission, UserRole, type IAccessGrant } from '@chantia/shared';
+import { PERMISSIONS_KEY } from '@shared/auth/require-permissions.decorator';
+import {
+  ImportContractItemsCommand,
+  ImportContractItemsHandler,
+  PreviewContractImportHandler,
+  PreviewContractImportQuery,
+} from '../application/contract-import.handlers';
+import { ContractImportFileException, ContractImportRejectedException } from '../domain/contract-import.exceptions';
+import type { ContractPort } from '../domain/contract.port';
+import { xlsx } from '../infrastructure/xlsx-fixtures';
+import { XlsxSheetReader } from '../infrastructure/xlsx-sheet-reader';
+import { ContractImportController, receiveXlsx } from './contract-import.controller';
+
+/** A multipart body by hand: the parts given, in order. */
+function multipartBody(parts: ({ field: string; value: string } | { file: string; bytes: Uint8Array })[]) {
+  const boundary = '----chantia-test';
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    chunks.push(Buffer.from(`--${boundary}\r\n`));
+    if ('field' in part) {
+      chunks.push(Buffer.from(`Content-Disposition: form-data; name="${part.field}"\r\n\r\n${part.value}\r\n`));
+    } else {
+      chunks.push(
+        Buffer.from(
+          `Content-Disposition: form-data; name="file"; filename="${part.file}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+        ),
+        Buffer.from(part.bytes),
+        Buffer.from('\r\n'),
+      );
+    }
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { payload: Buffer.concat(chunks), headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+}
+
+/**
+ * The receiving end on a real Fastify, registered as `main.ts` registers it —
+ * the files module's wider limits included — so that the import's own limits
+ * are seen to hold over them.
+ */
+describe('receiveXlsx, on a real multipart request', () => {
+  const app = Fastify();
+
+  beforeAll(async () => {
+    await app.register(multipart, {
+      limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 1, fieldSize: 1024, parts: 2 },
+    });
+    app.post('/import', async (request, reply) => {
+      try {
+        const bytes = await receiveXlsx(request as never);
+        return reply.send({ bytes: bytes.length });
+      } catch (error) {
+        if (error instanceof ContractImportFileException) {
+          return reply.status(400).send({ problem: error.problem });
+        }
+        throw error;
+      }
+    });
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const send = (parts: Parameters<typeof multipartBody>[0]) =>
+    app.inject({ method: 'POST', url: '/import', ...multipartBody(parts) }).then((response) => response.json());
+
+  it('takes one .xlsx, whole', async () => {
+    const bytes = xlsx([['N°']]);
+    expect(await send([{ file: 'bordereau.XLSX', bytes }])).toEqual({ bytes: bytes.length });
+  });
+
+  it('refuses past 2 MB, though the files module would take 10', async () => {
+    expect(await send([{ file: 'gros.xlsx', bytes: new Uint8Array(2 * 1024 * 1024 + 1) }])).toEqual({
+      problem: 'fileTooLarge',
+    });
+  });
+
+  it('refuses another name, whatever its content', async () => {
+    expect(await send([{ file: 'bordereau.csv', bytes: xlsx([['N°']]) }])).toEqual({ problem: 'notXlsx' });
+    expect(await send([{ file: 'bordereau.xlsx.exe', bytes: xlsx([['N°']]) }])).toEqual({ problem: 'notXlsx' });
+  });
+
+  it('refuses a field sent along, and a request without a file', async () => {
+    expect(await send([{ field: 'kind', value: 'x' }, { file: 'b.xlsx', bytes: xlsx([['N°']]) }])).toEqual({
+      problem: 'noFile',
+    });
+    expect(await send([])).toEqual({ problem: 'noFile' });
+  });
+});
+
+const HEADER = ['N°', 'Désignation', 'Unité', 'Quantité', 'P.U.'];
+
+describe('ContractImportController', () => {
+  const port = {
+    itemNumbers: vi.fn(async (..._args: unknown[]) => new Set(['9'])),
+    createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => lines.length),
+  };
+  const reader = new XlsxSheetReader();
+  const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
+    [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader)],
+    [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader)],
+  ]);
+  const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
+  const controller = new ContractImportController(bus as unknown as CommandBus, bus as unknown as QueryBus);
+  const request = (bytes: Uint8Array) => ({
+    file: async () => ({ filename: 'b.xlsx', toBuffer: async () => Buffer.from(bytes) }),
+  });
+  const manager: IAccessGrant = baseGrant(UserRole.SITE_MANAGER, 'all');
+  const blind: IAccessGrant = {
+    accesses: [{ permissions: [Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE], allWorksites: true, worksiteIds: [] }],
+  };
+
+  it('previews the lines, prices included for whoever sees them', async () => {
+    const preview = await controller.preview(manager, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    expect(preview.lines).toEqual([{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000 }]);
+  });
+
+  it('previews no price — not even the file’s — for whoever does not see the worksite’s', async () => {
+    const preview = await controller.preview(blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    expect(preview.lines[0]).not.toHaveProperty('unitPrice');
+    expect(preview.pricesIgnored).toBe(true);
+  });
+
+  it('imports nothing when a single line is in error, and says it on its row', async () => {
+    port.createItems.mockClear();
+    const refused = controller.import(
+      'org-1',
+      manager,
+      'ws-1',
+      request(xlsx([HEADER, ['1', 'Grave', 'm3', 10], ['9', 'Déjà là', 'm3', 1]])) as never,
+    );
+    await expect(refused).rejects.toBeInstanceOf(ContractImportRejectedException);
+    await expect(refused).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: '3.number', code: 'contractImport.errors.numberTaken' })],
+    });
+    expect(port.createItems).not.toHaveBeenCalled();
+  });
+
+  it('imports every line otherwise, prices left out without the right', async () => {
+    const result = await controller.import('org-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    expect(result).toEqual({ created: 1 });
+    expect(port.createItems).toHaveBeenLastCalledWith('org-1', 'ws-1', [
+      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10 },
+    ]);
+  });
+
+  it('asks contract:manage on the worksite of the path, as a typed item does', () => {
+    const reflector = new Reflector();
+    for (const route of [ContractImportController.prototype.preview, ContractImportController.prototype.import]) {
+      expect(reflector.get(PERMISSIONS_KEY, route)).toEqual([Permission.CONTRACT_MANAGE]);
+    }
+  });
+});
