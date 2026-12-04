@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
+  ScheduleClosedException,
   ShareMeasuredException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
@@ -70,6 +71,8 @@ beforeEach(() => {
   prisma.quantityEntry.groupBy.mockResolvedValue([]);
   tx.quantityEntry.groupBy.mockResolvedValue([]);
   tx.taskContractItem.findMany.mockResolvedValue([]);
+  // An open worksite, unless a test says otherwise.
+  tx.$queryRaw.mockReset().mockResolvedValue([{ status: 'in_progress' }]);
 });
 
 describe('ContractRepository', () => {
@@ -90,12 +93,40 @@ describe('ContractRepository', () => {
   });
 
   it('places a new item after the last one, deleted ones included', async () => {
-    prisma.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
-    prisma.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
+    tx.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
+    tx.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
     await repository.createItem('org-1', 'ws-1', { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 42_000, contractQuantity: 1000 });
 
-    expect(prisma.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
-    expect(prisma.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+    expect(tx.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
+    expect(tx.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+  });
+
+  it('adds no item, typed or imported, and records no quantity on a completed worksite — read under its lock', async () => {
+    const closed = () => tx.$queryRaw.mockResolvedValueOnce([{ status: 'completed' }]);
+    const line = { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 };
+
+    closed();
+    await expect(
+      repository.createItem('org-1', 'ws-1', { number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 }),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'number', code: 'form.errors.scheduleClosed' })] });
+    closed();
+    await expect(repository.createItems('org-1', 'ws-1', [line])).rejects.toBeInstanceOf(ScheduleClosedException);
+    closed();
+    await expect(
+      repository.recordQuantity(
+        'org-1',
+        { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null },
+        { doneOn: '2026-12-04', quantity: 1, pkStartM: null, pkEndM: null, note: null },
+        'u-1',
+      ),
+    ).rejects.toBeInstanceOf(WorksiteCompletedException);
+
+    const lock = (tx.$queryRaw.mock.calls[0]?.[0] as string[]).join('?');
+    expect(lock).toContain('"worksites"');
+    expect(lock).toContain('"organization_id"');
+    expect(lock).toContain('FOR SHARE');
+    expect(tx.contractItem.create).not.toHaveBeenCalled();
+    expect(tx.quantityEntry.create).not.toHaveBeenCalled();
   });
 
   it('says a number is taken, by the index or by its columns — and nothing else', async () => {

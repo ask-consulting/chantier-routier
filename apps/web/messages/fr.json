@@ -266,7 +266,8 @@
       "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
       "pkOrder": "Le PK de fin doit être après celui du début.",
       "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
-      "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier."
+      "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier.",
+      "scheduleClosed": "Ce chantier est terminé : on n'ajoute plus d'articles à son bordereau."
     }
   },
   "login": {

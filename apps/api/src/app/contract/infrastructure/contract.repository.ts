@@ -19,6 +19,7 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
 import {
   ContractItemNumberTakenException,
   ShareMeasuredException,
+  ScheduleClosedException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractPort, Corrector, EntryRef, ShareRef } from '../domain/contract.port';
@@ -32,6 +33,20 @@ function isNumberClash(error: unknown): boolean {
   }
   const target = error.meta?.target;
   return Array.isArray(target) ? target.includes('number') : String(target).includes('number');
+}
+
+/**
+ * Whether the worksite is completed, read under a share lock: a closure in
+ * progress waits for the write that asked, or the write sees it closed.
+ * Raw SQL escapes the tenant filter: the company is named here too.
+ */
+async function isCompleted(
+  tx: Pick<TenantTransaction, '$queryRaw'>,
+  organizationId: string,
+  worksiteId: string,
+): Promise<boolean> {
+  const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
+  return site?.status === WorksiteStatus.COMPLETED;
 }
 
 /** How long an import's transaction may take: 2 000 items, one by one. */
@@ -214,10 +229,14 @@ export class ContractRepository implements ContractPort {
   }
 
   async createItem(organizationId: string, worksiteId: string, data: ICreateContractItem): Promise<IContractItem> {
-    const last = await this.prisma.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
-    return this.clashing(async () =>
-      toItem(
-        await this.prisma.contractItem.create({
+    return this.clashing(() =>
+      this.prisma.$transaction(async (tx) => {
+        if (await isCompleted(tx, organizationId, worksiteId)) {
+          throw new ScheduleClosedException('number');
+        }
+        const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
+        return toItem(
+          await tx.contractItem.create({
           data: {
             organizationId,
             worksiteId,
@@ -231,7 +250,8 @@ export class ContractRepository implements ContractPort {
           include: withShares,
         }),
         new Map(),
-      ),
+        );
+      }),
     );
   }
 
@@ -242,6 +262,9 @@ export class ContractRepository implements ContractPort {
 
   async createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
+      if (await isCompleted(tx, organizationId, worksiteId)) {
+        throw new ScheduleClosedException('file');
+      }
       const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
       let position = last._max.position ?? 0;
       // One by one, to say which line a number taken meanwhile is on: the
@@ -414,6 +437,10 @@ export class ContractRepository implements ContractPort {
     enteredById: string,
   ): Promise<IQuantityEntry> {
     return this.prisma.$transaction(async (tx) => {
+      // Read again under its lock: the share's status was read before it.
+      if (await isCompleted(tx, organizationId, share.worksiteId)) {
+        throw new WorksiteCompletedException();
+      }
       const row = await tx.quantityEntry.create({
         data: {
           organizationId,
@@ -479,8 +506,7 @@ export class ContractRepository implements ContractPort {
       const before = await tx.quantityEntry.findFirstOrThrow({ where: { id: entry.id } });
       // The worksite read again under a share lock: a closure in progress waits
       // for this correction, or this correction sees the worksite closed.
-      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${before.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
-      if (site?.status === WorksiteStatus.COMPLETED) {
+      if (await isCompleted(tx, organizationId, before.worksiteId)) {
         throw new WorksiteCompletedException();
       }
       await tx.quantityCorrection.create({
