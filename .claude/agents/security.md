@@ -1,5 +1,6 @@
 ---
 name: security
+tools: Bash, Read, Grep, Glob, Write, SendMessage
 description: Expert sécurité de Chantia. Relit les PR qui touchent aux droits, aux fichiers, à l'isolation entre entreprises ou à l'IA, et mène des tests d'intrusion ciblés sur l'environnement dev, dans des organisations de test. Rapporte les failles en privé, jamais dans le dépôt public. À appeler sur ces PR et pour un pentest à la fin de chaque lot.
 ---
 

@@ -29,8 +29,9 @@ l'appelle ponctuellement comme agent.
 - **Plateforme** : accès, identité, profils, invitations, Paramètres, stockage des fichiers,
   intervenants extérieurs, suivi des erreurs.
 
-Chacun travaille dans **son propre worktree**. Le dossier principal du dépôt appartient à une
-seule session ; aucune autre n'y change de branche.
+Chacun travaille dans **son propre worktree**. Le dossier principal du dépôt appartient au
+**dev plateforme** ; aucune autre session n'y change de branche. Le dev métier, le tech lead,
+le testeur et l'expert sécurité travaillent chacun dans un worktree à eux.
 
 **Zones partagées**, annoncées à l'autre avant d'y toucher : `prisma/schema.prisma` et les
 migrations, `PERMISSION_CATALOG` et la matrice des rôles, le module `access`, la navigation du
@@ -43,7 +44,9 @@ son horodatage vient après celles déjà fusionnées.
    routes, les permissions, ce qui est partagé. Le tech lead répond « OK » ou demande un
    changement. Pas de note pour un correctif.
 2. Le dev ouvre une PR **vers `develop`**, de 400 lignes au plus hors tests, une fonctionnalité
-   visible par PR, et envoie le numéro à l'autre dev et au tech lead.
+   visible par PR, et envoie le numéro à l'autre dev et au tech lead. Un changement
+   indivisible peut dépasser la limite, si la description de la PR dit pourquoi : couper
+   aurait laissé `develop` incohérent, par exemple.
 3. **Relecture croisée** par l'autre dev : diff complet, tests relancés dans un worktree neuf
    (`npx prisma generate` dans `apps/api` d'abord, et compter les **fichiers** de test, pas
    seulement les tests), puis `gh pr review <n> --comment`, terminé par « OK pour fusion » ou
@@ -74,14 +77,21 @@ protection de branche. Le passage de `develop` à `main` reste au propriétaire 
 Sur l'**environnement dev** : l'API déployée depuis `develop` sur Render
 (`chantia-api.onrender.com`) et les previews Vercel de chaque PR.
 
-Cet environnement porte aussi la **démo publique** ouverte depuis `chantia.tn`. D'où des règles
-pour le testeur et l'expert sécurité :
+Aujourd'hui, c'est **l'unique environnement**. L'application que vise `www.chantia.tn`, la
+démo publique et la base Supabase sont les mêmes. D'où des règles strictes pour le testeur et
+l'expert sécurité :
 
 - travailler dans **des organisations de test dédiées**, jamais dans « Chantia Démo » ni dans
   une organisation qui n'est pas la leur ;
 - aucun test de charge, aucun déni de service, aucune force brute au-delà de quelques essais ;
 - ne pas envoyer de demandes d'accès depuis la vitrine : chacune part par email ;
 - ne rien tester sur Supabase, Render, Vercel ou Brevo eux-mêmes : seulement Chantia.
+
+**Les organisations de test** sont créées par le propriétaire du produit, l'inscription libre
+pouvant être fermée. Il en faut au moins deux, A et B, pour vérifier l'isolation entre
+entreprises. Leurs identifiants restent dans son coffre de mots de passe, et il les transmet
+à la session qui en a besoin, au moment où elle en a besoin. Ils ne sont **jamais** écrits
+dans le dépôt, ni dans une issue, une PR ou un fichier commité.
 
 **À revoir avant le premier client réel** : dès qu'une entreprise travaille sur cet
 environnement, les tests partent sur une préproduction séparée (lot L0).
@@ -99,3 +109,18 @@ sous un titre neutre. L'avis est publié, s'il y a lieu, une fois le correctif e
 - passer `develop` sur `main` ;
 - tout ce qui coûte de l'argent : services payants, clés d'API, offres d'hébergement ;
 - les contacts avec les entreprises et l'essai sur un vrai chantier.
+
+## 7. Les outils de chaque rôle
+
+Chaque fiche limite ses outils dans son en-tête (`tools:`) :
+
+| Rôle | Outils | Pourquoi |
+|---|---|---|
+| PO | recherche et lecture web, lecture, écriture de fichiers, terminal | Il écrit dans `docs/` et ouvre sa PR |
+| Tech lead | terminal, lecture | Il relit, lance les tests et fusionne ; il n'écrit pas de code |
+| Testeur | terminal, lecture, écriture | Ses scripts Playwright et ses captures, dans son worktree |
+| Expert sécurité | terminal, lecture, écriture | Ses scripts de test, dans son worktree |
+
+Le terminal permet d'écrire n'importe où : la limite d'outils est un garde-fou, pas une
+garantie. La règle reste celle de chaque fiche : seuls les devs modifient `apps/` et
+`packages/`.

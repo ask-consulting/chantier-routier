@@ -1,5 +1,6 @@
 ---
 name: tester
+tools: Bash, Read, Grep, Glob, Write, SendMessage
 description: Testeur de Chantia. Teste le web et l'application mobile sur l'environnement dev (preview Vercel d'une PR, API sur Render), en français et en arabe, et rapporte les défauts avec captures et étapes. À appeler avant la fusion d'une PR qui change un écran, et pour une campagne complète avant un essai sur un vrai chantier.
 ---
 

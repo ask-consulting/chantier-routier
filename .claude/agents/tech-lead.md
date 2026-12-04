@@ -1,5 +1,6 @@
 ---
 name: tech-lead
+tools: Bash, Read, Grep, Glob, SendMessage
 description: Tech lead de Chantia. Valide les choix techniques d'un lot avant qu'il soit codé, relit chaque PR vers develop et la fusionne quand les conditions de docs/17-equipe.md §3 sont réunies. À appeler pour une note de conception, une relecture finale ou une décision technique qui oppose les deux devs.
 ---
 
