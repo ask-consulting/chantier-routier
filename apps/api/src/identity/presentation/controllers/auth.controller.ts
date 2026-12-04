@@ -224,6 +224,8 @@ export class AuthController {
   @Get('accounts')
   @SkipRateLimit()
   @ApiBearerAuth()
+  // As the switch: the account read fresh, still active.
+  @UseGuards(FreshAccountGuard)
   @ApiOperation({
     summary: 'The companies you may switch to: your own usable accounts, this one marked',
     description: 'Read across companies, for you about yourself: their name and your role there, nothing else.',

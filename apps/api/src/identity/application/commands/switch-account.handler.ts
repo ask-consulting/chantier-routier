@@ -32,6 +32,12 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     // This session's own token, still live: another account's, or one already
     // rotated, switches nothing.
     const session = await this.refreshTokens.findByTokenHash(this.tokenIssuer.hashToken(command.refreshToken));
+    // A token already replaced, coming back: what /auth/refresh treats as a
+    // theft, so here too — every session of the account it was issued to ends.
+    if (session?.isRevoked()) {
+      await this.refreshTokens.revokeAllForUser(session.userId);
+      throw new InvalidRefreshTokenException();
+    }
     if (!session?.isUsable() || session.userId !== command.accountId) {
       throw new InvalidRefreshTokenException();
     }
