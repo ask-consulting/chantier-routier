@@ -1,11 +1,21 @@
+import { Permission, type IAccessGrant, type IWorker } from '@chantia/shared';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IWorker } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { WorkerListPage } from './worker-list-page';
 import { WorkerList } from './worker-table';
+
+/** The budget read on every worksite by default: the rate is shown and set. */
+const grant: IAccessGrant | null = {
+  accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }],
+};
+vi.mock('@/features/auth', () => ({
+  Can: ({ children }: { children: React.ReactNode }) => children,
+  usePermission: () => true,
+  useAccessGrant: () => grant,
+}));
 
 /**
  * The workers screen, driven through its own components.
@@ -20,10 +30,6 @@ import { WorkerList } from './worker-table';
  *      can act on.
  */
 
-vi.mock('@/features/auth', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => children,
-  usePermission: () => true,
-}));
 
 const karim: IWorker = {
   id: 'worker-1',

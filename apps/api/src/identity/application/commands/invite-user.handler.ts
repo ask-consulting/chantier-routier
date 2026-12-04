@@ -3,6 +3,7 @@ import { CommandHandler, EventBus, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
 import { UserRole } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -13,7 +14,11 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import { EmailAlreadyUsedException, ExternalWithoutAccessException } from '../../domain/exceptions/identity.exceptions';
+import {
+  EmailAlreadyUsedException,
+  ExternalWithoutAccessException,
+  UnknownWorkerException,
+} from '../../domain/exceptions/identity.exceptions';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
 import { UserInvitedEvent } from '../events/user-invited.event';
 import { InviteUserCommand } from './invite-user.command';
@@ -52,6 +57,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     private readonly invitationIssuer: InvitationIssuer,
     private readonly events: EventBus,
     @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+    @Inject(WORKER_LOOKUP) private readonly workers: WorkerLookup,
   ) {}
 
   async execute(command: InviteUserCommand): Promise<IssuedInvitation> {
@@ -79,6 +85,11 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
       role: external ? undefined : data.role,
       accesses: data.accesses,
     });
+    // A worker of this company, or none: another company's id reads as unknown.
+    // An outside party gets no worker at all, whatever was sent.
+    if (!external && data.workerId && !(await this.workers.isCompanyWorker(data.workerId))) {
+      throw new UnknownWorkerException();
+    }
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
       await this.access.check(data.accesses, { external });

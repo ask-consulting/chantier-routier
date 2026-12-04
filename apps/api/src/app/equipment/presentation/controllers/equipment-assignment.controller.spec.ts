@@ -124,4 +124,24 @@ describe('EquipmentCatalogController', () => {
 
     expect(catalog).toEqual([{ code: 'compaction' }]);
   });
+
+  it('gives an assignment’s cost on its own worksite, the machine’s pricing only with the budget everywhere', async () => {
+    const { controller } = build();
+    const dto = new GetEquipmentAssignmentsDto();
+
+    const [here] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), dto)).items;
+    const [elsewhere] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-2']), dto)).items;
+
+    expect(here.cost).toBe(4_500);
+    expect(JSON.parse(JSON.stringify(here))).not.toHaveProperty('pricing');
+    expect(here.worksite).toEqual({ id: 'ws-1', code: 'RN1', name: 'Réfection RN1' });
+    const wire = JSON.parse(JSON.stringify(elsewhere)) as Record<string, unknown>;
+    expect(wire).not.toHaveProperty('cost');
+    expect(wire).not.toHaveProperty('pricing');
+    // Busy elsewhere, on a worksite this reader does not see: its id, not its name.
+    expect(elsewhere.worksite).toEqual({ id: 'ws-1', code: '', name: '' });
+
+    const moved = await controller.update(baseGrant(UserRole.SITE_MANAGER, ['ws-2']), 'as-1', { notes: 'x' });
+    expect(JSON.parse(JSON.stringify(moved))).not.toHaveProperty('cost');
+  });
 });

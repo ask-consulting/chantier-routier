@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Permission, type IWorker } from '@chantia/shared';
 import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
-import { Can } from '@/features/auth';
+import { usePermission } from '@/features/auth';
 import { useWorkers } from '../api/worker.queries';
 import { useWorkerFilters, type ActiveFilter } from '../model/use-worker-filters';
 import { WorkerList } from './worker-table';
@@ -22,6 +22,7 @@ import { WorkerDrawer } from './worker-drawer';
  */
 export function WorkerListPage() {
   const t = useTranslations('workers');
+  const mayCreate = usePermission(Permission.WORKER_MANAGE);
   const filters = useWorkerFilters();
   // `null` creates; a worker edits. Kept in one slot, not two booleans, so the
   // drawer can never be asked to both create and edit at once.
@@ -48,14 +49,15 @@ export function WorkerListPage() {
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
           {data && <span className="text-sm text-fg-muted">{data.total}</span>}
         </div>
-        {/* Hidden for anyone who may read the payroll but not manage it. The
-          * API enforces the same rule; this only spares a pointless 403. */}
-        <Can permission={Permission.WORKER_MANAGE}>
+        {/* Hidden for anyone who may read the payroll but not manage it, or
+          * not set the rate a new worker needs. The API enforces the same
+          * rule; this only spares a pointless 403. */}
+        {mayCreate && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             <CreateIcon className="size-4 shrink-0" aria-hidden />
             {t('create')}
           </Button>
-        </Can>
+        )}
       </header>
 
       {/* Remounted per target (`worker-1`, or `create`) so the form always
@@ -113,11 +115,11 @@ export function WorkerListPage() {
           // An empty state without a way out is a dead end — and here the way
           // out is the very action the screen exists for.
           action={
-            <Can permission={Permission.WORKER_MANAGE}>
+            mayCreate ? (
               <Button variant="primary" onClick={() => setCreating(true)}>
                 {t('create')}
               </Button>
-            </Can>
+            ) : undefined
           }
         />
       )}

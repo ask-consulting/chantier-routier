@@ -1,4 +1,4 @@
-import { IAssignTaskWorker, IAttachWorksiteWorker, IChangeRate } from '@chantia/shared';
+import { IAccessGrant, IAssignTaskWorker, IAttachWorksiteWorker, IChangeRate } from '@chantia/shared';
 
 export class GetTaskTeamQuery {
   constructor(
@@ -13,6 +13,8 @@ export class AssignTaskWorkerCommand {
     public readonly organizationId: string,
     public readonly taskId: string,
     public readonly data: IAssignTaskWorker,
+    /** What the caller may read: the rate is money (see `teamMoney`). */
+    public readonly grant: IAccessGrant,
     /** Written in the worker's rate history. */
     public readonly changedById: string | null = null,
   ) {}
@@ -39,6 +41,8 @@ export class AttachWorksiteWorkerCommand {
     public readonly organizationId: string,
     public readonly worksiteId: string,
     public readonly data: IAttachWorksiteWorker,
+    /** What the caller may read: the rate is money (see `teamMoney`). */
+    public readonly grant: IAccessGrant,
     /** Written in the worker's rate history. */
     public readonly changedById: string | null = null,
   ) {}

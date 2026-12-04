@@ -6,12 +6,12 @@ import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/pris
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
-import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
+import { EmailAlreadyUsedException, WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
-import { isUniqueViolationOn } from '../persistence/prisma-error';
+import { isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
 
 @Injectable()
 export class UserRepository implements UserRepositoryPort {
@@ -74,6 +74,9 @@ export class UserRepository implements UserRepositoryPort {
       if (isUniqueViolationOn(error, 'email')) {
         throw new EmailAlreadyUsedException(user.email);
       }
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
       throw error;
     }
   }
@@ -86,6 +89,21 @@ export class UserRepository implements UserRepositoryPort {
    * from what the account really was.
    */
   async change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User> {
+    try {
+      return await this.write(id, changes, underLock);
+    } catch (error) {
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
+      throw error;
+    }
+  }
+
+  private async write(
     id: string,
     changes: AccountChanges,
     underLock?: (current: User, tx: Transaction) => Promise<void>,

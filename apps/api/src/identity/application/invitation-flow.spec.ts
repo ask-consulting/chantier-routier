@@ -63,7 +63,7 @@ function pendingInvitation(): Invitation {
 }
 
 function setup(options: { invitation?: Invitation | null; user?: User | null; callerIsAdmin?: boolean } = {}) {
-  const revokeOutstandingFor = vi.fn(async (..._args: unknown[]) => {});
+  const revokeOutstandingFor = vi.fn(async (..._args: unknown[]) => 1);
   const invitations = {
     findById: vi.fn(async (..._args: unknown[]) =>
       options.invitation === undefined ? pendingInvitation() : options.invitation,
@@ -194,6 +194,17 @@ describe('CancelInvitationHandler', () => {
 
     await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
+    );
+  });
+});
+
+describe('an invitation accepted at the same instant', () => {
+  it('is not cancelled: nothing was left outstanding, and the screen says so', async () => {
+    const { cancel, revokeOutstandingFor } = setup();
+    revokeOutstandingFor.mockResolvedValueOnce(0);
+
+    await expect(cancel.execute(new CancelInvitationCommand('inv-1', ORG, 'admin-1'))).rejects.toBeInstanceOf(
+      InvitationNotPendingException,
     );
   });
 });
