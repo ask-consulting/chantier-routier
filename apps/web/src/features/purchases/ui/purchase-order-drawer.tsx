@@ -9,6 +9,7 @@ import { toStoredAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useIssuePurchaseOrder, useSupplierOptions } from '../api/purchase.queries';
+import { today, typed } from './typed';
 
 export type MaterialPickerComponent = ComponentType<{
   value: string;
@@ -26,13 +27,6 @@ interface Line {
 let nextKey = 0;
 const emptyLine = (): Line => ({ key: ++nextKey, materialId: '', unit: null, quantity: '', price: '' });
 
-/** A number as typed — a comma or a point — or `null` when it is not one above `min`. */
-function typed(value: string, min: number): number | null {
-  const number = Number(value.trim().replace(',', '.'));
-  return value.trim() !== '' && Number.isFinite(number) && number >= min ? number : null;
-}
-
-const today = (): string => new Date().toISOString().slice(0, 10);
 
 /**
  * A new order: a supplier, dates, and its lines. Each line's total is
