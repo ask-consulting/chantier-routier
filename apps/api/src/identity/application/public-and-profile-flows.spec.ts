@@ -73,7 +73,7 @@ describe('registering', () => {
       organization,
       owner,
     }));
-    const issueFor = vi.fn(async () => ({ accessToken: 'token' }));
+    const issueFor = vi.fn(async (..._args: unknown[]) => ({ accessToken: 'token' }));
     const handler = new RegisterHandler(
       { createWithOwner } as unknown as OrganizationRepositoryPort,
       usersWith(...accounts).port,

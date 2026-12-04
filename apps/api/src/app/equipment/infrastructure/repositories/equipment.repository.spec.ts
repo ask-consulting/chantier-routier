@@ -42,10 +42,10 @@ function row(overrides: Record<string, unknown> = {}) {
 function setup(upsertError?: unknown) {
   const prisma = {
     equipment: {
-      findMany: vi.fn(async () => [row()]),
-      count: vi.fn(async () => 1),
-      findUnique: vi.fn(async () => row()),
-      upsert: vi.fn(async () => {
+      findMany: vi.fn(async (..._args: unknown[]) => [row()]),
+      count: vi.fn(async (..._args: unknown[]) => 1),
+      findUnique: vi.fn(async (..._args: unknown[]) => row()),
+      upsert: vi.fn(async (..._args: unknown[]) => {
         if (upsertError) throw upsertError;
         return row();
       }),

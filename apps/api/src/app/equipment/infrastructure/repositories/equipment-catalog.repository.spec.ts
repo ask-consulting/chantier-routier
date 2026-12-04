@@ -4,9 +4,9 @@ import { EquipmentCatalogRepository } from './equipment-catalog.repository';
 
 function setup(type: { defaultUsefulLifeMonths: number } | null = { defaultUsefulLifeMonths: 60 }) {
   const prisma = {
-    equipmentType: { findUnique: vi.fn(async () => type) },
+    equipmentType: { findUnique: vi.fn(async (..._args: unknown[]) => type) },
     equipmentCategory: {
-      findMany: vi.fn(async () => [
+      findMany: vi.fn(async (..._args: unknown[]) => [
         {
           id: 'compaction-id',
           code: 'compaction',

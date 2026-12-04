@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { baseGrant, DEFAULT_WORK_HOURS, PayMode, UserRole } from '@chantia/shared';
+import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AttendanceDayLockedException,
@@ -20,6 +20,7 @@ import {
   GetAttendanceDayQuery,
   RecordAttendanceCommand,
   ValidateAttendanceDayCommand,
+  Caller,
 } from './attendance.messages';
 
 const port = {
@@ -95,7 +96,7 @@ beforeEach(() => {
 
 describe('the roll call of a day', () => {
   const handler = new GetAttendanceDayHandler(port);
-  const read = (caller = FOREMAN) => handler.execute(new GetAttendanceDayQuery(caller, 'ws', DAY));
+  const read = (caller: Caller = FOREMAN) => handler.execute(new GetAttendanceDayQuery(caller, 'ws', DAY));
 
   it('lists everybody assigned, untapped, with the task the day would be costed on', async () => {
     const day = await read();
@@ -176,7 +177,7 @@ describe('tapping a worker', () => {
   const handler = new RecordAttendanceHandler(port);
   const record = (
     workerId: string,
-    data: { present: boolean; hours?: number; taskId?: string | null },
+    data: IRecordAttendance,
     options: { date?: string; mayCorrect?: boolean } = {},
   ) =>
     handler.execute(
