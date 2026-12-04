@@ -23,16 +23,6 @@ export class PriceWithoutBudgetException extends DomainException {
   }
 }
 
-/** Worth more than can be added up to the millime: a typing error, surely. */
-export class ItemValueTooLargeException extends DomainException {
-  readonly kind: DomainErrorKind = 'invalid-input';
-
-  constructor() {
-    const message = 'Quantity × price is beyond what can be counted to the millime';
-    super(message, [{ field: 'contractQuantity', code: 'form.errors.valueTooLarge', message }]);
-  }
-}
-
 /** Two current items of one worksite never share a number. */
 export class ContractItemNumberTakenException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
@@ -90,7 +80,7 @@ export class DuplicateContractItemShareException extends DomainException {
 export class InvalidQuantityEntryException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 
-  constructor(field: 'doneOn' | 'pkStartM' | 'pkEndM', code: string, message: string) {
+  constructor(field: 'doneOn' | 'pkStartM' | 'pkEndM' | 'reason', code: string, message: string) {
     super(message, [{ field, code, message }]);
   }
 }

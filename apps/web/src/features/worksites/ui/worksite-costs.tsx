@@ -47,6 +47,9 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
       </dd>
       <dt className="text-fg-muted">{t('budget')}</dt>
       <dd className="text-end tabular-nums">{formatAmount(data.totalBudget, locale, 3)}</dd>
+      {data.unratedDays > 0 && (
+        <p className="col-span-2 pt-1 text-xs text-fg-muted">{t('unratedDays', { count: data.unratedDays })}</p>
+      )}
       {data.variance !== null && (
         <>
           <dt className="text-fg-muted">{t('variance')}</dt>

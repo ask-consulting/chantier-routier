@@ -52,6 +52,7 @@
     "status": "الحالة",
     "budget": "الميزانية",
     "variance": "الفارق",
+    "unratedDays": "{count, plural, one {# نهار مسجّل بلا أجر: اليد العاملة محسوبة أقل.} other {# أيام مسجّلة بلا أجر: اليد العاملة محسوبة أقل.}}",
     "loadError": "تعذّر تحميل الأوراش: {reason}",
     "unknownError": "خطأ غير معروف",
     "emptyTitle": "لا يوجد أي ورش حالياً",
@@ -372,6 +373,7 @@
     "qualification": "المؤهل",
     "hourlyRate": "الأجر بالساعة",
     "hourlyRateValue": "{amount} / سا",
+    "rateToSet": "الأجر للتعمير",
     "status": "الحالة",
     "active": "نشط",
     "inactive": "غير نشط",
@@ -522,7 +524,9 @@
     "correctAssignmentDescription": "بدأ هذا التخصيص: حذفه يُخرج أيامه الماضية من تكلفة {worksite}. يُستعمل فقط لتصحيح خطأ.",
     "rateChangeHint": "تُطبَّق التعريفة الجديدة على التخصيصات القادمة؛ وتحتفظ التخصيصات السابقة بتعريفتها.",
     "noEquipmentOnWorksite": "لا توجد معدات مخصصة لهذا الورش.",
-    "openFleetPlanning": "إدارة جدولة المعدات"
+    "openFleetPlanning": "إدارة جدولة المعدات",
+    "priceToSet": "السوم للتعمير",
+    "moneyLaterHint": "الماكينة تتسجّل كيف شريتها والسوم للتعمير: اللي يتصرّف في الميزانية يكمّل طريقة الشراء والأسوام."
   },
   "acquisitionMethod": {
     "cash_purchase": "شراء نقدي",
@@ -1143,7 +1147,8 @@
       "delivery_record": "يستلم السلعة",
       "contract_read": "يشوف جدول الأسعار (بلاش أسوام)",
       "contract_manage": "يتصرّف في جدول الأسعار وربطو بالمهام",
-      "quantity_record": "تسجيل الكميات المنجزة"
+      "quantity_record": "تسجيل الكميات المنجزة",
+      "quantity_correct": "يصلّح ولا يلغي الكميات المسجّلة"
     },
     "usersTitle": "المستعملين",
     "usersIntro": "كل دخول هو بروفيل، في الأوراش الكل ولا في اللي تختارهم. الشخص ينجم يكون عندو برشا.",
@@ -1273,7 +1278,15 @@
     "note": "ملاحظة",
     "record": "سجّل الكمية",
     "editItem": "بدّل الفصل {number}",
-    "removeItem": "افسخ الفصل {number}"
+    "removeItem": "افسخ الفصل {number}",
+    "correct": "صلّح",
+    "correctTitle": "صلّح التسجيل",
+    "saveCorrection": "سجّل التصليح",
+    "zeroCancels": "0 يلغي التسجيل: يبقى مشطوب.",
+    "reason": "السبب",
+    "pastCorrections": "التصليحات اللي فاتت",
+    "cancelled": "ملغى",
+    "corrected": "مصلّح"
   },
   "externals": {
     "title": "المتدخلين من برّا",

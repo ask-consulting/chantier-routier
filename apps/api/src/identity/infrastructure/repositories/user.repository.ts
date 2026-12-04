@@ -112,11 +112,17 @@ export class UserRepository implements UserRepositoryPort {
     if (!chosen) {
       return null;
     }
-    // Then in its own company, as a request there would: its tenant filter.
-    const row = await this.prisma.asCompany(chosen.organizationId, () =>
-      this.prisma.user.update({ where: { id: accountId }, data: { lastUsedAt: at }, ...WITH_PERSON }),
-    );
-    return UserMapper.toDomain(row);
+    // Then in its own company, as a request there would: its tenant filter —
+    // and on the condition that it is still usable at this instant: one
+    // deactivated since it was listed is not opened.
+    const row = await this.prisma.asCompany(chosen.organizationId, async () => {
+      const { count } = await this.prisma.user.updateMany({
+        where: { id: accountId, active: true, joinedAt: { not: null } },
+        data: { lastUsedAt: at },
+      });
+      return count === 1 ? this.prisma.user.findUnique({ where: { id: accountId }, ...WITH_PERSON }) : null;
+    });
+    return row ? UserMapper.toDomain(row) : null;
   }
 
   /** An account at this address — in the caller's company when there is one (the tenant filter). */

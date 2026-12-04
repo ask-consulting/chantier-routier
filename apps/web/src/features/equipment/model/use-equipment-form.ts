@@ -162,6 +162,8 @@ function orNull(value: string): string | null {
 export function useEquipmentForm(
   equipment: IEquipment | null,
   catalog: readonly IEquipmentCategory[],
+  /** Without it, the money is neither checked here nor sent: the API keeps what it has. */
+  maySetMoney = true,
 ) {
   const [values, setValues] = useState<EquipmentFormValues>(() => valuesOf(equipment, catalog));
   const [lifetimeTouched, setLifetimeTouched] = useState(equipment !== null);
@@ -221,13 +223,14 @@ export function useEquipmentForm(
   };
 
   const clientErrors: FieldErrors = {};
+  const withMoney = maySetMoney;
   const requirePositive = (field: keyof typeof numbers): void => {
     const value = numbers[field];
     if (value === null || !Number.isFinite(value) || value <= 0) {
       clientErrors[field] = 'required';
     }
   };
-  if (owned) {
+  if (withMoney && owned) {
     requirePositive('purchasePrice');
     requirePositive('usefulLifeMonths');
     if (
@@ -238,16 +241,16 @@ export function useEquipmentForm(
       clientErrors.residualValue = 'residualAbovePrice';
     }
   }
-  if (leased) {
+  if (withMoney && leased) {
     requirePositive('monthlyPayment');
     if (!values.contractEndDate) {
       clientErrors.contractEndDate = 'required';
     }
   }
-  if (hired) {
+  if (withMoney && hired) {
     requirePositive('dailyRate');
   }
-  if (!owned && values.contractEndDate && values.contractEndDate < values.acquisitionDate) {
+  if (withMoney && !owned && values.contractEndDate && values.contractEndDate < values.acquisitionDate) {
     clientErrors.contractEndDate = 'endBeforeStart';
   }
   if (retired && !values.disposalDate) {
@@ -285,7 +288,7 @@ export function useEquipmentForm(
     contractEndDate: owned ? null : orNull(values.contractEndDate),
     disposalDate: retired ? orNull(values.disposalDate) : null,
   };
-  const preview = isComplete
+  const preview = isComplete && withMoney
     ? {
         depreciationEndDate: depreciationEndDate(costInput),
         dailyCost: equipmentDailyCost(costInput, today()),
@@ -300,7 +303,7 @@ export function useEquipmentForm(
     setError(null);
     setServerFieldErrors({});
 
-    const payload = {
+    const all = {
       typeId: values.typeId,
       designation: values.designation.trim(),
       fleetNumber: orNull(values.fleetNumber),
@@ -323,6 +326,14 @@ export function useEquipmentForm(
       disposalDate: costInput.disposalDate ?? null,
       notes: orNull(values.notes),
     };
+    // Without the right to set money, it is left out — the API keeps what it has,
+    // and a new machine is bought outright with its price to set. The contract's
+    // end goes with it, and so does the acquisition date once recorded: the
+    // cost is counted from them. A new machine's date is part of recording it.
+    // `undefined` is not sent at all: JSON drops it.
+    const payload = withMoney
+      ? all
+      : { ...all, ...WITHOUT_MONEY, ...(isEditing ? { acquisitionDate: undefined } : {}) };
 
     try {
       if (isEditing) {
@@ -359,6 +370,18 @@ export function useEquipmentForm(
     isEditing,
   };
 }
+
+/** What only `budget:manage` on every worksite writes — as the API lists it — and the contract that goes with it. */
+const WITHOUT_MONEY = {
+  acquisitionMethod: undefined,
+  purchasePrice: undefined,
+  residualValue: undefined,
+  usefulLifeMonths: undefined,
+  monthlyPayment: undefined,
+  buyoutValue: undefined,
+  dailyRate: undefined,
+  contractEndDate: undefined,
+} as const;
 
 const KNOWN: Record<string, EquipmentFieldErrorKey> = {
   'form.errors.required': 'required',
