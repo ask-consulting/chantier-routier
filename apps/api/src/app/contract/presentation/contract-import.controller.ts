@@ -14,7 +14,7 @@ import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { ImportContractItemsCommand, PreviewContractImportQuery } from '../application/contract-import.handlers';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
-import { ContractImportGate } from './contract-import.gate';
+import { ContractImportGate } from '../application/contract-import.gate';
 
 type MultipartRequest = FastifyRequest & {
   file?: (options: {
@@ -100,10 +100,8 @@ export class ContractImportController {
   ): Promise<IContractImportPreview> {
     this.gate.admit(accountId);
     const bytes = await receiveXlsx(request);
-    return this.gate.alone(() =>
-      this.queryBus.execute(
-        new PreviewContractImportQuery(worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
-      ),
+    return this.queryBus.execute(
+      new PreviewContractImportQuery(worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 
@@ -127,10 +125,8 @@ export class ContractImportController {
   ): Promise<IContractImportResult> {
     this.gate.admit(accountId);
     const bytes = await receiveXlsx(request);
-    return this.gate.alone(() =>
-      this.commandBus.execute(
-        new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
-      ),
+    return this.commandBus.execute(
+      new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 }
