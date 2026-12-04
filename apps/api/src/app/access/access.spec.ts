@@ -997,6 +997,19 @@ describe('profiles and accesses, the rules', () => {
       );
     });
 
+    it('gives an invited person their accesses under the same lock, checked and written on its transaction', async () => {
+      await service.assign('org-1', 'new', [{ profileId: 'p', allWorksites: false, worksiteIds: ['A'] }]);
+
+      expect(repo.underAdministratorsLock).toHaveBeenCalledTimes(1);
+      expect(repo.underAdministratorsLock.mock.calls[0]?.[0]).toBe('org-1');
+      expect(repo.listProfiles).toHaveBeenCalledWith(TX);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledWith('org-1', 'new', expect.anything(), TX);
+      // The profile is read once the lock is held, not before.
+      expect(repo.listProfiles.mock.invocationCallOrder[0]).toBeGreaterThan(
+        repo.underAdministratorsLock.mock.invocationCallOrder[0]!,
+      );
+    });
+
     it('lets only an administrator manage an administrator, or make one', async () => {
       const secretary = { id: 'sec', organizationId: 'org' };
       holders.add('u');

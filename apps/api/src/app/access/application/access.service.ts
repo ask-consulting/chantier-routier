@@ -258,8 +258,12 @@ export class AccessService implements AccessGrants, AccessSync {
     accesses: readonly IUserAccess[],
     options: { external?: boolean } = {},
   ): Promise<void> {
-    await this.check(accesses, options);
-    await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
+    // Under the company's lock, as every other change of who holds what: a
+    // profile widened meanwhile waits, or is read as it now is.
+    await this.keepingAnAdministrator(organizationId, async (tx) => {
+      await this.check(accesses, { ...options, tx });
+      await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses), tx);
+    });
     this.changed();
   }
 
