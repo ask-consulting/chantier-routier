@@ -1,0 +1,65 @@
+import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
+
+/** Two profiles of a company cannot share a name: people choose them by it. */
+export class ProfileNameTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor(name: string) {
+    const message = `A profile named « ${name} » already exists`;
+    super(message, [{ field: 'name', code: 'form.errors.profileNameTaken', message }]);
+  }
+}
+
+/** The administrator's profile holds everything, always: nobody changes or removes it. */
+export class AdminProfileLockedException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('The administrator profile cannot be changed or deleted');
+  }
+}
+
+/** A profile somebody holds stays: removing it would silently take their rights away. */
+export class ProfileInUseException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor(users: number) {
+    super(`This profile is held by ${users} person(s): give them another one first`);
+  }
+}
+
+export class UnknownProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Every profile must be one of the organization';
+    super(message, [{ field: 'accesses', code: 'form.errors.unknownProfile', message }]);
+  }
+}
+
+export class UnknownWorksiteException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Every worksite must be one of the organization';
+    super(message, [{ field: 'accesses', code: 'form.errors.unknownWorksite', message }]);
+  }
+}
+
+/** Somebody must always be able to manage accounts. */
+export class LastAdministratorException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    super('The organization would be left without an administrator');
+  }
+}
+
+/** Nobody widens or narrows their own rights — even an administrator. */
+export class OwnAccessException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('You cannot change your own accesses');
+  }
+}

@@ -4,17 +4,43 @@ import {
   baseProfileFor,
   IAccessGrant,
   IAccessProfile,
+  ISaveAccessProfile,
+  IUserAccess,
+  IUserAccesses,
+  normalizePermissions,
   Permission,
   UserRole,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
 
-const PERMISSIONS: ReadonlySet<string> = new Set(Object.values(Permission));
-
 /** A stored permission the code no longer knows grants nothing. */
-const known = (permissions: readonly string[]): Permission[] =>
-  permissions.filter((permission): permission is Permission => PERMISSIONS.has(permission));
+const known = normalizePermissions;
+
+type ProfileRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  isAdmin: boolean;
+  baseKey: string | null;
+  accesses: { userId: string }[];
+};
+
+function toProfile(row: ProfileRow): IAccessProfile {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    // The administrator's holds every permission, including ones added after it was stored.
+    permissions: row.isAdmin ? Object.values(Permission) : known(row.permissions),
+    isAdmin: row.isAdmin,
+    baseKey: (row.baseKey as UserRole | null) ?? null,
+    userCount: new Set(row.accesses.map((access) => access.userId)).size,
+  };
+}
+
+const WITH_HOLDERS = { accesses: { select: { userId: true } } } as const;
 
 @Injectable()
 export class AccessRepository implements AccessRepositoryPort {
@@ -39,15 +65,121 @@ export class AccessRepository implements AccessRepositoryPort {
   async listProfiles(): Promise<IAccessProfile[]> {
     const rows = await this.prisma.accessProfile.findMany({
       orderBy: [{ isAdmin: 'desc' }, { name: 'asc' }],
+      include: WITH_HOLDERS,
     });
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      permissions: row.isAdmin ? Object.values(Permission) : known(row.permissions),
-      isAdmin: row.isAdmin,
-      baseKey: (row.baseKey as UserRole | null) ?? null,
-    }));
+    return rows.map(toProfile);
+  }
+
+  async findProfile(id: string): Promise<IAccessProfile | null> {
+    const row = await this.prisma.accessProfile.findFirst({ where: { id }, include: WITH_HOLDERS });
+    return row ? toProfile(row) : null;
+  }
+
+  async findProfileIdByName(name: string): Promise<string | null> {
+    const row = await this.prisma.accessProfile.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
+  async createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+    const row = await this.prisma.accessProfile.create({
+      data: {
+        organizationId,
+        name: data.name,
+        description: data.description ?? null,
+        permissions: known(data.permissions),
+      },
+      include: WITH_HOLDERS,
+    });
+    return toProfile(row);
+  }
+
+  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
+    const row = await this.prisma.accessProfile.update({
+      where: { id },
+      data: {
+        name: data.name,
+        description: data.description ?? null,
+        permissions: known(data.permissions),
+      },
+      include: WITH_HOLDERS,
+    });
+    return toProfile(row);
+  }
+
+  async deleteProfile(id: string): Promise<void> {
+    await this.prisma.accessProfile.delete({ where: { id } });
+  }
+
+  async listUserAccesses(): Promise<IUserAccesses[]> {
+    const rows = await this.prisma.userAccess.findMany({
+      include: { worksites: { select: { worksiteId: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const byUser = new Map<string, IUserAccess[]>();
+    for (const row of rows) {
+      byUser.set(row.userId, [
+        ...(byUser.get(row.userId) ?? []),
+        {
+          profileId: row.profileId,
+          allWorksites: row.allWorksites,
+          worksiteIds: row.worksites.map((scope) => scope.worksiteId),
+        },
+      ]);
+    }
+    return [...byUser].map(([userId, accesses]) => ({ userId, accesses }));
+  }
+
+  async findProfileIds(ids: string[]): Promise<string[]> {
+    const rows = await this.prisma.accessProfile.findMany({ where: { id: { in: ids } }, select: { id: true } });
+    return rows.map((row) => row.id);
+  }
+
+  async findWorksiteIds(ids: string[]): Promise<string[]> {
+    const rows = await this.prisma.worksite.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  async isActiveUser(userId: string): Promise<boolean> {
+    // Read across contexts on purpose: identity owns accounts.
+    return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
+  }
+
+  async findAdministrators(): Promise<string[]> {
+    const rows = await this.prisma.userAccess.findMany({
+      where: { profile: { isAdmin: true } },
+      select: { userId: true },
+    });
+    const holders = [...new Set(rows.map((row) => row.userId))];
+    const active = await this.prisma.user.findMany({
+      where: { id: { in: holders }, active: true },
+      select: { id: true },
+    });
+    return active.map((user) => user.id);
+  }
+
+  async replaceUserAccesses(organizationId: string, userId: string, accesses: IUserAccess[]): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userAccess.deleteMany({ where: { userId } });
+      for (const access of accesses) {
+        await tx.userAccess.create({
+          data: {
+            organizationId,
+            userId,
+            profileId: access.profileId,
+            allWorksites: access.allWorksites,
+            worksites: access.allWorksites
+              ? undefined
+              : { create: access.worksiteIds.map((worksiteId) => ({ organizationId, worksiteId })) },
+          },
+        });
+      }
+    });
   }
 
   /**

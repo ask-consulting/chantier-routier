@@ -1,4 +1,4 @@
-import type { IInvitationPreview, IUser } from '@chantia/shared';
+import type { IAccessGrant, IInvitationPreview, IUser, Permission } from '@chantia/shared';
 import { apiFetch, authFetch } from '@/shared/api/http-client';
 
 /**
@@ -48,4 +48,9 @@ export function signOut(): Promise<void> {
  */
 export function previewInvitation(token: string): Promise<IInvitationPreview> {
   return apiFetch<IInvitationPreview>(`/auth/invitation/${token}`);
+}
+
+/** What the signed-in account may do, and on which worksites. */
+export function fetchMyAccess(): Promise<IAccessGrant & { permissions: Permission[] }> {
+  return apiFetch<IAccessGrant & { permissions: Permission[] }>('/me/access');
 }

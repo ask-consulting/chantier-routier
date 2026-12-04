@@ -1,8 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, IAccessGrant, Permission, UserRole } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AccessService } from './application/access.service';
+import { AccessService, mergeAccesses } from './application/access.service';
 import { AccessRepositoryPort } from './domain/access-repository.port';
+import {
+  AdminProfileLockedException,
+  LastAdministratorException,
+  OwnAccessException,
+  ProfileInUseException,
+  ProfileNameTakenException,
+  UnknownProfileException,
+  UnknownWorksiteException,
+} from './domain/access.exceptions';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { AccessRepository } from './infrastructure/access.repository';
 import { AccessController } from './presentation/access.controller';
 
@@ -18,7 +28,17 @@ import { AccessController } from './presentation/access.controller';
 const tx = { userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), create: vi.fn() } };
 const prisma = {
   userAccess: { findMany: vi.fn(), deleteMany: vi.fn() },
-  accessProfile: { findMany: vi.fn(), createMany: vi.fn(), findFirstOrThrow: vi.fn() },
+  accessProfile: {
+    findMany: vi.fn(),
+    createMany: vi.fn(),
+    findFirstOrThrow: vi.fn(),
+    findFirst: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+  worksite: { findMany: vi.fn() },
+  user: { count: vi.fn(), findMany: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
 };
 const repository = new AccessRepository(prisma as unknown as TenantPrismaClient);
@@ -60,6 +80,7 @@ describe('AccessRepository', () => {
         permissions: ['client:manage'],
         isAdmin: false,
         baseKey: null,
+        accesses: [{ userId: 'a' }, { userId: 'a' }, { userId: 'b' }],
       },
     ]);
 
@@ -71,6 +92,7 @@ describe('AccessRepository', () => {
         permissions: [Permission.CLIENT_MANAGE],
         isAdmin: false,
         baseKey: null,
+        userCount: 2,
       },
     ]);
     expect(prisma.accessProfile.findMany.mock.calls[0]?.[0].orderBy).toEqual([
@@ -124,6 +146,105 @@ describe('AccessRepository', () => {
     });
   });
 
+  it('writes profiles with known permissions only, in the catalogue’s order', async () => {
+    const row = {
+      id: 'p',
+      name: 'Secrétaire',
+      description: null,
+      permissions: ['client:read'],
+      isAdmin: false,
+      baseKey: null,
+      accesses: [],
+    };
+    prisma.accessProfile.create.mockResolvedValue(row);
+    prisma.accessProfile.update.mockResolvedValue(row);
+    prisma.accessProfile.findFirst.mockResolvedValueOnce(row).mockResolvedValueOnce(null);
+    const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_MANAGE, Permission.CLIENT_READ] };
+
+    await repository.createProfile('org', data);
+    await repository.updateProfile('p', { ...data, description: 'x' });
+    expect(prisma.accessProfile.create.mock.calls[0]?.[0].data).toEqual({
+      organizationId: 'org',
+      name: 'Secrétaire',
+      description: null,
+      permissions: [Permission.CLIENT_READ, Permission.CLIENT_MANAGE],
+    });
+    expect(prisma.accessProfile.update.mock.calls[0]?.[0].data.description).toBe('x');
+    await expect(repository.findProfile('p')).resolves.toMatchObject({ id: 'p', userCount: 0 });
+    await expect(repository.findProfile('x')).resolves.toBeNull();
+    await repository.deleteProfile('p');
+    expect(prisma.accessProfile.delete).toHaveBeenCalledWith({ where: { id: 'p' } });
+  });
+
+  it('finds a profile by its name, whatever the case', async () => {
+    prisma.accessProfile.findFirst.mockResolvedValueOnce({ id: 'p' }).mockResolvedValueOnce(null);
+    await expect(repository.findProfileIdByName('secrétaire')).resolves.toBe('p');
+    await expect(repository.findProfileIdByName('x')).resolves.toBeNull();
+    expect(prisma.accessProfile.findFirst.mock.calls[0]?.[0].where).toEqual({
+      name: { equals: 'secrétaire', mode: 'insensitive' },
+    });
+  });
+
+  it('groups everybody’s accesses by person', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { userId: 'a', profileId: 'p', allWorksites: false, worksites: [{ worksiteId: 'A' }] },
+      { userId: 'a', profileId: 'q', allWorksites: true, worksites: [] },
+      { userId: 'b', profileId: 'p', allWorksites: false, worksites: [] },
+    ]);
+    await expect(repository.listUserAccesses()).resolves.toEqual([
+      {
+        userId: 'a',
+        accesses: [
+          { profileId: 'p', allWorksites: false, worksiteIds: ['A'] },
+          { profileId: 'q', allWorksites: true, worksiteIds: [] },
+        ],
+      },
+      { userId: 'b', accesses: [{ profileId: 'p', allWorksites: false, worksiteIds: [] }] },
+    ]);
+  });
+
+  it('checks profiles, worksites and accounts against the company', async () => {
+    prisma.accessProfile.findMany.mockResolvedValue([{ id: 'p' }]);
+    prisma.worksite.findMany.mockResolvedValue([{ id: 'A' }]);
+    prisma.user.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+    await expect(repository.findProfileIds(['p', 'x'])).resolves.toEqual(['p']);
+    await expect(repository.findWorksiteIds(['A', 'Z'])).resolves.toEqual(['A']);
+    expect(prisma.worksite.findMany.mock.calls[0]?.[0].where).toEqual({
+      id: { in: ['A', 'Z'] },
+      deletedAt: null,
+    });
+    await expect(repository.isActiveUser('u')).resolves.toBe(true);
+    await expect(repository.isActiveUser('gone')).resolves.toBe(false);
+  });
+
+  it('finds the active administrators', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([{ userId: 'a' }, { userId: 'a' }, { userId: 'off' }]);
+    prisma.user.findMany.mockResolvedValue([{ id: 'a' }]);
+
+    await expect(repository.findAdministrators()).resolves.toEqual(['a']);
+    expect(prisma.user.findMany.mock.calls[0]?.[0].where).toEqual({ id: { in: ['a', 'off'] }, active: true });
+  });
+
+  it('replaces a person’s accesses in one transaction', async () => {
+    await repository.replaceUserAccesses('org', 'u', [
+      { profileId: 'p', allWorksites: false, worksiteIds: ['A'] },
+      { profileId: 'q', allWorksites: true, worksiteIds: ['ignored'] },
+    ]);
+
+    expect(tx.userAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
+    expect(tx.userAccess.create.mock.calls.map((call) => call[0].data)).toEqual([
+      {
+        organizationId: 'org',
+        userId: 'u',
+        profileId: 'p',
+        allWorksites: false,
+        worksites: { create: [{ organizationId: 'org', worksiteId: 'A' }] },
+      },
+      { organizationId: 'org', userId: 'u', profileId: 'q', allWorksites: true, worksites: undefined },
+    ]);
+  });
+
   it('forgets every access of an account', async () => {
     await repository.forget('u');
     expect(prisma.userAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
@@ -131,7 +252,7 @@ describe('AccessRepository', () => {
 });
 
 describe('AccessService', () => {
-  const store: { [K in keyof AccessRepositoryPort]: ReturnType<typeof vi.fn> } = {
+  const store = {
     loadGrant: vi.fn(),
     listProfiles: vi.fn(),
     syncFromRole: vi.fn(),
@@ -178,15 +299,161 @@ describe('AccessService', () => {
 });
 
 describe('AccessController', () => {
-  it('lists the profiles, and tells the caller what they may do', async () => {
-    const service = { listProfiles: vi.fn().mockResolvedValue([]) };
+  it('hands each route to the service, and tells the caller what they may do', async () => {
+    const service = {
+      listProfiles: vi.fn().mockResolvedValue([]),
+      getProfile: vi.fn(),
+      createProfile: vi.fn(),
+      updateProfile: vi.fn(),
+      deleteProfile: vi.fn(),
+      listUserAccesses: vi.fn(),
+      setUserAccesses: vi.fn(),
+    };
     const controller = new AccessController(service as unknown as AccessService);
     const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
+    const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
+    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant };
 
     await expect(controller.listProfiles()).resolves.toEqual([]);
+    await controller.getProfile('p');
+    await controller.createProfile('org', data);
+    await controller.updateProfile('p', data);
+    await controller.deleteProfile('p');
+    await controller.listUserAccesses();
+    await controller.setUserAccesses(caller, 'u', { accesses: [] });
+    expect(service.createProfile).toHaveBeenCalledWith('org', data);
+    expect(service.updateProfile).toHaveBeenCalledWith('p', data);
+    expect(service.deleteProfile).toHaveBeenCalledWith('p');
+    expect(service.setUserAccesses).toHaveBeenCalledWith(caller, 'u', []);
     expect(controller.mine(grant)).toEqual({
       ...grant,
       permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD],
     });
+  });
+});
+
+describe('profiles and accesses, the rules', () => {
+  const repo = {
+    loadGrant: vi.fn(),
+    listProfiles: vi.fn(),
+    findProfile: vi.fn(),
+    findProfileIdByName: vi.fn(),
+    createProfile: vi.fn(),
+    updateProfile: vi.fn(),
+    deleteProfile: vi.fn(),
+    listUserAccesses: vi.fn(),
+    findProfileIds: vi.fn(),
+    findWorksiteIds: vi.fn(),
+    isActiveUser: vi.fn(),
+    findAdministrators: vi.fn(),
+    replaceUserAccesses: vi.fn(),
+    syncFromRole: vi.fn(),
+    forget: vi.fn(),
+  };
+  const service = new AccessService(repo as unknown as AccessRepositoryPort);
+  const profile = (over: Partial<{ id: string; isAdmin: boolean; userCount: number }> = {}) => ({
+    id: 'p',
+    name: 'Secrétaire',
+    description: null,
+    permissions: [],
+    isAdmin: false,
+    baseKey: null,
+    userCount: 0,
+    ...over,
+  });
+  const data = { name: '  Secrétaire ', permissions: [Permission.CLIENT_READ] };
+  const admin = { id: 'me', organizationId: 'org' };
+
+  it('creates a profile under a name nobody else uses', async () => {
+    repo.findProfileIdByName.mockResolvedValueOnce(null).mockResolvedValueOnce('other');
+    await service.createProfile('org', data);
+    expect(repo.createProfile).toHaveBeenCalledWith('org', { ...data, name: 'Secrétaire' });
+    await expect(service.createProfile('org', data)).rejects.toBeInstanceOf(ProfileNameTakenException);
+  });
+
+  it('changes a profile — for everybody at once — but never the administrator’s', async () => {
+    repo.findProfile.mockResolvedValue(profile());
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.loadGrant.mockResolvedValue({ accesses: [] });
+    await service.grantFor('u');
+    await service.updateProfile('p', data);
+    await service.grantFor('u');
+    expect(repo.loadGrant).toHaveBeenCalledTimes(2);
+
+    repo.findProfileIdByName.mockResolvedValue('other');
+    await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(ProfileNameTakenException);
+    repo.findProfile.mockResolvedValue(profile({ isAdmin: true }));
+    await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
+    repo.findProfile.mockResolvedValue(null);
+    await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('deletes a profile nobody holds, and only that', async () => {
+    repo.findProfile.mockResolvedValueOnce(profile());
+    await service.deleteProfile('p');
+    expect(repo.deleteProfile).toHaveBeenCalledWith('p');
+
+    repo.findProfile.mockResolvedValueOnce(profile({ userCount: 2 }));
+    await expect(service.deleteProfile('p')).rejects.toBeInstanceOf(ProfileInUseException);
+    repo.findProfile.mockResolvedValueOnce(profile({ isAdmin: true }));
+    await expect(service.deleteProfile('p')).rejects.toBeInstanceOf(AdminProfileLockedException);
+  });
+
+  describe('setting someone’s accesses', () => {
+    beforeEach(() => {
+      repo.isActiveUser.mockResolvedValue(true);
+      repo.findProfileIds.mockImplementation(async (ids: string[]) => ids);
+      repo.findWorksiteIds.mockImplementation(async (ids: string[]) => ids);
+      repo.findAdministrators.mockResolvedValue(['me']);
+      repo.listProfiles.mockResolvedValue([profile({ id: 'admin', isAdmin: true })]);
+    });
+
+    it('replaces them, merged per profile and scope', async () => {
+      await service.setUserAccesses(admin, 'u', [
+        { profileId: 'p', allWorksites: false, worksiteIds: ['A'] },
+        { profileId: 'p', allWorksites: false, worksiteIds: ['B', 'A'] },
+      ]);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledWith('org', 'u', [
+        { profileId: 'p', allWorksites: false, worksiteIds: ['A', 'B'] },
+      ]);
+    });
+
+    it('refuses one’s own, an unknown account, profile or worksite', async () => {
+      await expect(service.setUserAccesses(admin, 'me', [])).rejects.toBeInstanceOf(OwnAccessException);
+
+      repo.isActiveUser.mockResolvedValueOnce(false);
+      await expect(service.setUserAccesses(admin, 'u', [])).rejects.toBeInstanceOf(ResourceNotFoundException);
+
+      repo.findProfileIds.mockResolvedValueOnce([]);
+      await expect(
+        service.setUserAccesses(admin, 'u', [{ profileId: 'x', allWorksites: true, worksiteIds: [] }]),
+      ).rejects.toBeInstanceOf(UnknownProfileException);
+
+      repo.findWorksiteIds.mockResolvedValueOnce([]);
+      await expect(
+        service.setUserAccesses(admin, 'u', [{ profileId: 'p', allWorksites: false, worksiteIds: ['Z'] }]),
+      ).rejects.toBeInstanceOf(UnknownWorksiteException);
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+    });
+
+    it('never leaves the company without an administrator', async () => {
+      repo.findAdministrators.mockResolvedValue(['u']);
+      await expect(service.setUserAccesses(admin, 'u', [])).rejects.toBeInstanceOf(LastAdministratorException);
+
+      await service.setUserAccesses(admin, 'u', [{ profileId: 'admin', allWorksites: true, worksiteIds: [] }]);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('merges nothing on every worksite but the profile', () => {
+    expect(
+      mergeAccesses([
+        { profileId: 'p', allWorksites: true, worksiteIds: ['A'] },
+        { profileId: 'p', allWorksites: false, worksiteIds: ['B'] },
+      ]),
+    ).toEqual([
+      { profileId: 'p', allWorksites: true, worksiteIds: [] },
+      { profileId: 'p', allWorksites: false, worksiteIds: ['B'] },
+    ]);
   });
 });

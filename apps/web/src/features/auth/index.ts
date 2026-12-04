@@ -7,7 +7,13 @@
  */
 
 export { SessionProvider, useSession } from './model/session-provider';
-export { useEveryPermission, usePermission, usePermissions } from './model/use-permissions';
+export {
+  MY_ACCESS_KEY,
+  useAccessGrant,
+  useEveryPermission,
+  usePermission,
+  usePermissions,
+} from './model/use-permissions';
 
 export { Can } from './ui/can';
 export { RequireSession } from './ui/require-session';
