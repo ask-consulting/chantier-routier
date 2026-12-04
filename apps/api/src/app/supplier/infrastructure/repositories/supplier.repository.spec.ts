@@ -45,10 +45,29 @@ describe('SupplierRepository', () => {
     expect(supplier.findFirst).toHaveBeenCalledWith({ where: { id: 's-1', deletedAt: null } });
   });
 
-  it('turns the unique tax id violation into a 409 the form can show', async () => {
-    const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
+  it('looks the tax id up in its stored spelling, the other fields as typed', async () => {
+    const { supplier, repo } = build();
+    await repo.search({ filters: { search: '1234567 a/m' } });
+    expect(supplier.findMany.mock.calls[0][0].where.OR).toEqual([
+      { name: { contains: '1234567 a/m', mode: 'insensitive' } },
+      { phone: { contains: '1234567 a/m', mode: 'insensitive' } },
+      { taxId: { contains: '1234567A/M' } },
+    ]);
+  });
+
+  it.each([['uq_suppliers_organization_id_tax_id'], [['organization_id', 'tax_id']]])(
+    'turns a clash on the tax id index (%j) into a 409 the form can show',
+    async (target) => {
+      const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target } });
+      const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(clash)));
+      await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow(SupplierTaxIdTakenException);
+    },
+  );
+
+  it('leaves a clash on any other unique index as it is', async () => {
+    const clash = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target: 'pk_suppliers' } });
     const { repo } = build(vi.fn(async (..._args: unknown[]) => Promise.reject(clash)));
-    await expect(repo.save(Supplier.create({ ...row }))).rejects.toThrow(SupplierTaxIdTakenException);
+    await expect(repo.save(Supplier.create({ ...row }))).rejects.toBe(clash);
   });
 
   it('lets any other database error through', async () => {
