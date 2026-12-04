@@ -2,7 +2,8 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
-import { readFirstSheet, SHEET_LIMITS } from './xlsx-sheet-reader';
+import { planContractImport } from '../domain/contract-import';
+import { readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
 
 /** The problem a file is refused for, or null when it is read. */
 function refusal(read: () => unknown): string | null {
@@ -122,3 +123,21 @@ describe('readFirstSheet — what it refuses', () => {
 
 /** What the route lets in, compressed. */
 const CONTRACT_FILE_BYTES = 2 * 1024 * 1024;
+
+describe('a schedule file, read then planned', () => {
+  it('becomes items, numbers kept as text and prices in millimes', () => {
+    const bytes = xlsx([
+      ['Bordereau des prix'],
+      ['N°', 'Désignation', 'Unité', 'Quantité', 'Prix unitaire'],
+      ['3.10', 'Grave concassée', 'm3', 1850, '42,500'],
+      ['3.2', 'Enrobé', 't', { formula: 'B1*2', cached: '12' }, 95],
+    ]);
+    const plan = planContractImport(new XlsxSheetReader().read(bytes), new Set(), true);
+    expect(plan.problems).toEqual([]);
+    expect(plan.lines).toEqual([
+      { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42500 },
+      { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95000 },
+    ]);
+  });
+});
+

@@ -13,9 +13,24 @@ import {
 } from '../application/contract-import.handlers';
 import { ContractImportFileException, ContractImportRejectedException } from '../domain/contract-import.exceptions';
 import type { ContractPort } from '../domain/contract.port';
-import { xlsx } from '../infrastructure/xlsx-fixtures';
-import { XlsxSheetReader } from '../infrastructure/xlsx-sheet-reader';
+import type { ImportRow } from '../domain/contract-import';
+import type { SheetReader } from '../domain/sheet-reader.port';
 import { ContractImportController, receiveXlsx } from './contract-import.controller';
+
+/**
+ * The sheet as bytes, for a reader double: the real reader is the
+ * infrastructure's, tested on its own files.
+ */
+const xlsx = (values: (string | number)[][]): Uint8Array =>
+  new TextEncoder().encode(
+    JSON.stringify(
+      values.map((cells, index): ImportRow => ({
+        row: index + 1,
+        cells: cells.map((value) => ({ text: String(value), kind: typeof value === 'number' ? 'number' : 'text' })),
+      })),
+    ),
+  );
+const reader: SheetReader = { read: (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as ImportRow[] };
 
 /** A multipart body by hand: the parts given, in order. */
 function multipartBody(parts: ({ field: string; value: string } | { file: string; bytes: Uint8Array })[]) {
@@ -103,7 +118,6 @@ describe('ContractImportController', () => {
     itemNumbers: vi.fn(async (..._args: unknown[]) => new Set(['9'])),
     createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => lines.length),
   };
-  const reader = new XlsxSheetReader();
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
     [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader)],
     [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader)],

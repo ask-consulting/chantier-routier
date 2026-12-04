@@ -70,7 +70,7 @@ export function parseTypedNumber(text: string): number | null {
   let value = westernDigits(text)
     .replace(/٫/g, '.') // Arabic decimal separator
     .replace(/٬/g, ',') // Arabic thousands separator
-    .replace(/[\s    ]/g, '');
+    .replace(/[\s\u00a0\u2007\u2009\u202f]/g, '');
   if (value === '') {
     return null;
   }
