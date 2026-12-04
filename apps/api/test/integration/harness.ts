@@ -22,7 +22,7 @@ export function harness() {
   const prisma = buildTenantPrismaClient(base, tenant, { enabled: true });
   const accessRepository = new AccessRepository(prisma);
   const access = new AccessService(accessRepository);
-  const identity = new IdentityPrismaService(prisma);
+  const identity = new IdentityPrismaService(prisma, tenant);
   const users = new UserRepository(identity, access);
   const invitations = new InvitationRepository(prisma);
 

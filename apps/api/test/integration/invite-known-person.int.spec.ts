@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { Locale, UserRole } from '@chantia/shared';
+import { InviteUserCommand } from '../../src/identity/application/commands/invite-user.command';
+import { InviteUserHandler } from '../../src/identity/application/commands/invite-user.handler';
+import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { UserResponseDto } from '../../src/identity/presentation/dto/user-response.dto';
+import { harness } from './harness';
+
+/**
+ * PR 2b: a person P who signs in at A is invited by B under another name. B,
+ * an administrator there, must learn nothing it did not type: not P's name,
+ * not that P has a password, not when P last signed in — and its answer must
+ * be the one an unknown address gets.
+ */
+describe('inviting a person who already has an account elsewhere', () => {
+  const h = harness();
+  afterAll(() => h.base.$disconnect());
+
+  const invite = new InviteUserHandler(
+    h.users,
+    { findById: async (id: string) => ({ id, name: 'B' }) } as never,
+    { issueFor: async () => ({ invitationPath: '/invitation/t', expiresAt: new Date('2027-01-01') }) } as never,
+    { publish: () => undefined } as never,
+    h.access,
+    { isCompanyWorker: async () => false } as never,
+  );
+  const directory = new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant));
+
+  async function scene() {
+    const a = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const b = await h.company([{ role: UserRole.ADMIN }]);
+    const atA = a.accounts[1]!;
+    const real = await h.base.person.findFirstOrThrow({ where: { accounts: { some: { id: atA.id } } } });
+    await h.base.person.update({ where: { id: real.id }, data: { firstName: 'Sana', lastName: 'Mejri', lastLoginAt: new Date() } });
+    const asB = <T>(work: () => Promise<T>) => h.as(b.organizationId, work);
+    const typed = { firstName: 'Zz', lastName: 'Invitée', role: UserRole.FOREMAN, locale: Locale.FRENCH };
+    const known = await asB(() => invite.execute(new InviteUserCommand(b.organizationId, { ...typed, email: real.email }, b.accounts[0]!.id)));
+    const unknown = await asB(() =>
+      invite.execute(new InviteUserCommand(b.organizationId, { ...typed, email: `${randomUUID()}@int.test` }, b.accounts[0]!.id)),
+    );
+    return { b, real, asB, known, unknown };
+  }
+
+  const leaks = (value: unknown) => /Sana|Mejri/.test(JSON.stringify(value));
+
+  it('answers the invitation as it answers an unknown address — same shape, nothing of the person', async () => {
+    const { known, unknown, real } = await scene();
+    const [k, u] = [UserResponseDto.fromDomain(known.user), UserResponseDto.fromDomain(unknown.user)];
+
+    expect(Object.keys(k).sort()).toEqual(Object.keys(u).sort());
+    expect(k).toMatchObject({ firstName: 'Zz', lastName: 'Invitée', hasPassword: false, lastLoginAt: null, locale: 'fr' });
+    expect(u).toMatchObject({ hasPassword: false, lastLoginAt: null });
+    expect(leaks(k)).toBe(false);
+    // Their person is untouched: still their name.
+    expect(await h.base.person.findUniqueOrThrow({ where: { id: real.id } })).toMatchObject({ firstName: 'Sana', lastName: 'Mejri' });
+  });
+
+  it('shows B the typed name in its list, its detail, its search and its sort — never the person', async () => {
+    const { asB, known } = await scene();
+
+    const list = await asB(() => h.users.search({}));
+    const detail = await asB(() => h.users.findById(known.user.id));
+    expect(leaks(list.items.map((user) => UserResponseDto.fromDomain(user)))).toBe(false);
+    expect(leaks(UserResponseDto.fromDomain(detail!))).toBe(false);
+    expect(UserResponseDto.fromDomain(detail!)).toMatchObject({ hasPassword: false, lastLoginAt: null });
+
+    // Searching the real name finds nothing; the typed one finds the invitation.
+    expect((await asB(() => h.users.search({ filters: { search: 'Mejri' } }))).total).toBe(0);
+    expect((await asB(() => h.users.search({ filters: { search: 'Sana' } }))).total).toBe(0);
+    expect((await asB(() => h.users.search({ filters: { search: 'Invitée' } }))).items.map((user) => user.id)).toContain(known.user.id);
+
+  });
+
+  it('sorts B’s list on the typed name — renamed by B, still the typed one', async () => {
+    const { asB, known, unknown } = await scene();
+    // B renames its invitation « Aaron »: the account's typed name, not the person.
+    await asB(() => h.users.change(known.user.id, { lastName: 'Aaron' }));
+
+    const ids = (await asB(() => h.users.search({ sort: { field: 'lastName', order: 'asc' } }))).items.map((user) => user.id);
+    // On « Aaron » it comes before « Invitée »; on the person's « Mejri » it would come after.
+    expect(ids.indexOf(known.user.id)).toBeLessThan(ids.indexOf(unknown.user.id));
+  });
+
+  it('names the invitation by the typed name in a worksite’s team and every directory', async () => {
+    const { asB, known } = await scene();
+
+    const names = await asB(() => directory.activeNames([known.user.id]));
+    expect(names).toEqual([{ id: known.user.id, firstName: 'Zz', lastName: 'Invitée' }]);
+  });
+
+  it('shows the person once they join', async () => {
+    const { asB, known } = await scene();
+    await h.base.user.update({ where: { id: known.user.id }, data: { joinedAt: new Date() } });
+
+    const detail = await asB(() => h.users.findById(known.user.id));
+    expect(detail).toMatchObject({ firstName: 'Sana', lastName: 'Mejri' });
+  });
+});
