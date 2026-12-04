@@ -1,17 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserRole } from '@chantia/shared';
+import { UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
-import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
+import { EmailAlreadyUsedException, WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
-import { isUniqueViolationOn } from '../persistence/prisma-error';
+import { isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
 
 @Injectable()
 export class UserRepository implements UserRepositoryPort {
@@ -65,11 +65,17 @@ export class UserRepository implements UserRepositoryPort {
   async save(user: User): Promise<User> {
     try {
       const row = await this.prisma.user.create({ data: UserMapper.toPersistence(user) });
-      await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      // An outside party's accesses are chosen with its invitation, never derived from a role.
+      if (user.kind === UserKind.STAFF) {
+        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      }
       return UserMapper.toDomain(row);
     } catch (error) {
       if (isUniqueViolationOn(error, 'email')) {
         throw new EmailAlreadyUsedException(user.email);
+      }
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
       }
       throw error;
     }
@@ -83,6 +89,21 @@ export class UserRepository implements UserRepositoryPort {
    * from what the account really was.
    */
   async change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User> {
+    try {
+      return await this.write(id, changes, underLock);
+    } catch (error) {
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
+      throw error;
+    }
+  }
+
+  private async write(
     id: string,
     changes: AccountChanges,
     underLock?: (current: User, tx: Transaction) => Promise<void>,
@@ -109,7 +130,7 @@ export class UserRepository implements UserRepositoryPort {
       }
       await underLock?.(UserMapper.toDomain(current), tx);
       const written = await db.user.update({ where: { id }, data });
-      if (written.role !== current.role) {
+      if (written.role !== current.role && written.kind === 'staff') {
         await this.access.fromRole(
           { id: written.id, organizationId: written.organizationId, role: written.role as UserRole },
           tx,

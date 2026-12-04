@@ -174,6 +174,9 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
 class InMemoryInvitations implements InvitationRepositoryPort {
   readonly rows = new Map<string, Invitation>();
 
+  /** Acceptance writes the account too, in one transaction — here, the same map. */
+  constructor(private readonly users: InMemoryUsers) {}
+
   async findByTokenHash(tokenHash: string): Promise<Invitation | null> {
     return [...this.rows.values()].find((i) => i.tokenHash === tokenHash) ?? null;
   }
@@ -183,7 +186,30 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return invitation;
   }
 
-  async revokeOutstandingFor(): Promise<void> {}
+  async revokeOutstandingFor(): Promise<number> {
+    return 0;
+  }
+
+  async acceptWithPassword(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    passwordHash: string,
+    at: Date,
+  ): Promise<boolean> {
+    const invitation = this.rows.get(invitationId);
+    const account = await this.users.findById(userId);
+    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
+      return false;
+    }
+    this.rows.set(invitationId, invitation.accept(at));
+    await this.users.update(userId, { passwordHash, lastLoginAt: at });
+    return true;
+  }
+
+  async reissue(): Promise<boolean> {
+    throw new Error('not used by the authentication journey');
+  }
 
   async deleteExpired(): Promise<number> {
     return 0;
@@ -201,7 +227,7 @@ class InMemoryInvitations implements InvitationRepositoryPort {
 function setup() {
   const users = new InMemoryUsers();
   const refreshTokens = new InMemoryRefreshTokens();
-  const invitations = new InMemoryInvitations();
+  const invitations = new InMemoryInvitations(users);
   const hasher = new FakePasswordHasher();
   const tokenIssuer = new FakeTokenIssuer();
   const sessionIssuer = new SessionIssuer(tokenIssuer, refreshTokens, {
@@ -541,6 +567,31 @@ describe('accepting an invitation', () => {
     expect(session.accessToken).toBeTruthy();
     expect(h.users.rows.get('user-1')?.canAuthenticate()).toBe(true);
     expect(h.invitations.rows.get('inv-1')?.isUsable()).toBe(false);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
+  });
+
+  it('refuses an invitation cancelled between the read and the write — and sets no password', async () => {
+    anInvitation();
+    // The cancellation lands after the handler read the invitation as usable.
+    vi.spyOn(h.invitations, 'acceptWithPassword').mockImplementationOnce(async () => {
+      h.invitations.rows.set('inv-1', h.invitations.rows.get('inv-1')!.accept());
+      return false;
+    });
+
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null))).rejects.toBeInstanceOf(
+      InvalidInvitationException,
+    );
+    expect(h.users.rows.get('user-1')?.passwordHash).toBeNull();
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('takes a link once: a second acceptance of it is refused', async () => {
+    anInvitation();
+    await h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null));
+
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', 'An-Other-Pass-99!', null))).rejects.toBeInstanceOf(
+      InvalidInvitationException,
+    );
     expect(h.refreshTokens.live('user-1')).toHaveLength(1);
   });
 

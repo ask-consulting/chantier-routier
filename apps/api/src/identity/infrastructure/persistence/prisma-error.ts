@@ -25,3 +25,8 @@ export function isUniqueViolationOn(error: unknown, field: string): boolean {
   }
   return typeof target === 'string' && target.includes(field);
 }
+
+/** The unique link of an account to a worker (`uq_app_users_worker_id`), however the driver names it. */
+export function isWorkerLinkClash(error: unknown): boolean {
+  return ['workerId', 'worker_id', 'uq_app_users_worker_id'].some((field) => isUniqueViolationOn(error, field));
+}

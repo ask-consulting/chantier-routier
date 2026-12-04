@@ -13,14 +13,18 @@ const MAX_VISIBLE = 200;
 export class WorksiteTeamRepository implements WorksiteTeamPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async listMembers(worksiteId: string): Promise<IWorksiteMember[]> {
+  async listMembers(worksiteId: string, options: { staffOnly?: boolean } = {}): Promise<IWorksiteMember[]> {
     const accesses = await this.prisma.userAccess.findMany({
       where: { OR: [{ allWorksites: true }, { worksites: { some: { worksiteId } } }] },
       include: { profile: { select: { id: true, name: true } } },
     });
     // Read across contexts on purpose, and only names: identity owns accounts.
     const users = await this.prisma.user.findMany({
-      where: { id: { in: [...new Set(accesses.map((access) => access.userId))] }, active: true },
+      where: {
+        id: { in: [...new Set(accesses.map((access) => access.userId))] },
+        active: true,
+        ...(options.staffOnly ? { kind: 'staff' as const } : {}),
+      },
       select: { id: true, firstName: true, lastName: true },
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });

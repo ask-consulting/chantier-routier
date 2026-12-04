@@ -61,9 +61,12 @@ export class WorksiteMembersController {
   @Get()
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'Who works on a worksite, with the profile each holds on it' })
-  async find(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksiteMember[]> {
+  async find(
+    @CurrentUser('external') external: boolean,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+  ): Promise<IWorksiteMember[]> {
     return this.queryBus.execute<GetWorksiteMembersQuery, IWorksiteMember[]>(
-      new GetWorksiteMembersQuery(worksiteId),
+      new GetWorksiteMembersQuery(worksiteId, external),
     );
   }
 

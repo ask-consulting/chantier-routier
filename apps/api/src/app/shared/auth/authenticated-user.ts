@@ -18,6 +18,11 @@ export interface AuthenticatedUser {
    * guard on every authenticated request. Empty until then.
    */
   grant: IAccessGrant;
+  /**
+   * An outside party — client, engineer, inspector, laboratory. Read with the
+   * grant, from the account's standing; false until then.
+   */
+  external: boolean;
 }
 
 /** Request property under which the guard stashes the resolved caller. */
