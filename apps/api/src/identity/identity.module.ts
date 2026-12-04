@@ -24,6 +24,8 @@ import { InvitationIssuer } from './application/services/invitation-issuer.servi
 import { SessionIssuer } from './application/services/session-issuer.service';
 import identityConfig from './config/identity.config';
 import { INVITATION_REPOSITORY_PORT } from './domain/ports/invitation-repository.port';
+import { ASSISTANT_CONSENT_REPOSITORY_PORT } from './domain/ports/assistant-consent-repository.port';
+import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
 import { ORGANIZATION_REPOSITORY_PORT } from './domain/ports/organization-repository.port';
 import { PASSWORD_HASHER_PORT } from './domain/ports/password-hasher.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT } from './domain/ports/refresh-token-repository.port';
@@ -40,6 +42,14 @@ import { AuthController } from './presentation/controllers/auth.controller';
 import { InvitationController } from './presentation/controllers/invitation.controller';
 import { FreshAccountGuard } from './presentation/guards/fresh-account.guard';
 import { UserController } from './presentation/controllers/user.controller';
+import { OrganizationController } from './presentation/controllers/organization.controller';
+import { OrganizationSettingsModule } from './organization-settings.module';
+import {
+  GetAssistantHistoryHandler,
+  GetOrganizationHandler,
+  SetAssistantHandler,
+  UpdateOrganizationHandler,
+} from './application/organization.handlers';
 
 const CommandHandlers = [
   RegisterHandler,
@@ -55,6 +65,8 @@ const CommandHandlers = [
   UpdatePreferencesHandler,
   UpdateUserHandler,
   DeleteUserHandler,
+  UpdateOrganizationHandler,
+  SetAssistantHandler,
 ];
 
 /**
@@ -69,6 +81,8 @@ const QueryHandlers = [
   GetUserByIdHandler,
   GetInvitationHandler,
   GetInvitationsHandler,
+  GetOrganizationHandler,
+  GetAssistantHistoryHandler,
 ];
 
 const Adapters = [
@@ -76,6 +90,7 @@ const Adapters = [
   { provide: ORGANIZATION_REPOSITORY_PORT, useClass: OrganizationRepository },
   { provide: REFRESH_TOKEN_REPOSITORY_PORT, useClass: RefreshTokenRepository },
   { provide: INVITATION_REPOSITORY_PORT, useClass: InvitationRepository },
+  { provide: ASSISTANT_CONSENT_REPOSITORY_PORT, useClass: AssistantConsentRepository },
   { provide: PASSWORD_HASHER_PORT, useClass: ScryptPasswordHasher },
   { provide: TOKEN_ISSUER_PORT, useClass: JwtTokenIssuer },
 ];
@@ -93,8 +108,13 @@ const Adapters = [
  * as it would across a network boundary.
  */
 @Module({
-  imports: [ConfigModule.forFeature(identityConfig), CqrsModule, JwtModule.register({})],
-  controllers: [AuthController, UserController, InvitationController],
+  imports: [
+    ConfigModule.forFeature(identityConfig),
+    CqrsModule,
+    JwtModule.register({}),
+    OrganizationSettingsModule,
+  ],
+  controllers: [AuthController, UserController, InvitationController, OrganizationController],
   providers: [
     IdentityPrismaService,
     SessionIssuer,

@@ -9,6 +9,11 @@ export class OrganizationMapper {
       currency: row.currency,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      legalName: row.legalName,
+      taxId: row.taxId,
+      address: row.address,
+      phone: row.phone,
+      email: row.email,
     });
   }
 
@@ -17,6 +22,11 @@ export class OrganizationMapper {
       id: organization.id,
       name: organization.name,
       currency: organization.currency,
+      legalName: organization.legalName,
+      taxId: organization.taxId,
+      address: organization.address,
+      phone: organization.phone,
+      email: organization.email,
     };
   }
 }
