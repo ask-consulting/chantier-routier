@@ -34,6 +34,7 @@ function repositoryWith(found: Worksite | null) {
     search: vi.fn(async (..._args: unknown[]) => ({ items: [worksite], total: 1, page: 1, limit: 20 })),
     findById: vi.fn(async (..._args: unknown[]) => found),
     save: vi.fn(),
+    isAssignableClient: vi.fn(async (..._args: unknown[]) => true),
     findCostInputs: vi.fn(async (..._args: unknown[]) => ({
       timesheets: [{ present: true, hours: 8, payMode: PayMode.HOUR, rate: 20 }],
       expenses: [{ amount: 1_000 }],

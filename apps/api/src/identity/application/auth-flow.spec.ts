@@ -104,6 +104,10 @@ class InMemoryUsers implements UserRepositoryPort {
     throw new Error('not used by the authentication journey');
   }
 
+  async findByWorkerId(workerId: string): Promise<User | null> {
+    return [...this.rows.values()].find((u) => u.workerId === workerId) ?? null;
+  }
+
   async delete(id: string): Promise<void> {
     this.rows.delete(id);
   }
@@ -157,6 +161,14 @@ class InMemoryInvitations implements InvitationRepositoryPort {
 
   async deleteExpired(): Promise<number> {
     return 0;
+  }
+
+  async findById(id: string): Promise<Invitation | null> {
+    return this.rows.get(id) ?? null;
+  }
+
+  async search(): Promise<never> {
+    throw new Error('not used by the authentication journey');
   }
 }
 

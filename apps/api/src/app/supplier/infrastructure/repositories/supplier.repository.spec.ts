@@ -19,10 +19,13 @@ const row = {
   updatedAt: new Date(),
 };
 
+/** What the repository hands Prisma, as far as these tests read it. */
+type Query = { where: Record<string, unknown> & { OR?: unknown[] } };
+
 function build(upsert = vi.fn(async (..._args: unknown[]) => row)) {
   const supplier = {
-    findMany: vi.fn(async (..._args: unknown[]) => [row]),
-    count: vi.fn(async (..._args: unknown[]) => 1),
+    findMany: vi.fn(async (_query: Query) => [row]),
+    count: vi.fn(async (_query: Query) => 1),
     findFirst: vi.fn(async (..._args: unknown[]) => row),
     upsert,
   };
