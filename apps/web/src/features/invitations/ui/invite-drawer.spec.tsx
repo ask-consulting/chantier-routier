@@ -6,6 +6,9 @@ import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { InviteDrawer } from './invite-drawer';
 
+/** An administrator: every profile is offered. */
+vi.mock('@/features/auth', () => ({ useIsAdministrator: () => true }));
+
 /**
  * Creating an invitation, and the one thing that must not be lost on the way.
  *
