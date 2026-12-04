@@ -19,8 +19,9 @@ qui en a besoin.
 
 1. Créer le planning d'un chantier depuis la bibliothèque, l'afficher en Gantt. *(fait)*
 2. Suivre l'avancement : saisi sur les sous-tâches, calculé au-dessus, pondéré par la durée.
-   « Mes chantiers » en page d'accueil : l'admin voit tout, les autres les chantiers dont ils
-   sont membres. *(fait)*
+   « Mes chantiers » en page d'accueil *(fait)*. Depuis les PR #76 et #77, l'accueil est le
+   chantier courant, et ce que chacun voit suit la portée de ses accès (profils, sur tous les
+   chantiers ou sur une liste).
 3. Affecter le personnel et le matériel aux tâches, avec le mode de paie propre à chaque
    affectation (à la tâche, au jour, à l'heure) et un tarif figé. *(fait)*
 4. Gérer les matières premières :
@@ -35,6 +36,9 @@ qui en a besoin.
 7. **Un premier chantier réel, sans attendre la fin de L3.** Le pointage mobile existe déjà :
    avec le pointage « comme hier », les quantités du jour et les photos de bons de livraison,
    un vrai chef de chantier peut l'utiliser deux semaines. Ses retours réordonnent la suite.
+8. **Le socle de l'assistant IA et la lecture du bon de livraison** (lot LIA), avec les
+   livraisons de l'étape 4 : la fonction la plus utile sur le terrain, et la plus facile à
+   vérifier, puisque le chef confirme ou corrige ce que l'IA a lu.
 
 > **Pourquoi ce changement d'ordre.** La revue du 4 décembre l'a dit sans détour : la base
 > technique est solide, mais aucun chantier n'a encore servi, et le premier essai n'était
@@ -56,6 +60,8 @@ LV Vitrine chantia.tn
              │       └─ L8 Argent client ◄─────┘ (situations depuis les attachements)
              ├─ L7 Engins complets, sous-traitants
              └─ L9 Rapports, saisie vocale
+
+LIA Assistant IA : le socle avec L5b, puis une fonction livrée avec chaque lot qui la porte
 ```
 
 | Lot | Contenu | Taille | Dépend de |
@@ -73,6 +79,7 @@ LV Vitrine chantia.tn
 | **L7** | Engins complets, sous-traitants | M | L1 |
 | **L8** | Devis, situations, trésorerie, facture électronique | L | L1b, L6 |
 | **L9** | Rapports WhatsApp, saisie vocale en tounsi | M | L3 |
+| **LIA** | Assistant IA : socle, puis une fonction par lot | M, puis S par fonction | L0 (fichiers), L5b pour la première fonction |
 
 ## 2. Les lots
 
@@ -269,6 +276,39 @@ la base de vrais enregistrements.
 
 **Bloqué par :** questions 6 et 7 de `02`.
 
+### LIA — Assistant IA (M, puis S par fonction)
+
+Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §1 règle 8 et §3.18).
+
+**Le socle**, construit une fois avec la première fonction :
+- un module de l'API qui appelle le fournisseur d'IA, côté serveur uniquement ;
+- des réponses structurées, validées contre un schéma avant d'être proposées ;
+- le brouillon et sa validation : ce que l'IA a proposé, qui l'a accepté ou corrigé, quand ;
+- le coût suivi par entreprise et par fonction ;
+- une permission par fonction dans `PERMISSION_CATALOG`, et la permission métier exigée pour
+  valider un brouillon ;
+- l'activation par entreprise dans Paramètres › Entreprise (question 12 de `02`) ;
+- n'envoyer au fournisseur que les données dont la fonction a besoin, jamais la paie ni les
+  marges ;
+- un jeu d'essai de vrais documents par fonction, et la mesure de sa fiabilité.
+
+**Les fonctions**, chacune livrée avec le lot qui porte ses données :
+
+| Fonction | Livrée avec |
+|---|---|
+| Lecture du bon de livraison photographié — **la première** | L5b |
+| Lecture du ticket de pont-bascule | L5a |
+| Import du bordereau depuis un PDF ou un Excel | L1b |
+| Brouillon du journal de chantier, PV de réunion, demande de prolongation de délai | L3b |
+| Courriers aux sous-traitants | L7 |
+| Commentaire des écarts et de la prévision de fin | L6 |
+| Rapports client, saisie vocale en tounsi | L9 |
+
+**Sortie :** un bon de livraison photographié devient une livraison saisie, que le chef n'a
+qu'à confirmer ; on sait ce que la fonction coûte par mois et à quel taux elle se trompe.
+
+**Bloqué par :** questions 12 et 13 de `02`.
+
 ## 3. Règles de livraison
 
 - Chaque PR remonte le cliquet de couverture des paquets touchés, jusqu'à 80 %.
@@ -290,11 +330,14 @@ la base de vrais enregistrements.
 | Le périmètre grossit encore avec la revue du 4 décembre (L1b, L3b, intervenants) | Élevé | Essai réel dès maintenant ; ne construire de L3b que ce que le premier chantier réclame |
 | Le bordereau arrive tard et force à reprendre le modèle des tâches | Élevé | L1b juste après les matières, avant que les données s'accumulent |
 | Formules contractuelles (pénalités, retenues) mal comprises | Moyen | Ingénieur-conseil consulté avant L3b et L8 (question 11 de `02`) |
+| L'IA lit ou rédige faux (quantité mal lue, clause inventée) | Élevé | Brouillon toujours validé par une personne ; jeu d'essai et taux d'erreur mesuré avant ouverture ; aucune référence de texte hors des données du chantier |
+| Coût de l'IA qui dérape avec l'usage | Moyen | Coût suivi par entreprise et par fonction dès le socle ; quota (question 13 de `02`) |
+| Confidentialité des données envoyées au fournisseur d'IA | Moyen | Activation explicite par entreprise, mention dans les conditions d'utilisation |
 | Limites des offres gratuites d'hébergement | Moyen | Surveillance, budget d'hébergement à prévoir avant le premier client |
 
 ## 5. Après le MVP
 
-- Analyse approfondie des photos par l'IA.
+- Analyse approfondie des photos de chantier par l'IA, au-delà de la lecture de documents.
 - Détection des défauts d'exécution à partir des plans.
 - BIM et métrés sur plans, suivi GPS des engins, signature électronique.
 - Intégrations comptables directes.
