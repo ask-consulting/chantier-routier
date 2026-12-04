@@ -5,6 +5,8 @@ import {
   RefreshTokenRepositoryPort,
 } from '../../domain/ports/refresh-token-repository.port';
 import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
+import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { LogoutCommand } from './logout.command';
 
 /**
@@ -22,11 +24,15 @@ export class LogoutHandler implements ICommandHandler<LogoutCommand> {
     private readonly refreshTokens: RefreshTokenRepositoryPort,
     @Inject(TOKEN_ISSUER_PORT)
     private readonly tokenIssuer: TokenIssuerPort,
+    @Inject(USER_REPOSITORY_PORT)
+    private readonly users: UserRepositoryPort,
   ) {}
 
   async execute(command: LogoutCommand): Promise<void> {
     if (!command.refreshToken) {
-      await this.refreshTokens.revokeAllForUser(command.userId);
+      // « Everywhere » is the person's: the sessions a switch carried into
+      // another company end too.
+      await revokeAllSessionsOfPerson(command.userId, this.users, this.refreshTokens);
       return;
     }
 
