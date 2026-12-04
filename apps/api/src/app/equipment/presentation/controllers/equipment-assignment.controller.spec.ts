@@ -48,7 +48,7 @@ function build() {
         : [],
     ),
   };
-  const commandBus = { execute: vi.fn(async () => assignment) };
+  const commandBus = { execute: vi.fn(async (..._args: unknown[]) => assignment) };
   return {
     queryBus,
     commandBus,
@@ -118,7 +118,7 @@ describe('EquipmentAssignmentController', () => {
 
 describe('EquipmentCatalogController', () => {
   it('serves what the query returns', async () => {
-    const queryBus = { execute: vi.fn(async () => [{ code: 'compaction' }]) };
+    const queryBus = { execute: vi.fn(async (..._args: unknown[]) => [{ code: 'compaction' }]) };
 
     const catalog = await new EquipmentCatalogController(queryBus as unknown as QueryBus).findAll();
 

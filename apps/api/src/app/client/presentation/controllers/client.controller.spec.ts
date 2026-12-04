@@ -33,7 +33,7 @@ function build() {
       query instanceof GetClientsQuery ? { items: [client], total: 1, page: 1, limit: 20 } : client,
     ),
   };
-  const commandBus = { execute: vi.fn(async () => client) };
+  const commandBus = { execute: vi.fn(async (..._args: unknown[]) => client) };
   return {
     queryBus,
     commandBus,

@@ -52,11 +52,17 @@ const row = {
 function build() {
   const tx = {
     $queryRaw: vi.fn(async () => [{ last: 7 }]),
-    purchaseOrder: { create: vi.fn(async () => row), findUniqueOrThrow: vi.fn(async () => row) },
+    purchaseOrder: {
+      create: vi.fn(async (_query: { data: { lines: { create: unknown[] } } & Record<string, unknown> }) => row),
+      findUniqueOrThrow: vi.fn(async () => row),
+    },
   };
   const prisma = {
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
-    purchaseOrder: { findFirst: vi.fn(async () => row), updateMany: vi.fn(async () => ({ count: 1 })) },
+    purchaseOrder: {
+      findFirst: vi.fn(async () => row),
+      updateMany: vi.fn(async (_query: { where: Record<string, unknown> }) => ({ count: 1 })),
+    },
   };
   return { tx, prisma, repo: new PurchaseOrderRepository(prisma as unknown as TenantPrismaClient) };
 }
@@ -81,7 +87,7 @@ describe('PurchaseOrderRepository', () => {
     expect(sql.join('?')).toContain('ON CONFLICT ("organization_id", "year")');
     expect(values).toEqual(['org-1', 2026]);
 
-    const data = tx.purchaseOrder.create.mock.calls[0][0].data;
+    const data = tx.purchaseOrder.create.mock.calls[0]![0].data;
     expect(data).toMatchObject({ organizationId: 'org-1', year: 2026, number: 7 });
     expect(data.lines.create[0]).toMatchObject({ organizationId: 'org-1', position: 0, catalogMaterialId: 'gravel', lineTotal: 229163 });
     expect(issued.reference).toBe('BC-2026-0007');
@@ -105,7 +111,7 @@ describe('PurchaseOrderRepository', () => {
   it('cancels only an order still standing — of two at once, one wins', async () => {
     const { prisma, repo } = build();
     await repo.cancel('po-1', { byId: 'u-1', reason: 'Doublon', at: new Date() });
-    expect(prisma.purchaseOrder.updateMany.mock.calls[0][0].where).toEqual({ id: 'po-1', status: 'ordered' });
+    expect(prisma.purchaseOrder.updateMany.mock.calls[0]![0].where).toEqual({ id: 'po-1', status: 'ordered' });
 
     prisma.purchaseOrder.updateMany.mockResolvedValueOnce({ count: 0 });
     await expect(repo.cancel('po-1', { byId: 'u-1', reason: 'x', at: new Date() })).resolves.toBeNull();

@@ -22,11 +22,11 @@ import { InvitationRepository } from './invitation.repository';
 const NOW_ISH = 1000;
 
 function setup(rows: unknown[] = []) {
-  const findMany = vi.fn(async () => rows);
-  const count = vi.fn(async () => rows.length);
-  const findUnique = vi.fn(async () => rows[0] ?? null);
-  const updateMany = vi.fn(async () => ({ count: 1 }));
-  const deleteMany = vi.fn(async () => ({ count: 3 }));
+  const findMany = vi.fn(async (..._args: unknown[]) => rows);
+  const count = vi.fn(async (..._args: unknown[]) => rows.length);
+  const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
+  const updateMany = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
+  const deleteMany = vi.fn(async (..._args: unknown[]) => ({ count: 3 }));
 
   const prisma = {
     invitation: { findMany, count, findUnique, updateMany, deleteMany },

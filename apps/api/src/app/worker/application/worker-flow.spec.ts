@@ -47,13 +47,13 @@ function existing(overrides: Partial<Worker> = {}): Worker {
 function setup(options: { worker?: Worker | null } = {}) {
   const saved: Worker[] = [];
   const repository = {
-    findById: vi.fn(async () => (options.worker === undefined ? existing() : options.worker)),
+    findById: vi.fn(async (..._args: unknown[]) => (options.worker === undefined ? existing() : options.worker)),
     save: vi.fn(async (worker: Worker) => {
       saved.push(worker);
       return worker;
     }),
     search: vi.fn(),
-    listRateHistory: vi.fn(async () => [{ id: 'r' }]),
+    listRateHistory: vi.fn(async (..._args: unknown[]) => [{ id: 'r' }]),
   } as unknown as WorkerRepositoryPort;
 
   const publish = vi.fn();
