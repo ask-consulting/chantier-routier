@@ -6,6 +6,7 @@ import {
   baseGrant,
   baseProfileFor,
   grantAllows,
+  grantAllowsCompanyWide,
   grantAllowsEvery,
   grantedPermissions,
   profileNames,
@@ -106,5 +107,31 @@ describe('the base profiles', () => {
     expect(grantAllows(baseGrant(UserRole.FOREMAN, ['A']), Permission.TIMESHEET_MANAGE, 'A')).toBe(true);
     expect(grantAllows(baseGrant(UserRole.FOREMAN, ['A']), Permission.TIMESHEET_MANAGE, 'B')).toBe(false);
     expect(worksitesAllowed(baseGrant(UserRole.ADMIN, 'all'), Permission.USER_MANAGE)).toBe('all');
+  });
+});
+
+describe('grantAllowsCompanyWide', () => {
+  const on = (allWorksites: boolean, worksiteIds: string[] = []) => ({
+    accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites, worksiteIds }],
+  });
+
+  it('holds only on every worksite, never on a list of them', () => {
+    expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_READ)).toBe(true);
+    expect(grantAllowsCompanyWide(on(false, ['ws-1', 'ws-2']), Permission.BUDGET_READ)).toBe(false);
+    expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_MANAGE)).toBe(false);
+  });
+
+  it('never adds up two accesses: every worksite without the budget, the budget on a list', () => {
+    const mixed = {
+      accesses: [
+        { permissions: [Permission.WORKSITE_READ], allWorksites: true, worksiteIds: [] },
+        { permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['ws-1'] },
+      ],
+    };
+
+    expect(grantAllowsCompanyWide(mixed, Permission.BUDGET_READ)).toBe(false);
+    expect(grantAllowsCompanyWide(mixed, Permission.WORKSITE_READ)).toBe(true);
+    expect(grantAllows(mixed, Permission.BUDGET_READ, 'ws-1')).toBe(true);
+    expect(grantAllows(mixed, Permission.BUDGET_READ, 'ws-2')).toBe(false);
   });
 });

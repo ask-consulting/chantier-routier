@@ -67,22 +67,28 @@ export class TaskTeamController {
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({ summary: 'Put a worker on a task, with how they are paid for it' })
   @ApiResponse({ status: 201, description: 'Assigned' })
-  @ApiResponse({ status: 400, description: 'A phase, an unknown worker, or no amount by the task' })
+  @ApiResponse({
+    status: 400,
+    description: 'A phase, an unknown worker, no amount by the task, or no rate the caller may start from',
+  })
+  @ApiResponse({ status: 403, description: 'A rate given without `budget:read` on the worksite' })
   @ApiResponse({ status: 409, description: 'Already on this task' })
   async assignWorker(
     @CurrentUser('organizationId') organizationId: string,
     @Param('id', UuidPipe) taskId: string,
     @Body() dto: AssignTaskWorkerDto,
+    @CurrentUser('grant') grant: IAccessGrant,
     @CurrentUser('id') userId?: string,
   ): Promise<ITaskWorker> {
     return this.commandBus.execute<AssignTaskWorkerCommand, ITaskWorker>(
-      new AssignTaskWorkerCommand(organizationId, taskId, dto, userId ?? null),
+      new AssignTaskWorkerCommand(organizationId, taskId, dto, grant, userId ?? null),
     );
   }
 
   @Patch('task-workers/:id')
   @WorksiteOf('taskWorker')
-  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @RequirePermissions(Permission.WORKSITE_MANAGE, Permission.BUDGET_READ)
+  // A rate is money: changing one takes reading that worksite's budget.
   @ApiOperation({
     summary: 'Change a worker’s rate on a task, from a day on',
     description:
@@ -145,16 +151,18 @@ export class TaskTeamController {
     @CurrentUser('organizationId') organizationId: string,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: AttachWorksiteWorkerDto,
+    @CurrentUser('grant') grant: IAccessGrant,
     @CurrentUser('id') userId?: string,
   ): Promise<IWorksiteWorker> {
     return this.commandBus.execute<AttachWorksiteWorkerCommand, IWorksiteWorker>(
-      new AttachWorksiteWorkerCommand(organizationId, worksiteId, dto, userId ?? null),
+      new AttachWorksiteWorkerCommand(organizationId, worksiteId, dto, grant, userId ?? null),
     );
   }
 
   @Patch('worksite-workers/:id')
   @WorksiteOf('worksiteWorker')
-  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @RequirePermissions(Permission.WORKSITE_MANAGE, Permission.BUDGET_READ)
+  // A rate is money: changing one takes reading that worksite's budget.
   @ApiOperation({
     summary: 'Change the rate of a worker attached to the worksite, from a day on',
     description:

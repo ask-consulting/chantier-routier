@@ -49,3 +49,80 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  # The real repositories against a real Postgres, thrown away with the job:
+  # races the unit suite can only simulate (docs/09 §6), every migration applied
+  # from an empty database, and no drift between them and schema.prisma.
+  # Not a required check yet — it becomes one after a few green runs.
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: chantia
+          POSTGRES_PASSWORD: throwaway
+          POSTGRES_DB: chantia_int
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chantia -d chantia_int"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://chantia:throwaway@localhost:5432/chantia_int?schema=public
+      DIRECT_URL: postgresql://chantia:throwaway@localhost:5432/chantia_int?schema=public
+      CHANTIA_INT_DB: throwaway
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared
+        run: pnpm --filter @chantia/shared build
+
+      - name: Apply every migration to an empty database
+        working-directory: apps/api
+        run: pnpm exec prisma migrate deploy
+
+      # Fails when schema.prisma says something the migrations do not create,
+      # or the other way round — until now only ever checked by hand.
+      - name: Generate the Prisma client
+        working-directory: apps/api
+        run: pnpm exec prisma generate
+
+      - name: No drift between migrations and schema
+        working-directory: apps/api
+        # Two differences Prisma cannot express are expected (database-side
+        # defaults, partial unique indexes); the script says which, and fails
+        # on anything else.
+        run: node scripts/check-migration-drift.mjs
+
+      # The suite collects integration files and nothing else — at least the
+      # two there are today. A config that silently picked up the unit tests,
+      # or none, once ran green while testing nothing.
+      - name: The integration suite finds its own files
+        working-directory: apps/api
+        run: |
+          files=$(pnpm exec vitest list --config vitest.int.config.mts --filesOnly)
+          echo "$files"
+          count=$(echo "$files" | grep -c '\.int\.spec\.ts$' || true)
+          others=$(echo "$files" | grep '\.spec\.ts$' | grep -vc '\.int\.spec\.ts$' || true)
+          if [ "$count" -lt 2 ] || [ "$others" -ne 0 ]; then
+            echo "Expected integration files only, at least 2: found $count, and $others other spec files."
+            exit 1
+          fi
+
+      - name: Integration tests
+        run: pnpm --filter @chantia/api test:int
