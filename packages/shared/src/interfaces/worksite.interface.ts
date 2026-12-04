@@ -75,4 +75,9 @@ export interface IWorksiteCosts {
   totalBudget: number | null;
   /** totalBudget - actualCost (positive = under budget, negative = overrun). null when no budget. */
   variance: number | null;
+  /**
+   * Days worked at no rate — a worker whose rate is still to be set: they
+   * count 0 in `laborCost`, which is short by that much. A count, no amount.
+   */
+  unratedDays: number;
 }

@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllowsCompanyWide, IAccessGrant, IRateChange, Permission } from '@chantia/shared';
+import { grantAllows, grantAllowsCompanyWide, IAccessGrant, IRateChange, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { GetWorkerRateHistoryQuery } from '../../application/queries/get-worker-rate-history.query';
 import { SearchResult } from '@shared/domain/search.types';
@@ -164,8 +164,15 @@ export class WorkerController {
     if (!grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
       throw new ForbiddenException(`Requires ${Permission.BUDGET_READ} on every worksite`);
     }
-    return this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
+    const history = await this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
       new GetWorkerRateHistoryQuery(id),
+    );
+    // A worksite the caller does not see is named by its id only, as for a
+    // machine's bookings: the rate stays, its place does not.
+    return history.map((line) =>
+      line.worksiteId === null || grantAllows(grant, Permission.WORKSITE_READ, line.worksiteId)
+        ? line
+        : { ...line, worksiteName: null, taskLabel: null },
     );
   }
 

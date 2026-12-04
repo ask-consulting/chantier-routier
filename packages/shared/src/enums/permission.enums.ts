@@ -43,6 +43,11 @@ export enum Permission {
   CONTRACT_MANAGE = 'contract:manage',
   /** Record the quantities done on the site, day by day, with their PK. */
   QUANTITY_RECORD = 'quantity:record',
+  /**
+   * Correct a quantity already recorded — or cancel it, to 0 — with a reason,
+   * kept with what it said before. The site manager's, as for the roll call.
+   */
+  QUANTITY_CORRECT = 'quantity:correct',
 
   /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,

@@ -1,7 +1,15 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllows, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
+import {
+  grantAllows,
+  IAccessGrant,
+  IContractItem,
+  IQuantityCorrection,
+  IQuantityEntry,
+  ITaskContractItem,
+  Permission,
+} from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   CreateContractItemCommand,
@@ -9,6 +17,8 @@ import {
   GetContractItemsQuery,
   GetQuantitiesQuery,
   GetTaskContractItemsQuery,
+  CorrectQuantityCommand,
+  GetQuantityCorrectionsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
   UpdateContractItemCommand,
@@ -16,6 +26,7 @@ import {
 import {
   CreateContractItemDto,
   GetQuantitiesDto,
+  CorrectQuantityDto,
   RecordQuantityDto,
   SetTaskContractItemsDto,
   UpdateContractItemDto,
@@ -149,5 +160,38 @@ export class ContractController {
     return this.queryBus.execute(
       new GetQuantitiesQuery(worksiteId, { taskId: query.taskId, contractItemId: query.contractItemId }),
     );
+  }
+
+  @Post('quantity-entries/:id/corrections')
+  @WorksiteOf('quantityEntry')
+  @RequirePermissions(Permission.QUANTITY_CORRECT)
+  @ApiOperation({
+    summary: 'Correct a recorded quantity, or cancel it at 0, with the reason',
+    description:
+      'The entry changes; what it said before is kept with the correction. The task’s progress ' +
+      'follows. An item stays measured even when its quantities are all cancelled.',
+  })
+  @ApiResponse({ status: 400, description: 'No reason, a day not done yet or too early, a stretch with one end' })
+  @ApiResponse({ status: 409, description: 'A completed worksite' })
+  correct(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('email') email: string | undefined,
+    @Param('id', UuidPipe) entryId: string,
+    @Body() dto: CorrectQuantityDto,
+  ): Promise<IQuantityEntry> {
+    // As the roll call does: the email as it is now — a name changed later
+    // must not rewrite who corrected.
+    return this.commandBus.execute(
+      new CorrectQuantityCommand(organizationId, entryId, { id: userId, label: email ?? userId }, dto),
+    );
+  }
+
+  @Get('quantity-entries/:id/corrections')
+  @WorksiteOf('quantityEntry')
+  @RequirePermissions(Permission.CONTRACT_READ)
+  @ApiOperation({ summary: 'The corrections of a recorded quantity, oldest first' })
+  corrections(@Param('id', UuidPipe) entryId: string): Promise<IQuantityCorrection[]> {
+    return this.queryBus.execute(new GetQuantityCorrectionsQuery(entryId));
   }
 }

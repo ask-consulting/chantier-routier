@@ -99,6 +99,12 @@ describe('WorkerList', () => {
     );
   });
 
+  it('says a rate is still to be set, rather than showing a price', () => {
+    renderWithProviders(<WorkerList workers={[{ ...karim, hourlyRate: null }]} onEdit={() => {}} />);
+
+    expect(screen.getAllByText('Taux à saisir')).not.toHaveLength(0);
+  });
+
   it('calls onEdit with the row that was clicked', () => {
     const onEdit = vi.fn();
     renderWithProviders(<WorkerList workers={[karim, amina]} onEdit={onEdit} />);

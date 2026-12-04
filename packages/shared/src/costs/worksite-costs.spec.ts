@@ -55,6 +55,21 @@ describe('calculateActualCost', () => {
     expect(result.variance).toBe(500);
   });
 
+  it('counts the days worked at no rate, without pricing them', () => {
+    const result = calculateActualCost({
+      worksiteId: 'w1',
+      timesheets: [
+        hour(8, 20),
+        { present: true, hours: 8, payMode: null, rate: null },
+        { present: true, hours: 4, payMode: null, rate: null },
+        { present: false, hours: 0, payMode: null, rate: null },
+      ],
+      expenses: [],
+    });
+    expect(result.laborCost).toBe(160);
+    expect(result.unratedDays).toBe(2);
+  });
+
   it('returns a null variance when there is no budget', () => {
     const result = calculateActualCost({
       worksiteId: 'w1',

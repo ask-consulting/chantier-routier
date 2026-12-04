@@ -36,6 +36,22 @@ describe('WorksiteCosts', () => {
     expect(screen.getByText(/4\s?340,00/)).toBeTruthy();
   });
 
+  it('says how many days were worked at no rate — a count, not an amount', async () => {
+    mock.onGet('/worksites/ws-1/costs').reply(200, {
+      worksiteId: 'ws-1',
+      laborCost: 0,
+      expensesCost: 0,
+      equipmentCost: 0,
+      actualCost: 0,
+      totalBudget: null,
+      variance: null,
+      unratedDays: 3,
+    });
+    renderWithProviders(<WorksiteCosts worksiteId="ws-1" />);
+
+    expect(await screen.findByText(/3 jours pointés sans taux/)).toBeTruthy();
+  });
+
   it('shows no variance without a budget', async () => {
     mock.onGet('/worksites/ws-1/costs').reply(200, {
       worksiteId: 'ws-1',

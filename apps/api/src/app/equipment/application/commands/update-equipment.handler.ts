@@ -1,5 +1,5 @@
-import { Inject } from '@nestjs/common';
-import { equipmentAvailability } from '@chantia/shared';
+import { ForbiddenException, Inject } from '@nestjs/common';
+import { equipmentAvailability, Permission } from '@chantia/shared';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { Equipment } from '../../domain/entities/equipment.entity';
@@ -37,11 +37,18 @@ export class UpdateEquipmentHandler implements ICommandHandler<UpdateEquipmentCo
   ) {}
 
   async execute(command: UpdateEquipmentCommand): Promise<Equipment> {
-    const { equipmentId, data } = command;
+    const { equipmentId, data, mayManageMoney } = command;
 
     const equipment = await this.repository.findById(equipmentId);
     if (!equipment) {
       throw new ResourceNotFoundException('Equipment', equipmentId);
+    }
+
+    // The acquisition date and the contract's end are what the cost is spread
+    // over: moving them is setting money. The form sends them back unchanged,
+    // so only a change is refused.
+    if (!mayManageMoney && movesCostDates(equipment, data)) {
+      throw new ForbiddenException(`Changing a machine's dates requires ${Permission.BUDGET_MANAGE} on every worksite`);
     }
 
     // The type's defaults are needed only if its lifetime has to be filled —
@@ -65,4 +72,12 @@ export class UpdateEquipmentHandler implements ICommandHandler<UpdateEquipmentCo
 
     return this.repository.save(changed);
   }
+}
+
+const day = (value: string | null | undefined): string | null => (value ? value.slice(0, 10) : null);
+
+function movesCostDates(equipment: Equipment, data: UpdateEquipmentCommand['data']): boolean {
+  const acquisition = data.acquisitionDate !== undefined && day(data.acquisitionDate) !== equipment.acquisitionDate;
+  const contractEnd = data.contractEndDate !== undefined && day(data.contractEndDate) !== (equipment.contractEndDate ?? null);
+  return acquisition || contractEnd;
 }

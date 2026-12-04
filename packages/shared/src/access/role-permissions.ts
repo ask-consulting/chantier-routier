@@ -33,6 +33,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.CONTRACT_READ,
     Permission.CONTRACT_MANAGE,
     Permission.QUANTITY_RECORD,
+    Permission.QUANTITY_CORRECT,
     Permission.EQUIPMENT_READ,
     Permission.EQUIPMENT_MANAGE,
     Permission.MATERIAL_READ,

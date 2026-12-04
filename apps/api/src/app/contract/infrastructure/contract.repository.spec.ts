@@ -1,7 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
+import {
+  ContractItemNumberTakenException,
+  ShareMeasuredException,
+  WorksiteCompletedException,
+} from '../domain/contract.exceptions';
 import { ContractRepository } from './contract.repository';
 
 const decimal = (value: number) => new Prisma.Decimal(value);
@@ -28,7 +32,8 @@ const row = {
 const tx = {
   taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
   contractItem: { updateMany: vi.fn() },
-  quantityEntry: { create: vi.fn(), groupBy: vi.fn() },
+  quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn() },
+  quantityCorrection: { create: vi.fn() },
   worksiteTask: { updateMany: vi.fn() },
   $queryRaw: vi.fn(),
 };
@@ -141,6 +146,7 @@ describe('ContractRepository', () => {
       enteredById: 'u-1',
       createdAt: new Date('2026-12-04T09:00:00Z'),
       share: { taskId: 't-1', contractItemId: 'ci-1' },
+      _count: { corrections: 0 },
     });
     tx.taskContractItem.findMany.mockResolvedValueOnce([
       { id: 's-1', plannedQuantity: decimal(1000), contractItem: { unitPrice: 0n } },
@@ -230,5 +236,76 @@ describe('ContractRepository', () => {
     ]);
     const [share] = await repository.taskShares('t-1');
     expect(share).toMatchObject({ number: '3.2.1', plannedQuantity: 0.5, unitPrice: 1001, plannedValue: 501 });
+  });
+
+  it('corrects under the entry’s lock, keeps what it said, and recomputes the task in the same transaction', async () => {
+    const before = {
+      id: 'e-1',
+      worksiteId: 'ws-1',
+      taskContractItemId: 's-1',
+      doneOn: new Date('2026-12-02T00:00:00Z'),
+      quantity: decimal(230),
+      pkStartM: 1200,
+      pkEndM: 1650,
+      note: null,
+      enteredById: 'u-1',
+      createdAt: new Date('2026-12-02T09:00:00Z'),
+    };
+    tx.quantityEntry.findFirstOrThrow.mockResolvedValueOnce(before);
+    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ status: 'in_progress' }]);
+    tx.quantityEntry.update.mockResolvedValueOnce({
+      ...before,
+      quantity: decimal(0),
+      share: { taskId: 't-1', contractItemId: 'ci-1' },
+      _count: { corrections: 1 },
+    });
+    tx.taskContractItem.findMany.mockResolvedValueOnce([
+      { id: 's-1', plannedQuantity: decimal(1000), contractItem: { unitPrice: 0n } },
+    ]);
+    tx.quantityEntry.groupBy.mockResolvedValueOnce([]);
+
+    const entry = await repository.correctQuantity(
+      'org-1',
+      { id: 'e-1', taskId: 't-1', worksiteCompleted: false, worksiteStartsOn: null },
+      { doneOn: '2026-12-02', quantity: 0, pkStartM: 1200, pkEndM: 1650, reason: 'Doublon' },
+      { id: 'u-2', label: 'chef@ex.tn' },
+    );
+
+    // The entry's row, then the task's: both locked with the company named.
+    const locks = tx.$queryRaw.mock.calls.map((call) => [(call[0] as string[]).join('?'), ...call.slice(1)]);
+    expect(locks[0]?.[0]).toContain('"quantity_entries"');
+    expect(locks[0]?.slice(1)).toEqual(['e-1', 'org-1']);
+    expect(locks[1]?.[0]).toContain('"worksites"');
+    expect(locks[1]?.[0]).toContain('FOR SHARE');
+    expect(locks[2]?.[0]).toContain('"worksite_tasks"');
+    expect(tx.quantityCorrection.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-1',
+        quantityEntryId: 'e-1',
+        correctedById: 'u-2',
+        correctedByLabel: 'chef@ex.tn',
+        previousQuantity: before.quantity,
+        previousPkStartM: 1200,
+        quantity: 0,
+        reason: 'Doublon',
+      }),
+    });
+    expect(entry).toMatchObject({ quantity: 0, corrections: 1 });
+  });
+
+  it('refuses a correction once the worksite is closed, read under its lock', async () => {
+    tx.quantityEntry.findFirstOrThrow.mockResolvedValueOnce({ id: 'e-1', worksiteId: 'ws-1' });
+    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ status: 'completed' }]);
+    tx.quantityCorrection.create.mockClear();
+
+    await expect(
+      repository.correctQuantity(
+        'org-1',
+        { id: 'e-1', taskId: 't-1', worksiteCompleted: false, worksiteStartsOn: null },
+        { doneOn: '2026-12-02', quantity: 0, pkStartM: null, pkEndM: null, reason: 'Doublon' },
+        { id: 'u-2', label: 'chef@ex.tn' },
+      ),
+    ).rejects.toBeInstanceOf(WorksiteCompletedException);
+    expect(tx.quantityCorrection.create).not.toHaveBeenCalled();
   });
 });
