@@ -34,4 +34,6 @@ export class InvitationPreviewDto implements IInvitationPreview {
   @ApiProperty() lastName: string;
   @ApiProperty() email: string;
   @ApiProperty() organizationName: string;
+  @ApiProperty({ description: 'The person already signs in to Chantia: ask for that password, not a new one' })
+  existingAccount: boolean;
 }

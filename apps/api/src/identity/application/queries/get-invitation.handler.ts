@@ -57,6 +57,8 @@ export class GetInvitationHandler implements IQueryHandler<GetInvitationQuery> {
       lastName: user.lastName,
       email: user.email,
       organizationName: organization?.name ?? '',
+      // The person signs in elsewhere already: the page asks for that password.
+      existingAccount: user.passwordHash !== null,
     };
   }
 }

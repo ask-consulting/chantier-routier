@@ -32,12 +32,12 @@ import { SessionIssuer } from './services/session-issuer.service';
  * sign-up, the invitation preview, their own profile.
  */
 
-const anAccount = (overrides: Partial<{ active: boolean; email: string }> = {}): User =>
+const anAccount = (overrides: Partial<{ active: boolean; email: string; passwordHash: string | null }> = {}): User =>
   User.create({
     id: 'user-1',
     organizationId: 'org-1',
     email: overrides.email ?? 'chef@chantier.fr',
-    passwordHash: 'hashed',
+    passwordHash: overrides.passwordHash === undefined ? 'hashed' : overrides.passwordHash,
     firstName: 'Amine',
     lastName: 'Ben Salah',
     role: UserRole.FOREMAN,
@@ -156,6 +156,14 @@ describe('previewing an invitation', () => {
       lastName: 'Ben Salah',
       email: 'chef@chantier.fr',
       organizationName: 'Travaux du Sud',
+      // The person has a password already (anAccount's): the page asks for it.
+      existingAccount: true,
+    });
+  });
+
+  it('asks a person with no password yet to choose one', async () => {
+    await expect(preview(invitation(FUTURE), 'X', anAccount({ passwordHash: null }))).resolves.toMatchObject({
+      existingAccount: false,
     });
   });
 

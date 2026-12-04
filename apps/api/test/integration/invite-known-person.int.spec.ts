@@ -97,4 +97,38 @@ describe('inviting a person who already has an account elsewhere', () => {
     const detail = await asB(() => h.users.findById(known.user.id));
     expect(detail).toMatchObject({ firstName: 'Sana', lastName: 'Mejri' });
   });
+
+  async function withInvitation(accountId: string, invitedById: string) {
+    const invitationId = randomUUID();
+    await h.base.invitation.create({
+      data: { id: invitationId, userId: accountId, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById },
+    });
+    return invitationId;
+  }
+
+  it('joins with the existing password: the link spent once, the account usable, the person untouched', async () => {
+    const { b, real, known } = await scene();
+    const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
+
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(true);
+    // Spent: a second time does nothing.
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+
+    const account = await h.base.user.findUniqueOrThrow({ where: { id: known.user.id }, include: { person: true } });
+    expect(account.joinedAt).not.toBeNull();
+    expect(account.person.passwordHash).toBe(real.passwordHash);
+    expect((await h.access.standingOf(known.user.id)).active).toBe(true);
+    // Their sign-in now opens it: used last.
+    expect(account.lastUsedAt).not.toBeNull();
+  });
+
+  it('joins nothing for an account deactivated meanwhile — and spends no link', async () => {
+    const { b, known } = await scene();
+    const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
+    await h.base.user.update({ where: { id: known.user.id }, data: { active: false } });
+
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+    expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
+    expect((await h.base.user.findUniqueOrThrow({ where: { id: known.user.id } })).joinedAt).toBeNull();
+  });
 });

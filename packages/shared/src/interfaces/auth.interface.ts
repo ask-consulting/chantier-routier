@@ -67,6 +67,23 @@ export interface IInvitationPreview {
   lastName: string;
   email: string;
   organizationName: string;
+  /**
+   * The person already signs in to Chantia (PR 2b): the page asks for that
+   * password instead of a new one. Told to the link's holder only.
+   */
+  existingAccount: boolean;
+}
+
+/**
+ * Accepting an invitation with the password the person already has (PR 2b).
+ * The email is the invitation's, sent back: the attempts are counted against
+ * it, as a sign-in's are — and any other address is refused before a password
+ * is looked at.
+ */
+export interface IAcceptInvitationWithExistingAccount {
+  token: string;
+  email: string;
+  password: string;
 }
 
 /** Payload for accepting an invitation: the token plus a chosen password. */
