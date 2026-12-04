@@ -27,6 +27,16 @@ export interface EquipmentAssignmentRepositoryPort {
   /** How many of the machine's assignments end on `day` or later. */
   countEndingFrom(equipmentId: string, day: string): Promise<number>;
 
+  /**
+   * Every assignment of the machine, rows locked, handed to `reprice`; those it
+   * returns a copy for are written back, in the same transaction. How many.
+   */
+  repriceAll(
+    equipmentId: string,
+    organizationId: string,
+    reprice: (assignment: EquipmentAssignment) => EquipmentAssignment | null,
+  ): Promise<number>;
+
   /** A current worksite of the caller's organization, named — or `null`. */
   findWorksite(worksiteId: string): Promise<AssignmentWorksite | null>;
 }

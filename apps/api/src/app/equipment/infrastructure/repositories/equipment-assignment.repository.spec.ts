@@ -60,7 +60,10 @@ function setup() {
       findUnique: vi.fn(async (..._args: unknown[]) => row()),
       upsert: vi.fn(async (..._args: unknown[]) => row()),
       deleteMany: vi.fn(async (..._args: unknown[]) => ({ count: 1 })),
+      update: vi.fn(async (..._args: unknown[]) => row()),
     },
+    $queryRaw: vi.fn(async (..._args: unknown[]) => []),
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(prisma)),
     worksite: { findFirst: vi.fn(async (..._args: unknown[]) => ({ id: 'ws-1', code: 'RN1', name: 'Réfection RN1' })) },
   };
   return {
@@ -162,5 +165,26 @@ describe('EquipmentAssignmentRepository', () => {
     );
     prisma.equipmentAssignment.findUnique.mockResolvedValueOnce(null as never);
     expect(await repository.findById('nope')).toBeNull();
+  });
+
+  it('reprices under lock, in one transaction, only what the rule hands back', async () => {
+    const { prisma, repository } = setup();
+    prisma.equipmentAssignment.findMany.mockResolvedValueOnce([row(), { ...row(), id: 'as-2' }]);
+
+    const count = await repository.repriceAll('eq-1', 'org-1', (assignment) =>
+      assignment.id === 'as-2' ? assignment : null,
+    );
+
+    expect(count).toBe(1);
+    // Raw SQL names the company: the tenant filter does not reach it.
+    const [sql, ...values] = prisma.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('FOR UPDATE');
+    expect(sql.join('?')).toContain('"organization_id"');
+    expect(values).toEqual(['eq-1', 'org-1']);
+    expect(prisma.equipmentAssignment.update).toHaveBeenCalledTimes(1);
+    expect(prisma.equipmentAssignment.update).toHaveBeenCalledWith({
+      where: { id: 'as-2' },
+      data: { pricing: row().pricing, cost: 4_500 },
+    });
   });
 });

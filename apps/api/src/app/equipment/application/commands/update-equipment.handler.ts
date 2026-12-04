@@ -70,7 +70,16 @@ export class UpdateEquipmentHandler implements ICommandHandler<UpdateEquipmentCo
       throw new EquipmentAssignedOutsideException(outside);
     }
 
-    return this.repository.save(changed);
+    const saved = await this.repository.save(changed);
+    // Its assignments made while it had no price cost 0 for want of one: they
+    // take the price now entered. Money, so only by who may set it — and on
+    // every save by them, so one missed here is caught by the next.
+    if (mayManageMoney) {
+      await this.assignments.repriceAll(saved.id, saved.organizationId, (assignment) =>
+        assignment.pricedWith(saved.costInput),
+      );
+    }
+    return saved;
   }
 }
 
