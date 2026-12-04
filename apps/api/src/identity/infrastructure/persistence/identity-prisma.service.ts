@@ -163,6 +163,12 @@ export class IdentityPrismaService {
    * Raw SQL on purpose: an invitation must know the person exists to give them
    * a second account, and nothing else of them comes out.
    */
+  /** The person an account belongs to, whatever company asks — an id, nothing else. */
+  async personIdOfAccount(accountId: string): Promise<string | null> {
+    const rows = await this.prisma.$queryRaw<{ personId: string }[]>`SELECT "person_id"::text AS "personId" FROM "identity"."app_users" WHERE "id" = ${accountId}::uuid`;
+    return rows[0]?.personId ?? null;
+  }
+
   async personIdByEmail(email: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "identity"."people" WHERE "email" = ${email}`;
     return rows[0]?.id ?? null;

@@ -219,7 +219,7 @@ function setup() {
     users,
     refreshTokens,
     changePassword: new ChangePasswordHandler(users, hasher, refreshTokens, config),
-    logout: new LogoutHandler(refreshTokens, tokenIssuer),
+    logout: new LogoutHandler(refreshTokens, tokenIssuer, users),
     deleteUser: new DeleteUserHandler(users, accessFor(users)),
   };
 }

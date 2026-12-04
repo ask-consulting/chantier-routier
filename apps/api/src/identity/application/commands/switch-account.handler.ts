@@ -8,6 +8,7 @@ import {
 } from '../../domain/ports/refresh-token-repository.port';
 import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
 import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { SwitchAccountCommand } from './switch-account.command';
 
@@ -33,9 +34,9 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     // rotated, switches nothing.
     const session = await this.refreshTokens.findByTokenHash(this.tokenIssuer.hashToken(command.refreshToken));
     // A token already replaced, coming back: what /auth/refresh treats as a
-    // theft, so here too — every session of the account it was issued to ends.
+    // theft, so here too — every session of the person ends, in every company.
     if (session?.isRevoked()) {
-      await this.refreshTokens.revokeAllForUser(session.userId);
+      await revokeAllSessionsOfPerson(session.userId, this.users, this.refreshTokens);
       throw new InvalidRefreshTokenException();
     }
     if (!session?.isUsable() || session.userId !== command.accountId) {

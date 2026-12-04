@@ -36,6 +36,7 @@ const prisma = {
   lockPerson: vi.fn(),
   accountPage: vi.fn(),
   accountChoicesOf: vi.fn(),
+  personIdOfAccount: vi.fn(),
   asCompany: vi.fn(async (_org: string, work: () => Promise<unknown>) => work()),
 };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
@@ -294,10 +295,13 @@ describe('what a person does to themselves', () => {
   });
 
   it('lists every account of the person — to close every session on a new password', async () => {
-    prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
+    // The person found whatever company asks — not through the filtered client.
+    prisma.personIdOfAccount.mockResolvedValue('p');
     prisma.allAccountIdsOf.mockResolvedValue(['u', 'at-another-company']);
 
     await expect(repository.accountIdsOfPerson('u')).resolves.toEqual(['u', 'at-another-company']);
+    expect(prisma.personIdOfAccount).toHaveBeenCalledWith('u');
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p');
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });

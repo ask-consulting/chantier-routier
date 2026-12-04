@@ -315,14 +315,12 @@ export class UserRepository implements UserRepositoryPort {
 
   /** Every account of the person this account belongs to — to close all their sessions at once. */
   async accountIdsOfPerson(id: string): Promise<string[]> {
-    const account = await this.prisma.user.findUnique({ where: { id }, select: { personId: true } });
-    if (!account) {
-      return [];
-    }
-    // Across companies on purpose, ids only: a password belongs to the person,
-    // so changing it closes every session of theirs, wherever it was opened.
-    return this.prisma.allAccountIdsOf(account.personId);
+    // The person found whatever company asks: a session's theft is followed
+    // into every company the person works for, not only the caller's.
+    const personId = await this.prisma.personIdOfAccount(id);
+    return personId ? this.prisma.allAccountIdsOf(personId) : [];
   }
+
 
   /**
    * The account and its accesses together, never leaving the company without

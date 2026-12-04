@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
+import { LogoutCommand } from '../../src/identity/application/commands/logout.command';
+import { LogoutHandler } from '../../src/identity/application/commands/logout.handler';
+import { RefreshSessionCommand } from '../../src/identity/application/commands/refresh-session.command';
+import { RefreshSessionHandler } from '../../src/identity/application/commands/refresh-session.handler';
+import { SessionIssuer } from '../../src/identity/application/services/session-issuer.service';
 import { SwitchAccountCommand } from '../../src/identity/application/commands/switch-account.command';
 import { SwitchAccountHandler } from '../../src/identity/application/commands/switch-account.handler';
 import { InvalidRefreshTokenException, PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
@@ -206,6 +211,67 @@ describe('a person with accounts in two companies', () => {
         expect(await h.users.findById(atA.id)).not.toBeNull();
         expect(await h.users.findById(atB)).toBeNull();
       });
+    });
+
+    /** Clear tokens equal to their hash, so a test can present one it read back. */
+    const mintingIssuer = () => ({
+      hashToken: (clear: string) => clear,
+      issueAccessToken: async () => ({ token: 'access', expiresIn: 300 }),
+      issueRefreshToken: () => {
+        const token = `r-${randomUUID()}`;
+        return { token, tokenHash: token, expiresAt: new Date(Date.now() + 3_600_000) };
+      },
+    });
+
+    it('a stolen token, switched to B by the thief, then reused by the victim: the thief’s session at B ends too', async () => {
+      const { a, atA, atB } = await joinedInBoth();
+      const tokenIssuer = mintingIssuer();
+      const sessions = new SessionIssuer(tokenIssuer as never, tokens, { findById: async () => null } as never);
+      const switching = new SwitchAccountHandler(h.users, tokens, tokenIssuer as never, sessions);
+      const refreshing = new RefreshSessionHandler(tokens, h.users, tokenIssuer as never, sessions);
+      // The victim's session at A; the thief holds a copy of its refresh token.
+      const stolen = await tokens.save(liveToken(atA.id));
+
+      // The thief switches first: a session at B, the one at A replaced.
+      const thief = await h.as(a.organizationId, () =>
+        switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null)),
+      );
+      expect((await tokens.findByTokenHash(thief.refreshToken))?.isUsable()).toBe(true);
+
+      // The victim refreshes with the token they still hold: a reuse.
+      await expect(refreshing.execute(new RefreshSessionCommand(stolen.tokenHash, null))).rejects.toBeInstanceOf(
+        InvalidRefreshTokenException,
+      );
+      // Every session of the person, in both companies — the thief's at B included.
+      expect((await tokens.findByTokenHash(thief.refreshToken))?.isRevoked()).toBe(true);
+      expect(await h.base.refreshToken.count({ where: { userId: { in: [atA.id, atB] }, revokedAt: null } })).toBe(0);
+    });
+
+    it('the same theft, replayed on /auth/switch: the thief’s session at B ends too', async () => {
+      const { a, atA, atB } = await joinedInBoth();
+      const sessions = new SessionIssuer(mintingIssuer() as never, tokens, { findById: async () => null } as never);
+      const switching = new SwitchAccountHandler(h.users, tokens, mintingIssuer() as never, sessions);
+      const stolen = await tokens.save(liveToken(atA.id));
+      const thief = await h.as(a.organizationId, () =>
+        switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null)),
+      );
+
+      // The victim, still on A, tries to switch with the token they hold.
+      await expect(
+        h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null))),
+      ).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+      expect((await tokens.findByTokenHash(thief.refreshToken))?.isRevoked()).toBe(true);
+    });
+
+    it('signing out everywhere from A ends the sessions a switch opened at B', async () => {
+      const { atA, atB } = await joinedInBoth();
+      await tokens.save(liveToken(atA.id));
+      await tokens.save(liveToken(atB));
+      const logout = new LogoutHandler(tokens, mintingIssuer() as never, h.users);
+
+      await logout.execute(new LogoutCommand(atA.id, null));
+
+      expect(await h.base.refreshToken.count({ where: { userId: { in: [atA.id, atB] }, revokedAt: null } })).toBe(0);
     });
 
     it('refuses a switch made with someone else’s refresh token — end to end, nothing changes', async () => {

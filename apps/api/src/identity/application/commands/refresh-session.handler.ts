@@ -10,6 +10,7 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
+import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { RefreshSessionCommand } from './refresh-session.command';
 
@@ -46,9 +47,10 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
 
     if (stored.isRevoked()) {
       this.logger.warn(
-        `Reuse of a revoked refresh token for user ${stored.userId} — revoking every session`,
+        `Reuse of a revoked refresh token for user ${stored.userId} — revoking every session of the person`,
       );
-      await this.refreshTokens.revokeAllForUser(stored.userId);
+      // The person's, in every company: the token may have been switched away.
+      await revokeAllSessionsOfPerson(stored.userId, this.users, this.refreshTokens);
       throw new InvalidRefreshTokenException();
     }
 
