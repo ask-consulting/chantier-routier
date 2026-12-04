@@ -47,7 +47,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // Both relations in the join: the invitee, whose name the screen lists,
         // and the admin who sent it. `invitedBy` became a real relation on
         // 2 September — it used to be a bare id resolved by a second query.
-        include: { user: true, invitedBy: true },
+        include: { user: { include: { person: true } }, invitedBy: { include: { person: true } } },
         // Pending first, then expired, then accepted — the default the screen
         // asks for, done in SQL rather than after the fact, so page 2 is not a
         // different sort from page 1.
@@ -125,13 +125,16 @@ function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput
     // The tenant clause, spelled out — see the class comment.
     user: {
       organizationId: params.organizationId,
+      // The person's fields, matched through the company's account only.
       ...(search
         ? {
-            OR: [
-              { firstName: { contains: search, mode: 'insensitive' } },
-              { lastName: { contains: search, mode: 'insensitive' } },
-              { email: { contains: search, mode: 'insensitive' } },
-            ],
+            person: {
+              OR: [
+                { firstName: { contains: search, mode: 'insensitive' } },
+                { lastName: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+              ],
+            },
           }
         : {}),
     },

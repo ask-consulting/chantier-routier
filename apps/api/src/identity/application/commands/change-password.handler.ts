@@ -80,7 +80,10 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
     await this.users.update(user.id, { passwordHash });
 
     // The usual reason to change a password is that it may be compromised, so
-    // every session goes — including this one. The client logs in again.
-    await this.refreshTokens.revokeAllForUser(userId);
+    // every session goes — including this one, and those the same person
+    // opened in another company: the password is theirs, not one account's.
+    for (const accountId of await this.users.accountIdsOfPerson(userId)) {
+      await this.refreshTokens.revokeAllForUser(accountId);
+    }
   }
 }

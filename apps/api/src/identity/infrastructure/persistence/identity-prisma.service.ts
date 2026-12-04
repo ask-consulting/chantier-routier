@@ -12,7 +12,7 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
  */
 export type IdentityTransactionClient = Pick<
   TenantPrismaClient,
-  'organization' | 'user' | 'refreshToken'
+  'organization' | 'user' | 'person' | 'refreshToken'
 >;
 
 /**
@@ -41,6 +41,15 @@ export class IdentityPrismaService {
 
   get user(): TenantPrismaClient['user'] {
     return this.prisma.user;
+  }
+
+  /**
+   * People are outside the tenant (no organization): read one only through an
+   * account of the caller's company — `user` with `include: { person }` — and
+   * write one only when no other company has them (see `UserRepository`).
+   */
+  get person(): TenantPrismaClient['person'] {
+    return this.prisma.person;
   }
 
   get refreshToken(): TenantPrismaClient['refreshToken'] {

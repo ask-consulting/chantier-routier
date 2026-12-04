@@ -384,7 +384,9 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
       // Staff only: an outside party is never the company's administrator.
       kind: 'staff',
       active: true,
-      passwordHash: { not: null },
+      // Able to sign in: a person with a password. Read through the account —
+      // this one boolean, nothing else of the person (docs/09).
+      person: { passwordHash: { not: null } },
       id: { in: holders.map((holder) => holder.userId) },
     },
   });

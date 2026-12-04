@@ -63,6 +63,8 @@ export interface UserRepositoryPort {
    * not put back what was there. Returns the account as it now stands.
    */
   update(id: string, changes: AccountFieldChanges): Promise<User>;
+  /** Every account of the person this one belongs to, in any company — ids only. */
+  accountIdsOfPerson(id: string): Promise<string[]>;
   delete(id: string): Promise<void>;
 }
 
