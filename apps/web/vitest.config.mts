@@ -19,6 +19,8 @@ export default defineConfig({
     // document to render into even when nothing is drawn on screen.
     environment: 'jsdom',
     include: ['src/**/*.spec.{ts,tsx}'],
+    // Testing Library's waiting time, set once for every spec (src/test/setup.ts).
+    setupFiles: ['src/test/setup.ts'],
 
   /**
    * The ratchet (`docs/14-etat-des-lieux.md` §2.3).
