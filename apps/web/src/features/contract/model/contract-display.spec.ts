@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import type { IWorksiteTask } from '@chantia/shared';
+import { ApiError } from '@/shared/api/http-client';
+import { formatQuantity, leafTasks, refusal } from './contract-display';
+
+const node = (id: string, children: IWorksiteTask[] = []): IWorksiteTask =>
+  ({ id, label: id.toUpperCase(), children }) as unknown as IWorksiteTask;
+
+describe('contract display', () => {
+  it('writes a quantity in the reading language, Latin digits in Arabic too', () => {
+    expect(formatQuantity(1234.5, 'fr')).toBe('1 234,5');
+    expect(formatQuantity(1234.567, 'ar')).toMatch(/^1.234.567$/);
+  });
+
+  it('lists the lowest lines with where they sit', () => {
+    const lines = leafTasks([node('p', [node('t', [node('s')]), node('alone')])]);
+    expect(lines.map((line) => [line.task.id, line.path])).toEqual([
+      ['s', 'P › T › S'],
+      ['alone', 'P › ALONE'],
+    ]);
+  });
+
+  it('says why, when the API said so in words this screen knows', () => {
+    const refused = new ApiError(409, 'x', [{ field: 'f', code: 'form.errors.shareMeasured', message: 'x' }]);
+    expect(refusal(refused, () => true)).toBe('shareMeasured');
+    expect(refusal(refused, () => false)).toBeNull();
+    expect(refusal(new Error('x'), () => true)).toBeNull();
+  });
+});

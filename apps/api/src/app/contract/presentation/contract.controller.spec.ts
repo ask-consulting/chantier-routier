@@ -278,7 +278,7 @@ describe('ContractController — rules', () => {
     );
     port.findShare.mockResolvedValueOnce({ ...shareRef, worksiteCompleted: true });
     await expect(controller().record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
-    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, doneOn: '2025-12-31' })).rejects.toBeInstanceOf(
+    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, doneOn: '2020-01-01' })).rejects.toBeInstanceOf(
       InvalidQuantityEntryException,
     );
     port.findShare.mockResolvedValueOnce(null);
