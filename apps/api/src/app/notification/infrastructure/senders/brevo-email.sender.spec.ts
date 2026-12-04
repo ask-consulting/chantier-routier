@@ -29,7 +29,7 @@ function respond(status: number, body = '{}'): Response {
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fetchMock = vi.fn(async () => respond(201, '{"messageId":"<1@brevo>"}'));
+  fetchMock = vi.fn(async (..._args: unknown[]) => respond(201, '{"messageId":"<1@brevo>"}'));
   vi.stubGlobal('fetch', fetchMock);
 });
 

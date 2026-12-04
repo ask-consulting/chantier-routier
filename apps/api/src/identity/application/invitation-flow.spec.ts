@@ -62,20 +62,20 @@ function pendingInvitation(): Invitation {
 }
 
 function setup(options: { invitation?: Invitation | null; user?: User | null } = {}) {
-  const revokeOutstandingFor = vi.fn(async () => {});
+  const revokeOutstandingFor = vi.fn(async (..._args: unknown[]) => {});
   const invitations = {
-    findById: vi.fn(async () =>
+    findById: vi.fn(async (..._args: unknown[]) =>
       options.invitation === undefined ? pendingInvitation() : options.invitation,
     ),
     revokeOutstandingFor,
-    search: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
+    search: vi.fn(async (..._args: unknown[]) => ({ items: [], total: 0, page: 1, limit: 20 })),
   } as unknown as InvitationRepositoryPort;
 
   const users = {
-    findById: vi.fn(async () => (options.user === undefined ? invitee() : options.user)),
+    findById: vi.fn(async (..._args: unknown[]) => (options.user === undefined ? invitee() : options.user)),
   } as unknown as UserRepositoryPort;
 
-  const issueFor = vi.fn(async () => ({
+  const issueFor = vi.fn(async (..._args: unknown[]) => ({
     invitationPath: '/invitation/nouveau-jeton',
     expiresAt: IN_A_WEEK,
   }));
