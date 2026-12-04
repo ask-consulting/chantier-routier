@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { UserRole, WorksiteStatus } from '@chantia/shared';
+import { baseGrant, UserRole, WorksiteStatus } from '@chantia/shared';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import { GetWorksitesDto } from '../dto/get-worksites.dto';
 import { WorksiteController } from './worksite.controller';
@@ -60,7 +60,7 @@ function build(worksite = aWorksite()) {
 
 describe('WorksiteController — who gets to see money', () => {
   it('omits the budget key entirely for a foreman', async () => {
-    const result = await build().findAll(UserRole.FOREMAN, new GetWorksitesDto());
+    const result = await build().findAll(baseGrant(UserRole.FOREMAN, 'all'), new GetWorksitesDto());
     const [item] = result.items;
 
     // Not `toBeNull`: a null budget is a real, different fact — a worksite whose
@@ -71,7 +71,7 @@ describe('WorksiteController — who gets to see money', () => {
   });
 
   it('keeps the budget for a site manager', async () => {
-    const result = await build().findAll(UserRole.SITE_MANAGER, new GetWorksitesDto());
+    const result = await build().findAll(baseGrant(UserRole.SITE_MANAGER, 'all'), new GetWorksitesDto());
 
     expect(result.items[0].totalBudget).toBe(BUDGET);
   });
@@ -80,8 +80,8 @@ describe('WorksiteController — who gets to see money', () => {
     const queryBus = { execute: vi.fn().mockResolvedValue(aWorksite()) } as unknown as QueryBus;
     const controller = new WorksiteController(queryBus, {} as CommandBus);
 
-    const worker = await controller.findOne(UserRole.WORKER, 'worksite-1');
-    const admin = await controller.findOne(UserRole.ADMIN, 'worksite-1');
+    const worker = await controller.findOne(baseGrant(UserRole.WORKER, 'all'), 'worksite-1');
+    const admin = await controller.findOne(baseGrant(UserRole.ADMIN, 'all'), 'worksite-1');
 
     expect(onTheWire(worker)).not.toHaveProperty('totalBudget');
     expect(admin.totalBudget).toBe(BUDGET);
@@ -95,21 +95,21 @@ describe('WorksiteController — sorting is a read of its own', () => {
 
     // Ordering by a hidden column never prints a figure, yet hands over the
     // ranking of every budget — which for a dozen worksites is most of it.
-    await expect(build().findAll(UserRole.FOREMAN, dto)).rejects.toThrow(ForbiddenException);
+    await expect(build().findAll(baseGrant(UserRole.FOREMAN, 'all'), dto)).rejects.toThrow(ForbiddenException);
   });
 
   it('allows the same sort for a site manager', async () => {
     const dto = new GetWorksitesDto();
     dto.sortField = 'totalBudget';
 
-    await expect(build().findAll(UserRole.SITE_MANAGER, dto)).resolves.toBeDefined();
+    await expect(build().findAll(baseGrant(UserRole.SITE_MANAGER, 'all'), dto)).resolves.toBeDefined();
   });
 
   it('leaves harmless sort keys alone', async () => {
     const dto = new GetWorksitesDto();
     dto.sortField = 'name';
 
-    await expect(build().findAll(UserRole.FOREMAN, dto)).resolves.toBeDefined();
+    await expect(build().findAll(baseGrant(UserRole.FOREMAN, 'all'), dto)).resolves.toBeDefined();
   });
 });
 
@@ -117,8 +117,8 @@ describe('WorksiteController — writes', () => {
   it('applies the same budget rule to the update response', async () => {
     const controller = build();
 
-    const foreman = await controller.update(UserRole.FOREMAN, 'worksite-1', { name: 'X' });
-    const manager = await controller.update(UserRole.SITE_MANAGER, 'worksite-1', { name: 'X' });
+    const foreman = await controller.update(baseGrant(UserRole.FOREMAN, 'all'), 'worksite-1', { name: 'X' });
+    const manager = await controller.update(baseGrant(UserRole.SITE_MANAGER, 'all'), 'worksite-1', { name: 'X' });
 
     expect(onTheWire(foreman)).not.toHaveProperty('totalBudget');
     expect(manager.totalBudget).toBe(BUDGET);

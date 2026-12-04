@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IWorksiteTask, PlanNodeLevel, UserRole } from '@chantia/shared';
+import { baseGrant, IWorksiteTask, PlanNodeLevel, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { WorksiteWithPlan } from '../domain/ports/worksite-team.port';
 import {
@@ -31,14 +32,15 @@ const plans = {
   updateProgress: vi.fn(),
 };
 const team = {
-  isMember: vi.fn(),
   listMembers: vi.fn(),
   findActiveUserIds: vi.fn(),
+  findProfileIds: vi.fn(),
   replaceMembers: vi.fn(),
   findVisible: vi.fn(),
 };
-const ADMIN = { id: 'admin', role: UserRole.ADMIN };
-const FOREMAN = { id: 'chef', role: UserRole.FOREMAN };
+const ADMIN = { id: 'admin', grant: baseGrant(UserRole.ADMIN, 'all') };
+const FOREMAN = { id: 'chef', grant: baseGrant(UserRole.FOREMAN, ['ws', 'a']) };
+const access = { grantFor: vi.fn(), changed: vi.fn() };
 
 const leaf = (plannedEnd: string, progress: number): IWorksiteTask => ({
   id: plannedEnd,
@@ -67,13 +69,16 @@ describe('« mes chantiers »', () => {
   const list = new GetMyWorksitesHandler(team);
   const one = new GetMyWorksiteHandler(team);
 
-  it('asks for every worksite for an admin, and only their own for anybody else', async () => {
+  it('asks for every worksite for an admin, and only those of their accesses for anybody else', async () => {
     team.findVisible.mockResolvedValue([]);
 
     await list.execute(new GetMyWorksitesQuery(ADMIN, '2026-01-10'));
     await list.execute(new GetMyWorksitesQuery(FOREMAN, '2026-01-10'));
 
-    expect(team.findVisible.mock.calls).toEqual([[{}], [{ memberOf: 'chef' }]]);
+    expect(team.findVisible.mock.calls).toEqual([
+      [{ worksiteIds: 'all' }],
+      [{ worksiteIds: ['ws', 'a'] }],
+    ]);
   });
 
   it('summarizes each worksite from its planning, the late ones first', async () => {
@@ -101,7 +106,7 @@ describe('« mes chantiers »', () => {
     await expect(
       one.execute(new GetMyWorksiteQuery(FOREMAN, 'b', '2026-01-10')),
     ).rejects.toBeInstanceOf(ResourceNotFoundException);
-    expect(team.findVisible.mock.calls[1]?.[0]).toEqual({ memberOf: 'chef', id: 'b' });
+    expect(team.findVisible.mock.calls[1]?.[0]).toEqual({ worksiteIds: ['ws', 'a'], id: 'b' });
   });
 });
 
@@ -112,26 +117,22 @@ describe('entering progress', () => {
 
   it('records it on a lowest line of one of the caller’s worksites', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
-    team.isMember.mockResolvedValue(true);
 
     await enter();
 
-    expect(team.isMember).toHaveBeenCalledWith('ws', 'chef');
     expect(plans.updateProgress).toHaveBeenCalledWith('t', 60);
   });
 
   it('lets an admin enter it anywhere', async () => {
-    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
+    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'elsewhere' });
 
     await enter(ADMIN);
 
-    expect(team.isMember).not.toHaveBeenCalled();
     expect(plans.updateProgress).toHaveBeenCalled();
   });
 
   it('answers 404 on a worksite the caller does not work on, or an unknown line', async () => {
-    plans.findTaskShape.mockResolvedValueOnce({ hasChildren: false, worksiteId: 'ws' });
-    team.isMember.mockResolvedValue(false);
+    plans.findTaskShape.mockResolvedValueOnce({ hasChildren: false, worksiteId: 'elsewhere' });
     await expect(enter()).rejects.toBeInstanceOf(ResourceNotFoundException);
 
     plans.findTaskShape.mockResolvedValueOnce(null);
@@ -141,7 +142,6 @@ describe('entering progress', () => {
 
   it('refuses a line that takes its progress from others', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: true, worksiteId: 'ws' });
-    team.isMember.mockResolvedValue(true);
 
     await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromChildrenException);
   });
@@ -149,7 +149,7 @@ describe('entering progress', () => {
 
 describe('who works on a worksite', () => {
   const read = new GetWorksiteMembersHandler(plans, team);
-  const set = new SetWorksiteMembersHandler(plans, team);
+  const set = new SetWorksiteMembersHandler(plans, team, access);
 
   it('lists them, and answers 404 for an unknown worksite', async () => {
     plans.findPeriod.mockResolvedValueOnce({ start: null, end: null }).mockResolvedValueOnce(null);
@@ -163,13 +163,35 @@ describe('who works on a worksite', () => {
     );
   });
 
-  it('replaces them, each once', async () => {
+  it('replaces them, each once with the last profile sent, and forgets the grants loaded', async () => {
     plans.findPeriod.mockResolvedValue({ start: null, end: null });
     team.findActiveUserIds.mockResolvedValue(['a', 'b']);
+    team.findProfileIds.mockResolvedValue(['lead', 'chef']);
 
-    await set.execute(new SetWorksiteMembersCommand('org', 'ws', ['a', 'b', 'a']));
+    await set.execute(
+      new SetWorksiteMembersCommand('org', 'ws', [
+        { userId: 'a', profileId: 'chef' },
+        { userId: 'b', profileId: 'chef' },
+        { userId: 'a', profileId: 'lead' },
+      ]),
+    );
 
-    expect(team.replaceMembers).toHaveBeenCalledWith('org', 'ws', ['a', 'b']);
+    expect(team.replaceMembers).toHaveBeenCalledWith('org', 'ws', [
+      { userId: 'a', profileId: 'lead' },
+      { userId: 'b', profileId: 'chef' },
+    ]);
+    expect(access.changed).toHaveBeenCalled();
+  });
+
+  it('refuses a profile that is not one of the organization’s', async () => {
+    plans.findPeriod.mockResolvedValue({ start: null, end: null });
+    team.findActiveUserIds.mockResolvedValue(['a']);
+    team.findProfileIds.mockResolvedValue([]);
+
+    await expect(
+      set.execute(new SetWorksiteMembersCommand('org', 'ws', [{ userId: 'a', profileId: 'x' }])),
+    ).rejects.toBeInstanceOf(UnknownAccessProfileException);
+    expect(team.replaceMembers).not.toHaveBeenCalled();
   });
 
   it('refuses an account that is unknown, inactive or another organization’s', async () => {
@@ -177,7 +199,12 @@ describe('who works on a worksite', () => {
     team.findActiveUserIds.mockResolvedValue(['a']);
 
     await expect(
-      set.execute(new SetWorksiteMembersCommand('org', 'ws', ['a', 'b'])),
+      set.execute(
+        new SetWorksiteMembersCommand('org', 'ws', [
+          { userId: 'a', profileId: 'p' },
+          { userId: 'b', profileId: 'p' },
+        ]),
+      ),
     ).rejects.toBeInstanceOf(InvalidWorksiteMembersException);
     expect(team.replaceMembers).not.toHaveBeenCalled();
   });

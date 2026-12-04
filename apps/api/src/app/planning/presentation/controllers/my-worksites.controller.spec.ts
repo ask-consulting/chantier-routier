@@ -1,6 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { UserRole, baseGrant } from '@chantia/shared';
 import { AuthenticatedUser } from '@shared/auth';
 import {
   GetMyWorksiteQuery,
@@ -16,6 +16,7 @@ const caller: AuthenticatedUser = {
   id: 'u',
   organizationId: 'org',
   role: UserRole.FOREMAN,
+  grant: baseGrant(UserRole.FOREMAN, 'all'),
   email: 'chef@test',
 };
 
@@ -30,7 +31,7 @@ describe('the « mes chantiers » routes', () => {
     const [list] = execute.mock.calls[0] as [GetMyWorksitesQuery];
     const [one] = execute.mock.calls[1] as [GetMyWorksiteQuery];
     expect(list).toBeInstanceOf(GetMyWorksitesQuery);
-    expect(list.caller).toEqual({ id: 'u', role: UserRole.FOREMAN });
+    expect(list.caller).toEqual({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') });
     expect(list.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(one.id).toBe('ws');
   });
@@ -44,10 +45,10 @@ describe('the « mes chantiers » routes', () => {
     );
 
     await controller.find('ws');
-    await controller.replace('org', 'ws', { userIds: ['a'] });
+    await controller.replace('org', 'ws', { members: [{ userId: 'a', profileId: 'p' }] });
 
     expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksiteMembersQuery('ws'));
-    expect(command.mock.calls[0]?.[0]).toEqual(new SetWorksiteMembersCommand('org', 'ws', ['a']));
+    expect(command.mock.calls[0]?.[0]).toEqual(new SetWorksiteMembersCommand('org', 'ws', [{ userId: 'a', profileId: 'p' }]));
   });
 
   it('enter progress as the caller', async () => {
@@ -57,7 +58,7 @@ describe('the « mes chantiers » routes', () => {
     await controller.updateProgress(caller, 't', { progress: 60 });
 
     expect(execute.mock.calls[0]?.[0]).toEqual(
-      new UpdateTaskProgressCommand({ id: 'u', role: UserRole.FOREMAN }, 't', 60),
+      new UpdateTaskProgressCommand({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') }, 't', 60),
     );
   });
 });

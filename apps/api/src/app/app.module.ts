@@ -11,6 +11,7 @@ import { PrismaModule } from '@shared/prisma/prisma.module';
 import { TenantContextMiddleware, TenantModule } from '@shared/tenant';
 import { ThrottlingModule } from '@shared/throttling';
 import { AccessRequestModule } from './access-request/access-request.module';
+import { AccessModule } from './access/access.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { PlanLibraryModule } from './plan-library/plan-library.module';
 import { PlanningModule } from './planning/planning.module';
@@ -37,6 +38,8 @@ const ENV = process.env.NODE_ENV;
     PrismaModule,
     // Guards every route by default; a route opts out with `@Public()`.
     AccessControlModule,
+    // Profiles and accesses: what the guard above checks each caller against.
+    AccessModule,
     // Registers ThrottlerGuard globally as a *provider*, not as a global guard:
     // only the authentication routes ask for it. See ThrottlingModule.
     ThrottlingModule,

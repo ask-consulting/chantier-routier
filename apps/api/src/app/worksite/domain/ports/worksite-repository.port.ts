@@ -23,7 +23,8 @@ export interface WorksiteCostInputs {
  */
 export interface WorksiteRepositoryPort {
   /** Excludes soft-deleted rows. */
-  search(params: SearchParams): Promise<SearchResult<Worksite>>;
+  /** `visible`: the worksites the caller may read — every one, or these ids. */
+  search(params: SearchParams, visible?: 'all' | string[]): Promise<SearchResult<Worksite>>;
   /** Excludes soft-deleted rows too: a deleted worksite must read as gone. */
   findById(id: string): Promise<Worksite | null>;
   /** Throws `WorksiteCodeTakenException` when a current worksite holds the code. */

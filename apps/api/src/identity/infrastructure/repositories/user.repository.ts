@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
@@ -7,12 +7,16 @@ import { User } from '../../domain/entities/user.entity';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { UserMapper } from '../mappers/user.mapper';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn } from '../persistence/prisma-error';
 
 @Injectable()
 export class UserRepository implements UserRepositoryPort {
-  constructor(private readonly prisma: IdentityPrismaService) {}
+  constructor(
+    private readonly prisma: IdentityPrismaService,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+  ) {}
 
   async findByEmail(email: string): Promise<User | null> {
     const row = await this.prisma.user.findUnique({ where: { email } });
@@ -56,14 +60,26 @@ export class UserRepository implements UserRepositoryPort {
     });
   }
 
+  /**
+   * A new account, or a change of role, gives the account its role's base
+   * profile — the role is still what an invitation names. Any other save (a
+   * name, the last sign-in) leaves its accesses as they are.
+   */
   async save(user: User): Promise<User> {
     const data = UserMapper.toPersistence(user);
     try {
+      const before = await this.prisma.user.findUnique({
+        where: { id: user.id },
+        select: { role: true },
+      });
       const row = await this.prisma.user.upsert({
         where: { id: user.id },
         create: data,
         update: data,
       });
+      if (before?.role !== row.role) {
+        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      }
       return UserMapper.toDomain(row);
     } catch (error) {
       if (isUniqueViolationOn(error, 'email')) {
@@ -75,5 +91,6 @@ export class UserRepository implements UserRepositoryPort {
 
   async delete(id: string): Promise<void> {
     await this.prisma.user.delete({ where: { id } });
+    await this.access.forget(id);
   }
 }

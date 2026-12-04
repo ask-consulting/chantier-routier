@@ -112,7 +112,7 @@ export class WorksiteTaskController {
     @Body() dto: UpdateTaskProgressDto,
   ): Promise<void> {
     await this.commandBus.execute(
-      new UpdateTaskProgressCommand({ id: caller.id, role: caller.role }, id, dto.progress),
+      new UpdateTaskProgressCommand({ id: caller.id, grant: caller.grant }, id, dto.progress),
     );
   }
 }

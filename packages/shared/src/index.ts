@@ -11,6 +11,7 @@ export * from './enums/material.enums';
 
 // Authorization (role → permissions matrix, shared by API, web and mobile)
 export * from './access/role-permissions';
+export * from './access/access-grant';
 
 // Password policy: not here. It carries a 10,000-word blocklist that only the
 // API needs, and this package is CommonJS, so a bundler cannot drop what a
@@ -27,6 +28,7 @@ export * from './interfaces/worker.interface';
 export * from './interfaces/invitation.interface';
 export * from './interfaces/auth.interface';
 export * from './interfaces/access-request.interface';
+export * from './interfaces/access.interface';
 export * from './interfaces/plan.interface';
 export * from './interfaces/worksite-plan.interface';
 export * from './interfaces/material.interface';

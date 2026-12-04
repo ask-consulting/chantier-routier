@@ -1,0 +1,133 @@
+import { Permission } from '../enums/permission.enums';
+import { UserRole } from '../enums/user.enums';
+import { ROLE_PERMISSIONS } from './role-permissions';
+
+/**
+ * What one person may do, and where.
+ *
+ * A person holds one or more **accesses**. Each is a profile — a set of
+ * permissions — on a scope: every worksite, or a list of them. The same person
+ * can run one worksite and only read another.
+ *
+ * A permission is granted **on a worksite** when an access covering it has it;
+ * it is granted **at all** when any access has it — that is what a permission
+ * about the whole company (clients, workers, the fleet) needs.
+ */
+export interface IAccessScope {
+  permissions: readonly Permission[];
+  allWorksites: boolean;
+  worksiteIds: readonly string[];
+}
+
+export interface IAccessGrant {
+  accesses: readonly IAccessScope[];
+}
+
+const covers = (access: IAccessScope, worksiteId: string) =>
+  access.allWorksites || access.worksiteIds.includes(worksiteId);
+
+/** The permission, on that worksite when one is named, else anywhere. */
+export function grantAllows(grant: IAccessGrant, permission: Permission, worksiteId?: string): boolean {
+  return grant.accesses.some(
+    (access) =>
+      access.permissions.includes(permission) &&
+      (worksiteId === undefined || covers(access, worksiteId)),
+  );
+}
+
+export function grantAllowsEvery(
+  grant: IAccessGrant,
+  permissions: readonly Permission[],
+  worksiteId?: string,
+): boolean {
+  return permissions.every((permission) => grantAllows(grant, permission, worksiteId));
+}
+
+/**
+ * The worksites on which the permission holds: `'all'`, or their ids — for a
+ * list to be narrowed to what the reader may see.
+ */
+export function worksitesAllowed(grant: IAccessGrant, permission: Permission): 'all' | string[] {
+  const ids = new Set<string>();
+  for (const access of grant.accesses) {
+    if (!access.permissions.includes(permission)) {
+      continue;
+    }
+    if (access.allWorksites) {
+      return 'all';
+    }
+    access.worksiteIds.forEach((id) => ids.add(id));
+  }
+  return [...ids];
+}
+
+/** Every permission held somewhere — what an interface needs to hide what would answer 403. */
+export function grantedPermissions(grant: IAccessGrant): Permission[] {
+  const all = new Set<Permission>();
+  grant.accesses.forEach((access) => access.permissions.forEach((permission) => all.add(permission)));
+  return Object.values(Permission).filter((permission) => all.has(permission));
+}
+
+/**
+ * The profiles every company starts with, made from the four former roles.
+ *
+ * Only the administrator's is locked: it holds every permission, present and
+ * future, on every worksite — someone must always be able to manage accounts.
+ * The others are starting points the administrator may change or delete.
+ */
+export interface IBaseProfile {
+  key: UserRole;
+  name: string;
+  description: string;
+  permissions: readonly Permission[];
+  /** Whether an account migrated from that role keeps every worksite in scope. */
+  allWorksites: boolean;
+}
+
+export const BASE_PROFILES: readonly IBaseProfile[] = [
+  {
+    key: UserRole.ADMIN,
+    name: 'Administrateur',
+    description: 'Tout, sur tous les chantiers — y compris les comptes et les profils.',
+    permissions: ROLE_PERMISSIONS[UserRole.ADMIN],
+    allWorksites: true,
+  },
+  {
+    key: UserRole.SITE_MANAGER,
+    name: 'Chef de projet',
+    description: 'Dirige ses chantiers et leur argent ; ne gère pas les comptes.',
+    permissions: ROLE_PERMISSIONS[UserRole.SITE_MANAGER],
+    allWorksites: true,
+  },
+  {
+    key: UserRole.FOREMAN,
+    name: 'Chef de chantier',
+    description: 'Le terrain : pointage, avancement, dépenses.',
+    permissions: ROLE_PERMISSIONS[UserRole.FOREMAN],
+    allWorksites: false,
+  },
+  {
+    key: UserRole.WORKER,
+    name: 'Ouvrier',
+    description: 'Consulter ses chantiers.',
+    permissions: ROLE_PERMISSIONS[UserRole.WORKER],
+    allWorksites: false,
+  },
+];
+
+export function baseProfileFor(role: UserRole): IBaseProfile {
+  return BASE_PROFILES.find((profile) => profile.key === role) ?? BASE_PROFILES[BASE_PROFILES.length - 1]!;
+}
+
+/** What a role's base profile grants, on every worksite or on these — an account as migrated. */
+export function baseGrant(role: UserRole, worksites: 'all' | readonly string[]): IAccessGrant {
+  return {
+    accesses: [
+      {
+        permissions: baseProfileFor(role).permissions,
+        allWorksites: worksites === 'all',
+        worksiteIds: worksites === 'all' ? [] : worksites,
+      },
+    ],
+  };
+}

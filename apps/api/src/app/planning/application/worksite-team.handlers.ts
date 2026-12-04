@@ -1,16 +1,20 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
+  grantAllows,
   IMyWorksite,
   IWorksiteMember,
+  Permission,
   summarizePlan,
-  UserRole,
   WorksiteHealth,
+  worksitesAllowed,
 } from '@chantia/shared';
+import { ACCESS_GRANTS, AccessGrants } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import {
   WORKSITE_PLAN_REPOSITORY_PORT,
@@ -30,9 +34,10 @@ import {
   UpdateTaskProgressCommand,
 } from './worksite-plan.messages';
 
-/** An admin sees every worksite; everybody else, the ones they are a member of. */
-const visibility = (caller: Caller) =>
-  caller.role === UserRole.ADMIN ? {} : { memberOf: caller.id };
+/** The worksites the caller's accesses let them read: all of them, or a list. */
+const visibility = (caller: Caller) => ({
+  worksiteIds: worksitesAllowed(caller.grant, Permission.WORKSITE_READ),
+});
 
 const HEALTH_ORDER: Record<WorksiteHealth, number> = { late: 0, control: 1, ok: 2 };
 
@@ -81,9 +86,7 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
 
   async execute({ caller, id, progress }: UpdateTaskProgressCommand): Promise<void> {
     const shape = await this.plans.findTaskShape(id);
-    const allowed =
-      shape &&
-      (caller.role === UserRole.ADMIN || (await this.team.isMember(shape.worksiteId, caller.id)));
+    const allowed = shape && grantAllows(caller.grant, Permission.PROGRESS_RECORD, shape.worksiteId);
     if (!shape || !allowed) {
       throw new ResourceNotFoundException('WorksiteTask', id);
     }
@@ -109,22 +112,34 @@ export class GetWorksiteMembersHandler implements IQueryHandler<GetWorksiteMembe
   }
 }
 
-/** Sets who works on a worksite: the list sent replaces the one stored. */
+/**
+ * Sets who works on a worksite, and with which profile: the list sent replaces
+ * the one stored. It is their access that changes — the team and the rights on
+ * the worksite are one thing.
+ */
 @CommandHandler(SetWorksiteMembersCommand)
 export class SetWorksiteMembersHandler implements ICommandHandler<SetWorksiteMembersCommand> {
   constructor(
     @Inject(WORKSITE_PLAN_REPOSITORY_PORT) private readonly plans: WorksitePlanRepositoryPort,
     @Inject(WORKSITE_TEAM_PORT) private readonly team: WorksiteTeamPort,
+    @Inject(ACCESS_GRANTS) private readonly access: AccessGrants,
   ) {}
 
-  async execute({ organizationId, worksiteId, userIds }: SetWorksiteMembersCommand): Promise<void> {
+  async execute({ organizationId, worksiteId, members }: SetWorksiteMembersCommand): Promise<void> {
     if (!(await this.plans.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
-    const unique = [...new Set(userIds)];
-    if ((await this.team.findActiveUserIds(unique)).length !== unique.length) {
+    // One profile per person and worksite: the last one sent wins.
+    const unique = [...new Map(members.map((member) => [member.userId, member])).values()];
+    const users = unique.map((member) => member.userId);
+    const profiles = [...new Set(unique.map((member) => member.profileId))];
+    if ((await this.team.findActiveUserIds(users)).length !== users.length) {
       throw new InvalidWorksiteMembersException();
     }
+    if ((await this.team.findProfileIds(profiles)).length !== profiles.length) {
+      throw new UnknownAccessProfileException();
+    }
     await this.team.replaceMembers(organizationId, worksiteId, unique);
+    this.access.changed();
   }
 }

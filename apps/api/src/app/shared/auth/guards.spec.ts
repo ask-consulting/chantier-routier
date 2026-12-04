@@ -1,15 +1,20 @@
-import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { describe, expect, it } from 'vitest';
-import { Permission, UserRole } from '@chantia/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { IAccessGrant, Permission, ROLE_PERMISSIONS, UserRole } from '@chantia/shared';
 import { AUTH_USER_KEY } from './authenticated-user';
 import { PermissionsGuard } from './permissions.guard';
-import { PERMISSIONS_KEY } from './require-permissions.decorator';
+import { PERMISSIONS_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
 
 /**
- * The two guards every route leans on, against the real role matrix.
+ * The two guards every route leans on, against the base profiles' permissions.
  *
  * The case worth the most is the fleet's: writing a machine asks for
  * `equipment:manage` **and** `budget:manage`, and a role holding one of the two
@@ -18,49 +23,84 @@ import { RolesGuard } from './roles.guard';
 
 function contextFor(
   metadata: Record<string, unknown>,
-  user?: { role: UserRole },
+  user?: { id: string; role: UserRole },
+  params: Record<string, string> = {},
 ): ExecutionContext {
   const handler = () => undefined;
   for (const [key, value] of Object.entries(metadata)) {
     Reflect.defineMetadata(key, value, handler);
   }
+  const request = user ? { [AUTH_USER_KEY]: { ...user }, params } : { params };
   return {
     getHandler: () => handler,
     getClass: () => class {},
-    switchToHttp: () => ({ getRequest: () => (user ? { [AUTH_USER_KEY]: user } : {}) }),
+    switchToHttp: () => ({ getRequest: () => request }),
   } as unknown as ExecutionContext;
 }
 
-const permissions = new PermissionsGuard(new Reflector());
+/** Each account holds its role's base profile: the lead on every worksite, the foreman on A. */
+const GRANTS: Record<string, IAccessGrant> = {
+  lead: { accesses: [{ permissions: ROLE_PERMISSIONS[UserRole.SITE_MANAGER], allWorksites: true, worksiteIds: [] }] },
+  foreman: { accesses: [{ permissions: ROLE_PERMISSIONS[UserRole.FOREMAN], allWorksites: false, worksiteIds: ['A'] }] },
+};
+const grants = { grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }) };
+const permissions = new PermissionsGuard(new Reflector(), grants);
 const roles = new RolesGuard(new Reflector());
+const lead = { id: 'lead', role: UserRole.SITE_MANAGER };
+const foreman = { id: 'foreman', role: UserRole.FOREMAN };
 
 describe('PermissionsGuard', () => {
-  it('lets through a route that asks for nothing', () => {
-    expect(permissions.canActivate(contextFor({}))).toBe(true);
+  it('lets through a route that asks for nothing — and still loads the grant', async () => {
+    const context = contextFor({}, foreman);
+    await expect(permissions.canActivate(context)).resolves.toBe(true);
+    const request = context.switchToHttp().getRequest() as Record<string, { grant: IAccessGrant }>;
+    expect(request[AUTH_USER_KEY]?.grant).toBe(GRANTS.foreman);
+    await expect(permissions.canActivate(contextFor({}))).resolves.toBe(true);
   });
 
-  it('lets through a role holding every permission asked', () => {
+  it('lets through a caller holding every permission asked', async () => {
     const context = contextFor(
       { [PERMISSIONS_KEY]: [Permission.EQUIPMENT_MANAGE, Permission.BUDGET_MANAGE] },
-      { role: UserRole.SITE_MANAGER },
+      lead,
     );
-
-    expect(permissions.canActivate(context)).toBe(true);
+    await expect(permissions.canActivate(context)).resolves.toBe(true);
   });
 
-  it('refuses a role missing one of them — all, not any', () => {
+  it('refuses a caller missing one of them — all, not any', async () => {
     const context = contextFor(
       { [PERMISSIONS_KEY]: [Permission.EQUIPMENT_READ, Permission.BUDGET_READ] },
-      { role: UserRole.FOREMAN },
+      foreman,
     );
-
-    expect(() => permissions.canActivate(context)).toThrow(ForbiddenException);
+    await expect(permissions.canActivate(context)).rejects.toThrow(ForbiddenException);
   });
 
-  it('refuses nobody with a 401, not a 403', () => {
-    const context = contextFor({ [PERMISSIONS_KEY]: [Permission.WORKSITE_READ] });
+  it('checks a route about a worksite on that worksite', async () => {
+    const asks = { [PERMISSIONS_KEY]: [Permission.TIMESHEET_MANAGE] };
+    await expect(permissions.canActivate(contextFor(asks, foreman, { worksiteId: 'A' }))).resolves.toBe(true);
+    // Outside the foreman's scope, the worksite does not exist for them.
+    await expect(permissions.canActivate(contextFor(asks, foreman, { worksiteId: 'B' }))).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(permissions.canActivate(contextFor(asks, lead, { worksiteId: 'B' }))).resolves.toBe(true);
+  });
 
-    expect(() => permissions.canActivate(context)).toThrow(UnauthorizedException);
+  it('answers 403 on a worksite the caller sees but may not act on', async () => {
+    const context = contextFor({ [PERMISSIONS_KEY]: [Permission.BUDGET_READ] }, foreman, { worksiteId: 'A' });
+    await expect(permissions.canActivate(context)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('reads the worksite from the parameter a route names', async () => {
+    const context = contextFor(
+      { [PERMISSIONS_KEY]: [Permission.WORKSITE_READ], [WORKSITE_PARAM_KEY]: 'id' },
+      foreman,
+      { id: 'B' },
+    );
+    await expect(permissions.canActivate(context)).rejects.toThrow(NotFoundException);
+  });
+
+  it('refuses nobody with a 401, not a 403', async () => {
+    const context = contextFor({ [PERMISSIONS_KEY]: [Permission.WORKSITE_READ] });
+    await expect(permissions.canActivate(context)).rejects.toThrow(UnauthorizedException);
   });
 });
 
@@ -68,13 +108,13 @@ describe('RolesGuard', () => {
   it('lets through a route that names no role, and a role it names', () => {
     expect(roles.canActivate(contextFor({}))).toBe(true);
     expect(
-      roles.canActivate(contextFor({ [ROLES_KEY]: [UserRole.ADMIN] }, { role: UserRole.ADMIN })),
+      roles.canActivate(contextFor({ [ROLES_KEY]: [UserRole.ADMIN] }, { id: 'a', role: UserRole.ADMIN })),
     ).toBe(true);
   });
 
   it('refuses another role, and nobody', () => {
     expect(() =>
-      roles.canActivate(contextFor({ [ROLES_KEY]: [UserRole.ADMIN] }, { role: UserRole.WORKER })),
+      roles.canActivate(contextFor({ [ROLES_KEY]: [UserRole.ADMIN] }, { id: 'w', role: UserRole.WORKER })),
     ).toThrow(ForbiddenException);
     expect(() => roles.canActivate(contextFor({ [ROLES_KEY]: [UserRole.ADMIN] }))).toThrow(
       UnauthorizedException,

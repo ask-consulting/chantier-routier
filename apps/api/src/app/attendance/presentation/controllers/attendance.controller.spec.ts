@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { UserRole, baseGrant } from '@chantia/shared';
 import type { AuthenticatedUser } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
@@ -15,6 +15,7 @@ const user = (role: UserRole): AuthenticatedUser => ({
   id: 'u',
   organizationId: 'org',
   role,
+  grant: baseGrant(role, 'all'),
   email: 'chef@chantia.test',
 });
 
@@ -34,7 +35,7 @@ describe('the attendance routes', () => {
   it('reads the day as the caller', async () => {
     await controller.find(user(UserRole.FOREMAN), 'ws', '2026-11-20');
     expect(query).toHaveBeenCalledWith(
-      new GetAttendanceDayQuery({ id: 'u', role: UserRole.FOREMAN }, 'ws', '2026-11-20'),
+      new GetAttendanceDayQuery({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') }, 'ws', '2026-11-20'),
     );
   });
 
@@ -48,7 +49,7 @@ describe('the attendance routes', () => {
     ]);
     expect(command.mock.calls[0]?.[0]).toEqual(
       new RecordAttendanceCommand(
-        { id: 'u', role: UserRole.FOREMAN, email: 'chef@chantia.test' },
+        { id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all'), email: 'chef@chantia.test' },
         'org',
         'ws',
         '2026-11-20',
@@ -63,7 +64,7 @@ describe('the attendance routes', () => {
   it('validates, then answers with the whole day', async () => {
     const day = await controller.validate(user(UserRole.FOREMAN), 'ws', '2026-11-20');
     expect(command).toHaveBeenCalledWith(
-      new ValidateAttendanceDayCommand({ id: 'u', role: UserRole.FOREMAN }, 'org', 'ws', '2026-11-20'),
+      new ValidateAttendanceDayCommand({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') }, 'org', 'ws', '2026-11-20'),
     );
     expect(day).toEqual({ entries: [] });
   });

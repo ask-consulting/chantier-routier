@@ -186,43 +186,102 @@ describe("WorksiteHome", () => {
 });
 
 describe("WorksiteMembers", () => {
-  it("changes the team", async () => {
-    mock
-      .onGet(`/worksites/${ID}/members`)
-      .reply(200, [
-        {
-          userId: "u1",
-          firstName: "Mohamed",
-          lastName: "Ayari",
-          role: "foreman",
-        },
-      ]);
+  it("changes the team, each with a profile — leaving those on every worksite alone", async () => {
+    const profile = (id: string, name: string, baseKey: string | null, isAdmin = false) => ({
+      id,
+      name,
+      description: null,
+      permissions: [],
+      isAdmin,
+      baseKey,
+    });
+    mock.onGet(`/worksites/${ID}/members`).reply(200, [
+      {
+        userId: "u1",
+        firstName: "Mohamed",
+        lastName: "Ayari",
+        profileId: "chef",
+        profileName: "Chef de chantier",
+        allWorksites: false,
+      },
+      {
+        userId: "u3",
+        firstName: "Leila",
+        lastName: "Trabelsi",
+        profileId: "admin",
+        profileName: "Administrateur",
+        allWorksites: true,
+      },
+    ]);
+    mock.onGet("/access-profiles").reply(200, [
+      profile("admin", "Administrateur", "admin", true),
+      profile("chef", "Chef de chantier", "foreman"),
+      profile("lead", "Chef de projet", "site_manager"),
+      profile("sec", "Secrétaire", null),
+    ]);
     mock.onGet(/\/users/).reply(200, {
       items: [
         { id: "u1", firstName: "Mohamed", lastName: "Ayari", role: "foreman" },
-        {
-          id: "u2",
-          firstName: "Slim",
-          lastName: "Gharbi",
-          role: "site_manager",
-        },
+        { id: "u2", firstName: "Slim", lastName: "Gharbi", role: "site_manager" },
+        { id: "u3", firstName: "Leila", lastName: "Trabelsi", role: "admin" },
       ],
-      total: 2,
+      total: 3,
       page: 1,
-      limit: 2,
+      limit: 3,
     });
     mock.onPut(`/worksites/${ID}/members`).reply(204);
     renderWithProviders(<WorksiteMembers worksiteId={ID} />);
     expect(await screen.findByText("Mohamed Ayari")).toBeTruthy();
+    expect(screen.getByText("Tous les chantiers")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Modifier l'équipe" }));
-    fireEvent.click(await screen.findByLabelText("Slim Gharbi"));
+    // On every worksite: shown, ticked, not editable here.
+    const leila = (await screen.findByLabelText("Leila Trabelsi")) as HTMLInputElement;
+    expect(leila.disabled).toBe(true);
+    // A newcomer starts with the profile made from their role, and it can change.
+    fireEvent.click(screen.getByLabelText("Slim Gharbi"));
+    expect((screen.getByLabelText("Profil de Slim Gharbi") as HTMLSelectElement).value).toBe("lead");
+    fireEvent.change(screen.getByLabelText("Profil de Slim Gharbi"), { target: { value: "sec" } });
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(() => expect(mock.history.put).toHaveLength(1));
     expect(JSON.parse(mock.history.put[0]?.data as string)).toEqual({
-      userIds: ["u1", "u2"],
+      members: [
+        { userId: "u1", profileId: "chef" },
+        { userId: "u2", profileId: "sec" },
+      ],
     });
+  });
+
+  it("takes somebody off the team", async () => {
+    mock.onGet(`/worksites/${ID}/members`).reply(200, [
+      {
+        userId: "u1",
+        firstName: "Mohamed",
+        lastName: "Ayari",
+        profileId: "chef",
+        profileName: "Chef de chantier",
+        allWorksites: false,
+      },
+    ]);
+    mock.onGet("/access-profiles").reply(200, [
+      { id: "chef", name: "Chef de chantier", description: null, permissions: [], isAdmin: false, baseKey: "foreman" },
+    ]);
+    mock.onGet(/\/users/).reply(200, {
+      items: [{ id: "u1", firstName: "Mohamed", lastName: "Ayari", role: "foreman" }],
+      total: 1,
+      page: 1,
+      limit: 1,
+    });
+    mock.onPut(`/worksites/${ID}/members`).reply(204);
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Modifier l'équipe" }));
+    fireEvent.click(await screen.findByLabelText("Mohamed Ayari"));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+
+    await waitFor(() => expect(mock.history.put).toHaveLength(1));
+    expect(JSON.parse(mock.history.put[0]?.data as string)).toEqual({ members: [] });
   });
 
   it("leaves the team as it is for whoever may not manage it", async () => {

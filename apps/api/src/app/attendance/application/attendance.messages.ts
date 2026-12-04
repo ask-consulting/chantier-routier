@@ -1,9 +1,9 @@
-import { IRecordAttendance, UserRole } from '@chantia/shared';
+import { IRecordAttendance, IAccessGrant } from '@chantia/shared';
 
 /** Who is asking: what decides which worksites they reach, and whether they may correct. */
 export interface Caller {
   id: string;
-  role: UserRole;
+  grant: IAccessGrant;
   /** Written with a correction: who made it, as the business context can name them. */
   email?: string;
 }

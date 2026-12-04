@@ -13,7 +13,11 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { Permission, UserRole, roleHasEveryPermission } from '@chantia/shared';
+import {
+  grantAllows,
+  IAccessGrant,
+  Permission,
+} from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentAssignmentCommand } from '../../application/commands/create-equipment-assignment.command';
@@ -43,12 +47,12 @@ export class EquipmentAssignmentController {
     private readonly commandBus: CommandBus,
   ) {}
 
-  private includeMoney(role: UserRole): { includeMoney: boolean } {
-    return { includeMoney: roleHasEveryPermission(role, [Permission.BUDGET_READ]) };
+  private includeMoney(grant: IAccessGrant): { includeMoney: boolean } {
+    return { includeMoney: grantAllows(grant, Permission.BUDGET_READ) };
   }
 
-  private mayCorrectHistory(role: UserRole): boolean {
-    return roleHasEveryPermission(role, [Permission.EQUIPMENT_CORRECT_HISTORY]);
+  private mayCorrectHistory(grant: IAccessGrant): boolean {
+    return grantAllows(grant, Permission.EQUIPMENT_CORRECT_HISTORY);
   }
 
   @Get()
@@ -56,7 +60,7 @@ export class EquipmentAssignmentController {
   @ApiOperation({ summary: 'List assignments, by machine or by worksite — chronological' })
   @ApiResponse({ status: 200, type: PaginatedEquipmentAssignmentResponseDto })
   async findAll(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Query() dto: GetEquipmentAssignmentsDto,
   ): Promise<PaginatedEquipmentAssignmentResponseDto> {
     const result = await this.queryBus.execute<
@@ -69,7 +73,7 @@ export class EquipmentAssignmentController {
         filters: { equipmentId: dto.equipmentId, worksiteId: dto.worksiteId },
       }),
     );
-    const options = this.includeMoney(role);
+    const options = this.includeMoney(grant);
     return {
       items: result.items.map((item) => EquipmentAssignmentResponseDto.fromDomain(item, options)),
       total: result.total,
@@ -86,14 +90,14 @@ export class EquipmentAssignmentController {
   @ApiResponse({ status: 409, description: 'Already assigned elsewhere for part of the period' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateEquipmentAssignmentDto,
   ): Promise<EquipmentAssignmentResponseDto> {
     const assignment = await this.commandBus.execute<
       CreateEquipmentAssignmentCommand,
       EquipmentAssignment
     >(new CreateEquipmentAssignmentCommand(organizationId, dto));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(role));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant));
   }
 
   @Patch(':id')
@@ -109,15 +113,15 @@ export class EquipmentAssignmentController {
   @ApiResponse({ status: 404, description: 'Unknown assignment, or another tenant’s' })
   @ApiResponse({ status: 409, description: 'Would rewrite days that already happened' })
   async update(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateEquipmentAssignmentDto,
   ): Promise<EquipmentAssignmentResponseDto> {
     const assignment = await this.commandBus.execute<
       UpdateEquipmentAssignmentCommand,
       EquipmentAssignment
-    >(new UpdateEquipmentAssignmentCommand(id, dto, this.mayCorrectHistory(role)));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(role));
+    >(new UpdateEquipmentAssignmentCommand(id, dto, this.mayCorrectHistory(grant)));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant));
   }
 
   @Delete(':id')
@@ -133,11 +137,11 @@ export class EquipmentAssignmentController {
   @ApiResponse({ status: 404, description: 'Unknown assignment, or another tenant’s' })
   @ApiResponse({ status: 409, description: 'Already started' })
   async remove(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
     await this.commandBus.execute(
-      new DeleteEquipmentAssignmentCommand(id, this.mayCorrectHistory(role)),
+      new DeleteEquipmentAssignmentCommand(id, this.mayCorrectHistory(grant)),
     );
   }
 }

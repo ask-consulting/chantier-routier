@@ -8,8 +8,9 @@ import {
   IAttendanceDay,
   isoDay,
   rateOn,
+  grantAllows,
+  Permission,
   tasksForDay,
-  UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
@@ -30,19 +31,18 @@ import {
 } from './attendance.messages';
 
 /**
- * The worksite, if the caller may take its roll call: an admin anywhere,
- * anybody else on the worksites they are a member of. Another worksite does
- * not exist for them — `404`, as for progress entry.
+ * The worksite, if the caller may take its roll call: one an access of theirs
+ * covers. Another worksite does not exist for them — `404`, as for progress
+ * entry. Seeing it is not enough: the roll call is for whoever manages the
+ * timesheets there.
  */
 async function reachWorksite(port: AttendancePort, caller: Caller, worksiteId: string) {
-  if (caller.role === UserRole.WORKER) {
-    throw new RollCallNotForWorkersException();
-  }
   const exists = await port.worksiteExists(worksiteId);
-  const allowed =
-    exists && (caller.role === UserRole.ADMIN || (await port.isMember(worksiteId, caller.id)));
-  if (!allowed) {
+  if (!exists || !grantAllows(caller.grant, Permission.WORKSITE_READ, worksiteId)) {
     throw new ResourceNotFoundException('Worksite', worksiteId);
+  }
+  if (!grantAllows(caller.grant, Permission.TIMESHEET_MANAGE, worksiteId)) {
+    throw new RollCallNotForWorkersException();
   }
 }
 

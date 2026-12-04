@@ -1,6 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { baseGrant, UserRole } from '@chantia/shared';
 import {
   GetTaskMaterialsQuery,
   PlanTaskMaterialCommand,
@@ -18,8 +18,8 @@ describe('the task materials routes', () => {
   );
 
   it('withholds prices from a role that does not read budgets', async () => {
-    await controller.find(UserRole.SITE_MANAGER, 'ws');
-    await controller.find(UserRole.FOREMAN, 'ws');
+    await controller.find(baseGrant(UserRole.SITE_MANAGER, 'all'), 'ws');
+    await controller.find(baseGrant(UserRole.FOREMAN, 'all'), 'ws');
 
     expect(query.mock.calls.map((call) => call[0])).toEqual([
       new GetTaskMaterialsQuery('ws', true),

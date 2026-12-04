@@ -1,4 +1,6 @@
 import type {
+  IAccessProfile,
+  IUpdateWorksiteMembers,
   IAssignTaskWorker,
   IEquipmentAssignment,
   ITaskTeam,
@@ -34,8 +36,13 @@ export function fetchMembers(worksiteId: string): Promise<IWorksiteMember[]> {
   return apiFetch<IWorksiteMember[]>(`/worksites/${worksiteId}/members`);
 }
 
-export function setMembers(worksiteId: string, userIds: string[]): Promise<void> {
-  return apiFetch<void>(`/worksites/${worksiteId}/members`, { method: 'PUT', data: { userIds } });
+export function setMembers(worksiteId: string, members: IUpdateWorksiteMembers['members']): Promise<void> {
+  return apiFetch<void>(`/worksites/${worksiteId}/members`, { method: 'PUT', data: { members } });
+}
+
+/** The company's profiles: what a member of a worksite's team may do there. */
+export function fetchProfiles(): Promise<IAccessProfile[]> {
+  return apiFetch<IAccessProfile[]>('/access-profiles');
 }
 
 /** The organization's active accounts: who can be put on a worksite. */

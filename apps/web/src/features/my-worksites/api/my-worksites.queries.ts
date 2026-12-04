@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAssignTaskWorker } from '@chantia/shared';
+import type { IAssignTaskWorker, IUpdateWorksiteMembers } from '@chantia/shared';
 import {
   assignTaskWorker,
   fetchActiveWorkers,
@@ -15,6 +15,7 @@ import {
   fetchMyWorksite,
   fetchMyWorksites,
   fetchPlan,
+  fetchProfiles,
   setMembers,
   updateTaskProgress,
 } from './my-worksites.api';
@@ -74,10 +75,13 @@ export function useUpdateProgress() {
 export function useSetMembers(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (userIds: string[]) => setMembers(worksiteId, userIds),
+    mutationFn: (members: IUpdateWorksiteMembers['members']) => setMembers(worksiteId, members),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ROOT }),
   });
 }
+
+export const useProfiles = (enabled: boolean) =>
+  useQuery({ queryKey: ['access-profiles'], queryFn: fetchProfiles, enabled });
 
 export const useTaskTeam = (worksiteId: string) =>
   useQuery({

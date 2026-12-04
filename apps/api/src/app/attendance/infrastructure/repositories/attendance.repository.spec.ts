@@ -6,7 +6,6 @@ import { AttendanceRepository } from './attendance.repository';
 
 const prisma = {
   worksite: { findFirst: vi.fn() },
-  worksiteMember: { findFirst: vi.fn() },
   taskWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   worksiteWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   workerRateChange: { findMany: vi.fn() },
@@ -27,13 +26,11 @@ beforeEach(() => {
 });
 
 describe('AttendanceRepository', () => {
-  it('finds a live worksite, and a membership', async () => {
+  it('finds a live worksite', async () => {
     prisma.worksite.findFirst.mockResolvedValueOnce({ id: 'ws' }).mockResolvedValueOnce(null);
-    prisma.worksiteMember.findFirst.mockResolvedValueOnce({ id: 'm' });
 
     await expect(repository.worksiteExists('ws')).resolves.toBe(true);
     await expect(repository.worksiteExists('gone')).resolves.toBe(false);
-    await expect(repository.isMember('ws', 'u')).resolves.toBe(true);
     expect(prisma.worksite.findFirst.mock.calls[0]?.[0].where).toEqual({ id: 'ws', deletedAt: null });
   });
 

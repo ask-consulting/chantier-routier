@@ -27,7 +27,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
     private readonly prisma: TenantPrismaClient,
   ) {}
 
-  async search(params: SearchParams): Promise<SearchResult<Worksite>> {
+  async search(params: SearchParams, visible: 'all' | string[] = 'all'): Promise<SearchResult<Worksite>> {
     const { skip, take, page } = getPrismaPagination(params);
     // No tenant clause here: the extension adds it to both queries below.
     const { where, orderBy } = buildPrismaSearchQuery(params, 'createdAt', {
@@ -46,7 +46,11 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
       params.sort?.field === 'client' ? { client: { displayName: params.sort.order } } : orderBy;
     // Not optional: a soft-deleted worksite exists only to keep its hours and
     // receipts, and must never surface in a listing.
-    const notDeleted = { ...where, deletedAt: null };
+    const notDeleted = {
+      ...where,
+      deletedAt: null,
+      ...(visible === 'all' ? {} : { id: { in: visible } }),
+    };
 
     const [rows, total] = await Promise.all([
       this.prisma.worksite.findMany({

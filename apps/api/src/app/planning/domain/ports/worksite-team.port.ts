@@ -16,14 +16,25 @@ export interface WorksiteWithPlan {
 
 /** Who works where. No tenant in any signature: the Prisma layer scopes them. */
 export interface WorksiteTeamPort {
-  isMember(worksiteId: string, userId: string): Promise<boolean>;
+  /** Whoever an access covers the worksite for, with the profile they hold on it. */
   listMembers(worksiteId: string): Promise<IWorksiteMember[]>;
   /** The ids, among these, of the organization's active accounts. */
   findActiveUserIds(userIds: string[]): Promise<string[]>;
-  replaceMembers(organizationId: string, worksiteId: string, userIds: string[]): Promise<void>;
+  /** The ids, among these, of the organization's profiles. */
+  findProfileIds(profileIds: string[]): Promise<string[]>;
   /**
-   * The worksites under way or upcoming the viewer may see, or the one named by `id`
-   * whatever its status. `memberOf` absent: every worksite (an admin).
+   * Sets the team of one worksite: it leaves every access limited to a list of
+   * worksites, then joins, for each member, their access with that profile —
+   * made if they have none. Accesses on every worksite are not touched.
    */
-  findVisible(options: { memberOf?: string; id?: string }): Promise<WorksiteWithPlan[]>;
+  replaceMembers(
+    organizationId: string,
+    worksiteId: string,
+    members: { userId: string; profileId: string }[],
+  ): Promise<void>;
+  /**
+   * The worksites under way or upcoming among those the viewer may see, or the
+   * one named by `id` whatever its status. `'all'`: every worksite.
+   */
+  findVisible(options: { worksiteIds: 'all' | string[]; id?: string }): Promise<WorksiteWithPlan[]>;
 }

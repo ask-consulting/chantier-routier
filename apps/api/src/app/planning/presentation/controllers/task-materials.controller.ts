@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ITaskMaterial, Permission, roleHasPermission, UserRole } from '@chantia/shared';
+import { grantAllows, IAccessGrant, ITaskMaterial, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   GetTaskMaterialsQuery,
@@ -40,11 +40,11 @@ export class TaskMaterialsController {
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   async find(
-    @CurrentUser('role') role: UserRole,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
   ): Promise<ITaskMaterial[]> {
     return this.queryBus.execute<GetTaskMaterialsQuery, ITaskMaterial[]>(
-      new GetTaskMaterialsQuery(worksiteId, roleHasPermission(role, Permission.BUDGET_READ)),
+      new GetTaskMaterialsQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 

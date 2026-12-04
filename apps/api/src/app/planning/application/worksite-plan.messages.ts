@@ -1,9 +1,9 @@
-import { IInitializeWorksitePlan, IUpdateWorksiteTask, UserRole } from '@chantia/shared';
+import { IAccessGrant, IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
 
-/** Who is asking: what decides which worksites they see. */
+/** Who is asking: their accesses decide which worksites they see. */
 export interface Caller {
   id: string;
-  role: UserRole;
+  grant: IAccessGrant;
 }
 
 export class GetWorksitePlanQuery {
@@ -45,7 +45,7 @@ export class SetWorksiteMembersCommand {
   constructor(
     public readonly organizationId: string,
     public readonly worksiteId: string,
-    public readonly userIds: string[],
+    public readonly members: { userId: string; profileId: string }[],
   ) {}
 }
 

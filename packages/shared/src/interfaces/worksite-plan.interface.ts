@@ -71,15 +71,23 @@ export interface IMyWorksite {
   memberCount: number;
 }
 
+/**
+ * Somebody whose access covers the worksite, with the profile they hold on it.
+ * `allWorksites`: covered because the access spans every worksite — such a
+ * member is not added or removed from one worksite's team.
+ */
 export interface IWorksiteMember {
   userId: string;
   firstName: string;
   lastName: string;
-  role: string;
+  profileId: string;
+  profileName: string;
+  allWorksites: boolean;
 }
 
+/** The team of one worksite: who, with which profile. Members on every worksite are left as they are. */
 export interface IUpdateWorksiteMembers {
-  userIds: string[];
+  members: { userId: string; profileId: string }[];
 }
 
 /** A worker on a task. `rate` is withheld from whoever cannot read budgets. */

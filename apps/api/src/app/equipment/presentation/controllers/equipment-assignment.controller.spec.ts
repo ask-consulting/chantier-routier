@@ -1,6 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { AcquisitionMethod, UserRole } from '@chantia/shared';
+import { AcquisitionMethod, baseGrant, UserRole } from '@chantia/shared';
 import { CreateEquipmentAssignmentCommand } from '../../application/commands/create-equipment-assignment.command';
 import { DeleteEquipmentAssignmentCommand } from '../../application/commands/delete-equipment-assignment.command';
 import { UpdateEquipmentAssignmentCommand } from '../../application/commands/update-equipment-assignment.command';
@@ -63,9 +63,9 @@ describe('EquipmentAssignmentController', () => {
   it('gives the cost to whoever reads budgets, and nothing of it to a foreman', async () => {
     const { controller } = build();
 
-    const [manager] = (await controller.findAll(UserRole.SITE_MANAGER, new GetEquipmentAssignmentsDto()))
+    const [manager] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, 'all'), new GetEquipmentAssignmentsDto()))
       .items;
-    const [foreman] = (await controller.findAll(UserRole.FOREMAN, new GetEquipmentAssignmentsDto())).items;
+    const [foreman] = (await controller.findAll(baseGrant(UserRole.FOREMAN, 'all'), new GetEquipmentAssignmentsDto())).items;
 
     expect(manager.cost).toBe(4_500);
     expect(manager.equipment).toEqual({
@@ -85,7 +85,7 @@ describe('EquipmentAssignmentController', () => {
     const { controller, queryBus } = build();
 
     await controller.findAll(
-      UserRole.ADMIN,
+      baseGrant(UserRole.ADMIN, 'all'),
       Object.assign(new GetEquipmentAssignmentsDto(), { worksiteId: 'ws-1' }),
     );
 
@@ -96,14 +96,14 @@ describe('EquipmentAssignmentController', () => {
   it('creates, moves and cancels through the right commands', async () => {
     const { controller, commandBus } = build();
 
-    await controller.create('org-1', UserRole.ADMIN, {
+    await controller.create('org-1', baseGrant(UserRole.ADMIN, 'all'), {
       equipmentId: 'eq-1',
       worksiteId: 'ws-1',
       startDate: '2026-04-01',
       endDate: '2026-04-10',
     });
-    await controller.update(UserRole.SITE_MANAGER, 'as-1', { endDate: '2026-04-12' });
-    await expect(controller.remove(UserRole.ADMIN, 'as-1')).resolves.toBeUndefined();
+    await controller.update(baseGrant(UserRole.SITE_MANAGER, 'all'), 'as-1', { endDate: '2026-04-12' });
+    await expect(controller.remove(baseGrant(UserRole.ADMIN, 'all'), 'as-1')).resolves.toBeUndefined();
 
     const [create, update, remove] = commandBus.execute.mock.calls.map((call) => call[0]);
     expect(create).toBeInstanceOf(CreateEquipmentAssignmentCommand);
