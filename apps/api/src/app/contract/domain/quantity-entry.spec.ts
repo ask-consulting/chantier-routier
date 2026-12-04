@@ -38,9 +38,13 @@ describe('a quantity, as recorded', () => {
     expect(field(() => quantityEntry({ doneOn: '0000-01-01', quantity: 1 }, '0000-01-01', now))).toBe('form.errors.invalid');
   });
 
-  it('refuses a day before the worksite started, or more than a year back without a start', () => {
-    expect(field(() => quantityEntry({ doneOn: '2026-11-30', quantity: 1 }, '2026-12-01', now))).toBe('form.errors.dayTooEarly');
-    expect(quantityEntry({ doneOn: '2026-12-01', quantity: 1 }, '2026-12-01', now).doneOn).toBe('2026-12-01');
+  it('goes back a year, or to the planned start when older — a worksite begun early is not refused', () => {
+    // Planned for 1 December, begun on 20 November: its first quantities pass.
+    expect(quantityEntry({ doneOn: '2026-11-20', quantity: 1 }, '2026-12-01', now).doneOn).toBe('2026-11-20');
+    expect(field(() => quantityEntry({ doneOn: '2025-12-03', quantity: 1 }, '2026-12-01', now))).toBe('form.errors.dayTooEarly');
+    // Planned two years ago: back to its start, not beyond.
+    expect(quantityEntry({ doneOn: '2024-12-10', quantity: 1 }, '2024-12-01', now).doneOn).toBe('2024-12-10');
+    expect(field(() => quantityEntry({ doneOn: '2024-11-30', quantity: 1 }, '2024-12-01', now))).toBe('form.errors.dayTooEarly');
     expect(field(() => quantityEntry({ doneOn: '2025-12-03', quantity: 1 }, null, now))).toBe('form.errors.dayTooEarly');
     expect(quantityEntry({ doneOn: '2025-12-04', quantity: 1 }, null, now).doneOn).toBe('2025-12-04');
   });

@@ -23,19 +23,22 @@ function isRealDay(day: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
 
-/** Not before the worksite's planned start; without one, a year back at most. */
+/**
+ * A year back — or further, to the worksite's planned start when that is
+ * older: the earlier of the two, so that a worksite begun ahead of its plan
+ * records its first quantities. (No actual start is stored yet; it will join
+ * this choice when it is.)
+ */
 function earliestEntryDay(worksiteStartsOn: string | null, now: Date): string {
-  if (worksiteStartsOn) {
-    return worksiteStartsOn;
-  }
   const yearAgo = new Date(now);
   yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
-  return yearAgo.toISOString().slice(0, 10);
+  const floor = yearAgo.toISOString().slice(0, 10);
+  return worksiteStartsOn && worksiteStartsOn < floor ? worksiteStartsOn : floor;
 }
 
 /**
  * A quantity as recorded: a real day, no later than tomorrow on the site's
- * clock and no earlier than the worksite's start (a year back without one);
+ * clock and no earlier than a year back, or the worksite's planned start when older;
  * a stretch with both ends, in order, or none. The amount's own limits (above
  * zero, three decimals) are the request's.
  */

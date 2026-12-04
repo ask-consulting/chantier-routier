@@ -5,6 +5,7 @@ import { Permission } from '@chantia/shared';
 import {
   AttendanceIcon,
   CalendarIcon,
+  ChecklistIcon,
   CostIcon,
   HomeIcon,
   MaterialIcon,
@@ -38,6 +39,7 @@ export const NAV = [
   { href: '/equipment', key: 'equipment', Icon: RollerIcon, permission: Permission.EQUIPMENT_READ },
   { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ },
   { href: '/purchases', key: 'purchases', Icon: PurchaseIcon, permission: Permission.PURCHASE_READ },
+  { href: '/contract', key: 'contract', Icon: ChecklistIcon, permission: Permission.CONTRACT_READ },
   { href: '/costs', key: 'costs', Icon: CostIcon, permission: Permission.BUDGET_READ },
   { href: '/worksite', key: 'worksite', Icon: WorksiteIcon },
   { href: '/feed', key: 'feed', Icon: PhotoIcon },

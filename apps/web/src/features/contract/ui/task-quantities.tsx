@@ -1,0 +1,355 @@
+'use client';
+
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { formatPk, latestEntryDay, parsePk, Permission, type ITaskContractItem } from '@chantia/shared';
+import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { formatAmount, formatDate } from '@/shared/lib/format';
+import { today, typed } from '@/shared/lib/typed';
+import type { Locale } from '@/shared/i18n/config';
+import { usePermission } from '@/features/auth';
+import {
+  useContractItems,
+  usePlanTasks,
+  useRecordQuantity,
+  useSetTaskShares,
+  useTaskQuantities,
+  useTaskShares,
+} from '../api/contract.queries';
+import { formatQuantity, leafTasks, refusal } from '../model/contract-display';
+
+/**
+ * Quantities, task by task: the items a lowest line carries, what is done of
+ * each, the day's entry, and what was entered before. A task linked to items
+ * takes its progress from them.
+ */
+export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
+  const t = useTranslations('contract');
+  const plan = usePlanTasks(worksiteId);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const leaves = leafTasks(plan.data?.tasks ?? []);
+  const chosen = leaves.find((leaf) => leaf.task.id === taskId) ?? leaves[0];
+
+  if (plan.isPending) {
+    return <Skeleton className="h-24" />;
+  }
+  if (!chosen) {
+    return <EmptyState title={t('noTasksTitle')} description={t('noTasksDescription')} />;
+  }
+  return (
+    <div className="flex flex-col gap-section">
+      <div className="sm:max-w-md">
+        <Select
+          label={t('task')}
+          // Isolated: a Latin label in an Arabic page must not carry the « % » away.
+          options={leaves.map((leaf) => ({ value: leaf.task.id, label: `\u2068${leaf.path}\u2069 · ${leaf.task.progress} %` }))}
+          value={chosen.task.id}
+          onChange={(event) => setTaskId(event.target.value)}
+        />
+      </div>
+      <TaskPanel key={chosen.task.id} worksiteId={worksiteId} taskId={chosen.task.id} />
+    </div>
+  );
+}
+
+function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string }) {
+  const t = useTranslations('contract');
+  const locale = useLocale() as Locale;
+  const shares = useTaskShares(taskId);
+  const entries = useTaskQuantities(worksiteId, taskId);
+  const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
+  const canRecord = usePermission(Permission.QUANTITY_RECORD, worksiteId);
+  const [linking, setLinking] = useState(false);
+  const byItem = new Map(shares.data?.map((share) => [share.contractItemId, share]));
+
+  return (
+    <div className="flex flex-col gap-section">
+      {linking && (
+        <LinkDialog worksiteId={worksiteId} taskId={taskId} shares={shares.data ?? []} onClose={() => setLinking(false)} />
+      )}
+      <Card>
+        <CardBody className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold">{t('taskItems')}</h2>
+            {canManage && (
+              <Button variant="secondary" size="sm" onClick={() => setLinking(true)}>
+                {t('linkItems')}
+              </Button>
+            )}
+          </div>
+          {shares.isPending && <Skeleton className="h-12" />}
+          {shares.data?.length === 0 && <p className="text-sm text-fg-muted">{t('noShares')}</p>}
+          <ul className="flex flex-col gap-2 text-sm">
+            {shares.data?.map((share) => (
+              <li key={share.id} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-2 first:border-t-0">
+                <span>
+                  <span className="font-medium tabular-nums" dir="ltr">
+                    {share.number}
+                  </span>{' '}
+                  {share.label}
+                </span>
+                <span className="tabular-nums">
+                  {t('doneOfPlanned', {
+                    done: formatQuantity(share.done, locale),
+                    planned: formatQuantity(share.plannedQuantity, locale),
+                    unit: share.unit,
+                  })}
+                  {share.done > share.plannedQuantity && (
+                    <Badge tone="signal" className="ms-2">
+                      {t('overPlanned')}
+                    </Badge>
+                  )}
+                  {share.plannedValue !== undefined && (
+                    <span className="ms-2 text-fg-muted">{formatAmount(share.plannedValue, locale, 3)}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </CardBody>
+      </Card>
+
+      {canRecord && shares.data && shares.data.length > 0 && <RecordForm worksiteId={worksiteId} shares={shares.data} />}
+
+      <Card>
+        <CardBody className="flex flex-col gap-3">
+          <h2 className="font-semibold">{t('history')}</h2>
+          {entries.data?.length === 0 && <p className="text-sm text-fg-muted">{t('noEntries')}</p>}
+          <ul className="flex flex-col gap-2 text-sm">
+            {entries.data?.map((entry) => {
+              const share = byItem.get(entry.contractItemId);
+              return (
+                <li key={entry.id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 first:border-t-0">
+                  <span>
+                    {formatDate(entry.doneOn, locale)}
+                    {share && (
+                      <span className="text-fg-muted">
+                        {' · '}
+                        <span dir="ltr">{share.number}</span>
+                      </span>
+                    )}
+                    {entry.pkStartM !== null && entry.pkEndM !== null && (
+                      <span className="text-fg-muted">
+                        {' · '}
+                        {/* One run, left to right in Arabic too: start, then end. */}
+                        <span dir="ltr" className="inline-block tabular-nums">
+                          PK {formatPk(entry.pkStartM)} → {formatPk(entry.pkEndM)}
+                        </span>
+                      </span>
+                    )}
+                    {entry.note && <span className="block text-fg-muted">{entry.note}</span>}
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatQuantity(entry.quantity, locale)} {share?.unit}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * The day's quantity on one of the task's items. A day not done yet is
+ * refused — tomorrow is the furthest, on the site's clock, as the API says.
+ * Going past what was planned is allowed: the badge says so, nothing stops it.
+ */
+function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskContractItem[] }) {
+  const t = useTranslations('contract');
+  const tForm = useTranslations('form.errors');
+  const record = useRecordQuantity(worksiteId);
+  const [shareId, setShareId] = useState(shares[0]!.id);
+  const [doneOn, setDoneOn] = useState(today);
+  const [amount, setAmount] = useState('');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [note, setNote] = useState('');
+  const quantity = typed(amount, 0);
+  const pkStart = start.trim() ? parsePk(start) : null;
+  const pkEnd = end.trim() ? parsePk(end) : null;
+  const latest = latestEntryDay(new Date());
+  const badStart = start.trim() !== '' && pkStart === null;
+  const badEnd = end.trim() !== '' && pkEnd === null;
+  const oneEnd = (start.trim() === '') !== (end.trim() === '');
+  const reversed = pkStart !== null && pkEnd !== null && pkEnd < pkStart;
+  const future = doneOn > latest;
+  const ok = quantity !== null && quantity > 0 && doneOn !== '' && !future && !badStart && !badEnd && !oneEnd && !reversed;
+  const why = refusal(record.error, (key) => tForm.has(key));
+  const unit = shares.find((share) => share.id === shareId)?.unit ?? '';
+
+  const submit = () => {
+    if (!ok || quantity === null) {
+      return;
+    }
+    record.mutate(
+      { shareId, data: { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null } },
+      {
+        onSuccess: () => {
+          setAmount('');
+          setStart('');
+          setEnd('');
+          setNote('');
+        },
+      },
+    );
+  };
+
+  return (
+    <Card>
+      <CardBody className="flex flex-col gap-3">
+        <h2 className="font-semibold">{t('recordTitle')}</h2>
+        {record.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+        {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Select
+            label={t('item')}
+            options={shares.map((share) => ({ value: share.id, label: `${share.number} · ${share.label}` }))}
+            value={shareId}
+            onChange={(event) => setShareId(event.target.value)}
+          />
+          <Field
+            label={t('doneOn')}
+            type="date"
+            required
+            max={latest}
+            value={doneOn}
+            error={future ? tForm('dayInFuture') : undefined}
+            onChange={(event) => setDoneOn(event.target.value)}
+          />
+          <Field
+            label={t('quantityIn', { unit })}
+            required
+            inputMode="decimal"
+            value={amount}
+            error={amount.trim() && (quantity === null || quantity === 0) ? t('invalidQuantity') : undefined}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              label={t('pkStart')}
+              placeholder="1+200"
+              dir="ltr"
+              value={start}
+              error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
+              onChange={(event) => setStart(event.target.value)}
+            />
+            <Field
+              label={t('pkEnd')}
+              placeholder="1+650"
+              dir="ltr"
+              value={end}
+              error={
+                badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
+              }
+              onChange={(event) => setEnd(event.target.value)}
+            />
+          </div>
+        </div>
+        <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+        <div className="flex justify-end">
+          <Button variant="primary" loading={record.isPending} disabled={!ok} onClick={submit}>
+            {t('record')}
+          </Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Which items the task carries, and how much of each it is planned to do. */
+function LinkDialog({
+  worksiteId,
+  taskId,
+  shares,
+  onClose,
+}: {
+  worksiteId: string;
+  taskId: string;
+  shares: ITaskContractItem[];
+  onClose: () => void;
+}) {
+  const t = useTranslations('contract');
+  const tForm = useTranslations('form.errors');
+  const items = useContractItems(worksiteId);
+  const save = useSetTaskShares(worksiteId, taskId);
+  const [planned, setPlanned] = useState<Record<string, string>>(() =>
+    Object.fromEntries(shares.map((share) => [share.contractItemId, String(share.plannedQuantity)])),
+  );
+  const chosen = Object.entries(planned).map(([contractItemId, value]) => ({ contractItemId, plannedQuantity: typed(value, 0) }));
+  const ok = chosen.every((share) => share.plannedQuantity !== null);
+  const why = refusal(save.error, (key) => tForm.has(key));
+
+  return (
+    <Dialog
+      open
+      size="md"
+      title={t('linkItems')}
+      closeLabel={t('cancel')}
+      onClose={onClose}
+      busy={save.isPending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
+            {t('cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            loading={save.isPending}
+            disabled={!ok}
+            onClick={() =>
+              save.mutate(
+                chosen.map((share) => ({ contractItemId: share.contractItemId, plannedQuantity: share.plannedQuantity! })),
+                { onSuccess: onClose },
+              )
+            }
+          >
+            {t('save')}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {save.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+        {items.data?.length === 0 && <p className="text-sm text-fg-muted">{t('emptyDescription')}</p>}
+        {items.data?.map((item) => {
+          const value = planned[item.id];
+          return (
+            <div key={item.id} className="flex flex-wrap items-end gap-3 border-t border-border pt-3 first:border-t-0">
+              <div className="min-w-48 flex-1">
+                <Checkbox
+                  label={`${item.number} · ${item.label}`}
+                  checked={value !== undefined}
+                  onChange={(event) =>
+                    setPlanned((current) => {
+                      const next = { ...current };
+                      if (event.target.checked) {
+                        next[item.id] = '';
+                      } else {
+                        delete next[item.id];
+                      }
+                      return next;
+                    })
+                  }
+                />
+              </div>
+              {value !== undefined && (
+                <div className="w-40">
+                  <Field
+                    label={t('plannedIn', { unit: item.unit })}
+                    inputMode="decimal"
+                    value={value}
+                    error={value.trim() && typed(value, 0) === null ? t('invalidQuantity') : undefined}
+                    onChange={(event) => setPlanned((current) => ({ ...current, [item.id]: event.target.value }))}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Dialog>
+  );
+}
