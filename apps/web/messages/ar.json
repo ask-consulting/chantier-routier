@@ -1318,5 +1318,10 @@
     "pending": "الاستدعاء يستنى",
     "deactivate": "وقّف",
     "reactivate": "رجّع خدّم"
+  },
+  "users": {
+    "errors": {
+      "personShared": "إسم الشخص هذا ما يبدّلو كان هو بيدو."
+    }
   }
 }

@@ -31,6 +31,7 @@ export class UserMapper {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       externalRole: row.externalRole as ExternalRole | null,
+      joinedAt: row.joinedAt,
     });
   }
 
@@ -43,6 +44,7 @@ export class UserMapper {
       workerId: user.workerId,
       kind: user.kind,
       externalRole: user.externalRole,
+      joinedAt: user.joinedAt,
     };
   }
 

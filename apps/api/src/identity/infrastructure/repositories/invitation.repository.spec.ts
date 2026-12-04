@@ -256,19 +256,33 @@ describe('InvitationRepository, the rest of the port', () => {
       const accountUpdate = vi.fn(async (..._args: unknown[]) => ({ count: accountActive ? 1 : 0 }));
       const userUpdate = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
       const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => ({ userId: 'user-1' }));
-      const tx = { invitation: { updateMany, findUniqueOrThrow }, person: { updateMany: userUpdate }, user: { updateMany: accountUpdate } };
+      // The person's row is taken first: its lock is a raw query on the transaction.
+      const lock = vi.fn(async (..._args: unknown[]) => []);
+      const owner = vi.fn(async (..._args: unknown[]) => ({ personId: 'person-1' }));
+      const tx = {
+        invitation: { updateMany, findUniqueOrThrow },
+        person: { updateMany: userUpdate },
+        user: { updateMany: accountUpdate, findUnique: owner },
+        $queryRaw: lock,
+      };
       const prisma = {
         invitation: { updateMany },
         $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
       } as unknown as TenantPrismaClient;
-      return { updateMany, userUpdate, accountUpdate, repository: new InvitationRepository(prisma) };
+      return { updateMany, userUpdate, accountUpdate, lock, repository: new InvitationRepository(prisma) };
     }
     const at = new Date('2026-12-04T10:00:00Z');
 
     it('accepts and sets the password together, matching a pending invitation only', async () => {
-      const { updateMany, userUpdate, accountUpdate, repository } = transactional(1);
+      const { updateMany, userUpdate, accountUpdate, lock, repository } = transactional(1);
 
       await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(true);
+
+      // The person's row before anything else — the order of a rename and of a deletion.
+      const [sql, ...args] = lock.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(sql.join('?')).toContain('FROM "identity"."people" WHERE "id" = ?::uuid FOR UPDATE');
+      expect(args).toEqual(['person-1']);
+      expect(lock.mock.invocationCallOrder[0]).toBeLessThan(updateMany.mock.invocationCallOrder[0]!);
 
       // The token read is the one still on the row: a resend since would not match.
       expect(updateMany.mock.calls[0]?.[0]).toEqual({
@@ -276,7 +290,7 @@ describe('InvitationRepository, the rest of the port', () => {
         data: { acceptedAt: at },
       });
       // The account's row first, on the condition it is still active: a deactivation is serialised with this.
-      expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { updatedAt: at } });
+      expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { joinedAt: at } });
       expect(accountUpdate.mock.invocationCallOrder[0]).toBeLessThan(userUpdate.mock.invocationCallOrder[0]!);
       // Then the person's password — never over one already chosen.
       expect(userUpdate).toHaveBeenCalledWith({

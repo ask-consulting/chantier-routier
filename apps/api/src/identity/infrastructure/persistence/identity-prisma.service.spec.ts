@@ -29,3 +29,16 @@ describe('IdentityPrismaService.allAccountIdsOf', () => {
     expect(outside).not.toHaveBeenCalled();
   });
 });
+
+describe('IdentityPrismaService.lockPerson', () => {
+  it('takes the person’s row on the transaction given — by id, FOR UPDATE', async () => {
+    const tx = { $queryRaw: vi.fn(async () => []) };
+    const service = new IdentityPrismaService({} as unknown as TenantPrismaClient);
+
+    await service.lockPerson('p', tx as never);
+
+    const call = tx.$queryRaw.mock.calls[0] as unknown[];
+    expect((call[0] as TemplateStringsArray).join('?')).toBe('SELECT 1 FROM "identity"."people" WHERE "id" = ?::uuid FOR UPDATE');
+    expect(call.slice(1)).toEqual(['p']);
+  });
+});

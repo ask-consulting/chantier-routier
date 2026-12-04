@@ -28,7 +28,7 @@ const delegates = () => ({
 });
 /** Outside any transaction. */
 /** The accounts of a person in every company: the one read the tenant filter must not narrow. */
-const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn() };
+const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn() };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -62,6 +62,8 @@ const row = (role: UserRole, overrides: Record<string, unknown> = {}) => ({
   externalRole: null,
   active: true,
   workerId: null,
+  joinedAt: new Date('2026-11-01'),
+  lastUsedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
   person: {
@@ -84,6 +86,40 @@ beforeEach(() => {
 });
 
 describe('reading an account, with its person', () => {
+  it('signs in to the usable account used last — never a deactivated one, nor an invitation — in one query', async () => {
+    // A person who signs in: they have a password.
+    const signsIn = (over: Record<string, unknown>) =>
+      row(UserRole.FOREMAN, { ...over, person: { ...row(UserRole.FOREMAN).person, passwordHash: 'scrypt$x' } });
+    prisma.user.findMany.mockResolvedValueOnce([
+      signsIn({ id: 'off', active: false, lastUsedAt: new Date('2026-12-03') }),
+      signsIn({ id: 'invited', joinedAt: null, lastUsedAt: null }),
+      signsIn({ id: 'older', lastUsedAt: new Date('2026-11-01') }),
+      signsIn({ id: 'latest', lastUsedAt: new Date('2026-12-01') }),
+    ]);
+
+    const found = await repository.findSignInAccount(' Chef@Chantia.TEST ');
+
+    expect(found?.id).toBe('latest');
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { person: { email: 'chef@chantia.test' } },
+      orderBy: { createdAt: 'asc' },
+    });
+  });
+
+  it('with no usable account, takes the person’s first — the answer stays the one of a disabled account', async () => {
+    prisma.user.findMany.mockResolvedValueOnce([
+      row(UserRole.FOREMAN, { id: 'first', active: false }),
+      row(UserRole.FOREMAN, { id: 'invited', joinedAt: null }),
+    ]);
+
+    const found = await repository.findSignInAccount('chef@chantia.test');
+
+    expect(found?.id).toBe('first');
+    expect(found?.canAuthenticate()).toBe(false);
+  });
+
   it('finds the account of a person by email, whatever its case — starting from the accounts', async () => {
     prisma.user.findFirst.mockResolvedValue(row(UserRole.FOREMAN));
 
@@ -157,7 +193,9 @@ describe('what an administrator changes', () => {
 
     await repository.change('u', { firstName: ' Mehdi ' });
 
-    // Counted in every company, on the write's transaction — not through the filtered count.
+    // The person's row taken first, then counted in every company, on the write's transaction.
+    expect(prisma.lockPerson).toHaveBeenCalledWith('p', prisma);
+    expect(prisma.lockPerson.mock.invocationCallOrder[0]).toBeLessThan(prisma.allAccountIdsOf.mock.invocationCallOrder[0]!);
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', prisma);
     expect(prisma.user.count).not.toHaveBeenCalled();
 
@@ -223,7 +261,8 @@ describe('what a person does to themselves', () => {
       data: { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC },
     });
     for (const [call] of prisma.user.update.mock.calls) {
-      expect(Object.keys(call.data)).toEqual(['workerId']);
+      // The account's last use goes with a sign-in: the next one opens it again.
+      expect(Object.keys(call.data)).toEqual(['workerId', 'lastUsedAt']);
     }
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
@@ -245,7 +284,9 @@ describe('deleting an account', () => {
 
     await repository.delete('u');
 
-    // Counted in every company, under the lock's transaction.
+    // The person's row before the account's, then counted in every company, under the lock's transaction.
+    expect(prisma.lockPerson).toHaveBeenCalledWith('p', locked);
+    expect(prisma.lockPerson.mock.invocationCallOrder[0]).toBeLessThan(locked.user.delete.mock.invocationCallOrder[0]!);
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p', locked);
     expect(locked.user.count).not.toHaveBeenCalled();
 

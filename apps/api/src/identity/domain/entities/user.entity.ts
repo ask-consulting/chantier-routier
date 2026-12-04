@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, ExternalRole, Locale, UserKind, UserRole } from '@chantia/shared';
+import { DEFAULT_LOCALE, ExternalRole, isUsableAccount, Locale, UserKind, UserRole } from '@chantia/shared';
 
 /**
  * Account aggregate root.
@@ -41,6 +41,12 @@ export class User {
      * language. One person may have accounts in several companies.
      */
     public readonly personId: string = id,
+    /**
+     * When the person accepted this account — null while it is only an
+     * invitation. A person who already signs in elsewhere has a password before
+     * they join: the password alone does not open an account (see `canAuthenticate`).
+     */
+    public readonly joinedAt: Date | null = null,
   ) {}
 
   static create(props: {
@@ -60,6 +66,8 @@ export class User {
     externalRole?: ExternalRole | null;
     /** Defaults to the account's id: a person created with their first account takes it. */
     personId?: string;
+    /** Null — an invitation — unless the account is created already accepted (sign-up, seeding). */
+    joinedAt?: Date | null;
   }): User {
     return new User(
       props.id,
@@ -77,6 +85,7 @@ export class User {
       props.updatedAt,
       props.externalRole ?? null,
       props.personId ?? props.id,
+      props.joinedAt ?? null,
     );
   }
 
@@ -99,11 +108,12 @@ export class User {
   /**
    * True when this account may obtain a session.
    *
-   * An invited account that has never set a password is deliberately part of
-   * the "no": it exists, but there is nothing to authenticate it with.
+   * The one definition, shared with the database's (`USABLE_ACCOUNT`): active,
+   * joined, and a person with a password. An invitation not yet accepted is a
+   * « no » even when the person signs in elsewhere.
    */
   canAuthenticate(): boolean {
-    return this.active && this.passwordHash !== null;
+    return isUsableAccount(this);
   }
 
   /** False while the invitation is still outstanding. */
@@ -128,6 +138,7 @@ export class User {
       this.updatedAt,
       this.externalRole,
       this.personId,
+      this.joinedAt,
     );
   }
 
@@ -154,6 +165,7 @@ export class User {
       this.updatedAt,
       this.externalRole,
       this.personId,
+      this.joinedAt,
     );
   }
 
@@ -175,6 +187,7 @@ export class User {
       this.updatedAt,
       this.externalRole,
       this.personId,
+      this.joinedAt,
     );
   }
 
@@ -195,6 +208,7 @@ export class User {
       this.updatedAt,
       this.externalRole,
       this.personId,
+      this.joinedAt,
     );
   }
 }
