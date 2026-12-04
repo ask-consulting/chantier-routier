@@ -35,10 +35,12 @@ function setup(options: { user?: User | null; failsOn?: 'find' | 'save' } = {}) 
       }
       return options.user === undefined ? linkedUser() : options.user;
     }),
-    save: vi.fn(async (user: User) => {
+    // Only the link: the account's activation and role are not written at all.
+    update: vi.fn(async (_id: string, changes: { workerId?: null }) => {
       if (options.failsOn === 'save') {
         throw new Error('écriture refusée');
       }
+      const user = linkedUser().withProfile({ workerId: changes.workerId ?? null });
       saved.push(user);
       return user;
     }),
@@ -52,7 +54,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 
 describe('UnlinkDeletedWorkerHandler', () => {
   it('clears the link on the account that pointed at the deleted worker', async () => {
-    const { handler, saved } = setup();
+    const { handler, saved, users } = setup();
 
     handler.handle(new WorkerDeletedEvent('worker-1', 'org-1'));
     await settle();
@@ -62,6 +64,7 @@ describe('UnlinkDeletedWorkerHandler', () => {
     // name. They stopped being on the payroll, not in the company.
     expect(saved[0].email).toBe('chef@exemple.fr');
     expect(saved[0].active).toBe(true);
+    expect(vi.mocked(users.update).mock.calls[0]).toEqual(['user-1', { workerId: null }]);
   });
 
   it('does nothing when no account was linked — the common case', async () => {
@@ -71,7 +74,7 @@ describe('UnlinkDeletedWorkerHandler', () => {
     await settle();
 
     // Most workers on a site never had a login.
-    expect(users.save).not.toHaveBeenCalled();
+    expect(users.update).not.toHaveBeenCalled();
   });
 
   it('swallows a failure instead of breaking a deletion that already happened', async () => {
@@ -89,6 +92,6 @@ describe('UnlinkDeletedWorkerHandler', () => {
 
     expect(() => handler.handle(new WorkerDeletedEvent('worker-1', 'org-1'))).not.toThrow();
     await settle();
-    expect(users.save).not.toHaveBeenCalled();
+    expect(users.update).not.toHaveBeenCalled();
   });
 });

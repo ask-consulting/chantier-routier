@@ -1,4 +1,5 @@
-import { DEFAULT_LOCALE, UserRole } from '@chantia/shared';
+import { DEFAULT_LOCALE,
+  Locale, UserRole } from '@chantia/shared';
 import { ConfigService } from '@nestjs/config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { describe, expect, it, vi } from 'vitest';
@@ -54,6 +55,12 @@ function usersWith(...accounts: User[]) {
       save: async (user: User) => {
         rows.set(user.id, user);
         return user;
+      },
+      update: async (id: string, changes: { locale?: Locale }) => {
+        const user = rows.get(id)!;
+        const next = changes.locale ? user.withLocale(changes.locale) : user;
+        rows.set(id, next);
+        return next;
       },
     } as unknown as UserRepositoryPort,
   };

@@ -46,7 +46,7 @@ export class UnlinkDeletedWorkerHandler implements IEventHandler<WorkerDeletedEv
         return;
       }
 
-      await this.users.save(user.withProfile({ workerId: null }));
+      await this.users.update(user.id, { workerId: null });
       this.logger.log(`Unlinked ${user.email} from deleted worker ${workerId}`);
     } catch (error: unknown) {
       this.logger.error(

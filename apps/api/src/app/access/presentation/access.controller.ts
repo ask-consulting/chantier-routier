@@ -62,11 +62,13 @@ export class AccessController {
   @ApiOperation({ summary: 'Rename an access profile, or change its permissions — for everybody holding it' })
   @ApiResponse({ status: 403, description: 'The administrator profile is locked' })
   @ApiResponse({ status: 409, description: 'Another profile has that name' })
+  @ApiResponse({ status: 403, description: 'A profile the caller holds, and the caller is no administrator' })
   updateProfile(
+    @CurrentUser('id') callerId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SaveAccessProfileDto,
   ): Promise<IAccessProfile> {
-    return this.access.updateProfile(id, dto);
+    return this.access.updateProfile(id, dto, callerId);
   }
 
   @Delete('access-profiles/:id')

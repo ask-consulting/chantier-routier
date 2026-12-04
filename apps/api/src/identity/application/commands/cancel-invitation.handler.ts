@@ -1,4 +1,5 @@
 import { Inject } from '@nestjs/common';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { invitationStatusOf, isInvitationActionable } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -36,10 +37,11 @@ export class CancelInvitationHandler implements ICommandHandler<CancelInvitation
     private readonly invitations: InvitationRepositoryPort,
     @Inject(USER_REPOSITORY_PORT)
     private readonly users: UserRepositoryPort,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
   async execute(command: CancelInvitationCommand): Promise<void> {
-    const { invitationId, organizationId } = command;
+    const { invitationId, organizationId, requestedById } = command;
 
     const invitation = await this.invitations.findById(invitationId);
     if (!invitation) {
@@ -62,6 +64,7 @@ export class CancelInvitationHandler implements ICommandHandler<CancelInvitation
       throw new InvitationNotPendingException(status);
     }
 
+    await this.access.assertMayManage(requestedById, user.id);
     await this.invitations.revokeOutstandingFor(invitation.userId);
   }
 }

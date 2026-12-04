@@ -1,15 +1,12 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { UserRole } from '@chantia/shared';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import {
-  LastAdminException,
-  SelfTargetedActionException,
-} from '../../domain/exceptions/identity.exceptions';
+import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
 import { DeleteUserCommand } from './delete-user.command';
 
 /**
@@ -24,6 +21,7 @@ export class DeleteUserHandler implements ICommandHandler<DeleteUserCommand> {
   constructor(
     @Inject(USER_REPOSITORY_PORT)
     private readonly users: UserRepositoryPort,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
   async execute(command: DeleteUserCommand): Promise<void> {
@@ -40,10 +38,8 @@ export class DeleteUserHandler implements ICommandHandler<DeleteUserCommand> {
       throw new ResourceNotFoundException('User', userId);
     }
 
-    if (user.role === UserRole.ADMIN && user.active && (await this.users.countActiveAdmins()) <= 1) {
-      throw new LastAdminException();
-    }
-
+    await this.access.assertMayManage(actorId, userId);
+    // Refused by the delete itself if it would leave no active administrator.
     await this.users.delete(userId);
   }
 }
