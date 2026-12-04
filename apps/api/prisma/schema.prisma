@@ -64,10 +64,18 @@ model Organization {
   name      String
   /// Gives every amount of the organization its meaning: it never changes once there is data.
   currency  String   @default("TND")
+  /// What the company's papers say — shown on documents it sends. All optional.
+  legalName String?  @map("legal_name")
+  /// Matricule fiscal. Free text: its format is checked by people, not here.
+  taxId     String?  @map("tax_id")
+  address   String?
+  phone     String?
+  email     String?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users User[]
+  users             User[]
+  assistantConsents AssistantConsent[]
 
   @@map("organizations")
   @@schema("identity")
@@ -101,12 +109,13 @@ model User {
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
-  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
-  refreshTokens   RefreshToken[]
-  invitations     Invitation[]   @relation("InvitationInvitee")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
+  refreshTokens     RefreshToken[]
+  invitations       Invitation[]       @relation("InvitationInvitee")
   /// Invitations this account sent. Nulled — not cascaded — when it is deleted:
   /// an invitation outlives the admin who left.
-  invitationsSent Invitation[]   @relation("InvitationInviter")
+  invitationsSent   Invitation[]       @relation("InvitationInviter")
+  assistantConsents AssistantConsent[]
 
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
@@ -232,6 +241,7 @@ model Worksite {
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
+  files                StoredFile[]
   workers              WorksiteWorker[]
   rateChanges          WorkerRateChange[]
 
@@ -413,10 +423,6 @@ enum ClientType {
   @@schema("public")
 }
 
-/// Who a worksite is built for — a person, or a company / municipality /
-/// ministry. The name columns depend on `type`; `displayName` is computed on
-/// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
-/// search one column whatever the type.
 /// Who the company buys its materials from. Known to the whole company, like
 /// `clients`. Removed by `deletedAt`, never a real delete: orders and
 /// deliveries will point here.
@@ -445,6 +451,10 @@ model Supplier {
   @@schema("public")
 }
 
+/// Who a worksite is built for — a person, or a company / municipality /
+/// ministry. The name columns depend on `type`; `displayName` is computed on
+/// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
+/// search one column whatever the type.
 model Client {
   id                String     @id(map: "pk_clients") @default(uuid()) @db.Uuid
   /// Soft reference to `identity.organizations.id` — no foreign key by design.
@@ -1248,6 +1258,57 @@ model TaskMaterial {
   @@index([materialId], map: "ix_task_materials_material_id")
   @@map("task_materials")
   @@schema("public")
+}
+
+/// A photo or a document sent to a worksite. The bytes live in object storage,
+/// under `storage_key` — which starts with the organization's id, so two
+/// companies never share a folder; the bucket is private, and a file is read
+/// only through a short-lived URL the API signs once the caller may see it.
+/// `uploadedById` refers to `identity.app_users` with no foreign key (docs/10).
+/// A row nothing refers to after a day is an abandoned upload: a cleanup will
+/// remove it, which is what `createdAt` is kept for.
+model StoredFile {
+  id             String   @id(map: "pk_files") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  /// What it is for — `FILE_KINDS` in `@chantia/shared`. A business document
+  /// (a delivery…) is its own table, pointing at its file.
+  kind           String
+  contentType    String   @map("content_type")
+  size           Int
+  originalName   String   @map("original_name")
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+
+  @@unique([storageKey], map: "uq_files_storage_key")
+  @@index([organizationId], map: "ix_files_organization_id")
+  @@index([worksiteId], map: "ix_files_worksite_id")
+  @@map("files")
+  @@schema("public")
+}
+
+/// Each time the company turns the AI assistant on or off: who, and when.
+/// Rows are only ever added — never changed nor removed — so that who agreed to
+/// send the company's data to an AI provider, and who withdrew, can always be
+/// shown (docs/02, question 12). The current state is the latest row. Hence no
+/// `updated_at`. `byName` keeps the name as it was: the account may go.
+model AssistantConsent {
+  id             String   @id(map: "pk_assistant_consents") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  enabled        Boolean
+  byId           String?  @map("by_id") @db.Uuid
+  byName         String   @map("by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_assistant_consents_organizations")
+  by           User?        @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_assistant_consents_app_users")
+
+  @@index([organizationId, createdAt], map: "ix_assistant_consents_organization_id_created_at")
+  @@map("assistant_consents")
+  @@schema("identity")
 }
 
 /// Where a purchase order stands. Never deleted: cancelled, keeping its number.

@@ -47,6 +47,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.EXPENSE_MANAGE,
     Permission.BUDGET_READ,
     Permission.BUDGET_MANAGE,
+    Permission.FILE_UPLOAD,
   ],
 
   /**
@@ -75,6 +76,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.TIMESHEET_MANAGE,
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
+    Permission.FILE_UPLOAD,
   ],
 
   /**

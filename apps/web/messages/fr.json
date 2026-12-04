@@ -173,6 +173,38 @@
     },
     "contactsError": "Impossible de charger les contacts."
   },
+  "suppliers": {
+    "title": "Fournisseurs",
+    "create": "Nouveau fournisseur",
+    "createTitle": "Nouveau fournisseur",
+    "editTitle": "Modifier le fournisseur",
+    "close": "Fermer",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "name": "Nom",
+    "taxId": "Matricule fiscal",
+    "taxIdHint": "Facultatif. Les espaces et les minuscules sont corrigés à l’enregistrement.",
+    "phone": "Téléphone",
+    "email": "Email",
+    "address": "Adresse",
+    "notes": "Notes",
+    "notesHint": "Conditions de paiement, délais, contact sur place…",
+    "saveFailed": "L’enregistrement a échoué. Vérifiez les champs et réessayez.",
+    "searchLabel": "Rechercher",
+    "searchPlaceholder": "Nom, matricule ou téléphone",
+    "loadError": "Impossible de charger les fournisseurs.",
+    "deleteFailed": "La suppression a échoué.",
+    "emptyTitle": "Aucun fournisseur",
+    "emptyDescription": "Ajoutez les carrières, cimenteries et revendeurs chez qui vous achetez.",
+    "noResultTitle": "Aucun résultat",
+    "noResultDescription": "Aucun fournisseur ne correspond à cette recherche.",
+    "clearSearch": "Effacer la recherche",
+    "editFor": "Modifier {name}",
+    "deleteFor": "Supprimer {name}",
+    "deleteTitle": "Supprimer ce fournisseur ?",
+    "deleteDescription": "« {name} » disparaît de toutes les listes.",
+    "deleteConfirm": "Supprimer le fournisseur"
+  },
   "worksiteStatus": {
     "upcoming": "À venir",
     "in_progress": "En cours",
@@ -930,24 +962,28 @@
     "entry": {
       "worksites": "Chantiers",
       "clients": "Clients",
+      "suppliers": "Fournisseurs",
       "workers": "Ouvriers et paie",
       "equipment": "Parc matériel",
       "materials": "Catalogue des matières",
       "invitations": "Invitations",
       "preferences": "Préférences",
       "users": "Utilisateurs",
-      "profiles": "Profils et permissions"
+      "profiles": "Profils et permissions",
+      "organization": "Organisation"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
       "clients": "Les maîtres d’ouvrage et leurs contacts",
+      "suppliers": "Carrières, cimenteries, quincailleries : à qui l’entreprise achète",
       "workers": "Les ouvriers, leurs tarifs et leurs augmentations",
       "equipment": "Les engins, leur coût par jour et leurs réservations",
       "materials": "Les matières, par famille et par unité",
       "invitations": "Inviter une personne à ouvrir un compte",
       "preferences": "La langue et le thème",
       "users": "Qui a un compte, et ce que chacun peut faire, où",
-      "profiles": "Regrouper des permissions et les donner à des personnes"
+      "profiles": "Regrouper des permissions et les donner à des personnes",
+      "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA"
     }
   },
   "access": {
@@ -1004,7 +1040,8 @@
       "suppliers": "Fournisseurs",
       "equipment": "Parc matériel",
       "materials": "Matières",
-      "accounts": "Comptes et entreprise"
+      "accounts": "Comptes et entreprise",
+      "documents": "Documents et photos"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1037,7 +1074,8 @@
       "organization_read": "Voir l'entreprise",
       "organization_manage": "Modifier l'entreprise",
       "user_read": "Voir les comptes",
-      "user_manage": "Gérer les comptes et les profils"
+      "user_manage": "Gérer les comptes et les profils",
+      "file_upload": "Envoyer des photos et des documents"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",
@@ -1063,5 +1101,41 @@
     "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc…) valent quels que soient les chantiers choisis.",
     "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre.",
     "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
+  },
+  "organization": {
+    "title": "Organisation",
+    "details": "L'entreprise",
+    "field": {
+      "name": "Nom",
+      "legalName": "Raison sociale",
+      "taxId": "Matricule fiscal",
+      "address": "Adresse",
+      "phone": "Téléphone",
+      "email": "E-mail",
+      "currency": "Devise"
+    },
+    "taxIdHint": "Tel qu’il figure sur la carte d’identification fiscale.",
+    "currencyHint": "Fixée : tous les montants déjà saisis sont dans cette devise.",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "saveError": "L'enregistrement a échoué. Réessayez.",
+    "loadError": "Impossible de charger l'entreprise.",
+    "cancel": "Annuler",
+    "assistant": {
+      "title": "Assistant IA",
+      "on": "Activé",
+      "off": "Désactivé",
+      "turnOn": "Activer l'assistant",
+      "turnOff": "Désactiver",
+      "what": "L'assistant lit des documents (bons de livraison, bordereaux) et prépare des brouillons (journal, rapports). Une personne valide toujours ce qu'il propose.",
+      "onSince": "Activé par {by}, le {when}.",
+      "offSince": "Désactivé par {by}, le {when}.",
+      "history": "Historique",
+      "turnedOn": "{when} — activé par {by}",
+      "turnedOff": "{when} — désactivé par {by}",
+      "confirmTitle": "Activer l'assistant IA ?",
+      "consent": "Texte provisoire, à valider : pour lire un document ou préparer un brouillon, Chantia envoie à un fournisseur d'IA le document concerné et les données du chantier nécessaires — jamais la paie, les tarifs des ouvriers ni les marges. Le fournisseur ne les garde pas pour entraîner ses modèles. Vous pouvez désactiver l'assistant à tout moment ; votre accord et son retrait sont conservés.",
+      "understood": "J'ai lu, et j'accepte au nom de l'entreprise."
+    }
   }
 }
