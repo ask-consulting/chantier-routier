@@ -1088,7 +1088,8 @@
       "materials": "المواد",
       "accounts": "الحسابات والشركة",
       "documents": "الوثائق والتصاور",
-      "contract": "الصفقة وجدول الأسعار"
+      "contract": "الصفقة وجدول الأسعار",
+      "planLibrary": "مكتبة البلانات"
     },
     "permission": {
       "worksite_read": "يشوف الورش",

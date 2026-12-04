@@ -47,11 +47,13 @@ export class AccessController {
   @RequirePermissions(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Create an access profile' })
   @ApiResponse({ status: 409, description: 'Another profile has that name' })
+  @ApiResponse({ status: 403, description: 'A permission that changes the company, from a non-administrator' })
   createProfile(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') callerId: string,
     @Body() dto: SaveAccessProfileDto,
   ): Promise<IAccessProfile> {
-    return this.access.createProfile(organizationId, dto);
+    return this.access.createProfile(organizationId, dto, callerId);
   }
 
   @Patch('access-profiles/:id')
