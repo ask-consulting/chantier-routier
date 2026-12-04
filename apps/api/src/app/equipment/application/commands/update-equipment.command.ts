@@ -4,5 +4,7 @@ export class UpdateEquipmentCommand {
   constructor(
     public readonly equipmentId: string,
     public readonly data: IUpdateEquipment,
+    /** `budget:manage` on every worksite: the dates its cost is counted from move only with it. */
+    public readonly mayManageMoney = true,
   ) {}
 }

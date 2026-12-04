@@ -146,6 +146,12 @@ describe('Equipment — type, status and changes', () => {
     expect(fieldsOf(() => Equipment.create(bought))).toEqual(['usefulLifeMonths']);
   });
 
+  it('leaves the lifetime to set with the price, costing nothing meanwhile', () => {
+    const toSet = Equipment.create({ ...bought, purchasePrice: null });
+    expect(toSet.usefulLifeMonths).toBeNull();
+    expect(toSet.dailyCostOn('2026-01-01')).toBe(0);
+  });
+
   it('needs a disposal date once retired, and ignores one otherwise', () => {
     expect(fieldsOf(() => Equipment.create({ ...bought, status: EquipmentStatus.RETIRED }, PUBLIC_WORKS))).toEqual(
       ['disposalDate'],

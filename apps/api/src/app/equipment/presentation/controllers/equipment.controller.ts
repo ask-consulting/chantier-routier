@@ -181,7 +181,7 @@ export class EquipmentController {
   ): Promise<EquipmentResponseDto> {
     assertMaySetMoney(grant, dto);
     const equipment = await this.commandBus.execute<UpdateEquipmentCommand, Equipment>(
-      new UpdateEquipmentCommand(id, dto),
+      new UpdateEquipmentCommand(id, dto, grantAllowsCompanyWide(grant, Permission.BUDGET_MANAGE)),
     );
     return EquipmentResponseDto.fromDomain(equipment, {
       includeMoney: this.mayReadMoney(grant),

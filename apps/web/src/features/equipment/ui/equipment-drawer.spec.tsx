@@ -175,6 +175,8 @@ describe('EquipmentDrawer, the money', () => {
     setsMoney = false;
     renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} />);
     await ready();
+    // The date its cost is counted from moves with the money.
+    expect(screen.queryByLabelText(/Date d’achat/)).toBeNull();
     change('Désignation', 'Niveleuse 140K bis');
     fireEvent.click(save());
 
@@ -183,6 +185,8 @@ describe('EquipmentDrawer, the money', () => {
     expect(sent).toMatchObject({ designation: 'Niveleuse 140K bis' });
     expect(sent).not.toHaveProperty('purchasePrice');
     expect(sent).not.toHaveProperty('acquisitionMethod');
+    expect(sent).not.toHaveProperty('acquisitionDate');
+    expect(sent).not.toHaveProperty('contractEndDate');
   });
 
   it('asks a lease for a payment and an end, and a buyout value', async () => {

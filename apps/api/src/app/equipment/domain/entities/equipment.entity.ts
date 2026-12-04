@@ -148,7 +148,9 @@ export class Equipment {
       if (props.purchasePrice !== null && props.purchasePrice <= 0) {
         fail('purchasePrice', 'required', 'An owned machine needs a purchase price');
       }
-      if (!props.usefulLifeMonths || props.usefulLifeMonths <= 0) {
+      // The lifetime spreads the price: to set with it, when the type has none.
+      const lifetimeToSet = props.purchasePrice === null && props.usefulLifeMonths === null;
+      if (!lifetimeToSet && (!props.usefulLifeMonths || props.usefulLifeMonths <= 0)) {
         fail('usefulLifeMonths', 'required', 'An owned machine needs a lifetime');
       }
       if (

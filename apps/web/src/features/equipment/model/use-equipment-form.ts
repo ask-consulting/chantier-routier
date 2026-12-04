@@ -328,9 +328,12 @@ export function useEquipmentForm(
     };
     // Without the right to set money, it is left out — the API keeps what it has,
     // and a new machine is bought outright with its price to set. The contract's
-    // end goes with it: it belongs to the acquisition.
+    // end goes with it, and so does the acquisition date once recorded: the
+    // cost is counted from them. A new machine's date is part of recording it.
     // `undefined` is not sent at all: JSON drops it.
-    const payload = withMoney ? all : { ...all, ...WITHOUT_MONEY };
+    const payload = withMoney
+      ? all
+      : { ...all, ...WITHOUT_MONEY, ...(isEditing ? { acquisitionDate: undefined } : {}) };
 
     try {
       if (isEditing) {

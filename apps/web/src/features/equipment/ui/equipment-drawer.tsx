@@ -209,12 +209,15 @@ function EquipmentForm({
                 }
               />
             )}
-            <Field
-              label={form.owned ? t('purchaseDate') : t('contractStartDate')}
-              type="date"
-              required
-              {...bound('acquisitionDate')}
-            />
+            {/* Its cost is counted from this date: once recorded, it moves with the money. */}
+            {(maySetMoney || !form.isEditing) && (
+              <Field
+                label={form.owned ? t('purchaseDate') : t('contractStartDate')}
+                type="date"
+                required
+                {...bound('acquisitionDate')}
+              />
+            )}
           </div>
 
           <Field

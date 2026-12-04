@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -162,6 +163,22 @@ describe('UpdateEquipmentHandler', () => {
       ),
     ).rejects.toBeInstanceOf(EquipmentAssignedOutsideException);
     expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it('moves the dates the cost is counted from only with budget:manage — a date sent back unchanged passes', async () => {
+    const { repository, catalog, assignments } = setup();
+    const handler = new UpdateEquipmentHandler(repository, catalog, assignments);
+
+    for (const change of [{ acquisitionDate: '2000-01-01' }, { contractEndDate: '2027-01-01' }]) {
+      await expect(handler.execute(new UpdateEquipmentCommand('eq-1', change, false))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(repository.save).not.toHaveBeenCalled();
+
+    await handler.execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse', acquisitionDate: '2025-03-01T00:00:00.000Z', contractEndDate: null }, false),
+    );
+    await handler.execute(new UpdateEquipmentCommand('eq-1', { acquisitionDate: '2024-01-01' }, true));
+    expect(repository.save).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a new type the catalog does not have', async () => {
