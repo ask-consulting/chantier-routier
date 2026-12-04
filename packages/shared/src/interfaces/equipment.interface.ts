@@ -63,9 +63,11 @@ export interface ICreateEquipment {
   registrationNumber?: string | null;
   manufactureYear?: number | null;
   status?: EquipmentStatus;
-  acquisitionMethod: AcquisitionMethod;
+  /** Absent: bought outright — what is recorded by somebody who sets no money. */
+  acquisitionMethod?: AcquisitionMethod;
   acquisitionDate: string;
   supplier?: string | null;
+  /** Owned: null while still to be set — the machine then costs nothing yet. */
   purchasePrice?: number | null;
   residualValue?: number | null;
   /** Defaults to the type's lifetime for an owned machine. */

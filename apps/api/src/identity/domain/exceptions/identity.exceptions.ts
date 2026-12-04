@@ -180,7 +180,8 @@ export class PersonSharedException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
   constructor() {
-    const message = 'This person also works for another company: their name is theirs to change';
+    // Neutral on purpose: nothing says where else the person works.
+    const message = 'Only this person can change their name';
     super(message, [{ field: 'firstName', code: 'users.errors.personShared', message }]);
   }
 }

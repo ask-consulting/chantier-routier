@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
+import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
 import { PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
-import { harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 /**
  * One person, an account in each of two companies — with the real tenant
@@ -55,4 +56,115 @@ describe('a person with accounts in two companies', () => {
     await h.as(b.organizationId, () => h.users.delete(atB));
     expect(await h.base.person.findUnique({ where: { id: personId } })).toBeNull();
   });
+
+  /**
+   * PR 2b: an account in B for a person who already signs in at A. Until the
+   * person accepts it, it is an invitation — however much the password says
+   * they could sign in.
+   */
+  async function invitedToB(role: UserRole) {
+    const a = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const b = await h.company([{ role: UserRole.ADMIN }]);
+    const atA = a.accounts[1]!;
+    const { personId } = await h.base.user.findUniqueOrThrow({ where: { id: atA.id }, select: { personId: true } });
+    const atB = randomUUID();
+    await h.base.user.create({ data: { id: atB, organizationId: b.organizationId, personId, role, active: true } });
+    await h.as(b.organizationId, () => h.access.fromRole({ id: atB, organizationId: b.organizationId, role }));
+    return { a, b, personId, atA, atB };
+  }
+
+  it('does not count an invited administrator as one, until they accept', async () => {
+    const { b, atB } = await invitedToB(UserRole.ADMIN);
+    const before = await h.activeAdministrators(b.organizationId);
+
+    expect(before).not.toContain(atB);
+    expect(before).toHaveLength(1);
+
+    await h.base.user.update({ where: { id: atB }, data: { joinedAt: new Date() } });
+    expect(await h.activeAdministrators(b.organizationId)).toContain(atB);
+  });
+
+  it('never signs in to an invitation, and gives it no standing — the person’s own account opens', async () => {
+    const { atA, atB } = await invitedToB(UserRole.ADMIN);
+    const { person } = await h.base.user.findUniqueOrThrow({ where: { id: atA.id }, include: { person: true } });
+
+    const opened = await h.users.findSignInAccount(person.email);
+    expect(opened?.id).toBe(atA.id);
+    expect((await h.access.standingOf(atB)).active).toBe(false);
+  });
+
+  it('will not let the only administrator step down on the strength of an invited one', async () => {
+    // The company's only administrator steps down while an invited one waits:
+    // refused — the invitation is nobody yet.
+    const { b, atB } = await invitedToB(UserRole.ADMIN);
+    const [admin] = b.accounts;
+
+    await expect(
+      h.as(b.organizationId, () => h.users.change(admin!.id, { role: UserRole.FOREMAN })),
+    ).rejects.toBeInstanceOf(LastAdministratorException);
+    expect(await h.activeAdministrators(b.organizationId)).toEqual([admin!.id]);
+    expect(await h.activeAdministrators(b.organizationId)).not.toContain(atB);
+  });
+
+  it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+    'two companies deleting the person’s two accounts at once: the person goes, exactly once (round %i)',
+    async () => {
+      const { a, b, personId, atA, atB } = await personInTwoCompanies();
+
+      const results = await atOnce<void>([
+        () => h.as(a.organizationId, () => h.users.delete(atA.id)),
+        () => h.as(b.organizationId, () => h.users.delete(atB)),
+      ]);
+
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+      expect(await h.base.user.count({ where: { personId } })).toBe(0);
+      // No person left behind with their password and their name.
+      expect(await h.base.person.findUnique({ where: { id: personId } })).toBeNull();
+    },
+  );
+
+  it('without the person’s lock, the same race leaves a person with no account', async () => {
+    let orphans = 0;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { personId, atA, atB } = await personInTwoCompanies();
+      const naive = (accountId: string) =>
+        h.base.$transaction(async (tx) => {
+          await tx.user.delete({ where: { id: accountId } });
+          await tx.$executeRawUnsafe('SELECT pg_sleep(0.05)');
+          const left = await tx.user.count({ where: { personId } });
+          if (left === 0) {
+            await tx.person.delete({ where: { id: personId } });
+          }
+        });
+      await atOnce([() => naive(atA.id), () => naive(atB)]);
+      if (await h.base.person.findUnique({ where: { id: personId } })) {
+        orphans += 1;
+      }
+    }
+    expect(orphans).toBeGreaterThan(0);
+  });
+
+  it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+    'a rename during the acceptance: both land, neither waits on the other forever (round %i)',
+    async () => {
+      // A new person's invitation: renamed by the company while they accept it.
+      const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN, password: false }]);
+      const [admin, invitee] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+      const invitationId = randomUUID();
+      await h.base.invitation.create({
+        data: { id: invitationId, userId: invitee.id, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById: admin.id },
+      });
+
+      const [rename, acceptance] = await atOnce<unknown>([
+        () => h.as(organizationId, () => h.users.change(invitee.id, { lastName: 'Renommé' })),
+        () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', new Date()),
+      ]);
+
+      expect(rename?.status).toBe('fulfilled');
+      expect(acceptance).toMatchObject({ status: 'fulfilled', value: true });
+      const row = await h.base.user.findUniqueOrThrow({ where: { id: invitee.id }, include: { person: true } });
+      expect(row.person).toMatchObject({ lastName: 'Renommé', passwordHash: 'scrypt$chosen' });
+      expect(row.joinedAt).not.toBeNull();
+    },
+  );
 });

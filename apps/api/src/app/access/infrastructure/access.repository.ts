@@ -4,6 +4,7 @@ import {
   baseProfileFor,
   COMPANY_PRIVILEGES,
   externalGrant,
+  isUsableAccount,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -13,6 +14,7 @@ import {
   Permission,
   UserRole,
 } from '@chantia/shared';
+import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
 import { Transaction } from '@shared/auth';
 import { TENANT_PRISMA, TenantPrismaClient, TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
@@ -51,7 +53,10 @@ export class AccessRepository implements AccessRepositoryPort {
 
   async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }> {
     const [account, accesses] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: userId }, select: { active: true, kind: true } }),
+      this.prisma.user.findFirst({
+        where: { id: userId },
+        select: { active: true, kind: true, joinedAt: true, person: { select: { passwordHash: true } } },
+      }),
       this.prisma.userAccess.findMany({
         where: { userId },
         include: { profile: true, worksites: { select: { worksiteId: true } } },
@@ -59,7 +64,9 @@ export class AccessRepository implements AccessRepositoryPort {
     ]);
     // A deactivated account — or one deleted since its token was signed — may
     // do nothing, whatever accesses are still stored for it.
-    if (!account?.active) {
+    // Nor an account that cannot be used — an invitation not yet accepted, a
+    // person without a password: the one rule, isUsableAccount.
+    if (!account || !isUsableAccount({ ...account, passwordHash: account.person.passwordHash })) {
       return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
     }
     const grant: IAccessGrant = {
@@ -389,10 +396,8 @@ async function activeAdministrators(tx: TenantTransaction, organizationId: strin
       organizationId,
       // Staff only: an outside party is never the company's administrator.
       kind: 'staff',
-      active: true,
-      // Able to sign in: a person with a password. Read through the account —
-      // this one boolean, nothing else of the person (docs/09).
-      person: { passwordHash: { not: null } },
+      // Usable: active, joined, a person with a password — an invitation does not count.
+      ...USABLE_ACCOUNT,
       id: { in: holders.map((holder) => holder.userId) },
     },
   });

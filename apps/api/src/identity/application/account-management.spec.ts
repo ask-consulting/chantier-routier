@@ -59,6 +59,12 @@ class InMemoryUsers implements UserRepositoryPort {
     return [...this.rows.values()].find((u) => u.email === email) ?? null;
   }
 
+  /** As the repository: a usable account first, else the person's first one. */
+  async findSignInAccount(email: string): Promise<User | null> {
+    const mine = [...this.rows.values()].filter((u) => u.email === email);
+    return mine.find((u) => u.canAuthenticate()) ?? mine[0] ?? null;
+  }
+
   async findById(id: string): Promise<User | null> {
     return this.rows.get(id) ?? null;
   }

@@ -27,6 +27,7 @@ vi.mock('@/features/auth', () => ({
       : null,
   usePermission: (permission: Permission) => granted.has(permission),
   useEveryPermission: (permissions: Permission[]) => permissions.every((p) => granted.has(p)),
+  usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
 
 const roller: IEquipment = {
@@ -100,11 +101,22 @@ describe('EquipmentList', () => {
     expect(screen.queryByRole('button', { name: /Modifier/ })).toBeNull();
   });
 
-  it('keeps the actions from a manager who may not set money', () => {
-    granted = new Set([Permission.EQUIPMENT_READ, Permission.EQUIPMENT_MANAGE, Permission.BUDGET_READ]);
+  it('says a bought machine’s price is still to set, rather than a cost of 0', () => {
+    renderWithProviders(
+      <EquipmentList
+        equipment={[{ ...roller, acquisitionMethod: AcquisitionMethod.CASH_PURCHASE, purchasePrice: null, dailyCost: 0 }]}
+        onEdit={() => {}}
+      />,
+    );
+    expect(screen.getAllByText('Prix à saisir').length).toBeGreaterThan(0);
+  });
+
+  it('gives the fleet to equipment:manage alone — the money is the form’s concern, not the actions’', () => {
+    granted = new Set([Permission.EQUIPMENT_READ, Permission.EQUIPMENT_MANAGE]);
     renderWithProviders(<EquipmentList equipment={[roller]} onEdit={() => {}} />);
 
-    expect(screen.queryByRole('button', { name: /Supprimer/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Modifier/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /Supprimer/ }).length).toBeGreaterThan(0);
   });
 
   it('deletes once confirmed, pointing a sold machine to "Retiré" instead', async () => {

@@ -10,6 +10,7 @@ import {
   InvitationSearchParams,
 } from '../../domain/ports/invitation-repository.port';
 import { InvitationMapper } from '../mappers/invitation.mapper';
+import { lockPerson } from '../persistence/identity-prisma.service';
 
 /**
  * `invitations` carries no `organizationId` — it hangs off `app_users` — so the
@@ -102,6 +103,14 @@ export class InvitationRepository implements InvitationRepositoryPort {
   ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // The person's row first — the order of a rename and of a deletion
+        // (person, then accounts and what hangs off them): taken the other
+        // way round, an acceptance and a deletion could wait on each other.
+        const owner = await tx.user.findUnique({ where: { id: userId }, select: { personId: true } });
+        if (!owner) {
+          return false;
+        }
+        await lockPerson(owner.personId, tx);
         // The condition is the check: a cancellation, a resend (a new token),
         // or a second acceptance that got there first leaves nothing to
         // match, and nothing is written.
@@ -112,12 +121,11 @@ export class InvitationRepository implements InvitationRepositoryPort {
         if (count !== 1) {
           return false;
         }
-        // The account still active at that instant: one deactivated meanwhile
-        // takes no password, opens no session — and the link is not spent.
-        // The account first, on the condition that it is still active: the
-        // write takes its row, so a deactivation waits for this or is seen
-        // by it — as before people.
-        const account = await tx.user.updateMany({ where: { id: userId, active: true }, data: { updatedAt: at } });
+        // The account still active at that instant — a deactivation waits for
+        // this write or is seen by it — and joined now: until this, it was an
+        // invitation, usable by nobody. One deactivated meanwhile takes no
+        // password, opens no session, and the link is not spent.
+        const account = await tx.user.updateMany({ where: { id: userId, active: true }, data: { joinedAt: at } });
         // Then the password, which is the person's (PR 2a) — and only if they
         // have none: an acceptance never replaces a password already chosen.
         const activated =

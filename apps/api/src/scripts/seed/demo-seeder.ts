@@ -122,6 +122,8 @@ export async function seedAccounts(
       role: account.role,
       active: true,
       workerId: account.workerId,
+      // Every demonstration account is in use already.
+      joinedAt: new Date(),
     };
     await prisma.user.upsert({
       where: { id: account.id },

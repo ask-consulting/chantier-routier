@@ -88,6 +88,12 @@ class InMemoryUsers implements UserRepositoryPort {
     return [...this.rows.values()].find((u) => u.email === email) ?? null;
   }
 
+  /** As the repository: a usable account first, else the person's first one. */
+  async findSignInAccount(email: string): Promise<User | null> {
+    const mine = [...this.rows.values()].filter((u) => u.email === email);
+    return mine.find((u) => u.canAuthenticate()) ?? mine[0] ?? null;
+  }
+
   async findById(id: string): Promise<User | null> {
     return this.rows.get(id) ?? null;
   }
@@ -208,7 +214,9 @@ class InMemoryInvitations implements InvitationRepositoryPort {
       return false;
     }
     this.rows.set(invitationId, invitation.accept(at));
-    await this.users.update(userId, { passwordHash, lastLoginAt: at });
+    const updated = await this.users.update(userId, { passwordHash, lastLoginAt: at });
+    // Accepting joins the account, as the repository does.
+    this.users.rows.set(userId, User.create({ ...updated, joinedAt: at }));
     return true;
   }
 
@@ -282,6 +290,8 @@ function anAccount(
     lastName: 'Ben Salah',
     role: UserRole.SITE_MANAGER,
     active: overrides.active ?? true,
+    // With a password, the account was joined; without, it is an invitation.
+    joinedAt: overrides.passwordHash === null ? null : new Date('2026-11-01'),
   });
   harness.users.rows.set(user.id, user);
   return user;
