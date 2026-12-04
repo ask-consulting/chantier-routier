@@ -6,12 +6,16 @@ import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/pris
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
-import { EmailAlreadyUsedException, PersonSharedException } from '../../domain/exceptions/identity.exceptions';
+import {
+  EmailAlreadyUsedException,
+  PersonSharedException,
+  WorkerAlreadyLinkedException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UserMapper, WITH_PERSON } from '../mappers/user.mapper';
 import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
-import { isUniqueViolationOn } from '../persistence/prisma-error';
+import { isUniqueViolationOn, isWorkerLinkClash } from '../persistence/prisma-error';
 
 /** What a search may match or sort on, the person's: searched through the account, never from `people`. */
 const PERSON_FIELDS = new Set(['firstName', 'lastName', 'email']);
@@ -102,6 +106,9 @@ export class UserRepository implements UserRepositoryPort {
       if (isUniqueViolationOn(error, 'email')) {
         throw new EmailAlreadyUsedException(user.email);
       }
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
       throw error;
     }
   }
@@ -117,6 +124,21 @@ export class UserRepository implements UserRepositoryPort {
    * in another company, which would see it change too.
    */
   async change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User> {
+    try {
+      return await this.write(id, changes, underLock);
+    } catch (error) {
+      if (isWorkerLinkClash(error)) {
+        throw new WorkerAlreadyLinkedException();
+      }
+      throw error;
+    }
+  }
+
+  private async write(
     id: string,
     changes: AccountChanges,
     underLock?: (current: User, tx: Transaction) => Promise<void>,
