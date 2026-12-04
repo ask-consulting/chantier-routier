@@ -19,8 +19,9 @@ qui en a besoin.
 
 1. Créer le planning d'un chantier depuis la bibliothèque, l'afficher en Gantt. *(fait)*
 2. Suivre l'avancement : saisi sur les sous-tâches, calculé au-dessus, pondéré par la durée.
-   « Mes chantiers » en page d'accueil : l'admin voit tout, les autres les chantiers dont ils
-   sont membres. *(fait)*
+   « Mes chantiers » en page d'accueil *(fait)*. Depuis les PR #76 et #77, l'accueil est le
+   chantier courant, et ce que chacun voit suit la portée de ses accès (profils, sur tous les
+   chantiers ou sur une liste).
 3. Affecter le personnel et le matériel aux tâches, avec le mode de paie propre à chaque
    affectation (à la tâche, au jour, à l'heure) et un tarif figé. *(fait)*
 4. Gérer les matières premières :
@@ -284,7 +285,11 @@ Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §1 règle 8 et §3.18
 - des réponses structurées, validées contre un schéma avant d'être proposées ;
 - le brouillon et sa validation : ce que l'IA a proposé, qui l'a accepté ou corrigé, quand ;
 - le coût suivi par entreprise et par fonction ;
-- l'activation par entreprise (question 12 de `02`) ;
+- une permission par fonction dans `PERMISSION_CATALOG`, et la permission métier exigée pour
+  valider un brouillon ;
+- l'activation par entreprise dans Paramètres › Entreprise (question 12 de `02`) ;
+- n'envoyer au fournisseur que les données dont la fonction a besoin, jamais la paie ni les
+  marges ;
 - un jeu d'essai de vrais documents par fonction, et la mesure de sa fiabilité.
 
 **Les fonctions**, chacune livrée avec le lot qui porte ses données :

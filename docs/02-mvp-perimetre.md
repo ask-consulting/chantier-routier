@@ -302,16 +302,24 @@ Toutes ses sorties suivent la règle 8 du §1 : un brouillon, validé par une pe
 - Les documents sont rédigés selon le cadre tunisien (marchés publics, CCAG), pas selon FIDIC
   ou NEC ; les modèles de documents sont relus par un ingénieur-conseil (question 11).
 - Langues : français et arabe pour les documents officiels ; tounsi accepté en entrée.
+- **N'envoyer que ce que la fonction utilise.** Lire un bon de livraison n'a besoin ni de la
+  paie, ni des tarifs des ouvriers, ni des marges ; aucune fonction n'envoie au fournisseur
+  d'IA des données de paie ou de marge. C'est la même règle que pour les intervenants
+  extérieurs (§3.17).
+- **Chaque fonction a sa permission** dans le catalogue des permissions
+  (`PERMISSION_CATALOG`), par exemple `assistant:delivery-read` ou
+  `assistant:draft-documents`, que l'admin range dans ses profils. **Valider** un brouillon
+  exige en plus la permission métier de ce qu'il crée : enregistrer une livraison lue par
+  l'IA demande le même droit que la saisir à la main.
 - Le coût de l'IA est suivi par entreprise et par fonction, dès la première fonction.
 - Chaque fonction a son jeu d'essai de vrais documents (bons, tickets, bordereaux), et sa
   fiabilité est mesurée avant d'être ouverte aux clients.
 - Aucune donnée n'est envoyée au fournisseur d'IA sans que l'entreprise l'ait accepté
-  (question 12).
+  (question 12). L'activation se règle dans **Paramètres › Entreprise**.
 
-Source d'idées : la formation *Claude AI for Construction Managers* (Udemy, Chartered
-Engineers) recense une cinquantaine de documents de conduite de travaux qu'un assistant peut
-rédiger. Elle sert de catalogue de besoins et de prompts de départ, à adapter au droit
-tunisien ; elle ne traite pas de l'intégration dans une application.
+*Source d'idées : une formation en ligne sur Claude pour les conducteurs de travaux
+recense une cinquantaine de documents qu'un assistant peut rédiger ; elle a servi de
+catalogue de besoins, à adapter au droit tunisien.*
 
 ## 4. User stories
 
@@ -425,7 +433,7 @@ Chacun se mesure sur un vrai chantier.
 | 9 | Le journal de chantier de Chantia peut-il remplacer le cahier papier, ou seulement le doubler ? | Le doubler d'abord ; l'export PDF signé suffit à le produire en cas de litige |
 | 10 | Les intervenants extérieurs comptent-ils dans l'offre payante de l'entreprise ? | Gratuits et illimités : ce sont eux qui font connaître l'application à d'autres entreprises |
 | 11 | Pénalités et retenues : quelles formules dans les cahiers des clauses administratives (CCAG) tunisiens ? | À établir avec un ingénieur-conseil avant de calculer quoi que ce soit |
-| 12 | Données envoyées à un fournisseur d'IA : quel accord demander à l'entreprise, et que dire dans les conditions d'utilisation ? | Activation explicite par entreprise, et mention dans les conditions avant la première fonction ouverte aux clients |
+| 12 | Données envoyées à un fournisseur d'IA : quel accord demander à l'entreprise, et que dire dans les conditions d'utilisation ? | Activation explicite par entreprise dans Paramètres › Entreprise, et mention dans les conditions avant la première fonction ouverte aux clients |
 | 13 | Le coût de l'IA est-il compris dans l'abonnement, ou facturé à l'usage au-delà d'un quota ? | Un quota mensuel compris, à fixer d'après le coût mesuré sur le premier chantier réel |
 
 ## 8. Hors MVP
