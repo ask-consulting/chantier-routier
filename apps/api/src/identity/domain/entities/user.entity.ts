@@ -18,6 +18,11 @@ export class User {
     public readonly passwordHash: string | null,
     public readonly firstName: string,
     public readonly lastName: string,
+    /**
+     * The staff role. An outside party's is stored as `worker` and grants
+     * nothing — so a rule about roles asks `kind` first: « role is worker »
+     * alone does not mean « a worker ».
+     */
     public readonly role: UserRole,
     public readonly active: boolean,
     /** Soft reference to a `Worker` in the business context; no foreign key. */
