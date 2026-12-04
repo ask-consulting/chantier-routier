@@ -53,10 +53,14 @@ describe('Equipment — an owned machine', () => {
     );
   });
 
-  it('needs a price, and a residual value no higher than it', () => {
-    expect(fieldsOf(() => Equipment.create({ ...bought, purchasePrice: null }, PUBLIC_WORKS))).toEqual([
+  it('takes a real price or none yet, and a residual value no higher than it', () => {
+    expect(fieldsOf(() => Equipment.create({ ...bought, purchasePrice: 0 }, PUBLIC_WORKS))).toEqual([
       'purchasePrice',
     ]);
+    // None yet: recorded by somebody who sets no money — it costs nothing until set.
+    const unpriced = Equipment.create({ ...bought, purchasePrice: null, residualValue: null }, PUBLIC_WORKS);
+    expect(unpriced.purchasePrice).toBeNull();
+    expect(unpriced.dailyCostOn('2026-06-01')).toBe(0);
     expect(
       fieldsOf(() => Equipment.create({ ...bought, residualValue: 400_000 }, PUBLIC_WORKS)),
     ).toEqual(['residualValue']);

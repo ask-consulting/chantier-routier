@@ -13,6 +13,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { useEquipmentCatalog } from '../api/equipment.queries';
 import { ACQUISITION_METHODS, EQUIPMENT_STATUSES, labelOf } from '../model/equipment-display';
 import { useEquipmentForm, type EquipmentFormValues } from '../model/use-equipment-form';
+import { useMaySetMachineMoney } from '../model/use-may-set-machine-money';
 
 /**
  * A machine of the fleet, created or edited in one drawer — what it is, how it
@@ -80,7 +81,8 @@ function EquipmentForm({
   const tStatus = useTranslations('equipmentStatus');
   const tFieldError = useTranslations('form.errors');
   const locale = useLocale() as Locale;
-  const form = useEquipmentForm(equipment, catalog);
+  const maySetMoney = useMaySetMachineMoney();
+  const form = useEquipmentForm(equipment, catalog, maySetMoney);
   const types = catalog.find((category) => category.id === form.values.category)?.types ?? [];
 
   const close = (): void => {
@@ -194,17 +196,19 @@ function EquipmentForm({
           <legend className="mb-2 text-sm font-semibold">{t('acquisition')}</legend>
 
           <div className="grid gap-stack sm:grid-cols-2">
-            <Select
-              label={t('acquisitionMethod')}
-              options={ACQUISITION_METHODS.map((method) => ({
-                value: method,
-                label: tMethod(method),
-              }))}
-              value={form.values.acquisitionMethod}
-              onChange={(event) =>
-                form.setValue('acquisitionMethod', event.target.value as AcquisitionMethod)
-              }
-            />
+            {maySetMoney && (
+              <Select
+                label={t('acquisitionMethod')}
+                options={ACQUISITION_METHODS.map((method) => ({
+                  value: method,
+                  label: tMethod(method),
+                }))}
+                value={form.values.acquisitionMethod}
+                onChange={(event) =>
+                  form.setValue('acquisitionMethod', event.target.value as AcquisitionMethod)
+                }
+              />
+            )}
             <Field
               label={form.owned ? t('purchaseDate') : t('contractStartDate')}
               type="date"
@@ -219,7 +223,7 @@ function EquipmentForm({
             {...bound('supplier')}
           />
 
-          {form.owned && (
+          {maySetMoney && form.owned && (
             <div className="grid gap-stack sm:grid-cols-2">
               <Field
                 label={t('purchasePrice')}
@@ -247,7 +251,7 @@ function EquipmentForm({
             </div>
           )}
 
-          {form.leased && (
+          {maySetMoney && form.leased && (
             <div className="grid gap-stack sm:grid-cols-2">
               <Field
                 label={t('monthlyPayment')}
@@ -274,7 +278,7 @@ function EquipmentForm({
             </div>
           )}
 
-          {form.hired && (
+          {maySetMoney && form.hired && (
             <div className="grid gap-stack sm:grid-cols-2">
               <Field
                 label={t('dailyRate')}
@@ -291,6 +295,10 @@ function EquipmentForm({
                 {...bound('contractEndDate')}
               />
             </div>
+          )}
+
+          {!maySetMoney && !form.isEditing && (
+            <p className="text-sm text-fg-muted">{t('moneyLaterHint')}</p>
           )}
 
           {form.preview && (

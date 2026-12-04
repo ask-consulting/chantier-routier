@@ -515,7 +515,9 @@
     "correctAssignmentDescription": "Cette affectation a commencé : la supprimer retire ses jours passés du coût de {worksite}. À réserver à la correction d’une erreur.",
     "rateChangeHint": "Un nouveau tarif s’applique aux prochaines affectations ; celles déjà faites gardent le leur.",
     "noEquipmentOnWorksite": "Aucun matériel affecté à ce chantier.",
-    "openFleetPlanning": "Gérer le planning du matériel"
+    "openFleetPlanning": "Gérer le planning du matériel",
+    "priceToSet": "Prix à saisir",
+    "moneyLaterHint": "L'engin est enregistré comme acheté, prix à saisir : la personne qui gère le budget complétera son mode d'acquisition et ses prix."
   },
   "acquisitionMethod": {
     "cash_purchase": "Achat comptant",

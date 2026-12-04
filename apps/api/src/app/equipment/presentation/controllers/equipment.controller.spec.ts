@@ -1,7 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
-import { AcquisitionMethod, baseGrant, UserRole } from '@chantia/shared';
+import { Reflector } from '@nestjs/core';
+import { AcquisitionMethod, baseGrant, Permission, UserRole } from '@chantia/shared';
+import { PERMISSIONS_KEY } from '@shared/auth/require-permissions.decorator';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
 import { DeleteEquipmentCommand } from '../../application/commands/delete-equipment.command';
 import { UpdateEquipmentCommand } from '../../application/commands/update-equipment.command';
@@ -171,5 +173,24 @@ describe('EquipmentController — requests', () => {
     // A change with no money in it is not a price.
     await controller.update(onOne, 'eq-1', { designation: 'Pelle CAT' });
     expect(commandBus.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a machine without its money — bought outright, its price to set', async () => {
+    const { controller, commandBus } = build();
+    const onOne = baseGrant(UserRole.SITE_MANAGER, ['ws-1']);
+
+    await controller.create('org-1', onOne, { typeId: 'excavator', designation: 'Pelle', acquisitionDate: '2026-01-15' });
+
+    const [command] = commandBus.execute.mock.calls.at(-1) as [CreateEquipmentCommand];
+    expect(command.data).toMatchObject({ acquisitionMethod: AcquisitionMethod.CASH_PURCHASE });
+    expect(command.data).not.toHaveProperty('purchasePrice');
+  });
+
+  it('asks equipment:manage alone to add or change a machine: the money is checked field by field', () => {
+    const reflector = new Reflector();
+    const proto = EquipmentController.prototype;
+    for (const route of [proto.create, proto.update]) {
+      expect(reflector.get(PERMISSIONS_KEY, route)).toEqual([Permission.EQUIPMENT_MANAGE]);
+    }
   });
 });

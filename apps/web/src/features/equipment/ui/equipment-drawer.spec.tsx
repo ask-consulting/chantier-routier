@@ -11,6 +11,10 @@ import { CATALOG } from '@/test/equipment-catalog';
 import { renderWithProviders } from '@/test/render';
 import { EquipmentDrawer } from './equipment-drawer';
 
+/** budget:manage on every worksite: the money of a machine is set with it. */
+let setsMoney = true;
+vi.mock('@/features/auth', () => ({ usePermissionEverywhere: () => setsMoney }));
+
 /**
  * The fleet drawer.
  *
@@ -76,6 +80,7 @@ function pickRoller(): void {
 }
 
 beforeEach(() => {
+  setsMoney = true;
   mock = new MockAdapter(apiClient);
   mockReply(200, grader);
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -144,6 +149,40 @@ describe('EquipmentDrawer, the money', () => {
         contractEndDate: null,
       });
     });
+  });
+
+  it('records a machine without its money for whoever does not set budgets everywhere', async () => {
+    setsMoney = false;
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    await ready();
+    pickRoller();
+    change('Date d’achat', '2026-01-01');
+
+    expect(screen.queryByLabelText('Mode d’acquisition')).toBeNull();
+    expect(screen.queryByLabelText(/Prix d’achat/)).toBeNull();
+    expect(screen.getByText(/prix à saisir/)).toBeTruthy();
+    fireEvent.click(save());
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    const sent = JSON.parse(mock.history.post[0]?.data as string) as Record<string, unknown>;
+    expect(sent).toMatchObject({ typeId: 'tandem_roller', acquisitionDate: '2026-01-01' });
+    for (const money of ['acquisitionMethod', 'purchasePrice', 'residualValue', 'usefulLifeMonths', 'dailyRate']) {
+      expect(sent).not.toHaveProperty(money);
+    }
+  });
+
+  it('changes a machine without touching its money', async () => {
+    setsMoney = false;
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} />);
+    await ready();
+    change('Désignation', 'Niveleuse 140K bis');
+    fireEvent.click(save());
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    const sent = JSON.parse(mock.history.patch[0]?.data as string) as Record<string, unknown>;
+    expect(sent).toMatchObject({ designation: 'Niveleuse 140K bis' });
+    expect(sent).not.toHaveProperty('purchasePrice');
+    expect(sent).not.toHaveProperty('acquisitionMethod');
   });
 
   it('asks a lease for a payment and an end, and a buyout value', async () => {

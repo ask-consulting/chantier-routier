@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { IEquipment } from '@chantia/shared';
+import { Permission, type IEquipment } from '@chantia/shared';
 import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { useEquipmentCatalog, useEquipmentList } from '../api/equipment.queries';
 import { EQUIPMENT_STATUSES, labelOf } from '../model/equipment-display';
-import { useMayWriteMachines } from '../model/use-may-write-machines';
+import { usePermission } from '@/features/auth';
 import {
   useEquipmentFilters,
   type CategoryFilter,
@@ -35,7 +35,7 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
   const [editing, setEditing] = useState<IEquipment | null>(null);
   const [creating, setCreating] = useState(false);
   const [planning, setPlanning] = useState<IEquipment | null>(null);
-  const mayWrite = useMayWriteMachines();
+  const mayWrite = usePermission(Permission.EQUIPMENT_MANAGE);
   const { data, isPending, isError, error, isPlaceholderData } = useEquipmentList(filters.params);
 
   const drawerOpen = creating || editing !== null;

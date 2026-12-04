@@ -143,7 +143,9 @@ export class Equipment {
     }
 
     if (isOwned(method)) {
-      if (!props.purchasePrice || props.purchasePrice <= 0) {
+      // Null is « to set »: recorded by somebody who sets no money. A price
+      // given is a real one.
+      if (props.purchasePrice !== null && props.purchasePrice <= 0) {
         fail('purchasePrice', 'required', 'An owned machine needs a purchase price');
       }
       if (!props.usefulLifeMonths || props.usefulLifeMonths <= 0) {

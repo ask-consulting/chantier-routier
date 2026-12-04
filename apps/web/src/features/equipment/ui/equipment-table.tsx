@@ -1,13 +1,12 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, type IEquipment } from '@chantia/shared';
+import { isOwned, Permission, type IEquipment } from '@chantia/shared';
 import { Badge, Button, Card, CardBody, TD, TH, THead, TRow, Table } from '@/shared/ui';
 import { CalendarIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import { useMayWriteMachines } from '../model/use-may-write-machines';
 import { useEquipmentCatalog } from '../api/equipment.queries';
 import { EQUIPMENT_STATUS_TONE, findType, labelOf } from '../model/equipment-display';
 import { EquipmentActions } from './equipment-actions';
@@ -79,7 +78,7 @@ export function EquipmentList(props: RowsProps) {
 function useRowPermissions() {
   return {
     showsMoney: usePermission(Permission.BUDGET_READ),
-    canManage: useMayWriteMachines(),
+    canManage: usePermission(Permission.EQUIPMENT_MANAGE),
   };
 }
 
@@ -119,7 +118,15 @@ function EquipmentTable({ equipment, onEdit, onPlan }: RowsProps) {
                 {tStatus(machine.status)}
               </Badge>
             </TD>
-            {showsMoney && <TD numeric>{formatAmount(machine.dailyCost, locale, 3)}</TD>}
+            {showsMoney && (
+              <TD numeric>
+                {priceToSet(machine) ? (
+                  <Badge tone="signal">{t('priceToSet')}</Badge>
+                ) : (
+                  formatAmount(machine.dailyCost, locale, 3)
+                )}
+              </TD>
+            )}
             {showsMoney && (
               <TD className="text-fg-muted">{formatDate(machine.depreciationEndDate, locale)}</TD>
             )}
@@ -166,11 +173,14 @@ function EquipmentCards({ equipment, onEdit, onPlan }: RowsProps) {
                 </Badge>
               </div>
 
-              {showsMoney && (
-                <p className="text-xs text-fg-muted">
-                  {t('dailyCostValue', { amount: formatAmount(machine.dailyCost, locale, 3) })}
-                </p>
-              )}
+              {showsMoney &&
+                (priceToSet(machine) ? (
+                  <Badge tone="signal">{t('priceToSet')}</Badge>
+                ) : (
+                  <p className="text-xs text-fg-muted">
+                    {t('dailyCostValue', { amount: formatAmount(machine.dailyCost, locale, 3) })}
+                  </p>
+                ))}
 
               <div className="flex flex-wrap items-start justify-end gap-1">
                 {onPlan && <PlanButton machine={machine} onPlan={onPlan} compact />}
@@ -184,4 +194,9 @@ function EquipmentCards({ equipment, onEdit, onPlan }: RowsProps) {
       ))}
     </ul>
   );
+}
+
+/** Bought, and recorded by somebody who sets no money: its price is still to set. */
+function priceToSet(machine: IEquipment): boolean {
+  return isOwned(machine.acquisitionMethod) && machine.purchasePrice === null;
 }
