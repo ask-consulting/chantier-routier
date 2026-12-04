@@ -3,18 +3,32 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { needsWorksite, Permission, type IAccessProfile, type IUser, type IUserAccess } from '@chantia/shared';
-import { Alert, Avatar, Badge, Button, ButtonLink, Card, Checkbox, Dialog, Select, Skeleton } from '@/shared/ui';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  Field,
+  Select,
+  Skeleton,
+} from '@/shared/ui';
 import { CloseIcon, CreateIcon, EditIcon } from '@/shared/lib/icons';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission, useSession } from '@/features/auth';
 import {
   useProfiles,
   useSetUserAccesses,
+  useSetUserActive,
   useUserAccesses,
   useUsers,
   useWorksiteOptions,
 } from '../api/access.queries';
-import { scopeSummary } from '../model/access';
+import { filterUsers, NO_FILTERS, scopeSummary, type AccountState, type UserFilters } from '../model/access';
 
 function AccessesEditor({
   user,
@@ -161,9 +175,48 @@ function AccessesEditor({
 }
 
 /**
+ * Turning an account off or back on, said plainly first: off, the person is
+ * out at once and what they recorded keeps their name; nothing is deleted.
+ */
+function ActivationDialog({ user, onClose }: { user: IUser; onClose: () => void }) {
+  const t = useTranslations('access');
+  const activation = useSetUserActive();
+  const name = `${user.firstName} ${user.lastName}`;
+  const turningOff = user.active;
+  const lastAdmin =
+    activation.error instanceof ApiError && activation.error.status === 409 && turningOff;
+
+  return (
+    <ConfirmDialog
+      open
+      title={turningOff ? t('deactivateTitle', { name }) : t('reactivateTitle', { name })}
+      description={
+        <>
+          {turningOff ? t('deactivateEffect') : t('reactivateEffect')}
+          {activation.isError && (
+            <span className="mt-3 block" role="alert">
+              <Alert tone="danger">{lastAdmin ? t('lastAdminDeactivate') : t('saveError')}</Alert>
+            </span>
+          )}
+        </>
+      }
+      confirmLabel={turningOff ? t('deactivate') : t('reactivate')}
+      cancelLabel={t('cancel')}
+      tone={turningOff ? 'danger' : 'primary'}
+      pending={activation.isPending}
+      onConfirm={() =>
+        activation.mutate({ userId: user.id, active: !turningOff }, { onSuccess: onClose })
+      }
+      onCancel={onClose}
+    />
+  );
+}
+
+/**
  * « Utilisateurs »: everybody with an account, and what each may do, where —
  * one or more accesses, each a profile on every worksite or on a list.
- * Nobody edits their own.
+ * Nobody edits their own, nor turns it off. Deactivated accounts are hidden
+ * until asked for: they are history, not the team.
  */
 export function UsersPage() {
   const t = useTranslations('access');
@@ -174,6 +227,9 @@ export function UsersPage() {
   const profiles = useProfiles();
   const worksites = useWorksiteOptions(true);
   const [editing, setEditing] = useState<IUser | null>(null);
+  const [toggling, setToggling] = useState<IUser | null>(null);
+  const [filters, setFilters] = useState<UserFilters>(NO_FILTERS);
+  const filter = (patch: Partial<UserFilters>) => setFilters((current) => ({ ...current, ...patch }));
 
   const profileName = useMemo(
     () => new Map((profiles.data ?? []).map((profile) => [profile.id, profile.name])),
@@ -186,6 +242,7 @@ export function UsersPage() {
   const accessesOf = (userId: string) =>
     accesses.data?.find((entry) => entry.userId === userId)?.accesses ?? [];
   const pending = users.isPending || accesses.isPending || profiles.isPending;
+  const shown = filterUsers(users.data ?? [], accessesOf, filters);
 
   return (
     <section className="flex flex-col gap-section">
@@ -202,14 +259,58 @@ export function UsersPage() {
         )}
       </header>
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="search">
+        <Field
+          label={t('searchLabel')}
+          type="search"
+          value={filters.search}
+          onChange={(event) => filter({ search: event.target.value })}
+          placeholder={t('searchPlaceholder')}
+        />
+        <Select
+          label={t('stateLabel')}
+          labelHidden
+          value={filters.state}
+          onChange={(event) => filter({ state: event.target.value as AccountState })}
+          options={[
+            { value: 'active', label: t('stateActive') },
+            { value: 'inactive', label: t('stateInactive') },
+            { value: 'all', label: t('stateAll') },
+          ]}
+        />
+        <Select
+          label={t('profileFilter')}
+          labelHidden
+          value={filters.profileId}
+          onChange={(event) => filter({ profileId: event.target.value })}
+          options={[
+            { value: '', label: t('anyProfile') },
+            ...(profiles.data ?? []).map((profile) => ({ value: profile.id, label: profile.name })),
+          ]}
+        />
+        <Select
+          label={t('worksiteFilter')}
+          labelHidden
+          value={filters.worksiteId}
+          onChange={(event) => filter({ worksiteId: event.target.value })}
+          options={[
+            { value: '', label: t('anyWorksite') },
+            ...(worksites.data ?? []).map((worksite) => ({ value: worksite.id, label: worksite.name })),
+          ]}
+        />
+      </div>
+
       {pending && <Skeleton className="h-64 w-full" />}
       {(users.isError || accesses.isError || profiles.isError) && (
         <Alert tone="danger">{t('loadError')}</Alert>
       )}
-      {!pending && users.data && (
+      {!pending && users.data && shown.length === 0 && (
+        <p className="text-fg-muted">{t('noUserMatches')}</p>
+      )}
+      {!pending && users.data && shown.length > 0 && (
         <Card>
           <ul>
-            {users.data.map((user) => {
+            {shown.map((user) => {
               const name = `${user.firstName} ${user.lastName}`;
               const own = accessesOf(user.id);
               return (
@@ -246,6 +347,15 @@ export function UsersPage() {
                       {t('editAccesses')}
                     </Button>
                   )}
+                  {canManage && user.id !== me?.id && (
+                    <Button
+                      size="sm"
+                      variant={user.active ? 'secondary' : 'primary'}
+                      onClick={() => setToggling(user)}
+                    >
+                      {user.active ? t('deactivate') : t('reactivate')}
+                    </Button>
+                  )}
                   {user.id === me?.id && <span className="text-xs text-fg-muted">{t('itsYou')}</span>}
                 </li>
               );
@@ -262,6 +372,7 @@ export function UsersPage() {
           onClose={() => setEditing(null)}
         />
       )}
+      {toggling && <ActivationDialog user={toggling} onClose={() => setToggling(null)} />}
     </section>
   );
 }

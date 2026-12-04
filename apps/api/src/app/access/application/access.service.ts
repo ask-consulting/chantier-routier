@@ -9,7 +9,7 @@ import {
   UserRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { AccessGrants, AccessSync } from '@shared/auth';
+import { AccessGrants, AccessSync, IAccountStanding } from '@shared/auth';
 import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-repository.port';
 import {
   AdminProfileLockedException,
@@ -33,18 +33,22 @@ const TTL_MS = 30_000;
  */
 @Injectable()
 export class AccessService implements AccessGrants, AccessSync {
-  private readonly cache = new Map<string, { grant: IAccessGrant; until: number }>();
+  private readonly cache = new Map<string, IAccountStanding & { until: number }>();
 
   constructor(@Inject(ACCESS_REPOSITORY) private readonly repository: AccessRepositoryPort) {}
 
-  async grantFor(userId: string): Promise<IAccessGrant> {
+  async standingOf(userId: string): Promise<IAccountStanding> {
     const cached = this.cache.get(userId);
     if (cached && cached.until > Date.now()) {
-      return cached.grant;
+      return { active: cached.active, grant: cached.grant };
     }
-    const grant = await this.repository.loadGrant(userId);
-    this.cache.set(userId, { grant, until: Date.now() + TTL_MS });
-    return grant;
+    const standing = await this.repository.loadStanding(userId);
+    this.cache.set(userId, { ...standing, until: Date.now() + TTL_MS });
+    return standing;
+  }
+
+  async grantFor(userId: string): Promise<IAccessGrant> {
+    return (await this.standingOf(userId)).grant;
   }
 
   /** After any change to who may do what. */
