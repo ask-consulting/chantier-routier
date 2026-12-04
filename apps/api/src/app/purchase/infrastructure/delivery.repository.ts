@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { IDelivery, MaterialUnit, purchaseOrderReference } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewDelivery } from '../domain/delivery';
-import { DeliveryOnCancelledOrderException } from '../domain/delivery.exceptions';
+import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from '../domain/delivery.exceptions';
 import { DeliveryPort } from '../domain/delivery.port';
 
 const FULL = {
@@ -33,6 +33,7 @@ export function toDelivery(row: Row): IDelivery {
     supplierName: row.purchaseOrder.supplier.name,
     deliveredOn: row.deliveredOn.toISOString().slice(0, 10),
     noteNumber: row.noteNumber,
+    hasNotePhoto: row.noteFileId !== null,
     notes: row.notes,
     lines: [...row.lines]
       .sort((a, b) => a.orderLine.position - b.orderLine.position)
@@ -50,43 +51,74 @@ export function toDelivery(row: Row): IDelivery {
   };
 }
 
+/**
+ * A unique violation on the note's photo — named or by its columns, depending
+ * on how the driver reports it. Any other one stays an error of its own.
+ */
+function isNoteFileClash(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const target = error.meta?.target;
+  return Array.isArray(target)
+    ? target.includes('note_file_id') || target.includes('noteFileId')
+    : String(target).includes('note_file_id');
+}
+
 @Injectable()
 export class DeliveryRepository implements DeliveryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async record(delivery: NewDelivery): Promise<IDelivery> {
-    const row = await this.prisma.$transaction(async (tx) => {
-      // Still open, locked until the delivery is written: an order closed or
-      // cancelled at the same instant either waits for it, or turns it away.
-      const { count } = await tx.purchaseOrder.updateMany({
-        where: { id: delivery.purchaseOrderId, status: 'ordered' },
-        data: { updatedAt: new Date() },
-      });
-      if (count === 0) {
-        throw new DeliveryOnCancelledOrderException();
-      }
-      return tx.delivery.create({
-        data: {
-          id: delivery.id,
-          organizationId: delivery.organizationId,
-          worksiteId: delivery.worksiteId,
-          purchaseOrderId: delivery.purchaseOrderId,
-          deliveredOn: new Date(`${delivery.deliveredOn}T00:00:00Z`),
-          noteNumber: delivery.noteNumber,
-          notes: delivery.notes,
-          receivedById: delivery.receivedById,
-          lines: {
-            create: delivery.lines.map((line) => ({
-              organizationId: delivery.organizationId,
-              purchaseOrderLineId: line.orderLineId,
-              quantity: line.quantity,
-            })),
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        // Still open, locked until the delivery is written: an order closed or
+        // cancelled at the same instant either waits for it, or turns it away.
+        const { count } = await tx.purchaseOrder.updateMany({
+          where: { id: delivery.purchaseOrderId, status: 'ordered' },
+          data: { updatedAt: new Date() },
+        });
+        if (count === 0) {
+          throw new DeliveryOnCancelledOrderException();
+        }
+        return tx.delivery.create({
+          data: {
+            id: delivery.id,
+            organizationId: delivery.organizationId,
+            worksiteId: delivery.worksiteId,
+            purchaseOrderId: delivery.purchaseOrderId,
+            deliveredOn: new Date(`${delivery.deliveredOn}T00:00:00Z`),
+            noteNumber: delivery.noteNumber,
+            noteFileId: delivery.noteFileId,
+            notes: delivery.notes,
+            receivedById: delivery.receivedById,
+            lines: {
+              create: delivery.lines.map((line) => ({
+                organizationId: delivery.organizationId,
+                purchaseOrderLineId: line.orderLineId,
+                quantity: line.quantity,
+              })),
+            },
           },
-        },
-        include: FULL,
+          include: FULL,
+        });
       });
+      return toDelivery(row);
+    } catch (error) {
+      // The one unique a valid delivery can hit: a note's photo is one delivery's.
+      if (isNoteFileClash(error)) {
+        throw new InvalidDeliveryException('noteFileId', 'This photo is already another delivery’s note');
+      }
+      throw error;
+    }
+  }
+
+  async noteFileOf(deliveryId: string): Promise<{ fileId: string | null; worksiteId: string } | null> {
+    const row = await this.prisma.delivery.findFirst({
+      where: { id: deliveryId },
+      select: { noteFileId: true, worksiteId: true },
     });
-    return toDelivery(row);
+    return row && { fileId: row.noteFileId, worksiteId: row.worksiteId };
   }
 
   async listForWorksite(worksiteId: string): Promise<IDelivery[]> {

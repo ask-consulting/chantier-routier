@@ -17,6 +17,7 @@ export class NewDelivery {
     public readonly purchaseOrderId: string,
     public readonly deliveredOn: string,
     public readonly noteNumber: string | null,
+    public readonly noteFileId: string | null,
     public readonly notes: string | null,
     public readonly receivedById: string,
     public readonly lines: readonly { orderLineId: string; quantity: number }[],
@@ -34,6 +35,7 @@ export class NewDelivery {
     order: IPurchaseOrder;
     deliveredOn: string;
     noteNumber?: string | null;
+    noteFileId?: string | null;
     notes?: string | null;
     receivedById: string;
     lines: readonly { orderLineId: string; quantity: number }[];
@@ -71,6 +73,7 @@ export class NewDelivery {
       order.id,
       props.deliveredOn,
       props.noteNumber?.trim() || null,
+      props.noteFileId ?? null,
       props.notes?.trim() || null,
       props.receivedById,
       props.lines,

@@ -19,6 +19,8 @@ export const FILE_KINDS = {
   // A plan is part of the planning: sending one is changing it.
   plan: { free: true, upload: [Permission.PLAN_MANAGE] },
   report: { free: true, upload: [] },
+  // The supplier's delivery note: read through its delivery, sent by whoever receives.
+  delivery_note: { free: false, upload: [Permission.DELIVERY_RECORD] },
 } as const satisfies Record<string, { free: boolean; upload: readonly Permission[] }>;
 
 export type FileKind = keyof typeof FILE_KINDS;
