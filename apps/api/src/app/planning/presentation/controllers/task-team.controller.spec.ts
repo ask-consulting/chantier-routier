@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
 import { Reflector } from '@nestjs/core';
@@ -25,8 +26,8 @@ describe('the task team routes', () => {
   );
 
   it('withholds rates from a role that does not read budgets', async () => {
-    await controller.find(baseGrant(UserRole.SITE_MANAGER, 'all'), 'ws');
-    await controller.find(baseGrant(UserRole.FOREMAN, 'all'), 'ws');
+    await controller.find(baseGrant(UserRole.SITE_MANAGER, 'all'), false, 'ws');
+    await controller.find(baseGrant(UserRole.FOREMAN, 'all'), false, 'ws');
 
     expect(query.mock.calls.map((call) => call[0])).toEqual([
       new GetTaskTeamQuery('ws', true),
@@ -66,5 +67,13 @@ describe('the task team routes', () => {
     }
     expect(reflector.get(WORKSITE_OF_KEY, proto.changeTaskWorkerRate)).toMatchObject({ resource: 'taskWorker' });
     expect(reflector.get(WORKSITE_OF_KEY, proto.changeWorksiteWorkerRate)).toMatchObject({ resource: 'worksiteWorker' });
+  });
+
+  it('shows an outside party no team: the company’s workers are not theirs to see', async () => {
+    query.mockClear();
+    const outside = { accesses: [{ permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['ws'] }] };
+
+    await expect(controller.find(outside, true, 'ws')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
   });
 });

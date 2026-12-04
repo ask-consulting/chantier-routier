@@ -85,7 +85,8 @@ export interface IWorksiteMember {
   userId: string;
   firstName: string;
   lastName: string;
-  profileId: string;
+  /** Absent for an outside party reading the team: the name of the profile is all it sees. */
+  profileId?: string;
   profileName: string;
   allWorksites: boolean;
 }

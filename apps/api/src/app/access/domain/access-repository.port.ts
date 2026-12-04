@@ -14,22 +14,28 @@ export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 /** No tenant in any read: the Prisma layer scopes them (docs/09). */
 export interface AccessRepositoryPort {
   /** Whether the account is active, and its grant — empty when it is not. */
-  loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }>;
-  listProfiles(): Promise<IAccessProfile[]>;
+  loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }>;
+  listProfiles(tx?: Transaction): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
+  /** `work` on the profile as it is once its row is locked; null when unknown. */
+  withProfileLocked<T>(id: string, work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>): Promise<T>;
   /** The id of the profile with that name, if any. */
   findProfileIdByName(name: string): Promise<string | null>;
   createProfile(organizationId: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
-  updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile>;
+  updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile>;
   deleteProfile(id: string): Promise<void>;
   listUserAccesses(): Promise<IUserAccesses[]>;
   /** The ids, among these, of the organization's profiles. */
   findProfileIds(ids: string[]): Promise<string[]>;
   /** The ids, among these, of the organization's live worksites. */
-  findWorksiteIds(ids: string[]): Promise<string[]>;
+  findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
+  /** An outside party's account (docs/02 §3.17). */
+  isExternal(userId: string): Promise<boolean>;
   holdsProfile(userId: string, profileId: string): Promise<boolean>;
+  /** Held by at least one outside party's account. */
+  heldByOutsideParty(profileId: string): Promise<boolean>;
   /**
    * Holds the administrator's profile, active or not — on purpose: a
    * deactivated administrator is still one to manage (reactivate, delete), and

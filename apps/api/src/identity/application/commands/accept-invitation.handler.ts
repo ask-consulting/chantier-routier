@@ -78,11 +78,19 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     }
 
     const passwordHash = await this.passwordHasher.hash(command.password);
-    const activated = await this.users.update(user.id, { passwordHash, lastLoginAt: new Date() });
-
-    // Burned only once the password is in: a failure above must leave the link
-    // usable, or an invitee mistyping their password would be locked out.
-    await this.invitations.save(invitation.accept());
+    // The link is consumed and the password set together, and only if the
+    // invitation is still pending at that instant: one cancelled or accepted
+    // since it was read above is refused like any unusable link. A refused
+    // password, above, leaves the link usable.
+    if (
+      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date()))
+    ) {
+      throw new InvalidInvitationException();
+    }
+    const activated = await this.users.findById(user.id);
+    if (!activated) {
+      throw new InvalidInvitationException();
+    }
 
     return this.sessionIssuer.issueFor(activated, { userAgent: command.userAgent });
   }

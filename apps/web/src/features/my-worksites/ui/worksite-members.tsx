@@ -39,7 +39,9 @@ function TeamEditor({
   const [chosen, setChosen] = useState(
     () =>
       new Map(
-        members.filter((member) => !member.allWorksites).map((member) => [member.userId, member.profileId]),
+        members.flatMap((member) =>
+          !member.allWorksites && member.profileId ? [[member.userId, member.profileId] as const] : [],
+        ),
       ),
   );
   const everywhere = new Map(

@@ -83,6 +83,7 @@ export class JwtAuthGuard implements CanActivate {
       role: claims.role,
       email: claims.email,
       grant: standing.grant,
+      external: standing.external,
     };
     return true;
   }

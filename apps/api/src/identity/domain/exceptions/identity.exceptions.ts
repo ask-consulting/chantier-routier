@@ -131,3 +131,43 @@ export class WeakPasswordException extends DomainException {
     super(errors[0]?.message ?? 'Password does not meet the security policy', errors);
   }
 }
+
+/** The worker named is not one of the company's — another company's, deleted, or none. */
+export class UnknownWorkerException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Not a worker of the company';
+    super(message, [{ field: 'workerId', code: 'users.errors.unknownWorker', message }]);
+  }
+}
+
+/** A worker has one account at most: this one is linked to another already. */
+export class WorkerAlreadyLinkedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This worker already has an account';
+    super(message, [{ field: 'workerId', code: 'users.errors.workerLinked', message }]);
+  }
+}
+
+/** An outside party is invited onto named worksites: it comes with its accesses, never a role. */
+export class ExternalWithoutAccessException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'An outside party is invited with its accesses, on named worksites';
+    super(message, [{ field: 'accesses', code: 'access.errors.externalWithoutAccess', message }]);
+  }
+}
+
+/** An outside party has no staff role and no worker record: those are the company's people. */
+export class ExternalAccountFieldException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: 'role' | 'workerId') {
+    const message = 'Not for an outside party';
+    super(message, [{ field, code: 'access.errors.notForExternal', message }]);
+  }
+}

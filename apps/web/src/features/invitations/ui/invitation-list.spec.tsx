@@ -30,6 +30,8 @@ import { InvitationList } from './invitation-table';
 vi.mock('@/features/auth', () => ({
   Can: ({ children }: { children: React.ReactNode }) => children,
   usePermission: () => true,
+  // An administrator: every profile is offered.
+  useIsAdministrator: () => true,
 }));
 
 const pending: IInvitationListItem = {
