@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { IUser } from '@chantia/shared';
-import { setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
+import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
@@ -110,11 +110,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const switchAccount = useCallback(
     async (accountId: string) => {
-      apply(await authApi.switchAccount(accountId));
+      let session: SessionResponse;
+      try {
+        session = await authApi.switchAccount(accountId);
+      } catch (error) {
+        // The access token ran out while the menu stayed open: renew it once,
+        // then try again — the handler's own refresh does not cover this call.
+        if (!(error instanceof ApiError && error.status === 401) || !(await refresh())) {
+          throw error;
+        }
+        session = await authApi.switchAccount(accountId);
+      }
+      apply(session);
       // A full load: nothing of the other company's data stays in memory.
       window.location.assign('/');
     },
-    [apply],
+    [apply, refresh],
   );
 
   const signOut = useCallback(async () => {
