@@ -14,6 +14,14 @@ const SORT_KEYS = {
   createdAt: Prisma.sql`u."created_at"`,
 } as const;
 
+export interface AccountChoiceRow {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  role: string;
+  externalRole: string | null;
+}
+
 export interface AccountPageQuery {
   search?: string;
   role?: string;
@@ -158,6 +166,39 @@ export class IdentityPrismaService {
   async personIdByEmail(email: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "identity"."people" WHERE "email" = ${email}`;
     return rows[0]?.id ?? null;
+  }
+
+  /**
+   * The accounts a person may switch to, in every company — usable ones only
+   * (active, joined, with a password: USABLE_ACCOUNT's rule), with the name of
+   * their company and their role. Raw SQL, which the tenant filter does not
+   * narrow: asked by the person themselves, about themselves, and nothing else
+   * of those companies comes out.
+   */
+  async accountChoicesOf(personId: string): Promise<AccountChoiceRow[]> {
+    return this.prisma.$queryRaw<AccountChoiceRow[]>`
+      SELECT u."id"::text AS "id", u."organization_id"::text AS "organizationId", o."name" AS "organizationName",
+             u."role"::text AS "role", u."external_role"::text AS "externalRole"
+      FROM "identity"."app_users" u
+      JOIN "identity"."people" p ON p."id" = u."person_id"
+      JOIN "identity"."organizations" o ON o."id" = u."organization_id"
+      WHERE u."person_id" = ${personId}::uuid
+        AND u."active" AND u."joined_at" IS NOT NULL AND p."password_hash" IS NOT NULL
+      ORDER BY u."last_used_at" DESC NULLS LAST, o."name", u."id"`;
+  }
+
+  /**
+   * `work` as a request of that company would run: its tenant filter, not the
+   * caller's. For a switch only — opening the account the person chose, among
+   * their own (accountChoicesOf) — never to reach into a company otherwise.
+   */
+  asCompany<T>(organizationId: string, work: () => Promise<T>): Promise<T> {
+    // Awaited in here: a Prisma query runs when awaited, not when made — the
+    // await outside would run it under the caller's company.
+    return this.tenant.run(async () => {
+      this.tenant.set(organizationId);
+      return await work();
+    });
   }
 
   get refreshToken(): TenantPrismaClient['refreshToken'] {

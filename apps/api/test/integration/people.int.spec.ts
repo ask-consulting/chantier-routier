@@ -3,6 +3,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
 import { PersonSharedException } from '../../src/identity/domain/exceptions/identity.exceptions';
+import { RefreshToken } from '../../src/identity/domain/entities/refresh-token.entity';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { RefreshTokenRepository } from '../../src/identity/infrastructure/repositories/refresh-token.repository';
 import { atOnce, harness, ROUNDS } from './harness';
 
 /**
@@ -167,4 +170,56 @@ describe('a person with accounts in two companies', () => {
       expect(row.joinedAt).not.toBeNull();
     },
   );
+
+  describe('switching between them (PR 2b)', () => {
+    const tokens = new RefreshTokenRepository(new IdentityPrismaService(h.prisma, h.tenant));
+
+    /** P joined at A and at B. */
+    async function joinedInBoth() {
+      const scene = await personInTwoCompanies();
+      await h.base.user.update({ where: { id: scene.atB }, data: { joinedAt: new Date() } });
+      return scene;
+    }
+    const liveToken = (userId: string) =>
+      RefreshToken.issue({ id: randomUUID(), userId, tokenHash: `t-${randomUUID()}`, expiresAt: new Date(Date.now() + 3_600_000), userAgent: null });
+
+    it('lists both companies from either, with their names — and opens B’s account from A, in B', async () => {
+      const { a, b, personId, atA, atB } = await joinedInBoth();
+
+      const choices = await h.as(a.organizationId, () => h.users.accountChoicesOf(personId));
+      expect(choices.map((choice) => choice.accountId).sort()).toEqual([atA.id, atB].sort());
+      expect(choices.find((choice) => choice.accountId === atB)?.organizationId).toBe(b.organizationId);
+
+      const opened = await h.as(a.organizationId, () => h.users.openAccountOfPerson(personId, atB, new Date()));
+      expect(opened).toMatchObject({ id: atB, organizationId: b.organizationId });
+      expect((await h.base.user.findUniqueOrThrow({ where: { id: atB } })).lastUsedAt).not.toBeNull();
+    });
+
+    it('never opens a deactivated account, one not joined, or another person’s', async () => {
+      const { a, personId, atB } = await personInTwoCompanies(); // B not joined
+      const stranger = (await h.company([{ role: UserRole.ADMIN }])).accounts[0]!;
+
+      expect(await h.as(a.organizationId, () => h.users.openAccountOfPerson(personId, atB, new Date()))).toBeNull();
+      expect(await h.as(a.organizationId, () => h.users.openAccountOfPerson(personId, stranger.id, new Date()))).toBeNull();
+      await h.base.user.update({ where: { id: atB }, data: { joinedAt: new Date(), active: false } });
+      expect(await h.as(a.organizationId, () => h.users.openAccountOfPerson(personId, atB, new Date()))).toBeNull();
+    });
+
+    it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
+      'one session switched twice at once: replaced once, never two live (round %i)',
+      async () => {
+        const { atA, atB } = await joinedInBoth();
+        const session = await tokens.save(liveToken(atA.id));
+
+        const results = await atOnce<unknown>([
+          () => tokens.replace(session, liveToken(atB)),
+          () => tokens.replace(session, liveToken(atB)),
+        ]);
+
+        expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+        const live = await h.base.refreshToken.count({ where: { userId: { in: [atA.id, atB] }, revokedAt: null } });
+        expect(live).toBe(1);
+      },
+    );
+  });
 });

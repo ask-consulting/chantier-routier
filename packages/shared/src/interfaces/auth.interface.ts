@@ -1,3 +1,4 @@
+import { ExternalRole } from '../access/external-access';
 import { UserRole } from '../enums/user.enums';
 import { IUser } from './user.interface';
 
@@ -87,4 +88,22 @@ export interface IAcceptInvitationWithExistingAccount {
 export interface IAcceptInvitation {
   token: string;
   password: string;
+}
+
+/** One of the caller's accounts they may switch to (PR 2b): their own, in a company. */
+export interface IAccountChoice {
+  accountId: string;
+  organizationId: string;
+  organizationName: string;
+  role: UserRole;
+  externalRole: ExternalRole | null;
+  /** The account this session is on. */
+  current: boolean;
+}
+
+/** Switching the session to another of the caller's accounts. */
+export interface ISwitchAccount {
+  accountId: string;
+  /** The session's refresh token: revoked as the new session is made. */
+  refreshToken: string;
 }

@@ -1,10 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isUsableAccount, UserKind, UserRole } from '@chantia/shared';
+import { ExternalRole, isUsableAccount, UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
-import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import {
+  AccountChanges,
+  AccountChoice,
+  AccountFieldChanges,
+  UserRepositoryPort,
+} from '../../domain/ports/user-repository.port';
 import {
   EmailAlreadyUsedException,
   PersonGoneException,
@@ -88,6 +93,30 @@ export class UserRepository implements UserRepositoryPort {
       }
       throw error;
     }
+  }
+
+  async accountChoicesOf(personId: string): Promise<AccountChoice[]> {
+    const rows = await this.prisma.accountChoicesOf(personId);
+    return rows.map((row) => ({
+      accountId: row.id,
+      organizationId: row.organizationId,
+      organizationName: row.organizationName,
+      role: row.role as UserRole,
+      externalRole: row.externalRole as ExternalRole | null,
+    }));
+  }
+
+  async openAccountOfPerson(personId: string, accountId: string, at: Date): Promise<User | null> {
+    // Among the person's usable accounts only — the one query every id costs.
+    const chosen = (await this.prisma.accountChoicesOf(personId)).find((row) => row.id === accountId);
+    if (!chosen) {
+      return null;
+    }
+    // Then in its own company, as a request there would: its tenant filter.
+    const row = await this.prisma.asCompany(chosen.organizationId, () =>
+      this.prisma.user.update({ where: { id: accountId }, data: { lastUsedAt: at }, ...WITH_PERSON }),
+    );
+    return UserMapper.toDomain(row);
   }
 
   /** An account at this address — in the caller's company when there is one (the tenant filter). */
