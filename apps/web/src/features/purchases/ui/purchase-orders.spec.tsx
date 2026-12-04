@@ -51,6 +51,8 @@ const order: IPurchaseOrder = {
   notes: null,
   cancelledAt: null,
   cancelReason: null,
+  closedAt: null,
+  closeReason: null,
   lines: [
     {
       id: 'l-1',
