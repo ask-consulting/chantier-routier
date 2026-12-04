@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { IAccessGrant, Permission, ROLE_PERMISSIONS, UserRole } from '@chantia/shared';
 import { AUTH_USER_KEY } from './authenticated-user';
 import { PermissionsGuard } from './permissions.guard';
-import { PERMISSIONS_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
+import { PERMISSIONS_KEY, WORKSITE_OF_KEY, WORKSITE_PARAM_KEY } from './require-permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
 
@@ -44,7 +44,10 @@ const GRANTS: Record<string, IAccessGrant> = {
   foreman: { accesses: [{ permissions: ROLE_PERMISSIONS[UserRole.FOREMAN], allWorksites: false, worksiteIds: ['A'] }] },
 };
 const grants = { grantFor: vi.fn(async (id: string) => GRANTS[id] ?? { accesses: [] }) };
-const permissions = new PermissionsGuard(new Reflector(), grants);
+const locator = {
+  worksiteOf: vi.fn(async (_resource: string, id: string) => ({ 'task-a': 'A', 'task-b': 'B' })[id] ?? null),
+};
+const permissions = new PermissionsGuard(new Reflector(), grants, locator);
 const roles = new RolesGuard(new Reflector());
 const lead = { id: 'lead', role: UserRole.SITE_MANAGER };
 const foreman = { id: 'foreman', role: UserRole.FOREMAN };
@@ -96,6 +99,22 @@ describe('PermissionsGuard', () => {
       { id: 'B' },
     );
     await expect(permissions.canActivate(context)).rejects.toThrow(NotFoundException);
+  });
+
+  it('finds the worksite of a task named by its own id, and checks the permissions there', async () => {
+    const asks = {
+      [PERMISSIONS_KEY]: [Permission.PROGRESS_RECORD],
+      [WORKSITE_OF_KEY]: { resource: 'worksiteTask', param: 'id' },
+    };
+    await expect(permissions.canActivate(contextFor(asks, foreman, { id: 'task-a' }))).resolves.toBe(true);
+    // A task of a worksite outside the foreman's scope, and a task that does not exist.
+    await expect(permissions.canActivate(contextFor(asks, foreman, { id: 'task-b' }))).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(permissions.canActivate(contextFor(asks, lead, { id: 'nope' }))).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(locator.worksiteOf).toHaveBeenCalledWith('worksiteTask', 'task-a');
   });
 
   it('refuses nobody with a 401, not a 403', async () => {

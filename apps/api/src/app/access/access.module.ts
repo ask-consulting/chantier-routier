@@ -1,8 +1,9 @@
 import { Global, Module } from '@nestjs/common';
-import { ACCESS_GRANTS, ACCESS_SYNC } from '@shared/auth';
+import { ACCESS_GRANTS, ACCESS_SYNC, WORKSITE_LOCATOR } from '@shared/auth';
 import { AccessService } from './application/access.service';
 import { ACCESS_REPOSITORY } from './domain/access-repository.port';
 import { AccessRepository } from './infrastructure/access.repository';
+import { PrismaWorksiteLocator } from './infrastructure/worksite-locator';
 import { AccessController } from './presentation/access.controller';
 
 /**
@@ -21,7 +22,8 @@ import { AccessController } from './presentation/access.controller';
     AccessService,
     { provide: ACCESS_GRANTS, useExisting: AccessService },
     { provide: ACCESS_SYNC, useExisting: AccessService },
+    { provide: WORKSITE_LOCATOR, useClass: PrismaWorksiteLocator },
   ],
-  exports: [AccessService, ACCESS_GRANTS, ACCESS_SYNC],
+  exports: [AccessService, ACCESS_GRANTS, ACCESS_SYNC, WORKSITE_LOCATOR],
 })
 export class AccessModule {}

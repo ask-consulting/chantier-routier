@@ -20,7 +20,7 @@ import {
   grantAllows,
   IAccessGrant,
 } from '@chantia/shared';
-import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   AssignTaskWorkerCommand,
   AttachWorksiteWorkerCommand,
@@ -66,6 +66,7 @@ export class TaskTeamController {
   }
 
   @Post('worksite-tasks/:id/workers')
+  @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({ summary: 'Put a worker on a task, with how they are paid for it' })
   @ApiResponse({ status: 201, description: 'Assigned' })
@@ -83,6 +84,7 @@ export class TaskTeamController {
   }
 
   @Patch('task-workers/:id')
+  @WorksiteOf('taskWorker')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({
     summary: 'Change a worker’s rate on a task, from a day on',
@@ -102,6 +104,7 @@ export class TaskTeamController {
   }
 
   @Delete('task-workers/:id')
+  @WorksiteOf('taskWorker')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a worker off a task' })
@@ -110,6 +113,7 @@ export class TaskTeamController {
   }
 
   @Post('worksite-tasks/:id/equipment')
+  @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Put a machine booked on the worksite on one of its tasks' })
@@ -126,6 +130,7 @@ export class TaskTeamController {
   }
 
   @Delete('task-equipment/:id')
+  @WorksiteOf('taskEquipment')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take a machine off a task' })
@@ -151,6 +156,7 @@ export class TaskTeamController {
   }
 
   @Patch('worksite-workers/:id')
+  @WorksiteOf('worksiteWorker')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({
     summary: 'Change the rate of a worker attached to the worksite, from a day on',
@@ -170,6 +176,7 @@ export class TaskTeamController {
   }
 
   @Delete('worksite-workers/:id')
+  @WorksiteOf('worksiteWorker')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Detach a worker from the worksite' })

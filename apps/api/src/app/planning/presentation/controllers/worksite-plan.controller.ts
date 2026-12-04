@@ -13,7 +13,7 @@ import {
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IWorksitePlan, Permission } from '@chantia/shared';
-import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
+import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   DeleteWorksitePlanCommand,
   GetWorksitePlanQuery,
@@ -86,6 +86,7 @@ export class WorksiteTaskController {
   constructor(private readonly commandBus: CommandBus) {}
 
   @Patch(':id')
+  @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Move a lowest line of the planning' })
@@ -99,6 +100,7 @@ export class WorksiteTaskController {
   }
 
   @Patch(':id/progress')
+  @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.PROGRESS_RECORD)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
