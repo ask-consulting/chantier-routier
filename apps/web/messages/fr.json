@@ -388,6 +388,7 @@
     "close": "Fermer",
     "qualificationHint": "Métier ou grade — maçon, chef d’équipe…",
     "hourlyRateHint": "Ce que coûte une heure de cette personne à l’entreprise.",
+    "hourlyRateHidden": "Taux non affiché : il faut lire le budget de tous les chantiers. Laissé vide, il ne change pas.",
     "activeLabel": "Actif",
     "activeHint": "Décochez si la personne a quitté l’entreprise — l’historique est conservé.",
     "emptyTitle": "Aucun ouvrier",

@@ -10,8 +10,7 @@ import {
   grantedPermissions,
   profileNames,
   worksitesAllowed,
-  type IAccessGrant,
-} from './access-grant';
+  type IAccessGrant, grantAllowsCompanyWide } from './access-grant';
 import { ROLE_PERMISSIONS } from './role-permissions';
 
 /** Sami: project lead on A, plain reader on B; secretary-like rights on the company. */
@@ -106,5 +105,17 @@ describe('the base profiles', () => {
     expect(grantAllows(baseGrant(UserRole.FOREMAN, ['A']), Permission.TIMESHEET_MANAGE, 'A')).toBe(true);
     expect(grantAllows(baseGrant(UserRole.FOREMAN, ['A']), Permission.TIMESHEET_MANAGE, 'B')).toBe(false);
     expect(worksitesAllowed(baseGrant(UserRole.ADMIN, 'all'), Permission.USER_MANAGE)).toBe('all');
+  });
+});
+
+describe('grantAllowsCompanyWide', () => {
+  const on = (allWorksites: boolean, worksiteIds: string[] = []) => ({
+    accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites, worksiteIds }],
+  });
+
+  it('holds only on every worksite, never on a list of them', () => {
+    expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_READ)).toBe(true);
+    expect(grantAllowsCompanyWide(on(false, ['ws-1', 'ws-2']), Permission.BUDGET_READ)).toBe(false);
+    expect(grantAllowsCompanyWide(on(true), Permission.BUDGET_MANAGE)).toBe(false);
   });
 });

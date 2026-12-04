@@ -130,4 +130,20 @@ describe('EquipmentController — requests', () => {
     expect(update).toBeInstanceOf(UpdateEquipmentCommand);
     expect(remove).toBeInstanceOf(DeleteEquipmentCommand);
   });
+
+  it('gives a machine’s money only with budget:read on every worksite', async () => {
+    const { controller } = build();
+
+    const onOne = await controller.findOne(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), 'eq-1');
+    const wire = JSON.parse(JSON.stringify(onOne)) as Record<string, unknown>;
+    for (const money of ['purchasePrice', 'dailyRate', 'dailyCost', 'netBookValue', 'monthlyPayment']) {
+      expect(wire).not.toHaveProperty(money);
+    }
+    const [listed] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), new GetEquipmentListDto()))
+      .items;
+    expect(JSON.parse(JSON.stringify(listed))).not.toHaveProperty('dailyCost');
+
+    const admin = await controller.findOne(baseGrant(UserRole.ADMIN, 'all'), 'eq-1');
+    expect(admin.dailyCost).toBeDefined();
+  });
 });

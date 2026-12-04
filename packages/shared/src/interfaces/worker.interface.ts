@@ -15,8 +15,11 @@ export interface IWorker {
   name: string;
   /** Trade or grade — `maçon`, `chef d'équipe`, `conducteur d'engin`. Free text. */
   qualification: string | null;
-  /** What an hour of this person costs the company. Feeds every labour cost. */
-  hourlyRate: number;
+  /**
+   * What an hour of this person costs the company. Feeds every labour cost.
+   * Absent without `budget:read` on every worksite: a rate is the company's money.
+   */
+  hourlyRate?: number;
   /**
    * Still on the payroll.
    *

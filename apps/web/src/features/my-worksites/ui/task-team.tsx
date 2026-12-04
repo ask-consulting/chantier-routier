@@ -74,7 +74,7 @@ function AssignDialog({
   const [bookingId, setBookingId] = useState('');
 
   const worker = workers.data?.find((candidate) => candidate.id === workerId);
-  const proposed = worker ? defaultTaskRate(payMode, worker.hourlyRate) : null;
+  const proposed = worker?.hourlyRate === undefined ? null : defaultTaskRate(payMode, worker.hourlyRate);
   const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
   const rateOk =
     typed === null ? payMode !== PayMode.TASK || !seesMoney : Number.isFinite(typed) && typed >= 0;

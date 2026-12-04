@@ -124,4 +124,20 @@ describe('EquipmentCatalogController', () => {
 
     expect(catalog).toEqual([{ code: 'compaction' }]);
   });
+
+  it('gives an assignment’s cost on its own worksite only, unless the budget is read everywhere', async () => {
+    const { controller } = build();
+    const dto = new GetEquipmentAssignmentsDto();
+
+    const [here] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), dto)).items;
+    const [elsewhere] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-2']), dto)).items;
+
+    expect(here.cost).toBe(4_500);
+    const wire = JSON.parse(JSON.stringify(elsewhere)) as Record<string, unknown>;
+    expect(wire).not.toHaveProperty('cost');
+    expect(wire).not.toHaveProperty('pricing');
+
+    const moved = await controller.update(baseGrant(UserRole.SITE_MANAGER, ['ws-2']), 'as-1', { notes: 'x' });
+    expect(JSON.parse(JSON.stringify(moved))).not.toHaveProperty('cost');
+  });
 });

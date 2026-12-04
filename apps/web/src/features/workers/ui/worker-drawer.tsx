@@ -101,8 +101,8 @@ export function WorkerDrawer({
           inputMode="decimal"
           min="0"
           step="0.001"
-          required
-          hint={t('hourlyRateHint')}
+          required={!form.mayKeepRate}
+          hint={form.mayKeepRate ? t('hourlyRateHidden') : t('hourlyRateHint')}
           value={form.values.hourlyRate}
           onChange={(event) => form.setValue('hourlyRate', event.target.value)}
         />

@@ -27,7 +27,9 @@ function valuesOf(worker: IWorker | null): WorkerFormValues {
     ? {
         name: worker.name,
         qualification: worker.qualification ?? '',
-        hourlyRate: String(fromStoredAmount(worker.hourlyRate)),
+        // Absent for whoever does not read the budget everywhere: left blank,
+        // and left unchanged unless typed.
+        hourlyRate: worker.hourlyRate === undefined ? '' : String(fromStoredAmount(worker.hourlyRate)),
         active: worker.active,
       }
     : { name: '', qualification: '', hourlyRate: '', active: true };
@@ -74,11 +76,12 @@ export function useWorkerForm(worker: IWorker | null = null) {
   }, [worker, create, update]);
 
   const parsedRate = Number(values.hourlyRate);
+  const rateBlank = values.hourlyRate.trim().length === 0;
+  // Editing a worker whose rate this reader cannot see: blank keeps it.
+  const mayKeepRate = isEditing && worker.hourlyRate === undefined;
   const isComplete =
     values.name.trim().length > 0 &&
-    values.hourlyRate.trim().length > 0 &&
-    Number.isFinite(parsedRate) &&
-    parsedRate > 0;
+    (rateBlank ? mayKeepRate : Number.isFinite(parsedRate) && parsedRate > 0);
 
   /**
    * Returns whether it worked, so the drawer knows to close — there is no
@@ -94,7 +97,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
     const payload = {
       name: values.name.trim(),
       qualification: values.qualification.trim() || null,
-      hourlyRate: toStoredAmount(parsedRate),
+      ...(rateBlank ? {} : { hourlyRate: toStoredAmount(parsedRate) }),
       active: values.active,
     };
 
@@ -102,7 +105,8 @@ export function useWorkerForm(worker: IWorker | null = null) {
       if (isEditing) {
         await update.mutateAsync({ id: worker.id, data: payload });
       } else {
-        await create.mutateAsync(payload);
+        // A creation always has its rate: `isComplete` refuses a blank one.
+        await create.mutateAsync({ ...payload, hourlyRate: toStoredAmount(parsedRate) });
       }
       return true;
     } catch (caught) {
@@ -111,7 +115,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
     }
   }
 
-  return { values, setValue, reset, submit, isComplete, pending, error, isEditing };
+  return { values, setValue, reset, submit, isComplete, pending, error, isEditing, mayKeepRate };
 }
 
 function toErrorKey(caught: unknown): WorkerErrorKey {

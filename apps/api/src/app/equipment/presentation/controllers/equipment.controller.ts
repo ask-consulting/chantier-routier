@@ -1,11 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import {
-  grantAllows,
-  IAccessGrant,
-  Permission,
-} from '@chantia/shared';
+import { grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
@@ -43,8 +39,12 @@ export class EquipmentController {
     private readonly commandBus: CommandBus,
   ) {}
 
+  /**
+   * A machine is the company's, not one worksite's: its price, payments and
+   * daily cost are read with `budget:read` on every worksite.
+   */
   private mayReadMoney(grant: IAccessGrant): boolean {
-    return grantAllows(grant, Permission.BUDGET_READ);
+    return grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
   }
 
   @Get()

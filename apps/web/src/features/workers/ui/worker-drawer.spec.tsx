@@ -188,4 +188,19 @@ describe('WorkerDrawer, editing', () => {
     expect(screen.getByText('Modifier l’ouvrier')).toBeTruthy();
     expect(screen.queryByText('Ajouter un ouvrier')).toBeNull();
   });
+
+  it('keeps a rate it was not shown: blank, and not sent', async () => {
+    const { hourlyRate: _hidden, ...withoutRate } = existing;
+    renderWithProviders(<WorkerDrawer open worker={withoutRate} onClose={() => {}} />);
+
+    expect((screen.getByLabelText('Taux horaire') as HTMLInputElement).value).toBe('');
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => {
+      const sent = JSON.parse(mock.history.patch[0]?.data as string) as Record<string, unknown>;
+      expect(sent.name).toBe('Karim B.');
+      expect(sent).not.toHaveProperty('hourlyRate');
+    });
+  });
 });
