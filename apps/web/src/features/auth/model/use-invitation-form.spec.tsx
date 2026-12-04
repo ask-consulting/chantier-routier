@@ -8,6 +8,7 @@ vi.mock('../api/auth.api', () => ({ previewInvitation }));
 
 const session = vi.hoisted(() => ({
   acceptInvitation: vi.fn(async (_token: string, _password: string) => {}),
+  acceptInvitationWithExistingAccount: vi.fn(async (_token: string, _email: string, _password: string) => {}),
 }));
 vi.mock('./session-provider', () => ({ useSession: () => session }));
 
@@ -159,6 +160,60 @@ describe('submitting', () => {
 
     await act(async () => await result.current.submit(SUBMIT));
 
+    expect(result.current.errors).toEqual([]);
+  });
+});
+
+describe('joining with the password one already has (PR 2b)', () => {
+  async function existingMode() {
+    const hook = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(hook.result.current.preview).toEqual(PREVIEW));
+    act(() => hook.result.current.setMode('existing'));
+    act(() => hook.result.current.setPassword('mon-mot-de-passe'));
+    return hook;
+  }
+
+  it('starts on choosing a password — the page cannot know which way applies', async () => {
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+
+    expect(result.current.mode).toBe('new');
+  });
+
+  it('sends the invitation’s own address back, with the password, and no confirmation asked', async () => {
+    const { result } = await existingMode();
+
+    await act(() => result.current.submit(SUBMIT));
+
+    expect(session.acceptInvitationWithExistingAccount).toHaveBeenCalledWith('welcome', 'chef@chantier.fr', 'mon-mot-de-passe');
+    expect(session.acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it('says « wrong password, or a dead link » together — never which', async () => {
+    session.acceptInvitationWithExistingAccount.mockRejectedValueOnce(new ApiError(401, 'Invalid email or password'));
+    const { result } = await existingMode();
+
+    await act(() => result.current.submit(SUBMIT));
+
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'existingRefused' }]);
+    expect(result.current.pending).toBe(false);
+  });
+
+  it('says a deactivated account as such', async () => {
+    session.acceptInvitationWithExistingAccount.mockRejectedValueOnce(new ApiError(403, 'deactivated'));
+    const { result } = await existingMode();
+
+    await act(() => result.current.submit(SUBMIT));
+
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'disabled' }]);
+  });
+
+  it('forgets what was typed when the way changes', async () => {
+    const { result } = await existingMode();
+
+    act(() => result.current.setMode('new'));
+
+    expect(result.current.password).toBe('');
     expect(result.current.errors).toEqual([]);
   });
 });

@@ -145,14 +145,19 @@ authClient.interceptors.response.use(
 );
 
 /** A call to one of Next's own auth handlers. */
-export async function authFetch<T>(path: string, body?: unknown): Promise<T> {
+export async function authFetch<T>(path: string, body?: unknown, options: { withAccess?: boolean } = {}): Promise<T> {
   const response = await authClient.request<T>({
     url: path,
     method: 'POST',
     data: body,
     // Always announced, unlike `apiFetch`: these are our own Next route
     // handlers, not Fastify, and they don't reject an empty JSON body.
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // A handler that acts as the signed-in account (a switch) is handed the
+      // access token too; the refresh token stays in its cookie.
+      ...(options.withAccess && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
   });
   return response.data;
 }

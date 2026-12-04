@@ -21,6 +21,8 @@ export function InvitationForm({ token }: { token: string }) {
   const {
     preview,
     invalid,
+    mode,
+    setMode,
     password,
     setPassword,
     confirmation,
@@ -53,7 +55,9 @@ export function InvitationForm({ token }: { token: string }) {
                 {t('greeting', { firstName: preview.firstName })}
               </h1>
               <p className="mt-1 text-sm text-fg-muted">
-                {t('intro', { organization: preview.organizationName })}
+                {mode === 'new'
+                  ? t('intro', { organization: preview.organizationName })
+                  : t('introExisting', { organization: preview.organizationName })}
               </p>
             </div>
           ) : (
@@ -65,30 +69,58 @@ export function InvitationForm({ token }: { token: string }) {
 
           {errors.length > 0 && <ErrorList errors={errors} />}
 
-          <form onSubmit={submit} className="flex flex-col gap-4">
-            <Field
-              label={t('choosePassword')}
-              type="password"
-              autoComplete="new-password"
-              required
-              disabled={!preview}
-              hint={t('passwordHint')}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <Field
-              label={t('confirmPassword')}
-              type="password"
-              autoComplete="new-password"
-              required
-              disabled={!preview}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-            <Button type="submit" variant="primary" disabled={pending || !preview}>
-              {pending ? t('activating') : t('activate')}
-            </Button>
-          </form>
+          {mode === 'existing' ? (
+            <form onSubmit={submit} className="flex flex-col gap-4">
+              {/* The invitation's address: the one the account signs in with. */}
+              <Field label={t('email')} type="email" value={preview?.email ?? ''} readOnly disabled={!preview} dir="ltr" />
+              <Field
+                label={t('existingPassword')}
+                type="password"
+                autoComplete="current-password"
+                required
+                disabled={!preview}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <Button type="submit" variant="primary" disabled={pending || !preview}>
+                {pending ? t('joining') : t('join')}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={submit} className="flex flex-col gap-4">
+              <Field
+                label={t('choosePassword')}
+                type="password"
+                autoComplete="new-password"
+                required
+                disabled={!preview}
+                hint={t('passwordHint')}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <Field
+                label={t('confirmPassword')}
+                type="password"
+                autoComplete="new-password"
+                required
+                disabled={!preview}
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+              />
+              <Button type="submit" variant="primary" disabled={pending || !preview}>
+                {pending ? t('activating') : t('activate')}
+              </Button>
+            </form>
+          )}
+
+          {/* Both ways, always: the page cannot tell which one applies, and must not. */}
+          <button
+            type="button"
+            className="self-center text-sm font-medium text-primary underline-offset-4 hover:underline"
+            onClick={() => setMode(mode === 'new' ? 'existing' : 'new')}
+          >
+            {mode === 'new' ? t('haveAccount') : t('noAccount')}
+          </button>
         </CardBody>
       </Card>
     </div>
