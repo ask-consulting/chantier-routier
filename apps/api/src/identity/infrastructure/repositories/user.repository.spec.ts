@@ -272,6 +272,8 @@ describe('deleting an account', () => {
     prisma.user.create.mockRejectedValueOnce(clash);
     await expect(repository.save(user(UserRole.WORKER))).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
 
+    // change() reads the account's person in its transaction first.
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
     prisma.user.update.mockRejectedValueOnce(clash);
     await expect(repository.change('u', { workerId: 'w-2' })).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
   });
