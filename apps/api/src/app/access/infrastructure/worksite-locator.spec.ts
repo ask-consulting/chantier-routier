@@ -12,7 +12,8 @@ const prisma = {
   worksite: one({ id: 'F' }),
   storedFile: one({ worksiteId: 'E' }),
   purchaseOrder: one({ worksiteId: 'G' }),
-  contractItem: one({ worksiteId: 'H' }),
+  delivery: one({ worksiteId: 'H' }),
+  contractItem: one({ worksiteId: 'I' }),
 };
 const locator = new PrismaWorksiteLocator(prisma as unknown as TenantPrismaClient);
 
@@ -26,10 +27,20 @@ describe('PrismaWorksiteLocator', () => {
     await expect(locator.worksiteOf('worksite', 'F')).resolves.toBe('F');
     await expect(locator.worksiteOf('file', 'f')).resolves.toBe('E');
     await expect(locator.worksiteOf('purchaseOrder', 'po')).resolves.toBe('G');
-    await expect(locator.worksiteOf('contractItem', 'ci')).resolves.toBe('H');
+    await expect(locator.worksiteOf('delivery', 'd')).resolves.toBe('H');
+    await expect(locator.worksiteOf('contractItem', 'ci')).resolves.toBe('I');
     // A deleted item, or one of a deleted worksite, guards nothing.
     expect(prisma.contractItem.findFirst).toHaveBeenCalledWith({
       where: { id: 'ci', deletedAt: null, worksite: { deletedAt: null } },
+      select: { worksiteId: true },
+    });
+    // An order and a delivery, on a live worksite.
+    expect(prisma.purchaseOrder.findFirst).toHaveBeenCalledWith({
+      where: { id: 'po', worksite: { deletedAt: null } },
+      select: { worksiteId: true },
+    });
+    expect(prisma.delivery.findFirst).toHaveBeenCalledWith({
+      where: { id: 'd', worksite: { deletedAt: null } },
       select: { worksiteId: true },
     });
     // A worksite named in a route must be live; a file, on a live worksite.

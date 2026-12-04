@@ -53,6 +53,7 @@ export type WorksiteResource =
   | 'worksite'
   | 'worksiteTask'
   | 'purchaseOrder'
+  | 'delivery'
   | 'contractItem'
   | 'taskMaterial'
   | 'taskWorker'

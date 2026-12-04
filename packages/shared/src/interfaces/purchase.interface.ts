@@ -96,6 +96,8 @@ export interface IDelivery {
   deliveredOn: string;
   /** The number printed on the supplier's delivery note, as written there. */
   noteNumber: string | null;
+  /** A photo of that note, read through `GET /deliveries/:id/note`. */
+  hasNotePhoto: boolean;
   notes: string | null;
   lines: IDeliveryLine[];
   createdAt?: string;
@@ -105,6 +107,8 @@ export interface ICreateDelivery {
   /** `YYYY-MM-DD`. */
   deliveredOn: string;
   noteNumber?: string | null;
+  /** A file sent to the worksite as `delivery_note`, beforehand. */
+  noteFileId?: string | null;
   notes?: string | null;
   /** Only the lines that arrived; a quantity above zero each. */
   lines: { orderLineId: string; quantity: number }[];

@@ -41,6 +41,11 @@ export class RecordDeliveryDto implements ICreateDelivery {
   @IsOptional()
   noteNumber?: string | null;
 
+  @ApiPropertyOptional({ nullable: true, format: 'uuid', description: 'A file sent to the worksite as `delivery_note`' })
+  @IsUUID()
+  @IsOptional()
+  noteFileId?: string | null;
+
   @ApiPropertyOptional({ nullable: true })
   @IsString()
   @MaxLength(2000)

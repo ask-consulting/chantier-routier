@@ -3,7 +3,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IDelivery, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
-import { GetDeliveriesQuery, RecordDeliveryCommand } from '../application/delivery.messages';
+import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
 import { RecordDeliveryDto } from './delivery.dto';
 
 /** What arrives on a worksite against its orders. Quantities only: no money here. */
@@ -22,6 +22,18 @@ export class DeliveryController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   list(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<IDelivery[]> {
     return this.queryBus.execute(new GetDeliveriesQuery(worksiteId));
+  }
+
+  @Get('deliveries/:id/note')
+  @WorksiteOf('delivery')
+  @RequirePermissions(Permission.PURCHASE_READ)
+  @ApiOperation({
+    summary: 'A short-lived link to the photo of the delivery note',
+    description: 'The file itself is not readable through /files/:id: only through its delivery.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown delivery, another tenant’s, or no photo' })
+  note(@Param('id', ParseUUIDPipe) id: string): Promise<{ url: string; expiresAt: string }> {
+    return this.queryBus.execute(new GetDeliveryNoteQuery(id));
   }
 
   @Post('purchase-orders/:id/deliveries')

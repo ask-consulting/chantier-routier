@@ -25,9 +25,9 @@ export class FileStoreService implements FileStore {
     return this.files.findForWorksite(fileId, worksiteId, kind);
   }
 
-  async signedLink(fileId: string): Promise<{ url: string; expiresAt: string } | null> {
+  async signedLink(fileId: string, worksiteId: string, kind: FileKind): Promise<{ url: string; expiresAt: string } | null> {
     const record = await this.files.findById(fileId);
-    if (!record) {
+    if (!record || record.worksiteId !== worksiteId || record.kind !== kind) {
       return null;
     }
     return {

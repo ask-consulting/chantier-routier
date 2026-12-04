@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { IPurchaseOrder, Permission, PurchaseOrderStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
-import { RecordDeliveryHandler } from '../application/delivery.handlers';
-import { RecordDeliveryCommand } from '../application/delivery.messages';
+import { GetDeliveryNoteHandler, RecordDeliveryHandler } from '../application/delivery.handlers';
+import { GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
+import { InvalidDeliveryException, NoDeliveryNoteException } from '../domain/delivery.exceptions';
+import { FileStore } from '@src/app/files/domain/file.ports';
 import { DeliveryPort } from '../domain/delivery.port';
 import { PurchaseOrderPort } from '../domain/purchase-order.port';
 import { DeliveryController } from './delivery.controller';
@@ -12,11 +14,16 @@ import { DeliveryController } from './delivery.controller';
 const order = { id: 'po-1', worksiteId: 'ws-1', status: PurchaseOrderStatus.ORDERED, lines: [{ id: 'l-1' }] } as unknown as IPurchaseOrder;
 
 describe('RecordDeliveryHandler', () => {
-  const deliveries: DeliveryPort = { record: vi.fn(async () => ({}) as never), listForWorksite: vi.fn() };
+  const deliveries: DeliveryPort = { record: vi.fn(async () => ({}) as never), listForWorksite: vi.fn(), noteFileOf: vi.fn() };
+  const files = (found: boolean) =>
+    ({
+      findForWorksite: vi.fn(async (..._args: unknown[]) => (found ? { id: 'f-1' } : null)),
+      signedLink: vi.fn(),
+    }) as unknown as FileStore & { findForWorksite: ReturnType<typeof vi.fn> };
   const orders = (found: IPurchaseOrder | null) => ({ findById: vi.fn(async () => found) }) as unknown as PurchaseOrderPort;
 
   it('records against the order, by the caller', async () => {
-    await new RecordDeliveryHandler(orders(order), deliveries).execute(
+    await new RecordDeliveryHandler(orders(order), deliveries, files(true)).execute(
       new RecordDeliveryCommand('org-1', 'po-1', 'u-1', { deliveredOn: '2026-12-05', lines: [{ orderLineId: 'l-1', quantity: 3 }] }),
     );
     expect(deliveries.record).toHaveBeenCalledWith(
@@ -26,16 +33,84 @@ describe('RecordDeliveryHandler', () => {
 
   it('answers 404 for an unknown order — another company’s included', async () => {
     await expect(
-      new RecordDeliveryHandler(orders(null), deliveries).execute(
+      new RecordDeliveryHandler(orders(null), deliveries, files(true)).execute(
         new RecordDeliveryCommand('org-1', 'po-x', 'u-1', { deliveredOn: '2026-12-05', lines: [] }),
       ),
     ).rejects.toThrow(ResourceNotFoundException);
   });
 });
 
+describe('the delivery note’s photo', () => {
+  const deliveries = (note: { fileId: string | null; worksiteId: string } | null): DeliveryPort => ({
+    record: vi.fn(async () => ({}) as never),
+    listForWorksite: vi.fn(),
+    noteFileOf: vi.fn(async () => note),
+  });
+
+  it('must be a delivery note sent to the order’s worksite', async () => {
+    const store = {
+      findForWorksite: vi.fn(async (..._args: unknown[]) => null),
+      signedLink: vi.fn(),
+    } as unknown as FileStore & { findForWorksite: ReturnType<typeof vi.fn> };
+    const orders = { findById: vi.fn(async () => order) } as unknown as PurchaseOrderPort;
+    await expect(
+      new RecordDeliveryHandler(orders, deliveries(null), store).execute(
+        new RecordDeliveryCommand('org-1', 'po-1', 'u-1', {
+          deliveredOn: '2026-12-05',
+          noteFileId: 'a-plan',
+          lines: [{ orderLineId: 'l-1', quantity: 1 }],
+        }),
+      ),
+    ).rejects.toThrow(InvalidDeliveryException);
+    expect(store.findForWorksite).toHaveBeenCalledWith('a-plan', 'ws-1', 'delivery_note');
+  });
+
+  it.each([
+    ['a spreadsheet', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', false],
+    ['a photo', 'image/jpeg', true],
+    ['a scan', 'application/pdf', true],
+  ])('takes %s as the note: %s', async (_, contentType, accepted) => {
+    const store = {
+      findForWorksite: vi.fn(async (..._args: unknown[]) => ({ id: 'f-1', contentType })),
+      signedLink: vi.fn(),
+    } as unknown as FileStore;
+    const orders = { findById: vi.fn(async () => order) } as unknown as PurchaseOrderPort;
+    const run = new RecordDeliveryHandler(orders, deliveries(null), store).execute(
+      new RecordDeliveryCommand('org-1', 'po-1', 'u-1', {
+        deliveredOn: '2026-12-05',
+        noteFileId: 'f-1',
+        lines: [{ orderLineId: 'l-1', quantity: 1 }],
+      }),
+    );
+    if (accepted) {
+      await expect(run).resolves.toBeDefined();
+    } else {
+      await expect(run).rejects.toThrow(InvalidDeliveryException);
+    }
+  });
+
+  it('is served by a link signed for that worksite and that kind, or 404', async () => {
+    const signedLink = vi.fn(async (..._args: unknown[]) => ({ url: 'https://signed', expiresAt: 'soon' }));
+    const store = { findForWorksite: vi.fn(), signedLink } as unknown as FileStore;
+
+    await expect(
+      new GetDeliveryNoteHandler(deliveries({ fileId: 'f-1', worksiteId: 'ws-1' }), store).execute(new GetDeliveryNoteQuery('d-1')),
+    ).resolves.toEqual({ url: 'https://signed', expiresAt: 'soon' });
+    expect(signedLink).toHaveBeenCalledWith('f-1', 'ws-1', 'delivery_note');
+
+    await expect(
+      new GetDeliveryNoteHandler(deliveries({ fileId: null, worksiteId: 'ws-1' }), store).execute(new GetDeliveryNoteQuery('d-1')),
+    ).rejects.toThrow(NoDeliveryNoteException);
+    await expect(new GetDeliveryNoteHandler(deliveries(null), store).execute(new GetDeliveryNoteQuery('d-x'))).rejects.toThrow(
+      NoDeliveryNoteException,
+    );
+  });
+});
+
 describe('DeliveryController', () => {
   it.each([
     ['list', Permission.PURCHASE_READ, undefined],
+    ['note', Permission.PURCHASE_READ, 'delivery'],
     ['record', Permission.DELIVERY_RECORD, 'purchaseOrder'],
   ] as const)('guards %s with %s', (method, permission, resource) => {
     const reflector = new Reflector();
