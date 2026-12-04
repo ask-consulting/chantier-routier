@@ -42,6 +42,15 @@ export function grantAllows(grant: IAccessGrant, permission: Permission, worksit
   );
 }
 
+/**
+ * The permission on every worksite — the company's level. What belongs to the
+ * company rather than to one worksite (a worker's rate, a machine's cost) is
+ * read with this, never with a permission held on one worksite only.
+ */
+export function grantAllowsCompanyWide(grant: IAccessGrant, permission: Permission): boolean {
+  return worksitesAllowed(grant, permission) === 'all';
+}
+
 export function grantAllowsEvery(
   grant: IAccessGrant,
   permissions: readonly Permission[],

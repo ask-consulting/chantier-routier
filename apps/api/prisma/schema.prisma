@@ -292,7 +292,9 @@ model Worker {
   organizationId String    @map("organization_id") @db.Uuid
   name           String
   qualification  String?
-  hourlyRate     BigInt    @map("hourly_rate")
+  /// `null` until somebody who reads the budget everywhere sets it: the
+  /// person's days cost nothing until then, and the roll call says so.
+  hourlyRate     BigInt?   @map("hourly_rate")
   /// Still on the payroll — a reversible, voluntary state the admin sets by
   /// hand (on leave, seasonal). Distinct from `deletedAt`: that one is not
   /// reversible from the interface and is not something the admin "sets".

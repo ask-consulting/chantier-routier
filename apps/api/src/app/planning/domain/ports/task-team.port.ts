@@ -28,7 +28,7 @@ export const TASK_TEAM_PORT = Symbol('TASK_TEAM_PORT');
 export interface TaskTeamPort {
   findTask(id: string): Promise<{ worksiteId: string; level: PlanNodeLevel } | null>;
   /** A worker still on the payroll, or `null`. */
-  findActiveWorker(id: string): Promise<{ hourlyRate: number } | null>;
+  findActiveWorker(id: string): Promise<{ hourlyRate: number | null } | null>;
   /** Everybody and everything on the tasks of a worksite, rates included. */
   findTeam(worksiteId: string): Promise<ITaskTeam>;
   isWorkerOnTask(taskId: string, workerId: string): Promise<boolean>;
