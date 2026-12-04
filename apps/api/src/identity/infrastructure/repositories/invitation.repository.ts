@@ -114,8 +114,10 @@ export class InvitationRepository implements InvitationRepositoryPort {
         }
         // The account still active at that instant: one deactivated meanwhile
         // takes no password, opens no session — and the link is not spent.
-        const activated = await tx.user.updateMany({
-          where: { id: userId, active: true },
+        // The password is the person's (PR 2a): written on the person whose
+        // account this is, on the same condition.
+        const activated = await tx.person.updateMany({
+          where: { accounts: { some: { id: userId, active: true } } },
           data: { passwordHash, lastLoginAt: at },
         });
         if (activated.count !== 1) {

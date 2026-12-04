@@ -255,7 +255,7 @@ describe('InvitationRepository, the rest of the port', () => {
       const updateMany = vi.fn(async (..._args: unknown[]) => ({ count }));
       const userUpdate = vi.fn(async (..._args: unknown[]) => ({ count: accountActive ? 1 : 0 }));
       const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => ({ userId: 'user-1' }));
-      const tx = { invitation: { updateMany, findUniqueOrThrow }, user: { updateMany: userUpdate } };
+      const tx = { invitation: { updateMany, findUniqueOrThrow }, person: { updateMany: userUpdate } };
       const prisma = {
         invitation: { updateMany },
         $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
@@ -274,9 +274,9 @@ describe('InvitationRepository, the rest of the port', () => {
         where: { id: 'inv-1', tokenHash: 'token-hash', userId: 'user-1', acceptedAt: null, expiresAt: { gt: at } },
         data: { acceptedAt: at },
       });
-      // And the account still active at that instant.
+      // The person's password, if their account is still active at that instant.
       expect(userUpdate).toHaveBeenCalledWith({
-        where: { id: 'user-1', active: true },
+        where: { accounts: { some: { id: 'user-1', active: true } } },
         data: { passwordHash: 'hash', lastLoginAt: at },
       });
     });
