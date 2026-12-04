@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@chantia/shared';
-import { AccessSync } from '@shared/auth';
+import { AccessSync, Transaction } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RefreshToken } from '../domain/entities/refresh-token.entity';
@@ -76,12 +76,16 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
-  async change(id: string, changes: AccountChanges, underLock?: (current: User) => Promise<void>): Promise<User> {
+  async change(
+    id: string,
+    changes: AccountChanges,
+    underLock?: (current: User, tx: Transaction) => Promise<void>,
+  ): Promise<User> {
     const current = this.rows.get(id);
     if (!current) {
       throw new Error(`no account ${id}`);
     }
-    await underLock?.(current);
+    await underLock?.(current, {} as Transaction);
     const next = current.withProfile(changes);
     this.rows.set(id, next);
     return next;

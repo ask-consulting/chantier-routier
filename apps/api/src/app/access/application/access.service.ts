@@ -90,17 +90,18 @@ export class AccessService implements AccessGrants, AccessSync {
     actorId: string,
     targetId: string | null,
     grants: { role?: UserRole; accesses?: readonly IUserAccess[] } = {},
+    tx?: Transaction,
   ): Promise<void> {
     const adminProfiles = grants.accesses?.length
       ? new Set((await this.repository.listProfiles()).filter((profile) => profile.isAdmin).map((profile) => profile.id))
       : new Set<string>();
     const makesAdministrator =
       grants.role === UserRole.ADMIN || (grants.accesses ?? []).some((access) => adminProfiles.has(access.profileId));
-    const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId));
+    const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
       return;
     }
-    if (!(await this.repository.holdsAdministratorProfile(actorId))) {
+    if (!(await this.repository.holdsAdministratorProfile(actorId, tx))) {
       throw new AdministratorsOnlyException();
     }
   }

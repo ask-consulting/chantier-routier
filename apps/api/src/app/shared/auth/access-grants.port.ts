@@ -70,6 +70,8 @@ export interface AccessSync {
     actorId: string,
     targetId: string | null,
     grants?: { role?: UserRole; accesses?: readonly IUserAccess[] },
+    /** Read inside this transaction — under the lock — when given. */
+    tx?: Transaction,
   ): Promise<void>;
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;

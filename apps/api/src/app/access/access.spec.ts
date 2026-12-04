@@ -506,6 +506,15 @@ describe('profiles and accesses, the rules', () => {
     expect(repo.updateProfile).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a profile change from a caller deactivated a moment ago — read again, not from the cache', async () => {
+    repo.findProfile.mockResolvedValue(profile());
+    repo.isActiveUser.mockResolvedValue(false);
+    repo.holdsAdministratorProfile.mockResolvedValue(true);
+
+    await expect(service.updateProfile('p', data, 'admin')).rejects.toBeInstanceOf(CallerNoLongerActiveException);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+  });
+
   it('deletes a profile nobody holds, and only that', async () => {
     repo.findProfile.mockResolvedValueOnce(profile());
     await service.deleteProfile('p');
