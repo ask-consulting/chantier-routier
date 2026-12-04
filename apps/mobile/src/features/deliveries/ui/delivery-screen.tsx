@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
-import { OPEN_ORDERS, type DemoOrder } from '@/demo';
+import { WORKSITES, type DemoOrder } from '@/demo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -10,6 +10,7 @@ import { AppText, Badge, Button, Card, Chip, DemoNotice, Screen } from '@/shared
 import {
   DELIVERY_ERRORS,
   formatQuantity,
+  ordersFor,
   previewLine,
   remainingOf,
   validateDelivery,
@@ -24,18 +25,18 @@ import {
 export function DeliveryScreen() {
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
-  const [order, setOrder] = useState<DemoOrder | null>(OPEN_ORDERS[0] ?? null);
-  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
-    OPEN_ORDERS[0] ? remainingOf(OPEN_ORDERS[0]) : {},
-  );
+  const [worksiteId, setWorksiteId] = useState<string | null>(WORKSITES[0]?.id ?? null);
+  const orders = ordersFor(worksiteId);
+  const [order, setOrder] = useState<DemoOrder | null>(orders[0] ?? null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [noteNumber, setNoteNumber] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<DeliveryError | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const choose = (next: DemoOrder) => {
+  const choose = (next: DemoOrder | null) => {
     setOrder(next);
-    setQuantities(remainingOf(next));
+    setQuantities({});
     setError(null);
   };
 
@@ -67,9 +68,24 @@ export function DeliveryScreen() {
       <DemoNotice>Exemple : la livraison n&apos;est pas encore enregistrée.</DemoNotice>
 
       <Card style={{ padding: space.lg, gap: space.md }}>
-        <AppText variant="title">Quelle commande arrive ?</AppText>
+        <AppText variant="muted">Chantier</AppText>
         <View style={styles.wrap}>
-          {OPEN_ORDERS.map((candidate) => (
+          {WORKSITES.map((worksite) => (
+            <Chip
+              key={worksite.id}
+              on={worksiteId === worksite.id}
+              label={worksite.name}
+              onPress={() => {
+                setWorksiteId(worksite.id);
+                choose(ordersFor(worksite.id)[0] ?? null);
+              }}
+            />
+          ))}
+        </View>
+        <AppText variant="title">Quelle commande arrive ?</AppText>
+        {orders.length === 0 && <AppText variant="muted">Aucune commande attendue sur ce chantier.</AppText>}
+        <View style={styles.wrap}>
+          {orders.map((candidate) => (
             <Chip
               key={candidate.id}
               on={order?.id === candidate.id}
@@ -85,6 +101,14 @@ export function DeliveryScreen() {
         <Card style={{ padding: space.lg, gap: space.md }}>
           <AppText variant="title">Ce qui est descendu du camion</AppText>
           <AppText variant="muted">Une ligne laissée vide n&apos;est pas arrivée.</AppText>
+          <Button
+            onPress={() => {
+              setQuantities(remainingOf(order));
+              setError(null);
+            }}
+          >
+            Tout le reste est arrivé
+          </Button>
           {order.lines.map((line) => {
             const typed = quantities[line.id] ?? '';
             const preview = previewLine(line, typed);

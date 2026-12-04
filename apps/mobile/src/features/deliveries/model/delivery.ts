@@ -1,5 +1,5 @@
 import { lineReceipt, type LineReceipt } from '@chantia/shared';
-import type { DemoOrder } from '@/demo';
+import { OPEN_ORDERS, type DemoOrder } from '@/demo';
 
 /** A delivery counted on site. No API yet: the form says what it would record. */
 
@@ -18,7 +18,11 @@ export function formatQuantity(value: number): string {
   return String(Math.round(value * 1000) / 1000).replace('.', ',');
 }
 
-/** What each line starts at: what is still to come — the usual case is « all of it came ». */
+/**
+ * Every line at what is still to come — the « all the rest came » button. Not
+ * the starting point: a truck rarely brings the whole rest, and a field already
+ * filled is a field nobody checks.
+ */
 export function remainingOf(order: DemoOrder): Record<string, string> {
   return Object.fromEntries(
     order.lines.map((line) => {
@@ -55,4 +59,9 @@ export function validateDelivery(order: DemoOrder | null, quantities: Record<str
     return 'nothing';
   }
   return typed.every((value) => parseQuantity(value) !== null) ? null : 'quantity';
+}
+
+/** The orders still expected on a worksite. */
+export function ordersFor(worksiteId: string | null): DemoOrder[] {
+  return OPEN_ORDERS.filter((order) => order.worksiteId === worksiteId);
 }

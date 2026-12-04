@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { OPEN_ORDERS } from '@/demo';
 import { picked, resetMocks, router } from '@/test/mocks';
-import { formatQuantity, parseQuantity, previewLine, remainingOf, validateDelivery } from './model/delivery';
+import { formatQuantity, ordersFor, parseQuantity, previewLine, remainingOf, validateDelivery } from './model/delivery';
 import { DeliveryScreen } from './ui/delivery-screen';
 
 beforeEach(resetMocks);
@@ -17,8 +17,13 @@ describe('the delivery, counted', () => {
     expect(formatQuantity(7.5)).toBe('7,5');
   });
 
-  it('starts each line at what is still to come', () => {
+  it('knows what is still to come on each line — for « all the rest came »', () => {
     expect(remainingOf(gravel)).toEqual({ 'po7-1': '80', 'po7-2': '30' });
+  });
+
+  it('lists only the orders expected on the worksite', () => {
+    expect(ordersFor('rr117').map((order) => order.reference)).toEqual(['BC-2026-0007', 'BC-2026-0009']);
+    expect(ordersFor('villa')).toEqual([]);
   });
 
   it('says where a line would stand — the API’s own rule', () => {
@@ -45,13 +50,13 @@ describe('DeliveryScreen', () => {
     expect(screen.queryByText(/DT/)).toBeNull();
   });
 
-  it('flags more than ordered, refuses an empty truck, then records', async () => {
+  it('starts empty, flags more than ordered, refuses an empty truck, then records', async () => {
     await render(<DeliveryScreen />);
+    expect(screen.getByLabelText('Quantité reçue : Grave concassée 0/31,5').props.value).toBe('');
     await fireEvent.changeText(screen.getByLabelText('Quantité reçue : Grave concassée 0/31,5'), '95');
     expect(screen.getByText('Plus que commandé')).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText('Quantité reçue : Grave concassée 0/31,5'), '');
-    await fireEvent.changeText(screen.getByLabelText('Quantité reçue : Sable 0/4'), '');
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     expect(screen.getByText('Indiquez au moins une quantité reçue.')).toBeTruthy();
 
@@ -63,11 +68,22 @@ describe('DeliveryScreen', () => {
     expect(router.back).toHaveBeenCalled();
   });
 
-  it('switches order and starts over from its own lines', async () => {
+  it('fills every line with what is still to come, at one tap', async () => {
     await render(<DeliveryScreen />);
-    await fireEvent.press(screen.getByText('BC-2026-0011 · Bordures Monastir'));
-    expect(screen.getByLabelText('Quantité reçue : Bordure T2').props.value).toBe('450');
+    await fireEvent.press(screen.getByText('Tout le reste est arrivé'));
+    expect(screen.getByLabelText('Quantité reçue : Grave concassée 0/31,5').props.value).toBe('80');
+    expect(screen.getByLabelText('Quantité reçue : Sable 0/4').props.value).toBe('30');
+  });
+
+  it('shows the orders of the worksite chosen, and says when there is none', async () => {
+    await render(<DeliveryScreen />);
+    expect(screen.queryByText('BC-2026-0011 · Bordures Monastir')).toBeNull();
+    await fireEvent.press(screen.getByText('Lotissement Les Oliviers'));
+    expect(screen.getByLabelText('Quantité reçue : Bordure T2')).toBeTruthy();
     expect(screen.queryByLabelText('Quantité reçue : Sable 0/4')).toBeNull();
+
+    await fireEvent.press(screen.getByText('Villa Ben Amor'));
+    expect(screen.getByText('Aucune commande attendue sur ce chantier.')).toBeTruthy();
   });
 
   it('photographs the note', async () => {
