@@ -18,7 +18,11 @@ export class UpdateOrganizationDto implements IUpdateOrganization {
   @MaxLength(160)
   legalName?: string | null;
 
-  @ApiPropertyOptional({ nullable: true, description: 'Matricule fiscal', example: '1234567/A/M/000' })
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Matricule fiscal. Stored without spaces, upper case (normalizeTaxId).',
+    example: '1234567/A/M/000',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(32)

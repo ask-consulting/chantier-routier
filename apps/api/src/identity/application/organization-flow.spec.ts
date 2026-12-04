@@ -58,7 +58,7 @@ describe('the company', () => {
     const after = await update.execute(
       new UpdateOrganizationCommand('org-a', {
         legalName: '  ELLOUZE Construction SARL ',
-        taxId: '1234567/A/M/000',
+        taxId: ' 1234567 a/m/000 ',
         address: '',
         currency: 'EUR',
       } as never),
@@ -68,7 +68,7 @@ describe('the company', () => {
       name: 'ELLOUZE construction',
       currency: 'TND',
       legalName: 'ELLOUZE Construction SARL',
-      taxId: '1234567/A/M/000',
+      taxId: '1234567A/M/000',
       address: null,
       phone: '+216 74 000 000',
     });

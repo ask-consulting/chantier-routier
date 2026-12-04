@@ -1,3 +1,4 @@
+import { normalizeTaxId } from '@chantia/shared';
 /** Tenant aggregate root. Owned by the identity context. */
 export class Organization {
   constructor(
@@ -32,7 +33,7 @@ export class Organization {
       props.createdAt,
       props.updatedAt,
       blankToNull(props.legalName),
-      blankToNull(props.taxId),
+      normalizeTaxId(props.taxId),
       blankToNull(props.address),
       blankToNull(props.phone),
       blankToNull(props.email),
