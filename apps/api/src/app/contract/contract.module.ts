@@ -2,10 +2,12 @@ import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '@shared/prisma/prisma.module';
 import {
+  CorrectQuantityHandler,
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
   GetQuantitiesHandler,
+  GetQuantityCorrectionsHandler,
   GetTaskContractItemsHandler,
   RecordQuantityHandler,
   SetTaskContractItemsHandler,
@@ -27,6 +29,8 @@ import { ContractController } from './presentation/contract.controller';
     SetTaskContractItemsHandler,
     RecordQuantityHandler,
     GetQuantitiesHandler,
+    CorrectQuantityHandler,
+    GetQuantityCorrectionsHandler,
     { provide: CONTRACT_PORT, useClass: ContractRepository },
   ],
 })

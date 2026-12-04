@@ -1134,7 +1134,8 @@
       "delivery_record": "يستلم السلعة",
       "contract_read": "يشوف جدول الأسعار (بلاش أسوام)",
       "contract_manage": "يتصرّف في جدول الأسعار وربطو بالمهام",
-      "quantity_record": "تسجيل الكميات المنجزة"
+      "quantity_record": "تسجيل الكميات المنجزة",
+      "quantity_correct": "يصلّح ولا يلغي الكميات المسجّلة"
     },
     "usersTitle": "المستعملين",
     "usersIntro": "كل دخول هو بروفيل، في الأوراش الكل ولا في اللي تختارهم. الشخص ينجم يكون عندو برشا.",
@@ -1264,7 +1265,15 @@
     "note": "ملاحظة",
     "record": "سجّل الكمية",
     "editItem": "بدّل الفصل {number}",
-    "removeItem": "افسخ الفصل {number}"
+    "removeItem": "افسخ الفصل {number}",
+    "correct": "صلّح",
+    "correctTitle": "صلّح التسجيل",
+    "saveCorrection": "سجّل التصليح",
+    "zeroCancels": "0 يلغي التسجيل: يبقى مشطوب.",
+    "reason": "السبب",
+    "pastCorrections": "التصليحات اللي فاتت",
+    "cancelled": "ملغى",
+    "corrected": "مصلّح"
   },
   "externals": {
     "title": "المتدخلين من برّا",

@@ -1,24 +1,25 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, IQuantityEntry, isSafeValue, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
   ContractItemMeasuredException,
-  ItemValueTooLargeException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
-import { quantityEntry } from '../domain/quantity-entry';
+import { quantityCorrection, quantityEntry } from '../domain/quantity-entry';
 import {
+  CorrectQuantityCommand,
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
   GetQuantitiesQuery,
+  GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
@@ -62,10 +63,8 @@ export class CreateContractItemHandler implements ICommandHandler<CreateContract
     if (data.unitPrice !== undefined && !withPrices) {
       throw new PriceWithoutBudgetException();
     }
+    // Within the schedule's bounds, any value adds up to the millime.
     const priced = { ...data, unitPrice: data.unitPrice ?? 0 };
-    if (!isSafeValue(priced.contractQuantity, priced.unitPrice)) {
-      throw new ItemValueTooLargeException();
-    }
     return item(await this.contract.createItem(organizationId, worksiteId, tidyNewItem(priced)), withPrices);
   }
 }
@@ -84,10 +83,7 @@ export class UpdateContractItemHandler implements ICommandHandler<UpdateContract
     if (data.unitPrice !== undefined && !prices) {
       throw new PriceWithoutBudgetException();
     }
-    const quantity = data.contractQuantity ?? existing.contractQuantity;
-    if (!isSafeValue(quantity, data.unitPrice ?? existing.unitPrice ?? 0)) {
-      throw new ItemValueTooLargeException();
-    }
+    // Within the schedule's bounds, any value adds up to the millime.
     // The past does not move: once measured, the price and the contract's
     // quantity change through an amendment. The words stay editable.
     const frozen = data.unitPrice !== undefined || data.contractQuantity !== undefined;
@@ -175,5 +171,39 @@ export class GetQuantitiesHandler implements IQueryHandler<GetQuantitiesQuery> {
 
   execute({ worksiteId, filter }: GetQuantitiesQuery): Promise<IQuantityEntry[]> {
     return this.contract.listQuantities(worksiteId, filter);
+  }
+}
+
+/**
+ * A recorded quantity, as it should have been — or cancelled, at 0 — with the
+ * reason, kept with what it said before. The task's progress follows. An item
+ * whose quantities are all cancelled stays measured: its price moves by an
+ * amendment, as before.
+ */
+@CommandHandler(CorrectQuantityCommand)
+export class CorrectQuantityHandler implements ICommandHandler<CorrectQuantityCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, entryId, corrector, data }: CorrectQuantityCommand): Promise<IQuantityEntry> {
+    const entry = await this.contract.findEntry(entryId);
+    if (!entry) {
+      throw new ResourceNotFoundException('QuantityEntry', entryId);
+    }
+    if (entry.worksiteCompleted) {
+      throw new WorksiteCompletedException();
+    }
+    return this.contract.correctQuantity(organizationId, entry, quantityCorrection(data, entry.worksiteStartsOn), corrector);
+  }
+}
+
+@QueryHandler(GetQuantityCorrectionsQuery)
+export class GetQuantityCorrectionsHandler implements IQueryHandler<GetQuantityCorrectionsQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ entryId }: GetQuantityCorrectionsQuery): Promise<IQuantityCorrection[]> {
+    if (!(await this.contract.findEntry(entryId))) {
+      throw new ResourceNotFoundException('QuantityEntry', entryId);
+    }
+    return this.contract.listCorrections(entryId);
   }
 }
