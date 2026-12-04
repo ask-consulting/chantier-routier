@@ -1,14 +1,16 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContractItemOrigin, IAccessGrant, IContractItem, ITaskContractItem, Permission } from '@chantia/shared';
+import { ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import {
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
+  GetQuantitiesHandler,
   GetTaskContractItemsHandler,
+  RecordQuantityHandler,
   SetTaskContractItemsHandler,
   UpdateContractItemHandler,
 } from '../application/contract.handlers';
@@ -16,17 +18,22 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetQuantitiesQuery,
   GetTaskContractItemsQuery,
+  RecordQuantityCommand,
   SetTaskContractItemsCommand,
   UpdateContractItemCommand,
 } from '../application/contract.messages';
 import {
   ContractItemInUseException,
+  ContractItemMeasuredException,
   DuplicateContractItemShareException,
+  InvalidQuantityEntryException,
   ItemValueTooLargeException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
+  WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractPort } from '../domain/contract.port';
 import { ContractController } from './contract.controller';
@@ -50,6 +57,7 @@ const item: IContractItem = {
   position: 1,
   allocated: 600,
   overAllocated: false,
+  done: 230,
 };
 const share: ITaskContractItem = {
   id: 's-1',
@@ -59,15 +67,39 @@ const share: ITaskContractItem = {
   label: 'Couche de base en grave concassée',
   unit: 'm3',
   plannedQuantity: 600,
+  done: 230,
   unitPrice: 42_000,
   plannedValue: 25_200_000,
+};
+
+const entry: IQuantityEntry = {
+  id: 'q-1',
+  worksiteId: 'ws-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  taskContractItemId: 's-1',
+  doneOn: '2026-12-04',
+  quantity: 230,
+  pkStartM: 1200,
+  pkEndM: 1650,
+  note: null,
+  enteredById: 'u-1',
+  createdAt: '2026-12-04T09:00:00.000Z',
+};
+const shareRef = {
+  id: 's-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  worksiteId: 'ws-1',
+  worksiteCompleted: false,
+  worksiteStartsOn: '2026-01-01',
 };
 
 const port = {
   listItems: vi.fn(async (..._args: unknown[]) => [item]),
   findItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
   createItem: vi.fn(async (..._args: unknown[]) => item),
-  updateItem: vi.fn(async (..._args: unknown[]) => item),
+  updateItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
   deleteItem: vi.fn(async (..._args: unknown[]): Promise<'deleted' | 'linked' | 'missing'> => 'deleted'),
   findTask: vi.fn(async (..._args: unknown[]): Promise<{ worksiteId: string; isLeaf: boolean } | null> => ({
     worksiteId: 'ws-1',
@@ -76,6 +108,9 @@ const port = {
   currentItemIds: vi.fn(async (..._args: unknown[]) => new Set(['ci-1'])),
   taskShares: vi.fn(async (..._args: unknown[]) => [share]),
   replaceShares: vi.fn(async (..._args: unknown[]) => [share]),
+  findShare: vi.fn(async (..._args: unknown[]): Promise<typeof shareRef | null> => shareRef),
+  recordQuantity: vi.fn(async (..._args: unknown[]) => entry),
+  listQuantities: vi.fn(async (..._args: unknown[]) => [entry]),
 } satisfies ContractPort;
 
 function controller(): ContractController {
@@ -86,6 +121,8 @@ function controller(): ContractController {
     [DeleteContractItemCommand, new DeleteContractItemHandler(port)],
     [GetTaskContractItemsQuery, new GetTaskContractItemsHandler(port)],
     [SetTaskContractItemsCommand, new SetTaskContractItemsHandler(port)],
+    [RecordQuantityCommand, new RecordQuantityHandler(port)],
+    [GetQuantitiesQuery, new GetQuantitiesHandler(port)],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   return new ContractController(bus as unknown as QueryBus, bus as unknown as CommandBus);
@@ -101,7 +138,7 @@ const shares = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600 }] };
 
 const itemRoutes = {
   list: (g: IAccessGrant) => controller().list(g, 'ws-1').then((items) => items[0]!),
-  update: (g: IAccessGrant) => controller().update(g, 'ci-1', { label: 'Grave 0/31,5' }),
+  update: (g: IAccessGrant) => controller().update('org-1', g, 'ci-1', { label: 'Grave 0/31,5' }),
 };
 const shareRoutes = {
   tasks: (g: IAccessGrant) => controller().tasks(g, 't-1').then((list) => list[0]!),
@@ -149,14 +186,14 @@ describe('ContractController — money', () => {
     const refused = controller().create('org-1', foreman, 'ws-1', newItem);
     await expect(refused).rejects.toBeInstanceOf(PriceWithoutBudgetException);
     await expect(refused).rejects.toMatchObject({ kind: 'forbidden' });
-    await expect(controller().update(foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
+    await expect(controller().update('org-1', foreman, 'ci-1', { label: 'Grave', unitPrice: 1 })).rejects.toBeInstanceOf(
       PriceWithoutBudgetException,
     );
     expect(port.createItem).not.toHaveBeenCalled();
     expect(port.updateItem).not.toHaveBeenCalled();
 
-    await controller().update(manager, 'ci-1', { unitPrice: 43_000 });
-    expect(port.updateItem.mock.calls[0]?.[1]).toEqual({ unitPrice: 43_000 });
+    await controller().update('org-1', manager, 'ci-1', { unitPrice: 43_000 });
+    expect(port.updateItem.mock.calls[0]?.[2]).toEqual({ unitPrice: 43_000 });
   });
 
   it('lets whoever may not see prices add an item, at 0 — a price to enter', async () => {
@@ -171,7 +208,7 @@ describe('ContractController — money', () => {
     await expect(controller().create('org-1', manager, 'ws-1', huge)).rejects.toBeInstanceOf(ItemValueTooLargeException);
     // The change is checked against what it leaves: the stored quantity, the new price.
     port.findItem.mockResolvedValueOnce({ ...item, contractQuantity: 99_999_999_999 });
-    await expect(controller().update(manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
+    await expect(controller().update('org-1', manager, 'ci-1', { unitPrice: 1_000_000_000_000 })).rejects.toBeInstanceOf(
       ItemValueTooLargeException,
     );
     expect(port.createItem).not.toHaveBeenCalled();
@@ -195,7 +232,7 @@ describe('ContractController — rules', () => {
 
   it('answers 404 on an item or a task that is not there', async () => {
     port.findItem.mockResolvedValueOnce(null);
-    await expect(controller().update(manager, 'x', { label: 'a' })).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(controller().update('org-1', manager, 'x', { label: 'a' })).rejects.toBeInstanceOf(ResourceNotFoundException);
     port.findTask.mockResolvedValueOnce(null);
     await expect(controller().tasks(manager, 'x')).rejects.toBeInstanceOf(ResourceNotFoundException);
     port.findTask.mockResolvedValueOnce(null);
@@ -220,7 +257,42 @@ describe('ContractController — rules', () => {
     expect(port.replaceShares).toHaveBeenCalledWith('org-1', 't-1', shares.items);
   });
 
+  it('freezes the price and the quantity of a measured item, never its words', async () => {
+    await controller().update('org-1', manager, 'ci-1', { label: 'Grave 0/31,5' });
+    expect(port.updateItem).toHaveBeenLastCalledWith('org-1', 'ci-1', { label: 'Grave 0/31,5' }, false);
+
+    port.updateItem.mockResolvedValueOnce(null);
+    await expect(controller().update('org-1', manager, 'ci-1', { contractQuantity: 2000 })).rejects.toBeInstanceOf(
+      ContractItemMeasuredException,
+    );
+    expect(port.updateItem).toHaveBeenLastCalledWith('org-1', 'ci-1', { contractQuantity: 2000 }, true);
+  });
+
+  it('records a quantity on a share, by who entered it; 404 on a share that is not there', async () => {
+    const done = { doneOn: '2026-12-04', quantity: 230, pkStartM: 1200, pkEndM: 1650 };
+    await expect(controller().record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
+    expect(port.recordQuantity).toHaveBeenCalledWith('org-1', shareRef, { ...done, note: null }, 'u-1');
+
+    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, pkEndM: 100 })).rejects.toBeInstanceOf(
+      InvalidQuantityEntryException,
+    );
+    port.findShare.mockResolvedValueOnce({ ...shareRef, worksiteCompleted: true });
+    await expect(controller().record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
+    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, doneOn: '2025-12-31' })).rejects.toBeInstanceOf(
+      InvalidQuantityEntryException,
+    );
+    port.findShare.mockResolvedValueOnce(null);
+    await expect(controller().record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('lists a worksite’s quantities, narrowed as asked', async () => {
+    await controller().quantities('ws-1', { contractItemId: 'ci-1' });
+    expect(port.listQuantities).toHaveBeenCalledWith('ws-1', { taskId: undefined, contractItemId: 'ci-1' });
+  });
+
   it.each([
+    ['record', Permission.QUANTITY_RECORD, 'taskContractItem'],
+    ['quantities', Permission.CONTRACT_READ, undefined],
     ['list', Permission.CONTRACT_READ, undefined],
     ['create', Permission.CONTRACT_MANAGE, undefined],
     ['update', Permission.CONTRACT_MANAGE, 'contractItem'],

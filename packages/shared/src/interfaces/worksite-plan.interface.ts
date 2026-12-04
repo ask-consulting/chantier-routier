@@ -10,6 +10,11 @@ export interface IWorksiteTask {
   plannedEnd: string | null;
   /** 0 to 100. Entered on the lowest lines, calculated on the others. */
   progress: number;
+  /**
+   * The line is linked to contract items: its progress comes from the
+   * quantities recorded, and is not entered by hand. Absent otherwise.
+   */
+  progressFromQuantities?: boolean;
   children: IWorksiteTask[];
 }
 

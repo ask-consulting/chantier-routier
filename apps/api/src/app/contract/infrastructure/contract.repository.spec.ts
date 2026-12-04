@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ContractItemNumberTakenException } from '../domain/contract.exceptions';
+import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
 import { ContractRepository } from './contract.repository';
 
 const decimal = (value: number) => new Prisma.Decimal(value);
@@ -19,10 +19,19 @@ const row = {
   deletedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
-  tasks: [{ plannedQuantity: decimal(600) }, { plannedQuantity: decimal(400.5) }],
+  tasks: [
+    { id: 's-1', plannedQuantity: decimal(600) },
+    { id: 's-2', plannedQuantity: decimal(400.5) },
+  ],
 };
 
-const tx = { taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn() } };
+const tx = {
+  taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
+  contractItem: { updateMany: vi.fn() },
+  quantityEntry: { create: vi.fn(), groupBy: vi.fn() },
+  worksiteTask: { updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
+};
 const prisma = {
   contractItem: {
     findMany: vi.fn(),
@@ -34,7 +43,8 @@ const prisma = {
     count: vi.fn(),
   },
   worksiteTask: { findFirst: vi.fn() },
-  taskContractItem: { findMany: vi.fn() },
+  taskContractItem: { findMany: vi.fn(), findFirst: vi.fn() },
+  quantityEntry: { groupBy: vi.fn(), findMany: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
 };
 const repository = new ContractRepository(prisma as unknown as TenantPrismaClient);
@@ -42,12 +52,31 @@ const repository = new ContractRepository(prisma as unknown as TenantPrismaClien
 const clash = (target: unknown) =>
   new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target } });
 
-beforeEach(() => vi.clearAllMocks());
+const measured = () =>
+  new Prisma.PrismaClientKnownRequestError('fk', {
+    code: 'P2003',
+    clientVersion: 'test',
+    meta: { constraint: 'fk_quantity_entries_task_contract_items' },
+  });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  prisma.quantityEntry.groupBy.mockResolvedValue([]);
+  tx.quantityEntry.groupBy.mockResolvedValue([]);
+  tx.taskContractItem.findMany.mockResolvedValue([]);
+});
 
 describe('ContractRepository', () => {
   it('values an item once and adds up how much the tasks share — over the contract, said', async () => {
     prisma.contractItem.findMany.mockResolvedValueOnce([row]);
+    prisma.quantityEntry.groupBy.mockResolvedValueOnce([
+      { taskContractItemId: 's-1', _sum: { quantity: decimal(200.25) } },
+      { taskContractItemId: 's-2', _sum: { quantity: decimal(30) } },
+    ]);
     const [item] = await repository.listItems('ws-1');
+
+    expect(item?.done).toBe(230.25);
+    expect(prisma.quantityEntry.groupBy.mock.calls[0]?.[0].where).toEqual({ taskContractItemId: { in: ['s-1', 's-2'] } });
 
     expect(item).toMatchObject({ unitPrice: 42_000, contractQuantity: 1000, contractValue: 42_000_000 });
     expect(item).toMatchObject({ allocated: 1000.5, overAllocated: true });
@@ -64,13 +93,92 @@ describe('ContractRepository', () => {
   });
 
   it('says a number is taken, by the index or by its columns — and nothing else', async () => {
-    prisma.contractItem.update.mockRejectedValueOnce(clash('uq_contract_items_worksite_id_number'));
-    await expect(repository.updateItem('ci-1', { number: '1' })).rejects.toBeInstanceOf(ContractItemNumberTakenException);
-    prisma.contractItem.update.mockRejectedValueOnce(clash(['worksite_id', 'number']));
-    await expect(repository.updateItem('ci-1', { number: '1' })).rejects.toBeInstanceOf(ContractItemNumberTakenException);
+    tx.contractItem.updateMany.mockRejectedValueOnce(clash('uq_contract_items_worksite_id_number'));
+    await expect(repository.updateItem('org-1', 'ci-1', { number: '1' }, false)).rejects.toBeInstanceOf(ContractItemNumberTakenException);
+    tx.contractItem.updateMany.mockRejectedValueOnce(clash(['worksite_id', 'number']));
+    await expect(repository.updateItem('org-1', 'ci-1', { number: '1' }, false)).rejects.toBeInstanceOf(ContractItemNumberTakenException);
     const other = clash(['id']);
-    prisma.contractItem.update.mockRejectedValueOnce(other);
-    await expect(repository.updateItem('ci-1', { number: '1' })).rejects.toBe(other);
+    tx.contractItem.updateMany.mockRejectedValueOnce(other);
+    await expect(repository.updateItem('org-1', 'ci-1', { number: '1' }, false)).rejects.toBe(other);
+  });
+
+  it('freezes a measured item’s price in the statement that writes it, and reweighs its tasks', async () => {
+    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(repository.updateItem('org-1', 'ci-1', { unitPrice: 5 }, true)).resolves.toBeNull();
+    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({
+      id: 'ci-1',
+      deletedAt: null,
+      tasks: { none: { entries: { some: {} } } },
+    });
+
+    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
+    tx.taskContractItem.findMany
+      .mockResolvedValueOnce([{ taskId: 't-2' }, { taskId: 't-1' }])
+      .mockResolvedValue([{ id: 's-1', plannedQuantity: decimal(10), contractItem: { unitPrice: 5n } }]);
+    tx.quantityEntry.groupBy.mockResolvedValue([{ taskContractItemId: 's-1', _sum: { quantity: decimal(4) } }]);
+    prisma.contractItem.findFirst.mockResolvedValueOnce({ ...row, tasks: [] });
+    await repository.updateItem('org-1', 'ci-1', { unitPrice: 5 }, true);
+
+    // Both tasks locked, in a fixed order, then written.
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.$queryRaw.mock.calls.map((call) => call[1])).toEqual(['t-1', 't-2']);
+    // Raw SQL: the company named, as the tenant filter does not reach it.
+    expect(tx.$queryRaw.mock.calls.every((call) => call[2] === 'org-1')).toBe(true);
+    expect((tx.$queryRaw.mock.calls[0]?.[0] as string[]).join('?')).toContain('"organization_id" = ?');
+    expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 40 } });
+  });
+
+  it('records a quantity and writes the task’s progress in the same transaction', async () => {
+    tx.quantityEntry.create.mockResolvedValueOnce({
+      id: 'q-1',
+      worksiteId: 'ws-1',
+      taskContractItemId: 's-1',
+      doneOn: new Date('2026-12-04T00:00:00Z'),
+      quantity: decimal(230),
+      pkStartM: 1200,
+      pkEndM: 1650,
+      note: null,
+      enteredById: 'u-1',
+      createdAt: new Date('2026-12-04T09:00:00Z'),
+      share: { taskId: 't-1', contractItemId: 'ci-1' },
+    });
+    tx.taskContractItem.findMany.mockResolvedValueOnce([
+      { id: 's-1', plannedQuantity: decimal(1000), contractItem: { unitPrice: 0n } },
+    ]);
+    tx.quantityEntry.groupBy.mockResolvedValueOnce([{ taskContractItemId: 's-1', _sum: { quantity: decimal(230) } }]);
+    const entry = await repository.recordQuantity(
+      'org-1',
+      { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null },
+      { doneOn: '2026-12-04', quantity: 230, pkStartM: 1200, pkEndM: 1650, note: null },
+      'u-1',
+    );
+
+    expect(entry).toMatchObject({ doneOn: '2026-12-04', quantity: 230, taskId: 't-1', pkStartM: 1200 });
+    expect(tx.quantityEntry.create.mock.calls[0]?.[0].data).toMatchObject({ worksiteId: 'ws-1', taskContractItemId: 's-1' });
+    expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 23 } });
+  });
+
+  it('leaves a progress with nothing to weigh as it was entered', async () => {
+    prisma.taskContractItem.findMany.mockResolvedValueOnce([]);
+    tx.taskContractItem.findMany.mockResolvedValueOnce([
+      { id: 's-1', plannedQuantity: decimal(0), contractItem: { unitPrice: 0n } },
+    ]);
+    await repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 0 }]);
+    expect(tx.worksiteTask.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses to drop a share that carries quantities', async () => {
+    tx.taskContractItem.deleteMany.mockRejectedValueOnce(measured());
+    await expect(repository.replaceShares('org-1', 't-1', [])).rejects.toBeInstanceOf(ShareMeasuredException);
+  });
+
+  it('narrows the worksite’s quantities to a task or an item', async () => {
+    prisma.quantityEntry.findMany.mockResolvedValueOnce([]);
+    await repository.listQuantities('ws-1', { taskId: 't-1' });
+    expect(prisma.quantityEntry.findMany.mock.calls[0]?.[0].where).toEqual({
+      worksiteId: 'ws-1',
+      share: { taskId: 't-1', contractItemId: undefined },
+    });
   });
 
   it('deletes in the one statement that checks no task is linked', async () => {

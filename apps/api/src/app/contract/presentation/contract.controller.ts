@@ -1,17 +1,25 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllows, IAccessGrant, IContractItem, ITaskContractItem, Permission } from '@chantia/shared';
+import { grantAllows, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetQuantitiesQuery,
   GetTaskContractItemsQuery,
+  RecordQuantityCommand,
   SetTaskContractItemsCommand,
   UpdateContractItemCommand,
 } from '../application/contract.messages';
-import { CreateContractItemDto, SetTaskContractItemsDto, UpdateContractItemDto } from './contract.dto';
+import {
+  CreateContractItemDto,
+  GetQuantitiesDto,
+  RecordQuantityDto,
+  SetTaskContractItemsDto,
+  UpdateContractItemDto,
+} from './contract.dto';
 
 const PRICES = 'Prices and values are money: withheld from a caller without `budget:read` on the worksite.';
 
@@ -59,14 +67,15 @@ export class ContractController {
   @RequirePermissions(Permission.CONTRACT_MANAGE)
   @ApiOperation({ summary: 'Change an item', description: `${PRICES} Changing the price needs it too.` })
   @ApiResponse({ status: 403, description: 'A price, without `budget:read` on the worksite' })
-  @ApiResponse({ status: 409, description: 'Another item of the worksite has this number' })
+  @ApiResponse({ status: 409, description: 'Another item has this number; or quantities are recorded and the price or quantity changes' })
   update(
+    @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateContractItemDto,
   ): Promise<IContractItem> {
     return this.commandBus.execute(
-      new UpdateContractItemCommand(id, dto, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      new UpdateContractItemCommand(organizationId, id, dto, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 
@@ -98,6 +107,7 @@ export class ContractController {
   @RequirePermissions(Permission.CONTRACT_MANAGE)
   @ApiOperation({ summary: 'Set every item a task covers', description: `Replaces the task's list. ${PRICES}` })
   @ApiResponse({ status: 400, description: 'Not a lowest line, an item twice, or an item of another worksite' })
+  @ApiResponse({ status: 409, description: 'An item taken off carries quantities' })
   link(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
@@ -108,6 +118,35 @@ export class ContractController {
       new SetTaskContractItemsCommand(organizationId, taskId, dto, (worksiteId) =>
         grantAllows(grant, Permission.BUDGET_READ, worksiteId),
       ),
+    );
+  }
+
+  @Post('task-contract-items/:id/quantities')
+  @WorksiteOf('taskContractItem')
+  @RequirePermissions(Permission.QUANTITY_RECORD)
+  @ApiOperation({
+    summary: 'Record a quantity done on a task’s share of an item',
+    description: 'Never changed afterwards. The task’s progress follows from its quantities.',
+  })
+  @ApiResponse({ status: 400, description: 'A day not done yet, a stretch with one end or in reverse' })
+  record(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) shareId: string,
+    @Body() dto: RecordQuantityDto,
+  ): Promise<IQuantityEntry> {
+    return this.commandBus.execute(new RecordQuantityCommand(organizationId, shareId, userId, dto));
+  }
+
+  @Get('worksites/:worksiteId/quantities')
+  @RequirePermissions(Permission.CONTRACT_READ)
+  @ApiOperation({ summary: 'The quantities recorded on a worksite, newest first (500 at most)' })
+  quantities(
+    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Query() query: GetQuantitiesDto,
+  ): Promise<IQuantityEntry[]> {
+    return this.queryBus.execute(
+      new GetQuantitiesQuery(worksiteId, { taskId: query.taskId, contractItemId: query.contractItemId }),
     );
   }
 }

@@ -130,6 +130,7 @@ describe('WorksitePlanRepository', () => {
         isControl: false,
         plannedStart: null,
         plannedEnd: null,
+        _count: { contractItems: 0 },
       },
       {
         id: 't',
@@ -139,15 +140,18 @@ describe('WorksitePlanRepository', () => {
         isControl: true,
         plannedStart: new Date('2026-02-01T00:00:00Z'),
         plannedEnd: new Date('2026-02-03T00:00:00Z'),
+        _count: { contractItems: 2 },
       },
     ]);
 
     const [phase] = await repository.findTree('ws');
+    expect(phase).toMatchObject({ progressFromQuantities: false });
 
     expect(phase?.children[0]).toMatchObject({
       id: 't',
       plannedStart: '2026-02-01',
       plannedEnd: '2026-02-03',
+      progressFromQuantities: true,
     });
   });
 
@@ -207,13 +211,19 @@ describe('WorksitePlanRepository', () => {
   it('deletes and moves by what the caller can see', async () => {
     await expect(repository.deleteAll('ws')).resolves.toBe(true);
     await repository.updateDates('t', '2026-01-01', '2026-01-02');
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
     await repository.updateProgress('t', 60);
 
     expect(worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
     expect(worksiteTask.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 't' });
     expect(worksiteTask.updateMany.mock.calls[1]?.[0]).toEqual({
-      where: { id: 't' },
+      where: { id: 't', contractItems: { none: {} } },
       data: { progress: 60 },
     });
+  });
+
+  it('writes no entered progress on a line linked to contract items, in the same statement', async () => {
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(repository.updateProgress('t', 60)).resolves.toBe(false);
   });
 });
