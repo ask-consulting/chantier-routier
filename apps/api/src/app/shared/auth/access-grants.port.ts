@@ -26,16 +26,53 @@ export interface AccessGrants {
 }
 
 /**
+ * A transaction in progress, opaque above infrastructure: a repository opens
+ * it — with Prisma — and the repositories it is handed to write in it. Nothing
+ * in between looks inside.
+ */
+export interface Transaction {
+  readonly __transaction: unique symbol;
+}
+
+/**
  * How identity keeps an account's accesses in step with its role, while the
  * role is still how an account is created: an invitation names one.
  */
 export const ACCESS_SYNC = Symbol('AccessSync');
 
 export interface AccessSync {
-  /** Gives the account its role's base profile — keeping the worksites it already had. */
-  fromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void>;
+  /**
+   * Gives the account its role's base profile — keeping the worksites it
+   * already had. Inside `tx` when given: part of a write under
+   * `keepingAnAdministrator`.
+   */
+  fromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void>;
   /** The account is gone: so are its accesses. */
-  forget(userId: string): Promise<void>;
+  forget(userId: string, tx?: Transaction): Promise<void>;
+  /**
+   * Runs `write` — anything that may take an administrator away: deactivating,
+   * deleting, changing a role or someone's accesses — in one transaction, with
+   * the company's administrators locked, and refuses it (`LastAdministrator`,
+   * rolled back) if the company had an active administrator and has none after.
+   * An administrator is an active account holding the administrator's profile:
+   * the role is not asked.
+   */
+  keepingAnAdministrator<T>(organizationId: string, write: (tx: Transaction) => Promise<T>): Promise<T>;
+  /**
+   * Only an administrator manages an administrator — deactivates, reactivates,
+   * deletes, changes one, resends or cancels their invitation — or makes
+   * somebody one, by role or by profile, an invitation included. `user:manage`
+   * held through another profile manages the other accounts.
+   * @param targetId null for an account not created yet.
+   * @throws when `actorId` holds no administrator's profile and the target does, or would.
+   */
+  assertMayManage(
+    actorId: string,
+    targetId: string | null,
+    grants?: { role?: UserRole; accesses?: readonly IUserAccess[] },
+    /** Read inside this transaction — under the lock — when given. */
+    tx?: Transaction,
+  ): Promise<void>;
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
