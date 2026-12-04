@@ -9,15 +9,15 @@ import { AppText, Badge } from '@/shared/ui/kit';
 /**
  * The « + » sheet: every way to add something to a worksite.
  *
- * The roll call, a photo and an expense have a screen; a delivery and a problem
- * are listed, marked « Bientôt » and disabled — the same promise as the web's
+ * The roll call, a photo, an expense and a delivery have a screen; a problem
+ * is listed, marked « Bientôt » and disabled — the same promise as the web's
  * sheet, kept honest the same way.
  */
-const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typeof Camera; href?: '/team' | '/publish' | '/expense' }[] = [
+const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typeof Camera; href?: '/team' | '/publish' | '/expense' | '/delivery' }[] = [
   { key: 'attendance', label: "Pointer l'équipe", hint: 'Qui est là ce matin', tone: 'info', Icon: UserCheck, href: '/team' },
   { key: 'photo', label: 'Photo du chantier', hint: 'Montrer où en sont les travaux', tone: 'success', Icon: Camera, href: '/publish' },
   { key: 'expense', label: 'Dépense', hint: 'Un achat, une facture', tone: 'signal', Icon: Receipt, href: '/expense' },
-  { key: 'delivery', label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier', tone: 'signal', Icon: Truck },
+  { key: 'delivery', label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier', tone: 'signal', Icon: Truck, href: '/delivery' },
   { key: 'problem', label: 'Signaler un problème', hint: 'Panne, retard, accident', tone: 'danger', Icon: TriangleAlert },
 ];
 
