@@ -711,7 +711,8 @@
     "emptyDescription": "Les bons de commande de ce chantier apparaîtront ici.",
     "status": {
       "ordered": "Commandée",
-      "cancelled": "Annulée"
+      "cancelled": "Annulée",
+      "closed": "Clôturée"
     },
     "orderedOnDate": "Commandée le {date}",
     "expectedOnDate": "attendue le {date}",
@@ -721,7 +722,33 @@
     "cancelDescription": "La commande garde son numéro. Dites pourquoi elle est annulée.",
     "keepOrder": "Garder",
     "cancelReason": "Motif",
-    "cancelFailed": "L’annulation a échoué."
+    "receive": "Réceptionner",
+    "receiveTitle": "Réception de {reference}",
+    "receiveDescription": "Comptez ce qui est arrivé. Une ligne laissée vide n’est pas arrivée.",
+    "receiveFailed": "La réception n’a pas pu être enregistrée.",
+    "deliveredOn": "Livré le",
+    "noteNumber": "N° du bon de livraison",
+    "orderedDelivered": "Commandé {ordered}, déjà livré {delivered}",
+    "deliveredQuantity": "livré {quantity} {unit}",
+    "receipt": {
+      "pending": "À livrer",
+      "partial": "Livrée en partie",
+      "complete": "Livrée",
+      "over": "Livrée en trop"
+    },
+    "closeOrder": "Clôturer la commande",
+    "closeTitle": "Clôturer {reference} ?",
+    "closeDescription": "Ce qui est arrivé reste enregistré ; le reste n’est plus attendu. Dites pourquoi.",
+    "closedBecause": "Clôturée : {reason}",
+    "endFailed": "L’opération a échoué.",
+    "errors": {
+      "orderNotOpen": "Cette commande n’est plus ouverte : rechargez la page.",
+      "orderDelivered": "Une livraison vient d’arriver : clôturez la commande plutôt que de l’annuler.",
+      "orderNotDelivered": "Rien n’est encore arrivé : annulez la commande plutôt que de la clôturer.",
+      "deliveredOn": "La date de livraison ne peut pas être après demain.",
+      "receivedLine": "Une ligne n’est pas valable : une quantité au-dessus de zéro, trois décimales au plus."
+    },
+    "allTheRest": "Tout le reste est arrivé"
   },
   "feed": {
     "title": "Fil d'activité",
