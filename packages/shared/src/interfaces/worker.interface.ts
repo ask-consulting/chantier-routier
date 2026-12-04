@@ -15,8 +15,12 @@ export interface IWorker {
   name: string;
   /** Trade or grade — `maçon`, `chef d'équipe`, `conducteur d'engin`. Free text. */
   qualification: string | null;
-  /** What an hour of this person costs the company. Feeds every labour cost. */
-  hourlyRate: number;
+  /**
+   * What an hour of this person costs the company. Feeds every labour cost.
+   * Absent without `budget:read` on every worksite: a rate is the company's
+   * money. `null` while still to be set — their days cost nothing until then.
+   */
+  hourlyRate?: number | null;
   /**
    * Still on the payroll.
    *
@@ -31,7 +35,8 @@ export interface IWorker {
 export interface ICreateWorker {
   name: string;
   qualification?: string | null;
-  hourlyRate: number;
+  /** Left out, still to be set. Needs `budget:read` on every worksite. */
+  hourlyRate?: number;
   active?: boolean;
 }
 

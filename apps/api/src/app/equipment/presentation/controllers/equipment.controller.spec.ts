@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
 import { AcquisitionMethod, baseGrant, UserRole } from '@chantia/shared';
@@ -129,5 +130,42 @@ describe('EquipmentController — requests', () => {
     expect((create as CreateEquipmentCommand).organizationId).toBe('org-1');
     expect(update).toBeInstanceOf(UpdateEquipmentCommand);
     expect(remove).toBeInstanceOf(DeleteEquipmentCommand);
+  });
+
+  it('gives a machine’s money only with budget:read on every worksite', async () => {
+    const { controller } = build();
+
+    const onOne = await controller.findOne(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), 'eq-1');
+    const wire = JSON.parse(JSON.stringify(onOne)) as Record<string, unknown>;
+    for (const money of ['purchasePrice', 'dailyRate', 'dailyCost', 'netBookValue', 'monthlyPayment']) {
+      expect(wire).not.toHaveProperty(money);
+    }
+    const [listed] = (await controller.findAll(baseGrant(UserRole.SITE_MANAGER, ['ws-1']), new GetEquipmentListDto()))
+      .items;
+    expect(JSON.parse(JSON.stringify(listed))).not.toHaveProperty('dailyCost');
+
+    const admin = await controller.findOne(baseGrant(UserRole.ADMIN, 'all'), 'eq-1');
+    expect(admin.dailyCost).toBeDefined();
+  });
+
+  it('lets only budget:manage on every worksite write a machine’s prices', async () => {
+    const { controller, commandBus } = build();
+    const onOne = baseGrant(UserRole.SITE_MANAGER, ['ws-1']);
+
+    await expect(controller.update(onOne, 'eq-1', { purchasePrice: 1 })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      controller.create('org-1', onOne, {
+        typeId: 'excavator',
+        designation: 'Pelle',
+        acquisitionMethod: AcquisitionMethod.CASH_PURCHASE,
+        acquisitionDate: '2026-01-15',
+        purchasePrice: 1,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(commandBus.execute).not.toHaveBeenCalled();
+
+    // A change with no money in it is not a price.
+    await controller.update(onOne, 'eq-1', { designation: 'Pelle CAT' });
+    expect(commandBus.execute).toHaveBeenCalledTimes(1);
   });
 });

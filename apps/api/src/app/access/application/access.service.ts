@@ -156,24 +156,10 @@ export class AccessService implements AccessGrants, AccessSync {
     if (callerId !== undefined) {
       await this.assertCallerActive(callerId);
     }
-    // An outside party holds it: it stays within their boundary, or it would
-    // give them what no invitation could.
-    if (
-      permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
-      (await this.repository.heldByOutsideParty(id))
-    ) {
-      throw new BeyondExternalBoundaryException();
-    }
-    if (
-      callerId !== undefined &&
-      (await this.repository.holdsProfile(callerId, id)) &&
-      !(await this.repository.holdsAdministratorProfile(callerId))
-    ) {
-      throw new OwnProfileException();
-    }
     const name = data.name.trim();
-    // Read, checked and written on the profile as it is with its row locked:
-    // what is « added » is reckoned on what is really there.
+    // Read, checked and written under the company's lock and the profile's
+    // row: what is « added », and who holds it, are what is really there —
+    // a profile being handed out meanwhile waits for this to finish.
     const saved = await this.repository.withProfileLocked(id, async (profile, tx) => {
       if (!profile) {
         throw new ResourceNotFoundException('AccessProfile', id);
@@ -196,7 +182,7 @@ export class AccessService implements AccessGrants, AccessSync {
       // give them what no invitation could.
       if (
         permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
-        (await this.repository.heldByOutsideParty(id))
+        (await this.repository.heldByOutsideParty(id, tx))
       ) {
         throw new BeyondExternalBoundaryException();
       }
@@ -272,8 +258,12 @@ export class AccessService implements AccessGrants, AccessSync {
     accesses: readonly IUserAccess[],
     options: { external?: boolean } = {},
   ): Promise<void> {
-    await this.check(accesses, options);
-    await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses));
+    // Under the company's lock, as every other change of who holds what: a
+    // profile widened meanwhile waits, or is read as it now is.
+    await this.keepingAnAdministrator(organizationId, async (tx) => {
+      await this.check(accesses, { ...options, tx });
+      await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses), tx);
+    });
     this.changed();
   }
 

@@ -6,6 +6,7 @@ import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-rep
 import {
   ExternalAccountFieldException,
   SelfTargetedActionException,
+  UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 import { UpdateUserHandler } from './update-user.handler';
@@ -66,7 +67,14 @@ function build(user: User, options: { actorIsAdmin?: boolean; underLock?: User }
     }),
   };
 
-  return { handler: new UpdateUserHandler(users, refreshTokens, access), users, refreshTokens, access };
+  const workers = { isCompanyWorker: vi.fn(async (id: string) => id === 'w-1') };
+
+  return {
+    handler: new UpdateUserHandler(users, refreshTokens, access, workers),
+    users,
+    refreshTokens,
+    access,
+  };
 }
 
 describe('UpdateUserHandler — acting on your own account', () => {
@@ -247,5 +255,19 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     await expect(
       deactivated.handler.execute(new UpdateUserCommand('me', { active: true }, 'me')),
     ).rejects.toBeInstanceOf(SelfTargetedActionException);
+  });
+
+  it('links an account to a worker of the company only', async () => {
+    const { handler, users } = build(aUser({ id: 'other', role: UserRole.WORKER }));
+
+    await expect(handler.execute(new UpdateUserCommand('other', { workerId: 'elsewhere' }, 'me'))).rejects.toBeInstanceOf(
+      UnknownWorkerException,
+    );
+    expect(users.change).not.toHaveBeenCalled();
+
+    await handler.execute(new UpdateUserCommand('other', { workerId: 'w-1' }, 'me'));
+    // Unlinking needs no check.
+    await handler.execute(new UpdateUserCommand('other', { workerId: null }, 'me'));
+    expect(users.change).toHaveBeenCalledTimes(2);
   });
 });

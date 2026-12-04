@@ -13,8 +13,14 @@ import { renderWithProviders } from '@/test/render';
 import { TaskTeam } from './task-team';
 
 let granted = new Set<Permission>();
+/** Whether what is granted holds on every worksite, or on this one only. */
+let everywhere = true;
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  // What is granted, on every worksite.
+  useAccessGrant: () => ({
+    accesses: [{ permissions: [...granted], allWorksites: everywhere, worksiteIds: everywhere ? [] : [ID] }],
+  }),
 }));
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -81,6 +87,7 @@ const team = {
 
 let mock: MockAdapter;
 beforeEach(() => {
+  everywhere = true;
   granted = new Set([
     Permission.WORKSITE_MANAGE,
     Permission.BUDGET_READ,
@@ -154,6 +161,26 @@ describe('TaskTeam', () => {
       workerId: 'w2',
       payMode: 'day',
     });
+  });
+
+  it('offers no default rate to whoever reads this worksite’s budget only: one is typed', async () => {
+    everywhere = false;
+    mock.onPost('/worksite-tasks/t/workers').reply(201, {});
+    renderWithProviders(<TaskTeam worksite={worksite} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Affecter à Fondations' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'Slim' });
+    fireEvent.change(within(dialog).getByLabelText('Ouvrier'), { target: { value: 'w2' } });
+
+    const field = within(dialog).getByLabelText(/Tarif journalier/) as HTMLInputElement;
+    expect(field.placeholder).toBe('');
+    const add = within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: '55' } });
+    fireEvent.click(add);
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ workerId: 'w2', payMode: 'day', rate: 55000 });
   });
 
   it('wants an amount for a lump sum, in millimes once sent', async () => {

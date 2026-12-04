@@ -65,12 +65,12 @@ export class TaskTeamRepository implements TaskTeamPort {
     return row ? { worksiteId: row.worksiteId, level: row.level as PlanNodeLevel } : null;
   }
 
-  async findActiveWorker(id: string): Promise<{ hourlyRate: number } | null> {
+  async findActiveWorker(id: string): Promise<{ hourlyRate: number | null } | null> {
     const row = await this.prisma.worker.findFirst({
       where: { id, active: true, deletedAt: null },
       select: { hourlyRate: true },
     });
-    return row ? { hourlyRate: Number(row.hourlyRate) } : null;
+    return row ? { hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) } : null;
   }
 
   async findTeam(worksiteId: string): Promise<ITaskTeam> {

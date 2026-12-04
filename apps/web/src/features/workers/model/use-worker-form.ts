@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { IWorker } from '@chantia/shared';
+import { grantAllowsCompanyWide, Permission, type IWorker } from '@chantia/shared';
+import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
@@ -27,7 +28,9 @@ function valuesOf(worker: IWorker | null): WorkerFormValues {
     ? {
         name: worker.name,
         qualification: worker.qualification ?? '',
-        hourlyRate: String(fromStoredAmount(worker.hourlyRate)),
+        // Absent for whoever does not read the budget everywhere, null while
+        // still to be set: blank either way.
+        hourlyRate: worker.hourlyRate == null ? '' : String(fromStoredAmount(worker.hourlyRate)),
         active: worker.active,
       }
     : { name: '', qualification: '', hourlyRate: '', active: true };
@@ -73,12 +76,17 @@ export function useWorkerForm(worker: IWorker | null = null) {
     update.reset();
   }, [worker, create, update]);
 
+  const grant = useAccessGrant();
+  // A rate is the company's money: set by whoever reads the budget everywhere.
+  // Anybody else adds or edits the person, and the rate stays as it is — still
+  // to be set, for a new one.
+  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
   const parsedRate = Number(values.hourlyRate);
-  const isComplete =
-    values.name.trim().length > 0 &&
-    values.hourlyRate.trim().length > 0 &&
-    Number.isFinite(parsedRate) &&
-    parsedRate > 0;
+  const rateBlank = !maySetRate || values.hourlyRate.trim().length === 0;
+  // Blank is « unchanged » on an edit, « still to be set » on a creation by
+  // somebody who may not set it; whoever may, gives one to a new worker.
+  const rateOk = rateBlank ? isEditing || !maySetRate : Number.isFinite(parsedRate) && parsedRate > 0;
+  const isComplete = values.name.trim().length > 0 && rateOk;
 
   /**
    * Returns whether it worked, so the drawer knows to close — there is no
@@ -94,7 +102,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
     const payload = {
       name: values.name.trim(),
       qualification: values.qualification.trim() || null,
-      hourlyRate: toStoredAmount(parsedRate),
+      ...(rateBlank ? {} : { hourlyRate: toStoredAmount(parsedRate) }),
       active: values.active,
     };
 
@@ -111,7 +119,7 @@ export function useWorkerForm(worker: IWorker | null = null) {
     }
   }
 
-  return { values, setValue, reset, submit, isComplete, pending, error, isEditing };
+  return { values, setValue, reset, submit, isComplete, pending, error, isEditing, maySetRate };
 }
 
 function toErrorKey(caught: unknown): WorkerErrorKey {

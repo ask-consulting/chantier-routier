@@ -2,6 +2,7 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -15,6 +16,7 @@ import {
 import {
   ExternalAccountFieldException,
   SelfTargetedActionException,
+  UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
@@ -26,6 +28,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT)
     private readonly refreshTokens: RefreshTokenRepositoryPort,
     @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+    @Inject(WORKER_LOOKUP) private readonly workers: WorkerLookup,
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
@@ -58,6 +61,9 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     }
     if (user.kind === UserKind.EXTERNAL && data.workerId) {
       throw new ExternalAccountFieldException('workerId');
+    }
+    if (data.workerId && !(await this.workers.isCompanyWorker(data.workerId))) {
+      throw new UnknownWorkerException();
     }
 
     // Only an administrator manages an administrator, or makes one — checked
