@@ -131,3 +131,23 @@ export class WeakPasswordException extends DomainException {
     super(errors[0]?.message ?? 'Password does not meet the security policy', errors);
   }
 }
+
+/** An outside party is invited onto named worksites: it comes with its accesses, never a role. */
+export class ExternalWithoutAccessException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'An outside party is invited with its accesses, on named worksites';
+    super(message, [{ field: 'accesses', code: 'access.errors.externalWithoutAccess', message }]);
+  }
+}
+
+/** An outside party has no staff role and no worker record: those are the company's people. */
+export class ExternalAccountFieldException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: 'role' | 'workerId') {
+    const message = 'Not for an outside party';
+    super(message, [{ field, code: 'access.errors.notForExternal', message }]);
+  }
+}

@@ -12,7 +12,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-import { ICreateUser, IUserAccess, Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, ICreateUser, IUserAccess, Locale, UserRole } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
 /** A profile on every worksite, or on these. */
@@ -76,6 +76,16 @@ export class InviteUserDto implements ICreateUser {
   @ValidateNested({ each: true })
   @Type(() => InvitedAccessDto)
   accesses?: InvitedAccessDto[];
+
+  @ApiPropertyOptional({
+    enum: ExternalRole,
+    description:
+      'An outside party (client, engineer, inspector, laboratory): `accesses` is then required, on named ' +
+      'worksites, within the outside profiles; `role` and `workerId` are ignored',
+  })
+  @IsEnum(ExternalRole)
+  @IsOptional()
+  externalRole?: ExternalRole;
 
   @ApiPropertyOptional({ nullable: true, description: 'Links the account to an existing worker record' })
   @IsUuid()

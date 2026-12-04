@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { needsWorksite, Permission, type IAccessProfile, type IUser, type IUserAccess } from '@chantia/shared';
+import {
+  needsWorksite,
+  Permission,
+  UserKind,
+  type IAccessProfile,
+  type IUser,
+  type IUserAccess,
+} from '@chantia/shared';
 import {
   Alert,
   Avatar,
@@ -181,7 +188,7 @@ function AccessesEditor({
  * Turning an account off or back on, said plainly first: off, the person is
  * out at once and what they recorded keeps their name; nothing is deleted.
  */
-function ActivationDialog({ user, onClose }: { user: IUser; onClose: () => void }) {
+export function ActivationDialog({ user, onClose }: { user: IUser; onClose: () => void }) {
   const t = useTranslations('access');
   const activation = useSetUserActive();
   const name = `${user.firstName} ${user.lastName}`;
@@ -246,7 +253,12 @@ export function UsersPage() {
   const accessesOf = (userId: string) =>
     accesses.data?.find((entry) => entry.userId === userId)?.accesses ?? [];
   const pending = users.isPending || accesses.isPending || profiles.isPending;
-  const shown = filterUsers(users.data ?? [], accessesOf, filters);
+  // The company's own people: outside parties have their own page (Intervenants).
+  const shown = filterUsers(
+    (users.data ?? []).filter((user) => user.kind !== UserKind.EXTERNAL),
+    accessesOf,
+    filters,
+  );
 
   return (
     <section className="flex flex-col gap-section">

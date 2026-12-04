@@ -1,4 +1,10 @@
-import { PERMISSION_CATALOG, type Permission, type PermissionScope } from '@chantia/shared';
+import {
+  EXTERNAL_PERMISSIONS,
+  PERMISSION_CATALOG,
+  type IAccessProfile,
+  type Permission,
+  type PermissionScope,
+} from '@chantia/shared';
 
 /** The message key of a permission: `worksite:read` → `worksite_read`. */
 export const permissionKey = (permission: Permission): string => permission.replace(/[:-]/g, '_');
@@ -78,3 +84,17 @@ export function filterUsers<U extends { id: string; firstName: string; lastName:
     );
   });
 }
+
+/** A profile an outside party may hold: not the administrator's, and nothing beyond the boundary. */
+export function fitsOutsideParty(profile: Pick<IAccessProfile, 'isAdmin' | 'permissions'>): boolean {
+  return (
+    !profile.isAdmin &&
+    profile.permissions.length > 0 &&
+    profile.permissions.every((permission) => EXTERNAL_PERMISSIONS.has(permission))
+  );
+}
+
+/** The profile offered when the company has none an outside party may hold yet. */
+export const OUTSIDE_READER_PROFILE = {
+  permissions: [...EXTERNAL_PERMISSIONS],
+} as const;

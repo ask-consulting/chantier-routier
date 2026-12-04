@@ -107,11 +107,19 @@ export class GetWorksiteMembersHandler implements IQueryHandler<GetWorksiteMembe
     @Inject(WORKSITE_TEAM_PORT) private readonly team: WorksiteTeamPort,
   ) {}
 
-  async execute({ worksiteId }: GetWorksiteMembersQuery): Promise<IWorksiteMember[]> {
+  async execute({ worksiteId, forOutsideParty }: GetWorksiteMembersQuery): Promise<IWorksiteMember[]> {
     if (!(await this.plans.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
-    return this.team.listMembers(worksiteId);
+    if (!forOutsideParty) {
+      return this.team.listMembers(worksiteId);
+    }
+    // An outside party sees the company's people by name, and the name of
+    // what they do — not how the company files its profiles, and not the
+    // other outside parties.
+    return (await this.team.listMembers(worksiteId, { staffOnly: true })).map(
+      ({ profileId: _profileId, ...member }) => member,
+    );
   }
 }
 
