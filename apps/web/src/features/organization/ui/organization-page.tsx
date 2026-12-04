@@ -105,7 +105,7 @@ function Assistant({ organization, editable }: { organization: IOrganization; ed
           <summary className="cursor-pointer font-medium">{t('assistant.history')}</summary>
           <ul className="mt-2 flex flex-col gap-1">
             {history.data?.map((consent) => (
-              <li key={consent.at} className="text-fg-muted">
+              <li key={consent.id} className="text-fg-muted">
                 {t(consent.enabled ? 'assistant.turnedOn' : 'assistant.turnedOff', { by: consent.by, when: when(consent.at) })}
               </li>
             ))}

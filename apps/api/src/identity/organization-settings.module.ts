@@ -1,6 +1,5 @@
 import { Global, Module } from '@nestjs/common';
 import { ORGANIZATION_SETTINGS } from '@shared/organization/organization-settings.port';
-import { ASSISTANT_CONSENT_REPOSITORY_PORT } from './domain/ports/assistant-consent-repository.port';
 import { IdentityPrismaService } from './infrastructure/persistence/identity-prisma.service';
 import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
 
@@ -10,12 +9,13 @@ import { AssistantConsentRepository } from './infrastructure/repositories/assist
  */
 @Global()
 @Module({
+  // Only the question is exported: writing a consent stays identity's own
+  // (its module wires the same repository under its port).
   providers: [
     IdentityPrismaService,
     AssistantConsentRepository,
-    { provide: ASSISTANT_CONSENT_REPOSITORY_PORT, useExisting: AssistantConsentRepository },
     { provide: ORGANIZATION_SETTINGS, useExisting: AssistantConsentRepository },
   ],
-  exports: [ASSISTANT_CONSENT_REPOSITORY_PORT, ORGANIZATION_SETTINGS],
+  exports: [ORGANIZATION_SETTINGS],
 })
 export class OrganizationSettingsModule {}

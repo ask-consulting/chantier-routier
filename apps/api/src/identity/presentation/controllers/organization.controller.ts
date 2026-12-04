@@ -55,7 +55,7 @@ export class OrganizationController {
   @Get('assistant/history')
   @RequirePermissions(Permission.ORGANIZATION_READ)
   @ApiOperation({ summary: 'Who turned the AI assistant on or off, and when — newest first' })
-  history(): Promise<IAssistantConsent[]> {
-    return this.queryBus.execute(new GetAssistantHistoryQuery());
+  history(@CurrentUser('organizationId') organizationId: string): Promise<IAssistantConsent[]> {
+    return this.queryBus.execute(new GetAssistantHistoryQuery(organizationId));
   }
 }

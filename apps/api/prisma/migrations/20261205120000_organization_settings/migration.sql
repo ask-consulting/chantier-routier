@@ -15,13 +15,13 @@ CREATE TABLE "identity"."assistant_consents" (
     "enabled" BOOLEAN NOT NULL,
     "by_id" UUID,
     "by_name" TEXT NOT NULL,
-    "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "pk_assistant_consents" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
-CREATE INDEX "ix_assistant_consents_organization_id_at" ON "identity"."assistant_consents"("organization_id", "at");
+CREATE INDEX "ix_assistant_consents_organization_id_created_at" ON "identity"."assistant_consents"("organization_id", "created_at");
 
 -- AddForeignKey
 ALTER TABLE "identity"."assistant_consents" ADD CONSTRAINT "fk_assistant_consents_organizations" FOREIGN KEY ("organization_id") REFERENCES "identity"."organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;

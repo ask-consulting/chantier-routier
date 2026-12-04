@@ -87,7 +87,7 @@ describe('OrganizationPage', () => {
       assistant: { enabled: true, since: '2026-12-05T09:00:00.000Z', by: 'A' },
     });
     api.onGet('/organization/assistant/history').reply(200, [
-      { enabled: true, at: '2026-12-05T09:00:00.000Z', by: 'A' },
+      { id: 'c1', enabled: true, at: '2026-12-05T09:00:00.000Z', by: 'A' },
     ]);
     api.onPut('/organization/assistant').reply(200, ORG);
     renderWithProviders(<OrganizationPage />);

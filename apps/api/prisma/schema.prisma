@@ -1239,12 +1239,12 @@ model AssistantConsent {
   enabled        Boolean
   byId           String?  @map("by_id") @db.Uuid
   byName         String   @map("by_name")
-  at             DateTime @default(now())
+  createdAt      DateTime @default(now()) @map("created_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_assistant_consents_organizations")
   by           User?        @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_assistant_consents_app_users")
 
-  @@index([organizationId, at], map: "ix_assistant_consents_organization_id_at")
+  @@index([organizationId, createdAt], map: "ix_assistant_consents_organization_id_created_at")
   @@map("assistant_consents")
   @@schema("identity")
 }

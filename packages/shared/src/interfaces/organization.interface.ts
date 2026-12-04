@@ -1,5 +1,6 @@
 /** Who turned the AI assistant on or off, and when. */
 export interface IAssistantConsent {
+  id: string;
   enabled: boolean;
   at: string;
   /** The name as it was then: the account may be gone. */

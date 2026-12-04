@@ -3,6 +3,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { Organization } from '../domain/entities/organization.entity';
 import {
   GetAssistantHistoryHandler,
+  GetAssistantHistoryQuery,
   GetOrganizationHandler,
   GetOrganizationQuery,
   SetAssistantCommand,
@@ -87,6 +88,8 @@ describe('the assistant', () => {
     const view = await set.execute(new SetAssistantCommand('org-a', 'u1', true));
 
     expect(consents.add).toHaveBeenCalledWith({ organizationId: 'org-a', enabled: true, byId: 'u1', byName: 'Abdellatif E.' });
+    // The company is named in every read of the consent.
+    expect(consents.latest).toHaveBeenCalledWith('org-a');
     expect(view.assistant).toEqual({ enabled: true, since: '2026-12-05T09:00:00.000Z', by: 'Abdellatif E.' });
   });
 
@@ -112,6 +115,7 @@ describe('the assistant', () => {
 
   it('lists the history, newest first', async () => {
     consents.history.mockResolvedValue([{ enabled: false, at: 'b', by: 'B' }, { enabled: true, at: 'a', by: 'A' }]);
-    await expect(new GetAssistantHistoryHandler(consents).execute()).resolves.toHaveLength(2);
+    await expect(new GetAssistantHistoryHandler(consents).execute(new GetAssistantHistoryQuery('org-a'))).resolves.toHaveLength(2);
+    expect(consents.history).toHaveBeenCalledWith('org-a');
   });
 });

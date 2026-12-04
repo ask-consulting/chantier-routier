@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { ISetAssistant, IUpdateOrganization } from '@chantia/shared';
 
 /** Absent: unchanged. `null` or empty: cleared. The currency is not here, on purpose. */
@@ -7,7 +7,8 @@ export class UpdateOrganizationDto implements IUpdateOrganization {
   @ApiPropertyOptional({ example: 'ELLOUZE construction' })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
+  // Blanks are not a name: the entity trims, so « » would store nothing.
+  @Matches(/\S/)
   @MaxLength(120)
   name?: string;
 

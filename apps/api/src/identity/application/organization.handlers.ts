@@ -33,7 +33,9 @@ export class SetAssistantCommand {
   ) {}
 }
 
-export class GetAssistantHistoryQuery {}
+export class GetAssistantHistoryQuery {
+  constructor(public readonly organizationId: string) {}
+}
 
 function toView(organization: Organization, consent: IAssistantConsent | null): IOrganization {
   return {
@@ -66,7 +68,7 @@ abstract class WithOrganization {
   }
 
   protected async view(organization: Organization): Promise<IOrganization> {
-    return toView(organization, await this.consents.latest());
+    return toView(organization, await this.consents.latest(organization.id));
   }
 }
 
@@ -119,7 +121,7 @@ export class SetAssistantHandler extends WithOrganization implements ICommandHan
 
   async execute({ organizationId, userId, enabled }: SetAssistantCommand): Promise<IOrganization> {
     const organization = await this.load(organizationId);
-    const current = (await this.consents.latest())?.enabled ?? false;
+    const current = (await this.consents.latest(organizationId))?.enabled ?? false;
     if (current !== enabled) {
       const user = await this.users.findById(userId);
       await this.consents.add({
@@ -139,7 +141,7 @@ export class GetAssistantHistoryHandler implements IQueryHandler<GetAssistantHis
     @Inject(ASSISTANT_CONSENT_REPOSITORY_PORT) private readonly consents: AssistantConsentRepositoryPort,
   ) {}
 
-  execute(): Promise<IAssistantConsent[]> {
-    return this.consents.history();
+  execute({ organizationId }: GetAssistantHistoryQuery): Promise<IAssistantConsent[]> {
+    return this.consents.history(organizationId);
   }
 }

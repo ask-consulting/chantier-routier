@@ -24,6 +24,8 @@ import { InvitationIssuer } from './application/services/invitation-issuer.servi
 import { SessionIssuer } from './application/services/session-issuer.service';
 import identityConfig from './config/identity.config';
 import { INVITATION_REPOSITORY_PORT } from './domain/ports/invitation-repository.port';
+import { ASSISTANT_CONSENT_REPOSITORY_PORT } from './domain/ports/assistant-consent-repository.port';
+import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
 import { ORGANIZATION_REPOSITORY_PORT } from './domain/ports/organization-repository.port';
 import { PASSWORD_HASHER_PORT } from './domain/ports/password-hasher.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT } from './domain/ports/refresh-token-repository.port';
@@ -88,6 +90,7 @@ const Adapters = [
   { provide: ORGANIZATION_REPOSITORY_PORT, useClass: OrganizationRepository },
   { provide: REFRESH_TOKEN_REPOSITORY_PORT, useClass: RefreshTokenRepository },
   { provide: INVITATION_REPOSITORY_PORT, useClass: InvitationRepository },
+  { provide: ASSISTANT_CONSENT_REPOSITORY_PORT, useClass: AssistantConsentRepository },
   { provide: PASSWORD_HASHER_PORT, useClass: ScryptPasswordHasher },
   { provide: TOKEN_ISSUER_PORT, useClass: JwtTokenIssuer },
 ];

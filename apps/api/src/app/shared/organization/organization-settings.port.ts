@@ -9,8 +9,10 @@ export const ORGANIZATION_SETTINGS = Symbol('OrganizationSettings');
 
 export interface OrganizationSettings {
   /**
-   * Whether the caller's company has the assistant on. Every AI function asks
-   * before sending anything to the provider.
+   * Whether that company has the assistant on. Every AI function asks before
+   * sending anything to the provider — named explicitly, not taken from the
+   * request: a job in the background has no request, and knows its company.
+   * No company, no consent: the answer is then `false`.
    */
-  assistantEnabled(): Promise<boolean>;
+  assistantEnabled(organizationId: string): Promise<boolean>;
 }

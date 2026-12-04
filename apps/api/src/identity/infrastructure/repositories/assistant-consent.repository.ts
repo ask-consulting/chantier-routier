@@ -4,24 +4,38 @@ import { OrganizationSettings } from '@shared/organization/organization-settings
 import { AssistantConsentRepositoryPort } from '../../domain/ports/assistant-consent-repository.port';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 
-const toConsent = (row: { enabled: boolean; at: Date; byName: string }): IAssistantConsent => ({
+const toConsent = (row: { id: string; enabled: boolean; createdAt: Date; byName: string }): IAssistantConsent => ({
+  id: row.id,
   enabled: row.enabled,
-  at: row.at.toISOString(),
+  at: row.createdAt.toISOString(),
   by: row.byName,
 });
 
-/** Also the answer to « is the assistant on? » for the rest of the API. */
+/** Newest first; two rows of the same millisecond still in a fixed order. */
+const NEWEST_FIRST = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+
+/**
+ * Also the answer to « is the assistant on? » for the rest of the API. The
+ * company is always in the `where`, besides the tenant layer.
+ */
 @Injectable()
 export class AssistantConsentRepository implements AssistantConsentRepositoryPort, OrganizationSettings {
   constructor(private readonly prisma: IdentityPrismaService) {}
 
-  async latest(): Promise<IAssistantConsent | null> {
-    const row = await this.prisma.assistantConsent.findFirst({ orderBy: { at: 'desc' } });
+  async latest(organizationId: string): Promise<IAssistantConsent | null> {
+    const row = await this.prisma.assistantConsent.findFirst({
+      where: { organizationId },
+      orderBy: NEWEST_FIRST,
+    });
     return row ? toConsent(row) : null;
   }
 
-  async history(): Promise<IAssistantConsent[]> {
-    const rows = await this.prisma.assistantConsent.findMany({ orderBy: { at: 'desc' }, take: 100 });
+  async history(organizationId: string): Promise<IAssistantConsent[]> {
+    const rows = await this.prisma.assistantConsent.findMany({
+      where: { organizationId },
+      orderBy: NEWEST_FIRST,
+      take: 100,
+    });
     return rows.map(toConsent);
   }
 
@@ -34,7 +48,11 @@ export class AssistantConsentRepository implements AssistantConsentRepositoryPor
     return toConsent(await this.prisma.assistantConsent.create({ data: consent }));
   }
 
-  async assistantEnabled(): Promise<boolean> {
-    return (await this.latest())?.enabled ?? false;
+  /** Fails closed: no company named, no consent. */
+  async assistantEnabled(organizationId: string): Promise<boolean> {
+    if (!organizationId) {
+      return false;
+    }
+    return (await this.latest(organizationId))?.enabled ?? false;
   }
 }
