@@ -15,15 +15,18 @@ export class CreateWorkerDto implements ICreateWorker {
   @IsOptional()
   qualification?: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 18.5,
-    description: 'Cost of one hour, in the organization’s currency. Feeds every labour cost.',
+    description:
+      'Cost of one hour, in the organization’s currency. Feeds every labour cost. Left out, ' +
+      'it is still to be set. Sending it needs `budget:read` on every worksite.',
   })
   // Positive rather than merely a number: a rate of zero silently makes somebody
   // free, which is never true and would pass unnoticed in a cost report.
   @IsMoney()
   @IsPositive()
-  hourlyRate: number;
+  @IsOptional()
+  hourlyRate?: number;
 
   @ApiPropertyOptional({ default: true })
   @IsBoolean()

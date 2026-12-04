@@ -2,6 +2,9 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
   defaultTaskRate,
+  grantAllows,
+  grantAllowsCompanyWide,
+  IAccessGrant,
   IChangeRate,
   isoDay,
   isValidEffectiveDate,
@@ -9,6 +12,8 @@ import {
   ITaskTeam,
   ITaskWorker,
   IWorksiteWorker,
+  PayMode,
+  Permission,
   PlanNodeLevel,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -20,6 +25,8 @@ import {
   TaskRateRequiredException,
   WorkerNotAvailableException,
   RateChangeInPastException,
+  RateToSetException,
+  TeamRateWithoutBudgetException,
   WorksitePayModeException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import {
@@ -56,6 +63,42 @@ async function assignableTask(team: TaskTeamPort, taskId: string) {
   return task;
 }
 
+/**
+ * What a team's rate is to the caller. Given on a line, it is that worksite's
+ * money: `budget:read` there. Copied from the worker's file, it would tell the
+ * company's rate: only for whoever reads the budget on every worksite —
+ * anybody else gives one, or is asked to.
+ */
+function teamRate(
+  grant: IAccessGrant,
+  worksiteId: string,
+  payMode: PayMode,
+  given: number | undefined,
+  fileRate: number | null,
+): { rate: number | null; seesRate: boolean } {
+  const seesRate = grantAllows(grant, Permission.BUDGET_READ, worksiteId);
+  if (given !== undefined && given !== null) {
+    if (!seesRate) {
+      throw new TeamRateWithoutBudgetException();
+    }
+    return { rate: given, seesRate };
+  }
+  const fromFile =
+    fileRate !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ)
+      ? defaultTaskRate(payMode, fileRate)
+      : null;
+  return { rate: fromFile, seesRate };
+}
+
+/** The line as the caller may see it: without its rate, unless they read that budget. */
+function shown<T extends { rate?: number }>(line: T, seesRate: boolean): T {
+  if (seesRate) {
+    return line;
+  }
+  const { rate: _money, ...rest } = line;
+  return rest as T;
+}
+
 @QueryHandler(GetTaskTeamQuery)
 export class GetTaskTeamHandler implements IQueryHandler<GetTaskTeamQuery> {
   constructor(
@@ -90,9 +133,10 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
     organizationId,
     taskId,
     data,
+    grant,
     changedById,
   }: AssignTaskWorkerCommand): Promise<ITaskWorker> {
-    await assignableTask(this.team, taskId);
+    const task = await assignableTask(this.team, taskId);
     const worker = await this.team.findActiveWorker(data.workerId);
     if (!worker) {
       throw new WorkerNotAvailableException();
@@ -100,11 +144,12 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
     if (await this.team.isWorkerOnTask(taskId, data.workerId)) {
       throw new AlreadyOnTaskException('workerId');
     }
-    const rate = data.rate ?? defaultTaskRate(data.payMode, worker.hourlyRate);
+    const { rate, seesRate } = teamRate(grant, task.worksiteId, data.payMode, data.rate, worker.hourlyRate);
     if (rate === null) {
-      throw new TaskRateRequiredException();
+      // By the task there is never a default; otherwise, none the caller may use.
+      throw data.payMode === PayMode.TASK ? new TaskRateRequiredException() : new RateToSetException();
     }
-    return this.team.addWorker({
+    const line = await this.team.addWorker({
       organizationId,
       taskId,
       workerId: data.workerId,
@@ -112,6 +157,7 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
       rate,
       changedById,
     });
+    return shown(line, seesRate);
   }
 }
 
@@ -175,6 +221,7 @@ export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksi
     organizationId,
     worksiteId,
     data,
+    grant,
     changedById,
   }: AttachWorksiteWorkerCommand): Promise<IWorksiteWorker> {
     if (!(await this.plans.findPeriod(worksiteId))) {
@@ -190,15 +237,19 @@ export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksi
     if (await this.team.isWorkerOnWorksite(worksiteId, data.workerId)) {
       throw new AlreadyOnWorksiteException();
     }
-    return this.team.attachWorker({
+    const { rate, seesRate } = teamRate(grant, worksiteId, data.payMode, data.rate, worker.hourlyRate);
+    if (rate === null) {
+      throw new RateToSetException();
+    }
+    const line = await this.team.attachWorker({
       organizationId,
       worksiteId,
       workerId: data.workerId,
       payMode: data.payMode,
-      // By the day or the hour, the default always exists.
-      rate: data.rate ?? defaultTaskRate(data.payMode, worker.hourlyRate)!,
+      rate,
       changedById,
     });
+    return shown(line, seesRate);
   }
 }
 

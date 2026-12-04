@@ -1,7 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IRateChange, Permission } from '@chantia/shared';
+import { grantAllowsCompanyWide, IAccessGrant, IRateChange, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { GetWorkerRateHistoryQuery } from '../../application/queries/get-worker-rate-history.query';
 import { SearchResult } from '@shared/domain/search.types';
@@ -17,6 +29,7 @@ import { PaginatedWorkerResponseDto } from '../dto/paginated-worker-response.dto
 import { UpdateWorkerDto } from '../dto/update-worker.dto';
 import { WorkerResponseDto } from '../dto/worker-response.dto';
 import { UuidPipe } from '@shared/validation/uuid';
+import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without-budget.exception';
 
 /**
  * The payroll: the people whose hours cost money, whether or not they can sign
@@ -27,6 +40,16 @@ import { UuidPipe } from '@shared/validation/uuid';
  * organization from the verified token (see docs/09-multi-tenant.md). Only the
  * creation names it, because the row itself has to hold one.
  */
+/** A worker's rate is the company's money: read with `budget:read` on every worksite. */
+const money = (grant: IAccessGrant) => ({ includeMoney: grantAllowsCompanyWide(grant, Permission.BUDGET_READ) });
+
+/** Writing a rate takes reading it: a creation always does, an update when it sends one. */
+function assertMaySetRate(grant: IAccessGrant, hourlyRate: number | undefined): void {
+  if (hourlyRate !== undefined && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
+    throw new RateWithoutBudgetException();
+  }
+}
+
 @ApiTags('Workers')
 @ApiBearerAuth()
 @Controller('workers')
@@ -43,7 +66,10 @@ export class WorkerController {
     description: 'Alphabetical by default — a payroll is read by name, not by arrival date.',
   })
   @ApiResponse({ status: 200, type: PaginatedWorkerResponseDto })
-  async findAll(@Query() dto: GetWorkersDto): Promise<PaginatedWorkerResponseDto> {
+  async findAll(
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Query() dto: GetWorkersDto,
+  ): Promise<PaginatedWorkerResponseDto> {
     const result = await this.queryBus.execute<GetWorkersQuery, SearchResult<Worker>>(
       new GetWorkersQuery({
         page: dto.page,
@@ -55,7 +81,7 @@ export class WorkerController {
     );
 
     return {
-      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker)),
+      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker, money(grant))),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -66,11 +92,14 @@ export class WorkerController {
   @RequirePermissions(Permission.WORKER_READ)
   @ApiOperation({ summary: 'Get one worker' })
   @ApiResponse({ status: 200, type: WorkerResponseDto })
-  async findOne(@Param('id', UuidPipe) id: string): Promise<WorkerResponseDto> {
+  async findOne(
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) id: string,
+  ): Promise<WorkerResponseDto> {
     const worker = await this.queryBus.execute<GetWorkerByIdQuery, Worker>(
       new GetWorkerByIdQuery(id),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, money(grant));
   }
 
   @Post()
@@ -85,12 +114,14 @@ export class WorkerController {
   async create(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateWorkerDto,
   ): Promise<WorkerResponseDto> {
+    assertMaySetRate(grant, dto.hourlyRate);
     const worker = await this.commandBus.execute<CreateWorkerCommand, Worker>(
       new CreateWorkerCommand(organizationId, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, money(grant));
   }
 
   @Patch(':id')
@@ -105,23 +136,34 @@ export class WorkerController {
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
   async update(
     @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorkerDto,
   ): Promise<WorkerResponseDto> {
+    assertMaySetRate(grant, dto.hourlyRate);
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
       new UpdateWorkerCommand(id, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, money(grant));
   }
 
   @Get(':id/rate-history')
   @RequirePermissions(Permission.BUDGET_READ)
   @ApiOperation({
     summary: 'The history of a worker’s rates — their file, worksites and tasks, latest first',
-    description: 'Rates are money: `budget:read`, like the rates on the task team.',
+    description:
+      'Rates are money, and this history spans every worksite: `budget:read` on every worksite, ' +
+      'not on one.',
   })
+  @ApiResponse({ status: 403, description: '`budget:read` held on some worksites only' })
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
-  async rateHistory(@Param('id', UuidPipe) id: string): Promise<IRateChange[]> {
+  async rateHistory(
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) id: string,
+  ): Promise<IRateChange[]> {
+    if (!grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
+      throw new ForbiddenException(`Requires ${Permission.BUDGET_READ} on every worksite`);
+    }
     return this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
       new GetWorkerRateHistoryQuery(id),
     );

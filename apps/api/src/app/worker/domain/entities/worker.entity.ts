@@ -15,8 +15,11 @@ export class Worker {
     public readonly organizationId: string,
     public readonly name: string,
     public readonly qualification: string | null,
-    /** Cost of one hour of this person's time. Feeds every labour cost. */
-    public readonly hourlyRate: number,
+    /**
+     * Cost of one hour of this person's time. Feeds every labour cost.
+     * `null` while it is still to be set: their days cost nothing until then.
+     */
+    public readonly hourlyRate: number | null,
     /**
      * Still on the payroll — reversible, voluntary, set by hand (on leave,
      * seasonal work). Distinct from `deletedAt`: this one the admin *chooses*
@@ -41,7 +44,7 @@ export class Worker {
     organizationId: string;
     name: string;
     qualification?: string | null;
-    hourlyRate: number;
+    hourlyRate?: number | null;
     active?: boolean;
     deletedAt?: Date | null;
     createdAt?: Date;
@@ -52,7 +55,7 @@ export class Worker {
       props.organizationId,
       props.name,
       props.qualification ?? null,
-      props.hourlyRate,
+      props.hourlyRate ?? null,
       props.active ?? true,
       props.deletedAt ?? null,
       props.createdAt,

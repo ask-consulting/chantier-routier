@@ -1,11 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import {
-  grantAllows,
-  IAccessGrant,
-  Permission,
-} from '@chantia/shared';
+import { grantAllows, grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentAssignmentCommand } from '../../application/commands/create-equipment-assignment.command';
@@ -36,8 +32,17 @@ export class EquipmentAssignmentController {
     private readonly commandBus: CommandBus,
   ) {}
 
-  private includeMoney(grant: IAccessGrant): { includeMoney: boolean } {
-    return { includeMoney: grantAllows(grant, Permission.BUDGET_READ) };
+  /**
+   * An assignment's cost is its worksite's: `budget:read` on that worksite.
+   * The machine's pricing is the company's: `budget:read` on every worksite.
+   * A worksite the caller cannot see is named by its id only.
+   */
+  private shown(grant: IAccessGrant, assignment: EquipmentAssignment) {
+    return {
+      includeCost: grantAllows(grant, Permission.BUDGET_READ, assignment.worksiteId),
+      includePricing: grantAllowsCompanyWide(grant, Permission.BUDGET_READ),
+      namesWorksite: grantAllows(grant, Permission.WORKSITE_READ, assignment.worksiteId),
+    };
   }
 
   private mayCorrectHistory(grant: IAccessGrant): boolean {
@@ -62,9 +67,10 @@ export class EquipmentAssignmentController {
         filters: { equipmentId: dto.equipmentId, worksiteId: dto.worksiteId },
       }),
     );
-    const options = this.includeMoney(grant);
     return {
-      items: result.items.map((item) => EquipmentAssignmentResponseDto.fromDomain(item, options)),
+      items: result.items.map((item) =>
+        EquipmentAssignmentResponseDto.fromDomain(item, this.shown(grant, item)),
+      ),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -86,7 +92,7 @@ export class EquipmentAssignmentController {
       CreateEquipmentAssignmentCommand,
       EquipmentAssignment
     >(new CreateEquipmentAssignmentCommand(organizationId, dto));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.shown(grant, assignment));
   }
 
   @Patch(':id')
@@ -110,7 +116,7 @@ export class EquipmentAssignmentController {
       UpdateEquipmentAssignmentCommand,
       EquipmentAssignment
     >(new UpdateEquipmentAssignmentCommand(id, dto, this.mayCorrectHistory(grant)));
-    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.includeMoney(grant));
+    return EquipmentAssignmentResponseDto.fromDomain(assignment, this.shown(grant, assignment));
   }
 
   @Delete(':id')

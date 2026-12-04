@@ -189,3 +189,23 @@ export class RateChangeInPastException extends DomainException {
     super(message, [{ field: 'effectiveFrom', code: 'form.errors.rateChangeInPast', message }]);
   }
 }
+
+/** No rate given, and none to start from that the caller may read: one is asked for. */
+export class RateToSetException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Give the rate: there is none to start from';
+    super(message, [{ field: 'rate', code: 'form.errors.rateToSet', message }]);
+  }
+}
+
+/** Setting a rate on a worksite takes reading that worksite's budget. */
+export class TeamRateWithoutBudgetException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    const message = 'Setting a rate needs budget:read on the worksite';
+    super(message, [{ field: 'rate', code: 'form.errors.rateNeedsBudget', message }]);
+  }
+}
