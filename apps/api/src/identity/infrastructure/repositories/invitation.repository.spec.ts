@@ -247,4 +247,66 @@ describe('InvitationRepository, the rest of the port', () => {
     expect(await harness.repository.deleteExpired(before)).toBe(3);
     expect(harness.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: before } } });
   });
+
+  describe('writes that only hold while the invitation is pending', () => {
+    function transactional(count: number, accountActive = true) {
+      const updateMany = vi.fn(async (..._args: unknown[]) => ({ count }));
+      const userUpdate = vi.fn(async (..._args: unknown[]) => ({ count: accountActive ? 1 : 0 }));
+      const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => ({ userId: 'user-1' }));
+      const tx = { invitation: { updateMany, findUniqueOrThrow }, user: { updateMany: userUpdate } };
+      const prisma = {
+        invitation: { updateMany },
+        $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+      } as unknown as TenantPrismaClient;
+      return { updateMany, userUpdate, repository: new InvitationRepository(prisma) };
+    }
+    const at = new Date('2026-12-04T10:00:00Z');
+
+    it('accepts and sets the password together, matching a pending invitation only', async () => {
+      const { updateMany, userUpdate, repository } = transactional(1);
+
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(true);
+
+      // The token read is the one still on the row: a resend since would not match.
+      expect(updateMany.mock.calls[0]?.[0]).toEqual({
+        where: { id: 'inv-1', tokenHash: 'token-hash', userId: 'user-1', acceptedAt: null, expiresAt: { gt: at } },
+        data: { acceptedAt: at },
+      });
+      // And the account still active at that instant.
+      expect(userUpdate).toHaveBeenCalledWith({
+        where: { id: 'user-1', active: true },
+        data: { passwordHash: 'hash', lastLoginAt: at },
+      });
+    });
+
+    it('writes no password when the invitation was cancelled or accepted in the meantime', async () => {
+      const { userUpdate, repository } = transactional(0);
+
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      expect(userUpdate).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing for an account deactivated during the acceptance — and spends no link', async () => {
+      // The transaction rolls back: here, that the call says « not accepted ».
+      const { repository } = transactional(1, false);
+
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+    });
+
+    it('reissues a link on a pending invitation only — an accepted one is never reopened', async () => {
+      const pending = transactional(1);
+      await expect(pending.repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(true);
+      expect(pending.updateMany.mock.calls[0]?.[0]).toEqual({
+        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at } },
+        data: { tokenHash: 'new-hash', expiresAt: at },
+      });
+      // The person's other live links close in the same transaction.
+      expect(pending.updateMany.mock.calls[1]?.[0]).toEqual({
+        where: { userId: 'user-1', id: { not: 'inv-1' }, acceptedAt: null, expiresAt: { gt: at } },
+        data: { expiresAt: at },
+      });
+
+      await expect(transactional(0).repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(false);
+    });
+  });
 });
