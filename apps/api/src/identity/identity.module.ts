@@ -40,6 +40,14 @@ import { AuthController } from './presentation/controllers/auth.controller';
 import { InvitationController } from './presentation/controllers/invitation.controller';
 import { FreshAccountGuard } from './presentation/guards/fresh-account.guard';
 import { UserController } from './presentation/controllers/user.controller';
+import { OrganizationController } from './presentation/controllers/organization.controller';
+import { OrganizationSettingsModule } from './organization-settings.module';
+import {
+  GetAssistantHistoryHandler,
+  GetOrganizationHandler,
+  SetAssistantHandler,
+  UpdateOrganizationHandler,
+} from './application/organization.handlers';
 
 const CommandHandlers = [
   RegisterHandler,
@@ -55,6 +63,8 @@ const CommandHandlers = [
   UpdatePreferencesHandler,
   UpdateUserHandler,
   DeleteUserHandler,
+  UpdateOrganizationHandler,
+  SetAssistantHandler,
 ];
 
 /**
@@ -69,6 +79,8 @@ const QueryHandlers = [
   GetUserByIdHandler,
   GetInvitationHandler,
   GetInvitationsHandler,
+  GetOrganizationHandler,
+  GetAssistantHistoryHandler,
 ];
 
 const Adapters = [
@@ -93,8 +105,13 @@ const Adapters = [
  * as it would across a network boundary.
  */
 @Module({
-  imports: [ConfigModule.forFeature(identityConfig), CqrsModule, JwtModule.register({})],
-  controllers: [AuthController, UserController, InvitationController],
+  imports: [
+    ConfigModule.forFeature(identityConfig),
+    CqrsModule,
+    JwtModule.register({}),
+    OrganizationSettingsModule,
+  ],
+  controllers: [AuthController, UserController, InvitationController, OrganizationController],
   providers: [
     IdentityPrismaService,
     SessionIssuer,
