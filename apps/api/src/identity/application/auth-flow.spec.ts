@@ -96,10 +96,6 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
-  async countActiveAdmins(): Promise<number> {
-    return [...this.rows.values()].filter((u) => u.active && u.role === UserRole.ADMIN).length;
-  }
-
   async search(): Promise<never> {
     throw new Error('not used by the authentication journey');
   }

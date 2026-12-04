@@ -76,3 +76,12 @@ export class OwnAccessException extends DomainException {
     super('You cannot change your own accesses');
   }
 }
+
+/** Only an administrator manages an administrator, or makes somebody one. */
+export class AdministratorsOnlyException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('Only an administrator may manage an administrator');
+  }
+}

@@ -18,6 +18,8 @@ const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
   check: vi.fn(),
   assign: vi.fn(),
   changed: vi.fn(),
+  keepingAnAdministrator: vi.fn(),
+  assertMayManage: vi.fn(),
 };
 const repository = new UserRepository(
   prisma as unknown as IdentityPrismaService,
@@ -50,7 +52,12 @@ const row = (role: UserRole) => ({
   updatedAt: new Date(),
 });
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  // The lock and the count are the access module's (access.spec.ts): here, the
+  // write simply runs, inside the « transaction » it is handed.
+  access.keepingAnAdministrator.mockImplementation((_org: string, write: (tx: unknown) => unknown) => write(prisma));
+});
 
 describe('UserRepository and accesses', () => {
   it('gives a new account its role’s profile', async () => {
@@ -59,29 +66,56 @@ describe('UserRepository and accesses', () => {
 
     await repository.save(user(UserRole.FOREMAN));
 
-    expect(access.fromRole).toHaveBeenCalledWith({ id: 'u', organizationId: 'org', role: UserRole.FOREMAN });
+    expect(access.fromRole).toHaveBeenCalledWith({ id: 'u', organizationId: 'org', role: UserRole.FOREMAN }, undefined);
+    // A new account takes no administrator away: no lock.
+    expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
 
   it('gives a new role its profile', async () => {
-    prisma.user.findUnique.mockResolvedValue({ role: UserRole.WORKER });
+    prisma.user.findUnique.mockResolvedValue({ role: UserRole.WORKER, active: true });
     prisma.user.upsert.mockResolvedValue(row(UserRole.FOREMAN));
 
     await repository.save(user(UserRole.FOREMAN));
 
-    expect(access.fromRole).toHaveBeenCalledTimes(1);
+    // The account and its new profile, together, under the administrators' lock.
+    expect(access.keepingAnAdministrator).toHaveBeenCalledWith('org', expect.any(Function));
+    expect(access.fromRole).toHaveBeenCalledWith(expect.objectContaining({ role: UserRole.FOREMAN }), prisma);
+  });
+
+  it('writes a change of activation under the administrators’ lock too', async () => {
+    prisma.user.findUnique.mockResolvedValue({ role: UserRole.ADMIN, active: true });
+    prisma.user.upsert.mockResolvedValue({ ...row(UserRole.ADMIN), active: false });
+
+    await repository.save(user(UserRole.ADMIN).withProfile({ active: false }));
+
+    expect(access.keepingAnAdministrator).toHaveBeenCalledTimes(1);
+    expect(access.fromRole).not.toHaveBeenCalled();
+  });
+
+  it('refuses the whole save when the lock refuses it', async () => {
+    prisma.user.findUnique.mockResolvedValue({ role: UserRole.ADMIN, active: true });
+    access.keepingAnAdministrator.mockRejectedValueOnce(new Error('last administrator'));
+
+    await expect(repository.save(user(UserRole.WORKER))).rejects.toThrow('last administrator');
   });
 
   it('leaves the accesses alone when the role stays', async () => {
-    prisma.user.findUnique.mockResolvedValue({ role: UserRole.FOREMAN });
+    prisma.user.findUnique.mockResolvedValue({ role: UserRole.FOREMAN, active: true });
     prisma.user.upsert.mockResolvedValue(row(UserRole.FOREMAN));
 
     await repository.save(user(UserRole.FOREMAN));
 
     expect(access.fromRole).not.toHaveBeenCalled();
+    expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
 
   it('forgets the accesses of a deleted account', async () => {
+    prisma.user.findUnique.mockResolvedValue({ organizationId: 'org' });
+
     await repository.delete('u');
-    expect(access.forget).toHaveBeenCalledWith('u');
+
+    expect(access.keepingAnAdministrator).toHaveBeenCalledWith('org', expect.any(Function));
+    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u' } });
+    expect(access.forget).toHaveBeenCalledWith('u', prisma);
   });
 });

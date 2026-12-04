@@ -11,6 +11,7 @@ import {
   Permission,
   UserRole,
 } from '@chantia/shared';
+import { Transaction } from '@shared/auth';
 import { TENANT_PRISMA, TenantPrismaClient, TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
 
@@ -171,14 +172,15 @@ export class AccessRepository implements AccessRepositoryPort {
    */
   async underAdministratorsLock<T>(
     organizationId: string,
-    write: (tx: TenantTransaction) => Promise<T>,
-  ): Promise<{ result: T; before: number; after: number }> {
+    write: (tx: Transaction) => Promise<T>,
+    verify: (before: number, after: number) => void,
+  ): Promise<T> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`administrators:${organizationId}`}))`;
       const before = await activeAdministrators(tx, organizationId);
-      const result = await write(tx);
-      const after = await activeAdministrators(tx, organizationId);
-      return { result, before, after };
+      const result = await write(tx as unknown as Transaction);
+      verify(before, await activeAdministrators(tx, organizationId));
+      return result;
     });
   }
 
@@ -186,7 +188,7 @@ export class AccessRepository implements AccessRepositoryPort {
     organizationId: string,
     userId: string,
     accesses: IUserAccess[],
-    tx?: TenantTransaction,
+    tx?: Transaction,
   ): Promise<void> {
     await this.inTransaction(tx, async (tx) => {
       await tx.userAccess.deleteMany({ where: { userId } });
@@ -225,7 +227,7 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: TenantTransaction): Promise<void> {
+  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void> {
     await this.ensureBaseProfiles(user.organizationId);
     const base = baseProfileFor(user.role);
     const profile = await this.prisma.accessProfile.findFirstOrThrow({
@@ -260,14 +262,19 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async forget(userId: string, tx?: TenantTransaction): Promise<void> {
-    await (tx ?? this.prisma).userAccess.deleteMany({ where: { userId } });
+  async forget(userId: string, tx?: Transaction): Promise<void> {
+    await (tx ? prismaOf(tx) : this.prisma).userAccess.deleteMany({ where: { userId } });
   }
 
   /** Inside the caller's transaction when there is one, in a new one otherwise. */
-  private inTransaction<T>(tx: TenantTransaction | undefined, work: (tx: TenantTransaction) => Promise<T>): Promise<T> {
-    return tx ? work(tx) : this.prisma.$transaction(work);
+  private inTransaction<T>(tx: Transaction | undefined, work: (tx: TenantTransaction) => Promise<T>): Promise<T> {
+    return tx ? work(prismaOf(tx)) : this.prisma.$transaction(work);
   }
+}
+
+/** The Prisma client behind an opaque transaction: this repository opened it. */
+function prismaOf(tx: Transaction): TenantTransaction {
+  return tx as unknown as TenantTransaction;
 }
 
 /**

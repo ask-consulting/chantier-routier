@@ -1076,7 +1076,8 @@
     "reactivateTitle": "Réactiver le compte de {name} ?",
     "deactivateEffect": "La personne perd l'accès tout de suite, sur le web comme sur le téléphone. Ce qu'elle a saisi reste, à son nom. Ses accès sont gardés : vous pourrez la réactiver.",
     "reactivateEffect": "La personne peut se reconnecter tout de suite, avec les accès qu'elle avait.",
-    "lastAdminDeactivate": "C'est le dernier administrateur actif : donnez d'abord le profil Administrateur à quelqu'un d'autre."
+    "lastAdminDeactivate": "C'est le dernier administrateur actif : donnez d'abord le profil Administrateur à quelqu'un d'autre.",
+    "adminsOnly": "Seul un administrateur peut gérer le compte d'un administrateur, ou donner ce profil."
   },
   "organization": {
     "title": "Organisation",

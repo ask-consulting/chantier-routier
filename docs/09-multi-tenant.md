@@ -170,7 +170,7 @@ acte volontaire, jamais la conséquence d'une variable d'environnement absente.
 Dans une API qui tourne, préfère toujours `disable()`/`enable()` : la fenêtre non
 filtrée reste bornée à une requête au lieu de valoir pour tout le serveur.
 
-## 6. Les deux limites, assumées
+## 6. Les limites, assumées
 
 ### Fail-open sans token
 
@@ -216,14 +216,42 @@ prisma.timesheet.findMany({
 `organizationId` sur ces deux tables les fera basculer automatiquement dans le champ de
 l'extension — sans autre changement de code.
 
+### Un compte désactivé : ce qui tient, ce qui reste
+
+Chaque requête authentifiée relit l'état du compte (`JwtAuthGuard` → `ACCESS_GRANTS.standingOf`) :
+un compte désactivé reçoit 401 à sa requête suivante, sur toute route qui n'est pas
+`@Public()`. Cette lecture passe par un cache de 30 secondes, vidé par `changed()` à chaque
+changement d'activation, d'accès ou de profil fait par l'API. Deux délais restent :
+
+- **Le cache est propre à chaque instance.** Avec une seule instance de l'API, la coupure est
+  immédiate. Avec plusieurs, `changed()` ne vide que celle qui a fait le changement : les
+  autres suivent dans les 30 secondes. Le jour où il y aura plusieurs instances, l'invalidation
+  devra voyager entre elles. Un changement fait hors de l'API (script, migration) suit le même
+  délai.
+- **Un lien signé reste valable jusqu'à son expiration.** Un fichier se lit par une URL signée
+  qui vit quelques minutes (`GET /files/raw`, public par construction). Un lien obtenu avant la
+  désactivation fonctionne jusqu'à sa fin ; on ne peut plus en obtenir de nouveau.
+
+### Toujours un administrateur
+
+« Administrateur » veut dire : un compte actif qui tient le profil administrateur. Le rôle n'est
+plus consulté pour cela. Toute écriture qui peut en retirer un — désactiver, supprimer, changer
+un rôle, changer les accès de quelqu'un — passe par `AccessSync.keepingAnAdministrator` : une
+transaction qui prend un verrou consultatif propre à l'entreprise
+(`pg_advisory_xact_lock(hashtext('administrators:' || organization_id))`), compte les
+administrateurs actifs avant et après l'écriture, et annule tout si l'entreprise en avait et n'en
+a plus. Deux écritures concurrentes passent donc l'une après l'autre, et la seconde compte ce
+que la première a laissé. Seul un administrateur gère un administrateur, ou en fait un.
+
 ## 7. Ce que ça ne fait pas
 
 - **Le périmètre intra-tenant.** « L'ouvrier ne voit que ses propres pointages » n'est
   pas du multi-tenant : c'est une règle métier, à écrire dans le query handler. Une
   permission donne le verbe, le tenant donne l'organisation ; **ni l'un ni l'autre ne
   donne le périmètre**.
-- **Le SQL brut.** `$queryRaw` passe à côté de l'extension. Il n'y en a aucun
-  aujourd'hui ; en ajouter un impose d'écrire le `WHERE` soi-même.
+- **Le SQL brut.** `$queryRaw` et `$executeRaw` passent à côté de l'extension : chacun porte
+  l'entreprise lui-même (le compteur des numéros de commande, le verrou des administrateurs).
+  En ajouter un impose d'écrire le `WHERE` soi-même.
 - **La défense en base.** Ce n'est pas du RLS Postgres : l'isolation est appliquée par
   l'application. Un accès direct à la base (psql, Studio) voit tout. Passer à RLS reste
   possible plus tard, au prix d'un rôle applicatif dédié et d'une transaction par

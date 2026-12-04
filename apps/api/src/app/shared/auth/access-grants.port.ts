@@ -1,5 +1,4 @@
 import type { IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
-import type { TenantTransaction } from '../prisma/tenant-prisma.client';
 
 /**
  * Where the guard finds what a person may do. Declared here, by its consumer;
@@ -27,6 +26,15 @@ export interface AccessGrants {
 }
 
 /**
+ * A transaction in progress, opaque above infrastructure: a repository opens
+ * it — with Prisma — and the repositories it is handed to write in it. Nothing
+ * in between looks inside.
+ */
+export interface Transaction {
+  readonly __transaction: unique symbol;
+}
+
+/**
  * How identity keeps an account's accesses in step with its role, while the
  * role is still how an account is created: an invitation names one.
  */
@@ -38,9 +46,9 @@ export interface AccessSync {
    * already had. Inside `tx` when given: part of a write under
    * `keepingAnAdministrator`.
    */
-  fromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: TenantTransaction): Promise<void>;
+  fromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void>;
   /** The account is gone: so are its accesses. */
-  forget(userId: string, tx?: TenantTransaction): Promise<void>;
+  forget(userId: string, tx?: Transaction): Promise<void>;
   /**
    * Runs `write` — anything that may take an administrator away: deactivating,
    * deleting, changing a role or someone's accesses — in one transaction, with
@@ -49,7 +57,7 @@ export interface AccessSync {
    * An administrator is an active account holding the administrator's profile:
    * the role is not asked.
    */
-  keepingAnAdministrator<T>(organizationId: string, write: (tx: TenantTransaction) => Promise<T>): Promise<T>;
+  keepingAnAdministrator<T>(organizationId: string, write: (tx: Transaction) => Promise<T>): Promise<T>;
   /**
    * Only an administrator manages an administrator: deactivates, reactivates,
    * deletes, changes one — or makes somebody one. `user:manage` held through

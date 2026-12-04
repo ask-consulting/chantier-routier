@@ -7,7 +7,7 @@ import type {
   UserRole,
 } from '@chantia/shared';
 
-import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
+import type { Transaction } from '@shared/auth';
 
 export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 
@@ -35,13 +35,18 @@ export interface AccessRepositoryPort {
     organizationId: string,
     userId: string,
     accesses: IUserAccess[],
-    tx?: TenantTransaction,
+    tx?: Transaction,
   ): Promise<void>;
-  syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: TenantTransaction): Promise<void>;
-  forget(userId: string, tx?: TenantTransaction): Promise<void>;
-  /** `write` in one transaction, the company's administrators locked; their number before and after it. */
+  syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void>;
+  forget(userId: string, tx?: Transaction): Promise<void>;
+  /**
+   * `write` in one transaction, the company's administrators locked; `verify`
+   * then sees how many were active before and after it, and rolls everything
+   * back by throwing.
+   */
   underAdministratorsLock<T>(
     organizationId: string,
-    write: (tx: TenantTransaction) => Promise<T>,
-  ): Promise<{ result: T; before: number; after: number }>;
+    write: (tx: Transaction) => Promise<T>,
+    verify: (before: number, after: number) => void,
+  ): Promise<T>;
 }

@@ -3,10 +3,7 @@ import { UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
 import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
-import {
-  LastAdminException,
-  SelfTargetedActionException,
-} from '../../domain/exceptions/identity.exceptions';
+import { SelfTargetedActionException } from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 import { UpdateUserHandler } from './update-user.handler';
 
@@ -25,18 +22,31 @@ function aUser(overrides: Partial<{ id: string; role: UserRole; active: boolean 
   });
 }
 
-function build(user: User, activeAdmins = 2) {
+function build(user: User, options: { actorIsAdmin?: boolean } = {}) {
   const users = {
     findById: vi.fn().mockResolvedValue(user),
     save: vi.fn().mockImplementation((u: User) => Promise.resolve(u)),
-    countActiveAdmins: vi.fn().mockResolvedValue(activeAdmins),
   } as unknown as UserRepositoryPort;
 
   const refreshTokens = {
     revokeAllForUser: vi.fn().mockResolvedValue(undefined),
   } as unknown as RefreshTokenRepositoryPort;
 
-  const access = { fromRole: vi.fn(), forget: vi.fn(), check: vi.fn(), assign: vi.fn(), changed: vi.fn() };
+  const access = {
+    fromRole: vi.fn(),
+    forget: vi.fn(),
+    check: vi.fn(),
+    assign: vi.fn(),
+    changed: vi.fn(),
+    keepingAnAdministrator: vi.fn(),
+    // Here, the role says who is an administrator; the access module's own spec checks the profile.
+    assertMayManage: vi.fn(async (_actor: string, target: string, makesAdministrator: boolean) => {
+      const targetIsAdmin = target === user.id && user.role === UserRole.ADMIN;
+      if ((makesAdministrator || targetIsAdmin) && options.actorIsAdmin === false) {
+        throw new Error('administrators only');
+      }
+    }),
+  };
 
   return { handler: new UpdateUserHandler(users, refreshTokens, access), users, refreshTokens, access };
 }
@@ -102,20 +112,35 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     expect(updated.role).toBe(UserRole.ADMIN);
   });
 
-  it('refuses to demote the last active admin', async () => {
-    const { handler } = build(aUser({ id: 'other', role: UserRole.ADMIN }), 1);
-
+  it('lets nobody but an administrator promote, demote or deactivate an administrator', async () => {
+    const promote = build(aUser({ id: 'other', role: UserRole.FOREMAN }), { actorIsAdmin: false });
     await expect(
-      handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'me')),
-    ).rejects.toBeInstanceOf(LastAdminException);
+      promote.handler.execute(new UpdateUserCommand('other', { role: UserRole.ADMIN }, 'me')),
+    ).rejects.toThrow('administrators only');
+    expect(promote.users.save).not.toHaveBeenCalled();
+
+    const demote = build(aUser({ id: 'other', role: UserRole.ADMIN }), { actorIsAdmin: false });
+    await expect(
+      demote.handler.execute(new UpdateUserCommand('other', { active: false }, 'me')),
+    ).rejects.toThrow('administrators only');
+    expect(demote.users.save).not.toHaveBeenCalled();
   });
 
-  it('refuses to deactivate the last active admin', async () => {
-    const { handler } = build(aUser({ id: 'other', role: UserRole.ADMIN }), 1);
+  it('lets a profile with user:manage manage the other accounts', async () => {
+    const { handler } = build(aUser({ id: 'other', role: UserRole.WORKER }), { actorIsAdmin: false });
 
-    await expect(
-      handler.execute(new UpdateUserCommand('other', { active: false }, 'me')),
-    ).rejects.toBeInstanceOf(LastAdminException);
+    await expect(handler.execute(new UpdateUserCommand('other', { active: false }, 'me'))).resolves.toBeTruthy();
+  });
+
+  it('leaves the last administrator to the save — refused there, under a lock, nothing revoked', async () => {
+    const { handler, users, refreshTokens, access } = build(aUser({ id: 'other', role: UserRole.ADMIN }));
+    vi.mocked(users.save).mockRejectedValueOnce(new Error('last administrator'));
+
+    await expect(handler.execute(new UpdateUserCommand('other', { active: false }, 'me'))).rejects.toThrow(
+      'last administrator',
+    );
+    expect(refreshTokens.revokeAllForUser).not.toHaveBeenCalled();
+    expect(access.changed).not.toHaveBeenCalled();
   });
 
   it('revokes the sessions of an account it deactivates', async () => {
