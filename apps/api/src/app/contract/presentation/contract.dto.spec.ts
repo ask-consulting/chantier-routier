@@ -2,9 +2,13 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
-import { CreateContractItemDto, UpdateContractItemDto } from './contract.dto';
+import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, UpdateContractItemDto } from './contract.dto';
 
 const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
+/** As the global pipe validates: a field the DTO does not declare is refused. */
+const strictErrorsOn = (dto: object) =>
+  validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).map((error) => error.property);
+const done = { doneOn: '2026-12-04', quantity: 230 };
 const item = { number: '3.2.1', label: 'Grave', unit: 'm3', contractQuantity: 1850 };
 
 describe('contract DTOs', () => {
@@ -20,5 +24,29 @@ describe('contract DTOs', () => {
   it('keeps quantities to three decimals and words to their length', () => {
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: 1.2345 }))).toEqual(['contractQuantity']);
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, number: 'x'.repeat(31) }))).toEqual(['number']);
+  });
+
+  it('takes a quantity above zero, to three decimals, with a stretch in whole metres', () => {
+    expect(strictErrorsOn(plainToInstance(RecordQuantityDto, { ...done, pkStartM: 1200, pkEndM: 1650, note: 'x' }))).toEqual([]);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: 0 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: -1 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: 1.2345 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, pkStartM: 1.5 }))).toEqual(['pkStartM']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, pkEndM: -1 }))).toEqual(['pkEndM']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, doneOn: '04/12/2026' }))).toEqual(['doneOn']);
+  });
+
+  it('caps the note, and refuses a field it does not know', () => {
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, note: 'x'.repeat(2000) }))).toEqual([]);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, note: 'x'.repeat(2001) }))).toEqual(['note']);
+    expect(strictErrorsOn(plainToInstance(RecordQuantityDto, { ...done, enteredById: 'someone' }))).toEqual(['enteredById']);
+  });
+
+  it('narrows the list by ids only', () => {
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, {}))).toEqual([]);
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, { taskId: 'not-an-id' }))).toEqual(['taskId']);
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, { worksiteId: '5b7e3a0e-6c3f-4c55-9f3f-2a1d1f0a9b11' }))).toEqual([
+      'worksiteId',
+    ]);
   });
 });

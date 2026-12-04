@@ -14,6 +14,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  TaskProgressFromQuantitiesException,
   UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import {
@@ -93,7 +94,9 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
     if (shape.hasChildren) {
       throw new TaskProgressFromChildrenException();
     }
-    await this.plans.updateProgress(id, progress);
+    if (!(await this.plans.updateProgress(id, progress))) {
+      throw new TaskProgressFromQuantitiesException();
+    }
   }
 }
 

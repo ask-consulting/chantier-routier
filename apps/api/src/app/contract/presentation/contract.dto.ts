@@ -1,16 +1,32 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
   CONTRACT_ITEM_UNIT_MAX,
   CONTRACT_UNIT_PRICE_MAX,
   ICreateContractItem,
+  IRecordQuantity,
   ISetTaskContractItems,
   ITaskContractItemShare,
   IUpdateContractItem,
   MAX_QUANTITY,
+  PK_MAX_METRES,
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
@@ -103,4 +119,48 @@ export class SetTaskContractItemsDto implements ISetTaskContractItems {
   @ValidateNested({ each: true })
   @Type(() => TaskContractItemShareDto)
   items: TaskContractItemShareDto[];
+}
+
+export class RecordQuantityDto implements IRecordQuantity {
+  @ApiProperty({ description: 'The day it was done, no later than tomorrow on the site’s clock', example: '2026-12-04' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  doneOn: string;
+
+  @ApiProperty({ description: 'In the item’s unit, up to three decimals', example: 230 })
+  @IsNumber(QUANTITY)
+  @IsPositive()
+  @Max(MAX_QUANTITY)
+  quantity: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Metres from the origin (PK 1+200 is 1200); both ends or neither', example: 1200 })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  pkStartM?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 1650 })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  pkEndM?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsString()
+  @MaxLength(2000)
+  @IsOptional()
+  note?: string | null;
+}
+
+export class GetQuantitiesDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsUUID()
+  @IsOptional()
+  taskId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsUUID()
+  @IsOptional()
+  contractItemId?: string;
 }

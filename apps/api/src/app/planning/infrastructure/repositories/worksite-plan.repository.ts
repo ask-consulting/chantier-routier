@@ -28,6 +28,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     const rows = await this.prisma.worksiteTask.findMany({
       where: { worksiteId },
       orderBy: { sortOrder: 'asc' },
+      include: { _count: { select: { contractItems: true } } },
     });
     return treeOf<(typeof rows)[number], IWorksiteTask>(
       rows,
@@ -41,6 +42,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         plannedStart: day(row.plannedStart),
         plannedEnd: day(row.plannedEnd),
         progress: row.progress,
+        progressFromQuantities: row._count.contractItems > 0,
         children,
       }),
     );
@@ -104,7 +106,11 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async updateProgress(id: string, progress: number): Promise<void> {
-    await this.prisma.worksiteTask.updateMany({ where: { id }, data: { progress } });
+  async updateProgress(id: string, progress: number): Promise<boolean> {
+    const { count } = await this.prisma.worksiteTask.updateMany({
+      where: { id, contractItems: { none: {} } },
+      data: { progress },
+    });
+    return count === 1;
   }
 }

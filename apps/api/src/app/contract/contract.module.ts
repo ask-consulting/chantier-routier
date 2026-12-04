@@ -5,7 +5,9 @@ import {
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
+  GetQuantitiesHandler,
   GetTaskContractItemsHandler,
+  RecordQuantityHandler,
   SetTaskContractItemsHandler,
   UpdateContractItemHandler,
 } from './application/contract.handlers';
@@ -23,6 +25,8 @@ import { ContractController } from './presentation/contract.controller';
     DeleteContractItemHandler,
     GetTaskContractItemsHandler,
     SetTaskContractItemsHandler,
+    RecordQuantityHandler,
+    GetQuantitiesHandler,
     { provide: CONTRACT_PORT, useClass: ContractRepository },
   ],
 })
