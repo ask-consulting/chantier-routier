@@ -23,16 +23,6 @@ export interface WorksiteTeamPort {
   /** The ids, among these, of the organization's profiles. */
   findProfileIds(profileIds: string[]): Promise<string[]>;
   /**
-   * Sets the team of one worksite: it leaves every access limited to a list of
-   * worksites, then joins, for each member, their access with that profile —
-   * made if they have none. Accesses on every worksite are not touched.
-   */
-  replaceMembers(
-    organizationId: string,
-    worksiteId: string,
-    members: { userId: string; profileId: string }[],
-  ): Promise<void>;
-  /**
    * The worksites under way or upcoming among those the viewer may see, or the
    * one named by `id` whatever its status. `'all'`: every worksite.
    */

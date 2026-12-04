@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAccessGrant, IPurchaseOrder, Permission } from '@chantia/shared';
@@ -10,6 +10,7 @@ import {
   IssuePurchaseOrderCommand,
 } from '../application/purchase-order.messages';
 import { CancelPurchaseOrderDto, IssuePurchaseOrderDto } from './purchase-order.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 const PRICES = 'Prices and totals are money: withheld from a caller without `budget:read` on the worksite.';
 
@@ -29,7 +30,7 @@ export class PurchaseOrderController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   list(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<IPurchaseOrder[]> {
     return this.queryBus.execute(
       new GetPurchaseOrdersQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
@@ -43,7 +44,7 @@ export class PurchaseOrderController {
   @ApiResponse({ status: 404, description: 'Unknown order, or another tenant’s' })
   findOne(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<IPurchaseOrder> {
     return this.queryBus.execute(
       new GetPurchaseOrderQuery(id, (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
@@ -61,7 +62,7 @@ export class PurchaseOrderController {
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('worksiteId', ParseUUIDPipe) worksiteId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: IssuePurchaseOrderDto,
   ): Promise<IPurchaseOrder> {
     return this.commandBus.execute(
@@ -87,7 +88,7 @@ export class PurchaseOrderController {
   cancel(
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: CancelPurchaseOrderDto,
   ): Promise<IPurchaseOrder> {
     return this.commandBus.execute(
@@ -109,7 +110,7 @@ export class PurchaseOrderController {
   close(
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: CancelPurchaseOrderDto,
   ): Promise<IPurchaseOrder> {
     return this.commandBus.execute(

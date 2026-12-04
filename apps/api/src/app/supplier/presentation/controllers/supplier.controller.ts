@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
@@ -14,6 +14,7 @@ import {
   SupplierResponseDto,
   UpdateSupplierDto,
 } from '../dto/supplier.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /**
  * Who the company buys its materials from. Company-wide, like clients: reads
@@ -49,7 +50,7 @@ export class SupplierController {
   @RequirePermissions(Permission.SUPPLIER_READ)
   @ApiOperation({ summary: 'Get one supplier' })
   @ApiResponse({ status: 200, type: SupplierResponseDto })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<SupplierResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<SupplierResponseDto> {
     return SupplierResponseDto.fromDomain(
       await this.queryBus.execute<GetSupplierByIdQuery, Supplier>(new GetSupplierByIdQuery(id)),
     );
@@ -75,7 +76,7 @@ export class SupplierController {
   @ApiResponse({ status: 200, type: SupplierResponseDto })
   @ApiResponse({ status: 404, description: 'Unknown supplier, or another tenant’s' })
   @ApiResponse({ status: 409, description: 'Another current supplier has this tax id' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSupplierDto): Promise<SupplierResponseDto> {
+  async update(@Param('id', UuidPipe) id: string, @Body() dto: UpdateSupplierDto): Promise<SupplierResponseDto> {
     return SupplierResponseDto.fromDomain(
       await this.commandBus.execute<UpdateSupplierCommand, Supplier>(new UpdateSupplierCommand(id, dto)),
     );
@@ -87,7 +88,7 @@ export class SupplierController {
   @ApiOperation({ summary: 'Delete a supplier', description: 'Never a real row deletion — `deletedAt` is set.' })
   @ApiResponse({ status: 204, description: 'Deleted' })
   @ApiResponse({ status: 404, description: 'Unknown supplier, or another tenant’s' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteSupplierCommand(id));
   }
 }

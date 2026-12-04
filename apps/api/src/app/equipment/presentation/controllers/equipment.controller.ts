@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -31,6 +19,7 @@ import { EquipmentResponseDto } from '../dto/equipment-response.dto';
 import { GetEquipmentListDto } from '../dto/get-equipment-list.dto';
 import { PaginatedEquipmentResponseDto } from '../dto/paginated-equipment-response.dto';
 import { UpdateEquipmentDto } from '../dto/update-equipment.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** Today, as the day the computed figures are for. */
 function today(): string {
@@ -97,7 +86,7 @@ export class EquipmentController {
   @ApiResponse({ status: 200, type: EquipmentResponseDto })
   async findOne(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
   ): Promise<EquipmentResponseDto> {
     const equipment = await this.queryBus.execute<GetEquipmentByIdQuery, Equipment>(
       new GetEquipmentByIdQuery(id),
@@ -145,7 +134,7 @@ export class EquipmentController {
   @ApiResponse({ status: 404, description: 'Unknown machine, or another tenant’s' })
   async update(
     @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateEquipmentDto,
   ): Promise<EquipmentResponseDto> {
     const equipment = await this.commandBus.execute<UpdateEquipmentCommand, Equipment>(
@@ -166,7 +155,7 @@ export class EquipmentController {
   })
   @ApiResponse({ status: 204, description: 'Deleted' })
   @ApiResponse({ status: 404, description: 'Unknown machine, or another tenant’s' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new DeleteEquipmentCommand(id));
   }
 }

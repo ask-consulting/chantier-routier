@@ -5,7 +5,6 @@ import {
   IsIn,
   IsInt,
   IsOptional,
-  IsUUID,
   Matches,
   Max,
   Min,
@@ -19,18 +18,19 @@ import {
   IUpdateWorksiteTask,
   PLAN_LABEL_LOCALES,
 } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /** A day, not an instant — the same rule as the worksite's own dates. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class InitializeWorksitePlanDto implements IInitializeWorksitePlan {
   @ApiPropertyOptional({ format: 'uuid', description: 'A reference plan to start from' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   templateId?: string;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'Or one of the organization’s plans' })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   organizationPlanId?: string;
 
@@ -60,11 +60,11 @@ export class UpdateTaskProgressDto implements IUpdateTaskProgress {
 
 export class WorksiteMemberDto {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsUuid()
   userId: string;
 
   @ApiProperty({ format: 'uuid', description: 'The profile the person holds on this worksite' })
-  @IsUUID()
+  @IsUuid()
   profileId: string;
 }
 

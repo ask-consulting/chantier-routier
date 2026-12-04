@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IDelivery, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
 import { RecordDeliveryDto } from './delivery.dto';
+import { UuidPipe } from '@shared/validation/uuid';
 
 /** What arrives on a worksite against its orders. Quantities only: no money here. */
 @ApiTags('Purchases')
@@ -20,7 +21,7 @@ export class DeliveryController {
   @RequirePermissions(Permission.PURCHASE_READ)
   @ApiOperation({ summary: 'The deliveries of a worksite, latest first' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  list(@Param('worksiteId', ParseUUIDPipe) worksiteId: string): Promise<IDelivery[]> {
+  list(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IDelivery[]> {
     return this.queryBus.execute(new GetDeliveriesQuery(worksiteId));
   }
 
@@ -32,7 +33,7 @@ export class DeliveryController {
     description: 'The file itself is not readable through /files/:id: only through its delivery.',
   })
   @ApiResponse({ status: 404, description: 'Unknown delivery, another tenant’s, or no photo' })
-  note(@Param('id', ParseUUIDPipe) id: string): Promise<{ url: string; expiresAt: string }> {
+  note(@Param('id', UuidPipe) id: string): Promise<{ url: string; expiresAt: string }> {
     return this.queryBus.execute(new GetDeliveryNoteQuery(id));
   }
 
@@ -49,7 +50,7 @@ export class DeliveryController {
   record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', UuidPipe) id: string,
     @Body() dto: RecordDeliveryDto,
   ): Promise<IDelivery> {
     return this.commandBus.execute(new RecordDeliveryCommand(organizationId, id, userId, dto));

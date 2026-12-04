@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   BASE_PROFILES,
   baseProfileFor,
+  COMPANY_PRIVILEGES,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -61,20 +62,25 @@ export class AccessRepository implements AccessRepositoryPort {
       return { active: false, grant: { accesses: [] } };
     }
     const grant: IAccessGrant = {
-      accesses: accesses.map((access) => ({
+      accesses: accesses.map((access) => {
         // The administrator's profile holds every permission, including ones
         // added after it was stored.
-        permissions: access.profile.isAdmin ? Object.values(Permission) : known(access.profile.permissions),
-        allWorksites: access.allWorksites,
-        worksiteIds: access.worksites.map((scope) => scope.worksiteId),
-        profileName: access.profile.name,
-      })),
+        const held = access.profile.isAdmin ? Object.values(Permission) : known(access.profile.permissions);
+        return {
+          // On a list of worksites, nothing that changes the company: asked
+          // « anywhere? », a grant would say yes. Whatever a row says.
+          permissions: access.allWorksites ? held : held.filter((permission) => !COMPANY_PRIVILEGES.has(permission)),
+          allWorksites: access.allWorksites,
+          worksiteIds: access.worksites.map((scope) => scope.worksiteId),
+          profileName: access.profile.name,
+        };
+      }),
     };
     return { active: true, grant };
   }
 
-  async listProfiles(): Promise<IAccessProfile[]> {
-    const rows = await this.prisma.accessProfile.findMany({
+  async listProfiles(tx?: Transaction): Promise<IAccessProfile[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).accessProfile.findMany({
       orderBy: [{ isAdmin: 'desc' }, { name: 'asc' }],
       include: WITH_HOLDERS,
     });
@@ -107,8 +113,29 @@ export class AccessRepository implements AccessRepositoryPort {
     return toProfile(row);
   }
 
-  async updateProfile(id: string, data: ISaveAccessProfile): Promise<IAccessProfile> {
-    const row = await this.prisma.accessProfile.update({
+  /**
+   * Runs `work` on the profile as it is once its row is locked — so what a
+   * change adds is reckoned on what is really there, and two changes of one
+   * profile run one after the other. `null` for an unknown profile (or
+   * another company's: the tenant filter hides it).
+   */
+  async withProfileLocked<T>(
+    id: string,
+    work: (profile: IAccessProfile | null, tx: Transaction) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const located = await tx.accessProfile.findFirst({ where: { id }, select: { organizationId: true } });
+      if (located) {
+        // Raw SQL escapes the tenant filter: the company is named here too.
+        await tx.$executeRaw`SELECT 1 FROM "public"."access_profiles" WHERE "id" = ${id}::uuid AND "organization_id" = ${located.organizationId}::uuid FOR UPDATE`;
+      }
+      const row = located ? await tx.accessProfile.findFirst({ where: { id }, include: WITH_HOLDERS }) : null;
+      return work(row ? toProfile(row) : null, tx as unknown as Transaction);
+    });
+  }
+
+  async updateProfile(id: string, data: ISaveAccessProfile, tx?: Transaction): Promise<IAccessProfile> {
+    const row = await (tx ? prismaOf(tx) : this.prisma).accessProfile.update({
       where: { id },
       data: {
         name: data.name,
@@ -148,8 +175,8 @@ export class AccessRepository implements AccessRepositoryPort {
     return rows.map((row) => row.id);
   }
 
-  async findWorksiteIds(ids: string[]): Promise<string[]> {
-    const rows = await this.prisma.worksite.findMany({
+  async findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).worksite.findMany({
       where: { id: { in: ids }, deletedAt: null },
       select: { id: true },
     });
@@ -187,6 +214,41 @@ export class AccessRepository implements AccessRepositoryPort {
       verify(before, await activeAdministrators(tx, organizationId));
       return result;
     });
+  }
+
+  async worksiteMembers(worksiteId: string, tx: Transaction): Promise<{ userId: string; profileId: string }[]> {
+    const rows = await prismaOf(tx).userAccess.findMany({
+      where: { allWorksites: false, worksites: { some: { worksiteId } } },
+      select: { userId: true, profileId: true },
+    });
+    return rows;
+  }
+
+  async applyWorksiteMembers(
+    organizationId: string,
+    worksiteId: string,
+    changes: {
+      remove: readonly { userId: string; profileId: string }[];
+      add: readonly { userId: string; profileId: string }[];
+    },
+    tx: Transaction,
+  ): Promise<void> {
+    const db = prismaOf(tx);
+    for (const { userId, profileId } of changes.remove) {
+      await db.userAccessWorksite.deleteMany({
+        where: { worksiteId, access: { userId, profileId, allWorksites: false } },
+      });
+    }
+    for (const { userId, profileId } of changes.add) {
+      // An access left with no worksite stays: its profile is the person's,
+      // and it may still hold what is not about a worksite.
+      const access = await db.userAccess.upsert({
+        where: { userId_profileId_allWorksites: { userId, profileId, allWorksites: false } },
+        create: { organizationId, userId, profileId, allWorksites: false },
+        update: {},
+      });
+      await db.userAccessWorksite.create({ data: { organizationId, accessId: access.id, worksiteId } });
+    }
   }
 
   async replaceUserAccesses(
