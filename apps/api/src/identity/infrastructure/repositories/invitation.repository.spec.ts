@@ -27,9 +27,12 @@ function setup(rows: unknown[] = []) {
   const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
   const updateMany = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
   const deleteMany = vi.fn(async (..._args: unknown[]) => ({ count: 3 }));
+  /** The accounts a search matched, on their visible names. */
+  const named = vi.fn(async (..._args: unknown[]) => [{ id: 'u-1' }]);
 
   const prisma = {
     invitation: { findMany, count, findUnique, updateMany, deleteMany },
+    $queryRaw: named,
   } as unknown as TenantPrismaClient;
 
   return {
@@ -38,6 +41,7 @@ function setup(rows: unknown[] = []) {
     findUnique,
     updateMany,
     deleteMany,
+    named,
     repository: new InvitationRepository(prisma),
   };
 }
@@ -46,7 +50,7 @@ function setup(rows: unknown[] = []) {
 interface WhereClause {
   acceptedAt?: unknown;
   expiresAt?: { gt?: Date; lte?: Date };
-  user: { organizationId: string; person?: { OR?: unknown[] } };
+  user: { organizationId: string; id?: unknown; person?: { OR?: unknown[] } };
 }
 
 function whereOf(mock: { mock: { calls: unknown[][] } }): WhereClause {
@@ -118,16 +122,21 @@ describe('InvitationRepository.search', () => {
     expect(where.acceptedAt).toEqual({ not: null });
   });
 
-  it('searches names and email together, case-insensitively — the person’s, through the company’s account', async () => {
+  it('searches the visible names and the address — never the person’s own name — in the company named', async () => {
     await harness.repository.search({ organizationId: 'org-1', search: '  Benali ' });
 
+    const [sql, ...args] = harness.named.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('u."organization_id" = ?::uuid');
+    // The names the company may see — the invited one until the person joins —
+    // come in as the shared SQL fragments of visibleIdentity.
+    const fragments = args.filter((arg): arg is { sql: string } => typeof arg === 'object' && arg !== null && 'sql' in arg);
+    expect(fragments.map((fragment) => fragment.sql).join(' ')).toContain('invited_first_name');
+    expect(args).toContain('org-1');
+    expect(args).toContain('%Benali%');
     const where = whereOf(harness.findMany);
     expect(where.user.organizationId).toBe('org-1');
-    expect(where.user.person?.OR).toEqual([
-      { firstName: { contains: 'Benali', mode: 'insensitive' } },
-      { lastName: { contains: 'Benali', mode: 'insensitive' } },
-      { email: { contains: 'Benali', mode: 'insensitive' } },
-    ]);
+    expect(where.user.id).toEqual({ in: ['u-1'] });
+    expect(where.user.person).toBeUndefined();
   });
 
   it('ignores a search made only of spaces', async () => {
@@ -258,11 +267,16 @@ describe('InvitationRepository, the rest of the port', () => {
       const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => ({ userId: 'user-1' }));
       // The person's row is taken first: its lock is a raw query on the transaction.
       const lock = vi.fn(async (..._args: unknown[]) => []);
-      const owner = vi.fn(async (..._args: unknown[]) => ({ personId: 'person-1' }));
+      const owner = vi.fn(async (..._args: unknown[]) => ({
+        personId: 'person-1',
+        invitedFirstName: 'Karim',
+        invitedLastName: 'Benali',
+        invitedLocale: 'ar',
+      }));
       const tx = {
         invitation: { updateMany, findUniqueOrThrow },
         person: { updateMany: userUpdate },
-        user: { updateMany: accountUpdate, findUnique: owner },
+        user: { updateMany: accountUpdate, findUnique: owner, findUniqueOrThrow: owner },
         $queryRaw: lock,
       };
       const prisma = {
@@ -295,7 +309,8 @@ describe('InvitationRepository, the rest of the port', () => {
       // Then the person's password — never over one already chosen.
       expect(userUpdate).toHaveBeenCalledWith({
         where: { accounts: { some: { id: 'user-1', active: true } }, passwordHash: null },
-        data: { passwordHash: 'hash', lastLoginAt: at },
+        // A new person takes the name they were invited under, as last set by the company.
+        data: { passwordHash: 'hash', lastLoginAt: at, firstName: 'Karim', lastName: 'Benali', locale: 'ar' },
       });
     });
 

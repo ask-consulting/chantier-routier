@@ -30,3 +30,8 @@ export function isUniqueViolationOn(error: unknown, field: string): boolean {
 export function isWorkerLinkClash(error: unknown): boolean {
   return ['workerId', 'worker_id', 'uq_app_users_worker_id'].some((field) => isUniqueViolationOn(error, field));
 }
+
+/** A foreign key that points at nothing — here, a person removed in the meantime. */
+export function isMissingReference(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003';
+}
