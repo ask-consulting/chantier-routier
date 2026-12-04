@@ -39,3 +39,6 @@ supabase/.temp
 
 # Rapports de couverture
 coverage/
+
+# Files sent in development (FILE_STORAGE_DRIVER=local)
+.storage/
