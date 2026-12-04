@@ -15,7 +15,7 @@ export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 export interface AccessRepositoryPort {
   /** Whether the account is active, and its grant — empty when it is not. */
   loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant }>;
-  listProfiles(): Promise<IAccessProfile[]>;
+  listProfiles(tx?: Transaction): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
   /** The id of the profile with that name, if any. */
   findProfileIdByName(name: string): Promise<string | null>;
@@ -26,7 +26,7 @@ export interface AccessRepositoryPort {
   /** The ids, among these, of the organization's profiles. */
   findProfileIds(ids: string[]): Promise<string[]>;
   /** The ids, among these, of the organization's live worksites. */
-  findWorksiteIds(ids: string[]): Promise<string[]>;
+  findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
   holdsProfile(userId: string, profileId: string): Promise<boolean>;

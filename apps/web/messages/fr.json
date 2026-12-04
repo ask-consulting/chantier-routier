@@ -1086,7 +1086,8 @@
       "materials": "Matières",
       "accounts": "Comptes et entreprise",
       "documents": "Documents et photos",
-      "contract": "Marché et bordereau"
+      "contract": "Marché et bordereau",
+      "planLibrary": "Bibliothèque de plans"
     },
     "permission": {
       "worksite_read": "Voir le chantier",

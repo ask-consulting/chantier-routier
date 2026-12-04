@@ -79,8 +79,8 @@ export class AccessRepository implements AccessRepositoryPort {
     return { active: true, grant };
   }
 
-  async listProfiles(): Promise<IAccessProfile[]> {
-    const rows = await this.prisma.accessProfile.findMany({
+  async listProfiles(tx?: Transaction): Promise<IAccessProfile[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).accessProfile.findMany({
       orderBy: [{ isAdmin: 'desc' }, { name: 'asc' }],
       include: WITH_HOLDERS,
     });
@@ -154,8 +154,8 @@ export class AccessRepository implements AccessRepositoryPort {
     return rows.map((row) => row.id);
   }
 
-  async findWorksiteIds(ids: string[]): Promise<string[]> {
-    const rows = await this.prisma.worksite.findMany({
+  async findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]> {
+    const rows = await (tx ? prismaOf(tx) : this.prisma).worksite.findMany({
       where: { id: { in: ids }, deletedAt: null },
       select: { id: true },
     });
