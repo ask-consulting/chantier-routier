@@ -104,9 +104,10 @@ describe('a sign-in racing a demotion', () => {
       () => h.as(organizationId, () => h.users.update(b.id, { lastLoginAt: new Date() })),
     ]);
 
-    const row = await h.base.user.findUniqueOrThrow({ where: { id: b.id } });
+    const row = await h.base.user.findUniqueOrThrow({ where: { id: b.id }, include: { person: true } });
     expect(row.role).toBe('foreman');
-    expect(row.lastLoginAt).not.toBeNull();
+    // The sign-in is the person's since people (PR 2a).
+    expect(row.person.lastLoginAt).not.toBeNull();
     const profiles = await h.base.userAccess.findMany({ where: { userId: b.id }, include: { profile: true } });
     expect(profiles.map((access) => access.profile.baseKey)).toEqual(['foreman']);
   });

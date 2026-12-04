@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IWorksiteMember, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
+import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { treeOf } from '../../domain/plan-tree';
 import { WorksiteTeamPort, WorksiteWithPlan } from '../../domain/ports/worksite-team.port';
@@ -11,23 +12,21 @@ const MAX_VISIBLE = 200;
 
 @Injectable()
 export class WorksiteTeamRepository implements WorksiteTeamPort {
-  constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
+  constructor(
+    @Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
 
   async listMembers(worksiteId: string, options: { staffOnly?: boolean } = {}): Promise<IWorksiteMember[]> {
     const accesses = await this.prisma.userAccess.findMany({
       where: { OR: [{ allWorksites: true }, { worksites: { some: { worksiteId } } }] },
       include: { profile: { select: { id: true, name: true } } },
     });
-    // Read across contexts on purpose, and only names: identity owns accounts.
-    const users = await this.prisma.user.findMany({
-      where: {
-        id: { in: [...new Set(accesses.map((access) => access.userId))] },
-        active: true,
-        ...(options.staffOnly ? { kind: 'staff' as const } : {}),
-      },
-      select: { id: true, firstName: true, lastName: true },
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-    });
+    // Names are identity's: asked through its directory, never read from its tables.
+    const users = await this.accounts.activeNames(
+      accesses.map((access) => access.userId),
+      { staffOnly: options.staffOnly ?? false },
+    );
     return users.flatMap((user) =>
       accesses
         .filter((access) => access.userId === user.id)

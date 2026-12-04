@@ -36,7 +36,7 @@ describe('an invitation accepted while it is cancelled', () => {
     }
     const [accepted, revoked] = [acceptance.value, revocation.value];
 
-    const user = await h.base.user.findUniqueOrThrow({ where: { id: invitee.id } });
+    const user = await h.base.person.findFirstOrThrow({ where: { accounts: { some: { id: invitee.id } } } });
     const invitation = await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } });
     if (accepted) {
       expect(revoked).toBe(0);
