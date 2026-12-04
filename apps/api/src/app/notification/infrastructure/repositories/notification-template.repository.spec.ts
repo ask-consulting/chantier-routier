@@ -8,7 +8,7 @@ import {
 import { PrismaNotificationTemplateRepository } from './notification-template.repository';
 
 const lookup = (row: unknown) => {
-  const findUnique = vi.fn(async () => row);
+  const findUnique = vi.fn(async (..._args: unknown[]) => row);
   const repository = new PrismaNotificationTemplateRepository({
     notificationTemplate: { findUnique },
   } as unknown as PrismaService);

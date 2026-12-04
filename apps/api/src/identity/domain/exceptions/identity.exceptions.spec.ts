@@ -26,7 +26,7 @@ describe('identity exceptions', () => {
     ['AccountDisabled', new AccountDisabledException(), 'forbidden'],
     ['EmailAlreadyUsed', new EmailAlreadyUsedException('a@b.c'), 'conflict'],
     ['LastAdmin', new LastAdminException(), 'conflict'],
-    ['SelfTargetedAction', new SelfTargetedActionException(), 'conflict'],
+    ['SelfTargetedAction', new SelfTargetedActionException('deactivate'), 'conflict'],
     ['WeakPassword', new WeakPasswordException([PasswordRule.DIGIT], 12), 'invalid-input'],
   ])('%s says %s', (_label, exception, kind) => {
     expect(exception.kind).toBe(kind);

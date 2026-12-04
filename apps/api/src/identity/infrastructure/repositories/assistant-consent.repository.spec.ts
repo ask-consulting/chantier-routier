@@ -12,7 +12,7 @@ describe('AssistantConsentRepository', () => {
       findFirst: vi.fn(async ({ where }: { where: { organizationId: string } }) =>
         rows.find((candidate) => candidate.organizationId === where.organizationId) ?? null,
       ),
-      findMany: vi.fn(async () => [row('org-a', true)]),
+      findMany: vi.fn(async (_query: { where: { organizationId: string } }) => [row('org-a', true)]),
       create: vi.fn(async () => row('org-a', false, 'c3')),
     },
   };
