@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, EventBus, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -49,6 +50,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     private readonly organizations: OrganizationRepositoryPort,
     private readonly invitationIssuer: InvitationIssuer,
     private readonly events: EventBus,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
   ) {}
 
   async execute(command: InviteUserCommand): Promise<IssuedInvitation> {
@@ -64,6 +66,10 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     const organization = await this.organizations.findById(organizationId);
     if (!organization) {
       throw new ResourceNotFoundException('Organization', organizationId);
+    }
+    // Before the account exists: a refused profile must not leave one behind.
+    if (data.accesses) {
+      await this.access.check(data.accesses);
     }
 
     const user = await this.users.save(
@@ -81,6 +87,13 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
         locale: data.locale,
       }),
     );
+
+    // Chosen with the invitation: they replace the role's base profile, given on
+    // save. Not atomic with it: should this fail — unlikely once checked — the
+    // account keeps its role's base profile, and no invitation is sent.
+    if (data.accesses) {
+      await this.access.assign(organizationId, user.id, data.accesses);
+    }
 
     const { invitationPath, expiresAt } = await this.invitationIssuer.issueFor(user, invitedById);
 

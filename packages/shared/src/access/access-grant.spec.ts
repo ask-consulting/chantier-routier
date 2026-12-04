@@ -8,6 +8,7 @@ import {
   grantAllows,
   grantAllowsEvery,
   grantedPermissions,
+  profileNames,
   worksitesAllowed,
   type IAccessGrant,
 } from './access-grant';
@@ -59,6 +60,21 @@ describe('an access grant', () => {
       Permission.CLIENT_MANAGE,
       Permission.TIMESHEET_MANAGE,
     ]);
+  });
+});
+
+describe('profile names', () => {
+  it('lists the profiles held, once each', () => {
+    expect(
+      profileNames({
+        accesses: [
+          { permissions: [], allWorksites: false, worksiteIds: ['A'], profileName: 'Chef de chantier' },
+          { permissions: [], allWorksites: false, worksiteIds: ['B'], profileName: 'Chef de chantier' },
+          { permissions: [], allWorksites: true, worksiteIds: [], profileName: 'Secrétaire' },
+          { permissions: [], allWorksites: true, worksiteIds: [] },
+        ],
+      }),
+    ).toEqual(['Chef de chantier', 'Secrétaire']);
   });
 });
 

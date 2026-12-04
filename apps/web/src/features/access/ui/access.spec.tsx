@@ -48,7 +48,13 @@ const SECRETARY = profile({
   description: 'Les ouvriers et les clients',
   permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE, Permission.CLIENT_READ, Permission.CLIENT_MANAGE],
 });
-const LEAD = profile({ id: 'lead', name: 'Chef de projet', baseKey: 'site_manager' as IAccessProfile['baseKey'], userCount: 2 });
+const LEAD = profile({
+  id: 'lead',
+  name: 'Chef de projet',
+  baseKey: 'site_manager' as IAccessProfile['baseKey'],
+  permissions: [Permission.WORKSITE_READ],
+  userCount: 2,
+});
 
 let api: MockAdapter;
 beforeEach(() => {
@@ -259,6 +265,19 @@ describe('UsersPage', () => {
         { profileId: 'lead', allWorksites: true, worksiteIds: [] },
       ],
     });
+  });
+
+  it('will not save an access that works on worksites but covers none', async () => {
+    renderWithProviders(<UsersPage />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Modifier les accès' }))[0]!);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ajouter un autre accès' }));
+    const second = within(dialog).getByRole('group', { name: 'Accès 2' });
+    fireEvent.change(within(second).getByLabelText('Profil'), { target: { value: 'lead' } });
+
+    expect(within(second).getByText(/cochez-en au moins un/)).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('warns about an account left with no access, and the last administrator', async () => {

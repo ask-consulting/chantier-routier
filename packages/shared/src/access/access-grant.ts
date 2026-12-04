@@ -17,6 +17,13 @@ export interface IAccessScope {
   permissions: readonly Permission[];
   allWorksites: boolean;
   worksiteIds: readonly string[];
+  /** The profile's name — to say who the person is (« Secrétaire »), not to decide anything. */
+  profileName?: string;
+}
+
+/** The names of the profiles held, once each: « Chef de projet · Secrétaire ». */
+export function profileNames(grant: IAccessGrant): string[] {
+  return [...new Set(grant.accesses.flatMap((access) => (access.profileName ? [access.profileName] : [])))];
 }
 
 export interface IAccessGrant {

@@ -212,7 +212,8 @@
       "afterEquipmentAvailable": "Le matériel n’est plus disponible à cette date (cession ou fin de contrat)",
       "unknownWorksite": "Ce chantier n’existe pas ou plus",
       "equipmentAlreadyAssigned": "Ce matériel est déjà affecté ailleurs sur cette période",
-      "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés"
+      "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés",
+      "accessWithoutWorksite": "Ce profil agit sur des chantiers : choisissez-en au moins un."
     }
   },
   "login": {
@@ -287,7 +288,6 @@
     "close": "Fermer",
     "firstName": "Prénom",
     "lastName": "Nom",
-    "role": "Rôle",
     "locale": "Langue",
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
@@ -296,7 +296,13 @@
       "unknown": "L’invitation n’a pas pu être créée."
     },
     "invitedBy": "Invité par",
-    "invitedByName": "Invité par {name}"
+    "invitedByName": "Invité par {name}",
+    "profile": "Profil",
+    "profileHint": "Ce que la personne pourra faire. Les profils se règlent dans Profils et permissions.",
+    "onWhich": "Sur quels chantiers",
+    "allWorksites": "Tous les chantiers, y compris ceux à venir",
+    "someWorksites": "Seulement ceux-ci :",
+    "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
   },
   "workers": {
     "title": "Ouvriers",
@@ -1003,6 +1009,7 @@
     "someWorksites": "Seulement ceux-ci :",
     "addAccess": "Ajouter un autre accès",
     "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc…) valent quels que soient les chantiers choisis.",
-    "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre."
+    "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre.",
+    "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
   }
 }

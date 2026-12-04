@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useSession } from '../model/session-provider';
+import { useAccountTitle } from '../model/use-permissions';
 import { Badge, Button } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { LogoutIcon } from '@/shared/lib/icons';
@@ -27,6 +28,7 @@ export function UserMenu({ layout = 'row' }: { layout?: UserMenuLayout }) {
   // The role was showing its raw enum value — `site_manager` — in both
   // languages. The labels already existed in the message bundles.
   const tRole = useTranslations('userRole');
+  const title = useAccountTitle(user ? tRole(user.role) : '');
 
   if (!user) {
     return null;
@@ -73,7 +75,7 @@ export function UserMenu({ layout = 'row' }: { layout?: UserMenuLayout }) {
         >
           {user.firstName} {user.lastName}
         </span>
-        <Badge tone="neutral">{tRole(user.role)}</Badge>
+        <Badge tone="neutral">{title}</Badge>
       </div>
       {signOutButton}
     </div>

@@ -6,7 +6,7 @@ import { Avatar, Button, Card } from '@/shared/ui';
 import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { Can, useSession } from '@/features/auth';
+import { Can, useAccountTitle, useSession } from '@/features/auth';
 import { NAV, SETTINGS_LINK } from '../nav';
 
 /**
@@ -29,6 +29,7 @@ export function MenuScreen() {
   const tRole = useTranslations('userRole');
   const tSession = useTranslations('session');
   const { user, signOut } = useSession();
+  const title = useAccountTitle(user ? tRole(user.role) : '');
 
   if (!user) {
     return null;
@@ -45,7 +46,7 @@ export function MenuScreen() {
         <Avatar name={fullName} size="lg" decorative />
         <div className="flex min-w-0 flex-col">
           <span className="font-semibold">{fullName}</span>
-          <span className="text-sm text-fg-muted">{tRole(user.role)}</span>
+          <span className="text-sm text-fg-muted">{title}</span>
         </div>
       </Card>
 
