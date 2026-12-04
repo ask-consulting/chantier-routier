@@ -254,6 +254,31 @@ langue — et le lien vers une fiche ouvrier qu'on efface s'écrivent colonne pa
 (`UserRepositoryPort.update`) : ces écritures ne touchent jamais l'activation ni le rôle, et ne
 peuvent donc pas remettre ce qu'un administrateur vient de changer.
 
+### Les personnes, hors tenant
+
+Depuis la 2a, une **personne** (`identity.people`) porte ce qui est à elle quelle que soit
+l'entreprise : son e-mail, son mot de passe, son nom et sa langue. Un **compte**
+(`identity.app_users`) est cette personne dans une entreprise : rôle, nature (salarié ou
+intervenant), activation, accès. Aujourd'hui, chaque personne a exactement un compte. La 2b
+permettra d'en avoir plusieurs.
+
+`people` n'a pas d'`organizationId` : le filtre du tenant ne s'y applique pas. D'où trois règles :
+
+- **Aucun module métier ne lit `people`.** Un nom passe par l'annuaire des comptes d'identity
+  (`ACCOUNT_DIRECTORY`). Celui-ci part toujours d'un compte de l'entreprise de l'appelant, et ne
+  rend de la personne que ce que ce compte justifie : un nom.
+- **Une entreprise ne modifie pas une personne qu'une autre entreprise a aussi.** Le PATCH d'un
+  compte par un administrateur ne change que le compte. Il renomme la personne seulement si
+  elle n'a aucun autre compte, et sinon il répond 409. À l'invitation d'une personne qui existe
+  déjà (2b), le nom saisi ne remplace pas le sien. L'e-mail et le mot de passe ne s'écrivent que
+  par la personne elle-même.
+- **Ce qui vaut pour la personne vaut pour tous ses comptes.** Un changement de mot de passe
+  révoque les sessions de tous ses comptes. Une désactivation ne révoque que celles du compte
+  concerné. Supprimer un compte supprime la personne seulement si c'était son dernier compte.
+
+L'e-mail est unique sans tenir compte de la casse : la colonne est en `citext`, et l'adresse est
+mise en minuscules à l'écriture.
+
 ## 7. Ce que ça ne fait pas
 
 - **Le périmètre intra-tenant.** « L'ouvrier ne voit que ses propres pointages » n'est

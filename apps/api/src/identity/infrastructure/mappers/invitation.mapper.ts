@@ -1,6 +1,6 @@
-import { Invitation as PrismaInvitation, Prisma, User as PrismaUser } from '@prisma/client';
+import { Invitation as PrismaInvitation, Prisma } from '@prisma/client';
 import { Invitation } from '../../domain/entities/invitation.entity';
-import { UserMapper } from './user.mapper';
+import { AccountRow, UserMapper } from './user.mapper';
 
 /**
  * A row, with whichever relations the query happened to include.
@@ -10,8 +10,8 @@ import { UserMapper } from './user.mapper';
  * there keeps the two from drifting.
  */
 type InvitationRow = PrismaInvitation & {
-  user?: PrismaUser | null;
-  invitedBy?: PrismaUser | null;
+  user?: AccountRow | null;
+  invitedBy?: AccountRow | null;
 };
 
 export class InvitationMapper {

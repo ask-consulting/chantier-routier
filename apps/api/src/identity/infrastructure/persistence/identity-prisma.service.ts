@@ -12,7 +12,7 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
  */
 export type IdentityTransactionClient = Pick<
   TenantPrismaClient,
-  'organization' | 'user' | 'refreshToken'
+  'organization' | 'user' | 'person' | 'refreshToken'
 >;
 
 /**
@@ -41,6 +41,27 @@ export class IdentityPrismaService {
 
   get user(): TenantPrismaClient['user'] {
     return this.prisma.user;
+  }
+
+  /**
+   * People are outside the tenant (no organization): read one only through an
+   * account of the caller's company — `user` with `include: { person }` — and
+   * write one only when no other company has them (see `UserRepository`).
+   */
+  get person(): TenantPrismaClient['person'] {
+    return this.prisma.person;
+  }
+
+  /**
+   * Every account of a person, **in every company**, by id only. The tenant
+   * filter would show the caller's company alone — and a person's password,
+   * their removal, a change of their name concern all of them. Raw SQL on
+   * purpose, and nothing but ids comes out: never another company's data.
+   */
+  async allAccountIdsOf(personId: string, tx?: { $queryRaw: TenantPrismaClient['$queryRaw'] }): Promise<string[]> {
+    const db = tx ?? this.prisma;
+    const rows = await db.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "identity"."app_users" WHERE "person_id" = ${personId}::uuid`;
+    return rows.map((row) => row.id);
   }
 
   get refreshToken(): TenantPrismaClient['refreshToken'] {
