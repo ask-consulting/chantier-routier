@@ -240,6 +240,7 @@ model Worksite {
   purchaseOrders       PurchaseOrder[]
   deliveries           Delivery[]
   contractItems        ContractItem[]
+  quantityEntries      QuantityEntry[]
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
@@ -1505,13 +1506,45 @@ model TaskContractItem {
 
   /// Restrict, not cascade: deleting a planning must not drop what the
   /// contract says its tasks are for — the link is removed first, on purpose.
-  task         WorksiteTask @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_worksite_tasks")
-  contractItem ContractItem @relation(fields: [contractItemId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_contract_items")
+  task         WorksiteTask    @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_worksite_tasks")
+  contractItem ContractItem    @relation(fields: [contractItemId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_contract_items")
+  entries      QuantityEntry[]
 
   @@unique([taskId, contractItemId], map: "uq_task_contract_items_task_id_contract_item_id")
   @@index([organizationId], map: "ix_task_contract_items_organization_id")
   @@index([contractItemId], map: "ix_task_contract_items_contract_item_id")
   @@map("task_contract_items")
+  @@schema("public")
+}
+
+/// A quantity done on the site, on one task's share of a contract item —
+/// « couche de base, PK 1+200 à 1+650, 230 m3 ». Never changed nor deleted:
+/// a mistake is corrected by another entry (to come, like timesheets').
+model QuantityEntry {
+  id                 String   @id(map: "pk_quantity_entries") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId     String   @map("organization_id") @db.Uuid
+  /// The share's worksite, kept here so that a worksite's entries are read
+  /// without going through the share and its task.
+  worksiteId         String   @map("worksite_id") @db.Uuid
+  taskContractItemId String   @map("task_contract_item_id") @db.Uuid
+  doneOn             DateTime @map("done_on") @db.Date
+  quantity           Decimal  @db.Decimal(14, 3)
+  /// Metres from the origin: both, or neither.
+  pkStartM           Int?     @map("pk_start_m")
+  pkEndM             Int?     @map("pk_end_m")
+  note               String?
+  /// Soft reference to `identity.app_users.id`.
+  enteredById        String   @map("entered_by_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  worksite Worksite         @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
+  share    TaskContractItem @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+
+  @@index([organizationId], map: "ix_quantity_entries_organization_id")
+  @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
+  @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
+  @@map("quantity_entries")
   @@schema("public")
 }
 

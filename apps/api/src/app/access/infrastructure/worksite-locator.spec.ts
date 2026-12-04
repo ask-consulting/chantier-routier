@@ -14,6 +14,7 @@ const prisma = {
   purchaseOrder: one({ worksiteId: 'G' }),
   delivery: one({ worksiteId: 'H' }),
   contractItem: one({ worksiteId: 'I' }),
+  taskContractItem: one({ task: { worksiteId: 'J' } }),
 };
 const locator = new PrismaWorksiteLocator(prisma as unknown as TenantPrismaClient);
 
@@ -29,6 +30,11 @@ describe('PrismaWorksiteLocator', () => {
     await expect(locator.worksiteOf('purchaseOrder', 'po')).resolves.toBe('G');
     await expect(locator.worksiteOf('delivery', 'd')).resolves.toBe('H');
     await expect(locator.worksiteOf('contractItem', 'ci')).resolves.toBe('I');
+    await expect(locator.worksiteOf('taskContractItem', 'tci')).resolves.toBe('J');
+    expect(prisma.taskContractItem.findFirst).toHaveBeenCalledWith({
+      where: { id: 'tci', task: { worksite: { deletedAt: null } } },
+      select: { task: { select: { worksiteId: true } } },
+    });
     // A deleted item, or one of a deleted worksite, guards nothing.
     expect(prisma.contractItem.findFirst).toHaveBeenCalledWith({
       where: { id: 'ci', deletedAt: null, worksite: { deletedAt: null } },

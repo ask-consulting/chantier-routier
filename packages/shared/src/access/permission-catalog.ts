@@ -41,7 +41,7 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
     permissions: [Permission.EXPENSE_READ, Permission.EXPENSE_RECORD, Permission.EXPENSE_MANAGE],
   },
   { key: 'purchases', scope: 'worksite', permissions: [Permission.PURCHASE_READ, Permission.PURCHASE_ORDER, Permission.DELIVERY_RECORD] },
-  { key: 'contract', scope: 'worksite', permissions: [Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE] },
+  { key: 'contract', scope: 'worksite', permissions: [Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.QUANTITY_RECORD] },
   { key: 'budget', scope: 'worksite', permissions: [Permission.BUDGET_READ, Permission.BUDGET_MANAGE] },
   { key: 'documents', scope: 'worksite', permissions: [Permission.FILE_UPLOAD] },
   { key: 'workers', scope: 'company', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] },

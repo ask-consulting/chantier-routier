@@ -72,7 +72,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
       take: MAX_VISIBLE,
       include: {
         client: { select: { displayName: true } },
-        worksiteTasks: { orderBy: { sortOrder: 'asc' } },
+        worksiteTasks: { orderBy: { sortOrder: 'asc' }, include: { _count: { select: { contractItems: true } } } },
         // Its team: those whose access names it — not everyone who holds them all.
         _count: { select: { accessScopes: true } },
       },
@@ -97,6 +97,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
           plannedStart: day(task.plannedStart),
           plannedEnd: day(task.plannedEnd),
           progress: task.progress,
+          progressFromQuantities: task._count.contractItems > 0,
           children,
         }),
       ),

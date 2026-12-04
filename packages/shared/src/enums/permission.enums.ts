@@ -41,6 +41,8 @@ export enum Permission {
   CONTRACT_READ = 'contract:read',
   /** Write the schedule's items, and link them to the planning's tasks. */
   CONTRACT_MANAGE = 'contract:manage',
+  /** Record the quantities done on the site, day by day, with their PK. */
+  QUANTITY_RECORD = 'quantity:record',
 
   /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,

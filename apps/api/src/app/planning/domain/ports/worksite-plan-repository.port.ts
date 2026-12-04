@@ -24,5 +24,10 @@ export interface WorksitePlanRepositoryPort {
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null>;
   updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void>;
-  updateProgress(id: string, progress: number): Promise<void>;
+  /**
+   * Writes an entered progress, unless the line is linked to contract items —
+   * checked in the same statement: `false` then, its progress being its
+   * quantities'.
+   */
+  updateProgress(id: string, progress: number): Promise<boolean>;
 }

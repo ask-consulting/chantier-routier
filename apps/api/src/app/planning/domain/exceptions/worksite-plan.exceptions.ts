@@ -73,6 +73,16 @@ export class TaskProgressFromChildrenException extends DomainException {
   }
 }
 
+/** A line linked to contract items takes its progress from the quantities done. */
+export class TaskProgressFromQuantitiesException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'This line takes its progress from the quantities recorded';
+    super(message, [{ field: 'progress', code: 'form.errors.progressFromQuantities', message }]);
+  }
+}
+
 /** Every member must be an active account of the organization. */
 export class InvalidWorksiteMembersException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';

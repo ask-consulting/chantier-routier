@@ -4,6 +4,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  TaskProgressFromQuantitiesException,
   UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { WorksiteWithPlan } from '../domain/ports/worksite-team.port';
@@ -29,7 +30,7 @@ const plans = {
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
   updateDates: vi.fn(),
-  updateProgress: vi.fn(),
+  updateProgress: vi.fn(async (..._args: unknown[]) => true),
 };
 const team = {
   listMembers: vi.fn(),
@@ -143,6 +144,13 @@ describe('entering progress', () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: true, worksiteId: 'ws' });
 
     await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromChildrenException);
+  });
+
+  it('refuses a line whose progress is its quantities’', async () => {
+    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
+    plans.updateProgress.mockResolvedValueOnce(false);
+
+    await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromQuantitiesException);
   });
 });
 
