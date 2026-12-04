@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { UserRole } from '@chantia/shared';
-import { Alert, Button, Drawer, Field, Select, Snippet } from '@/shared/ui';
+import { Alert, Button, Checkbox, Drawer, Field, Select, Snippet } from '@/shared/ui';
 import { LOCALE_LABELS, LOCALES } from '@/shared/i18n/config';
+import { useWorksiteOptions } from '../api/invitation.queries';
 import { useInviteForm } from '../model/use-invite-form';
 
 /**
@@ -28,9 +28,9 @@ import { useInviteForm } from '../model/use-invite-form';
  */
 export function InviteDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations('invitations');
-  const tRole = useTranslations('userRole');
   const tFieldError = useTranslations('form.errors');
-  const form = useInviteForm();
+  const form = useInviteForm(open);
+  const worksites = useWorksiteOptions(open);
   const [copied, setCopied] = useState(false);
 
   const close = (): void => {
@@ -138,15 +138,51 @@ export function InviteDrawer({ open, onClose }: { open: boolean; onClose: () => 
             />
           </div>
 
+          <Select
+            label={t('profile')}
+            hint={t('profileHint')}
+            options={form.profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+            {...form.register('profileId')}
+          />
+
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">{t('onWhich')}</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                className="size-4 accent-primary"
+                checked={form.allWorksites}
+                onChange={() => form.setAllWorksites(true)}
+              />
+              {t('allWorksites')}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                className="size-4 accent-primary"
+                checked={!form.allWorksites}
+                onChange={() => form.setAllWorksites(false)}
+              />
+              {t('someWorksites')}
+            </label>
+            {form.missingWorksite && (
+              <p className="text-sm text-signal-on-subtle">{t('pickWorksite')}</p>
+            )}
+            {!form.allWorksites && (
+              <div className="ms-6 flex max-h-56 flex-col gap-1.5 overflow-y-auto">
+                {worksites.data?.map((worksite) => (
+                  <Checkbox
+                    key={worksite.id}
+                    label={worksite.name}
+                    checked={form.worksiteIds.includes(worksite.id)}
+                    onChange={() => form.toggleWorksite(worksite.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </fieldset>
+
           <div className="grid gap-stack sm:grid-cols-2">
-            <Select
-              label={t('role')}
-              options={Object.values(UserRole).map((role) => ({
-                value: role,
-                label: tRole(role),
-              }))}
-              {...form.register('role')}
-            />
             <Select
               label={t('locale')}
               // The language of the invitation mail, and of the interface the

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, grantedPermissions, Permission, UserRole, type IAccessGrant } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { usePermission } from '../model/use-permissions';
+import { useAccountTitle, usePermission } from '../model/use-permissions';
 import { Can } from './can';
 
 /**
@@ -117,5 +117,25 @@ describe('usePermission on a worksite', () => {
     await waitFor(() =>
       expect(screen.getAllByText(/yes|no/).map((node) => node.textContent)).toEqual(['yes', 'no', 'yes']),
     );
+  });
+});
+
+describe('useAccountTitle', () => {
+  function Title() {
+    return <p>{useAccountTitle('Chef de chantier (rôle)')}</p>;
+  }
+
+  it('names the account by its profiles once read, by its role until then', async () => {
+    signedInAs(UserRole.FOREMAN);
+    grant = {
+      accesses: [
+        { permissions: [], allWorksites: false, worksiteIds: ['A'], profileName: 'Chef de projet' },
+        { permissions: [], allWorksites: true, worksiteIds: [], profileName: 'Secrétaire' },
+      ],
+    };
+    renderWithProviders(<Title />);
+
+    expect(screen.getByText('Chef de chantier (rôle)')).toBeTruthy();
+    expect(await screen.findByText('Chef de projet · Secrétaire')).toBeTruthy();
   });
 });

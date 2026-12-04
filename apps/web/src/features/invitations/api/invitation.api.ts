@@ -1,4 +1,11 @@
-import type { ICreateUser, IInvitation, IInvitationListItem, InvitationStatus } from '@chantia/shared';
+import type {
+  IAccessProfile,
+  ICreateUser,
+  IInvitation,
+  IInvitationListItem,
+  InvitationStatus,
+  IWorksite,
+} from '@chantia/shared';
 import { apiFetch, type Paginated } from '@/shared/api/http-client';
 
 /**
@@ -66,4 +73,15 @@ export function resendInvitation(id: string): Promise<ResentInvitation> {
 
 export function cancelInvitation(id: string): Promise<void> {
   return apiFetch<void>(`/invitations/${id}`, { method: 'DELETE' });
+}
+
+/** The company's profiles: what the invited person will be able to do. */
+export function fetchProfiles(): Promise<IAccessProfile[]> {
+  return apiFetch<IAccessProfile[]>('/access-profiles');
+}
+
+/** The company's worksites, to choose where. */
+export async function fetchWorksiteOptions(): Promise<Pick<IWorksite, 'id' | 'name'>[]> {
+  const page = await apiFetch<Paginated<IWorksite>>('/worksites?paginated=false&sortField=name&sortOrder=asc');
+  return page.items.map(({ id, name }) => ({ id, name }));
 }

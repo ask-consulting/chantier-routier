@@ -58,6 +58,7 @@ export class AccessRepository implements AccessRepositoryPort {
         permissions: access.profile.isAdmin ? Object.values(Permission) : known(access.profile.permissions),
         allWorksites: access.allWorksites,
         worksiteIds: access.worksites.map((scope) => scope.worksiteId),
+        profileName: access.profile.name,
       })),
     };
   }

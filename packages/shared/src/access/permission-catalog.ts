@@ -66,6 +66,22 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
   },
 ];
 
+const ON_A_WORKSITE: ReadonlySet<Permission> = new Set(
+  PERMISSION_CATALOG.filter((domain) => domain.scope === 'worksite').flatMap((domain) => domain.permissions),
+);
+
+/**
+ * Whether an access needs a worksite to mean anything: its profile grants
+ * something on a worksite, and it covers none. A profile about the company
+ * alone — clients, workers, the fleet — is whole without one.
+ */
+export function needsWorksite(
+  permissions: readonly Permission[],
+  access: { allWorksites: boolean; worksiteIds: readonly string[] },
+): boolean {
+  return !access.allWorksites && access.worksiteIds.length === 0 && permissions.some((p) => ON_A_WORKSITE.has(p));
+}
+
 /** Keeps known permissions only, once each, in the catalogue's order. */
 export function normalizePermissions(permissions: readonly string[]): Permission[] {
   const wanted = new Set(permissions);

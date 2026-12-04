@@ -1,3 +1,4 @@
+import type { IUserAccess } from './access.interface';
 import { Locale } from '../enums/locale.enums';
 import { UserRole } from '../enums/user.enums';
 
@@ -37,6 +38,11 @@ export interface ICreateUser {
   role?: UserRole;
   workerId?: string | null;
   locale?: Locale;
+  /**
+   * What the person will be able to do, and where. Absent: the base profile of
+   * `role`. Present: these accesses, in place of it.
+   */
+  accesses?: IUserAccess[];
 }
 
 /** Payload to update an account. Email is immutable (it is the login identifier). */

@@ -1,4 +1,4 @@
-import type { IAccessGrant, UserRole } from '@chantia/shared';
+import type { IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
 
 /**
  * Where the guard finds what a person may do. Declared here, by its consumer;
@@ -23,6 +23,10 @@ export interface AccessSync {
   fromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void>;
   /** The account is gone: so are its accesses. */
   forget(userId: string): Promise<void>;
+  /** Refuses profiles or worksites that are not the organization's — before anything is written. */
+  check(accesses: readonly IUserAccess[]): Promise<void>;
+  /** A new account's accesses, chosen with its invitation, in place of its role's. */
+  assign(organizationId: string, userId: string, accesses: readonly IUserAccess[]): Promise<void>;
 }
 
 /**

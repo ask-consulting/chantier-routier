@@ -5,6 +5,8 @@ import {
   cancelInvitation,
   createInvitation,
   fetchInvitations,
+  fetchProfiles,
+  fetchWorksiteOptions,
   resendInvitation,
   type InvitationListParams,
 } from './invitation.api';
@@ -54,3 +56,10 @@ export function useCancelInvitation() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: invitationKeys.all }),
   });
 }
+
+/** Under the same key as the profiles screen: one list, one cache. */
+export const useProfiles = (enabled: boolean) =>
+  useQuery({ queryKey: ['access-profiles'], queryFn: fetchProfiles, enabled });
+
+export const useWorksiteOptions = (enabled: boolean) =>
+  useQuery({ queryKey: ['invitations', 'worksites'], queryFn: fetchWorksiteOptions, enabled });

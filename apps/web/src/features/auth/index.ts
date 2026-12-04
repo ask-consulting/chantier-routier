@@ -10,6 +10,7 @@ export { SessionProvider, useSession } from './model/session-provider';
 export {
   MY_ACCESS_KEY,
   useAccessGrant,
+  useAccountTitle,
   useEveryPermission,
   usePermission,
   usePermissions,

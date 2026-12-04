@@ -46,6 +46,19 @@ export class UnknownWorksiteException extends DomainException {
   }
 }
 
+/**
+ * An access that grants something on a worksite but covers none: the person
+ * could act nowhere, and nobody would notice until they sign in.
+ */
+export class AccessWithoutWorksiteException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'An access whose profile works on worksites must cover at least one';
+    super(message, [{ field: 'accesses', code: 'form.errors.accessWithoutWorksite', message }]);
+  }
+}
+
 /** Somebody must always be able to manage accounts. */
 export class LastAdministratorException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
