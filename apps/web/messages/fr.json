@@ -212,7 +212,8 @@
       "afterEquipmentAvailable": "Le matériel n’est plus disponible à cette date (cession ou fin de contrat)",
       "unknownWorksite": "Ce chantier n’existe pas ou plus",
       "equipmentAlreadyAssigned": "Ce matériel est déjà affecté ailleurs sur cette période",
-      "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés"
+      "assignmentHistoryLocked": "Ces jours ont déjà eu lieu : ils ne peuvent plus être modifiés",
+      "accessWithoutWorksite": "Ce profil agit sur des chantiers : choisissez-en au moins un."
     }
   },
   "login": {
