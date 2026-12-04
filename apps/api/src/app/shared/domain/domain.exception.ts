@@ -24,7 +24,9 @@ export type DomainErrorKind =
   | 'unauthenticated'
   | 'forbidden'
   | 'conflict'
-  | 'invalid-input';
+  | 'invalid-input'
+  /** Something this server needs is not set up: 503, not the caller's doing. */
+  | 'unavailable';
 
 /**
  * A per-field failure, in the shape the global `ValidationPipe` already produces.

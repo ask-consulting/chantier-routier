@@ -21,6 +21,7 @@ const RESPONSE: Record<DomainErrorKind, { status: number; error: string }> = {
   forbidden: { status: 403, error: 'Forbidden' },
   conflict: { status: 409, error: 'Conflict' },
   'invalid-input': { status: 400, error: 'Bad Request' },
+  unavailable: { status: 503, error: 'Service Unavailable' },
 };
 
 @Catch(DomainException)
