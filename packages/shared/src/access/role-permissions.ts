@@ -25,6 +25,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.WORKSITE_MANAGE,
     Permission.CLIENT_READ,
     Permission.CLIENT_MANAGE,
+    Permission.SUPPLIER_READ,
+    Permission.SUPPLIER_MANAGE,
     Permission.EQUIPMENT_READ,
     Permission.EQUIPMENT_MANAGE,
     Permission.MATERIAL_READ,
@@ -55,6 +57,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     // The client's contacts, not its file: who to call when the site needs
     // the town hall is a field question.
     Permission.CLIENT_READ,
+    // Who the deliveries come from, to receive them on site.
+    Permission.SUPPLIER_READ,
     // Which machines exist — not what they cost: money stays behind budget:read.
     Permission.EQUIPMENT_READ,
     // What the task needs, to receive it on site.

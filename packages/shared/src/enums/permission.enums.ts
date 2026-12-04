@@ -24,6 +24,9 @@ export enum Permission {
   /** Clients and their contacts — who the worksites are built for. */
   CLIENT_READ = 'client:read',
   CLIENT_MANAGE = 'client:manage',
+  /** The company's suppliers — who materials are bought from. */
+  SUPPLIER_READ = 'supplier:read',
+  SUPPLIER_MANAGE = 'supplier:manage',
 
   /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,
