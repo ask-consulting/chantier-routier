@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
  * Vitest does not read the `paths` of `tsconfig.json`, so the same aliases are
@@ -39,6 +39,9 @@ export default defineConfig({
   },
 
   test: {
+    // The integration suite runs on its own, against a throwaway database:
+    // `vitest.int.config.mts`, `pnpm test:int`.
+    exclude: [...configDefaults.exclude, 'test/integration/**'],
     include: ['src/**/*.spec.ts'],
 
   /**
