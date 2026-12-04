@@ -1,0 +1,48 @@
+import { ICreateContractItem, ISetTaskContractItems, IUpdateContractItem } from '@chantia/shared';
+
+/** Whether the caller sees money on a worksite: `budget:read` there. */
+export type PricesOn = (worksiteId: string) => boolean;
+
+export class GetContractItemsQuery {
+  constructor(
+    readonly worksiteId: string,
+    readonly withPrices: boolean,
+  ) {}
+}
+
+export class CreateContractItemCommand {
+  constructor(
+    readonly organizationId: string,
+    readonly worksiteId: string,
+    readonly data: ICreateContractItem,
+    readonly withPrices: boolean,
+  ) {}
+}
+
+export class UpdateContractItemCommand {
+  constructor(
+    readonly id: string,
+    readonly data: IUpdateContractItem,
+    readonly withPrices: PricesOn,
+  ) {}
+}
+
+export class DeleteContractItemCommand {
+  constructor(readonly id: string) {}
+}
+
+export class GetTaskContractItemsQuery {
+  constructor(
+    readonly taskId: string,
+    readonly withPrices: PricesOn,
+  ) {}
+}
+
+export class SetTaskContractItemsCommand {
+  constructor(
+    readonly organizationId: string,
+    readonly taskId: string,
+    readonly data: ISetTaskContractItems,
+    readonly withPrices: PricesOn,
+  ) {}
+}

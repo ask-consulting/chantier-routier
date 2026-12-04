@@ -30,6 +30,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.PURCHASE_READ,
     Permission.PURCHASE_ORDER,
     Permission.DELIVERY_RECORD,
+    Permission.CONTRACT_READ,
+    Permission.CONTRACT_MANAGE,
     Permission.EQUIPMENT_READ,
     Permission.EQUIPMENT_MANAGE,
     Permission.MATERIAL_READ,
@@ -67,6 +69,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.PURCHASE_READ,
     // Receiving it is his job: what came, how much, on which delivery note.
     Permission.DELIVERY_RECORD,
+    // What the contract asks of each task, to know what to build and measure —
+    // its quantities, not its prices: those stay behind budget:read.
+    Permission.CONTRACT_READ,
     // Which machines exist — not what they cost: money stays behind budget:read.
     Permission.EQUIPMENT_READ,
     // What the task needs, to receive it on site.

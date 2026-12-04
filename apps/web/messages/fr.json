@@ -249,7 +249,14 @@
       "supplierTaxIdTaken": "Un autre fournisseur a déjà ce matricule fiscal.",
       "unknownSupplier": "Ce fournisseur n’existe pas ou a été supprimé.",
       "unknownMaterial": "Cette matière n’existe pas ou a été supprimée.",
-      "invalid": "Valeur invalide."
+      "invalid": "Valeur invalide.",
+      "contractItemNumberTaken": "Un autre article du bordereau a déjà ce numéro.",
+      "contractItemInUse": "Des tâches du planning sont liées à cet article : retirez-les d’abord.",
+      "taskNotLeaf": "Les articles se lient aux tâches du dernier niveau.",
+      "unknownContractItem": "Cet article n’existe pas ou plus sur ce chantier.",
+      "planHasContractItems": "Des tâches de ce planning sont liées au bordereau : retirez ces liens avant de le supprimer.",
+      "priceNeedsBudget": "Fixer un prix demande de voir le budget du chantier.",
+      "valueTooLarge": "Quantité × prix dépasse ce qui se compte au millime : vérifiez la saisie."
     }
   },
   "login": {
@@ -1068,7 +1075,8 @@
       "equipment": "Parc matériel",
       "materials": "Matières",
       "accounts": "Comptes et entreprise",
-      "documents": "Documents et photos"
+      "documents": "Documents et photos",
+      "contract": "Marché et bordereau"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1102,7 +1110,10 @@
       "organization_manage": "Modifier l'entreprise",
       "user_read": "Voir les comptes",
       "user_manage": "Gérer les comptes et les profils",
-      "file_upload": "Envoyer des photos et des documents"
+      "file_upload": "Envoyer des photos et des documents",
+      "delivery_record": "Réceptionner les livraisons",
+      "contract_read": "Voir le bordereau (sans les prix)",
+      "contract_manage": "Gérer le bordereau et ses liens aux tâches"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
@@ -70,8 +71,22 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<void> {
-    await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
+  async deleteAll(worksiteId: string): Promise<boolean> {
+    try {
+      await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
+      return true;
+    } catch (error) {
+      // The links to the contract restrict the delete, in the database: no
+      // check-then-delete gap for a link made in between.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003' &&
+        String(error.meta?.field_name ?? error.meta?.constraint ?? '').includes('task_contract_items')
+      ) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null> {

@@ -12,6 +12,19 @@ export class WorksitePeriodRequiredException extends DomainException {
   }
 }
 
+/**
+ * The contract's items are linked to tasks of this planning: deleting it would
+ * drop what the contract says they are for. They are unlinked first.
+ */
+export class PlanHasContractItemsException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Contract items are linked to tasks of this planning';
+    super(message, [{ field: 'worksiteId', code: 'form.errors.planHasContractItems', message }]);
+  }
+}
+
 /** Starting over is deliberate: the planning has to be deleted first. */
 export class WorksitePlanExistsException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
