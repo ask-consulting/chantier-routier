@@ -5,6 +5,7 @@ import {
   WorksiteStatus,
   ICreateContractItem,
   IContractItem,
+  IQuantityCorrection,
   IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,
@@ -15,10 +16,14 @@ import {
   IContractImportLine,
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ContractItemNumberTakenException, ShareMeasuredException } from '../domain/contract.exceptions';
+import {
+  ContractItemNumberTakenException,
+  ShareMeasuredException,
+  WorksiteCompletedException,
+} from '../domain/contract.exceptions';
+import { ContractPort, Corrector, EntryRef, ShareRef } from '../domain/contract.port';
+import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
-import { ContractPort, ShareRef } from '../domain/contract.port';
-import { QuantityEntryData } from '../domain/quantity-entry';
 
 /** The partial unique index on the number — named or by its columns, as the driver reports it. */
 function isNumberClash(error: unknown): boolean {
@@ -102,7 +107,10 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
   };
 }
 
-const entryInclude = { share: { select: { taskId: true, contractItemId: true } } } as const;
+const entryInclude = {
+  share: { select: { taskId: true, contractItemId: true } },
+  _count: { select: { corrections: true } },
+} as const;
 type EntryRow = Prisma.QuantityEntryGetPayload<{ include: typeof entryInclude }>;
 
 function toEntry(row: EntryRow): IQuantityEntry {
@@ -118,6 +126,31 @@ function toEntry(row: EntryRow): IQuantityEntry {
     pkEndM: row.pkEndM,
     note: row.note,
     enteredById: row.enteredById,
+    createdAt: row.createdAt.toISOString(),
+    corrections: row._count.corrections,
+  };
+}
+
+const day = (value: Date) => value.toISOString().slice(0, 10);
+const asDay = (value: string) => new Date(`${value}T00:00:00Z`);
+
+function toCorrection(row: Prisma.QuantityCorrectionGetPayload<object>): IQuantityCorrection {
+  return {
+    id: row.id,
+    quantityEntryId: row.quantityEntryId,
+    correctedById: row.correctedById,
+    correctedByLabel: row.correctedByLabel,
+    previous: {
+      doneOn: day(row.previousDoneOn),
+      quantity: row.previousQuantity.toNumber(),
+      pkStartM: row.previousPkStartM,
+      pkEndM: row.previousPkEndM,
+    },
+    doneOn: day(row.doneOn),
+    quantity: row.quantity.toNumber(),
+    pkStartM: row.pkStartM,
+    pkEndM: row.pkEndM,
+    reason: row.reason,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -407,6 +440,81 @@ export class ContractRepository implements ContractPort {
       take: 500,
     });
     return rows.map(toEntry);
+  }
+
+  async findEntry(id: string): Promise<EntryRef | null> {
+    const row = await this.prisma.quantityEntry.findFirst({
+      where: { id },
+      select: {
+        id: true,
+        share: { select: { taskId: true } },
+        worksite: { select: { status: true, plannedStartDate: true } },
+      },
+    });
+    return row
+      ? {
+          id: row.id,
+          taskId: row.share.taskId,
+          worksiteCompleted: row.worksite.status === WorksiteStatus.COMPLETED,
+          worksiteStartsOn: row.worksite.plannedStartDate ? day(row.worksite.plannedStartDate) : null,
+        }
+      : null;
+  }
+
+  async correctQuantity(
+    organizationId: string,
+    entry: EntryRef,
+    correction: QuantityCorrectionData,
+    corrector: Corrector,
+  ): Promise<IQuantityEntry> {
+    return this.prisma.$transaction(async (tx) => {
+      // Raw SQL escapes the tenant filter: the company is named here too.
+      await tx.$queryRaw`SELECT 1 FROM "public"."quantity_entries" WHERE "id" = ${entry.id}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      const before = await tx.quantityEntry.findFirstOrThrow({ where: { id: entry.id } });
+      // The worksite read again under a share lock: a closure in progress waits
+      // for this correction, or this correction sees the worksite closed.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${before.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
+      if (site?.status === WorksiteStatus.COMPLETED) {
+        throw new WorksiteCompletedException();
+      }
+      await tx.quantityCorrection.create({
+        data: {
+          organizationId,
+          quantityEntryId: entry.id,
+          correctedById: corrector.id,
+          correctedByLabel: corrector.label,
+          previousDoneOn: before.doneOn,
+          previousQuantity: before.quantity,
+          previousPkStartM: before.pkStartM,
+          previousPkEndM: before.pkEndM,
+          doneOn: asDay(correction.doneOn),
+          quantity: correction.quantity,
+          pkStartM: correction.pkStartM,
+          pkEndM: correction.pkEndM,
+          reason: correction.reason,
+        },
+      });
+      const row = await tx.quantityEntry.update({
+        where: { id: entry.id },
+        data: {
+          doneOn: asDay(correction.doneOn),
+          quantity: correction.quantity,
+          pkStartM: correction.pkStartM,
+          pkEndM: correction.pkEndM,
+        },
+        include: entryInclude,
+      });
+      await recomputeProgress(tx, organizationId, [entry.taskId]);
+      return toEntry(row);
+    });
+  }
+
+  async listCorrections(entryId: string): Promise<IQuantityCorrection[]> {
+    const rows = await this.prisma.quantityCorrection.findMany({
+      where: { quantityEntryId: entryId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map(toCorrection);
   }
 
   private async clashing<T>(write: () => Promise<T>): Promise<T> {

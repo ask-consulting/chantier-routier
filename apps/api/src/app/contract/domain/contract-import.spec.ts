@@ -110,8 +110,16 @@ describe('planContractImport', () => {
     expect(problemOf(() => planContractImport(rows(HEADER), new Set(), true))).toBe('empty');
   });
 
-  it('refuses a value that cannot be added up to the millime', () => {
-    const plan = planContractImport(rows(HEADER, ['1', 'Grave', 'm3', 99_999_999_999, 999_999_999]), new Set(), true);
-    expect(plan.problems).toEqual([{ row: 2, field: 'unitPrice', code: 'form.errors.valueTooLarge' }]);
+  it('keeps quantities and prices within the schedule’s bounds', () => {
+    const plan = planContractImport(
+      rows(HEADER, ['1', 'Grave', 'm3', 10_000_000, 900_000], ['2', 'Grave', 'm3', 10_000_001, 1], ['3', 'Grave', 'm3', 1, 900_000.001]),
+      new Set(),
+      true,
+    );
+    expect(plan.lines.map((line) => line.unitPrice)).toEqual([900_000_000]);
+    expect(plan.problems).toEqual([
+      { row: 3, field: 'contractQuantity', code: 'contractImport.errors.outOfRange' },
+      { row: 4, field: 'unitPrice', code: 'contractImport.errors.outOfRange' },
+    ]);
   });
 });

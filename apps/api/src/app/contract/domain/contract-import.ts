@@ -2,11 +2,10 @@ import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
   CONTRACT_ITEM_UNIT_MAX,
+  CONTRACT_QUANTITY_MAX,
   CONTRACT_UNIT_PRICE_MAX,
   decimalsOf,
   importColumnOf,
-  isSafeValue,
-  MAX_QUANTITY,
   normalizeItemNumber,
   parseTypedNumber,
   QUANTITY_DECIMALS,
@@ -106,7 +105,7 @@ export function planContractImport(
     const unit = text('unit', CONTRACT_ITEM_UNIT_MAX);
     const contractQuantity = amount(cellOf('contractQuantity'), 'contractQuantity', problem, {
       decimals: QUANTITY_DECIMALS,
-      max: MAX_QUANTITY,
+      max: CONTRACT_QUANTITY_MAX,
       required: true,
     });
     const price =
@@ -126,9 +125,6 @@ export function planContractImport(
         problem('number', 'contractImport.errors.numberTaken');
       }
       seen.add(number);
-    }
-    if (contractQuantity !== null && !isSafeValue(contractQuantity, unitPrice ?? 0)) {
-      problem(withPrices ? 'unitPrice' : 'contractQuantity', 'form.errors.valueTooLarge');
     }
     if (problems.length === before && contractQuantity !== null) {
       lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }) });

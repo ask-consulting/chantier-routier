@@ -1,13 +1,21 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { ICreateContractItem, IRecordQuantity, ITaskContractItemShare, IUpdateContractItem } from '@chantia/shared';
+import type {
+  ICorrectQuantity,
+  ICreateContractItem,
+  IRecordQuantity,
+  ITaskContractItemShare,
+  IUpdateContractItem,
+} from '@chantia/shared';
 import { planKey } from '@/features/planning';
 import {
   contractKeys,
+  correctQuantity,
   createContractItem,
   deleteContractItem,
   fetchContractItems,
+  fetchCorrections,
   fetchPlan,
   fetchQuantities,
   fetchTaskShares,
@@ -83,4 +91,17 @@ export function useRecordQuantity(worksiteId: string) {
     mutationFn: ({ shareId, data }: { shareId: string; data: IRecordQuantity }) => recordQuantity(shareId, data),
     onSuccess: () => refresh(queryClient, worksiteId),
   });
+}
+
+export function useCorrectQuantity(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entryId, data }: { entryId: string; data: ICorrectQuantity }) => correctQuantity(entryId, data),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+/** Read when the correction dialog opens: what the entry said before. */
+export function useCorrections(entryId: string) {
+  return useQuery({ queryKey: contractKeys.corrections(entryId), queryFn: () => fetchCorrections(entryId) });
 }

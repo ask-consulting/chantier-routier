@@ -1,6 +1,8 @@
 import type {
+  ICorrectQuantity,
   ICreateContractItem,
   IContractItem,
+  IQuantityCorrection,
   IQuantityEntry,
   IRecordQuantity,
   ITaskContractItem,
@@ -17,6 +19,7 @@ export const contractKeys = {
   items: (worksiteId: string) => [...contractKeys.all, 'items', worksiteId] as const,
   shares: (taskId: string) => [...contractKeys.all, 'shares', taskId] as const,
   quantities: (worksiteId: string, taskId: string) => [...contractKeys.all, 'quantities', worksiteId, taskId] as const,
+  corrections: (entryId: string) => [...contractKeys.all, 'corrections', entryId] as const,
 };
 
 /** Prices and amounts are absent without `budget:read` on the worksite: never computed here. */
@@ -50,6 +53,15 @@ export function fetchQuantities(worksiteId: string, taskId: string): Promise<IQu
 
 export function recordQuantity(shareId: string, data: IRecordQuantity): Promise<IQuantityEntry> {
   return apiFetch<IQuantityEntry>(`/task-contract-items/${shareId}/quantities`, { method: 'POST', data });
+}
+
+/** The entry as it should have been — 0 cancels it — and why; what it said before is kept. */
+export function correctQuantity(entryId: string, data: ICorrectQuantity): Promise<IQuantityEntry> {
+  return apiFetch<IQuantityEntry>(`/quantity-entries/${entryId}/corrections`, { method: 'POST', data });
+}
+
+export function fetchCorrections(entryId: string): Promise<IQuantityCorrection[]> {
+  return apiFetch<IQuantityCorrection[]>(`/quantity-entries/${entryId}/corrections`);
 }
 
 /** The worksite's tasks, to pick the one quantities are recorded on — the endpoint called directly. */
