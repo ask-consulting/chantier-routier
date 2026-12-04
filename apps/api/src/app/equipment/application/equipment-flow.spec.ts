@@ -224,7 +224,11 @@ describe('UpdateEquipmentHandler — a price entered', () => {
     );
 
     expect(assignments.repriceAll).toHaveBeenCalledWith('eq-1', 'org-1', expect.any(Function));
-    const rule = assignments.repriceAll.mock.calls[0][2] as (a: EquipmentAssignment) => EquipmentAssignment | null;
+    const rule = assignments.repriceAll.mock.calls[0][2] as (
+      a: EquipmentAssignment,
+      pricing: EquipmentCostInput,
+    ) => EquipmentAssignment | null;
+    const now = existing().costInput;
     const booked = (pricing: EquipmentCostInput) =>
       EquipmentAssignment.create({
         id: 'as-1',
@@ -235,11 +239,13 @@ describe('UpdateEquipmentHandler — a price entered', () => {
         endDate: '2026-04-10',
         pricing,
       });
-    const repriced = rule(booked(unpriced));
+    const repriced = rule(booked(unpriced), now);
     expect(repriced?.pricing.purchasePrice).toBe(420_000);
     expect(repriced?.cost).toBeGreaterThan(0);
     // One made at a price keeps it — a rate changed later never reaches it.
-    expect(rule(booked({ ...unpriced, purchasePrice: 300_000 }))).toBeNull();
+    expect(rule(booked({ ...unpriced, purchasePrice: 300_000 }), now)).toBeNull();
+    // Nor does a machine still without a price give one.
+    expect(rule(booked(unpriced), unpriced)).toBeNull();
   });
 
   it('touches no assignment without the right to set money', async () => {

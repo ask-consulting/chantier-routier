@@ -108,16 +108,23 @@ export class EquipmentAssignmentRepository implements EquipmentAssignmentReposit
   async repriceAll(
     equipmentId: string,
     organizationId: string,
-    reprice: (assignment: EquipmentAssignment) => EquipmentAssignment | null,
+    reprice: (assignment: EquipmentAssignment, pricing: EquipmentCostInput) => EquipmentAssignment | null,
   ): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
-      // Locked first: a move of one of them waits, then reads the new price.
-      // Raw SQL escapes the tenant filter: the company is named here too.
+      // The machine first, then its assignments — a save of the machine waits
+      // for this to end, and this reads the price it saved last. Raw SQL
+      // escapes the tenant filter: the company is named here too.
+      await tx.$queryRaw`SELECT 1 FROM "public"."equipment" WHERE "id" = ${equipmentId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      const machine = await tx.equipment.findUnique({ where: { id: equipmentId } });
+      if (!machine) {
+        return 0;
+      }
+      const pricing = EquipmentMapper.toDomain(machine).costInput;
       await tx.$queryRaw`SELECT 1 FROM "public"."equipment_assignments" WHERE "equipment_id" = ${equipmentId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       const rows = await tx.equipmentAssignment.findMany({ where: { equipmentId }, include: WITH_RELATIONS });
       let count = 0;
       for (const row of rows) {
-        const repriced = reprice(toDomain(row));
+        const repriced = reprice(toDomain(row), pricing);
         if (repriced) {
           await tx.equipmentAssignment.update({
             where: { id: repriced.id },
