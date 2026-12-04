@@ -11,7 +11,8 @@ import {
   Permission,
   UserRole,
 } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { Transaction } from '@shared/auth';
+import { TENANT_PRISMA, TenantPrismaClient, TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
 
 /** A stored permission the code no longer knows grants nothing. */
@@ -160,21 +161,41 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
   }
 
-  async findAdministrators(): Promise<string[]> {
-    const rows = await this.prisma.userAccess.findMany({
-      where: { profile: { isAdmin: true } },
-      select: { userId: true },
-    });
-    const holders = [...new Set(rows.map((row) => row.userId))];
-    const active = await this.prisma.user.findMany({
-      where: { id: { in: holders }, active: true },
-      select: { id: true },
-    });
-    return active.map((user) => user.id);
+  async holdsProfile(userId: string, profileId: string): Promise<boolean> {
+    return (await this.prisma.userAccess.count({ where: { userId, profileId } })) > 0;
   }
 
-  async replaceUserAccesses(organizationId: string, userId: string, accesses: IUserAccess[]): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+  async holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean> {
+    const db = tx ? prismaOf(tx) : this.prisma;
+    return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
+  }
+
+  /**
+   * One lock per company, taken in the transaction and released with it: two
+   * writes that might each take an administrator away run one after the other,
+   * and the second counts what the first left.
+   */
+  async underAdministratorsLock<T>(
+    organizationId: string,
+    write: (tx: Transaction) => Promise<T>,
+    verify: (before: number, after: number) => void,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`administrators:${organizationId}`}))`;
+      const before = await activeAdministrators(tx, organizationId);
+      const result = await write(tx as unknown as Transaction);
+      verify(before, await activeAdministrators(tx, organizationId));
+      return result;
+    });
+  }
+
+  async replaceUserAccesses(
+    organizationId: string,
+    userId: string,
+    accesses: IUserAccess[],
+    tx?: Transaction,
+  ): Promise<void> {
+    await this.inTransaction(tx, async (tx) => {
       await tx.userAccess.deleteMany({ where: { userId } });
       for (const access of accesses) {
         await tx.userAccess.create({
@@ -197,8 +218,8 @@ export class AccessRepository implements AccessRepositoryPort {
    * needed: a company registered after the migration gets them with its first
    * account.
    */
-  private async ensureBaseProfiles(organizationId: string): Promise<void> {
-    await this.prisma.accessProfile.createMany({
+  private async ensureBaseProfiles(organizationId: string, tx?: TenantTransaction): Promise<void> {
+    await (tx ?? this.prisma).accessProfile.createMany({
       data: BASE_PROFILES.map((profile) => ({
         organizationId,
         name: profile.name,
@@ -211,13 +232,15 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }): Promise<void> {
-    await this.ensureBaseProfiles(user.organizationId);
+  async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void> {
     const base = baseProfileFor(user.role);
-    const profile = await this.prisma.accessProfile.findFirstOrThrow({
-      where: { organizationId: user.organizationId, baseKey: base.key },
-    });
-    await this.prisma.$transaction(async (tx) => {
+    // Everything on the one connection of the caller's transaction, when there
+    // is one: it holds the lock, and a second connection would wait on it.
+    await this.inTransaction(tx, async (tx) => {
+      await this.ensureBaseProfiles(user.organizationId, tx);
+      const profile = await tx.accessProfile.findFirstOrThrow({
+        where: { organizationId: user.organizationId, baseKey: base.key },
+      });
       const previous = await tx.userAccess.findMany({
         where: { userId: user.id },
         include: { worksites: { select: { worksiteId: true } } },
@@ -246,7 +269,40 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
-  async forget(userId: string): Promise<void> {
-    await this.prisma.userAccess.deleteMany({ where: { userId } });
+  async forget(userId: string, tx?: Transaction): Promise<void> {
+    await (tx ? prismaOf(tx) : this.prisma).userAccess.deleteMany({ where: { userId } });
   }
+
+  /** Inside the caller's transaction when there is one, in a new one otherwise. */
+  private inTransaction<T>(tx: Transaction | undefined, work: (tx: TenantTransaction) => Promise<T>): Promise<T> {
+    return tx ? work(prismaOf(tx)) : this.prisma.$transaction(work);
+  }
+}
+
+/** The Prisma client behind an opaque transaction: this repository opened it. */
+function prismaOf(tx: Transaction): TenantTransaction {
+  return tx as unknown as TenantTransaction;
+}
+
+/**
+ * Accounts of the company that can act as administrator: holding its profile,
+ * active, and able to sign in — an invited one who has not set a password yet
+ * cannot, and does not count. The one test of « administrator ».
+ * (A company's first administrator signs up with a password.) The company is named, not left to the tenant
+ * filter: the lock above is per company, and so must be what it protects.
+ */
+async function activeAdministrators(tx: TenantTransaction, organizationId: string): Promise<number> {
+  const holders = await tx.userAccess.findMany({
+    where: { organizationId, profile: { isAdmin: true } },
+    select: { userId: true },
+    distinct: ['userId'],
+  });
+  return tx.user.count({
+    where: {
+      organizationId,
+      active: true,
+      passwordHash: { not: null },
+      id: { in: holders.map((holder) => holder.userId) },
+    },
+  });
 }

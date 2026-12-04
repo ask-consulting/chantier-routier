@@ -30,6 +30,6 @@ export class UpdatePreferencesHandler implements ICommandHandler<UpdatePreferenc
     if (!user) {
       throw new ResourceNotFoundException('User', command.userId);
     }
-    return this.users.save(user.withLocale(command.locale));
+    return this.users.update(user.id, { locale: command.locale });
   }
 }

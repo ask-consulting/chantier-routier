@@ -77,7 +77,7 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
     }
 
     const passwordHash = await this.passwordHasher.hash(data.newPassword);
-    await this.users.save(user.withPasswordHash(passwordHash));
+    await this.users.update(user.id, { passwordHash });
 
     // The usual reason to change a password is that it may be compromised, so
     // every session goes — including this one. The client logs in again.

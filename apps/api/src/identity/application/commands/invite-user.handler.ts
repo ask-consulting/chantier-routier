@@ -67,6 +67,8 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (!organization) {
       throw new ResourceNotFoundException('Organization', organizationId);
     }
+    // Making an administrator — by role or by profile — is an administrator's to do.
+    await this.access.assertMayManage(invitedById, null, { role: data.role, accesses: data.accesses });
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
       await this.access.check(data.accesses);

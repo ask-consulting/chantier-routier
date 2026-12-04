@@ -52,7 +52,9 @@ export class LoginHandler implements ICommandHandler<LoginCommand> {
       throw new AccountDisabledException();
     }
 
-    const authenticated = await this.users.save(user.withLastLoginAt(new Date()));
+    // Only the sign-in time: a whole-row save here could put back an activation
+    // or a role changed by an administrator in the meantime.
+    const authenticated = await this.users.update(user.id, { lastLoginAt: new Date() });
 
     return this.sessionIssuer.issueFor(authenticated, { userAgent });
   }
