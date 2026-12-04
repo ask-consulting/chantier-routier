@@ -1,5 +1,7 @@
 import type {
   IAccessProfile,
+  ICreateUser,
+  IInvitation,
   ISaveAccessProfile,
   IUser,
   IUserAccess,
@@ -39,6 +41,11 @@ export function setUserAccesses(userId: string, accesses: IUserAccess[]): Promis
 /** Every account, active or not: the list of users shows both. */
 export async function fetchUsers(): Promise<IUser[]> {
   return (await apiFetch<Paginated<IUser>>('/users?paginated=false')).items;
+}
+
+/** An outside party, invited onto named worksites with an outside profile. The link is shown once. */
+export function inviteExternal(payload: ICreateUser): Promise<IInvitation> {
+  return apiFetch<IInvitation>('/users', { method: 'POST', data: payload });
 }
 
 /**

@@ -183,13 +183,14 @@ export class AuthController {
   })
   @ApiResponse({ status: 200, type: CurrentUserResponseDto })
   async updatePreferences(
-    @CurrentUser('id') userId: string,
+    @CurrentUser() caller: AuthenticatedUser,
     @Body() dto: UpdatePreferencesDto,
   ): Promise<CurrentUserResponseDto> {
     const user = await this.commandBus.execute<UpdatePreferencesCommand, User>(
-      new UpdatePreferencesCommand(userId, dto.locale),
+      new UpdatePreferencesCommand(caller.id, dto.locale),
     );
-    return CurrentUserResponseDto.fromDomain(user);
+    // The same answer as /auth/me: an outside party's permissions are its grant's.
+    return CurrentUserResponseDto.fromDomain(user, caller.external ? caller.grant : undefined);
   }
 
   @Post('logout')
@@ -236,6 +237,8 @@ export class AuthController {
     const user = await this.queryBus.execute<GetUserByIdQuery, User>(
       new GetUserByIdQuery(caller.id),
     );
-    return CurrentUserResponseDto.fromDomain(user);
+    // An outside party's role grants nothing: what it may do is its grant, cut
+    // to the boundary — not what « worker » would carry.
+    return CurrentUserResponseDto.fromDomain(user, caller.external ? caller.grant : undefined);
   }
 }

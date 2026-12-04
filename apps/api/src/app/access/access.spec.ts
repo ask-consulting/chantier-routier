@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, IAccessGrant, Permission, UserRole } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -7,6 +8,7 @@ import {
   AccessWithoutWorksiteException,
   AdminProfileLockedException,
   AdministratorsOnlyException,
+  BeyondExternalBoundaryException,
   CallerNoLongerActiveException,
   CompanyWideProfileException,
   LastAdministratorException,
@@ -37,7 +39,7 @@ const tx = {
   $executeRaw: vi.fn(),
 };
 const prisma = {
-  userAccess: { findMany: vi.fn(), deleteMany: vi.fn() },
+  userAccess: { findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   accessProfile: {
     findMany: vi.fn(),
     createMany: vi.fn(),
@@ -56,6 +58,16 @@ const repository = new AccessRepository(prisma as unknown as TenantPrismaClient)
 beforeEach(() => vi.resetAllMocks());
 
 describe('AccessRepository', () => {
+  it('counts only staff as administrators — an outside party never is one, whatever a row says', async () => {
+    prisma.user.count.mockResolvedValue(0);
+    prisma.userAccess.count.mockResolvedValue(1);
+
+    await expect(repository.holdsAdministratorProfile('moe')).resolves.toBe(false);
+    expect(prisma.user.count.mock.calls[0]?.[0]).toEqual({ where: { id: 'moe', kind: 'staff' } });
+    // Not even asked about the profile.
+    expect(prisma.userAccess.count).not.toHaveBeenCalled();
+  });
+
   it('reads a grant from the accesses — every permission for the administrator', async () => {
     prisma.userAccess.findMany.mockResolvedValue([
       {
@@ -82,6 +94,24 @@ describe('AccessRepository', () => {
       profileName: 'Lecteur',
     });
     expect(prisma.userAccess.findMany.mock.calls[0]?.[0].where).toEqual({ userId: 'u' });
+  });
+
+  it('cuts an outside party’s grant to the boundary, whatever is stored', async () => {
+    prisma.userAccess.findMany.mockResolvedValue([
+      { allWorksites: true, profile: { isAdmin: true, permissions: [] }, worksites: [] },
+      {
+        allWorksites: false,
+        profile: { isAdmin: false, name: 'MOE', permissions: ['worksite:read', 'budget:read'] },
+        worksites: [{ worksiteId: 'A' }],
+      },
+    ]);
+    prisma.user.findFirst.mockResolvedValue({ active: true, kind: 'external' });
+
+    await expect(repository.loadStanding('u')).resolves.toEqual({
+      active: true,
+      external: true,
+      grant: { accesses: [{ permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['A'], profileName: 'MOE' }] },
+    });
   });
 
   it('drops what changes the company from an access on a list of worksites, whatever its profile says', async () => {
@@ -120,8 +150,8 @@ describe('AccessRepository', () => {
     ]);
     prisma.user.findFirst.mockResolvedValue(row);
 
-    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] } });
-    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true } });
+    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] }, external: false });
+    expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({ where: { id: 'u' }, select: { active: true, kind: true } });
   });
 
   it('lists the profiles, the administrator’s first', async () => {
@@ -345,7 +375,7 @@ describe('AccessRepository', () => {
     // Active, and able to sign in: an invited administrator who has set no
     // password cannot act as one, and is not counted.
     expect(tx.user.count.mock.calls[0]?.[0]).toEqual({
-      where: { organizationId: 'org-1', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
+      where: { organizationId: 'org-1', kind: 'staff', active: true, passwordHash: { not: null }, id: { in: ['a', 'off'] } },
     });
   });
 
@@ -487,10 +517,13 @@ describe('AccessController', () => {
     const controller = new AccessController(service as unknown as AccessService);
     const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
-    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant };
+    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false };
 
-    await expect(controller.listProfiles()).resolves.toEqual([]);
-    await controller.getProfile('p');
+    await expect(controller.listProfiles(false)).resolves.toEqual([]);
+    await controller.getProfile(false, 'p');
+    // An outside party does not read how the company splits its rights.
+    expect(() => controller.listProfiles(true)).toThrow(ForbiddenException);
+    expect(() => controller.getProfile(true, 'p')).toThrow(ForbiddenException);
     await controller.createProfile('org', 'me', data);
     await controller.updateProfile('me', 'p', data);
     await controller.deleteProfile('p');
@@ -522,9 +555,11 @@ describe('profiles and accesses, the rules', () => {
     findWorksiteIds: vi.fn(),
     isActiveUser: vi.fn(),
     holdsAdministratorProfile: vi.fn(),
+    isExternal: vi.fn(),
     worksiteMembers: vi.fn(),
     applyWorksiteMembers: vi.fn(),
     holdsProfile: vi.fn(),
+    heldByOutsideParty: vi.fn(),
     underAdministratorsLock: vi.fn(),
     replaceUserAccesses: vi.fn(),
     syncFromRole: vi.fn(),
@@ -607,6 +642,21 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.updateProfile('p', data)).rejects.toBeInstanceOf(AdminProfileLockedException);
     repo.findProfile.mockResolvedValue(null);
     await expect(service.updateProfile('x', data)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('keeps a profile an outside party holds within the outside boundary', async () => {
+    repo.findProfile.mockResolvedValue(profile());
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.heldByOutsideParty.mockResolvedValue(true);
+
+    await expect(
+      service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] }, 'admin'),
+    ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+
+    await service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ] }, 'admin');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(1);
   });
 
   it('reckons what a change adds on the profile as it is under the lock, not on an earlier read', async () => {
@@ -773,6 +823,32 @@ describe('profiles and accesses, the rules', () => {
       expect([...activeAdministrators]).toEqual(['w']);
     });
 
+    it('keeps an outside party within its boundary: named worksites, an outside profile', async () => {
+      repo.isExternal.mockResolvedValue(true);
+      repo.listProfiles.mockResolvedValue([
+        profile({ id: 'admin', isAdmin: true, permissions: Object.values(Permission) }),
+        profile({ id: 'moe', permissions: [Permission.WORKSITE_READ] }),
+        profile({ id: 'chef', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_MANAGE] }),
+      ]);
+
+      for (const accesses of [
+        [{ profileId: 'moe', allWorksites: true, worksiteIds: [] }],
+        [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }],
+        [{ profileId: 'admin', allWorksites: false, worksiteIds: ['A'] }],
+      ]) {
+        await expect(service.setUserAccesses(admin, 'x', accesses)).rejects.toBeInstanceOf(
+          BeyondExternalBoundaryException,
+        );
+      }
+      await expect(
+        service.assign('org', 'x', [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }], { external: true }),
+      ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+
+      await service.setUserAccesses(admin, 'x', [{ profileId: 'moe', allWorksites: false, worksiteIds: ['A'] }]);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+
     it('refuses a caller deactivated a moment ago — read again, not from the cache', async () => {
       repo.isActiveUser.mockImplementation(async (id: string) => id !== 'me');
       await expect(
@@ -872,6 +948,18 @@ describe('profiles and accesses, the rules', () => {
             { userId: 'sec', profileId: 'hr' },
           ]),
         ).rejects.toBeInstanceOf(AdministratorsOnlyException);
+        expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
+      });
+
+      it('keeps an outside party within its boundary on a worksite’s team too', async () => {
+        repo.isExternal.mockImplementation(async (id: string) => id === 'moe');
+        await expect(
+          service.setWorksiteMembers(conductor, 'ws', [
+            { userId: 'cond', profileId: 'chef' },
+            { userId: 'f', profileId: 'chef' },
+            { userId: 'moe', profileId: 'chef' },
+          ]),
+        ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
         expect(repo.applyWorksiteMembers).not.toHaveBeenCalled();
       });
 

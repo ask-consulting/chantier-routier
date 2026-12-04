@@ -1,5 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -13,6 +14,7 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import {
+  ExternalAccountFieldException,
   SelfTargetedActionException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -54,6 +56,12 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       );
     }
 
+    if (user.kind === UserKind.EXTERNAL && data.role !== undefined && data.role !== user.role) {
+      throw new ExternalAccountFieldException('role');
+    }
+    if (user.kind === UserKind.EXTERNAL && data.workerId) {
+      throw new ExternalAccountFieldException('workerId');
+    }
     if (data.workerId && !(await this.workers.isCompanyWorker(data.workerId))) {
       throw new UnknownWorkerException();
     }

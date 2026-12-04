@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserRole } from '@chantia/shared';
+import { UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
@@ -65,7 +65,10 @@ export class UserRepository implements UserRepositoryPort {
   async save(user: User): Promise<User> {
     try {
       const row = await this.prisma.user.create({ data: UserMapper.toPersistence(user) });
-      await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      // An outside party's accesses are chosen with its invitation, never derived from a role.
+      if (user.kind === UserKind.STAFF) {
+        await this.access.fromRole({ id: row.id, organizationId: row.organizationId, role: row.role as UserRole });
+      }
       return UserMapper.toDomain(row);
     } catch (error) {
       if (isUniqueViolationOn(error, 'email')) {
@@ -127,7 +130,7 @@ export class UserRepository implements UserRepositoryPort {
       }
       await underLock?.(UserMapper.toDomain(current), tx);
       const written = await db.user.update({ where: { id }, data });
-      if (written.role !== current.role) {
+      if (written.role !== current.role && written.kind === 'staff') {
         await this.access.fromRole(
           { id: written.id, organizationId: written.organizationId, role: written.role as UserRole },
           tx,
