@@ -56,6 +56,15 @@ export class InvalidFileKindException extends DomainException {
   }
 }
 
+/** The worksite is visible, the kind of file is not the caller's to send there. */
+export class FileKindForbiddenException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    super('Sending this kind of file needs another permission on this worksite');
+  }
+}
+
 export class MissingFileException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
 

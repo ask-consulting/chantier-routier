@@ -2,11 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { isFileKind, isFreeFileKind, IStoredFile, IStoredFileLink, MAX_FILE_BYTES, sniffFileType } from '@chantia/shared';
+import {
+  grantAllowsEvery,
+  IAccessGrant,
+  isFileKind,
+  isFreeFileKind,
+  IStoredFile,
+  IStoredFileLink,
+  MAX_FILE_BYTES,
+  sniffFileType,
+  uploadPermissionsOf,
+} from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   FileTooLargeException,
+  FileKindForbiddenException,
   HeicNotSupportedException,
   InvalidFileKindException,
   MissingFileException,
@@ -18,7 +29,7 @@ import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, StoredFileR
 
 export class UploadFileCommand {
   constructor(
-    public readonly caller: { id: string; organizationId: string },
+    public readonly caller: { id: string; organizationId: string; grant: IAccessGrant },
     public readonly worksiteId: string,
     public readonly file: { bytes: Buffer; name: string; kind?: string } | null,
   ) {}
@@ -70,6 +81,11 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     const kind = file.kind;
     if (!isFileKind(kind)) {
       throw new InvalidFileKindException();
+    }
+    // `file:upload` was checked by the guard; what the kind adds, here — 403,
+    // since the worksite is visible to the caller.
+    if (!grantAllowsEvery(caller.grant, uploadPermissionsOf(kind), worksiteId)) {
+      throw new FileKindForbiddenException();
     }
     if (file.bytes.length > MAX_FILE_BYTES) {
       throw new FileTooLargeException(MAX_FILE_BYTES);

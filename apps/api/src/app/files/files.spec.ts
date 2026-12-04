@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_FILE_BYTES } from '@chantia/shared';
+import { baseGrant, MAX_FILE_BYTES, UserRole } from '@chantia/shared';
 import { storageConfigFrom } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { displayName, GetFileLinkHandler, GetFileLinkQuery, UploadFileCommand, UploadFileHandler } from './application/file.handlers';
 import {
   FileTooLargeException,
+  FileKindForbiddenException,
   HeicNotSupportedException,
   InvalidFileKindException,
   MissingFileException,
@@ -37,7 +38,11 @@ import { FilesController } from './presentation/files.controller';
 const ORG = '0de00000-0000-4000-8000-000000000001';
 const WS = '11111111-1111-4111-8111-111111111111';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-const caller = { id: '22222222-2222-4222-8222-222222222222', organizationId: ORG };
+const caller = {
+  id: '22222222-2222-4222-8222-222222222222',
+  organizationId: ORG,
+  grant: baseGrant(UserRole.SITE_MANAGER, 'all'),
+};
 
 const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn() };
 const files = {
@@ -124,6 +129,19 @@ describe('sending a file', () => {
     ).rejects.toBeInstanceOf(StorageQuotaExceededException);
     files.usedBytes.mockResolvedValue(QUOTA - JPEG.length);
     await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'bon.jpg', kind: 'site_photo' }))).resolves.toBeTruthy();
+  });
+
+  it('wants the planning managed to send a plan — not to send a photo', async () => {
+    const foreman = { ...caller, grant: baseGrant(UserRole.FOREMAN, [WS]) };
+    await expect(
+      upload.execute(new UploadFileCommand(foreman, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
+    ).rejects.toBeInstanceOf(FileKindForbiddenException);
+    await expect(
+      upload.execute(new UploadFileCommand(foreman, WS, { bytes: JPEG, name: 'photo.jpg', kind: 'site_photo' })),
+    ).resolves.toMatchObject({ kind: 'site_photo' });
+    await expect(
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'plan.jpg', kind: 'plan' })),
+    ).resolves.toMatchObject({ kind: 'plan' });
   });
 
   it('refuses every file when no storage is configured', async () => {
