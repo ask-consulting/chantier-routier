@@ -2,8 +2,9 @@ import { ApiError, Permission, type IMyWorksite } from '@chantia/shared';
 import { router } from 'expo-router';
 import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
@@ -99,7 +100,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             style={[styles.back, { backgroundColor: colors.surfaceRaised, top: space.md + insets.top }]}
           >
             {/* An arrow that points back in either direction of reading. */}
-            <ArrowLeft size={20} color={colors.fg} style={{ transform: [{ scaleX: t('app.direction') === 'rtl' ? -1 : 1 }] }} />
+            <ArrowLeft size={20} color={colors.fg} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
           </Pressable>
         </Cover>
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md }}>
@@ -132,7 +133,14 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             ))}
           </View>
           {canRecord ? (
-            <Button variant="primary" onPress={() => router.push({ pathname: '/team', params: { worksite: worksite.id } })}>
+            <Button
+              variant="primary"
+              onPress={() => {
+                // The roll call opens on this worksite, and keeps it for the next time.
+                void rememberWorksite(accountId, worksite.id);
+                router.push({ pathname: '/team', params: { worksite: worksite.id } });
+              }}
+            >
               {t('worksites.detail.rollCall')}
             </Button>
           ) : null}
@@ -203,7 +211,7 @@ function Costs({ accountId, id }: { accountId: string; id: string }) {
   const colors = useColors();
   const { t, formatAmount } = useI18n();
   const online = useOnline();
-  const costs = useWorksiteCosts(accountId, id, true);
+  const costs = useWorksiteCosts(accountId, id);
 
   if (!online) {
     return (

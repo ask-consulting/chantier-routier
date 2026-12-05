@@ -24,13 +24,13 @@ export function useWorksite(accountId: string, id: string) {
 
 /**
  * The costs: online only, in memory a minute after the screen closes, never on
- * the phone. Not asked at all without `budget:read` on the worksite.
+ * the phone. Used only by the Costs tab, which exists only with `budget:read`
+ * on the worksite: without it, nothing asks.
  */
-export function useWorksiteCosts(accountId: string, id: string, allowed: boolean) {
+export function useWorksiteCosts(accountId: string, id: string) {
   return useQuery({
     queryKey: worksiteKeys.costs(accountId, id),
     queryFn: () => fetchWorksiteCosts(id),
-    enabled: allowed,
     networkMode: 'online',
     gcTime: 60_000,
   });
