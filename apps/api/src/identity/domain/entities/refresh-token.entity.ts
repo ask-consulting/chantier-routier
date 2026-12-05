@@ -14,6 +14,12 @@ export class RefreshToken {
     /** Id of the token this one was rotated into — the family audit trail. */
     public readonly replacedBy: string | null,
     public readonly userAgent: string | null,
+    /**
+     * The session — the chain of rotations — this token belongs to: kept on a
+     * refresh and on a switch of company, new on a sign-in. The first token of
+     * a chain names it.
+     */
+    public readonly sessionId: string,
     public readonly createdAt?: Date,
   ) {}
 
@@ -25,6 +31,8 @@ export class RefreshToken {
     userAgent?: string | null;
     revokedAt?: Date | null;
     replacedBy?: string | null;
+    /** Omitted: a new session, named after this first token. */
+    sessionId?: string;
     createdAt?: Date;
   }): RefreshToken {
     return new RefreshToken(
@@ -35,6 +43,7 @@ export class RefreshToken {
       props.revokedAt ?? null,
       props.replacedBy ?? null,
       props.userAgent ?? null,
+      props.sessionId ?? props.id,
       props.createdAt,
     );
   }
@@ -61,6 +70,7 @@ export class RefreshToken {
       this.revokedAt ?? at,
       replacedBy ?? this.replacedBy,
       this.userAgent,
+      this.sessionId,
       this.createdAt,
     );
   }
