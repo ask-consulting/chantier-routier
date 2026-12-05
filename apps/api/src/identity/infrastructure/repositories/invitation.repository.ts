@@ -287,6 +287,10 @@ export class InvitationRepository implements InvitationRepositoryPort {
 
   async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      // Only the last hour's resends are kept: the count needs no more, and
+      // the column does not grow with every resend there ever was.
+      const before = await tx.invitation.findUnique({ where: { id: invitationId }, select: { reissuedAt: true } });
+      const lastHour = (before?.reissuedAt ?? []).filter((sent) => sent.getTime() > at.getTime() - 3_600_000);
       const { count } = await tx.invitation.updateMany({
         where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
         // A new link, and no code yet: the one sent for the old link is void,
@@ -301,7 +305,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
           codeSentAt: [],
           // Counted, the last hour's: resending starts the code's limits over,
           // so resending is limited itself.
-          reissuedAt: { push: at },
+          reissuedAt: [...lastHour, at],
         },
       });
       if (count !== 1) {

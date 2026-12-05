@@ -274,7 +274,8 @@ describe('InvitationRepository, the rest of the port', () => {
         invitedLocale: 'ar',
       }));
       const tx = {
-        invitation: { updateMany, findUniqueOrThrow },
+        // An older resend, out of the hour: dropped when the next one is written.
+        invitation: { updateMany, findUniqueOrThrow, findUnique: vi.fn(async () => ({ reissuedAt: [new Date(0)] })) },
         person: { updateMany: userUpdate },
         user: { updateMany: accountUpdate, findUnique: owner, findUniqueOrThrow: owner },
         $queryRaw: lock,
@@ -359,7 +360,7 @@ describe('InvitationRepository, the rest of the port', () => {
           codeAttempts: 0,
           codesSent: 0,
           codeSentAt: [],
-          reissuedAt: { push: at },
+          reissuedAt: [at],
         },
       });
       // The person's other live links close in the same transaction.
