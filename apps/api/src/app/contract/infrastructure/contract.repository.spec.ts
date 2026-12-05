@@ -36,6 +36,7 @@ const row = {
 
 const tx = {
   taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), count: vi.fn(), findUniqueOrThrow: vi.fn() },
+  measurementLine: { count: vi.fn(async () => 0) },
   contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
   quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn(), count: vi.fn() },
   quantityCorrection: { create: vi.fn() },
@@ -285,6 +286,14 @@ describe('ContractRepository', () => {
 
     tx.contractItem.findFirst.mockResolvedValueOnce(null);
     await expect(repository.deleteItem('ci-1')).resolves.toBe('missing');
+  });
+
+  it('keeps an item a statement keeps: a line adjusted, submitted or signed holds it on the schedule', async () => {
+    tx.taskContractItem.count.mockResolvedValueOnce(0);
+    tx.measurementLine.count.mockResolvedValueOnce(1);
+    await expect(repository.deleteItem('ci-1')).resolves.toBe('inStatement');
+    expect(tx.measurementLine.count).toHaveBeenCalledWith({ where: { contractItemId: 'ci-1' } });
+    expect(tx.contractItem.updateMany).not.toHaveBeenCalled();
   });
 
   it('writes a task’s list under locks taken in one order: the worksite, the task, then its items', async () => {

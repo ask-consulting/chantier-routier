@@ -255,6 +255,8 @@
       "invalid": "Valeur invalide.",
       "contractItemNumberTaken": "Un autre article du bordereau a déjà ce numéro.",
       "contractItemInUse": "Des tâches du planning sont liées à cet article : retirez-les d’abord.",
+      "contractItemInStatement": "Un attachement retient cet article : il reste au bordereau.",
+      "measurementReturnNotAllowed": "Ce compte ne peut pas renvoyer l’attachement de cette façon.",
       "taskNotLeaf": "Les articles se lient aux tâches du dernier niveau.",
       "unknownContractItem": "Cet article n’existe pas ou plus sur ce chantier.",
       "planHasContractItems": "Des tâches de ce planning sont liées au bordereau : retirez ces liens avant de le supprimer.",

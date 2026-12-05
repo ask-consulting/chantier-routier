@@ -43,6 +43,16 @@ export class ContractItemInUseException extends DomainException {
   }
 }
 
+/** An item a measurement statement keeps stays on the schedule: its quantities are on record. */
+export class ContractItemInStatementException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'A measurement statement keeps this item';
+    super(message, [{ field: 'id', code: 'form.errors.contractItemInStatement', message }]);
+  }
+}
+
 /**
  * Items go on the lowest lines of the planning: a line with lines under it
  * takes its quantities, and its progress, from them.

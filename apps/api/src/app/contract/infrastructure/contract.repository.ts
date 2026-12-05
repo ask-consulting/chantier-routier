@@ -431,7 +431,7 @@ export class ContractRepository implements ContractPort {
     return [...new Set(shares.map((share) => share.taskId))].sort();
   }
 
-  async deleteItem(id: string): Promise<'deleted' | 'linked' | 'missing'> {
+  async deleteItem(id: string): Promise<'deleted' | 'linked' | 'inStatement' | 'missing'> {
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.contractItem.findFirst({ where: { id, ...current }, select: { organizationId: true, worksiteId: true } });
       if (!item) {
@@ -445,6 +445,13 @@ export class ContractRepository implements ContractPort {
       await lockItem(tx, item.organizationId, id, 'update');
       if ((await tx.taskContractItem.count({ where: { contractItemId: id } })) > 0) {
         return 'linked';
+      }
+      // A statement keeps it — a line adjusted in a draft, submitted or
+      // signed: removed, it would still be proposed, or deducted, in every
+      // draft to come. The worksite held shared above waits for a statement
+      // write, which holds it exclusive: a line written meanwhile is seen.
+      if ((await tx.measurementLine.count({ where: { contractItemId: id } })) > 0) {
+        return 'inStatement';
       }
       const { count } = await tx.contractItem.updateMany({ where: { id, ...current }, data: { deletedAt: new Date() } });
       return count === 1 ? 'deleted' : 'missing';
