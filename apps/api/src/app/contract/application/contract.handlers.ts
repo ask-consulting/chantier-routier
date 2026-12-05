@@ -1,8 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, ILinearView, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { assertDistinctShares, tidyItem, tidyNewItem } from '../domain/contract-item';
+import { assertDistinctShares, assertShareStretches, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
   ContractItemMeasuredException,
@@ -18,6 +18,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetLinearViewQuery,
   GetQuantitiesQuery,
   GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
@@ -138,6 +139,7 @@ export class SetTaskContractItemsHandler implements ICommandHandler<SetTaskContr
     }
     const ids = data.items.map((share) => share.contractItemId);
     assertDistinctShares(ids);
+    assertShareStretches(data.items);
     const known = await this.contract.currentItemIds(task.worksiteId, ids);
     ids.forEach((id, index) => {
       if (!known.has(id)) {
@@ -205,5 +207,18 @@ export class GetQuantityCorrectionsHandler implements IQueryHandler<GetQuantityC
       throw new ResourceNotFoundException('QuantityEntry', entryId);
     }
     return this.contract.listCorrections(entryId);
+  }
+}
+
+/**
+ * Along the road, where each layer was planned and where it is done. Metres
+ * only — no price — so it needs no more than reading the worksite.
+ */
+@QueryHandler(GetLinearViewQuery)
+export class GetLinearViewHandler implements IQueryHandler<GetLinearViewQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  execute({ worksiteId, page, limit }: GetLinearViewQuery): Promise<ILinearView> {
+    return this.contract.linearView(worksiteId, page, limit);
   }
 }

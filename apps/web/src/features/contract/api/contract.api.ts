@@ -1,7 +1,10 @@
 import type {
+  IContractImportPreview,
+  IContractImportResult,
   ICorrectQuantity,
   ICreateContractItem,
   IContractItem,
+  ILinearView,
   IQuantityCorrection,
   IQuantityEntry,
   IRecordQuantity,
@@ -20,6 +23,7 @@ export const contractKeys = {
   shares: (taskId: string) => [...contractKeys.all, 'shares', taskId] as const,
   quantities: (worksiteId: string, taskId: string) => [...contractKeys.all, 'quantities', worksiteId, taskId] as const,
   corrections: (entryId: string) => [...contractKeys.all, 'corrections', entryId] as const,
+  linear: (worksiteId: string, page: number) => [...contractKeys.all, 'linear', worksiteId, page] as const,
 };
 
 /** Prices and amounts are absent without `budget:read` on the worksite: never computed here. */
@@ -67,4 +71,35 @@ export function fetchCorrections(entryId: string): Promise<IQuantityCorrection[]
 /** The worksite's tasks, to pick the one quantities are recorded on — the endpoint called directly. */
 export function fetchPlan(worksiteId: string): Promise<IWorksitePlan> {
   return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`);
+}
+
+/** Layers a page of the linear view carries. */
+export const LINEAR_PAGE_SIZE = 50;
+
+/** Along the road, where each layer was planned and where it is done: metres, never money. */
+export function fetchLinearView(worksiteId: string, page: number): Promise<ILinearView> {
+  return apiFetch<ILinearView>(`/worksites/${worksiteId}/linear-view?page=${page}&limit=${LINEAR_PAGE_SIZE}`);
+}
+
+/** The spreadsheet, as the API takes it: one file, no field. */
+function sheetForm(file: File): FormData {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return form;
+}
+
+/** What importing the file would add — nothing written yet. */
+export function previewContractImport(worksiteId: string, file: File): Promise<IContractImportPreview> {
+  return apiFetch<IContractImportPreview>(`/worksites/${worksiteId}/contract-items/import/preview`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
+}
+
+/** The file's items added, all of them or none. */
+export function importContractItems(worksiteId: string, file: File): Promise<IContractImportResult> {
+  return apiFetch<IContractImportResult>(`/worksites/${worksiteId}/contract-items/import`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
 }

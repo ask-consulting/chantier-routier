@@ -355,14 +355,24 @@ describe('ContractRepository', () => {
 
   it('replaces a task’s shares in one transaction: drops the others, writes each', async () => {
     prisma.taskContractItem.findMany.mockResolvedValueOnce([]);
-    await repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 600 }]);
+    await repository.replaceShares('org-1', 't-1', [
+      { contractItemId: 'ci-1', plannedQuantity: 600 },
+      { contractItemId: 'ci-2', plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400 },
+    ]);
 
-    expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({ where: { taskId: 't-1', contractItemId: { notIn: ['ci-1'] } } });
+    expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({
+      where: { taskId: 't-1', contractItemId: { notIn: ['ci-1', 'ci-2'] } },
+    });
+    // A stretch left out is none: the whole list is given each time.
+    const none = { plannedPkStartM: null, plannedPkEndM: null };
     expect(tx.taskContractItem.upsert).toHaveBeenCalledWith({
       where: { taskId_contractItemId: { taskId: 't-1', contractItemId: 'ci-1' } },
-      create: { organizationId: 'org-1', taskId: 't-1', contractItemId: 'ci-1', plannedQuantity: 600 },
-      update: { plannedQuantity: 600 },
+      create: { organizationId: 'org-1', taskId: 't-1', contractItemId: 'ci-1', plannedQuantity: 600, ...none },
+      update: { plannedQuantity: 600, ...none },
     });
+    expect(tx.taskContractItem.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400 } }),
+    );
   });
 
   it('reads a share with its item’s words and value', async () => {

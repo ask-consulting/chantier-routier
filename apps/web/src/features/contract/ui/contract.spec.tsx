@@ -53,6 +53,8 @@ const share: ITaskContractItem = {
   label: item.label,
   unit: 'm3',
   plannedQuantity: 200,
+  plannedPkStartM: null,
+  plannedPkEndM: null,
   done: 230,
 };
 const entry: IQuantityEntry = {
@@ -161,6 +163,33 @@ describe('TaskQuantities', () => {
     expect(screen.getByText('230 / 200 m3')).toBeTruthy();
     const stretch = await screen.findByText('PK 1+200 → 1+650');
     expect(stretch.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('keeps a share’s planned stretch when the list is saved again, and sends the one typed', async () => {
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, plannedPkStartM: 0, plannedPkEndM: 2400 }]);
+    mock.onPut('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relier des articles' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const start = (await within(dialog).findByLabelText('PK début prévu')) as HTMLInputElement;
+    const end = within(dialog).getByLabelText('PK fin prévu') as HTMLInputElement;
+    expect([start.value, end.value]).toEqual(['0+000', '2+400']);
+
+    // Backwards: refused before it is sent.
+    fireEvent.change(end, { target: { value: '0+000' } });
+    fireEvent.change(start, { target: { value: '1+000' } });
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(start, { target: { value: '0+000' } });
+    fireEvent.change(end, { target: { value: '2+000' } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mock.history.put).toHaveLength(1));
+    expect(JSON.parse(mock.history.put[0]!.data as string)).toEqual({
+      items: [{ contractItemId: 'ci-1', plannedQuantity: 200, plannedPkStartM: 0, plannedPkEndM: 2000 }],
+    });
   });
 
   it('records the day’s quantity, its PK read in metres', async () => {

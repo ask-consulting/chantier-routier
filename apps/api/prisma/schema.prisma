@@ -1564,6 +1564,10 @@ model TaskContractItem {
   taskId          String   @map("task_id") @db.Uuid
   contractItemId  String   @map("contract_item_id") @db.Uuid
   plannedQuantity Decimal  @map("planned_quantity") @db.Decimal(14, 3)
+  /// Where along the road the task is to do it, metres from the origin:
+  /// both or neither, in order (checks in the migration).
+  plannedPkStartM Int?     @map("planned_pk_start_m")
+  plannedPkEndM   Int?     @map("planned_pk_end_m")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
