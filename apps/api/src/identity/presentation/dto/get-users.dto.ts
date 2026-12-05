@@ -1,23 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { UserRole } from '@chantia/shared';
 
 export const USER_SORT_FIELDS = ['lastName', 'firstName', 'email', 'role', 'active', 'createdAt'] as const;
 
 export class GetUsersDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'Disable pagination and return all rows' })
