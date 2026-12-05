@@ -41,6 +41,9 @@ describe('measurement rules', () => {
   it('ends no statement before the worksite starts — nor before 2000 on a worksite with no start', () => {
     expect(earliestPeriodEnd('2026-03-01')).toBe('2026-03-01');
     expect(earliestPeriodEnd(null)).toBe(PERIOD_FLOOR);
+    // A start written before the floor existed does not open earlier days.
+    expect(earliestPeriodEnd('0001-01-01')).toBe(PERIOD_FLOOR);
+    expect(earliestPeriodEnd('1999-12-31')).toBe(PERIOD_FLOOR);
     expect(PERIOD_FLOOR).toBe('2000-01-01');
   });
 });
