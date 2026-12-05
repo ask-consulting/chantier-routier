@@ -6,7 +6,11 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
  */
 export const IMPORT_RATE = { limit: 10, companyLimit: 20, windowMs: 60_000 };
 
-/** How long a company turned away keeps its place in the line, unless it comes back. */
+/**
+ * How long a company turned away keeps its place in the line, counted from
+ * its first refusal: coming back does not extend it, so no one holds the
+ * head of the line for longer than this.
+ */
 export const IMPORT_TURN_MS = 10_000;
 
 /** The most companies the line holds: past that, one turned away is not remembered. */
