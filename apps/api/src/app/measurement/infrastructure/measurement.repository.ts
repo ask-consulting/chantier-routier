@@ -22,7 +22,7 @@ import {
   MeasurementStatementOpenException,
   MeasurementStatusException,
 } from '../domain/measurement.exceptions';
-import { MeasurementPort, OfflineSignatureData, STATEMENT, Writer } from '../domain/measurement.port';
+import { MeasurementPort, OfflineSignatureData, Writer } from '../domain/measurement.port';
 
 type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
 type Db = TenantPrismaClient | TenantTransaction;
@@ -273,16 +273,16 @@ export class MeasurementRepository implements MeasurementPort {
   ): Promise<T> {
     const known = await this.prisma.measurementStatement.findFirst({ where: { id }, select: { worksiteId: true } });
     if (!known) {
-      throw new ResourceNotFoundException(STATEMENT, id);
+      throw new ResourceNotFoundException('MeasurementStatement', id);
     }
     return this.prisma.$transaction(async (tx) => {
       if (!(await lockWorksite(tx, organizationId, known.worksiteId))) {
-        throw new ResourceNotFoundException(STATEMENT, id);
+        throw new ResourceNotFoundException('MeasurementStatement', id);
       }
       await lockStatement(tx, organizationId, id);
       const row = await tx.measurementStatement.findFirst({ where: { id } });
       if (!row || !visible.includes(row.status as MeasurementStatus)) {
-        throw new ResourceNotFoundException(STATEMENT, id);
+        throw new ResourceNotFoundException('MeasurementStatement', id);
       }
       if (row.version !== version) {
         throw new StaleEditException('MeasurementStatement');

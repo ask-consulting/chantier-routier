@@ -70,10 +70,13 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const worksiteId = await this.worksiteOf(targets, request.params ?? {});
+    const target = await this.worksiteOf(targets, request.params ?? {});
+    const worksiteId = target?.worksiteId;
 
-    if (worksiteId !== undefined && !grantAllows(user.grant, Permission.WORKSITE_READ, worksiteId)) {
-      throw new NotFoundException(`Worksite with id ${worksiteId} not found`);
+    // Out of the caller's reach: the very answer an unknown id gets — naming
+    // what was asked for, with the id given, never the worksite behind it.
+    if (target && !grantAllows(user.grant, Permission.WORKSITE_READ, target.worksiteId)) {
+      throw notFound(target.resource, target.id);
     }
     if (!grantAllowsEvery(user.grant, required, worksiteId)) {
       throw new ForbiddenException(`Missing permission: ${required.join(', ')}`);
@@ -85,7 +88,7 @@ export class PermissionsGuard implements CanActivate {
   private async worksiteOf(
     targets: Parameters<Reflector['getAllAndOverride']>[1],
     params: Record<string, string>,
-  ): Promise<string | undefined> {
+  ): Promise<{ resource: WorksiteResource; id: string; worksiteId: string } | undefined> {
     const of = this.reflector.getAllAndOverride<{ resource: WorksiteResource; param: string }>(
       WORKSITE_OF_KEY,
       targets,
@@ -103,15 +106,27 @@ export class PermissionsGuard implements CanActivate {
   }
 
   /** The worksite of a resource, looked up within the caller's company — or 404. */
-  private async locate(resource: WorksiteResource, id: string | undefined): Promise<string> {
+  private async locate(
+    resource: WorksiteResource,
+    id: string | undefined,
+  ): Promise<{ resource: WorksiteResource; id: string; worksiteId: string }> {
     if (!id || !UUID.test(id)) {
       throw new BadRequestException(`Invalid ${resource} id`);
     }
     const worksiteId = await this.locator.worksiteOf(resource, id);
     if (!worksiteId) {
       // Unknown, deleted, or another tenant's: the same 404 the handler would give.
-      throw new NotFoundException(`${resource} with id ${id} not found`);
+      throw notFound(resource, id);
     }
-    return worksiteId;
+    return { resource, id, worksiteId };
   }
+}
+
+/**
+ * The one 404 of this guard, worded as the handlers word theirs
+ * (`ResourceNotFoundException`): « Worksite with id … not found ». The same
+ * whether the resource does not exist or is out of reach.
+ */
+function notFound(resource: WorksiteResource, id: string): NotFoundException {
+  return new NotFoundException(`${resource.charAt(0).toUpperCase()}${resource.slice(1)} with id ${id} not found`);
 }

@@ -7,12 +7,11 @@ import {
   IsNumber,
   IsOptional,
   IsPositive,
-  IsString,
   Matches,
   Max,
-  MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { ICreateDelivery, MAX_QUANTITY, QUANTITY_DECIMALS } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -36,8 +35,7 @@ export class RecordDeliveryDto implements ICreateDelivery {
   deliveredOn: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'BL 004512', description: 'As printed on the supplier’s note' })
-  @IsString()
-  @MaxLength(60)
+  @PlainText({ max: 60 })
   @IsOptional()
   noteNumber?: string | null;
 
@@ -47,8 +45,7 @@ export class RecordDeliveryDto implements ICreateDelivery {
   noteFileId?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   notes?: string | null;
 
