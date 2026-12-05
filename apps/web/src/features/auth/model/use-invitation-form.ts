@@ -25,7 +25,14 @@ export const MIN_PASSWORD_LENGTH = 10;
  */
 export type InvitationError =
   | { kind: 'passwordRule'; code: string }
-  | { kind: 'form'; key: 'mismatch' | 'expired' };
+  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' };
+
+/**
+ * The two ways in (PR 2b): choosing a password, or using the one already
+ * held for Chantia. Both always offered — the page cannot know which applies,
+ * and must not: whoever invited holds this link too.
+ */
+export type InvitationMode = 'new' | 'existing';
 
 /**
  * Everything the invitation screen does that is not drawing.
@@ -35,7 +42,8 @@ export type InvitationError =
  * password has been typed twice.
  */
 export function useInvitationForm(token: string) {
-  const { acceptInvitation } = useSession();
+  const { acceptInvitation, acceptInvitationWithExistingAccount } = useSession();
+  const [mode, setMode] = useState<InvitationMode>('new');
 
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -67,6 +75,21 @@ export function useInvitationForm(token: string) {
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
+    if (mode === 'existing') {
+      if (!preview) {
+        return;
+      }
+      setErrors([]);
+      setPending(true);
+      try {
+        // The invitation's own address, sent back: attempts are counted against it.
+        await acceptInvitationWithExistingAccount(token, preview.email, password);
+      } catch (caught) {
+        setErrors(toExistingErrors(caught));
+        setPending(false);
+      }
+      return;
+    }
     if (password !== confirmation) {
       setErrors([{ kind: 'form', key: 'mismatch' }]);
       return;
@@ -85,6 +108,13 @@ export function useInvitationForm(token: string) {
   return {
     preview,
     invalid,
+    mode,
+    setMode: (next: InvitationMode) => {
+      setMode(next);
+      setErrors([]);
+      setPassword('');
+      setConfirmation('');
+    },
     password,
     setPassword,
     confirmation,
@@ -105,4 +135,16 @@ function toErrors(caught: unknown): InvitationError[] {
     }));
   }
   return [{ kind: 'form', key: 'expired' }];
+}
+
+/**
+ * With an existing password, a wrong one and a dead link are both a 401 — and
+ * are said together: the page has no business telling them apart, and the API
+ * does not either beyond its wording.
+ */
+function toExistingErrors(caught: unknown): InvitationError[] {
+  if (caught instanceof ApiError && caught.status === 403) {
+    return [{ kind: 'form', key: 'disabled' }];
+  }
+  return [{ kind: 'form', key: 'existingRefused' }];
 }

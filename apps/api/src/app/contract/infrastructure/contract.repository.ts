@@ -15,10 +15,13 @@ import {
   taskProgressFromQuantities,
   IContractImportLine,
 } from '@chantia/shared';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
+  ContractItemRemovedException,
   ShareMeasuredException,
+  ShareRemovedException,
   ScheduleClosedException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
@@ -47,6 +50,16 @@ async function isCompleted(
 ): Promise<boolean> {
   const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
   return site?.status === WorksiteStatus.COMPLETED;
+}
+
+/**
+ * Locks a task until the end of the transaction. Every write that touches a
+ * task's shares or quantities takes, in this order: the worksite (shared,
+ * `isCompleted`), then the task — so that two of them never wait on each
+ * other in a circle. Raw SQL: the company is named here too.
+ */
+async function lockTask(tx: Pick<TenantTransaction, '$queryRaw'>, organizationId: string, taskId: string): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
 }
 
 /** How long an import's transaction may take: 2 000 items, one by one. */
@@ -182,8 +195,7 @@ function toCorrection(row: Prisma.QuantityCorrectionGetPayload<object>): IQuanti
  */
 async function recomputeProgress(tx: TenantTransaction, organizationId: string, taskIds: readonly string[]): Promise<void> {
   for (const taskId of [...new Set(taskIds)].sort()) {
-    // Raw SQL escapes the tenant filter: the company is named here too.
-    await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+    await lockTask(tx, organizationId, taskId);
     const shares = await tx.taskContractItem.findMany({
       where: { taskId },
       select: { id: true, plannedQuantity: true, contractItem: { select: { unitPrice: true } } },
@@ -256,7 +268,9 @@ export class ContractRepository implements ContractPort {
   }
 
   async itemNumbers(worksiteId: string): Promise<Set<string>> {
-    const items = await this.prisma.contractItem.findMany({ where: { worksiteId }, select: { number: true } });
+    // Current items only: a deleted one's number is free again (the unique
+    // index is partial), and an import may take it.
+    const items = await this.prisma.contractItem.findMany({ where: { worksiteId, ...current }, select: { number: true } });
     return new Set(items.map((item) => item.number));
   }
 
@@ -339,16 +353,21 @@ export class ContractRepository implements ContractPort {
   }
 
   async deleteItem(id: string): Promise<'deleted' | 'linked' | 'missing'> {
-    // The « no task on it » condition is in the very statement that deletes:
-    // a link made a moment earlier keeps the item.
-    const { count } = await this.prisma.contractItem.updateMany({
-      where: { id, ...current, tasks: { none: {} } },
-      data: { deletedAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.contractItem.findFirst({ where: { id, ...current }, select: { organizationId: true } });
+      if (!item) {
+        return 'missing';
+      }
+      // The item locked first: a link being written (it holds the item, see
+      // replaceShares) is waited for, then seen by the count below — a
+      // statement of its own, so reading what was committed meanwhile.
+      await tx.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${id}::uuid AND "organization_id" = ${item.organizationId}::uuid FOR UPDATE`;
+      if ((await tx.taskContractItem.count({ where: { contractItemId: id } })) > 0) {
+        return 'linked';
+      }
+      const { count } = await tx.contractItem.updateMany({ where: { id, ...current }, data: { deletedAt: new Date() } });
+      return count === 1 ? 'deleted' : 'missing';
     });
-    if (count === 1) {
-      return 'deleted';
-    }
-    return (await this.prisma.contractItem.count({ where: { id, ...current } })) > 0 ? 'linked' : 'missing';
   }
 
   async findTask(id: string): Promise<{ worksiteId: string; isLeaf: boolean } | null> {
@@ -387,6 +406,27 @@ export class ContractRepository implements ContractPort {
   ): Promise<ITaskContractItem[]> {
     try {
       await this.prisma.$transaction(async (tx) => {
+        const task = await tx.worksiteTask.findFirst({ where: { id: taskId }, select: { worksiteId: true } });
+        if (!task) {
+          throw new ResourceNotFoundException('WorksiteTask', taskId);
+        }
+        // A completed worksite's shares no longer move: a planned quantity
+        // changed there would rewrite a progress already measured.
+        if (await isCompleted(tx, organizationId, task.worksiteId)) {
+          throw new ScheduleClosedException('items');
+        }
+        // The task first: two lists written at once run one after the other,
+        // rather than each holding what the other waits for.
+        await lockTask(tx, organizationId, taskId);
+        // The items, checked again here and held until the end: one deleted
+        // since the handler's check refuses the list; one being deleted waits.
+        const ids = [...new Set(shares.map((share) => share.contractItemId))];
+        if (ids.length > 0) {
+          const held = await tx.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "public"."contract_items" WHERE "id" = ANY(${ids}::uuid[]) AND "worksite_id" = ${task.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL FOR SHARE`;
+          if (held.length !== ids.length) {
+            throw new ContractItemRemovedException();
+          }
+        }
         await tx.taskContractItem.deleteMany({
           where: { taskId, contractItemId: { notIn: shares.map((share) => share.contractItemId) } },
         });
@@ -440,6 +480,13 @@ export class ContractRepository implements ContractPort {
       // Read again under its lock: the share's status was read before it.
       if (await isCompleted(tx, organizationId, share.worksiteId)) {
         throw new WorksiteCompletedException();
+      }
+      // The task, then its share: a list written at the same time on the
+      // task has either not begun (the share stays until this is recorded)
+      // or is done (the share, taken off, is no longer there).
+      await lockTask(tx, organizationId, share.taskId);
+      if ((await tx.taskContractItem.count({ where: { id: share.id } })) === 0) {
+        throw new ShareRemovedException();
       }
       const row = await tx.quantityEntry.create({
         data: {

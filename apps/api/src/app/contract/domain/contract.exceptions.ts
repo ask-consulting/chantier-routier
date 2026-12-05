@@ -109,14 +109,16 @@ export class WorksiteCompletedException extends DomainException {
 }
 
 /**
- * A completed worksite is closed to new items too — typed or imported. Said
- * on `field`: the item's number, or the imported file.
+ * A completed worksite's schedule is closed: no new item — typed or imported
+ * — and no change to how its tasks share the items, which would move the
+ * planned quantity of a share already measured. Said on `field`: the item's
+ * number, the imported file, or the task's list of items.
  */
 export class ScheduleClosedException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
-  constructor(field: 'number' | 'file') {
-    const message = 'This worksite is completed: no more items are added to its schedule';
+  constructor(field: 'number' | 'file' | 'items') {
+    const message = 'This worksite is completed: its schedule and its shares no longer change';
     super(message, [{ field, code: 'form.errors.scheduleClosed', message }]);
   }
 }
@@ -128,5 +130,25 @@ export class ShareMeasuredException extends DomainException {
   constructor() {
     const message = 'Quantities are recorded on an item taken off this task';
     super(message, [{ field: 'items', code: 'form.errors.shareMeasured', message }]);
+  }
+}
+
+/** An item deleted between the check of a task's list and its writing. */
+export class ContractItemRemovedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'An item of this list was deleted meanwhile: reload it';
+    super(message, [{ field: 'items', code: 'form.errors.contractItemRemoved', message }]);
+  }
+}
+
+/** A task's share of an item taken off it meanwhile: nothing to record on. */
+export class ShareRemovedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This item was taken off the task meanwhile: reload it';
+    super(message, [{ field: 'quantity', code: 'form.errors.shareRemoved', message }]);
   }
 }
