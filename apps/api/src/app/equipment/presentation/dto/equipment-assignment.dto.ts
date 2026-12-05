@@ -1,14 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
   IsISO8601,
-  IsInt,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
-  Min,
-} from 'class-validator';
+  } from 'class-validator';
 import {
   EquipmentCostInput,
   ICreateEquipmentAssignment,
@@ -17,7 +14,7 @@ import {
 } from '@chantia/shared';
 import { EquipmentAssignment } from '../../domain/entities/equipment-assignment.entity';
 import { IsUuid } from '@shared/validation/uuid';
-import { PageNumber } from '@shared/validation/page-number';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
 
 /** A day, not an instant — the same rule as the machine's own dates. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,11 +75,7 @@ export class GetEquipmentAssignmentsDto {
   @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'One machine’s planning.' })

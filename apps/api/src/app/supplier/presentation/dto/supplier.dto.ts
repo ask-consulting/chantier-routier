@@ -1,9 +1,9 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { ICreateSupplier, ISupplier } from '@chantia/shared';
 import { Supplier } from '../../domain/entities/supplier.entity';
-import { PageNumber } from '@shared/validation/page-number';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
 
 /** Same loose shape as a client's contact: for a human to dial. */
 const PHONE = /^[0-9+().\s-]{6,30}$/;
@@ -53,11 +53,7 @@ export class GetSuppliersDto {
   @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'Disable pagination — what a supplier picker needs' })

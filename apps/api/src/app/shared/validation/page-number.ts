@@ -20,3 +20,21 @@ export const PageNumber = (): PropertyDecorator =>
     Max(PAGE_MAX),
     IsOptional(),
   );
+
+/** The most rows a page of a list may carry. */
+export const PAGE_SIZE_MAX = 100;
+
+/**
+ * A list's `limit` query parameter: optional, from 1 to `PAGE_SIZE_MAX`.
+ * Unbounded, `limit=1e18` makes an offset the database refuses — a 500 —
+ * and a page that would load everything. The default stays the DTO's own.
+ */
+export const PageSize = (defaultSize = 20): PropertyDecorator =>
+  applyDecorators(
+    ApiPropertyOptional({ minimum: 1, maximum: PAGE_SIZE_MAX, default: defaultSize }),
+    Type(() => Number),
+    IsInt(),
+    Min(1),
+    Max(PAGE_SIZE_MAX),
+    IsOptional(),
+  );
