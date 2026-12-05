@@ -91,17 +91,18 @@ export class ContractImportController {
   })
   @ApiResponse({ status: 200, description: 'The lines, and the problems on their rows' })
   @ApiResponse({ status: 400, description: 'Not an .xlsx, or past a limit: 2 MB, 2 000 rows, 20 columns, 500 characters a cell' })
-  @ApiResponse({ status: 429, description: 'Another file being read, or ten imports this minute' })
+  @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async preview(
     @CurrentUser('id') accountId: string,
+    @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportPreview> {
-    this.gate.admit(accountId);
+    this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
     return this.queryBus.execute(
-      new PreviewContractImportQuery(worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      new PreviewContractImportQuery(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 
@@ -115,7 +116,7 @@ export class ContractImportController {
   })
   @ApiResponse({ status: 201, description: 'How many items were added' })
   @ApiResponse({ status: 400, description: 'The file refused, or its lines in error — `field` reads `<row>.<column>`' })
-  @ApiResponse({ status: 429, description: 'Another file being read, or ten imports this minute' })
+  @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async import(
     @CurrentUser('id') accountId: string,
     @CurrentUser('organizationId') organizationId: string,
@@ -123,7 +124,7 @@ export class ContractImportController {
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportResult> {
-    this.gate.admit(accountId);
+    this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
     return this.commandBus.execute(
       new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
