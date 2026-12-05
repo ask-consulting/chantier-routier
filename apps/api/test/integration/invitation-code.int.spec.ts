@@ -11,7 +11,12 @@ import { ResetInvitationCodeTriesHandler } from '../../src/identity/application/
 import { AdministratorsOnlyException } from '../../src/app/access/domain/access.exceptions';
 import { User } from '../../src/identity/domain/entities/user.entity';
 import { CODE_COUNT_KEPT_MS } from '../../src/identity/infrastructure/repositories/invitation.repository';
-import { InvalidInvitationCodeException, InvitationNotPendingException, TooManyInvitationCodeTriesException } from '../../src/identity/domain/exceptions/identity.exceptions';
+import {
+  InvalidInvitationCodeException,
+  InvitationNotPendingException,
+  TooManyInvitationCodeTriesException,
+  WeakPasswordException,
+} from '../../src/identity/domain/exceptions/identity.exceptions';
 import { atOnce, harness } from './harness';
 
 /**
@@ -91,6 +96,23 @@ describe('the code sent to an invited address', () => {
     const after = await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } });
     expect(after.acceptedAt).not.toBeNull();
     expect(after.codeHash).toBeNull();
+  });
+
+  it('the new person confirms or corrects their name (#132): theirs from then on, what they left out the invitation’s', async () => {
+    const { invitee, issuer, accept, token, mailbox } = await scene();
+    const invited = await h.base.user.findUniqueOrThrow({ where: { id: invitee.id }, select: { invitedLastName: true } });
+    await issuer.sendCode(token);
+    const code = codesSent(mailbox)[0]!.data.code!;
+
+    // A name is no password.
+    await expect(
+      accept.execute(new AcceptInvitationCommand(token, code, 'Mohamed-Salah', null, { firstName: 'Mohamed-Salah' })),
+    ).rejects.toBeInstanceOf(WeakPasswordException);
+
+    await accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null, { firstName: '  Mohamed-Salah ' }));
+    const person = await h.base.person.findFirstOrThrow({ where: { accounts: { some: { id: invitee.id } } } });
+    expect(person.firstName).toBe('Mohamed-Salah');
+    expect(person.lastName).toBe(invited.invitedLastName);
   });
 
   it('a resend by the administrator voids the code in flight', async () => {
@@ -262,7 +284,7 @@ describe('the code sent to an invited address', () => {
       ],
     });
 
-    await h.invitations.deleteExpired(now);
+    await h.invitations.deleteExpired();
 
     const left = await h.base.invitationCodeFailure.findMany({ where: { organizationId }, select: { addressKey: true } });
     expect(left.map((row) => row.addressKey).sort()).toEqual([rows.counting, rows.resetToday].sort());

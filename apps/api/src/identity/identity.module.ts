@@ -29,6 +29,7 @@ import { RequestInvitationCodeHandler } from './application/commands/request-inv
 import { ResetInvitationCodeTriesHandler } from './application/commands/reset-invitation-code-tries.handler';
 import { SessionIssuer } from './application/services/session-issuer.service';
 import identityConfig from './config/identity.config';
+import { DailyPurge } from './application/services/daily-purge.service';
 import { INVITATION_REPOSITORY_PORT } from './domain/ports/invitation-repository.port';
 import { ASSISTANT_CONSENT_REPOSITORY_PORT } from './domain/ports/assistant-consent-repository.port';
 import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
@@ -127,6 +128,7 @@ const Adapters = [
   ],
   controllers: [AuthController, UserController, InvitationController, OrganizationController],
   providers: [
+    DailyPurge,
     IdentityPrismaService,
     SessionIssuer,
     InvitationIssuer,

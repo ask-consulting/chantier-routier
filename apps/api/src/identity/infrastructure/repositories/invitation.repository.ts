@@ -126,6 +126,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
     passwordHash: string,
     at: Date,
     codeHash: string,
+    chosen: { firstName?: string; lastName?: string } = {},
   ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -164,8 +165,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
           account.count === 1
             ? await tx.person.updateMany({
                 where: { accounts: { some: { id: userId, active: true } }, passwordHash: null },
-                // A new person takes the name they were invited under, as the
-                // company last set it (a rename changes the typed name only).
+                // A new person takes the name they confirmed or corrected
+                // (#132); what they left out, the name they were invited
+                // under, as the company last set it.
                 data: {
                   passwordHash,
                   lastLoginAt: at,
@@ -176,6 +178,8 @@ export class InvitationRepository implements InvitationRepositoryPort {
                         ...(owner.invitedLocale ? { locale: owner.invitedLocale } : {}),
                       }
                     : {}),
+                  ...(chosen.firstName ? { firstName: chosen.firstName } : {}),
+                  ...(chosen.lastName ? { lastName: chosen.lastName } : {}),
                 },
               })
             : account;
@@ -371,7 +375,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
   }
 
 
-  async deleteExpired(before: Date = new Date()): Promise<number> {
+  async deleteExpired(): Promise<number> {
+    // The clock read here, never given: the cut-off cannot be moved forward.
+    const before = new Date();
     const { count } = await this.prisma.invitation.deleteMany({
       where: { expiresAt: { lt: before } },
     });

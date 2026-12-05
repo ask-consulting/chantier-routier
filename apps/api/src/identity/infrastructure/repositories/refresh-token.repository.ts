@@ -48,7 +48,9 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
     });
   }
 
-  async deleteExpired(before: Date = new Date()): Promise<number> {
+  async deleteExpired(): Promise<number> {
+    // The clock read here, never given: the cut-off cannot be moved forward.
+    const before = new Date();
     const { count } = await this.prisma.refreshToken.deleteMany({
       where: { expiresAt: { lt: before } },
     });
