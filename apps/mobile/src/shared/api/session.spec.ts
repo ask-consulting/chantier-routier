@@ -305,6 +305,46 @@ describe('what the expert asked of the session (#170)', () => {
   });
 });
 
+describe('the expert’s second pass (#170)', () => {
+  it.each([408, 429])('keeps the session when the refresh answers %i — no answer, not a refusal', async (status) => {
+    await signedIn(undefined, 1, 0);
+    api.onPost(`${BASE}/auth/refresh`).reply(status, {});
+
+    await expect(freshAccessToken()).resolves.toBeNull();
+
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(ended).toEqual([]);
+  });
+
+  it('refuses a request that names another base address — the bearer stays on the API', async () => {
+    const client = await signedIn();
+    api.onGet(/.*/).reply(200, {});
+
+    await expect(client.get('/worksites', { baseURL: 'https://elsewhere.example' })).rejects.toThrow();
+
+    expect(api.history.get).toHaveLength(0);
+  });
+
+  it('waits for a renewal in flight before signing out, and revokes the token it brought', async () => {
+    // A fresh token, and yet a renewal — set off by a 401 — under way.
+    const client = await signedIn();
+    let answer: () => void = () => undefined;
+    api.onPost(`${BASE}/auth/refresh`).reply(() => new Promise((resolve) => (answer = () => resolve([200, tokens(2)]))));
+    api.onGet(`${BASE}/worksites`).replyOnce(401, {}).onGet(`${BASE}/worksites`).reply(200, []);
+    api.onPost(`${BASE}/auth/logout`).reply(204);
+
+    const request = client.get('/worksites');
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const leaving = signOut();
+    answer();
+    await Promise.all([request, leaving]);
+
+    const logout = api.history.post.find((call) => call.url === '/auth/logout');
+    expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
+    expect(mockStore.size).toBe(0);
+  });
+});
+
 describe('a renewal still in flight', () => {
   /** A refresh the test answers when it chooses. */
   function heldRefresh() {
@@ -331,18 +371,24 @@ describe('a renewal still in flight', () => {
     expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
   });
 
-  it('writes nothing when the session ended while the renewal was asked', async () => {
-    await signedIn(undefined, 1, 0);
-    const answer = heldRefresh();
-    api.onGet(`${BASE}/worksites`).reply(401, {});
+  it('keeps no session whose token was being written when it ended — point 4', async () => {
+    let written: () => void = () => undefined;
+    (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
+      (key: string, value: string) =>
+        new Promise<void>((resolve) => {
+          written = () => {
+            mockStore.set(key, value);
+            resolve();
+          };
+        }),
+    );
+    createApiClient(BASE);
 
-    const renewing = freshAccessToken();
+    const starting = startSession(tokens(1));
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
-    // Ended meanwhile by the API's refusal elsewhere — here, by hand.
-    mockStore.clear();
     await signOut();
-    answer(tokens(2));
-    await renewing;
+    written();
+    await starting;
 
     expect(mockStore.size).toBe(0);
     expect(currentAccessToken()).toBeNull();
