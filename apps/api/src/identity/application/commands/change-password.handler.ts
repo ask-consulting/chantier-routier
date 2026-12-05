@@ -19,6 +19,7 @@ import {
   InvalidCredentialsException,
   WeakPasswordException,
 } from '../../domain/exceptions/identity.exceptions';
+import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { ChangePasswordCommand } from './change-password.command';
 
 @CommandHandler(ChangePasswordCommand)
@@ -82,8 +83,6 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
     // The usual reason to change a password is that it may be compromised, so
     // every session goes — including this one, and those the same person
     // opened in another company: the password is theirs, not one account's.
-    for (const accountId of await this.users.accountIdsOfPerson(userId)) {
-      await this.refreshTokens.revokeAllForUser(accountId);
-    }
+    await revokeAllSessionsOfPerson(userId, this.users, this.refreshTokens);
   }
 }

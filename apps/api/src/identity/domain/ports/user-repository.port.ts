@@ -1,5 +1,5 @@
 import type { Transaction } from '@shared/auth';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { User } from '../entities/user.entity';
 
@@ -19,6 +19,8 @@ export interface AccountChanges {
   role?: UserRole;
   active?: boolean;
   workerId?: string | null;
+  /** Written only if the account is still as read then; otherwise StaleEditException. */
+  expectedUpdatedAt?: Date;
 }
 
 /** The columns `update` may write. */
@@ -28,6 +30,14 @@ export interface AccountFieldChanges {
   passwordHash?: string;
   locale?: Locale;
   workerId?: null;
+}
+
+export interface AccountChoice {
+  accountId: string;
+  organizationId: string;
+  organizationName: string;
+  role: UserRole;
+  externalRole: ExternalRole | null;
 }
 
 export interface UserRepositoryPort {
@@ -40,6 +50,23 @@ export interface UserRepositoryPort {
    * what it was (wrong password, or a disabled account after the right one).
    */
   findSignInAccount(email: string): Promise<User | null>;
+  /** The person behind this address, in any company — an id, nothing else of them. */
+  findPersonIdByEmail(email: string): Promise<string | null>;
+  /**
+   * A new account for a person who already has one elsewhere (PR 2b): only the
+   * account is written, under the person's lock, with the name and language
+   * the inviting company typed — shown to it until the person joins. Their
+   * person is never touched. An account they already have here: 409.
+   */
+  addAccount(user: User): Promise<User>;
+  /** The person's usable accounts in every company — for them to choose from, nothing else. */
+  accountChoicesOf(personId: string): Promise<AccountChoice[]>;
+  /**
+   * Opens one of the person's usable accounts — in its own company — and
+   * notes its use: what a switch signs in to. Null for any other id: unknown,
+   * another person's, deactivated, not joined.
+   */
+  openAccountOfPerson(personId: string, accountId: string, at: Date): Promise<User | null>;
   findById(id: string): Promise<User | null>;
   /**
    * The account attached to an HR record, if there is one.

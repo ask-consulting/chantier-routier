@@ -63,6 +63,11 @@ export interface IUpdateUser {
   role?: UserRole;
   active?: boolean;
   workerId?: string | null;
+  /**
+   * The `updatedAt` the change was made on: changed since by someone else, the
+   * change is refused (409 `form.errors.stale`) rather than written over theirs.
+   */
+  expectedUpdatedAt?: string;
 }
 
 /** Payload for a user changing their own interface language. */

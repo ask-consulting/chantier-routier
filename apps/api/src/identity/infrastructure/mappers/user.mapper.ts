@@ -1,6 +1,7 @@
 import { Person as PrismaPerson, Prisma, User as PrismaUser } from '@prisma/client';
-import { ExternalRole, Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, UserRole } from '@chantia/shared';
 import { User } from '../../domain/entities/user.entity';
+import { visibleIdentity } from './visible-identity';
 
 /** An account as identity reads it: always with the person it belongs to. */
 export type AccountRow = PrismaUser & { person: PrismaPerson };
@@ -15,19 +16,21 @@ export const WITH_PERSON = { include: { person: true } } as const;
  */
 export class UserMapper {
   static toDomain(row: AccountRow): User {
+    // Who the company may see: the invited name until the person joins.
+    const visible = visibleIdentity(row);
     return User.create({
       id: row.id,
       organizationId: row.organizationId,
       personId: row.personId,
       email: row.person.email,
       passwordHash: row.person.passwordHash,
-      firstName: row.person.firstName,
-      lastName: row.person.lastName,
+      firstName: visible.firstName,
+      lastName: visible.lastName,
       role: row.role as UserRole,
       active: row.active,
       workerId: row.workerId,
-      locale: row.person.locale as Locale,
-      lastLoginAt: row.person.lastLoginAt,
+      locale: visible.locale,
+      lastLoginAt: visible.lastLoginAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       externalRole: row.externalRole as ExternalRole | null,
@@ -45,6 +48,12 @@ export class UserMapper {
       kind: user.kind,
       externalRole: user.externalRole,
       joinedAt: user.joinedAt,
+      // Every invitation carries the name the company typed: shown to it until
+      // the person joins, and the only name a rename then changes — whether
+      // the person is new or known elsewhere, so nothing tells them apart.
+      ...(user.joinedAt === null
+        ? { invitedFirstName: user.firstName, invitedLastName: user.lastName, invitedLocale: user.locale }
+        : {}),
     };
   }
 

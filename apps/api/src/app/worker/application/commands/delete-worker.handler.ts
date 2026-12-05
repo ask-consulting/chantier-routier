@@ -2,6 +2,7 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, EventBus, ICommandHandler } from '@nestjs/cqrs';
 import { WorkerDeletedEvent } from '@shared/domain/events/worker-deleted.event';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { againIfStale } from '@shared/domain/exceptions/stale-edit.exception';
 import { Worker } from '../../domain/entities/worker.entity';
 import {
   WORKER_REPOSITORY_PORT,
@@ -37,12 +38,14 @@ export class DeleteWorkerHandler implements ICommandHandler<DeleteWorkerCommand>
   async execute(command: DeleteWorkerCommand): Promise<Worker> {
     const { workerId } = command;
 
-    const worker = await this.repository.findById(workerId);
-    if (!worker) {
-      throw new ResourceNotFoundException('Worker', workerId);
-    }
-
-    const deleted = await this.repository.save(worker.deleted());
+    // Read and written here: changed by someone else in between, read again.
+    const { worker, deleted } = await againIfStale(async () => {
+      const read = await this.repository.findById(workerId);
+      if (!read) {
+        throw new ResourceNotFoundException('Worker', workerId);
+      }
+      return { worker: read, deleted: await this.repository.save(read.deleted()) };
+    });
 
     this.events.publish(new WorkerDeletedEvent(workerId, worker.organizationId));
 

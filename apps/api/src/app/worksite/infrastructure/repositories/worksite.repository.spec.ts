@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { WorksiteStatus } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worksite } from '../../domain/entities/worksite.entity';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { WorksiteCodeTakenException } from '../../domain/exceptions/worksite.exceptions';
 import { WorksiteRepository } from './worksite.repository';
 
@@ -41,14 +42,19 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
   const findMany = vi.fn(async (..._args: unknown[]) => rows);
   const count = vi.fn(async (..._args: unknown[]) => rows.length);
   const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
-  const upsert = vi.fn(async (..._args: unknown[]) => {
+  const create = vi.fn(async (..._args: unknown[]) => {
     if (upsertError) throw upsertError;
     return rows[0] ?? row();
   });
+  const updateMany = vi.fn(async (..._args: unknown[]) => {
+    if (upsertError) throw upsertError;
+    return { count: 1 };
+  });
+  const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
 
   const clientCount = vi.fn(async (..._args: unknown[]) => 1);
   const prisma = {
-    worksite: { findMany, count, findUnique, upsert },
+    worksite: { findMany, count, findUnique, create, updateMany, findUniqueOrThrow },
     client: { count: clientCount },
     timesheet: {
       findMany: vi.fn(async (..._args: unknown[]) => [
@@ -58,7 +64,16 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     },
     expense: { findMany: vi.fn(async (..._args: unknown[]) => [{ amount: new Prisma.Decimal('150.5') }]) },
     equipmentAssignment: {
-      findMany: vi.fn(async (..._args: unknown[]) => [{ cost: new Prisma.Decimal('1350.500') }]),
+      findMany: vi.fn(async (..._args: unknown[]) => [
+        {
+          cost: new Prisma.Decimal('1350.500'),
+          pricing: { acquisitionMethod: 'short_term_rental', acquisitionDate: '2026-03-01', dailyRate: 450 },
+        },
+        {
+          cost: new Prisma.Decimal('0'),
+          pricing: { acquisitionMethod: 'cash_purchase', acquisitionDate: '2026-03-01', purchasePrice: null },
+        },
+      ]),
     },
   } as unknown as TenantPrismaClient;
 
@@ -66,8 +81,11 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     findMany,
     count,
     findUnique,
-    upsert,
+    create,
+    updateMany,
+    findUniqueOrThrow,
     clientCount,
+    prisma,
     repository: new WorksiteRepository(prisma),
   };
 }
@@ -160,7 +178,7 @@ describe('WorksiteRepository — the client', () => {
 
 describe('WorksiteRepository — cost inputs', () => {
   it('reads timesheets, expenses and the assignments’ stored costs as plain numbers', async () => {
-    const { repository } = setup();
+    const { repository, prisma } = setup();
 
     const inputs = await repository.findCostInputs('worksite-1');
 
@@ -171,19 +189,50 @@ describe('WorksiteRepository — cost inputs', () => {
     ]);
     expect(inputs.expenses).toEqual([{ amount: 150.5 }]);
     // The cost stored on each assignment — never recomputed at today's rates.
-    expect(inputs.equipment).toEqual([{ cost: 1_350.5 }]);
+    // And whether it was priced at all — from the pricing frozen on the
+    // assignment, never the machine's of today: one booked at « à saisir »
+    // costs 0 and stays counted once the price is entered, until it is repriced.
+    expect(prisma.equipmentAssignment.findMany).toHaveBeenCalledWith({
+      where: { worksiteId: 'worksite-1' },
+      select: { cost: true, pricing: true },
+    });
+    expect(inputs.equipment).toEqual([
+      { cost: 1_350.5, priced: true },
+      { cost: 0, priced: false },
+    ]);
   });
 });
 
 describe('WorksiteRepository — writes', () => {
   it('persists deletedAt like any other change', async () => {
     const deletedAt = new Date('2026-09-25T00:00:00Z');
-    const { repository, upsert } = setup([row({ deletedAt })]);
+    const { repository, create } = setup([row({ deletedAt })]);
 
     await repository.save(aWorksite({ deletedAt }));
 
-    const { update } = upsert.mock.calls[0][0] as { update: { deletedAt: Date | null } };
-    expect(update.deletedAt).toEqual(deletedAt);
+    const { data } = create.mock.calls[0][0] as { data: { deletedAt: Date | null } };
+    expect(data.deletedAt).toEqual(deletedAt);
+  });
+
+  it('writes a worksite read before only if its row is still as read', async () => {
+    const readAt = new Date('2026-12-05T10:00:00.000Z');
+    const { repository, create, updateMany } = setup();
+
+    await repository.save(aWorksite({ updatedAt: readAt }));
+
+    expect(create).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'worksite-1', updatedAt: readAt },
+      data: expect.objectContaining({ code: 'RN7-2026' }),
+    });
+  });
+
+  it('refuses a worksite changed meanwhile — nothing written over it', async () => {
+    const { repository, updateMany, findUniqueOrThrow } = setup();
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(repository.save(aWorksite({ updatedAt: new Date() }))).rejects.toBeInstanceOf(StaleEditException);
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   it('turns a unique violation into a code conflict', async () => {

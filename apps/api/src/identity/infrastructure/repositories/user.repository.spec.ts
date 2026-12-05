@@ -6,6 +6,7 @@ import { User } from '../../domain/entities/user.entity';
 import { EmailAlreadyUsedException, PersonSharedException } from '../../domain/exceptions/identity.exceptions';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { UserRepository } from './user.repository';
 
 /**
@@ -17,6 +18,8 @@ import { UserRepository } from './user.repository';
 const delegates = () => ({
   user: {
     findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    updateMany: vi.fn(),
     findFirst: vi.fn(),
     findMany: vi.fn(),
     count: vi.fn(),
@@ -28,7 +31,17 @@ const delegates = () => ({
 });
 /** Outside any transaction. */
 /** The accounts of a person in every company: the one read the tenant filter must not narrow. */
-const prisma = { ...delegates(), transaction: vi.fn(), allAccountIdsOf: vi.fn(), lockPerson: vi.fn() };
+const prisma = {
+  ...delegates(),
+  transaction: vi.fn(),
+  allAccountIdsOf: vi.fn(),
+  lockPerson: vi.fn(),
+  accountPage: vi.fn(),
+  accountChoicesOf: vi.fn(),
+  personIdOfAccount: vi.fn(),
+  touchAccountUse: vi.fn(async () => 1),
+  asCompany: vi.fn(async (_org: string, work: () => Promise<unknown>) => work()),
+};
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
 const locked = delegates();
 const access: { [K in keyof AccessSync]: ReturnType<typeof vi.fn> } = {
@@ -132,27 +145,33 @@ describe('reading an account, with its person', () => {
     expect(found).toMatchObject({ id: 'u', personId: 'p', email: 'chef@chantia.test', firstName: 'Mohamed' });
   });
 
-  it('searches the person’s name and email through the company’s accounts, and sorts on the person', async () => {
-    prisma.user.findMany.mockResolvedValue([]);
-    prisma.user.count.mockResolvedValue(0);
+  it('lists a page searched and sorted on what the company may see, then reads its rows in that order', async () => {
+    prisma.accountPage.mockResolvedValue({ ids: ['b', 'a'], total: 7 });
+    prisma.user.findMany.mockResolvedValue([row(UserRole.FOREMAN, { id: 'a' }), row(UserRole.FOREMAN, { id: 'b' })]);
 
-    await repository.search({ filters: { search: 'ayari', active: true } });
-
-    const query = prisma.user.findMany.mock.calls[0]?.[0];
-    expect(query.where).toEqual({
-      active: true,
-      person: {
-        OR: [
-          { firstName: { contains: 'ayari', mode: 'insensitive' } },
-          { lastName: { contains: 'ayari', mode: 'insensitive' } },
-          { email: { contains: 'ayari', mode: 'insensitive' } },
-        ],
-      },
+    const page = await repository.search({
+      filters: { search: 'ayari', active: true, role: 'foreman' },
+      sort: { field: 'lastName', order: 'desc' },
+      page: 2,
+      limit: 2,
     });
-    // No tenant clause here — the extension puts it on the accounts — and never a read from `people`.
-    expect(query.where).not.toHaveProperty('organizationId');
-    expect(query.orderBy).toEqual({ person: { lastName: 'asc' } });
+
+    // The page in SQL, on the visible names (visibleIdentity): never on a name the company did not type.
+    expect(prisma.accountPage).toHaveBeenCalledWith({
+      search: 'ayari',
+      role: 'foreman',
+      active: true,
+      sortField: 'lastName',
+      sortOrder: 'desc',
+      skip: 2,
+      take: 2,
+    });
+    // The rows through the tenant-filtered client, by id — and in the page's order.
+    expect(prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({ where: { id: { in: ['b', 'a'] } } });
+    expect(page.items.map((user) => user.id)).toEqual(['b', 'a']);
+    expect(page.total).toBe(7);
   });
+
 });
 
 describe('a new account', () => {
@@ -186,6 +205,20 @@ describe('a new account', () => {
 });
 
 describe('what an administrator changes', () => {
+  it('writes the account only if it is still as the change was made on — otherwise refused, the person untouched', async () => {
+    const readAt = new Date('2026-12-05T10:00:00.000Z');
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', joinedAt: new Date('2026-11-01') });
+    prisma.allAccountIdsOf.mockResolvedValue(['u']);
+    // Changed by someone else since: the conditional write matches nothing.
+    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(repository.change('u', { lastName: 'Byron', expectedUpdatedAt: readAt })).rejects.toBeInstanceOf(
+      StaleEditException,
+    );
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u', updatedAt: readAt }, data: expect.any(Object) });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('renames the person only when no other company has them', async () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
     prisma.allAccountIdsOf.mockResolvedValue(['u']);
@@ -202,6 +235,17 @@ describe('what an administrator changes', () => {
     expect(prisma.person.update).toHaveBeenCalledWith({ where: { id: 'p' }, data: { firstName: 'Mehdi', lastName: undefined } });
     expect(prisma.user.update.mock.calls[0]?.[0].data).toEqual({ role: undefined, active: undefined, workerId: undefined });
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
+  });
+
+  it('renames an invitation under a typed name on the account — never the person, never a refusal that tells', async () => {
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', joinedAt: null, invitedFirstName: 'S.' });
+    prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
+
+    await repository.change('u', { lastName: ' Zz ' });
+
+    expect(prisma.user.update.mock.calls[0]?.[0].data).toMatchObject({ invitedFirstName: undefined, invitedLastName: 'Zz' });
+    expect(prisma.person.update).not.toHaveBeenCalled();
+    expect(prisma.allAccountIdsOf).not.toHaveBeenCalled();
   });
 
   it('never renames a person another company also has — nothing is written', async () => {
@@ -248,11 +292,15 @@ describe('what an administrator changes', () => {
 
 describe('what a person does to themselves', () => {
   it('writes a sign-in, a password or a language to the person, a cleared link to the account — never a role nor an activation', async () => {
-    prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', organizationId: 'org' });
     prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
+    prisma.user.findUniqueOrThrow.mockResolvedValue(row(UserRole.FOREMAN));
     const at = new Date();
 
     await repository.update('u', { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC });
+    // The sign-in noted on the account without moving its version.
+    expect(prisma.touchAccountUse).toHaveBeenCalledWith({ id: 'u', organizationId: 'org' }, at, { tx: prisma });
+    expect(prisma.user.update).not.toHaveBeenCalled();
     await repository.update('u', { workerId: null });
 
     expect(prisma.person.update).toHaveBeenCalledTimes(1);
@@ -260,18 +308,19 @@ describe('what a person does to themselves', () => {
       where: { id: 'p' },
       data: { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC },
     });
-    for (const [call] of prisma.user.update.mock.calls) {
-      // The account's last use goes with a sign-in: the next one opens it again.
-      expect(Object.keys(call.data)).toEqual(['workerId', 'lastUsedAt']);
-    }
+    // A cleared worker link is a real change: written as such, its version moving.
+    expect(prisma.user.update.mock.calls.map(([call]) => Object.keys(call.data))).toEqual([['workerId']]);
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
 
   it('lists every account of the person — to close every session on a new password', async () => {
-    prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
+    // The person found whatever company asks — not through the filtered client.
+    prisma.personIdOfAccount.mockResolvedValue('p');
     prisma.allAccountIdsOf.mockResolvedValue(['u', 'at-another-company']);
 
     await expect(repository.accountIdsOfPerson('u')).resolves.toEqual(['u', 'at-another-company']);
+    expect(prisma.personIdOfAccount).toHaveBeenCalledWith('u');
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
     expect(prisma.allAccountIdsOf).toHaveBeenCalledWith('p');
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
@@ -317,5 +366,37 @@ describe('deleting an account', () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
     prisma.user.update.mockRejectedValueOnce(clash);
     await expect(repository.change('u', { workerId: 'w-2' })).rejects.toBeInstanceOf(WorkerAlreadyLinkedException);
+  });
+});
+
+describe('opening another of the person’s accounts (a switch)', () => {
+  const choice = { id: 'b', organizationId: 'org-b', organizationName: 'B', role: 'worker', externalRole: null };
+
+  it('opens it in its own company, on the condition it is still usable — and notes its use', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+    prisma.touchAccountUse.mockResolvedValue(1);
+    prisma.user.findUnique.mockResolvedValue(row(UserRole.WORKER, { id: 'b', organizationId: 'org-b' }));
+    const at = new Date('2026-12-05');
+
+    await expect(repository.openAccountOfPerson('p', 'b', at)).resolves.toMatchObject({ id: 'b', organizationId: 'org-b' });
+    expect(prisma.asCompany.mock.calls[0]?.[0]).toBe('org-b');
+    // Only if still usable, and without moving the account's version.
+    expect(prisma.touchAccountUse).toHaveBeenCalledWith({ id: 'b', organizationId: 'org-b' }, at, { usableOnly: true });
+  });
+
+  it('opens nothing deactivated between the list and the switch', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+    // Listed as usable; deactivated by its company the instant after.
+    prisma.touchAccountUse.mockResolvedValue(0);
+
+    await expect(repository.openAccountOfPerson('p', 'b', new Date())).resolves.toBeNull();
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing that is not one of the person’s usable accounts', async () => {
+    prisma.accountChoicesOf.mockResolvedValue([choice]);
+
+    await expect(repository.openAccountOfPerson('p', 'someone-else', new Date())).resolves.toBeNull();
+    expect(prisma.asCompany).not.toHaveBeenCalled();
   });
 });

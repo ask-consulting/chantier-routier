@@ -46,6 +46,13 @@ export interface InvitationRepositoryPort {
     at: Date,
   ): Promise<boolean>;
   /**
+   * Accepts an invitation for a person who already has a password (PR 2b):
+   * the link is spent and the account joined, together, and only if the
+   * invitation is still pending and the account active at that instant. The
+   * person is not written. False when any of that no longer holds.
+   */
+  joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean>;
+  /**
    * A new link on the same row, only if it is still pending at that instant:
    * an invitation accepted a moment ago is never reopened. Any other link of
    * the person closes in the same transaction. False otherwise.

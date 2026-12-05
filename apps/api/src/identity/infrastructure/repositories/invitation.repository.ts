@@ -10,6 +10,7 @@ import {
   InvitationSearchParams,
 } from '../../domain/ports/invitation-repository.port';
 import { InvitationMapper } from '../mappers/invitation.mapper';
+import { VISIBLE_FIRST_NAME, VISIBLE_LAST_NAME } from '../mappers/visible-identity';
 import { lockPerson } from '../persistence/identity-prisma.service';
 
 /**
@@ -40,7 +41,12 @@ export class InvitationRepository implements InvitationRepositoryPort {
 
   async search(params: InvitationSearchParams): Promise<SearchResult<Invitation>> {
     const { skip, take, page } = getPrismaPagination(params);
-    const where = buildWhere(params);
+    const search = params.search?.trim();
+    // Searched on what the company may see (visibleIdentity) — the name it
+    // typed for a person not yet joined, never theirs — in SQL, which names
+    // the company itself.
+    const matching = search ? await this.accountsNamed(params.organizationId, search) : undefined;
+    const where = buildWhere(params, matching);
 
     const [rows, total] = await Promise.all([
       this.prisma.invitation.findMany({
@@ -82,6 +88,17 @@ export class InvitationRepository implements InvitationRepositoryPort {
     return InvitationMapper.toDomain(row);
   }
 
+  /** The company's accounts whose visible name, or address, contains `search`. */
+  private async accountsNamed(organizationId: string, search: string): Promise<string[]> {
+    const pattern = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT u."id"::text AS "id"
+      FROM "identity"."app_users" u JOIN "identity"."people" p ON p."id" = u."person_id"
+      WHERE u."organization_id" = ${organizationId}::uuid
+        AND (${VISIBLE_FIRST_NAME} ILIKE ${pattern} OR ${VISIBLE_LAST_NAME} ILIKE ${pattern} OR p."email"::text ILIKE ${pattern})`;
+    return rows.map((row) => row.id);
+  }
+
   async revokeOutstandingFor(userId: string, at: Date = new Date(), except?: string): Promise<number> {
     // Expired, not accepted, and the row is kept: it is the audit trail of who
     // invited whom and when. Marking it accepted would make it unusable too —
@@ -106,11 +123,16 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // The person's row first — the order of a rename and of a deletion
         // (person, then accounts and what hangs off them): taken the other
         // way round, an acceptance and a deletion could wait on each other.
-        const owner = await tx.user.findUnique({ where: { id: userId }, select: { personId: true } });
-        if (!owner) {
+        const located = await tx.user.findUnique({ where: { id: userId }, select: { personId: true } });
+        if (!located) {
           return false;
         }
-        await lockPerson(owner.personId, tx);
+        await lockPerson(located.personId, tx);
+        // Read under the lock: a rename by the company lands before, and is kept.
+        const owner = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { personId: true, invitedFirstName: true, invitedLastName: true, invitedLocale: true },
+        });
         // The condition is the check: a cancellation, a resend (a new token),
         // or a second acceptance that got there first leaves nothing to
         // match, and nothing is written.
@@ -132,10 +154,56 @@ export class InvitationRepository implements InvitationRepositoryPort {
           account.count === 1
             ? await tx.person.updateMany({
                 where: { accounts: { some: { id: userId, active: true } }, passwordHash: null },
-                data: { passwordHash, lastLoginAt: at },
+                // A new person takes the name they were invited under, as the
+                // company last set it (a rename changes the typed name only).
+                data: {
+                  passwordHash,
+                  lastLoginAt: at,
+                  ...(owner.invitedFirstName !== null
+                    ? {
+                        firstName: owner.invitedFirstName,
+                        lastName: owner.invitedLastName ?? '',
+                        ...(owner.invitedLocale ? { locale: owner.invitedLocale } : {}),
+                      }
+                    : {}),
+                },
               })
             : account;
         if (activated.count !== 1) {
+          throw new NotAccepted();
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof NotAccepted) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // As the acceptance with a new password: the person's row first.
+        const owner = await tx.user.findUnique({ where: { id: userId }, select: { personId: true } });
+        if (!owner) {
+          return false;
+        }
+        await lockPerson(owner.personId, tx);
+        const { count } = await tx.invitation.updateMany({
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
+          data: { acceptedAt: at },
+        });
+        if (count !== 1) {
+          return false;
+        }
+        // Joined now, still active — and the account this sign-in opens next.
+        const joined = await tx.user.updateMany({
+          where: { id: userId, active: true, joinedAt: null },
+          data: { joinedAt: at, lastUsedAt: at },
+        });
+        if (joined.count !== 1) {
           throw new NotAccepted();
         }
         return true;
@@ -184,9 +252,8 @@ export class InvitationRepository implements InvitationRepositoryPort {
  * kept side by side here on purpose — a third spelling of "still usable" is how
  * a list stops matching the badge it draws.
  */
-function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput {
+function buildWhere(params: InvitationSearchParams, matching?: string[]): Prisma.InvitationWhereInput {
   const now = new Date();
-  const search = params.search?.trim();
 
   const status: Prisma.InvitationWhereInput =
     params.status === InvitationStatus.ACCEPTED
@@ -201,18 +268,8 @@ function buildWhere(params: InvitationSearchParams): Prisma.InvitationWhereInput
     // The tenant clause, spelled out — see the class comment.
     user: {
       organizationId: params.organizationId,
-      // The person's fields, matched through the company's account only.
-      ...(search
-        ? {
-            person: {
-              OR: [
-                { firstName: { contains: search, mode: 'insensitive' } },
-                { lastName: { contains: search, mode: 'insensitive' } },
-                { email: { contains: search, mode: 'insensitive' } },
-              ],
-            },
-          }
-        : {}),
+      // The accounts whose visible name or address matched (accountsNamed).
+      ...(matching ? { id: { in: matching } } : {}),
     },
     ...status,
   };

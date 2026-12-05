@@ -3,11 +3,12 @@
 import { useCallback, useState } from 'react';
 import { WorksiteStatus, type IWorksite } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorksite, useUpdateWorksite } from '../api/worksite.queries';
 
 /** Why a worksite could not be saved, as a key under `worksites.error.*`. */
-export type WorksiteErrorKey = 'invalidInput' | 'unknown';
+export type WorksiteErrorKey = 'invalidInput' | 'unknown' | 'stale';
 
 /** A refusal that belongs next to one field, as a key under `form.errors.*`. */
 export type WorksiteFieldErrorKey = 'worksiteCodeTaken' | 'endBeforeStart' | 'unknownClient';
@@ -155,14 +156,19 @@ export function useWorksiteForm(
 
     try {
       if (isEditing) {
-        await update.mutateAsync({ id: worksite.id, data: payload });
+        // The copy this change was made on: changed by someone else since,
+        // the API refuses it (409) rather than write over theirs.
+        const edited = worksite.updatedAt ? { ...payload, expectedUpdatedAt: worksite.updatedAt } : payload;
+        await update.mutateAsync({ id: worksite.id, data: edited });
       } else {
         await create.mutateAsync(payload);
       }
       return true;
     } catch (caught) {
       const onFields = toFieldErrors(caught);
-      if (Object.keys(onFields).length > 0) {
+      if (isStaleEdit(caught)) {
+        setError('stale');
+      } else if (Object.keys(onFields).length > 0) {
         setServerFieldErrors(onFields);
       } else {
         setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown');

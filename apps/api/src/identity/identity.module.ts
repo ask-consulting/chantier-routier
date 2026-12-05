@@ -6,6 +6,9 @@ import { ChangePasswordHandler } from './application/commands/change-password.ha
 import { AcceptInvitationHandler } from './application/commands/accept-invitation.handler';
 import { InviteUserHandler } from './application/commands/invite-user.handler';
 import { ResendInvitationHandler } from './application/commands/resend-invitation.handler';
+import { AcceptInvitationWithExistingAccountHandler } from './application/commands/accept-invitation-with-existing-account.handler';
+import { SwitchAccountHandler } from './application/commands/switch-account.handler';
+import { GetMyAccountsHandler } from './application/queries/get-my-accounts.handler';
 import { CancelInvitationHandler } from './application/commands/cancel-invitation.handler';
 import { UpdatePreferencesHandler } from './application/commands/update-preferences.handler';
 import { DeleteUserHandler } from './application/commands/delete-user.handler';
@@ -62,6 +65,8 @@ const CommandHandlers = [
   ResendInvitationHandler,
   CancelInvitationHandler,
   AcceptInvitationHandler,
+  SwitchAccountHandler,
+  AcceptInvitationWithExistingAccountHandler,
   UpdatePreferencesHandler,
   UpdateUserHandler,
   DeleteUserHandler,
@@ -80,6 +85,7 @@ const QueryHandlers = [
   GetUsersHandler,
   GetUserByIdHandler,
   GetInvitationHandler,
+  GetMyAccountsHandler,
   GetInvitationsHandler,
   GetOrganizationHandler,
   GetAssistantHistoryHandler,

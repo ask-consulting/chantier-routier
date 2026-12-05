@@ -7,7 +7,7 @@ describe('PrismaAccountDirectory', () => {
     // The tenant filter on `app_users` leaves out another company's id: here,
     // the double answers what the filtered query would.
     const findMany = vi.fn(async (_query: { where: Record<string, unknown> }) => [
-      { id: 'mine', person: { firstName: 'Leila', lastName: 'Trabelsi' } },
+      { id: 'mine', joinedAt: new Date(), invitedFirstName: null, invitedLastName: null, invitedLocale: null, person: { firstName: 'Leila', lastName: 'Trabelsi', locale: 'fr', lastLoginAt: null } },
     ]);
     const directory = new PrismaAccountDirectory({ user: { findMany } } as unknown as IdentityPrismaService);
 
@@ -23,5 +23,20 @@ describe('PrismaAccountDirectory', () => {
     const directory = new PrismaAccountDirectory({ user: { findMany } } as unknown as IdentityPrismaService);
 
     await expect(directory.activeNames(['elsewhere'])).resolves.toEqual([]);
+  });
+
+  it('names an invited person by the name the company typed, and sorts on it — never on theirs', async () => {
+    const person = (firstName: string, lastName: string) => ({ firstName, lastName, locale: 'fr', lastLoginAt: null });
+    const findMany = vi.fn(async (_query: unknown) => [
+      { id: 'joined', joinedAt: new Date(), invitedFirstName: null, invitedLastName: null, invitedLocale: null, person: person('Amine', 'Ben Salah') },
+      // Signs in elsewhere as « Sana Mejri »; invited here as « S. Zz ».
+      { id: 'invited', joinedAt: null, invitedFirstName: 'S.', invitedLastName: 'Zz', invitedLocale: 'fr', person: person('Sana', 'Mejri') },
+    ]);
+    const directory = new PrismaAccountDirectory({ user: { findMany } } as unknown as IdentityPrismaService);
+
+    await expect(directory.activeNames(['joined', 'invited'])).resolves.toEqual([
+      { id: 'joined', firstName: 'Amine', lastName: 'Ben Salah' },
+      { id: 'invited', firstName: 'S.', lastName: 'Zz' },
+    ]);
   });
 });

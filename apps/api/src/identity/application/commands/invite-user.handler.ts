@@ -16,6 +16,7 @@ import {
 } from '../../domain/ports/user-repository.port';
 import {
   EmailAlreadyUsedException,
+  PersonGoneException,
   ExternalWithoutAccessException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -64,11 +65,14 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     const { organizationId, data, invitedById } = command;
 
     const email = User.normalizeEmail(data.email);
-    // Emails are unique across the whole product, not per tenant: an address
-    // already taken elsewhere is refused here too, without saying where.
+    // An account at this address here already: refused. Elsewhere is no
+    // obstacle any more (PR 2b) — and the answer says nothing of it.
     if (await this.users.findByEmail(email)) {
       throw new EmailAlreadyUsedException(email);
     }
+    // A person who already signs in elsewhere gets a second account — under
+    // the name typed here, which is all this company will see until they join.
+    const personId = await this.users.findPersonIdByEmail(email);
 
     const organization = await this.organizations.findById(organizationId);
     if (!organization) {
@@ -95,9 +99,10 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
       await this.access.check(data.accesses, { external });
     }
 
-    const user = await this.users.save(
+    const draft = (person: string | null) =>
       User.create({
         id: randomUUID(),
+        ...(person ? { personId: person } : {}),
         organizationId,
         email,
         // No password: the account exists, carries a role, and cannot yet
@@ -111,8 +116,9 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
         workerId: external ? null : data.workerId,
         locale: data.locale,
         externalRole: data.externalRole ?? null,
-      }),
-    );
+      });
+    // The same work either way, and the same answer: no hashing, two writes.
+    const user = await this.createAccount(draft, email, personId);
 
     // Chosen with the invitation: they replace the role's base profile, given on
     // save. Not atomic with it: should this fail — unlikely once checked — the
@@ -139,4 +145,34 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
 
     return { user, invitationPath, expiresAt };
   }
+
+  /**
+   * A new person with their account, or a second account for a known one —
+   * and when two companies race on one address, the answer is still the one
+   * the address deserves here: the loser of the race for « new person » joins
+   * the person the winner made; a person removed meanwhile is made anew. A
+   * 409 only ever means « already an account in this company ».
+   */
+  private async createAccount(draft: (person: string | null) => User, email: string, personId: string | null): Promise<User> {
+    if (personId) {
+      try {
+        return await this.users.addAccount(draft(personId));
+      } catch (error) {
+        if (!(error instanceof PersonGoneException)) {
+          throw error;
+        }
+      }
+      return this.users.save(draft(null));
+    }
+    try {
+      return await this.users.save(draft(null));
+    } catch (error) {
+      const madeMeanwhile = error instanceof EmailAlreadyUsedException ? await this.users.findPersonIdByEmail(email) : null;
+      if (!madeMeanwhile) {
+        throw error;
+      }
+      return this.users.addAccount(draft(madeMeanwhile));
+    }
+  }
+
 }

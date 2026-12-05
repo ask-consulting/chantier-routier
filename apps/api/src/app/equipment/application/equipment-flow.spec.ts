@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { CreateEquipmentCommand } from './commands/create-equipment.command';
 import { CreateEquipmentHandler } from './commands/create-equipment.handler';
 import { DeleteEquipmentCommand } from './commands/delete-equipment.command';
@@ -55,6 +56,10 @@ function setup(
     search: vi.fn(async (..._args: unknown[]) => ({ items: [existing()], total: 1, page: 1, limit: 20 })),
     findById: vi.fn(async (..._args: unknown[]) => (options.found === undefined ? existing() : options.found)),
     save: vi.fn(async (equipment: Equipment) => {
+      saved.push(equipment);
+      return equipment;
+    }),
+    saveAndPriceAssignments: vi.fn(async (equipment: Equipment) => {
       saved.push(equipment);
       return equipment;
     }),
@@ -173,12 +178,15 @@ describe('UpdateEquipmentHandler', () => {
       await expect(handler.execute(new UpdateEquipmentCommand('eq-1', change, false))).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.saveAndPriceAssignments).not.toHaveBeenCalled();
 
     await handler.execute(
       new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse', acquisitionDate: '2025-03-01T00:00:00.000Z', contractEndDate: null }, false),
     );
     await handler.execute(new UpdateEquipmentCommand('eq-1', { acquisitionDate: '2024-01-01' }, true));
-    expect(repository.save).toHaveBeenCalledTimes(2);
+    // Without money, a plain save; with it, the save that prices assignments too.
+    expect(repository.save).toHaveBeenCalledTimes(1);
+    expect(repository.saveAndPriceAssignments).toHaveBeenCalledTimes(1);
   });
 
   it('answers a cleared acquisition date on its field — a 400, not a crash', async () => {
@@ -212,7 +220,77 @@ describe('UpdateEquipmentHandler', () => {
   });
 });
 
+describe('UpdateEquipmentHandler — a copy changed meanwhile', () => {
+  const READ_AT = '2026-12-05T10:00:00.000Z';
+  const asRead = () => Equipment.create({ ...existing().costInput, id: 'eq-1', organizationId: 'org-1', typeId: 'motor_grader', designation: 'Niveleuse 140K', updatedAt: new Date(READ_AT) });
+
+  it('refuses a change made on an older copy — before anything is written', async () => {
+    const { repository, catalog, assignments } = setup({ found: asRead() });
+
+    await expect(
+      new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+        new UpdateEquipmentCommand('eq-1', { designation: 'X', expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, true),
+      ),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.saveAndPriceAssignments).not.toHaveBeenCalled();
+  });
+
+  it('writes a change made on the copy as it stands — the mark itself never reaching the machine', async () => {
+    const { repository, catalog, assignments, saved } = setup({ found: asRead() });
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse', expectedUpdatedAt: READ_AT }, false),
+    );
+    // And without the mark, as before: an older client.
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse' }, false),
+    );
+
+    expect(saved).toHaveLength(2);
+    expect(saved[0].designation).toBe('Niveleuse');
+    expect(Object.keys(saved[0])).not.toContain('expectedUpdatedAt');
+    expect((saved[0] as unknown as { props: Record<string, unknown> }).props).not.toHaveProperty('expectedUpdatedAt');
+  });
+});
+
+describe('UpdateEquipmentHandler — a price entered', () => {
+  it('saves with the assignments priced, in one write, for who may set money', async () => {
+    const { repository, catalog, assignments, saved } = setup();
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { purchasePrice: 420_000 }, true),
+    );
+
+    expect(repository.saveAndPriceAssignments).toHaveBeenCalledTimes(1);
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(saved[0].purchasePrice).toBe(420_000);
+  });
+
+  it('touches no assignment without the right to set money', async () => {
+    const { repository, catalog, assignments } = setup();
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse' }, false),
+    );
+
+    expect(repository.saveAndPriceAssignments).not.toHaveBeenCalled();
+    expect(repository.save).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('DeleteEquipmentHandler', () => {
+  it('reads and checks again a machine changed in between, then deletes it', async () => {
+    const { repository, assignments } = setup();
+    repository.save.mockRejectedValueOnce(new StaleEditException('machine'));
+
+    await new DeleteEquipmentHandler(repository, assignments).execute(new DeleteEquipmentCommand('eq-1'));
+
+    expect(repository.findById).toHaveBeenCalledTimes(2);
+    expect(assignments.countEndingFrom).toHaveBeenCalledTimes(2);
+    expect(repository.save).toHaveBeenCalledTimes(2);
+  });
+
   it('sets deletedAt — never a real delete — once nothing is booked from today', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-28T10:00:00Z'));

@@ -13,6 +13,14 @@ export interface EquipmentRepositoryPort {
   findById(id: string): Promise<Equipment | null>;
   /** Throws `FleetNumberTakenException` when a current machine holds the number. */
   save(equipment: Equipment): Promise<Equipment>;
+  /**
+   * `save` of a machine that exists, and — in the same transaction — its
+   * assignments made while it had no price take the one it now has
+   * (`EquipmentAssignment.priceAgreedFor`): both written, or neither. The
+   * machine is locked by its update for the whole of it, so a second change
+   * of price waits and the assignments get the price it last saved.
+   */
+  saveAndPriceAssignments(equipment: Equipment): Promise<Equipment>;
 }
 
 export const EQUIPMENT_REPOSITORY_PORT = Symbol('EquipmentRepositoryPort');

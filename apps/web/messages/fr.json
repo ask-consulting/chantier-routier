@@ -53,6 +53,7 @@
     "budget": "Budget",
     "variance": "Écart",
     "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
+    "unpricedAssignments": "{count, plural, one {# engin affecté sans prix : le matériel est sous-estimé.} other {# engins affectés sans prix : le matériel est sous-estimé.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",
     "emptyTitle": "Aucun chantier pour l’instant",
@@ -87,7 +88,8 @@
     "noResultDescription": "Essayez un autre nom ou code, ou changez le statut.",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "Le chantier n’a pas pu être enregistré."
+      "unknown": "Le chantier n’a pas pu être enregistré.",
+      "stale": "Ce chantier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez-le pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     },
     "pickWorksite": "Choisir un chantier…",
     "costs": "Coûts",
@@ -267,7 +269,10 @@
       "pkBothEnds": "Un tronçon a deux bornes, ou aucune.",
       "pkOrder": "Le PK de fin doit être après celui du début.",
       "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
-      "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier."
+      "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier.",
+      "scheduleClosed": "Ce chantier est terminé : son bordereau et la répartition des articles entre les tâches ne changent plus.",
+      "contractItemRemoved": "Un article de cette liste a été supprimé entre-temps : rechargez la page.",
+      "shareRemoved": "Cet article a été retiré de la tâche entre-temps : rechargez la page."
     }
   },
   "login": {
@@ -290,7 +295,16 @@
     "activating": "Activation…",
     "mismatch": "Les deux mots de passe ne correspondent pas",
     "expired": "Ce lien d’invitation n’est plus valide",
-    "expiredHelp": "Il a peut-être déjà été utilisé, ou il a expiré. Demandez une nouvelle invitation à votre administrateur."
+    "expiredHelp": "Il a peut-être déjà été utilisé, ou il a expiré. Demandez une nouvelle invitation à votre administrateur.",
+    "introExisting": "Vous êtes invité à rejoindre {organization}. Entrez le mot de passe de votre compte Chantia.",
+    "email": "E-mail",
+    "existingPassword": "Votre mot de passe Chantia",
+    "join": "Rejoindre",
+    "joining": "Connexion…",
+    "haveAccount": "J’ai déjà un compte Chantia",
+    "noAccount": "Je n’ai pas encore de compte : créer mon mot de passe",
+    "existingRefused": "Mot de passe incorrect, ou lien d’invitation qui n’est plus valide",
+    "disabled": "Ce compte a été désactivé"
   },
   "session": {
     "signOut": "Se déconnecter"
@@ -403,7 +417,8 @@
     "unknownError": "erreur inconnue",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "L’ouvrier n’a pas pu être enregistré."
+      "unknown": "L’ouvrier n’a pas pu être enregistré.",
+      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     }
   },
   "equipment": {
@@ -480,7 +495,8 @@
     "noResultDescription": "Essayez un autre mot, ou changez la catégorie ou le statut.",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "Le matériel n’a pas pu être enregistré."
+      "unknown": "Le matériel n’a pas pu être enregistré.",
+      "stale": "Ce matériel a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez-le pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     },
     "catalogError": "Impossible de charger le référentiel du matériel.",
     "planning": "Planning",
@@ -1364,5 +1380,11 @@
     "errors": {
       "personShared": "Le nom de cette personne ne peut être modifié que par elle-même."
     }
+  },
+  "companySwitcher": {
+    "title": "Mes entreprises",
+    "current": "Actuelle",
+    "switch": "Passer",
+    "failed": "Le changement d’entreprise a échoué. Réessayez."
   }
 }

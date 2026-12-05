@@ -116,9 +116,11 @@ export class User {
     return isUsableAccount(this);
   }
 
-  /** False while the invitation is still outstanding. */
+  /** False while the invitation is still outstanding — whatever the person has elsewhere. */
   hasPassword(): boolean {
-    return this.passwordHash !== null;
+    // Joined, too: a person invited by a second company has a password from
+    // the first — this company must not see it, nor that they exist elsewhere.
+    return this.joinedAt !== null && this.passwordHash !== null;
   }
 
   withPasswordHash(passwordHash: string): User {

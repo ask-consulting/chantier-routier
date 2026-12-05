@@ -16,26 +16,30 @@ import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, Public } from '@shared/auth';
 import { IP_THROTTLER, SkipRateLimit } from '@shared/throttling';
 import { AcceptInvitationCommand } from '../../application/commands/accept-invitation.command';
+import { AcceptInvitationWithExistingAccountCommand } from '../../application/commands/accept-invitation-with-existing-account.command';
 import { ChangePasswordCommand } from '../../application/commands/change-password.command';
 import { UpdatePreferencesCommand } from '../../application/commands/update-preferences.command';
 import { GetInvitationQuery } from '../../application/queries/get-invitation.query';
 import { DemoLoginCommand } from '../../application/commands/demo-login.command';
 import { LoginCommand } from '../../application/commands/login.command';
 import { LogoutCommand } from '../../application/commands/logout.command';
+import { SwitchAccountCommand } from '../../application/commands/switch-account.command';
+import { GetMyAccountsQuery } from '../../application/queries/get-my-accounts.query';
 import { RefreshSessionCommand } from '../../application/commands/refresh-session.command';
 import { RegisterCommand } from '../../application/commands/register.command';
 import { GetUserByIdQuery } from '../../application/queries/get-user-by-id.query';
 import { IssuedSession } from '../../application/services/session-issuer.service';
 import { User } from '../../domain/entities/user.entity';
 import { FreshAccountGuard } from '../guards/fresh-account.guard';
-import type { IInvitationPreview } from '@chantia/shared';
-import { AcceptInvitationDto } from '../dto/accept-invitation.dto';
+import type { IAccountChoice, IInvitationPreview } from '@chantia/shared';
+import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
 import { InvitationPreviewDto } from '../dto/invitation-response.dto';
 import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { LoginDto } from '../dto/login.dto';
 import { LogoutDto } from '../dto/logout.dto';
+import { AccountChoiceDto, SwitchAccountDto } from '../dto/switch-account.dto';
 import { RefreshSessionDto } from '../dto/refresh-session.dto';
 import { RegisterDto } from '../dto/register.dto';
 import { CurrentUserResponseDto } from '../dto/user-response.dto';
@@ -174,6 +178,30 @@ export class AuthController {
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
 
+  @Public()
+  @Post('accept-invitation/existing-account')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Join a company from its invitation with the password you already have, and sign in',
+    description:
+      'For a person who already signs in to Chantia (the invitation page says so). The email is the ' +
+      'invitation’s: attempts are limited by it and by IP, as a sign-in’s are. A wrong password does ' +
+      'not spend the link.',
+  })
+  @ApiResponse({ status: 200, type: AuthSessionResponseDto })
+  @ApiResponse({ status: 401, description: 'Unknown, spent or expired link, another address — or a wrong password' })
+  @ApiResponse({ status: 403, description: 'Account deactivated' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async acceptInvitationWithExistingAccount(
+    @Body() dto: AcceptInvitationWithExistingAccountDto,
+    @Headers('user-agent') userAgent?: string,
+  ): Promise<AuthSessionResponseDto> {
+    const session = await this.commandBus.execute<AcceptInvitationWithExistingAccountCommand, IssuedSession>(
+      new AcceptInvitationWithExistingAccountCommand(dto.token, dto.email, dto.password, userAgent ?? null),
+    );
+    return AuthSessionResponseDto.fromIssuedSession(session);
+  }
+
   @Patch('preferences')
   @SkipRateLimit()
   @ApiBearerAuth()
@@ -191,6 +219,45 @@ export class AuthController {
     );
     // The same answer as /auth/me: an outside party's permissions are its grant's.
     return CurrentUserResponseDto.fromDomain(user, caller.external ? caller.grant : undefined);
+  }
+
+  @Get('accounts')
+  @SkipRateLimit()
+  @ApiBearerAuth()
+  // As the switch: the account read fresh, still active.
+  @UseGuards(FreshAccountGuard)
+  @ApiOperation({
+    summary: 'The companies you may switch to: your own usable accounts, this one marked',
+    description: 'Read across companies, for you about yourself: their name and your role there, nothing else.',
+  })
+  @ApiResponse({ status: 200, type: AccountChoiceDto, isArray: true })
+  myAccounts(@CurrentUser('id') accountId: string): Promise<IAccountChoice[]> {
+    return this.queryBus.execute<GetMyAccountsQuery, IAccountChoice[]>(new GetMyAccountsQuery(accountId));
+  }
+
+  @Post('switch')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  // This account read fresh — active, not since deactivated — before it is left.
+  @UseGuards(FreshAccountGuard)
+  @ApiOperation({
+    summary: 'Move this session to another of your accounts — one company at a time on a device',
+    description:
+      'This session’s refresh token is revoked as the new one is stored. Any id that is not one of ' +
+      'your usable accounts — unknown, someone else’s, deactivated, not joined yet — answers 404.',
+  })
+  @ApiResponse({ status: 200, type: AuthSessionResponseDto })
+  @ApiResponse({ status: 401, description: 'Not this session’s refresh token, or already used' })
+  @ApiResponse({ status: 404, description: 'Not one of your usable accounts' })
+  async switchAccount(
+    @CurrentUser('id') accountId: string,
+    @Body() dto: SwitchAccountDto,
+    @Headers('user-agent') userAgent?: string,
+  ): Promise<AuthSessionResponseDto> {
+    const session = await this.commandBus.execute<SwitchAccountCommand, IssuedSession>(
+      new SwitchAccountCommand(accountId, dto.accountId, dto.refreshToken, userAgent ?? null),
+    );
+    return AuthSessionResponseDto.fromIssuedSession(session);
   }
 
   @Post('logout')

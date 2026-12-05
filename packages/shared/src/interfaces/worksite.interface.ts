@@ -50,6 +50,12 @@ export interface ICreateWorksite {
  * `null` clears it, on the fields that may be empty at all.
  */
 export interface IUpdateWorksite {
+  /**
+   * The `updatedAt` of the copy the change was made on: changed by someone
+   * else since, the change is refused (409 `form.errors.stale`) rather than
+   * written over theirs. Optional while every client does not send it yet.
+   */
+  expectedUpdatedAt?: string;
   code?: string;
   name?: string;
   /** A client of the same organization; `null` detaches it. */
@@ -80,4 +86,9 @@ export interface IWorksiteCosts {
    * count 0 in `laborCost`, which is short by that much. A count, no amount.
    */
   unratedDays: number;
+  /**
+   * Machines assigned at no price — one whose price was still to be entered
+   * when it was booked: they count 0 in `equipmentCost`. A count, no amount.
+   */
+  unpricedAssignments: number;
 }

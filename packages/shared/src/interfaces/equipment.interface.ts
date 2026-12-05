@@ -81,7 +81,14 @@ export interface ICreateEquipment {
 }
 
 /** Payload to change a machine. Every field optional; `null` clears. */
-export type IUpdateEquipment = Partial<ICreateEquipment>;
+export type IUpdateEquipment = Partial<ICreateEquipment> & {
+  /**
+   * The `updatedAt` of the copy the change was made on: changed by someone
+   * else since, the change is refused (409 `form.errors.stale`) rather than
+   * written over theirs. Optional while every client does not send it yet.
+   */
+  expectedUpdatedAt?: string;
+};
 
 /**
  * A label in every language the database has for it, keyed by language code:

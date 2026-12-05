@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import {
   InvalidWorksiteScheduleException,
@@ -28,12 +29,19 @@ export class UpdateWorksiteHandler implements ICommandHandler<UpdateWorksiteComm
   ) {}
 
   async execute(command: UpdateWorksiteCommand): Promise<Worksite> {
-    const { worksiteId, data } = command;
+    const { worksiteId } = command;
+    // Not a field of the worksite: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     const worksite = await this.repository.findById(worksiteId);
     if (!worksite) {
       // Another tenant's row is not found either — the filter saw to that.
       throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    // Changed by someone else since it was read for this change: refused
+    // before anything else. The write is guarded too (the repository).
+    if (expectedUpdatedAt !== undefined && worksite.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw new StaleEditException('worksite');
     }
 
     const changed = worksite.with({

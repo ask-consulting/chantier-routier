@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
+  ContractItemRemovedException,
+  ScheduleClosedException,
   ShareMeasuredException,
+  ShareRemovedException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
@@ -31,13 +34,27 @@ const row = {
 };
 
 const tx = {
-  taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
-  contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn() },
+  taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), count: vi.fn() },
+  contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
   quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn() },
   quantityCorrection: { create: vi.fn() },
-  worksiteTask: { updateMany: vi.fn() },
+  worksiteTask: { updateMany: vi.fn(), findFirst: vi.fn() },
   $queryRaw: vi.fn(),
 };
+
+/** The raw statements, by what they lock: the worksite's status, the items held, or nothing to return. */
+function rawAnswers(worksiteStatus = 'in_progress') {
+  return async (sql: TemplateStringsArray, ...args: unknown[]) => {
+    const text = sql.join('?');
+    if (text.includes('"public"."worksites"')) {
+      return [{ status: worksiteStatus }];
+    }
+    if (text.includes('"public"."contract_items"') && text.includes('FOR SHARE')) {
+      return (args[0] as string[]).map((id) => ({ id }));
+    }
+    return [];
+  };
+}
 const prisma = {
   contractItem: {
     findMany: vi.fn(),
@@ -70,6 +87,11 @@ beforeEach(() => {
   prisma.quantityEntry.groupBy.mockResolvedValue([]);
   tx.quantityEntry.groupBy.mockResolvedValue([]);
   tx.taskContractItem.findMany.mockResolvedValue([]);
+  // An open worksite, unless a test says otherwise.
+  tx.$queryRaw.mockReset().mockImplementation(rawAnswers());
+  tx.worksiteTask.findFirst.mockResolvedValue({ worksiteId: 'ws-1' });
+  tx.taskContractItem.count.mockResolvedValue(1);
+  tx.contractItem.findFirst.mockResolvedValue({ organizationId: 'org-1' });
 });
 
 describe('ContractRepository', () => {
@@ -90,12 +112,40 @@ describe('ContractRepository', () => {
   });
 
   it('places a new item after the last one, deleted ones included', async () => {
-    prisma.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
-    prisma.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
+    tx.contractItem.aggregate.mockResolvedValueOnce({ _max: { position: 7 } });
+    tx.contractItem.create.mockResolvedValueOnce({ ...row, tasks: [] });
     await repository.createItem('org-1', 'ws-1', { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 42_000, contractQuantity: 1000 });
 
-    expect(prisma.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
-    expect(prisma.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+    expect(tx.contractItem.aggregate.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1' });
+    expect(tx.contractItem.create.mock.calls[0]?.[0].data).toMatchObject({ position: 8, unitPrice: 42_000n });
+  });
+
+  it('adds no item, typed or imported, and records no quantity on a completed worksite — read under its lock', async () => {
+    const closed = () => tx.$queryRaw.mockResolvedValueOnce([{ status: 'completed' }]);
+    const line = { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 };
+
+    closed();
+    await expect(
+      repository.createItem('org-1', 'ws-1', { number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 }),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'number', code: 'form.errors.scheduleClosed' })] });
+    closed();
+    await expect(repository.createItems('org-1', 'ws-1', [line])).rejects.toBeInstanceOf(ScheduleClosedException);
+    closed();
+    await expect(
+      repository.recordQuantity(
+        'org-1',
+        { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null },
+        { doneOn: '2026-12-04', quantity: 1, pkStartM: null, pkEndM: null, note: null },
+        'u-1',
+      ),
+    ).rejects.toBeInstanceOf(WorksiteCompletedException);
+
+    const lock = (tx.$queryRaw.mock.calls[0]?.[0] as string[]).join('?');
+    expect(lock).toContain('"worksites"');
+    expect(lock).toContain('"organization_id"');
+    expect(lock).toContain('FOR SHARE');
+    expect(tx.contractItem.create).not.toHaveBeenCalled();
+    expect(tx.quantityEntry.create).not.toHaveBeenCalled();
   });
 
   it('says a number is taken, by the index or by its columns — and nothing else', async () => {
@@ -188,19 +238,77 @@ describe('ContractRepository', () => {
     });
   });
 
-  it('deletes in the one statement that checks no task is linked', async () => {
-    prisma.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
+  it('deletes an item with no task on it, the item locked before the links are counted', async () => {
+    tx.taskContractItem.count.mockResolvedValueOnce(0);
+    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
     await expect(repository.deleteItem('ci-1')).resolves.toBe('deleted');
-    expect(prisma.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({
-      id: 'ci-1',
-      deletedAt: null,
-      tasks: { none: {} },
-    });
+    const [lock] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray];
+    expect(lock.join('?')).toContain('"contract_items" WHERE "id" = ?::uuid AND "organization_id" = ?::uuid FOR UPDATE');
+    expect(tx.taskContractItem.count).toHaveBeenCalledWith({ where: { contractItemId: 'ci-1' } });
+    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null });
 
-    prisma.contractItem.updateMany.mockResolvedValue({ count: 0 });
-    prisma.contractItem.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    tx.taskContractItem.count.mockResolvedValueOnce(2);
     await expect(repository.deleteItem('ci-1')).resolves.toBe('linked');
+    expect(tx.contractItem.updateMany).toHaveBeenCalledTimes(1);
+
+    tx.contractItem.findFirst.mockResolvedValueOnce(null);
     await expect(repository.deleteItem('ci-1')).resolves.toBe('missing');
+  });
+
+  it('writes a task’s list under locks taken in one order: the worksite, the task, then its items', async () => {
+    prisma.taskContractItem.findMany.mockResolvedValueOnce([]);
+    await repository.replaceShares('org-1', 't-1', [
+      { contractItemId: 'ci-1', plannedQuantity: 1 },
+      { contractItemId: 'ci-2', plannedQuantity: 2 },
+    ]);
+
+    const locks = tx.$queryRaw.mock.calls.map(([sql]) => (sql as TemplateStringsArray).join('?'));
+    expect(locks[0]).toContain('"worksites"');
+    expect(locks[0]).toContain('FOR SHARE');
+    expect(locks[1]).toContain('"worksite_tasks"');
+    expect(locks[1]).toContain('FOR UPDATE');
+    expect(locks[2]).toContain('"contract_items"');
+    expect(locks[2]).toContain('"deleted_at" IS NULL FOR SHARE');
+    // Every raw statement names the company.
+    expect(locks.every((text) => text.includes('"organization_id" = ?::uuid'))).toBe(true);
+  });
+
+  it('refuses to change a completed worksite’s shares, before any write', async () => {
+    tx.$queryRaw.mockImplementation(rawAnswers('completed'));
+
+    await expect(repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 1 }])).rejects.toEqual(
+      new ScheduleClosedException('items'),
+    );
+    expect(tx.taskContractItem.deleteMany).not.toHaveBeenCalled();
+    expect(tx.taskContractItem.upsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list whose item was deleted since it was checked — a 409, not a failed write', async () => {
+    tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, ...args: unknown[]) =>
+      sql.join('?').includes('"contract_items"') ? [] : rawAnswers()(sql, ...args),
+    );
+
+    await expect(
+      repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 1 }]),
+    ).rejects.toBeInstanceOf(ContractItemRemovedException);
+    expect(tx.taskContractItem.upsert).not.toHaveBeenCalled();
+  });
+
+  it('records nothing on a share taken off its task meanwhile — a 409, not a failed write', async () => {
+    tx.taskContractItem.count.mockResolvedValueOnce(0);
+    const share = { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null };
+    const entry = { doneOn: '2026-12-01', quantity: 5, pkStartM: null, pkEndM: null, note: null };
+
+    await expect(repository.recordQuantity('org-1', share, entry, 'u-1')).rejects.toBeInstanceOf(ShareRemovedException);
+    expect(tx.quantityEntry.create).not.toHaveBeenCalled();
+  });
+
+  it('counts only current items’ numbers as taken: a deleted one’s is free again', async () => {
+    prisma.contractItem.findMany.mockResolvedValueOnce([{ number: '3.2.1' }]);
+
+    await repository.itemNumbers('ws-1');
+
+    expect(prisma.contractItem.findMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws-1', deletedAt: null }, select: { number: true } });
   });
 
   it('knows a lowest line by its having no line under it', async () => {
