@@ -288,6 +288,13 @@ mise en minuscules à l'écriture.
 - **Le SQL brut.** `$queryRaw` et `$executeRaw` passent à côté de l'extension : chacun porte
   l'entreprise lui-même (le compteur des numéros de commande, le verrou des administrateurs).
   En ajouter un impose d'écrire le `WHERE` soi-même.
+  Les seules exceptions voulues sont celles de la personne, qui est hors tenant (§ « Les
+  personnes, hors tenant »). Elles se trouvent dans `IdentityPrismaService` et ne rendent que
+  des identifiants : le verrou de la ligne `people`, les comptes d'une personne
+  (`allAccountIdsOf`), la personne d'un compte (`personIdOfAccount`) et la personne d'une
+  adresse (`personIdByEmail`). `accountChoicesOf` lit aussi hors tenant, pour la personne
+  elle-même ; il rend le nom de l'entreprise et le rôle, et rien d'autre.
+  Toute autre requête brute nomme l'entreprise.
 - **La défense en base.** Ce n'est pas du RLS Postgres : l'isolation est appliquée par
   l'application. Un accès direct à la base (psql, Studio) voit tout. Passer à RLS reste
   possible plus tard, au prix d'un rôle applicatif dédié et d'une transaction par

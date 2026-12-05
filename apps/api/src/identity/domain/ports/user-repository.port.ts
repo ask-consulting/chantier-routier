@@ -19,6 +19,8 @@ export interface AccountChanges {
   role?: UserRole;
   active?: boolean;
   workerId?: string | null;
+  /** Written only if the account is still as read then; otherwise StaleEditException. */
+  expectedUpdatedAt?: Date;
 }
 
 /** The columns `update` may write. */
