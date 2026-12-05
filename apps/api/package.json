@@ -17,6 +17,7 @@
     "clean": "rm -rf dist",
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
     "seed:demo": "node dist/scripts/seed-demo.js",
+    "images:normalize": "node dist/scripts/normalize-stored-images.js",
     "test:int": "vitest run --config vitest.int.config.mts"
   },
   "dependencies": {
@@ -53,6 +54,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "prisma": "^6.19.3",
+    "sharp": "0.35.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.1",
     "vite": "^8.3.6",

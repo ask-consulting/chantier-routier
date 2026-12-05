@@ -49,6 +49,18 @@ export class S3BlobStore implements BlobStore {
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }
+
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }));
+      return object.Body ? Buffer.from(await object.Body.transformToByteArray()) : null;
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchKey') {
+        return null;
+      }
+      throw error;
+    }
+  }
 }
 
 /**
@@ -88,6 +100,17 @@ export class LocalBlobStore implements BlobStore {
     const path = this.pathOf(key);
     await rm(path, { force: true });
     await rm(`${path}.type`, { force: true });
+  }
+
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      return await readFile(this.pathOf(key));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** The bytes and their type, if the URL is genuine and not expired; null otherwise. */
@@ -132,6 +155,10 @@ export class NoBlobStore implements BlobStore {
 
   delete(): Promise<void> {
     return Promise.resolve();
+  }
+
+  get(): Promise<Buffer | null> {
+    return Promise.resolve(null);
   }
 }
 
