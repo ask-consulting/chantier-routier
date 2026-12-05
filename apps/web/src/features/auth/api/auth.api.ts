@@ -10,8 +10,9 @@ import { apiFetch, authFetch } from '@/shared/api/http-client';
  *     in an httpOnly cookie. The browser never sees that token, so a script that
  *     manages to run on the page cannot steal a thirty-day credential.
  *   - `apiFetch` reaches the Nest API directly, carrying the five-minute access
- *     token. `previewInvitation` is the exception that needs neither: the token
- *     in the URL *is* the credential.
+ *     token. `previewInvitation` and `requestInvitationCode` need neither: the
+ *     invitation's token *is* the credential — sent in the body, never in the
+ *     address, which every proxy on the way writes to its logs (#145).
  */
 
 export interface SessionResponse {
@@ -41,7 +42,8 @@ export function acceptInvitation(
  * this page. The API answers the same whatever it did — there is nothing to read.
  */
 export async function requestInvitationCode(token: string): Promise<void> {
-  await apiFetch<void>(`/auth/invitation/${encodeURIComponent(token)}/code`, { method: 'POST' });
+  // The link in the body, never the address: intermediaries log addresses (#145).
+  await apiFetch<void>('/auth/invitation/code', { method: 'POST', data: { token } });
 }
 
 /** Joining a company with the password one already has: the invitation's address is sent back. */
@@ -81,7 +83,7 @@ export function signOut(): Promise<void> {
  * never an email or a role.
  */
 export function previewInvitation(token: string): Promise<IInvitationPreview> {
-  return apiFetch<IInvitationPreview>(`/auth/invitation/${token}`);
+  return apiFetch<IInvitationPreview>('/auth/invitation/preview', { method: 'POST', data: { token } });
 }
 
 /** What the signed-in account may do, and on which worksites. */
