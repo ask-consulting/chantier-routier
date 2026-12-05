@@ -371,7 +371,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
   }
 
 
-  async deleteExpired(before: Date = new Date()): Promise<number> {
+  async deleteExpired(): Promise<number> {
+    // The clock read here, never given: the cut-off cannot be moved forward.
+    const before = new Date();
     const { count } = await this.prisma.invitation.deleteMany({
       where: { expiresAt: { lt: before } },
     });

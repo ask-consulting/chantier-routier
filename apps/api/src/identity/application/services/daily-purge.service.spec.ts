@@ -10,15 +10,14 @@ const failing = vi.fn(async (): Promise<number> => {
 });
 
 describe('DailyPurge (#149)', () => {
-  it('removes expired invitations, stale wrong-code counts and expired refresh tokens, as of when it runs', async () => {
+  it('removes expired invitations, stale wrong-code counts and expired refresh tokens — each repository reads its own clock', async () => {
     const invitations = { deleteExpired: vi.fn(async () => 2) };
     const refreshTokens = { deleteExpired: vi.fn(async () => 5) };
-    const at = new Date('2026-12-06T02:00:00Z');
 
-    await new DailyPurge(invitations as never, refreshTokens as never).run(at);
+    await new DailyPurge(invitations as never, refreshTokens as never).run();
 
-    expect(invitations.deleteExpired).toHaveBeenCalledWith(at);
-    expect(refreshTokens.deleteExpired).toHaveBeenCalledWith(at);
+    expect(invitations.deleteExpired).toHaveBeenCalledWith();
+    expect(refreshTokens.deleteExpired).toHaveBeenCalledWith();
   });
 
   it('survives a failure — and one purge failing does not keep the other from running', async () => {
@@ -26,6 +25,24 @@ describe('DailyPurge (#149)', () => {
 
     await expect(new DailyPurge({ deleteExpired: failing } as never, refreshTokens as never).run()).resolves.toBeUndefined();
     expect(refreshTokens.deleteExpired).toHaveBeenCalled();
+  });
+
+  it('purges at start-up too, without holding the start-up up — and a failure there takes nothing down', async () => {
+    let finish: (count: number) => void = () => undefined;
+    const slow = vi.fn(() => new Promise<number>((resolve) => (finish = resolve)));
+    const refreshTokens = { deleteExpired: vi.fn(async () => 0) };
+    const purge = new DailyPurge({ deleteExpired: slow } as never, refreshTokens as never);
+
+    // Returns at once, the purge still in flight.
+    expect(purge.onApplicationBootstrap()).toBeUndefined();
+    expect(slow).toHaveBeenCalledTimes(1);
+    finish(0);
+    await vi.waitFor(() => expect(refreshTokens.deleteExpired).toHaveBeenCalled());
+
+    // A failing purge at start-up: no unhandled rejection, the other part still runs.
+    const others = { deleteExpired: vi.fn(async () => 0) };
+    new DailyPurge({ deleteExpired: failing } as never, others as never).onApplicationBootstrap();
+    await vi.waitFor(() => expect(others.deleteExpired).toHaveBeenCalled());
   });
 
   /** Never seen running: the scheduler itself says it holds the job, daily at 03:00 Tunis time. */

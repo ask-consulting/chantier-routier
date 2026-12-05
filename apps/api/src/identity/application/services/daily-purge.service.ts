@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT, RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
@@ -14,9 +14,12 @@ export const DAILY_PURGE_JOB = 'daily-purge';
  * Idempotent and unlocked on purpose: two instances that both run it delete
  * the same rows once between them, and the second finds nothing — a lock
  * would cost more than the duplicate. Logged by count only, never a row.
+ *
+ * Also once at start-up: an instance asleep at 03:00 (Render's free tier)
+ * would otherwise never purge.
  */
 @Injectable()
-export class DailyPurge {
+export class DailyPurge implements OnApplicationBootstrap {
   private readonly logger = new Logger(DailyPurge.name);
 
   constructor(
@@ -24,12 +27,20 @@ export class DailyPurge {
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT) private readonly refreshTokens: RefreshTokenRepositoryPort,
   ) {}
 
+  /**
+   * At start-up, without waiting: the API listens at once, and a purge that
+   * fails is logged, never thrown — `run` catches each part.
+   */
+  onApplicationBootstrap(): void {
+    void this.run();
+  }
+
   /** At 03:00, Tunis time: no one is inviting anyone, nor signing in, then. */
   @Cron('0 3 * * *', { name: DAILY_PURGE_JOB, timeZone: 'Africa/Tunis' })
-  async run(at: Date = new Date()): Promise<void> {
+  async run(): Promise<void> {
     // Each on its own: one failing does not keep the other from running.
-    await this.purge('expired invitation(s), and the stale wrong-code counts', () => this.invitations.deleteExpired(at));
-    await this.purge('expired refresh token(s)', () => this.refreshTokens.deleteExpired(at));
+    await this.purge('expired invitation(s), and the stale wrong-code counts', () => this.invitations.deleteExpired());
+    await this.purge('expired refresh token(s)', () => this.refreshTokens.deleteExpired());
   }
 
   private async purge(what: string, work: () => Promise<number>): Promise<void> {
