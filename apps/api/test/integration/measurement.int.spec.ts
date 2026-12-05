@@ -334,6 +334,19 @@ describe('measurement statements, on a real database', () => {
         h.base.$executeRaw`DELETE FROM measurement_statements WHERE id = ${otherSigned.id}::uuid`,
       ]),
     ).rejects.toThrow(/signed/);
+    // Named for that company itself, in its own transaction: the door is the demo's alone.
+    await expect(
+      h.base.$transaction([
+        h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${other.organizationId}, true)`,
+        h.base.$executeRaw`DELETE FROM measurement_statements WHERE id = ${otherSigned.id}::uuid`,
+      ]),
+    ).rejects.toThrow(/signed/);
+    await expect(
+      h.base.$transaction([
+        h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${other.organizationId}, true)`,
+        h.base.$executeRaw`DELETE FROM measurement_lines WHERE statement_id = ${otherSigned.id}::uuid`,
+      ]),
+    ).rejects.toThrow(/signed/);
     // Named for this company, in a transaction now ended: closed again.
     await h.base.$transaction([h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${other.organizationId}, true)`]);
     await expect(h.base.$executeRaw`DELETE FROM measurement_statements WHERE id = ${otherSigned.id}::uuid`).rejects.toThrow(/signed/);
