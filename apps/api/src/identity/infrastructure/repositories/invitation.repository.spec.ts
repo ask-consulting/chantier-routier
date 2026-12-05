@@ -29,10 +29,13 @@ function setup(rows: unknown[] = []) {
   const deleteMany = vi.fn(async (..._args: unknown[]) => ({ count: 3 }));
   /** The accounts a search matched, on their visible names. */
   const named = vi.fn(async (..._args: unknown[]) => [{ id: 'u-1' }]);
+  /** Raw writes: the sweep of the wrong-code counts. */
+  const swept = vi.fn(async (..._args: unknown[]) => 0);
 
   const prisma = {
     invitation: { findMany, count, findUnique, updateMany, deleteMany },
     $queryRaw: named,
+    $executeRaw: swept,
   } as unknown as TenantPrismaClient;
 
   return {
@@ -42,6 +45,7 @@ function setup(rows: unknown[] = []) {
     updateMany,
     deleteMany,
     named,
+    swept,
     repository: new InvitationRepository(prisma),
   };
 }
@@ -257,7 +261,12 @@ describe('InvitationRepository, the rest of the port', () => {
 
     expect(await harness.repository.deleteExpired(before)).toBe(3);
     expect(harness.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: before } } });
+    // And the wrong-code counts (#126) whose window and last reset are both a day gone.
+    const [sql, ...values] = harness.swept.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('DELETE FROM "identity"."invitation_code_failures"');
+    expect(values).toEqual([new Date('2026-09-01T10:00:00Z'), new Date('2026-09-01T10:00:00Z')]);
   });
+
 
   describe('writes that only hold while the invitation is pending', () => {
     function transactional(count: number, accountActive = true) {

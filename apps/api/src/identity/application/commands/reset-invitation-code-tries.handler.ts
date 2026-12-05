@@ -42,7 +42,8 @@ export class ResetInvitationCodeTriesHandler implements ICommandHandler<ResetInv
     if (!invitation.isUsable(at)) {
       throw new InvitationNotPendingException(invitation.isAccepted() ? 'already accepted' : 'expired');
     }
-    const address = { organizationId, key: this.codes.addressKey(user.email) };
+    // The invited account's company, as the count was kept under — not the caller's.
+    const address = { organizationId: user.organizationId, key: this.codes.addressKey(user.email) };
     if (!(await this.invitations.resetAddressCodeTries(address, at, INVITATION_CODE.resetIntervalMs))) {
       const message = 'This address was already cleared today';
       throw new HttpException(
