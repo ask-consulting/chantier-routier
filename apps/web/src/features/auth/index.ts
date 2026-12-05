@@ -23,3 +23,4 @@ export { RequireSession } from './ui/require-session';
 export { UserMenu } from './ui/user-menu';
 export { LoginForm } from './ui/login-form';
 export { InvitationForm } from './ui/invitation-form';
+export { CompanySwitcher } from './ui/company-switcher';

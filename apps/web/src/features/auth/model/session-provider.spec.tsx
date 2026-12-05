@@ -1,0 +1,66 @@
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/shared/api/http-client';
+import { SessionProvider, useSession } from './session-provider';
+
+const authApi = vi.hoisted(() => ({
+  refreshSession: vi.fn(),
+  switchAccount: vi.fn(),
+  signIn: vi.fn(),
+  signOut: vi.fn(),
+  acceptInvitation: vi.fn(),
+  acceptInvitationWithExistingAccount: vi.fn(),
+}));
+vi.mock('../api/auth.api', () => authApi);
+
+const SESSION = { accessToken: 'access', expiresIn: 300, user: { id: 'a' }, currency: 'TND' };
+const assign = vi.fn();
+
+let session: ReturnType<typeof useSession> | null = null;
+function Probe() {
+  session = useSession();
+  return null;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  authApi.refreshSession.mockResolvedValue(SESSION);
+  vi.stubGlobal('location', { ...window.location, assign });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('switching company (PR 2b)', () => {
+  it('renews an access token that ran out once, then switches — and starts the page again', async () => {
+    authApi.switchAccount
+      .mockRejectedValueOnce(new ApiError(401, 'expired'))
+      .mockResolvedValueOnce({ ...SESSION, user: { id: 'b' } });
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+
+    await act(() => session!.switchAccount('b'));
+
+    expect(authApi.switchAccount).toHaveBeenCalledTimes(2);
+    expect(assign).toHaveBeenCalledWith('/');
+  });
+
+  it('does not retry anything but a 401, and only once', async () => {
+    authApi.switchAccount.mockRejectedValue(new ApiError(404, 'not yours'));
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+
+    await expect(act(() => session!.switchAccount('x'))).rejects.toBeInstanceOf(ApiError);
+    expect(authApi.switchAccount).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+});

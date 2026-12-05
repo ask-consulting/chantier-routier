@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { IUser } from '@chantia/shared';
-import { setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
+import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
@@ -13,6 +13,10 @@ interface SessionContextValue {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   acceptInvitation: (token: string, password: string) => Promise<void>;
+  /** With the password the person already has: the invitation's address is sent back. */
+  acceptInvitationWithExistingAccount: (token: string, email: string, password: string) => Promise<void>;
+  /** This browser's session moves to another of one's accounts; the page starts again there. */
+  switchAccount: (accountId: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -96,6 +100,34 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply],
   );
 
+  const acceptInvitationWithExistingAccount = useCallback(
+    async (token: string, email: string, password: string) => {
+      apply(await authApi.acceptInvitationWithExistingAccount(token, email, password));
+      window.location.assign('/');
+    },
+    [apply],
+  );
+
+  const switchAccount = useCallback(
+    async (accountId: string) => {
+      let session: SessionResponse;
+      try {
+        session = await authApi.switchAccount(accountId);
+      } catch (error) {
+        // The access token ran out while the menu stayed open: renew it once,
+        // then try again — the handler's own refresh does not cover this call.
+        if (!(error instanceof ApiError && error.status === 401) || !(await refresh())) {
+          throw error;
+        }
+        session = await authApi.switchAccount(accountId);
+      }
+      apply(session);
+      // A full load: nothing of the other company's data stays in memory.
+      window.location.assign('/');
+    },
+    [apply, refresh],
+  );
+
   const signOut = useCallback(async () => {
     await authApi.signOut().catch(() => undefined);
     apply(null);
@@ -103,7 +135,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [apply]);
 
   return (
-    <SessionContext.Provider value={{ user, loading, signIn, acceptInvitation, signOut }}>
+    <SessionContext.Provider
+      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut }}
+    >
       {children}
     </SessionContext.Provider>
   );

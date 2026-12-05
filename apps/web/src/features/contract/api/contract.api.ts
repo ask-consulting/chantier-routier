@@ -1,4 +1,6 @@
 import type {
+  IContractImportPreview,
+  IContractImportResult,
   ICorrectQuantity,
   ICreateContractItem,
   IContractItem,
@@ -77,4 +79,27 @@ export const LINEAR_PAGE_SIZE = 50;
 /** Along the road, where each layer was planned and where it is done: metres, never money. */
 export function fetchLinearView(worksiteId: string, page: number): Promise<ILinearView> {
   return apiFetch<ILinearView>(`/worksites/${worksiteId}/linear-view?page=${page}&limit=${LINEAR_PAGE_SIZE}`);
+}
+
+/** The spreadsheet, as the API takes it: one file, no field. */
+function sheetForm(file: File): FormData {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return form;
+}
+
+/** What importing the file would add — nothing written yet. */
+export function previewContractImport(worksiteId: string, file: File): Promise<IContractImportPreview> {
+  return apiFetch<IContractImportPreview>(`/worksites/${worksiteId}/contract-items/import/preview`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
+}
+
+/** The file's items added, all of them or none. */
+export function importContractItems(worksiteId: string, file: File): Promise<IContractImportResult> {
+  return apiFetch<IContractImportResult>(`/worksites/${worksiteId}/contract-items/import`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
 }

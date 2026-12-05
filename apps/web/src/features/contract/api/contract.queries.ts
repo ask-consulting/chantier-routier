@@ -20,6 +20,8 @@ import {
   fetchPlan,
   fetchQuantities,
   fetchTaskShares,
+  importContractItems,
+  previewContractImport,
   recordQuantity,
   setTaskShares,
   updateContractItem,
@@ -112,5 +114,18 @@ export function useLinearView(worksiteId: string, page: number) {
     queryKey: contractKeys.linear(worksiteId, page),
     queryFn: () => fetchLinearView(worksiteId, page),
     placeholderData: (previous) => previous,
+  });
+}
+
+/** Reads a file and says what it would add. Writes nothing: nothing to refresh. */
+export function usePreviewContractImport(worksiteId: string) {
+  return useMutation({ mutationFn: (file: File) => previewContractImport(worksiteId, file) });
+}
+
+export function useImportContractItems(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importContractItems(worksiteId, file),
+    onSuccess: () => refresh(queryClient, worksiteId),
   });
 }

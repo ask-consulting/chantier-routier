@@ -14,7 +14,7 @@ import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { ImportContractItemsCommand, PreviewContractImportQuery } from '../application/contract-import.handlers';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
-import { ContractImportGate } from '../application/contract-import.gate';
+import { ContractImportGate, isImportBusy } from '../application/contract-import.gate';
 
 type MultipartRequest = FastifyRequest & {
   file?: (options: {
@@ -62,6 +62,16 @@ export async function receiveXlsx(request: MultipartRequest): Promise<Uint8Array
   return bytes;
 }
 
+/** A request turned away because another file was being read read nothing: it is not counted. */
+const turnedAway =
+  (takeBack: () => void) =>
+  (error: unknown): never => {
+    if (isImportBusy(error)) {
+      takeBack();
+    }
+    throw error;
+  };
+
 const FILE_BODY = {
   schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } },
 };
@@ -91,18 +101,21 @@ export class ContractImportController {
   })
   @ApiResponse({ status: 200, description: 'The lines, and the problems on their rows' })
   @ApiResponse({ status: 400, description: 'Not an .xlsx, or past a limit: 2 MB, 2 000 rows, 20 columns, 500 characters a cell' })
-  @ApiResponse({ status: 429, description: 'Another file being read, or ten imports this minute' })
+  @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async preview(
     @CurrentUser('id') accountId: string,
+    @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportPreview> {
-    this.gate.admit(accountId);
+    const takeBack = this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
-    return this.queryBus.execute(
-      new PreviewContractImportQuery(worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
-    );
+    return this.queryBus
+      .execute<PreviewContractImportQuery, IContractImportPreview>(
+        new PreviewContractImportQuery(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      )
+      .catch(turnedAway(takeBack));
   }
 
   @Post('worksites/:worksiteId/contract-items/import')
@@ -115,7 +128,7 @@ export class ContractImportController {
   })
   @ApiResponse({ status: 201, description: 'How many items were added' })
   @ApiResponse({ status: 400, description: 'The file refused, or its lines in error — `field` reads `<row>.<column>`' })
-  @ApiResponse({ status: 429, description: 'Another file being read, or ten imports this minute' })
+  @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async import(
     @CurrentUser('id') accountId: string,
     @CurrentUser('organizationId') organizationId: string,
@@ -123,10 +136,12 @@ export class ContractImportController {
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportResult> {
-    this.gate.admit(accountId);
+    const takeBack = this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
-    return this.commandBus.execute(
-      new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
-    );
+    return this.commandBus
+      .execute<ImportContractItemsCommand, IContractImportResult>(
+        new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+      )
+      .catch(turnedAway(takeBack));
   }
 }
