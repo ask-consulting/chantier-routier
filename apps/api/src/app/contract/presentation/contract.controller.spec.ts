@@ -1,9 +1,12 @@
+import { ExecutionContext, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission } from '@chantia/shared';
+import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission, EXTERNAL_PERMISSIONS, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
+import { AUTH_USER_KEY } from '@shared/auth/authenticated-user';
+import { PermissionsGuard } from '@shared/auth/permissions.guard';
 import {
   CorrectQuantityHandler,
   CreateContractItemHandler,
@@ -384,11 +387,35 @@ describe('ContractController — rules', () => {
     expect(port.listQuantities).toHaveBeenCalledWith('ws-1', { taskId: undefined, contractItemId: 'ci-1' });
   });
 
+  it('guards the linear view with worksite:read and contract:read: an outside party is refused', async () => {
+    const handler = ContractController.prototype.linearView;
+    expect(new Reflector().get(PERMISSIONS_KEY, handler)).toEqual([Permission.WORKSITE_READ, Permission.CONTRACT_READ]);
+
+    const worksiteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const holding = (held: readonly Permission[]) => ({
+      grantFor: vi.fn(async () => ({ accesses: [{ permissions: [...held], allWorksites: true, worksiteIds: [] }] })),
+    });
+    const locator = { worksiteOf: vi.fn(async () => worksiteId) };
+    const context = () =>
+      ({
+        getHandler: () => handler,
+        getClass: () => ContractController,
+        switchToHttp: () => ({
+          getRequest: () => ({ [AUTH_USER_KEY]: { id: 'u-1', role: UserRole.FOREMAN }, params: { worksiteId } }),
+        }),
+      }) as unknown as ExecutionContext;
+    const guard = (held: readonly Permission[]) => new PermissionsGuard(new Reflector(), holding(held) as never, locator as never);
+
+    await expect(guard([...EXTERNAL_PERMISSIONS]).canActivate(context())).rejects.toBeInstanceOf(ForbiddenException);
+    // Without worksite:read, the worksite itself is not there for the caller.
+    await expect(guard([Permission.CONTRACT_READ]).canActivate(context())).rejects.toBeInstanceOf(NotFoundException);
+    await expect(guard([Permission.WORKSITE_READ, Permission.CONTRACT_READ]).canActivate(context())).resolves.toBe(true);
+  });
+
   it.each([
     ['record', Permission.QUANTITY_RECORD, 'taskContractItem'],
     ['quantities', Permission.CONTRACT_READ, undefined],
-    // The schedule's numbers and words: contract:read, as the schedule; no money, never budget:read.
-    ['linearView', Permission.CONTRACT_READ, undefined],
+
     ['list', Permission.CONTRACT_READ, undefined],
     ['create', Permission.CONTRACT_MANAGE, undefined],
     ['update', Permission.CONTRACT_MANAGE, 'contractItem'],
