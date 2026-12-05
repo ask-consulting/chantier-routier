@@ -9,6 +9,7 @@ import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
+import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
 import {
   CurrentWorksite,
   WorksiteHome,
@@ -148,6 +149,35 @@ export function ContractScreen() {
         )}
       </CurrentWorksite>
     </Allowed>
+  );
+}
+
+/** The statements the company draws up, and the engineer signs (attachements). */
+export function MeasurementsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Allowed permission={Permission.MEASUREMENT_READ}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('measurements')} name={worksite.name}>
+            <MeasurementStatements worksiteId={worksite.id} />
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
+  );
+}
+
+/** One statement, reached from the list or by its link: the API says whether it is the caller's to read. */
+export function MeasurementScreen({ id }: { id: string }) {
+  const t = useTranslations('worksiteNav');
+  return (
+    <section className="flex flex-col gap-section">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">{t('measurements')}</h1>
+      </header>
+      <MeasurementStatement id={id} />
+    </section>
   );
 }
 

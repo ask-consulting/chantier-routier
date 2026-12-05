@@ -274,7 +274,14 @@
       "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier.",
       "scheduleClosed": "Ce chantier est terminé : son bordereau et la répartition des articles entre les tâches ne changent plus.",
       "contractItemRemoved": "Un article de cette liste a été supprimé entre-temps : rechargez la page.",
-      "shareRemoved": "Cet article a été retiré de la tâche entre-temps : rechargez la page."
+      "shareRemoved": "Cet article a été retiré de la tâche entre-temps : rechargez la page.",
+      "measurementOpen": "Un attachement du chantier n'est pas encore visé : un seul à la fois.",
+      "measurementPeriodEnd": "Ce jour ne convient pas : il doit suivre le début de la période, et ne pas dépasser demain.",
+      "measurementStatus": "L'attachement n'est plus dans l'état qui permet cette action. Rechargez la page.",
+      "measurementNoteRequired": "Une ligne s'écarte de la proposition ou déduit sans note : ajoutez-en une.",
+      "measurementBelowZero": "Avec cette quantité, les attachements retiendraient moins que rien de cet article.",
+      "offlineSignatureAdminOnly": "Seul un administrateur de l'entreprise enregistre un visa papier.",
+      "signatureNotAllowed": "Seul le maître d'œuvre, avec son propre compte, vise un attachement."
     }
   },
   "login": {
@@ -1014,6 +1021,7 @@
     "notifications": "Notifications",
     "settings": "Paramètres",
     "contract": "Bordereau",
+    "measurements": "Attachements",
     "linear": "Avancement linéaire",
     "noAccess": "Accès refusé",
     "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur."
@@ -1431,5 +1439,98 @@
     "current": "Actuelle",
     "switch": "Passer",
     "failed": "Le changement d’entreprise a échoué. Réessayez."
+  },
+  "measurements": {
+    "new": "Nouvel attachement",
+    "loadError": "Impossible de charger les attachements.",
+    "emptyTitle": "Aucun attachement",
+    "emptyDescription": "Les attachements reprennent les quantités faites sur une période, pour les faire viser par le maître d'œuvre.",
+    "number": "N°",
+    "period": "Période",
+    "status": "Statut",
+    "numbered": "Attachement n° {number}",
+    "periodRange": "Du {start} au {end}",
+    "statuses": {
+      "draft": "Brouillon",
+      "submitted": "Soumis",
+      "signed": "Visé"
+    },
+    "openNumbered": "Ouvrir l'attachement n° {number}",
+    "open": "Ouvrir",
+    "cancel": "Annuler",
+    "saveError": "L'opération n'a pas abouti. Réessayez.",
+    "draw": "Établir",
+    "periodEnd": "Dernier jour couvert",
+    "periodEndHint": "L'attachement commence le lendemain du précédent ; le premier, au début du chantier.",
+    "missingTitle": "Attachement introuvable",
+    "missingDescription": "Il n'existe pas, ou il n'est pas visible pour votre compte.",
+    "back": "Retour aux attachements",
+    "drawnBy": "Établi par {name}",
+    "refusedBy": "Refusé par {name} (maître d'œuvre)",
+    "takenBackBy": "Repris en brouillon par {name}",
+    "returned": "Renvoyé en brouillon",
+    "stale": "Cet attachement a été modifié entre-temps. Rechargez la page pour repartir de sa dernière version : votre action n'a pas été enregistrée.",
+    "noLinesTitle": "Aucune ligne",
+    "noLinesDescription": "Aucune quantité n'est proposée ni ajustée sur cette période.",
+    "item": "Article",
+    "label": "Désignation",
+    "unit": "Unité",
+    "proposed": "Proposé",
+    "quantity": "Quantité",
+    "note": "Note",
+    "adjustItem": "Ajuster l'article {number}",
+    "adjust": "Ajuster",
+    "reset": "Revenir à la proposition",
+    "delete": "Supprimer",
+    "submit": "Soumettre au maître d'œuvre",
+    "takeBack": "Reprendre en brouillon",
+    "offlineSignature": "Enregistrer un visa papier",
+    "refuse": "Refuser",
+    "sign": "Viser",
+    "confirm": {
+      "submit": {
+        "title": "Soumettre l'attachement n° {number} ?",
+        "description": "Ses lignes sont figées avec les propositions de ce moment, et le maître d'œuvre pourra le viser ou le refuser.",
+        "action": "Soumettre"
+      },
+      "signature": {
+        "title": "Viser l'attachement n° {number} ?",
+        "description": "Votre visa, à votre nom, fige l'attachement : il ne pourra plus changer.",
+        "action": "Viser"
+      },
+      "delete": {
+        "title": "Supprimer l'attachement n° {number} ?",
+        "description": "Le brouillon est supprimé ; son numéro sera repris par le suivant.",
+        "action": "Supprimer"
+      }
+    },
+    "signedOffline": "Visé sur papier par {name}, le {date}",
+    "recordedBy": "Enregistré dans Chantia par {name}",
+    "signedByEngineer": "Visé par {name} (maître d'œuvre), le {date}",
+    "ask": {
+      "return": {
+        "title": "Reprendre l'attachement n° {number}",
+        "description": "Il revient en brouillon : les lignes ajustées restent, les autres suivent de nouveau les saisies.",
+        "action": "Reprendre"
+      },
+      "refusal": {
+        "title": "Refuser l'attachement n° {number}",
+        "description": "Il revient à l'entreprise en brouillon, avec votre motif et votre nom.",
+        "action": "Refuser"
+      },
+      "offline-signature": {
+        "title": "Visa papier de l'attachement n° {number}",
+        "description": "Pour un visa donné hors de Chantia, sur papier : il sera affiché comme tel, jamais comme le visa du maître d'œuvre lui-même.",
+        "action": "Enregistrer le visa"
+      }
+    },
+    "signerName": "Signataire",
+    "reason": "Motif",
+    "adjustTitle": "Ajuster l'article {number}",
+    "save": "Enregistrer",
+    "quantityIn": "Quantité ({unit})",
+    "proposedHint": "Proposé d'après les saisies : {quantity}",
+    "invalidQuantity": "Une quantité, avec trois décimales au plus (négative pour une déduction).",
+    "noteRequired": "Note (obligatoire : la quantité s'écarte de la proposition ou déduit)"
   }
 }
