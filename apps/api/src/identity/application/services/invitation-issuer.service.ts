@@ -23,6 +23,8 @@ import {
   OrganizationRepositoryPort,
 } from '../../domain/ports/organization-repository.port';
 import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
+import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { INVITATION_CODE, InvitationCodes } from './invitation-code.service';
 
 /** Where the invitee lands. Kept next to the code that mints the link. */
 export const INVITATION_PATH = '/invitation';
@@ -74,6 +76,9 @@ export class InvitationIssuer {
     private readonly tokenIssuer: TokenIssuerPort,
     private readonly notifications: SendNotificationHandler,
     configService: ConfigService,
+    @Inject(USER_REPOSITORY_PORT)
+    private readonly users: UserRepositoryPort,
+    private readonly codes: InvitationCodes,
   ) {
     this.config = configService.getOrThrow<IdentityConfig>('identity');
   }
@@ -133,9 +138,54 @@ export class InvitationIssuer {
           invitationUrl: `${this.config.webAppUrl}${invitationPath}`,
           expiresAt: token.expiresAt.toISOString().slice(0, 10),
         },
+        // The link accepts the invitation: never in a log.
+        ['invitationUrl'],
       ),
     );
 
     return { invitationPath, expiresAt: token.expiresAt };
   }
+
+  /**
+   * A code for an invitation, sent to its address (#126) — when its link is
+   * good, its account active and its limits allow; otherwise nothing, and no
+   * one is told which. Only the code's HMAC is kept. The caller does not wait
+   * for this: whatever it finds, the answer was already given.
+   */
+  async sendCode(token: string): Promise<void> {
+    const invitation = await this.invitations.findByTokenHash(this.tokenIssuer.hashToken(token));
+    if (!invitation?.isUsable()) {
+      return;
+    }
+    const user = await this.users.findById(invitation.userId);
+    if (!user?.active) {
+      return;
+    }
+    const code = this.codes.issue();
+    const issued = await this.invitations.issueCode(invitation.id, this.codes.hash(invitation.id, code), new Date(), {
+      perHour: INVITATION_CODE.perHour,
+      perInvitation: INVITATION_CODE.perInvitation,
+      ttlMs: INVITATION_CODE.ttlMinutes * 60_000,
+    });
+    if (!issued) {
+      return;
+    }
+    const organization = await this.organizations.findById(user.organizationId);
+    this.notifications.executeDetached(
+      new SendNotificationCommand(
+        NotificationSubject.INVITATION_CODE,
+        NotificationChannel.EMAIL,
+        user.locale as unknown as NotificationLocale,
+        { email: user.email, name: user.fullName },
+        {
+          code,
+          organizationName: organization?.name ?? 'Chantia',
+          minutes: String(INVITATION_CODE.ttlMinutes),
+        },
+        // The code, never in a log.
+        ['code'],
+      ),
+    );
+  }
+
 }

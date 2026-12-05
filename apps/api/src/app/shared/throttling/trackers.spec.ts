@@ -121,3 +121,18 @@ describe('resolveCredentialSubject', () => {
     expect(resolveCredentialSubject(aRequest())).toBeNull();
   });
 });
+
+describe('resolveCredentialSubject — an invitation’s link (#126)', () => {
+  it('buckets the code requested for a link, and the code tried with it, on the link — hashed', () => {
+    const fromParams = resolveCredentialSubject(aRequest({ params: { token: 'abc-token' } }));
+    const fromBody = resolveCredentialSubject(aRequest({ body: { token: 'abc-token', code: '123456', password: 'x' } }));
+
+    expect(fromParams).toMatch(/^invitation:[0-9a-f]{32}$/);
+    expect(fromBody).toBe(fromParams);
+    expect(fromParams).not.toContain('abc-token');
+  });
+
+  it('keeps the address first when there is one: the person is the target', () => {
+    expect(resolveCredentialSubject(aRequest({ body: { token: 't', email: 'Moe@Bet.tn' } }))).toBe('email:moe@bet.tn');
+  });
+});

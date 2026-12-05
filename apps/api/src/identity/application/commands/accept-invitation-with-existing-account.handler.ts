@@ -19,6 +19,8 @@ import {
   InvalidCredentialsException,
   InvalidInvitationException,
 } from '../../domain/exceptions/identity.exceptions';
+import { checkInvitationCode } from '../services/check-invitation-code';
+import { InvitationCodes } from '../services/invitation-code.service';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { AcceptInvitationWithExistingAccountCommand } from './accept-invitation-with-existing-account.command';
 
@@ -48,6 +50,7 @@ export class AcceptInvitationWithExistingAccountHandler
     @Inject(TOKEN_ISSUER_PORT)
     private readonly tokenIssuer: TokenIssuerPort,
     private readonly sessionIssuer: SessionIssuer,
+    private readonly codes: InvitationCodes,
   ) {}
 
   async execute(command: AcceptInvitationWithExistingAccountCommand): Promise<IssuedSession> {
@@ -59,6 +62,9 @@ export class AcceptInvitationWithExistingAccountHandler
       await this.passwordHasher.simulateVerify();
       throw new InvalidInvitationException();
     }
+    // The code sent to the invited address (#126), before the password: the
+    // link alone, which its sender holds too, accepts nothing and tells nothing.
+    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation.id, command.code);
     // A person with no password yet answers exactly as a wrong password does,
     // at the same cost: the inviting company holds this link too, and must not
     // learn from it whether the person signs in elsewhere.
@@ -76,7 +82,7 @@ export class AcceptInvitationWithExistingAccountHandler
     }
 
     const at = new Date();
-    if (!(await this.invitations.joinWithExistingAccount(invitation.id, invitation.tokenHash, user.id, at))) {
+    if (!(await this.invitations.joinWithExistingAccount(invitation.id, invitation.tokenHash, user.id, at, codeHash))) {
       throw new InvalidInvitationException();
     }
     // A sign-in, for the person (their time) and for this account (opened next).

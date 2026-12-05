@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AUTH_USER_KEY, RequestWithUser } from '../auth/authenticated-user';
 
 /** What the rate limiter needs off an incoming request, and nothing more. */
@@ -6,6 +7,8 @@ export interface ThrottledRequest extends RequestWithUser {
   ip?: string;
   /** Parsed body. Guards run before the validation pipe, so this is raw input. */
   body?: unknown;
+  /** Route parameters, raw as well. */
+  params?: unknown;
 }
 
 /** The throttler hands trackers an untyped bag; narrow it here, once. */
@@ -17,6 +20,9 @@ const FORWARDED_FOR = 'x-forwarded-for';
 
 /** Fail-closed bucket: an unattributable caller is limited, not waved through. */
 const UNATTRIBUTED = 'unknown';
+
+/** An invitation's token is far shorter; anything past this is not one. */
+const MAX_TOKEN_LENGTH = 512;
 
 /** Longest address RFC 5321 allows. */
 const MAX_EMAIL_LENGTH = 320;
@@ -76,6 +82,23 @@ export function resolveCredentialSubject(req: ThrottledRequest): string | null {
     }
   }
 
+  // No address: an invitation's link names the person as surely (#126) — the
+  // code requested for it, the code tried with it. Kept hashed: the bucket's
+  // key is not a credential.
+  const token = stringField(req.params, 'token') ?? stringField(req.body, 'token');
+  if (token) {
+    return `invitation:${createHash('sha256').update(token.slice(0, MAX_TOKEN_LENGTH)).digest('hex').slice(0, 32)}`;
+  }
+
   const caller = req[AUTH_USER_KEY];
   return caller ? `user:${caller.id}` : null;
+}
+
+/** A non-empty string field of a raw object, or null. */
+function stringField(source: unknown, key: string): string | null {
+  if (typeof source !== 'object' || source === null || !(key in source)) {
+    return null;
+  }
+  const value: unknown = (source as Record<string, unknown>)[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

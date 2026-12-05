@@ -6,6 +6,8 @@ export interface OutgoingMessage {
   /** Null on channels that carry no subject line. */
   subjectLine: string | null;
   body: string;
+  /** Values in the message that a sender which logs must never write out. */
+  secrets?: readonly string[];
 }
 
 /**

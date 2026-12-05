@@ -21,6 +21,8 @@ import {
   InvalidInvitationException,
   WeakPasswordException,
 } from '../../domain/exceptions/identity.exceptions';
+import { checkInvitationCode } from '../services/check-invitation-code';
+import { InvitationCodes } from '../services/invitation-code.service';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { AcceptInvitationCommand } from './accept-invitation.command';
 
@@ -46,6 +48,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     private readonly tokenIssuer: TokenIssuerPort,
     private readonly sessionIssuer: SessionIssuer,
     configService: ConfigService,
+    private readonly codes: InvitationCodes,
   ) {
     this.config = configService.getOrThrow<IdentityConfig>('identity');
   }
@@ -68,6 +71,9 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     if (!user.active) {
       throw new AccountDisabledException();
     }
+    // The code sent to the invited address (#126): the link alone, which its
+    // sender holds too, accepts nothing. Before the password is even looked at.
+    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation.id, command.code);
 
     const violations = checkPasswordPolicy(command.password, {
       minLength: this.config.minPasswordLength,
@@ -83,7 +89,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     // since it was read above is refused like any unusable link. A refused
     // password, above, leaves the link usable.
     if (
-      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date()))
+      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date(), codeHash))
     ) {
       throw new InvalidInvitationException();
     }
