@@ -92,6 +92,12 @@ export interface IAcceptInvitation {
   /** The code sent to the invited address (#126): the link alone does not accept. */
   code: string;
   password: string;
+  /**
+   * The name as the person confirms or corrects it (#132): theirs from now on,
+   * whatever company. Left out, they take the name they were invited under.
+   */
+  firstName?: string;
+  lastName?: string;
 }
 
 /** One of the caller's accounts they may switch to (PR 2b): their own, in a company. */

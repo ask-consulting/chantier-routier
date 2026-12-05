@@ -76,9 +76,15 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
       throw new AccountDisabledException();
     }
 
+    // The name the person confirmed (#132), trimmed; what they left out or
+    // blank stays the one they were invited under.
+    const name = {
+      firstName: command.name.firstName?.trim() || undefined,
+      lastName: command.name.lastName?.trim() || undefined,
+    };
     const violations = checkPasswordPolicy(command.password, {
       minLength: this.config.minPasswordLength,
-      forbiddenTerms: [user.email, user.firstName, user.lastName],
+      forbiddenTerms: [user.email, name.firstName ?? user.firstName, name.lastName ?? user.lastName],
     });
     if (violations.length > 0) {
       throw new WeakPasswordException(violations, this.config.minPasswordLength);
@@ -90,7 +96,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     // since it was read above is refused like any unusable link. A refused
     // password, above, leaves the link usable.
     if (
-      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date(), codeHash))
+      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date(), codeHash, name))
     ) {
       throw new InvalidInvitationException();
     }

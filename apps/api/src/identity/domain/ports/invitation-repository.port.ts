@@ -46,6 +46,8 @@ export interface InvitationRepositoryPort {
     at: Date,
     /** The code checked: still the one on the row, still good — spent with the link (#126). */
     codeHash: string,
+    /** The name the new person confirmed (#132): each part given replaces the invitation's. */
+    chosen?: { firstName?: string; lastName?: string },
   ): Promise<boolean>;
   /**
    * Accepts an invitation for a person who already has a password (PR 2b):

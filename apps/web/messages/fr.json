@@ -312,7 +312,11 @@
     "code": "Code reçu (6 chiffres)",
     "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.",
     "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation.",
-    "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de vous renvoyer l’invitation."
+    "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de vous renvoyer l’invitation.",
+    "nameIntro": "Vérifiez votre nom : c’est celui que verront toutes les entreprises où vous travaillez.",
+    "firstName": "Prénom",
+    "lastName": "Nom",
+    "nameRequired": "Indiquez votre prénom et votre nom."
   },
   "session": {
     "signOut": "Se déconnecter"
