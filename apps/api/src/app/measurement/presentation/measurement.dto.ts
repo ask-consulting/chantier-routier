@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, Matches, Max, Min } from 'class-validator';
+import { PersonName } from '@shared/validation/person-name';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   CONTRACT_QUANTITY_MAX,
   IAdjustMeasurementLine,
@@ -11,15 +13,6 @@ import {
 } from '@chantia/shared';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
-/** A text that says something: not only spaces. */
-const SAYS_SOMETHING = /\S/;
-/**
- * A name shown to others: no control character, no mark that turns the text
- * around it. The same rule as the shared person-name check, which replaces
- * this one when it lands.
- */
-const PLAIN_NAME = /^[^\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u;
-
 export class CreateMeasurementStatementDto implements ICreateMeasurementStatement {
   @ApiProperty({
     description: 'The last day it covers, no later than tomorrow; it starts the day after the last statement',
@@ -47,31 +40,23 @@ export class AdjustMeasurementLineDto extends MeasurementTransitionDto implement
     nullable: true,
     description: 'Why: required when the quantity parts from the proposal, or deducts',
   })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   note?: string | null;
 }
 
 export class ReturnMeasurementStatementDto extends MeasurementTransitionDto implements IReturnMeasurementStatement {
   @ApiProperty({ description: 'Why it goes back to draft' })
-  @IsString()
-  @Matches(SAYS_SOMETHING)
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true, required: true })
   reason: string;
 }
 
 export class OfflineSignatureDto extends MeasurementTransitionDto implements IOfflineSignature {
-  @ApiProperty({ description: 'Who signed it on paper', example: 'Sami Trabelsi, bureau Études Sud' })
-  @IsString()
-  @Matches(SAYS_SOMETHING)
-  @Matches(PLAIN_NAME)
-  @MaxLength(200)
+  /** Who signed it on paper: a person's name, under the rules of every name. */
+  @PersonName({ example: 'Sami Trabelsi' })
   signerName: string;
 
   @ApiProperty({ description: 'Why it is recorded here rather than signed in Chantia' })
-  @IsString()
-  @Matches(SAYS_SOMETHING)
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true, required: true })
   reason: string;
 }
