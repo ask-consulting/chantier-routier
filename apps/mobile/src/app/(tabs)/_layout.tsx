@@ -3,6 +3,7 @@ import { Bell, HardHat, House, LayoutGrid, Plus, Users } from 'lucide-react-nati
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NOTIFICATIONS } from '@/preview';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { unreadCount } from '@/features/notifications/model/notifications';
 
@@ -19,6 +20,7 @@ const unread = unreadCount(NOTIFICATIONS);
 export default function TabsLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   return (
     <Tabs
       screenOptions={{
@@ -43,12 +45,12 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Accueil',
+          title: t('tabs.home'),
           headerTitle: () => <Text style={[styles.logo, { color: colors.primary }]}>chantia</Text>,
           headerRight: () => (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Notifications, ${unread} nouvelles`}
+              accessibilityLabel={t('tabs.notifications', { count: unread })}
               onPress={() => router.push('/notifications')}
               style={styles.bell}
             >
@@ -65,17 +67,17 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="worksites"
-        options={{ title: 'Chantiers', tabBarIcon: ({ color }) => <HardHat size={24} color={color} /> }}
+        options={{ title: t('tabs.worksites'), tabBarIcon: ({ color }) => <HardHat size={24} color={color} /> }}
       />
       <Tabs.Screen
         name="add"
         options={{
-          title: 'Ajouter',
+          title: t('tabs.add'),
           tabBarButton: () => (
             <View style={styles.addSlot}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Ajouter"
+                accessibilityLabel={t('tabs.add')}
                 onPress={() => router.push('/compose')}
                 style={[styles.add, { backgroundColor: colors.primary, borderColor: colors.surfaceRaised }]}
               >
@@ -87,11 +89,11 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="team"
-        options={{ title: 'Équipe', tabBarIcon: ({ color }) => <Users size={24} color={color} /> }}
+        options={{ title: t('tabs.team'), tabBarIcon: ({ color }) => <Users size={24} color={color} /> }}
       />
       <Tabs.Screen
         name="menu"
-        options={{ title: 'Menu', tabBarIcon: ({ color }) => <LayoutGrid size={24} color={color} /> }}
+        options={{ title: t('tabs.menu'), tabBarIcon: ({ color }) => <LayoutGrid size={24} color={color} /> }}
       />
     </Tabs>
   );
@@ -99,8 +101,8 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   logo: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
-  bell: { marginRight: 16, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: 2, right: 2, minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  bell: { marginEnd: 16, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 2, end: 2, minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   badgeText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
   addSlot: { flex: 1, alignItems: 'center' },
   add: { marginTop: -18, width: 58, height: 58, borderRadius: 29, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },

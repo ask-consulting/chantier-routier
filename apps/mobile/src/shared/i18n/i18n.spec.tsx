@@ -141,6 +141,13 @@ describe('plurals and formats', () => {
     }
   });
 
+  it('says the unread notifications with the right plural, in both languages', () => {
+    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 1 })).toBe('Notifications, 1 nouvelle');
+    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 3 })).toBe('Notifications, 3 nouvelles');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، إشعاران جديدان');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جديدة');
+  });
+
   it('formats amounts and times in the language — Latin digits in both', () => {
     expect(formatAmount(1_230_000, 0, 'ar')).toBe('1\u00a0230\u00a0د.ت');
     expect(formatAmount(1_230_000, 0, 'fr')).toBe('1\u00a0230\u00a0DT');

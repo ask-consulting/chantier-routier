@@ -2,6 +2,7 @@ import { Bell, BrickWall, Handshake, Mail, Truck, Wallet } from 'lucide-react-na
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -14,18 +15,19 @@ import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
  * tiles marked « Bientôt », so the menu already shows the whole product.
  */
 const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] = [
-  { label: 'Notifications', Icon: Bell, href: '/notifications' },
-  { label: 'Clients', Icon: Handshake },
-  { label: 'Parc matériel', Icon: Truck },
-  { label: 'Matières', Icon: BrickWall },
-  { label: 'Coûts et paie', Icon: Wallet },
-  { label: 'Invitations', Icon: Mail },
+  { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
+  { label: 'menu.clients', Icon: Handshake },
+  { label: 'menu.equipment', Icon: Truck },
+  { label: 'menu.materials', Icon: BrickWall },
+  { label: 'menu.costs', Icon: Wallet },
+  { label: 'menu.invitations', Icon: Mail },
 ];
 
 export default function MenuScreen() {
   const colors = useColors();
   const scheme = useColorScheme();
   const { user, signOut, switching } = useSession();
+  const { t } = useI18n();
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>
@@ -44,31 +46,31 @@ export default function MenuScreen() {
           <Pressable
             key={label}
             accessibilityRole={href ? 'link' : undefined}
-            accessibilityLabel={href ? label : `${label}, bientôt`}
+            accessibilityLabel={href ? t(label) : t('menu.soonLabel', { label: t(label) })}
             disabled={!href}
             onPress={() => href && router.push(href)}
             style={[styles.tile, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
           >
             <Icon size={24} color={colors.primary} />
-            <AppText style={{ fontWeight: '700' }}>{label}</AppText>
-            {!href && <Badge>Bientôt</Badge>}
+            <AppText style={{ fontWeight: '700' }}>{t(label)}</AppText>
+            {!href && <Badge>{t('menu.soon')}</Badge>}
           </Pressable>
         ))}
       </View>
       <Card style={{ padding: space.lg, gap: space.sm }}>
-        <AppText variant="title">Réglages</AppText>
+        <AppText variant="title">{t('menu.settings')}</AppText>
         <View style={styles.between}>
-          <AppText variant="muted">Langue</AppText>
-          <AppText>Français</AppText>
+          <AppText variant="muted">{t('menu.language')}</AppText>
+          <AppText>{t('menu.languageName')}</AppText>
         </View>
         <View style={styles.between}>
-          <AppText variant="muted">Thème</AppText>
-          <AppText>{scheme === 'dark' ? 'Sombre' : 'Clair'}, comme le téléphone</AppText>
+          <AppText variant="muted">{t('menu.theme')}</AppText>
+          <AppText>{scheme === 'dark' ? t('menu.themeDark') : t('menu.themeLight')}</AppText>
         </View>
       </Card>
       {/* Everything of the session leaves this phone, even offline. */}
       <Button variant="secondary" disabled={switching} onPress={() => void signOut()}>
-        Se déconnecter
+        {t('menu.signOut')}
       </Button>
     </Screen>
   );

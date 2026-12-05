@@ -287,7 +287,9 @@ describe('my companies and the switch (PR3)', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider onEnded={clear} onSwitched={clear}>
           <Probe />
-          <CompanySwitcher />
+          <I18nProvider accountLocale={null} known>
+            <CompanySwitcher />
+          </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
@@ -342,7 +344,9 @@ describe('my companies and the switch (PR3)', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider>
           <Probe />
-          <CompanySwitcher />
+          <I18nProvider accountLocale={null} known>
+            <CompanySwitcher />
+          </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
@@ -392,7 +396,9 @@ describe('my companies and the switch (PR3)', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider>
           <Switching />
-          <CompanySwitcher />
+          <I18nProvider accountLocale={null} known>
+            <CompanySwitcher />
+          </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
