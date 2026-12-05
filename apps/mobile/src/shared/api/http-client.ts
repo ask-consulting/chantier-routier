@@ -74,8 +74,12 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
       try {
         return tokensOf((await bare.post('/auth/refresh', { refreshToken })).data);
       } catch (error) {
-        // Any refusal of the API is the end of the session; only no answer is not.
-        if (isAxiosError(error) && error.response && error.response.status >= 400 && error.response.status < 500) {
+        // Any refusal of the API is the end of the session; only no answer is
+        // not — nor a timeout (408) or a limit (429): the refresh is limited
+        // by address, and a whole site behind one operator's NAT must not be
+        // signed out by a busy minute.
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
           return 'refused';
         }
         throw toAppError(error);
@@ -94,7 +98,7 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
     if (config.data === undefined && !config.headers.has('Content-Type')) {
       config.headers.setContentType(null);
     }
-    if (!isApiPath(config.url)) {
+    if (!isApiPath(config.url) || (config.baseURL !== undefined && config.baseURL !== baseURL)) {
       // A path of the API only: the bearer never leaves for another host.
       throw new Error('Only paths of the API are requested');
     }

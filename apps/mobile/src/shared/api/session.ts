@@ -94,12 +94,20 @@ export function onSessionEnded(listener: (reason: SessionEnd) => void): () => vo
  * worse.
  */
 export async function startSession(tokens: SessionTokens): Promise<void> {
-  generation += 1;
+  const mine = ++generation;
   try {
     await SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken, STORE);
   } catch (error) {
     await endSession('expired');
     throw error;
+  }
+  if (generation !== mine) {
+    // Ended, or replaced, while the token was being written: this session is
+    // nobody's — and if its token is the one left in the store, it goes.
+    if ((await storedRefreshToken()) === tokens.refreshToken) {
+      await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
+    }
+    return;
   }
   accessToken = tokens.accessToken;
   expiresAt = Date.now() + tokens.expiresIn * 1000;
@@ -178,6 +186,11 @@ export async function freshAccessToken(): Promise<string | null> {
 
 /** The person signs out: the API forgets the session, then the device does — even offline. */
 export async function signOut(): Promise<void> {
+  // A renewal in flight first: the token it brings is the one to revoke —
+  // revoking the one before would leave the new one alive at the API.
+  if (renewing) {
+    await renewing.catch(() => null);
+  }
   const stored = await storedRefreshToken();
   if (stored && transport) {
     try {
