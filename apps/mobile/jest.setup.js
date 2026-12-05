@@ -14,6 +14,12 @@ jest.mock('./src/shared/lib/use-photo-picker', () => {
   };
 });
 
+// The image manipulator is native: a test sees what it is asked, and a copy's address.
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: (...args) => require('./src/test/mocks').manipulator.manipulateAsync(...args),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
+}));
+
 // Lucide ships only ES modules (`.mjs`), which Jest's CommonJS runtime cannot
 // load. Icons carry no behaviour worth testing: each becomes an empty component.
 jest.mock('lucide-react-native', () =>
