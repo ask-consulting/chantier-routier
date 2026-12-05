@@ -1,6 +1,7 @@
 import {
   daysBetweenInclusive,
   equipmentCostOverPeriod,
+  isPriced,
   type EquipmentCostInput,
 } from '@chantia/shared';
 import { InvalidAssignmentException } from '../exceptions/equipment-assignment.exceptions';
@@ -46,7 +47,8 @@ export interface EquipmentAssignmentProps {
  * it stood then, and `cost` what that pricing makes of the period — stored, so
  * a rate changed on the machine later (a rental going up) applies to the next
  * assignments and never rewrites what a worksite already cost. New dates are
- * priced with the same agreed pricing; a new rate means a new assignment.
+ * priced with the same agreed pricing; a new rate means a new assignment —
+ * save for one made before the machine had a price at all (`pricedWith`).
  *
  * `equipment` and `worksite` are loaded with it on reads, to name them; after
  * a change the worksite is dropped until read back.
@@ -123,6 +125,23 @@ export class EquipmentAssignment {
   /** What the machine costs the worksite over the period, at the agreed pricing. */
   get cost(): number {
     return this.props.cost;
+  }
+
+  /**
+   * The one exception to « it keeps the price it was made at »: made while the
+   * machine's price was still to be entered, it cost 0 for want of a price,
+   * not by agreement — the price entered since is the one it should have had.
+   * Its copy at that pricing, the cost recomputed; null when it was priced
+   * already (never rewritten) or when `pricing` has no price either.
+   */
+  pricedWith(pricing: EquipmentCostInput): EquipmentAssignment | null {
+    if (isPriced(this.pricing) || !isPriced(pricing)) {
+      return null;
+    }
+    return EquipmentAssignment.create(
+      { ...this.props, pricing: { ...pricing }, cost: undefined },
+      { equipment: this.equipment, worksite: this.worksite },
+    );
   }
 
   /** A changed copy. Loaded relations are dropped — they may no longer match. */
