@@ -27,7 +27,6 @@ import {
   ISetTaskContractItems,
   ITaskContractItemShare,
   IUpdateContractItem,
-  MAX_QUANTITY,
   PK_MAX_METRES,
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
@@ -132,7 +131,7 @@ export class RecordQuantityDto implements IRecordQuantity {
   @ApiProperty({ description: 'In the item’s unit, up to three decimals', example: 230 })
   @IsNumber(QUANTITY)
   @IsPositive()
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   quantity: number;
 
   @ApiPropertyOptional({ nullable: true, description: 'Metres from the origin (PK 1+200 is 1200); both ends or neither', example: 1200 })
@@ -165,7 +164,7 @@ export class CorrectQuantityDto implements ICorrectQuantity {
   @ApiProperty({ description: 'In the item’s unit, up to three decimals; 0 cancels the entry', example: 210 })
   @IsNumber(QUANTITY)
   @Min(0)
-  @Max(MAX_QUANTITY)
+  @Max(CONTRACT_QUANTITY_MAX)
   quantity: number;
 
   @ApiPropertyOptional({ nullable: true, example: 1200 })
