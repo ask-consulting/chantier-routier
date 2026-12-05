@@ -30,6 +30,13 @@ describe('the hidden-character guard', () => {
     }
   });
 
+  it('catches the zero-width ones too, and the soft hyphen — everywhere, translations included', () => {
+    for (const code of [0x200b, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x00ad]) {
+      assert.equal(findInText(`a${ch(code)}b`, 'src/x.ts').length, 1, `U+${code.toString(16)}`);
+      assert.equal(findInText(`{"a": "x${ch(code)}"}`, join('apps', 'web', 'messages', 'ar.json')).length, 1, `U+${code.toString(16)} in a translation`);
+    }
+  });
+
   it('lets through tabs, line breaks, and a byte-order mark at the very start — not one further on', () => {
     assert.deepEqual(findInText(`a\tb\r\nc\n`, 'src/x.ts'), []);
     assert.deepEqual(findInText(`${ch(0xfeff)}{}`, 'src/x.json'), []);
@@ -48,8 +55,8 @@ describe('the hidden-character guard', () => {
     assert.equal(findInText(`{"a": "x${ch(0x200f)}"}`, join('apps', 'web', 'config.json')).length, 1);
   });
 
-  it('skips node_modules, dist and .next, and the extensions it does not read', () => {
-    for (const folder of ['node_modules', 'dist', '.next']) {
+  it('skips node_modules, dist, .next and out, and the extensions it does not read', () => {
+    for (const folder of ['node_modules', 'dist', '.next', 'out']) {
       mkdirSync(join(dir, 'skip', folder), { recursive: true });
       writeFileSync(join(dir, 'skip', folder, 'x.ts'), ch(0x202e));
     }

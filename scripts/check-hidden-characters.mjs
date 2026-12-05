@@ -2,8 +2,8 @@
 /**
  * No hidden character written literally in the sources.
  *
- * A control character, a line or paragraph separator, or a mark that turns
- * text around cannot be seen in a review, and an editor or a diff may move or
+ * A control character, a line or paragraph separator, a mark that turns text
+ * around, a zero-width or soft-hyphen character cannot be seen in a review, and an editor or a diff may move or
  * drop it. Where a test needs one, it writes the escape (`'\u202E'`), never
  * the character itself. This guard fails on any such character found in
  * apps/ and packages/, with the file, the line and the code point.
@@ -19,7 +19,8 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.sql', '.prisma', '.yml', '.json'];
-const SKIPPED = new Set(['node_modules', 'dist', '.next', '.turbo', '.expo', 'coverage']);
+// Dependencies and build output — `out` is a static export (apps/site), ignored by git as the others.
+const SKIPPED = new Set(['node_modules', 'dist', '.next', 'out', '.turbo', '.expo', 'coverage']);
 const TRANSLATION_MARKS = new Set([0x200e, 0x200f, 0x061c]);
 
 /** Whether a file holds translations: a JSON file in a `messages` folder. */
@@ -32,12 +33,15 @@ function hidden(code) {
   return (
     (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
     code === 0x7f ||
+    code === 0x00ad ||
     code === 0x061c ||
+    code === 0x200b ||
     code === 0x200e ||
     code === 0x200f ||
     code === 0x2028 ||
     code === 0x2029 ||
     (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2060 && code <= 0x2064) ||
     (code >= 0x2066 && code <= 0x2069) ||
     code === 0xfeff
   );
