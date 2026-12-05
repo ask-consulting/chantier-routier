@@ -53,6 +53,10 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     // Revoked: over. Revoked because it was rotated, and presented again past
     // the grace: a theft — every session of the person ends.
     if (stored.isRevoked() && !stored.isReplayed()) {
+      // Rotated moments ago: a late tab — or a thief who renewed first. Said, by ids only.
+      if (stored.replacedBy !== null) {
+        this.logger.warn(`Rotated refresh token presented again within the grace: account ${stored.userId}, session ${stored.sessionId}`);
+      }
       throw new InvalidRefreshTokenException();
     }
     if (stored.isRevoked()) {

@@ -15,7 +15,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, Public } from '@shared/auth';
-import { IDENTITY_THROTTLER, IP_THROTTLER, SkipRateLimit } from '@shared/throttling';
+import { IP_THROTTLER, SessionsRateLimit, SkipRateLimit } from '@shared/throttling';
 import { AcceptInvitationCommand } from '../../application/commands/accept-invitation.command';
 import { RequestInvitationCodeCommand } from '../../application/commands/request-invitation-code.command';
 import { AcceptInvitationWithExistingAccountCommand } from '../../application/commands/accept-invitation-with-existing-account.command';
@@ -322,6 +322,8 @@ export class AuthController {
   }
 
   @Get('sessions')
+  // A read, like /auth/me: reloading the page never blocks anything.
+  @SkipRateLimit()
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'My devices: the live sessions of the person, in every company',
@@ -336,7 +338,7 @@ export class AuthController {
   @Post('sessions/revoke-others')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
-  @Throttle({ [IDENTITY_THROTTLER]: { limit: 10, ttl: minutes(1) } })
+  @SessionsRateLimit()
   @ApiOperation({ summary: 'End every other session of the person — never this one' })
   @ApiResponse({ status: 204, description: 'Ended' })
   @ApiResponse({ status: 401, description: 'An access token that names no session: renew it, then ask again' })
@@ -347,7 +349,7 @@ export class AuthController {
   @Delete('sessions/:sessionId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
-  @Throttle({ [IDENTITY_THROTTLER]: { limit: 10, ttl: minutes(1) } })
+  @SessionsRateLimit()
   @ApiOperation({
     summary: 'End one of my sessions, and its access tokens at once',
     description: 'This one too: that is signing out. Someone else’s session and an unknown one get the same 404.',

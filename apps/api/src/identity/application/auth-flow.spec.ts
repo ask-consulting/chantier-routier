@@ -1,6 +1,7 @@
 import type { Transaction } from '@shared/auth';
 import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@chantia/shared';
+import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Invitation } from '../domain/entities/invitation.entity';
 import { Organization } from '../domain/entities/organization.entity';
@@ -672,8 +673,13 @@ describe('rotating a session', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + ROTATION_GRACE_MS - 1_000);
 
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
     await expect(h.refresh.execute(new RefreshSessionCommand(honest.refreshToken, null))).resolves.toBeDefined();
+    // Said, by ids only — never the token.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/within the grace: account user-1, session /));
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain(first);
+    warn.mockRestore();
   });
 
   it('takes a token ended without a successor (signed out, « Mes appareils ») for what it is — over, not stolen', async () => {
