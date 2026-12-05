@@ -188,7 +188,7 @@ describe('the code sent to an invited address', () => {
   });
 
   it('counts nothing against the address without a live code — holding the link locks nobody out', async () => {
-    const { organizationId, invitee, accept, token } = await scene();
+    const { organizationId, accept, token } = await scene();
 
     for (let attempt = 0; attempt < 30; attempt += 1) {
       await expect(accept.execute(new AcceptInvitationCommand(token, '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
