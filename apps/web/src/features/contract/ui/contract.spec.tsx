@@ -55,6 +55,7 @@ const share: ITaskContractItem = {
   plannedQuantity: 200,
   plannedPkStartM: null,
   plannedPkEndM: null,
+  dailyRate: null,
   done: 230,
 };
 const entry: IQuantityEntry = {
@@ -188,8 +189,46 @@ describe('TaskQuantities', () => {
 
     await waitFor(() => expect(mock.history.put).toHaveLength(1));
     expect(JSON.parse(mock.history.put[0]!.data as string)).toEqual({
-      items: [{ contractItemId: 'ci-1', plannedQuantity: 200, plannedPkStartM: 0, plannedPkEndM: 2000 }],
+      items: [{ contractItemId: 'ci-1', plannedQuantity: 200, plannedPkStartM: 0, plannedPkEndM: 2000, dailyRate: null }],
     });
+  });
+
+  it('keeps a crew’s rate when the list is saved again, and refuses one of 0', async () => {
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, dailyRate: 25.5 }]);
+    mock.onPut('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relier des articles' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const rate = (await within(dialog).findByLabelText('Cadence (m3/jour)')) as HTMLInputElement;
+    expect(rate.value).toBe('25.5');
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer' });
+    fireEvent.change(rate, { target: { value: '0' } });
+    expect(save.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(rate, { target: { value: '40,25' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mock.history.put).toHaveLength(1));
+    expect(JSON.parse(mock.history.put[0]!.data as string).items[0]).toMatchObject({ contractItemId: 'ci-1', dailyRate: 40.25 });
+  });
+
+  it('says how long the task takes at its rates, and when that is longer than planned', async () => {
+    mock.onGet('/worksites/ws-1/plan').reply(200, {
+      tasks: [task('p', 'Chaussée', [{ ...task('t-1', 'Couche de base'), plannedStart: '2026-12-01', plannedEnd: '2026-12-05' }])],
+    });
+    // 200 m3 at 25 a day: 8 days, against 5 planned.
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, dailyRate: 25 }]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    expect(await screen.findByText('8 jours selon les cadences')).toBeTruthy();
+    expect(screen.getByText(/Le planning en prévoit 5/)).toBeTruthy();
+    expect(screen.getByText('Plus long que prévu')).toBeTruthy();
+  });
+
+  it('says nothing of a duration when no share has a rate', async () => {
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    await screen.findByText('230 / 200 m3');
+    expect(screen.queryByText(/selon les cadences/)).toBeNull();
   });
 
   it('records the day’s quantity, its PK read in metres', async () => {
