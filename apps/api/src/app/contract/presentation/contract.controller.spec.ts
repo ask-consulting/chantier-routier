@@ -34,6 +34,7 @@ import {
   UpdateContractItemCommand,
 } from '../application/contract.messages';
 import {
+  ContractItemInStatementException,
   ContractItemInUseException,
   ContractItemMeasuredException,
   DuplicateContractItemShareException,
@@ -114,7 +115,7 @@ const port = {
   findItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
   createItem: vi.fn(async (..._args: unknown[]) => item),
   updateItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
-  deleteItem: vi.fn(async (..._args: unknown[]): Promise<'deleted' | 'linked' | 'missing'> => 'deleted'),
+  deleteItem: vi.fn(async (..._args: unknown[]): Promise<'deleted' | 'linked' | 'inStatement' | 'missing'> => 'deleted'),
   findTask: vi.fn(async (..._args: unknown[]): Promise<{ worksiteId: string; isLeaf: boolean } | null> => ({
     worksiteId: 'ws-1',
     isLeaf: true,
@@ -270,6 +271,8 @@ describe('ContractController — rules', () => {
     await expect(controller().remove('ci-1')).resolves.toBeUndefined();
     port.deleteItem.mockResolvedValueOnce('linked');
     await expect(controller().remove('ci-1')).rejects.toBeInstanceOf(ContractItemInUseException);
+    port.deleteItem.mockResolvedValueOnce('inStatement');
+    await expect(controller().remove('ci-1')).rejects.toMatchObject({ kind: 'conflict', constructor: ContractItemInStatementException });
     port.deleteItem.mockResolvedValueOnce('missing');
     await expect(controller().remove('ci-1')).rejects.toBeInstanceOf(ResourceNotFoundException);
   });

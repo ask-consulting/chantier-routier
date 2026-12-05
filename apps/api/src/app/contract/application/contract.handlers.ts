@@ -7,6 +7,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { assertDistinctShares, assertShareStretches, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
+  ContractItemInStatementException,
   ContractItemMeasuredException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
@@ -109,6 +110,9 @@ export class DeleteContractItemHandler implements ICommandHandler<DeleteContract
     }
     if (outcome === 'linked') {
       throw new ContractItemInUseException();
+    }
+    if (outcome === 'inStatement') {
+      throw new ContractItemInStatementException();
     }
   }
 }

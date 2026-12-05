@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IMeasurementStatement, Permission, UserRole } from '@chantia/shared';
-import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import { IMeasurementStatement, Permission } from '@chantia/shared';
+import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import {
   AdjustMeasurementLineCommand,
@@ -14,6 +14,7 @@ import {
   ResetMeasurementLineCommand,
   ReturnMeasurementStatementCommand,
   SignMeasurementStatementCommand,
+  type Signer,
   SubmitMeasurementStatementCommand,
 } from '../application/measurement.messages';
 import {
@@ -23,6 +24,14 @@ import {
   OfflineSignatureDto,
   ReturnMeasurementStatementDto,
 } from './measurement.dto';
+
+/** The caller as the token says, for a handler that decides on it. */
+const signerOf = (caller: AuthenticatedUser): Signer => ({
+  id: caller.id,
+  role: caller.role,
+  external: caller.external,
+  externalRole: caller.externalRole,
+});
 
 const QUANTITIES = 'Quantities only: no price nor amount, whatever the caller may see.';
 
@@ -41,9 +50,15 @@ export class MeasurementController {
 
   @Get('worksites/:worksiteId/measurement-statements')
   @RequirePermissions(Permission.MEASUREMENT_READ)
-  @ApiOperation({ summary: 'The statements of a worksite, latest first, without their lines' })
-  list(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IMeasurementStatement[]> {
-    return this.queryBus.execute(new GetMeasurementStatementsQuery(worksiteId));
+  @ApiOperation({
+    summary: 'The statements of a worksite, latest first, without their lines',
+    description: 'An outside party reads those submitted and signed only, never a draft.',
+  })
+  list(
+    @CurrentUser('external') external: boolean,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+  ): Promise<IMeasurementStatement[]> {
+    return this.queryBus.execute(new GetMeasurementStatementsQuery(worksiteId, external));
   }
 
   @Post('worksites/:worksiteId/measurement-statements')
@@ -75,10 +90,10 @@ export class MeasurementController {
     summary: 'A statement with its lines',
     description:
       'The number, label and unit of the items it keeps — those only, not the rest of the schedule, which ' +
-      `stays behind contract:read. A draft shows the proposals of the moment. ${QUANTITIES}`,
+      `stays behind contract:read. A draft shows the proposals of the moment; an outside party finds none. ${QUANTITIES}`,
   })
-  find(@Param('id', UuidPipe) id: string): Promise<IMeasurementStatement> {
-    return this.queryBus.execute(new GetMeasurementStatementQuery(id));
+  find(@CurrentUser('external') external: boolean, @Param('id', UuidPipe) id: string): Promise<IMeasurementStatement> {
+    return this.queryBus.execute(new GetMeasurementStatementQuery(id, external));
   }
 
   @Put('measurement-statements/:id/lines/:contractItemId')
@@ -144,13 +159,35 @@ export class MeasurementController {
   @WorksiteOf('measurementStatement')
   @RequirePermissions(Permission.MEASUREMENT_MANAGE)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Take a submitted statement back to draft, with the reason' })
+  @ApiOperation({ summary: 'Take a submitted statement back to draft, with the reason — the company’s staff' })
+  @ApiResponse({ status: 403, description: 'An outside party: the engineer refuses it instead' })
   takeBack(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() caller: AuthenticatedUser,
     @Param('id', UuidPipe) id: string,
     @Body() dto: ReturnMeasurementStatementDto,
   ): Promise<IMeasurementStatement> {
-    return this.commandBus.execute(new ReturnMeasurementStatementCommand(organizationId, id, dto.version, dto.reason));
+    return this.commandBus.execute(
+      new ReturnMeasurementStatementCommand(caller.organizationId, id, dto.version, dto.reason, signerOf(caller), 'company'),
+    );
+  }
+
+  @Post('measurement-statements/:id/refusal')
+  @WorksiteOf('measurementStatement')
+  @RequirePermissions(Permission.MEASUREMENT_SIGN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refuse a submitted statement, for the client: back to the company as a draft, with the reason',
+    description: 'The engineer’s own account only, as for signing. The company sees who refused it and why.',
+  })
+  @ApiResponse({ status: 403, description: 'Not the engineer’s account' })
+  refuse(
+    @CurrentUser() caller: AuthenticatedUser,
+    @Param('id', UuidPipe) id: string,
+    @Body() dto: ReturnMeasurementStatementDto,
+  ): Promise<IMeasurementStatement> {
+    return this.commandBus.execute(
+      new ReturnMeasurementStatementCommand(caller.organizationId, id, dto.version, dto.reason, signerOf(caller), 'engineer'),
+    );
   }
 
   @Post('measurement-statements/:id/signature')
@@ -163,16 +200,11 @@ export class MeasurementController {
   })
   @ApiResponse({ status: 403, description: 'Not the engineer’s account' })
   sign(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: UserRole,
-    @CurrentUser('external') external: boolean,
+    @CurrentUser() caller: AuthenticatedUser,
     @Param('id', UuidPipe) id: string,
     @Body() dto: MeasurementTransitionDto,
   ): Promise<IMeasurementStatement> {
-    return this.commandBus.execute(
-      new SignMeasurementStatementCommand(organizationId, id, dto.version, { id: userId, role, external }),
-    );
+    return this.commandBus.execute(new SignMeasurementStatementCommand(caller.organizationId, id, dto.version, signerOf(caller)));
   }
 
   @Post('measurement-statements/:id/offline-signature')
@@ -185,15 +217,12 @@ export class MeasurementController {
   })
   @ApiResponse({ status: 403, description: 'Not an administrator' })
   signOffline(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: UserRole,
-    @CurrentUser('external') external: boolean,
+    @CurrentUser() caller: AuthenticatedUser,
     @Param('id', UuidPipe) id: string,
     @Body() dto: OfflineSignatureDto,
   ): Promise<IMeasurementStatement> {
     return this.commandBus.execute(
-      new RecordOfflineSignatureCommand(organizationId, id, dto.version, { id: userId, role, external }, {
+      new RecordOfflineSignatureCommand(caller.organizationId, id, dto.version, signerOf(caller), {
         signerName: dto.signerName,
         reason: dto.reason,
       }),

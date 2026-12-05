@@ -67,9 +67,9 @@ export interface ContractPort {
   ): Promise<IContractItem | null>;
   /**
    * Soft-deletes the item unless a task is linked to it, in one statement:
-   * `'deleted'`, `'linked'`, or `'missing'` when there is no such current item.
+   * `'deleted'`, `'linked'`, `'inStatement'` (a statement keeps it), or `'missing'` when there is no such current item.
    */
-  deleteItem(id: string): Promise<'deleted' | 'linked' | 'missing'>;
+  deleteItem(id: string): Promise<'deleted' | 'linked' | 'inStatement' | 'missing'>;
 
   /** `null` when the task does not exist for the caller. */
   findTask(id: string): Promise<{ worksiteId: string; isLeaf: boolean } | null>;
