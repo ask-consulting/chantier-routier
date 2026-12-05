@@ -5,6 +5,7 @@ import { useColorScheme } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
+import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
 import { queryClient } from '@/shared/api/query-client';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetWorksite } from '@/features/attendance/last-worksite';
@@ -43,7 +44,9 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
         <SessionProvider onEnded={ended} onSwitched={switched}>
-          <Screens />
+          <Speaking>
+            <Screens />
+          </Speaking>
         </SessionProvider>
       </QueryClientProvider>
     </ThemeProvider>
@@ -74,10 +77,21 @@ const switched = () => {
   void forgetWorksite();
 };
 
+/** The language of the account signed in — or of the phone — once the session is known. */
+function Speaking({ children }: { children: React.ReactNode }) {
+  const { status, user } = useSession();
+  return (
+    <I18nProvider accountLocale={user?.locale} known={status !== 'loading'}>
+      {children}
+    </I18nProvider>
+  );
+}
+
 function Screens() {
   const { status, accountKey } = useSession();
-  useSplashUntilKnown(status);
-  if (status === 'loading') {
+  const { ready } = useI18n();
+  useSplashUntilKnown(status, ready);
+  if (status === 'loading' || !ready) {
     return null;
   }
   const signedIn = status === 'signed-in';
