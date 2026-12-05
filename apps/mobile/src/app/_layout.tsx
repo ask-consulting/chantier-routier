@@ -14,6 +14,7 @@ import { followTheNetwork } from '@/shared/api/online';
 import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
 import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { dark, light } from '@/shared/theme/tokens';
+import { Notice } from '@/shared/ui/kit';
 
 // The splash screen stays until the stored session is known: no blank frame,
 // and no sign-in screen flashing before a session that is in fact restored.
@@ -106,38 +107,42 @@ function Speaking({ children }: { children: React.ReactNode }) {
 
 function Screens() {
   const { status, accountKey } = useSession();
-  const { ready } = useI18n();
+  const { ready, restartNeeded, t } = useI18n();
   useSplashUntilKnown(status, ready);
   if (status === 'loading' || !ready) {
     return null;
   }
   const signedIn = status === 'signed-in';
   return (
-    // Keyed on the account: a switch to another company starts the navigation afresh.
-    <Stack key={accountKey}>
-      <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
-        <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
-        <Stack.Screen name="expense" options={{ title: 'Nouvelle dépense', headerBackTitle: 'Retour' }} />
-        <Stack.Screen name="delivery" options={{ title: 'Réception', headerBackTitle: 'Retour' }} />
-        <Stack.Screen name="posts/[id]" options={{ title: 'Commentaires', headerBackTitle: 'Retour' }} />
-        <Stack.Screen name="notifications" options={{ title: 'Notifications', headerBackTitle: 'Retour' }} />
-        <Stack.Screen name="team/[id]" options={{ title: 'Fiche ouvrier', headerBackTitle: 'Équipe' }} />
-        <Stack.Screen
-          name="compose"
-          options={{
-            title: 'Ajouter',
-            presentation: 'formSheet',
-            sheetAllowedDetents: [0.6],
-            sheetGrabberVisible: true,
-            headerShown: false,
-          }}
-        />
-      </Stack.Protected>
-    </Stack>
+    <>
+      {/* The direction did not take after its one reload: said, never a reload loop. */}
+      {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+      {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
+      <Stack key={accountKey}>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="expense" options={{ title: 'Nouvelle dépense', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="delivery" options={{ title: 'Réception', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="posts/[id]" options={{ title: 'Commentaires', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="notifications" options={{ title: 'Notifications', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="team/[id]" options={{ title: 'Fiche ouvrier', headerBackTitle: 'Équipe' }} />
+          <Stack.Screen
+            name="compose"
+            options={{
+              title: 'Ajouter',
+              presentation: 'formSheet',
+              sheetAllowedDetents: [0.6],
+              sheetGrabberVisible: true,
+              headerShown: false,
+            }}
+          />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }

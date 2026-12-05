@@ -6,6 +6,9 @@ import { SHARED_MESSAGES } from '@chantia/shared';
  */
 export const fr = {
   ...SHARED_MESSAGES.fr,
+  app: {
+    restartForLanguage: 'Redémarrez l’application pour appliquer la langue.',
+  },
   signIn: {
     ...SHARED_MESSAGES.fr.signIn,
     intro: 'Connectez-vous avec le compte de votre entreprise.',

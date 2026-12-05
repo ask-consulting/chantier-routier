@@ -3,6 +3,9 @@ import { SHARED_MESSAGES } from '@chantia/shared';
 /** The phone's own words in Arabic: the same keys as `fr`, a test holds them together. */
 export const ar = {
   ...SHARED_MESSAGES.ar,
+  app: {
+    restartForLanguage: 'أعد تشغيل التطبيق لتطبيق اللغة.',
+  },
   signIn: {
     ...SHARED_MESSAGES.ar.signIn,
     intro: 'سجّل الدخول بحساب شركتك.',
