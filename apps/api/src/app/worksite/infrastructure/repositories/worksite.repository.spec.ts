@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { WorksiteStatus } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worksite } from '../../domain/entities/worksite.entity';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { WorksiteCodeTakenException } from '../../domain/exceptions/worksite.exceptions';
 import { WorksiteRepository } from './worksite.repository';
 
@@ -41,14 +42,19 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
   const findMany = vi.fn(async (..._args: unknown[]) => rows);
   const count = vi.fn(async (..._args: unknown[]) => rows.length);
   const findUnique = vi.fn(async (..._args: unknown[]) => rows[0] ?? null);
-  const upsert = vi.fn(async (..._args: unknown[]) => {
+  const create = vi.fn(async (..._args: unknown[]) => {
     if (upsertError) throw upsertError;
     return rows[0] ?? row();
   });
+  const updateMany = vi.fn(async (..._args: unknown[]) => {
+    if (upsertError) throw upsertError;
+    return { count: 1 };
+  });
+  const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
 
   const clientCount = vi.fn(async (..._args: unknown[]) => 1);
   const prisma = {
-    worksite: { findMany, count, findUnique, upsert },
+    worksite: { findMany, count, findUnique, create, updateMany, findUniqueOrThrow },
     client: { count: clientCount },
     timesheet: {
       findMany: vi.fn(async (..._args: unknown[]) => [
@@ -75,7 +81,9 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
     findMany,
     count,
     findUnique,
-    upsert,
+    create,
+    updateMany,
+    findUniqueOrThrow,
     clientCount,
     prisma,
     repository: new WorksiteRepository(prisma),
@@ -198,12 +206,33 @@ describe('WorksiteRepository — cost inputs', () => {
 describe('WorksiteRepository — writes', () => {
   it('persists deletedAt like any other change', async () => {
     const deletedAt = new Date('2026-09-25T00:00:00Z');
-    const { repository, upsert } = setup([row({ deletedAt })]);
+    const { repository, create } = setup([row({ deletedAt })]);
 
     await repository.save(aWorksite({ deletedAt }));
 
-    const { update } = upsert.mock.calls[0][0] as { update: { deletedAt: Date | null } };
-    expect(update.deletedAt).toEqual(deletedAt);
+    const { data } = create.mock.calls[0][0] as { data: { deletedAt: Date | null } };
+    expect(data.deletedAt).toEqual(deletedAt);
+  });
+
+  it('writes a worksite read before only if its row is still as read', async () => {
+    const readAt = new Date('2026-12-05T10:00:00.000Z');
+    const { repository, create, updateMany } = setup();
+
+    await repository.save(aWorksite({ updatedAt: readAt }));
+
+    expect(create).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'worksite-1', updatedAt: readAt },
+      data: expect.objectContaining({ code: 'RN7-2026' }),
+    });
+  });
+
+  it('refuses a worksite changed meanwhile — nothing written over it', async () => {
+    const { repository, updateMany, findUniqueOrThrow } = setup();
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(repository.save(aWorksite({ updatedAt: new Date() }))).rejects.toBeInstanceOf(StaleEditException);
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   it('turns a unique violation into a code conflict', async () => {

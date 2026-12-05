@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AcquisitionMethod, UserRole } from '@chantia/shared';
+import { AcquisitionMethod, UserRole, WorksiteStatus } from '@chantia/shared';
 import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale-edit.exception';
 import { Equipment } from '../../src/app/equipment/domain/entities/equipment.entity';
 import { EquipmentRepository } from '../../src/app/equipment/infrastructure/repositories/equipment.repository';
+import { Worksite } from '../../src/app/worksite/domain/entities/worksite.entity';
+import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
 import { harness } from './harness';
 
 /**
@@ -69,5 +71,28 @@ describe('a machine changed meanwhile', () => {
     const row = await h.base.equipment.findUniqueOrThrow({ where: { id } });
     expect(row.purchasePrice).toBeNull();
     expect(row.designation).toBe('Niveleuse A');
+  });
+});
+
+describe('a worksite changed meanwhile', () => {
+  const h = harness();
+  afterAll(() => h.base.$disconnect());
+
+  it('writes the first change and refuses the second, made on the same copy', async () => {
+    const { organizationId } = await h.company([{ role: UserRole.ADMIN }]);
+    const repository = new WorksiteRepository(h.prisma);
+    const id = randomUUID();
+    await h.as(organizationId, () =>
+      repository.save(Worksite.create({ id, organizationId, code: `RN-${id.slice(0, 6)}`, name: 'RN7', status: WorksiteStatus.IN_PROGRESS })),
+    );
+    const opened = await h.as(organizationId, () => repository.findById(id));
+
+    await h.as(organizationId, () => repository.save(opened!.with({ name: 'RN7 A' })));
+    await expect(h.as(organizationId, () => repository.save(opened!.with({ address: 'B' })))).rejects.toBeInstanceOf(
+      StaleEditException,
+    );
+    const row = await h.base.worksite.findUniqueOrThrow({ where: { id } });
+    expect(row.name).toBe('RN7 A');
+    expect(row.address).toBeNull();
   });
 });

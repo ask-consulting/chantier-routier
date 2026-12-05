@@ -12,6 +12,7 @@ import {
   type IEquipmentCategory,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateEquipment, useUpdateEquipment } from '../api/equipment.queries';
 import { findType } from './equipment-display';
@@ -347,7 +348,7 @@ export function useEquipmentForm(
       return true;
     } catch (caught) {
       const onFields = toFieldErrors(caught);
-      if (isStale(caught)) {
+      if (isStaleEdit(caught)) {
         setError('stale');
       } else if (Object.keys(onFields).length > 0) {
         setServerFieldErrors(onFields);
@@ -395,11 +396,6 @@ const KNOWN: Record<string, EquipmentFieldErrorKey> = {
   'form.errors.unknownEquipmentType': 'unknownEquipmentType',
   'form.errors.fleetNumberTaken': 'fleetNumberTaken',
 };
-
-/** Changed by someone else since it was opened: the whole form is out of date, not a field. */
-function isStale(caught: unknown): boolean {
-  return caught instanceof ApiError && caught.status === 409 && !!caught.fields?.some((f) => f.code === 'form.errors.stale');
-}
 
 /** The API's per-field refusals this form knows how to say; anything else is a general alert. */
 function toFieldErrors(caught: unknown): FieldErrors {

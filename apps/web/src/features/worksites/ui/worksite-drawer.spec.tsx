@@ -52,6 +52,7 @@ const existing: IWorksite = {
   plannedEndDate: '2026-12-15T00:00:00.000Z',
   status: WorksiteStatus.IN_PROGRESS,
   totalBudget: 250000000,
+  updatedAt: '2026-12-05T10:00:00.000Z',
 };
 
 let mock: MockAdapter;
@@ -197,8 +198,24 @@ describe('WorksiteDrawer, editing', () => {
       expect(JSON.parse(request?.data as string)).toMatchObject({
         status: WorksiteStatus.COMPLETED,
         plannedStartDate: '2026-09-01',
+        // Made on the copy as it was opened: refused if changed since.
+        expectedUpdatedAt: '2026-12-05T10:00:00.000Z',
       });
     });
+  });
+
+  it('says the worksite was changed meanwhile, and stays open', async () => {
+    mockReply(409, {
+      message: 'This worksite was changed meanwhile',
+      errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: '…' }],
+    });
+    const onClose = vi.fn();
+    renderWithProviders(<WorksiteDrawer open worksite={existing} onClose={onClose} />);
+
+    fireEvent.click(save());
+
+    expect(await screen.findByText(/Ce chantier a été modifié entre-temps/)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('clears the budget with null when the box is emptied', async () => {

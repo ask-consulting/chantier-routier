@@ -21,6 +21,13 @@ import { IsUuid } from '@shared/validation/uuid';
  * its costs. `DELETE` is for a worksite created by mistake.
  */
 export class UpdateWorksiteDto implements IUpdateWorksite {
+  @ApiPropertyOptional({
+    description: 'The `updatedAt` the change was made on: changed since by someone else, 409 rather than overwritten',
+  })
+  @IsISO8601({ strict: true })
+  @IsOptional()
+  expectedUpdatedAt?: string;
+
   @ApiPropertyOptional({ example: 'RN7-2026' })
   @IsString()
   @MinLength(1)

@@ -6,6 +6,7 @@ import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { Worksite } from '../../domain/entities/worksite.entity';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { WorksiteCodeTakenException } from '../../domain/exceptions/worksite.exceptions';
 import {
   WorksiteCostInputs,
@@ -84,12 +85,20 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
   async save(worksite: Worksite): Promise<Worksite> {
     const data = WorksiteMapper.toPersistence(worksite);
     try {
-      const row = await this.prisma.worksite.upsert({
-        where: { id: worksite.id },
-        create: data,
-        update: data,
-        include: WITH_CLIENT,
+      // A new worksite is created. One read before (it carries the
+      // `updatedAt` it was read at) is written only if its row is still as
+      // read: changed meanwhile by someone else, refused, nothing written.
+      if (!worksite.updatedAt) {
+        return WorksiteMapper.toDomain(await this.prisma.worksite.create({ data, include: WITH_CLIENT }));
+      }
+      const { count } = await this.prisma.worksite.updateMany({
+        where: { id: worksite.id, updatedAt: worksite.updatedAt },
+        data,
       });
+      if (count !== 1) {
+        throw new StaleEditException('worksite');
+      }
+      const row = await this.prisma.worksite.findUniqueOrThrow({ where: { id: worksite.id }, include: WITH_CLIENT });
       return WorksiteMapper.toDomain(row);
     } catch (error) {
       // The only unique index on the table besides the primary key is

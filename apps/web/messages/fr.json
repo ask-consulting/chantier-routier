@@ -88,7 +88,8 @@
     "noResultDescription": "Essayez un autre nom ou code, ou changez le statut.",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "Le chantier n’a pas pu être enregistré."
+      "unknown": "Le chantier n’a pas pu être enregistré.",
+      "stale": "Ce chantier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez-le pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     },
     "pickWorksite": "Choisir un chantier…",
     "costs": "Coûts",
