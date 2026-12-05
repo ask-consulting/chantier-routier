@@ -1,6 +1,6 @@
 import { ApiError } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
-import { MAX_AGE_MS } from '@/shared/offline/device-store';
+import { withinAge } from '@/shared/offline/device-store';
 import { attendanceError } from '../model/attendance';
 
 /**
@@ -45,8 +45,37 @@ export function retryDelay(attempts: number): number {
 }
 
 /** What was queued more than seven days ago is not sent: the same bound as everything kept. */
+/** A tap's age counts from when it was made, never from when the queue was last written. */
 export function fresh(queue: readonly QueuedTap[], now: number): QueuedTap[] {
-  return queue.filter((queued) => now - queued.queuedAt <= MAX_AGE_MS);
+  return queue.filter((queued) => withinAge(queued.queuedAt, now));
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
+const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/**
+ * Whether a value read from the phone is a tap as this app writes it:
+ * anything else — another version, a value written by hand — is left out,
+ * never sent.
+ */
+export function isQueuedTap(value: unknown): value is QueuedTap {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const tap = value as Record<string, unknown>;
+  return (
+    text(tap.worksiteId, 64) &&
+    text(tap.workerId, 64) &&
+    typeof tap.date === 'string' &&
+    DAY.test(tap.date) &&
+    typeof tap.present === 'boolean' &&
+    (tap.taskId === undefined || text(tap.taskId, 64)) &&
+    count(tap.queuedAt) &&
+    count(tap.attempts) &&
+    count(tap.nextTryAt) &&
+    (tap.refused === undefined || text(tap.refused, 500))
+  );
 }
 
 /** The next tap to send, in the order they were made: none refused, none waiting. */

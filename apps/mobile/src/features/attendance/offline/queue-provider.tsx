@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useOnline } from '@/shared/api/online';
 import { reopen } from '@/shared/offline/device-store';
-import { setPendingWrites } from '@/shared/offline/outbox';
+import { onWritesResumed, resumeWrites, setPendingWrites, stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { recordAttendance } from '../api';
 import { useShowDay } from '../queries';
 import { merged, nextDue, outcomeOf, retryDelay, sameTap, type QueuedTap } from './queue';
@@ -38,6 +38,10 @@ const bodyOf = (tap: QueuedTap): IRecordAttendance => ({
  *   days at most, and leave once it signs in again; another account never
  *   sees them, nor sends them.
  * - Any other refusal stays on the row, said in words, and is not sent again.
+ * - Leaving the account stops the sends before the session changes
+ *   (`stopWrites`): the one on its way is cancelled, none follows. They
+ *   resume with the queue of the account signed in next, or when the account
+ *   stays the same.
  */
 export function AttendanceQueueProvider({ children }: { children: ReactNode }) {
   const { user, status } = useSession();
@@ -77,18 +81,19 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       return;
     }
     const owner = current.current.accountId;
-    if (!owner || !onlineManager.isOnline()) {
+    const ticket = writeTicket();
+    if (!owner || !ticket || !onlineManager.isOnline()) {
       return;
     }
     flushing.current = true;
     try {
       for (;;) {
         const next = nextDue(current.current.taps, Date.now());
-        if (!next || current.current.accountId !== owner) {
+        if (!next || current.current.accountId !== owner || !stillOpen(ticket)) {
           break;
         }
         try {
-          const day = await recordAttendance(next.worksiteId, next.date, next.workerId, bodyOf(next));
+          const day = await recordAttendance(next.worksiteId, next.date, next.workerId, bodyOf(next), ticket.signal);
           // A newer tap on the same person, made while this one was on its
           // way, stays: it is sent next.
           await commit(
@@ -99,6 +104,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             show(day);
           }
         } catch (error) {
+          // Stopped on the way: nothing is known of it, it stays as it was.
+          if (!stillOpen(ticket)) {
+            break;
+          }
           const outcome = outcomeOf(error);
           if (outcome.kind === 'session') {
             break;
@@ -130,6 +139,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     const mine = current.current;
     mine.accountId = accountId;
     setPendingWrites(0);
+    // The session now belongs to this account: its writes may leave.
+    resumeWrites();
     if (!accountId) {
       return;
     }
@@ -150,7 +161,9 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     };
   }, [accountId, commit, flush]);
 
-  // Sent again when the network comes back, and back in the foreground.
+  // Sent again when the network comes back, back in the foreground, and
+  // when writes stopped for a move that did not happen resume.
+  useEffect(() => onWritesResumed(() => void flush()), [flush]);
   useEffect(() => {
     if (online) {
       void flush();

@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { isOnline } from '@/shared/api/online';
-import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen } from '@/shared/offline/device-store';
-import { pendingWrites, setPendingWrites } from '@/shared/offline/outbox';
+import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen, withinAge } from '@/shared/offline/device-store';
+import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/shared/offline/outbox';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { fetchMyAccess } from '@/features/session/use-permission';
 import MenuScreen from '@/app/(tabs)/menu';
@@ -15,7 +15,7 @@ import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { siteDay } from '../model/attendance';
 import { RollCallScreen } from '../ui/roll-call-screen';
-import { merged, nextDue, outcomeOf, retryDelay, fresh, type QueuedTap } from './queue';
+import { merged, nextDue, outcomeOf, retryDelay, fresh, isQueuedTap, type QueuedTap } from './queue';
 import { AttendanceQueueProvider } from './queue-provider';
 import { keepDay, keepWorksites, keptDay, keptWorksites, readQueue } from './storage';
 
@@ -76,6 +76,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   goOnline();
   setPendingWrites(0);
+  resumeWrites();
   api = new MockAdapter(apiClient);
   renewals = new MockAdapter(sessionClient);
   mockStore.clear();
@@ -130,6 +131,49 @@ describe('the queue of taps', () => {
     expect(outcomeOf(new ApiError(429, 'x'))).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(401, 'x'))).toEqual({ kind: 'session' });
     expect(outcomeOf(new ApiError(403, 'x'))).toEqual({ kind: 'refused', message: "Ce pointage n'est pas modifiable depuis votre compte." });
+  });
+});
+
+describe('what is read back', () => {
+  it('takes a date to come for a wrong one: thrown away like an old one', () => {
+    const now = 10 * MAX_AGE_MS;
+    expect(withinAge(now, now)).toBe(true);
+    expect(withinAge(now - MAX_AGE_MS, now)).toBe(true);
+    expect(withinAge(now - MAX_AGE_MS - 1, now)).toBe(false);
+    expect(withinAge(now + 1, now)).toBe(false);
+    expect(withinAge(Number.NaN, now)).toBe(false);
+    expect(withinAge('1000', now)).toBe(false);
+    // A tap's age counts from when it was made.
+    expect(fresh([tap({ queuedAt: now + 60_000 }), tap({ workerId: 'w2', queuedAt: now - 1 })], now).map((queued) => queued.workerId)).toEqual(['w2']);
+  });
+
+  it('keeps only the taps this app writes — never sends another shape', () => {
+    expect(isQueuedTap(tap())).toBe(true);
+    expect(isQueuedTap(tap({ taskId: 't1', refused: 'Refusé.' }))).toBe(true);
+    for (const wrong of [
+      null,
+      'tap',
+      { ...tap(), present: 'yes' },
+      { ...tap(), date: '04/12/2026' },
+      { ...tap(), workerId: '' },
+      { ...tap(), worksiteId: 7 },
+      { ...tap(), taskId: null },
+      { ...tap(), queuedAt: '1000' },
+      { ...tap(), attempts: -1 },
+      { ...tap(), nextTryAt: Number.POSITIVE_INFINITY },
+      { ...tap(), refused: 403 },
+    ]) {
+      expect(isQueuedTap(wrong)).toBe(false);
+    }
+  });
+
+  it('reads back the queue without what is malformed or dated to come, and a store dated to come not at all', async () => {
+    const now = Date.now();
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: 'w8', queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: 'w9', queuedAt: now + 3_600_000 })], now);
+    expect((await readQueue(ME.id, now)).map((queued) => queued.workerId)).toEqual(['w1']);
+
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now })], now + 3_600_000);
+    expect(await readQueue(ME.id, now)).toEqual([]);
   });
 });
 
@@ -371,5 +415,86 @@ describe('leaving with taps not sent', () => {
 
     await fireEvent.press(screen.getByText('Se déconnecter quand même'));
     await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', ME.id));
+  });
+});
+
+describe('leaving the account stops the sends first', () => {
+  const B = { ...ME, id: 'u2', firstName: 'Amel (Sfax)' };
+
+  function Leave() {
+    const { user, switchAccount } = useSession();
+    return (
+      <>
+        <Text>{user?.id ?? 'nobody'}</Text>
+        <Text onPress={() => void switchAccount('a2').catch(() => undefined)}>Passer à B</Text>
+      </>
+    );
+  }
+
+  /** Account A's queue, with a first send held until `release`; every send's bearer noted. */
+  async function sending(count: number) {
+    const today = siteDay();
+    const now = Date.now();
+    await keep(
+      ME.id,
+      'attendance.queue',
+      Array.from({ length: count }, (_, index) => tap({ date: today, workerId: `w${index}`, queuedAt: now, nextTryAt: now })),
+    );
+    const bearers: string[] = [];
+    const sent: string[] = [];
+    let release: () => void = () => undefined;
+    api.onPut(new RegExp('/workers/')).reply((config) => {
+      bearers.push(String(config.headers?.Authorization));
+      sent.push(`${String(config.url?.split('/').pop())} ${String(config.headers?.Authorization)}`);
+      const day: [number, IAttendanceDay] = [200, dayOf(today, [])];
+      return bearers.length === 1 ? new Promise((resolve) => (release = () => resolve(day))) : day;
+    });
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={stopWrites} onStayed={resumeWrites}>
+          <AttendanceQueueProvider>
+            <Leave />
+          </AttendanceQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(bearers).toHaveLength(1));
+    return { bearers, sent, release: () => release() };
+  }
+
+  it('never sends a tap of one account with the next one’s token', async () => {
+    const { sent, release } = await sending(8);
+    // B has a tap of its own waiting on the phone.
+    const now = Date.now();
+    await keep(B.id, 'attendance.queue', [tap({ date: siteDay(), workerId: 'w-of-b', queuedAt: now, nextTryAt: now })]);
+    // The switch is under way; its answer, B's token, comes later.
+    let switched: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/switch`).reply(
+      () => new Promise((resolve) => (switched = () => resolve([200, { accessToken: 'access-B', refreshToken: 'refresh-B', expiresIn: 300, user: B, currency: 'TND' }]))),
+    );
+
+    await fireEvent.press(screen.getByText('Passer à B'));
+    await act(async () => release());
+    await act(async () => switched());
+    await screen.findByText('u2');
+
+    // B's own tap leaves, with B's token: the sends resumed under the new account.
+    await waitFor(() => expect(sent).toContain('w-of-b Bearer access-B'));
+    // None of A's ever did.
+    expect(sent.filter((call) => call.endsWith('access-B') && !call.startsWith('w-of-b'))).toEqual([]);
+    expect(sent.filter((call) => call.endsWith('access-1')).length).toBeLessThan(8);
+  });
+
+  it('sends them again, with the same token, when the switch fails', async () => {
+    const { bearers, release } = await sending(3);
+    renewals.onPost(`${BASE}/auth/switch`).networkError();
+
+    await fireEvent.press(screen.getByText('Passer à B'));
+    await act(async () => release());
+
+    await waitFor(() => expect(pendingWrites()).toBe(0));
+    expect(screen.getByText('u1')).toBeTruthy();
+    expect(new Set(bearers)).toEqual(new Set(['Bearer access-1']));
+    expect(await readQueue(ME.id)).toEqual([]);
   });
 });

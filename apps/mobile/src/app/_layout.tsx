@@ -11,6 +11,7 @@ import { forgetWorksite } from '@/features/attendance/last-worksite';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
 import { followTheNetwork } from '@/shared/api/online';
 import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
+import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { dark, light } from '@/shared/theme/tokens';
 
 // The splash screen stays until the stored session is known: no blank frame,
@@ -49,7 +50,7 @@ export default function RootLayout() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <QueryClientProvider client={queryClient}>
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
-        <SessionProvider onEnded={ended} onSwitched={switched}>
+        <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
           <AttendanceQueueProvider>
             <Screens />
           </AttendanceQueueProvider>

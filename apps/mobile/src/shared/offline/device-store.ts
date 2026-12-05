@@ -34,6 +34,15 @@ export function reopen(accountId: string): void {
 }
 const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
+/**
+ * Whether a date kept on the phone is a real one, and recent: a date to come
+ * is not — a clock set back, or a value written by hand — and is thrown away
+ * like an old one.
+ */
+export function withinAge(at: unknown, now: number): boolean {
+  return typeof at === 'number' && Number.isFinite(at) && at <= now && now - at <= MAX_AGE_MS;
+}
+
 export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {
   if (closed.has(accountId)) {
     return;
@@ -53,7 +62,7 @@ export async function read<T>(accountId: string, name: string, now: number = Dat
       return null;
     }
     const stored = JSON.parse(raw) as Stored<T>;
-    if (typeof stored.savedAt !== 'number' || now - stored.savedAt > MAX_AGE_MS) {
+    if (!withinAge(stored.savedAt, now)) {
       await AsyncStorage.removeItem(keyOf(accountId, name));
       return null;
     }
@@ -90,7 +99,7 @@ export async function forgetExpired(now: number = Date.now()): Promise<void> {
     for (const [key, raw] of await AsyncStorage.multiGet(keys)) {
       try {
         const stored = raw ? (JSON.parse(raw) as Partial<Stored<unknown>>) : null;
-        if (!stored || typeof stored.savedAt !== 'number' || now - stored.savedAt > MAX_AGE_MS) {
+        if (!stored || !withinAge(stored.savedAt, now)) {
           old.push(key);
         }
       } catch {

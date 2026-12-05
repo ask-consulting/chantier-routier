@@ -48,7 +48,13 @@
           "microphonePermission": false
         }
       ],
-      "expo-secure-store"
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
+      "./plugins/with-device-transfer-rules"
     ],
     "experiments": {
       "typedRoutes": true,

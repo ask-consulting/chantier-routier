@@ -400,6 +400,79 @@ describe('my companies and the switch (PR3)', () => {
     await waitFor(() => expect(screen.getByTestId('switching').props.children).toBe('false'));
   });
 
+  async function signedInLeaving(events: string[]) {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, ACCOUNTS);
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={(what) => events.push(`leaving:${what}`)} onStayed={() => events.push('stayed')}>
+          <Probe />
+          <CompanySwitcher />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+  }
+
+  it('says the account is being left before the switch is asked of the API', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => {
+      events.push('POST /auth/switch');
+      return [200, opened(5)];
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+
+    await waitFor(() => expect(currentAccessToken()).toBe('access-5'));
+    expect(events).toEqual(['leaving:switch', 'POST /auth/switch']);
+  });
+
+  it('says the account stays when the switch fails', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => {
+      events.push('POST /auth/switch');
+      return [503, {}];
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+
+    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
+    expect(events).toEqual(['leaving:switch', 'POST /auth/switch', 'stayed']);
+  });
+
+  it('says the account is being left before signing out', async () => {
+    const events: string[] = [];
+    function SignOut() {
+      const { signOut } = useSession();
+      return <Text onPress={() => void signOut()}>Sortir</Text>;
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    renewals.onPost(`${BASE}/auth/logout`).reply(() => {
+      events.push('POST /auth/logout');
+      return [204];
+    });
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={(what) => events.push(`leaving:${what}`)} onStayed={() => events.push('stayed')}>
+          <Probe />
+          <SignOut />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+
+    await fireEvent.press(screen.getByText('Sortir'));
+
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout']);
+  });
+
   it('empties the cache when the session ends', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);

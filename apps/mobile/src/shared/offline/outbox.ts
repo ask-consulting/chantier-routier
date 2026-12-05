@@ -28,3 +28,49 @@ export function usePendingWrites(): number {
     () => pending,
   );
 }
+
+/**
+ * Whether writes may leave, and since when. Leaving an account — signing out,
+ * moving to another company — stops them first, before the session changes:
+ * a write made for one account must never leave with another's token. The
+ * send on its way is cancelled; the next ones wait until a queue is opened
+ * for the account now signed in, or until the account stays the same.
+ */
+let paused = false;
+let epoch = 0;
+let controller = new AbortController();
+const resumed = new Set<() => void>();
+
+export interface WriteTicket {
+  epoch: number;
+  signal: AbortSignal;
+}
+
+/** What a send holds while it runs: null when writes are stopped. */
+export function writeTicket(): WriteTicket | null {
+  return paused ? null : { epoch, signal: controller.signal };
+}
+
+/** Whether a send begun with this ticket may go on. */
+export function stillOpen(ticket: WriteTicket): boolean {
+  return !paused && ticket.epoch === epoch;
+}
+
+export function stopWrites(): void {
+  paused = true;
+  epoch += 1;
+  controller.abort();
+  controller = new AbortController();
+}
+
+export function resumeWrites(): void {
+  if (paused) {
+    paused = false;
+    resumed.forEach((listener) => listener());
+  }
+}
+
+export function onWritesResumed(listener: () => void): () => void {
+  resumed.add(listener);
+  return () => resumed.delete(listener);
+}

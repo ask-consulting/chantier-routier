@@ -53,8 +53,18 @@ export function SessionProvider({
   children,
   onEnded,
   onSwitched,
+  onLeaving,
+  onStayed,
 }: {
   children: ReactNode;
+  /**
+   * First of all, before anything is asked of the API, when the person leaves
+   * the account — moving to another company, signing out: what must not
+   * carry on under the next one stops here.
+   */
+  onLeaving?: (what: 'switch' | 'sign-out') => void;
+  /** A move that did not happen: the account stays, and what `onLeaving` stopped may go on. */
+  onStayed?: () => void;
   /** Once per session end: what clears the cache. */
   onEnded?: (reason: SessionEnd, accountId: string | null) => void;
   /** After a switch to another account: what clears the cache. */
@@ -162,9 +172,17 @@ export function SessionProvider({
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
   const switchAccount = useCallback(
     async (accountId: string) => {
+      onLeaving?.('switch');
       setSwitching(true);
+      let me: KnownUser;
       try {
-        const me = await switchTo(accountId);
+        me = await switchTo(accountId);
+      } catch (error) {
+        onStayed?.();
+        setSwitching(false);
+        throw error;
+      }
+      try {
         // Nothing of the company left behind: the cache, the name kept for
         // offline starts, then the screens.
         onSwitched?.(signedIn.current);
@@ -174,12 +192,13 @@ export function SessionProvider({
         setSwitching(false);
       }
     },
-    [opened, onSwitched],
+    [opened, onSwitched, onLeaving, onStayed],
   );
   const signOut = useCallback(async () => {
+    onLeaving?.('sign-out');
     leaving.current = true;
     await endHere();
-  }, []);
+  }, [onLeaving]);
 
   const value = useMemo<SessionValue>(
     () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching }),

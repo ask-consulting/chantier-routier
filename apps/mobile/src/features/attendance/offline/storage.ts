@@ -1,6 +1,6 @@
 import type { IAttendanceDay, IMyWorksite } from '@chantia/shared';
 import { keep, read } from '@/shared/offline/device-store';
-import { fresh, type QueuedTap } from './queue';
+import { fresh, isQueuedTap, type QueuedTap } from './queue';
 
 /**
  * What the roll call keeps on the phone, reduced to the least: for a
@@ -49,7 +49,7 @@ export const readDay = (accountId: string, worksiteId: string, date: string) => 
 
 export async function readQueue(accountId: string, now: number = Date.now()): Promise<QueuedTap[]> {
   const stored = await read<QueuedTap[]>(accountId, QUEUE, now);
-  return Array.isArray(stored?.value) ? fresh(stored.value, now) : [];
+  return Array.isArray(stored?.value) ? fresh(stored.value.filter(isQueuedTap), now) : [];
 }
 
 export const keepQueue = (accountId: string, queue: readonly QueuedTap[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
