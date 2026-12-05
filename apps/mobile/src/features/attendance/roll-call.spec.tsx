@@ -129,6 +129,13 @@ describe('the roll call, on the API', () => {
     expect(api.history.get.some((call) => call.url?.includes('/attendance/'))).toBe(false);
   });
 
+  it('opens the only worksite left, even when the one kept is gone', async () => {
+    mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: ME.id, worksiteId: 'ws-gone' }));
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    await open(FOREMAN, [WS1]);
+    expect(await screen.findByText('0 / 1')).toBeTruthy();
+  });
+
   it('asks which task when a worker is on several, and sends the one chosen', async () => {
     const tasks = [
       { id: 't1', label: 'Couche de base' },
