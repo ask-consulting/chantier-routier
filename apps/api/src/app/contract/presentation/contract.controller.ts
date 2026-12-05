@@ -162,8 +162,12 @@ export class ContractController {
     summary: 'Along the road, where each layer was planned and where it is done',
     description: `Metres from the origin, no price. A page of layers at a time (${LINEAR_VIEW_MAX_LIMIT} at most); the extent is the whole worksite's.`,
   })
-  linearView(@Param('worksiteId', UuidPipe) worksiteId: string, @Query() query: GetLinearViewDto): Promise<ILinearView> {
-    return this.queryBus.execute(new GetLinearViewQuery(worksiteId, query.page ?? 1, query.limit ?? 50));
+  linearView(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Query() query: GetLinearViewDto,
+  ): Promise<ILinearView> {
+    return this.queryBus.execute(new GetLinearViewQuery(organizationId, worksiteId, query.page ?? 1, query.limit ?? 50));
   }
 
   @Get('worksites/:worksiteId/quantities')

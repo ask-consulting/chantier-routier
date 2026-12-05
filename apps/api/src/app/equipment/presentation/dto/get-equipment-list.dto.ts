@@ -1,16 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
   IsIn,
-  IsInt,
   IsOptional,
   IsString,
-  Min,
-} from 'class-validator';
+  } from 'class-validator';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
 
 /**
  * Sortable columns. No money among them: sorting by price would hand the
@@ -26,18 +25,10 @@ export const EQUIPMENT_SORT_FIELDS = [
 ] as const;
 
 export class GetEquipmentListDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'Disable pagination and return all rows' })

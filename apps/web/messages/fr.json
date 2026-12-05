@@ -1000,7 +1000,9 @@
     "notifications": "Notifications",
     "settings": "Paramètres",
     "contract": "Bordereau",
-    "linear": "Avancement linéaire"
+    "linear": "Avancement linéaire",
+    "noAccess": "Accès refusé",
+    "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur."
   },
   "currentWorksite": {
     "label": "Chantier",

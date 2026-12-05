@@ -2,7 +2,9 @@
 
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Card, CardBody } from '@/shared/ui';
+import { Permission } from '@chantia/shared';
+import { Card, CardBody, EmptyState } from '@/shared/ui';
+import { Can } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
@@ -27,6 +29,20 @@ import { WorksiteCosts, WorksitePage } from '@/features/worksites';
  * because the composition is a function of the worksite, and a function does
  * not cross from a server page to a client one.
  */
+
+/**
+ * A page reached by its address without the right to it: said, rather than a
+ * page of errors. The menu already hides its entry; this is for the typed
+ * address and the shared link. The API refuses anyway — this is the words.
+ */
+function Allowed({ permission, children }: { permission: Permission | readonly Permission[]; children: ReactNode }) {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Can permission={permission} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
+      {children}
+    </Can>
+  );
+}
 
 /** A page of the worksite that has no profile card: its name, then the section. */
 function Section({ title, name, children }: { title: string; name: string; children: ReactNode }) {
@@ -121,15 +137,17 @@ export function ContractScreen() {
   const t = useTranslations('worksiteNav');
   const tc = useTranslations('contract');
   return (
-    <CurrentWorksite>
-      {(worksite) => (
-        <Section title={t('contract')} name={worksite.name}>
-          <ContractItems worksiteId={worksite.id} />
-          <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
-          <TaskQuantities worksiteId={worksite.id} />
-        </Section>
-      )}
-    </CurrentWorksite>
+    <Allowed permission={Permission.CONTRACT_READ}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('contract')} name={worksite.name}>
+            <ContractItems worksiteId={worksite.id} />
+            <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
+            <TaskQuantities worksiteId={worksite.id} />
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
   );
 }
 
@@ -137,34 +155,38 @@ export function ContractScreen() {
 export function LinearScreen() {
   const t = useTranslations('worksiteNav');
   return (
-    <CurrentWorksite>
-      {(worksite) => (
-        <Section title={t('linear')} name={worksite.name}>
-          <Card>
-            <CardBody>
-              <LinearView worksiteId={worksite.id} />
-            </CardBody>
-          </Card>
-        </Section>
-      )}
-    </CurrentWorksite>
+    <Allowed permission={[Permission.WORKSITE_READ, Permission.CONTRACT_READ]}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('linear')} name={worksite.name}>
+            <Card>
+              <CardBody>
+                <LinearView worksiteId={worksite.id} />
+              </CardBody>
+            </Card>
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
   );
 }
 
 export function CostsScreen() {
   const t = useTranslations('worksiteNav');
   return (
-    <CurrentWorksite>
-      {(worksite) => (
-        <Section title={t('costs')} name={worksite.name}>
-          <Card>
-            <CardBody>
-              <WorksiteCosts worksiteId={worksite.id} />
-            </CardBody>
-          </Card>
-        </Section>
-      )}
-    </CurrentWorksite>
+    <Allowed permission={Permission.BUDGET_READ}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('costs')} name={worksite.name}>
+            <Card>
+              <CardBody>
+                <WorksiteCosts worksiteId={worksite.id} />
+              </CardBody>
+            </Card>
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
   );
 }
 
