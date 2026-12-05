@@ -1,13 +1,12 @@
 import { PersonName } from '@shared/validation/person-name';
+import { PlainText } from '@shared/validation/plain-text';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { IRegisterRequest } from '@chantia/shared';
 
 export class RegisterDto implements IRegisterRequest {
   @ApiProperty({ example: 'ELLOUZE construction' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(200)
+  @PlainText({ max: 200, required: true })
   organizationName: string;
 
   @ApiProperty({ example: 'admin@ellouze-construction.fr' })
