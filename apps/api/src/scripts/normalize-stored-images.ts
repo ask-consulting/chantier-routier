@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import sharp from 'sharp';
 import { AppModule } from '../app/app.module';
 import { IMAGE_TYPES, normalizeStoredImages, StoredImages } from '../app/files/application/normalize-stored-images';
 import { BLOB_STORE, BlobStore } from '../app/files/domain/file.ports';
@@ -38,14 +39,25 @@ async function main(): Promise<void> {
         await prisma.storedFile.update({ where: { id }, data: { size } });
       },
     };
-    const tally = await normalizeStoredImages(images, blobs, apply);
+    // Decoded in full: a file that would no longer open is not written.
+    const decodes = async (bytes: Buffer) => {
+      try {
+        await sharp(bytes, { failOn: 'error' }).raw().toBuffer();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const tally = await normalizeStoredImages(images, blobs, apply, decodes);
     console.log(`${apply ? 'Applied' : 'Dry run (--apply to write)'}: ${JSON.stringify(tally)}`);
   } finally {
     await app.close();
   }
 }
 
+// A code, never a message: a message may name a key, a bucket or a company.
 main().catch((error: unknown) => {
-  console.error('✗', error instanceof Error ? error.message : error);
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : error instanceof Error ? error.name : 'unknown';
+  console.error(`✗ Failed: ${code}`);
   process.exit(1);
 });

@@ -103,6 +103,9 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      sharp:
+        specifier: ^0.35.0
+        version: 0.35.5(@types/node@22.20.5)
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.5
@@ -131,9 +134,6 @@ importers:
       prisma:
         specifier: ^6.19.3
         version: 6.19.3(typescript@5.9.3)
-      sharp:
-        specifier: ^0.35.0
-        version: 0.35.5(@types/node@22.20.5)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

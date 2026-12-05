@@ -16,6 +16,8 @@ export interface Tally {
   resized: number;
   /** Their structure does not hold: left as they are, to look at by hand. */
   unreadable: number;
+  /** Cleaned, but the result would not decode: left as they are, to look at by hand. */
+  undecodable: number;
   /** A row whose bytes are not in the store. */
   missing: number;
 }
@@ -36,8 +38,10 @@ export async function normalizeStoredImages(
   images: StoredImages,
   blobs: Pick<BlobStore, 'get' | 'put'>,
   apply: boolean,
+  /** Whether bytes still decode as an image of that type: checked before anything is written. */
+  decodes: (bytes: Buffer, contentType: string) => Promise<boolean>,
 ): Promise<Tally> {
-  const tally: Tally = { images: 0, cleaned: 0, resized: 0, unreadable: 0, missing: 0 };
+  const tally: Tally = { images: 0, cleaned: 0, resized: 0, unreadable: 0, undecodable: 0, missing: 0 };
   let after: string | null = null;
   for (;;) {
     const page = await images.page(after, PAGE);
@@ -62,6 +66,10 @@ export async function normalizeStoredImages(
         throw error;
       }
       const changed = !Buffer.from(normalized).equals(bytes);
+      if (changed && !(await decodes(Buffer.from(normalized), image.contentType))) {
+        tally.undecodable++;
+        continue;
+      }
       if (changed) {
         tally.cleaned++;
       } else if (normalized.length !== image.size) {

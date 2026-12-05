@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
@@ -37,8 +37,8 @@ import { FilesController } from './presentation/files.controller';
 
 const ORG = '0de00000-0000-4000-8000-000000000001';
 const WS = '11111111-1111-4111-8111-111111111111';
-/** The smallest JPEG whose structure holds: start, an empty scan, end — kept as it is. */
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x00, 0xff, 0xd9]);
+/** The smallest JPEG whose structure holds: start, a frame, a scan of one byte, end — kept as it is. */
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9]);
 const caller = {
   id: '22222222-2222-4222-8222-222222222222',
   organizationId: ORG,
@@ -261,6 +261,20 @@ describe('the local store', () => {
     await expect(local.read(key, Number(expires), signature)).resolves.toBeNull();
     await expect(local.get(KEY)).resolves.toBeNull();
     await expect(local.get('../escape')).rejects.toThrow('Not a storage key');
+  });
+
+  it('writes aside then renames: a rewrite leaves no half file and no file aside', async () => {
+    const local = await store();
+    await local.put(KEY, JPEG, 'image/jpeg');
+    await local.put(KEY, Buffer.from('second'), 'image/png');
+    await expect(local.get(KEY)).resolves.toEqual(Buffer.from('second'));
+    const folder = join(directory, ORG, WS);
+    expect((await readdir(folder)).sort()).toEqual([KEY.split('/')[2], `${KEY.split('/')[2]}.type`]);
+    // A write that fails leaves nothing aside either.
+    await rm(folder, { recursive: true });
+    await mkdir(join(folder, KEY.split('/')[2]!), { recursive: true });
+    await expect(local.put(KEY, JPEG, 'image/jpeg')).rejects.toThrow();
+    expect((await readdir(folder)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('reads nothing with a forged signature, an expired link, or a key that is not ours', async () => {

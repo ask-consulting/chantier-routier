@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -86,8 +86,17 @@ export class LocalBlobStore implements BlobStore {
   async put(key: string, bytes: Buffer, contentType: string): Promise<void> {
     const path = this.pathOf(key);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes);
-    await writeFile(`${path}.type`, contentType);
+    // Written aside, then renamed: a reader never sees half a file, even when it is rewritten.
+    for (const [target, content] of [[`${path}.type`, contentType], [path, bytes]] as const) {
+      const aside = `${target}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(aside, content);
+        await rename(aside, target);
+      } catch (error) {
+        await rm(aside, { force: true });
+        throw error;
+      }
+    }
   }
 
   async signedUrl(key: string, ttlSeconds: number, _contentType?: string): Promise<string> {
