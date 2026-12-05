@@ -48,6 +48,9 @@ function money(value: number | null | undefined): bigint | null {
 export async function reset(prisma: PrismaClient): Promise<void> {
   const inDemo = { organizationId: DEMO_ORGANIZATION_ID };
   await prisma.$transaction([
+    // Opens, for this transaction and this company alone, the delete of what
+    // the database otherwise keeps frozen: a statement signed while testing.
+    prisma.$executeRaw`SELECT set_config('chantia.purge_org', ${DEMO_ORGANIZATION_ID}, true)`,
     // First: the rate history points at the workers with no cascade — it must
     // outlive an assignment — so it would block their delete below.
     prisma.workerRateChange.deleteMany({ where: inDemo }),
@@ -58,6 +61,9 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.equipment.deleteMany({ where: inDemo }),
     // The contract schedule restricts the delete of its tasks and worksites:
     // the links first, then the items.
+    // The statements restrict the delete of their worksite and items; their
+    // lines go with them.
+    prisma.measurementStatement.deleteMany({ where: inDemo }),
     prisma.quantityEntry.deleteMany({ where: inDemo }),
     prisma.taskContractItem.deleteMany({ where: inDemo }),
     prisma.contractItem.deleteMany({ where: inDemo }),

@@ -121,14 +121,29 @@ interface Sink {
   close(): void;
 }
 
+/**
+ * When a read lets the server's other work run: after `yieldAfterMs` on
+ * `now`'s clock. A test gives its own clock, so that the turns it counts do
+ * not depend on how fast the machine is.
+ */
+export interface ReadPace {
+  now: () => number;
+  yieldAfterMs: number;
+}
+
 /** How long one read holds the process before letting the others run. */
-const YIELD_AFTER_MS = 20;
+export const READ_PACE: ReadPace = { now: Date.now, yieldAfterMs: 20 };
 
 /**
  * One pass over the zip: the parts `pick` names are inflated into their sink,
  * every other part is skipped without being inflated.
  */
-async function inflateParts(bytes: Uint8Array, budget: Budget, pick: (name: string) => Sink | null): Promise<void> {
+async function inflateParts(
+  bytes: Uint8Array,
+  budget: Budget,
+  pick: (name: string) => Sink | null,
+  pace: ReadPace,
+): Promise<void> {
   const unzip = new Unzip((file) => {
     const sink = pick(file.name);
     if (!sink) {
@@ -153,16 +168,16 @@ async function inflateParts(bytes: Uint8Array, budget: Budget, pick: (name: stri
   });
   unzip.register(UnzipInflate);
   try {
-    let held = Date.now();
+    let held = pace.now();
     for (let offset = 0; offset < bytes.length; offset += SLICE) {
       const end = Math.min(offset + SLICE, bytes.length);
       unzip.push(bytes.subarray(offset, end), end === bytes.length);
       budget.checkTime();
       // The server's other requests run in between: a heavy file takes its
       // time, not everybody's — and the deadline is then a real one.
-      if (Date.now() - held >= YIELD_AFTER_MS) {
+      if (pace.now() - held >= pace.yieldAfterMs) {
         await new Promise((resolve) => setImmediate(resolve));
-        held = Date.now();
+        held = pace.now();
       }
     }
   } catch (error) {
@@ -199,7 +214,7 @@ function xmlSink(budget: Budget, handlers: {
 }
 
 /** The workbook's first sheet, as a path in the zip. */
-async function firstSheetPath(bytes: Uint8Array, budget: Budget): Promise<string> {
+async function firstSheetPath(bytes: Uint8Array, budget: Budget, pace: ReadPace): Promise<string> {
   let firstId: string | null = null;
   const targets = new Map<string, string>();
   await inflateParts(bytes, budget, (name) => {
@@ -223,7 +238,7 @@ async function firstSheetPath(bytes: Uint8Array, budget: Budget): Promise<string
       });
     }
     return null;
-  });
+  }, pace);
   const target = firstId === null ? undefined : targets.get(firstId);
   if (!target) {
     return refuse('unreadable');
@@ -263,12 +278,16 @@ function columnOf(reference: string): number | null {
 const TOO_LONG = Symbol('too long');
 
 /** The first sheet's rows that hold anything, within the limits — or the file refused. */
-export async function readFirstSheet(bytes: Uint8Array, limits: SheetLimits = SHEET_LIMITS): Promise<SheetRow[]> {
+export async function readFirstSheet(
+  bytes: Uint8Array,
+  limits: SheetLimits = SHEET_LIMITS,
+  pace: ReadPace = READ_PACE,
+): Promise<SheetRow[]> {
   if (bytes.length < 4 || ZIP_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
     return refuse('notXlsx');
   }
   const budget = new Budget(limits);
-  const sheetPath = await firstSheetPath(bytes, budget);
+  const sheetPath = await firstSheetPath(bytes, budget, pace);
 
   const shared: (string | typeof TOO_LONG)[] = [];
   const rows: SheetRow[] = [];
@@ -283,7 +302,7 @@ export async function readFirstSheet(bytes: Uint8Array, limits: SheetLimits = SH
       return sheetSink(rows, pointers, limits, budget);
     }
     return null;
-  });
+  }, pace);
 
   for (const { cells, column, index } of pointers) {
     const text = shared[index];

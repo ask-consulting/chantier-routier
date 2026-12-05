@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, proposedQuantity } from './measurement-rules';
+import { earliestPeriodEnd, keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, PERIOD_FLOOR, proposedQuantity } from './measurement-rules';
 
 describe('measurement rules', () => {
   it('proposes what is done to the end, less what signed statements kept — to the thousandth', () => {
@@ -36,5 +36,11 @@ describe('measurement rules', () => {
     expect(nextPeriodStart(null, { worksiteStart: '2026-03-01', firstEntry: '2026-03-04', periodEnd: '2026-03-31' })).toBe('2026-03-01');
     expect(nextPeriodStart(null, { worksiteStart: null, firstEntry: '2026-03-04', periodEnd: '2026-03-31' })).toBe('2026-03-04');
     expect(nextPeriodStart(null, { worksiteStart: null, firstEntry: null, periodEnd: '2026-03-31' })).toBe('2026-03-31');
+  });
+
+  it('ends no statement before the worksite starts — nor before 2000 on a worksite with no start', () => {
+    expect(earliestPeriodEnd('2026-03-01')).toBe('2026-03-01');
+    expect(earliestPeriodEnd(null)).toBe(PERIOD_FLOOR);
+    expect(PERIOD_FLOOR).toBe('2000-01-01');
   });
 });

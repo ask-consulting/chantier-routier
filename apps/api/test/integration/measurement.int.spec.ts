@@ -15,6 +15,8 @@ import {
 import { MeasurementRepository } from '../../src/app/measurement/infrastructure/measurement.repository';
 import { ResourceNotFoundException } from '../../src/app/shared/domain/exceptions/not-found.exception';
 import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale-edit.exception';
+import { DEMO_ORGANIZATION_ID } from '@chantia/shared';
+import { reset } from '../../src/scripts/seed/demo-seeder';
 import { atOnce, harness, ROUNDS } from './harness';
 
 /**
@@ -33,8 +35,13 @@ describe('measurement statements, on a real database', () => {
    * A company with a worksite started on 1 November, two items on one task,
    * and what was done: 300 then 500 of the first, 200 of the second.
    */
-  async function aSite() {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+  async function aSite(given?: string) {
+    // The demo's company has a fixed id: made here, with no account.
+    const { organizationId, accounts } = given
+      ? await h.base.organization
+          .create({ data: { id: given, name: 'Démo' } })
+          .then(() => ({ organizationId: given, accounts: [{ id: randomUUID() }] }))
+      : await h.company([{ role: UserRole.ADMIN }]);
     const db = h.base;
     const worksite = await db.worksite.create({
       data: {
@@ -65,7 +72,7 @@ describe('measurement statements, on a real database', () => {
     await record(baseShare, '2026-11-05', 300);
     await record(baseShare, '2026-11-20', 500);
     const wearingEntry = await record(wearingShare, '2026-11-10', 200);
-    const writer = { id: admin, label: 'admin@int.test' };
+    const writer = { id: admin, label: 'Amel Ben Salah' };
     /** Submitted, then signed on paper: the way 4a signs. */
     const signed = async (periodEnd: string) => {
       const drawn = await as(() => statements.create(organizationId, worksite.id, periodEnd, writer));
@@ -181,7 +188,7 @@ describe('measurement statements, on a real database', () => {
     await expect(db.measurementLine.update({ where: { id: line.id }, data: { updatedAt: new Date() } })).resolves.toBeDefined();
 
     const after = await s.as(() => statements.find(signed.id));
-    expect(after).toMatchObject({ status: MeasurementStatus.SIGNED, signatureMode: SignatureMode.OFFLINE, signerName: 'Sami Trabelsi', recordedByLabel: 'admin@int.test' });
+    expect(after).toMatchObject({ status: MeasurementStatus.SIGNED, signatureMode: SignatureMode.OFFLINE, signerName: 'Sami Trabelsi', recordedByLabel: 'Amel Ben Salah' });
     expect(after!.lines).toEqual(signed.lines);
   });
 
@@ -246,7 +253,7 @@ describe('measurement statements, on a real database', () => {
     const drawn = await theirs.as(() => statements.create(theirs.organizationId, theirs.worksite.id, '2026-11-15', theirs.writer));
     const { organizationId: mine, accounts } = await h.company([{ role: UserRole.ADMIN }]);
     const as = <T>(work: () => Promise<T>) => h.as(mine, work);
-    const me = { id: accounts[0]!.id, label: 'other@int.test' };
+    const me = { id: accounts[0]!.id, label: 'Karim Jaziri' };
 
     expect(await as(() => statements.find(drawn.id))).toBeNull();
     expect(await as(() => statements.list(theirs.worksite.id))).toEqual([]);
@@ -315,5 +322,51 @@ describe('measurement statements, on a real database', () => {
     expect(await held(manageOnly!)).toEqual(['measurement:manage', 'worksite:read', 'measurement:read']);
     expect(await held(both!)).toEqual(['measurement:read', 'measurement:manage']);
     expect((await h.base.accessProfile.findUniqueOrThrow({ where: { id: both! } })).updatedAt).toEqual(before);
+  });
+
+  it('lets the demo be reset with a signed statement in it — the purge opens that company’s rows, and no other’s', async () => {
+    const other = await aSite();
+    const otherSigned = await other.signed('2026-11-15');
+    // The door named for another company opens nothing here.
+    await expect(
+      h.base.$transaction([
+        h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${DEMO_ORGANIZATION_ID}, true)`,
+        h.base.$executeRaw`DELETE FROM measurement_statements WHERE id = ${otherSigned.id}::uuid`,
+      ]),
+    ).rejects.toThrow(/signed/);
+    // Named for this company, in a transaction now ended: closed again.
+    await h.base.$transaction([h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${other.organizationId}, true)`]);
+    await expect(h.base.$executeRaw`DELETE FROM measurement_statements WHERE id = ${otherSigned.id}::uuid`).rejects.toThrow(/signed/);
+    await expect(h.base.$executeRaw`DELETE FROM measurement_lines WHERE statement_id = ${otherSigned.id}::uuid`).rejects.toThrow(/signed/);
+
+    const demo = await aSite(DEMO_ORGANIZATION_ID);
+    const signed = await demo.signed('2026-11-15');
+    await demo.as(() => statements.create(demo.organizationId, demo.worksite.id, '2026-11-30', demo.writer));
+
+    await reset(h.base);
+
+    expect(await h.base.measurementStatement.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+    expect(await h.base.measurementLine.count({ where: { statementId: signed.id } })).toBe(0);
+    expect(await h.base.organization.count({ where: { id: DEMO_ORGANIZATION_ID } })).toBe(0);
+    // The other company's signed statement is untouched, lines and all.
+    expect(await h.base.measurementStatement.findUnique({ where: { id: otherSigned.id } })).toMatchObject({ status: MeasurementStatus.SIGNED });
+    expect(await h.base.measurementLine.count({ where: { statementId: otherSigned.id } })).toBe(otherSigned.lines!.length);
+  });
+
+  it('refuses a period that ends before the worksite starts — or before 2000 when it has no start — as a refusal, not a failure', async () => {
+    const s = await aSite();
+    await expect(s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-10-31', s.writer))).rejects.toBeInstanceOf(
+      InvalidPeriodEndException,
+    );
+    const bare = await h.base.worksite.create({
+      data: { organizationId: s.organizationId, code: `NS-${randomUUID().slice(0, 6)}`, name: 'Sans date', status: 'in_progress' },
+    });
+    for (const periodEnd of ['0000-01-01', '0001-01-01', '1999-12-31']) {
+      await expect(s.as(() => statements.create(s.organizationId, bare.id, periodEnd, s.writer))).rejects.toBeInstanceOf(
+        InvalidPeriodEndException,
+      );
+    }
+    const first = await s.as(() => statements.create(s.organizationId, bare.id, '2000-01-01', s.writer));
+    expect(first).toMatchObject({ periodStart: '2000-01-01', periodEnd: '2000-01-01' });
   });
 });

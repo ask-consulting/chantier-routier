@@ -1,4 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import appConfig from '@config/app.config';
 import authConfig from '@config/auth.config';
@@ -40,6 +41,8 @@ const ENV = process.env.NODE_ENV;
       envFilePath: !ENV ? '.env' : `.env.${ENV}`,
       load: [appConfig, authConfig, multiTenantConfig, throttlingConfig, demoConfig, storageConfig],
     }),
+    // The daily purge (#149): cron jobs, run in every instance — each is idempotent.
+    ScheduleModule.forRoot(),
     // Must precede PrismaModule: the tenant-filtered client is built from it.
     TenantModule,
     PrismaModule,

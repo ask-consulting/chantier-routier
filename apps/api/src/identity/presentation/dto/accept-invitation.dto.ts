@@ -1,3 +1,4 @@
+import { PersonName } from '@shared/validation/person-name';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 import { IAcceptInvitation, IAcceptInvitationWithExistingAccount } from '@chantia/shared';
@@ -20,6 +21,13 @@ export class AcceptInvitationDto implements IAcceptInvitation {
   @IsNotEmpty()
   @MaxLength(255)
   password: string;
+
+  /** The name as the person confirms or corrects it (#132): the invitation's when left out. */
+  @PersonName({ optional: true, example: 'Karim' })
+  firstName?: string;
+
+  @PersonName({ optional: true, example: 'Benali' })
+  lastName?: string;
 }
 
 /** Accepting with the password the person already has (PR 2b). */

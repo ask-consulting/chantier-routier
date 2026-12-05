@@ -1,6 +1,11 @@
 import type { IAdjustMeasurementLine } from '@chantia/shared';
 import type { UserRole } from '@chantia/shared';
-import type { OfflineSignatureData, Writer } from '../domain/measurement.port';
+import type { OfflineSignatureData } from '../domain/measurement.port';
+
+/** The caller as the token says: its account. Its name is read by the handler. */
+export interface Author {
+  id: string;
+}
 
 export class GetMeasurementStatementsQuery {
   constructor(readonly worksiteId: string) {}
@@ -15,7 +20,7 @@ export class CreateMeasurementStatementCommand {
     readonly organizationId: string,
     readonly worksiteId: string,
     readonly periodEnd: string,
-    readonly writer: Writer,
+    readonly writer: Author,
   ) {}
 }
 
@@ -63,7 +68,7 @@ export class ReturnMeasurementStatementCommand {
 }
 
 /** The caller as the token says: the decision is the handler's, not the route's alone. */
-export interface Signer extends Writer {
+export interface Signer extends Author {
   role: UserRole;
   external: boolean;
 }

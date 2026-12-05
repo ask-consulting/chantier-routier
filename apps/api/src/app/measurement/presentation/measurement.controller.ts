@@ -60,12 +60,11 @@ export class MeasurementController {
   create(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @CurrentUser('email') email: string | undefined,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: CreateMeasurementStatementDto,
   ): Promise<IMeasurementStatement> {
     return this.commandBus.execute(
-      new CreateMeasurementStatementCommand(organizationId, worksiteId, dto.periodEnd, { id: userId, label: email ?? userId }),
+      new CreateMeasurementStatementCommand(organizationId, worksiteId, dto.periodEnd, { id: userId }),
     );
   }
 
@@ -166,14 +165,13 @@ export class MeasurementController {
   sign(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @CurrentUser('email') email: string | undefined,
     @CurrentUser('role') role: UserRole,
     @CurrentUser('external') external: boolean,
     @Param('id', UuidPipe) id: string,
     @Body() dto: MeasurementTransitionDto,
   ): Promise<IMeasurementStatement> {
     return this.commandBus.execute(
-      new SignMeasurementStatementCommand(organizationId, id, dto.version, { id: userId, label: email ?? userId, role, external }),
+      new SignMeasurementStatementCommand(organizationId, id, dto.version, { id: userId, role, external }),
     );
   }
 
@@ -189,14 +187,13 @@ export class MeasurementController {
   signOffline(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @CurrentUser('email') email: string | undefined,
     @CurrentUser('role') role: UserRole,
     @CurrentUser('external') external: boolean,
     @Param('id', UuidPipe) id: string,
     @Body() dto: OfflineSignatureDto,
   ): Promise<IMeasurementStatement> {
     return this.commandBus.execute(
-      new RecordOfflineSignatureCommand(organizationId, id, dto.version, { id: userId, label: email ?? userId, role, external }, {
+      new RecordOfflineSignatureCommand(organizationId, id, dto.version, { id: userId, role, external }, {
         signerName: dto.signerName,
         reason: dto.reason,
       }),
