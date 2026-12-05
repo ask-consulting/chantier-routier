@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsEnum,
+  IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -44,4 +45,11 @@ export class UpdateUserDto implements IUpdateUser {
   @IsUuid()
   @IsOptional()
   workerId?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'The `updatedAt` the change was made on: changed since by someone else, 409 rather than overwritten',
+  })
+  @IsISO8601({ strict: true })
+  @IsOptional()
+  expectedUpdatedAt?: string;
 }
