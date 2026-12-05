@@ -25,3 +25,9 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
 
 // The API of the tests: any https address — no request leaves the test.
 process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
+
+// The phone's plain storage, in memory: the library's own mock.
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+
+// The network, online unless a test says otherwise: see src/test/network.ts.
+jest.mock('@react-native-community/netinfo', () => require('./src/test/network').netInfo);
