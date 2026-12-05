@@ -73,9 +73,16 @@ describe('the preview', () => {
   });
 });
 
+/** The form once the invitation's preview is in: its name filled, as the page shows it. */
+async function loaded() {
+  const rendered = renderHook(() => useInvitationForm('welcome'));
+  await waitFor(() => expect(rendered.result.current.preview).toEqual(PREVIEW));
+  return rendered;
+}
+
 describe('submitting', () => {
   it('activates the account with the chosen password', async () => {
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
 
     act(() => result.current.setCode('042517'));
     act(() => result.current.setPassword('Correct-Horse-42!'));
@@ -83,12 +90,41 @@ describe('submitting', () => {
     await act(async () => await result.current.submit(SUBMIT));
 
     // The code sent to the invited address goes with it (#126).
-    expect(session.acceptInvitation).toHaveBeenCalledWith('welcome', '042517', 'Correct-Horse-42!');
+    // With the name as the invitation gave it, untouched (#132).
+    expect(session.acceptInvitation).toHaveBeenCalledWith('welcome', '042517', 'Correct-Horse-42!', {
+      firstName: 'Amine',
+      lastName: 'Ben Salah',
+    });
+  });
+
+  it('sends the name as the person corrected it, trimmed (#132)', async () => {
+    const { result } = await loaded();
+    act(() => result.current.setFirstName('  Mohamed Amine '));
+    act(() => result.current.setCode('042517'));
+    act(() => result.current.setPassword('Correct-Horse-42!'));
+    act(() => result.current.setConfirmation('Correct-Horse-42!'));
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect(session.acceptInvitation).toHaveBeenCalledWith('welcome', '042517', 'Correct-Horse-42!', {
+      firstName: 'Mohamed Amine',
+      lastName: 'Ben Salah',
+    });
+  });
+
+  it('asks for a name rather than sending a blank one (#132)', async () => {
+    const { result } = await loaded();
+    act(() => result.current.setLastName('   '));
+    act(() => result.current.setPassword('Correct-Horse-42!'));
+    act(() => result.current.setConfirmation('Correct-Horse-42!'));
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect(session.acceptInvitation).not.toHaveBeenCalled();
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'nameRequired' }]);
   });
 
   /** Caught here, so a typo never costs a round-trip nor burns the link. */
   it('catches a mistyped confirmation without calling the API', async () => {
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
 
     act(() => result.current.setPassword('Correct-Horse-42!'));
     act(() => result.current.setConfirmation('Correct-Horse-43!'));
@@ -109,7 +145,7 @@ describe('submitting', () => {
         { field: 'password', code: 'form.errors.password.uppercase', message: 'needs uppercase' },
       ]),
     );
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
 
     await act(async () => await result.current.submit(SUBMIT));
 
@@ -130,7 +166,7 @@ describe('submitting', () => {
         { field: 'password', code: 'form.errors.password.common', message: 'too common' },
       ]),
     );
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
 
     await act(async () => await result.current.submit(SUBMIT));
 
@@ -148,7 +184,7 @@ describe('submitting', () => {
     ['a network failure', new Error('offline')],
   ])('falls back to "expired" on %s', async (_label, thrown) => {
     session.acceptInvitation.mockRejectedValue(thrown);
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
 
     await act(async () => await result.current.submit(SUBMIT));
 
@@ -157,7 +193,7 @@ describe('submitting', () => {
 
   it('lets the invitee try again after a refusal', async () => {
     session.acceptInvitation.mockRejectedValueOnce(new ApiError(400, 'nope', []));
-    const { result } = renderHook(() => useInvitationForm('welcome'));
+    const { result } = await loaded();
     await act(async () => await result.current.submit(SUBMIT));
     expect(result.current.pending).toBe(false);
 

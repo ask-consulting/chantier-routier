@@ -1,12 +1,10 @@
+import { PersonName } from '@shared/validation/person-name';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsEnum,
   IsISO8601,
-  IsNotEmpty,
   IsOptional,
-  IsString,
-  MaxLength,
 } from 'class-validator';
 import { IUpdateUser, UserRole } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
@@ -17,18 +15,10 @@ import { IsUuid } from '@shared/validation/uuid';
  * explicit path.
  */
 export class UpdateUserDto implements IUpdateUser {
-  @ApiPropertyOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  @IsOptional()
+  @PersonName({ optional: true })
   firstName?: string;
 
-  @ApiPropertyOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  @IsOptional()
+  @PersonName({ optional: true })
   lastName?: string;
 
   @ApiPropertyOptional({ enum: UserRole })

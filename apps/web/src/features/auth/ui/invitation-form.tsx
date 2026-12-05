@@ -27,6 +27,10 @@ export function InvitationForm({ token }: { token: string }) {
     setCode,
     codeRequest,
     requestCode,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
     password,
     setPassword,
     confirmation,
@@ -117,6 +121,26 @@ export function InvitationForm({ token }: { token: string }) {
             </form>
           ) : (
             <form onSubmit={submit} className="flex flex-col gap-4">
+              {/* The name the company typed, to confirm or correct (#132): the person's own from now on. */}
+              <p className="text-sm text-fg-muted">{t('nameIntro')}</p>
+              <Field
+                label={t('firstName')}
+                autoComplete="given-name"
+                required
+                maxLength={100}
+                disabled={!preview}
+                value={firstName}
+                onChange={(event) => setFirstName(event.target.value)}
+              />
+              <Field
+                label={t('lastName')}
+                autoComplete="family-name"
+                required
+                maxLength={100}
+                disabled={!preview}
+                value={lastName}
+                onChange={(event) => setLastName(event.target.value)}
+              />
               <Field
                 label={t('choosePassword')}
                 type="password"

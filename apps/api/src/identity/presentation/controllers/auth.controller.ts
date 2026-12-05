@@ -190,7 +190,10 @@ export class AuthController {
     @Headers('user-agent') userAgent?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<AcceptInvitationCommand, IssuedSession>(
-      new AcceptInvitationCommand(dto.token, dto.code, dto.password, userAgent ?? null),
+      new AcceptInvitationCommand(dto.token, dto.code, dto.password, userAgent ?? null, {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+      }),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
