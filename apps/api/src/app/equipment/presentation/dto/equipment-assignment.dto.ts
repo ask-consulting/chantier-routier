@@ -1,11 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsISO8601,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  } from 'class-validator';
+import { IsISO8601, IsOptional, Matches } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   EquipmentCostInput,
   ICreateEquipmentAssignment,
@@ -39,8 +34,7 @@ export class CreateEquipmentAssignmentDto implements ICreateEquipmentAssignment 
   endDate: string;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(1000)
+  @PlainText({ max: 1000, multiline: true })
   @IsOptional()
   notes?: string | null;
 }
@@ -65,8 +59,7 @@ export class UpdateEquipmentAssignmentDto implements IUpdateEquipmentAssignment 
   endDate?: string;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(1000)
+  @PlainText({ max: 1000, multiline: true })
   @IsOptional()
   notes?: string | null;
 }

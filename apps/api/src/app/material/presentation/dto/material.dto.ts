@@ -1,11 +1,7 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsEnum,
-  IsNotEmpty,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { IsEnum } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { ICreateOwnMaterial, IUpdateOwnMaterial, MaterialUnit } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -18,9 +14,7 @@ export class CreateOwnMaterialDto implements ICreateOwnMaterial {
 
   @ApiProperty({ example: 'Sable de oued', maxLength: 120 })
   @Transform(trim)
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(120)
+  @PlainText({ max: 120, required: true })
   label: string;
 
   @ApiProperty({ enum: MaterialUnit })
