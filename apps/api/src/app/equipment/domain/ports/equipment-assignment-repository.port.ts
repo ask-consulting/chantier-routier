@@ -1,4 +1,3 @@
-import type { EquipmentCostInput } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { AssignmentWorksite, EquipmentAssignment } from '../entities/equipment-assignment.entity';
 
@@ -27,19 +26,6 @@ export interface EquipmentAssignmentRepositoryPort {
   countOutside(equipmentId: string, from: string, until: string | null): Promise<number>;
   /** How many of the machine's assignments end on `day` or later. */
   countEndingFrom(equipmentId: string, day: string): Promise<number>;
-
-  /**
-   * The machine's row locked and its pricing read under the lock, then every
-   * assignment of it handed to `reprice` with that pricing; those it returns a
-   * copy for are written back — one transaction. How many. Read here, not
-   * passed in: two price changes at once leave the assignments at the price
-   * the machine had when they were written, never at one already replaced.
-   */
-  repriceAll(
-    equipmentId: string,
-    organizationId: string,
-    reprice: (assignment: EquipmentAssignment, pricing: EquipmentCostInput) => EquipmentAssignment | null,
-  ): Promise<number>;
 
   /** A current worksite of the caller's organization, named — or `null`. */
   findWorksite(worksiteId: string): Promise<AssignmentWorksite | null>;
