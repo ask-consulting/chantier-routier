@@ -88,14 +88,33 @@ export function layerProgress(
   plannedEndM: number | null,
   entries: readonly IPkEntry[],
 ): ILayerProgress {
+  return layerProgressOf(
+    plannedStartM,
+    plannedEndM,
+    doneStretches(entries),
+    entries.filter((e) => e.quantity > 0 && (e.pkStartM === null || e.pkEndM === null)).length,
+  );
+}
+
+/**
+ * The same, from the done stretches already found — merged by the database,
+ * say, rather than read entry by entry. They are merged again here: given in
+ * any order, overlapping or not, the answer is the same.
+ */
+export function layerProgressOf(
+  plannedStartM: number | null,
+  plannedEndM: number | null,
+  doneGiven: readonly IPkStretch[],
+  entriesWithoutPk: number,
+): ILayerProgress {
   const planned = pkStretch(plannedStartM, plannedEndM);
-  const done = doneStretches(entries);
+  const done = mergeStretches(doneGiven);
   return {
     planned,
     done,
     doneMetres: stretchesLength(done),
     doneWithinPlannedMetres: planned ? doneWithin(done, planned) : null,
-    entriesWithoutPk: entries.filter((e) => e.quantity > 0 && (e.pkStartM === null || e.pkEndM === null)).length,
+    entriesWithoutPk,
   };
 }
 

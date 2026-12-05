@@ -5,8 +5,8 @@ import {
   WorksiteStatus,
   extentOf,
   ILinearView,
-  IPkEntry,
-  layerProgress,
+  IPkStretch,
+  layerProgressOf,
   pkStretch,
   ICreateContractItem,
   IContractItem,
@@ -21,6 +21,7 @@ import {
   IContractImportLine,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
@@ -58,14 +59,41 @@ async function isCompleted(
 }
 
 /**
- * Locks a task until the end of the transaction. Every write that touches a
- * task's shares or quantities takes, in this order: the worksite (shared,
- * `isCompleted`), then the task — so that two of them never wait on each
- * other in a circle. Raw SQL: the company is named here too.
+ * Locks a task until the end of the transaction. Every write on the schedule
+ * takes its locks in one order: the worksite (shared, `isCompleted`), then
+ * its tasks (by id), then the item — so that two of them never wait on each
+ * other in a circle. A write may skip a link of the chain, never go back up
+ * it. Off the chain, before it: a quantity entry, locked first by its
+ * correction alone. Harmless while no other write locks an entry; a new one
+ * that does must take it first too, never in the middle of the chain. Raw
+ * SQL: the company is named here too.
  */
 async function lockTask(tx: Pick<TenantTransaction, '$queryRaw'>, organizationId: string, taskId: string): Promise<void> {
   await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
 }
+
+/**
+ * Locks an item, last in the order (see `lockTask`): shared by whoever
+ * measures with it, exclusive for whoever changes its price or deletes it.
+ */
+async function lockItem(
+  tx: Pick<TenantTransaction, '$queryRaw'>,
+  organizationId: string,
+  itemId: string,
+  mode: 'share' | 'update',
+): Promise<void> {
+  if (mode === 'share') {
+    await tx.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${itemId}::uuid AND "organization_id" = ${organizationId}::uuid FOR SHARE`;
+  } else {
+    await tx.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${itemId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+  }
+}
+
+/** An item's tasks changed between their reading and their locking: read again, from the start. */
+class TasksMoved extends Error {}
+
+/** How many times an item's change starts over when its tasks move under it. */
+const ITEM_WRITE_ROUNDS = 3;
 
 /** How long an import's transaction may take: 2 000 items, one by one. */
 const IMPORT_TRANSACTION_MS = 20_000;
@@ -327,48 +355,93 @@ export class ContractRepository implements ContractPort {
     data: IUpdateContractItem,
     frozenOnceMeasured: boolean,
   ): Promise<IContractItem | null> {
-    const written = await this.clashing(() =>
-      this.prisma.$transaction(async (tx) => {
-        // The « nothing measured » condition is in the very statement that
-        // writes: an entry recorded a moment earlier keeps the price.
-        const { count } = await tx.contractItem.updateMany({
-          where: { id, ...current, ...(frozenOnceMeasured ? { tasks: { none: { entries: { some: {} } } } } : {}) },
-          data: {
-            number: data.number,
-            label: data.label,
-            unit: data.unit,
-            unitPrice: data.unitPrice === undefined ? undefined : BigInt(data.unitPrice),
-            contractQuantity: data.contractQuantity,
-          },
-        });
-        if (count === 0) {
-          return false;
+    for (let round = 1; ; round += 1) {
+      try {
+        const written = await this.clashing(() => this.prisma.$transaction((tx) => this.writeItem(tx, organizationId, id, data, frozenOnceMeasured)));
+        return written ? this.findItem(id) : null;
+      } catch (error) {
+        if (!(error instanceof TasksMoved)) {
+          throw error;
         }
-        // A price weighs the lines of every task that carries the item.
-        if (data.unitPrice !== undefined) {
-          const shares = await tx.taskContractItem.findMany({ where: { contractItemId: id }, select: { taskId: true } });
-          await recomputeProgress(
-            tx,
-            organizationId,
-            shares.map((share) => share.taskId),
-          );
+        // Its tasks keep moving: the person reloads and tries again, a 409 — not a 500.
+        if (round >= ITEM_WRITE_ROUNDS) {
+          throw new StaleEditException('ContractItem');
         }
-        return true;
-      }),
-    );
-    return written ? this.findItem(id) : null;
+      }
+    }
+  }
+
+  /**
+   * An item changed in the order every write keeps: its worksite, its tasks,
+   * then itself. Whoever records a quantity holds the task, then the item:
+   * a first entry in flight is waited for, then counted — and its progress
+   * computed with the price it was recorded under, or with the new one.
+   */
+  private async writeItem(
+    tx: TenantTransaction,
+    organizationId: string,
+    id: string,
+    data: IUpdateContractItem,
+    frozenOnceMeasured: boolean,
+  ): Promise<boolean> {
+    const item = await tx.contractItem.findFirst({ where: { id, ...current }, select: { worksiteId: true } });
+    if (!item) {
+      return false;
+    }
+    await isCompleted(tx, organizationId, item.worksiteId);
+    const taskIds = await this.itemTasks(tx, id);
+    for (const taskId of taskIds) {
+      await lockTask(tx, organizationId, taskId);
+    }
+    await lockItem(tx, organizationId, id, 'update');
+    // A task linked between the reading and the locks is not held: start over.
+    const now = await this.itemTasks(tx, id);
+    if (now.some((taskId) => !taskIds.includes(taskId))) {
+      throw new TasksMoved();
+    }
+    // Counted after the locks, in a statement of its own: an entry committed
+    // while this waited is seen.
+    if (frozenOnceMeasured && (await tx.quantityEntry.count({ where: { share: { contractItemId: id } } })) > 0) {
+      return false;
+    }
+    const { count } = await tx.contractItem.updateMany({
+      where: { id, ...current },
+      data: {
+        number: data.number,
+        label: data.label,
+        unit: data.unit,
+        unitPrice: data.unitPrice === undefined ? undefined : BigInt(data.unitPrice),
+        contractQuantity: data.contractQuantity,
+      },
+    });
+    if (count === 0) {
+      return false;
+    }
+    // A price weighs the lines of every task that carries the item.
+    if (data.unitPrice !== undefined) {
+      await recomputeProgress(tx, organizationId, taskIds);
+    }
+    return true;
+  }
+
+  /** The tasks carrying an item, by id: the order their locks are taken in. */
+  private async itemTasks(tx: TenantTransaction, itemId: string): Promise<string[]> {
+    const shares = await tx.taskContractItem.findMany({ where: { contractItemId: itemId }, select: { taskId: true } });
+    return [...new Set(shares.map((share) => share.taskId))].sort();
   }
 
   async deleteItem(id: string): Promise<'deleted' | 'linked' | 'missing'> {
     return this.prisma.$transaction(async (tx) => {
-      const item = await tx.contractItem.findFirst({ where: { id, ...current }, select: { organizationId: true } });
+      const item = await tx.contractItem.findFirst({ where: { id, ...current }, select: { organizationId: true, worksiteId: true } });
       if (!item) {
         return 'missing';
       }
-      // The item locked first: a link being written (it holds the item, see
-      // replaceShares) is waited for, then seen by the count below — a
-      // statement of its own, so reading what was committed meanwhile.
-      await tx.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${id}::uuid AND "organization_id" = ${item.organizationId}::uuid FOR UPDATE`;
+      // The order every write keeps — the worksite, then (no task here) the
+      // item. A link being written (it holds the item, see replaceShares) is
+      // waited for, then seen by the count below — a statement of its own, so
+      // reading what was committed meanwhile.
+      await isCompleted(tx, item.organizationId, item.worksiteId);
+      await lockItem(tx, item.organizationId, id, 'update');
       if ((await tx.taskContractItem.count({ where: { contractItemId: id } })) > 0) {
         return 'linked';
       }
@@ -507,6 +580,8 @@ export class ContractRepository implements ContractPort {
       if ((await tx.taskContractItem.count({ where: { id: share.id } })) === 0) {
         throw new ShareRemovedException();
       }
+      // The item last, shared: its price does not change under a first entry.
+      await lockItem(tx, organizationId, share.contractItemId, 'share');
       const row = await tx.quantityEntry.create({
         data: {
           organizationId,
@@ -575,6 +650,10 @@ export class ContractRepository implements ContractPort {
       if (await isCompleted(tx, organizationId, before.worksiteId)) {
         throw new WorksiteCompletedException();
       }
+      // Then, as a first entry does: the task, then the item, shared.
+      await lockTask(tx, organizationId, entry.taskId);
+      const share = await tx.taskContractItem.findUniqueOrThrow({ where: { id: before.taskContractItemId }, select: { contractItemId: true } });
+      await lockItem(tx, organizationId, share.contractItemId, 'share');
       await tx.quantityCorrection.create({
         data: {
           organizationId,
@@ -607,7 +686,7 @@ export class ContractRepository implements ContractPort {
     });
   }
 
-  async linearView(worksiteId: string, page: number, limit: number): Promise<ILinearView> {
+  async linearView(organizationId: string, worksiteId: string, page: number, limit: number): Promise<ILinearView> {
     const where = { task: { worksiteId }, contractItem: { deletedAt: null } };
     const [total, rows, planned, recorded] = await Promise.all([
       this.prisma.taskContractItem.count({ where }),
@@ -634,19 +713,10 @@ export class ContractRepository implements ContractPort {
         _max: { pkEndM: true },
       }),
     ]);
-    const entries =
-      rows.length === 0
-        ? []
-        : await this.prisma.quantityEntry.findMany({
-            where: { taskContractItemId: { in: rows.map((row) => row.id) } },
-            select: { taskContractItemId: true, quantity: true, pkStartM: true, pkEndM: true },
-          });
-    const byShare = new Map<string, IPkEntry[]>();
-    for (const entry of entries) {
-      const list = byShare.get(entry.taskContractItemId) ?? [];
-      list.push({ quantity: entry.quantity.toNumber(), pkStartM: entry.pkStartM, pkEndM: entry.pkEndM });
-      byShare.set(entry.taskContractItemId, list);
-    }
+    const { done, withoutPk } = await this.doneByLayer(
+      organizationId,
+      rows.map((row) => row.id),
+    );
     return {
       worksiteId,
       extent: extentOf([
@@ -661,12 +731,72 @@ export class ContractRepository implements ContractPort {
         number: row.contractItem.number,
         label: row.contractItem.label,
         unit: row.contractItem.unit,
-        ...layerProgress(row.plannedPkStartM, row.plannedPkEndM, byShare.get(row.id) ?? []),
+        ...layerProgressOf(row.plannedPkStartM, row.plannedPkEndM, done.get(row.id) ?? [], withoutPk.get(row.id) ?? 0),
       })),
       total,
       page,
       limit,
     };
+  }
+
+  /**
+   * What is done on each share, merged by the database: one row per stretch
+   * of road, however many days it took — never the entries themselves, of
+   * which a long worksite has thousands. Stretches that overlap or touch are
+   * one (as `mergeStretches`); a cancelled entry (0) does not count; one with
+   * no PK is only counted. Raw SQL: the company is named here too.
+   */
+  private async doneByLayer(
+    organizationId: string,
+    shareIds: readonly string[],
+  ): Promise<{ done: Map<string, IPkStretch[]>; withoutPk: Map<string, number> }> {
+    const done = new Map<string, IPkStretch[]>();
+    const withoutPk = new Map<string, number>();
+    if (shareIds.length === 0) {
+      return { done, withoutPk };
+    }
+    const ids = [...shareIds];
+    const [stretches, missing] = await Promise.all([
+      this.prisma.$queryRaw<{ share: string; startM: number; endM: number }[]>`
+        WITH "entry" AS (
+          SELECT "task_contract_item_id" AS "share",
+                 LEAST("pk_start_m", "pk_end_m") AS "s",
+                 GREATEST("pk_start_m", "pk_end_m") AS "e"
+          FROM "public"."quantity_entries"
+          WHERE "task_contract_item_id" = ANY(${ids}::uuid[])
+            AND "organization_id" = ${organizationId}::uuid
+            AND "quantity" > 0
+            AND "pk_start_m" IS NOT NULL
+            AND "pk_end_m" IS NOT NULL
+        ), "reach" AS (
+          SELECT "share", "s", "e",
+                 MAX("e") OVER (PARTITION BY "share" ORDER BY "s", "e" ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS "before"
+          FROM "entry"
+        ), "piece" AS (
+          SELECT "share", "s", "e",
+                 SUM(CASE WHEN "before" IS NULL OR "s" > "before" THEN 1 ELSE 0 END) OVER (PARTITION BY "share" ORDER BY "s", "e") AS "n"
+          FROM "reach"
+        )
+        SELECT "share"::text AS "share", MIN("s")::int AS "startM", MAX("e")::int AS "endM"
+        FROM "piece"
+        GROUP BY "share", "n"
+        ORDER BY "share", MIN("s")`,
+      this.prisma.$queryRaw<{ share: string; n: number }[]>`
+        SELECT "task_contract_item_id"::text AS "share", count(*)::int AS "n"
+        FROM "public"."quantity_entries"
+        WHERE "task_contract_item_id" = ANY(${ids}::uuid[])
+          AND "organization_id" = ${organizationId}::uuid
+          AND "quantity" > 0
+          AND ("pk_start_m" IS NULL OR "pk_end_m" IS NULL)
+        GROUP BY "task_contract_item_id"`,
+    ]);
+    for (const { share, startM, endM } of stretches) {
+      done.set(share, [...(done.get(share) ?? []), { startM, endM }]);
+    }
+    for (const { share, n } of missing) {
+      withoutPk.set(share, n);
+    }
+    return { done, withoutPk };
   }
 
   async listCorrections(entryId: string): Promise<IQuantityCorrection[]> {
