@@ -196,15 +196,11 @@ export class ContractController {
   correct(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
-    @CurrentUser('email') email: string | undefined,
     @Param('id', UuidPipe) entryId: string,
     @Body() dto: CorrectQuantityDto,
   ): Promise<IQuantityEntry> {
-    // As the roll call does: the email as it is now — a name changed later
-    // must not rewrite who corrected.
-    return this.commandBus.execute(
-      new CorrectQuantityCommand(organizationId, entryId, { id: userId, label: email ?? userId }, dto),
-    );
+    // The corrector's name is read, and frozen, by the handler.
+    return this.commandBus.execute(new CorrectQuantityCommand(organizationId, entryId, { id: userId }, dto));
   }
 
   @Get('quantity-entries/:id/corrections')

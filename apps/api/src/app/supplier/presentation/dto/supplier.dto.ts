@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { PlainText } from '@shared/validation/plain-text';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { ICreateSupplier, ISupplier } from '@chantia/shared';
 import { Supplier } from '../../domain/entities/supplier.entity';
 import { PageNumber, PageSize } from '@shared/validation/page-number';
@@ -10,14 +11,11 @@ const PHONE = /^[0-9+().\s-]{6,30}$/;
 
 export class CreateSupplierDto implements ICreateSupplier {
   @ApiProperty({ example: 'Carrière Ben Arous' })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(150)
+  @PlainText({ max: 150, required: true })
   name: string;
 
   @ApiPropertyOptional({ nullable: true, example: '1234567A/M/000', description: 'Matricule fiscal. Stored without spaces, upper case.' })
-  @IsString()
-  @MaxLength(30)
+  @PlainText({ max: 30 })
   @IsOptional()
   taxId?: string | null;
 
@@ -33,14 +31,12 @@ export class CreateSupplierDto implements ICreateSupplier {
   email?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(300)
+  @PlainText({ max: 300, multiline: true })
   @IsOptional()
   address?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   notes?: string | null;
 }
