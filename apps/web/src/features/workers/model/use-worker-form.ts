@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { grantAllowsCompanyWide, Permission, type IWorker } from '@chantia/shared';
 import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
+import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
 
@@ -13,7 +14,7 @@ import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
  * A key rather than a sentence, like `use-invite-form`: the hook decides *what
  * happened*, the component decides *how it reads*.
  */
-export type WorkerErrorKey = 'invalidInput' | 'unknown';
+export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale';
 
 export interface WorkerFormValues {
   name: string;
@@ -108,7 +109,10 @@ export function useWorkerForm(worker: IWorker | null = null) {
 
     try {
       if (isEditing) {
-        await update.mutateAsync({ id: worker.id, data: payload });
+        // The copy this change was made on: changed by someone else since,
+        // the API refuses it (409) rather than write over theirs.
+        const edited = worker.updatedAt ? { ...payload, expectedUpdatedAt: worker.updatedAt } : payload;
+        await update.mutateAsync({ id: worker.id, data: edited });
       } else {
         await create.mutateAsync(payload);
       }
@@ -123,5 +127,8 @@ export function useWorkerForm(worker: IWorker | null = null) {
 }
 
 function toErrorKey(caught: unknown): WorkerErrorKey {
+  if (isStaleEdit(caught)) {
+    return 'stale';
+  }
   return caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown';
 }

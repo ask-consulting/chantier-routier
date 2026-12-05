@@ -32,6 +32,7 @@ const existing: IWorker = {
   qualification: 'Maçon',
   hourlyRate: 18500,
   active: true,
+  updatedAt: '2026-12-05T10:00:00.000Z',
 };
 
 let mock: MockAdapter;
@@ -178,8 +179,26 @@ describe('WorkerDrawer, editing', () => {
     await waitFor(() => {
       const request = mock.history.patch[0];
       expect(request?.url).toMatch(/\/workers\/worker-1$/);
-      expect(JSON.parse(request?.data as string)).toMatchObject({ hourlyRate: 21000 });
+      // Made on the copy as it was opened: refused if changed since.
+      expect(JSON.parse(request?.data as string)).toMatchObject({
+        hourlyRate: 21000,
+        expectedUpdatedAt: '2026-12-05T10:00:00.000Z',
+      });
     });
+  });
+
+  it('says the worker was changed meanwhile, and stays open', async () => {
+    mockReply(409, {
+      message: 'This worker was changed meanwhile',
+      errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: '…' }],
+    });
+    const onClose = vi.fn();
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await screen.findByText(/Cet ouvrier a été modifié entre-temps/)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('unchecking Actif sends active: false — the reversible, voluntary state', async () => {
