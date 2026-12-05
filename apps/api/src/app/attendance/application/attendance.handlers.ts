@@ -1,3 +1,5 @@
+import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
+import { namedAuthor } from '@shared/accounts/named-author';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
@@ -77,7 +79,10 @@ export class GetAttendanceDayHandler implements IQueryHandler<GetAttendanceDayQu
  */
 @CommandHandler(RecordAttendanceCommand)
 export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
-  constructor(@Inject(ATTENDANCE_PORT) private readonly port: AttendancePort) {}
+  constructor(
+    @Inject(ATTENDANCE_PORT) private readonly port: AttendancePort,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
 
   async execute(command: RecordAttendanceCommand): Promise<void> {
     const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
@@ -136,7 +141,8 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       validatedAt && changed
         ? {
             correctedById: caller.id,
-            correctedByLabel: caller.email ?? caller.id,
+            // Named only when there is a correction to sign: never the email.
+            correctedByLabel: (await namedAuthor(this.accounts, caller.id)).label,
             reason: data.reason!.trim(),
             before,
           }

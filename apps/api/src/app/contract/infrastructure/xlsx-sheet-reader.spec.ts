@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
-import { READ_PACE, readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
+import { type ReadPace, readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
 
 /** The problem a file is refused for, or null when it is read. */
 async function refusal(read: () => Promise<unknown>): Promise<string | null> {
@@ -86,35 +86,37 @@ describe('readFirstSheet — what it refuses', () => {
     expect(Date.now() - started).toBeLessThan(SHEET_LIMITS.deadlineMs);
   }, 30_000);
 
-  it('lets the server’s other work run while it reads a heavy file — counted in turns, not in milliseconds', async () => {
-    const bomb = new Uint8Array(8 * 1024 * 1024).fill(0x20);
-    bomb.set(strToU8('<worksheet><sheetData>'), 0);
-    const bytes = xlsxOf([bomb]);
-    let others = 0;
-    let reading = true;
-    const other = () => {
-      others += 1;
-      if (reading) {
-        setImmediate(other);
-      }
+  it('lets the server’s other work run while it reads — counted in turns and slices, not in milliseconds', async () => {
+    // Numbers that do not compress away: some 10 slices of deflated input,
+    // read in a few milliseconds — the test lasts no longer under load.
+    let seed = 42;
+    const next = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648);
+    const rows = Array.from({ length: 200 }, () => Array.from({ length: 4 }, () => next()));
+    const bytes = xlsx(rows);
+    expect(bytes.length).toBeGreaterThan(8 * 512);
+
+    const turnsWhileReading = async (pace: ReadPace) => {
+      let others = 0;
+      let reading = true;
+      const other = () => {
+        others += 1;
+        if (reading) {
+          setImmediate(other);
+        }
+      };
+      setImmediate(other);
+      const read = await readFirstSheet(bytes, SHEET_LIMITS, pace);
+      reading = false;
+      expect(read).toHaveLength(200);
+      return others;
     };
-    // A clock that says the read has held the process long enough at every slice.
-    let tick = 0;
-    const pace = { now: () => (tick += READ_PACE.yieldAfterMs), yieldAfterMs: READ_PACE.yieldAfterMs };
-    setImmediate(other);
 
-    await readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 16 * 1024 * 1024 }, pace).catch(() => undefined);
-    reading = false;
-    // A read that held the process from start to end would leave no turn to the others.
-    expect(others).toBeGreaterThan(10);
-
+    // A clock that advances one slice at a time and says « long enough » at
+    // each: the read lets the others run between its slices.
+    let slices = 0;
+    expect(await turnsWhileReading({ now: () => (slices += 1), yieldAfterMs: 1 })).toBeGreaterThanOrEqual(4);
     // And the clock decides: one that never says « long enough » leaves no turn.
-    others = 0;
-    reading = true;
-    setImmediate(other);
-    await readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 16 * 1024 * 1024 }, { now: () => 0, yieldAfterMs: 20 }).catch(() => undefined);
-    reading = false;
-    expect(others).toBeLessThanOrEqual(1);
+    expect(await turnsWhileReading({ now: () => 0, yieldAfterMs: 1 })).toBeLessThanOrEqual(1);
   });
 
   it('stops at the first row past the limit — a sheet of 100 000 rows', async () => {
