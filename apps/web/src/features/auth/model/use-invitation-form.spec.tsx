@@ -250,3 +250,15 @@ describe('the code sent to the invited address (#126)', () => {
     expect(result.current.password).toBe('Correct-Horse-42!');
   });
 });
+
+describe('too many code requests on a link (#126)', () => {
+  it('says so, rather than that a code was sent', async () => {
+    requestInvitationCode.mockRejectedValueOnce(new ApiError(429, 'Too many attempts'));
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+
+    await act(async () => await result.current.requestCode());
+
+    expect(result.current.codeRequest).toBe('tooMany');
+  });
+});

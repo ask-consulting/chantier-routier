@@ -46,7 +46,7 @@ export function useInvitationForm(token: string) {
   const [mode, setMode] = useState<InvitationMode>('new');
   /** The code sent to the invited address (#126), as typed. */
   const [code, setCode] = useState('');
-  const [codeRequest, setCodeRequest] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [codeRequest, setCodeRequest] = useState<'idle' | 'sending' | 'sent' | 'tooMany'>('idle');
 
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -85,8 +85,11 @@ export function useInvitationForm(token: string) {
     setCodeRequest('sending');
     try {
       await requestInvitationCode(token);
-    } finally {
       setCodeRequest('sent');
+    } catch (caught) {
+      // Too many requests on this link: said so, rather than « a code was
+      // sent » when none was. Anything else reads as asked for.
+      setCodeRequest(caught instanceof ApiError && caught.status === 429 ? 'tooMany' : 'sent');
     }
   }
 

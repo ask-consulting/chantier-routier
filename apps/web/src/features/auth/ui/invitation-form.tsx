@@ -85,6 +85,7 @@ export function InvitationForm({ token }: { token: string }) {
               {codeRequest === 'idle' ? t('sendCode') : t('sendCodeAgain')}
             </Button>
             {codeRequest === 'sent' && <p className="text-sm text-fg-muted">{t('codeSent')}</p>}
+            {codeRequest === 'tooMany' && <Alert tone="danger">{t('codeTooMany')}</Alert>}
             <Field
               label={t('code')}
               inputMode="numeric"

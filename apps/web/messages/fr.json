@@ -310,7 +310,8 @@
     "sendCodeAgain": "Renvoyer un code",
     "codeSent": "Si cette invitation est valide, un code vient d’être envoyé. Pensez à regarder dans les indésirables. Il est valable 15 minutes.",
     "code": "Code reçu (6 chiffres)",
-    "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau."
+    "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.",
+    "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation."
   },
   "session": {
     "signOut": "Se déconnecter"
