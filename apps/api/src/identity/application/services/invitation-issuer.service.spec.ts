@@ -26,6 +26,8 @@ function setup(reissued: boolean) {
     } as unknown as TokenIssuerPort,
     notifications as never,
     { getOrThrow: () => ({ webAppUrl: 'https://app' }) } as unknown as ConfigService,
+    {} as never,
+    {} as never,
   );
   const user = User.create({
     id: 'user-1',

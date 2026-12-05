@@ -290,7 +290,7 @@ describe('InvitationRepository, the rest of the port', () => {
     it('accepts and sets the password together, matching a pending invitation only', async () => {
       const { updateMany, userUpdate, accountUpdate, lock, repository } = transactional(1);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(true);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(true);
 
       // The person's row before anything else — the order of a rename and of a deletion.
       const [sql, ...args] = lock.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
@@ -300,8 +300,17 @@ describe('InvitationRepository, the rest of the port', () => {
 
       // The token read is the one still on the row: a resend since would not match.
       expect(updateMany.mock.calls[0]?.[0]).toEqual({
-        where: { id: 'inv-1', tokenHash: 'token-hash', userId: 'user-1', acceptedAt: null, expiresAt: { gt: at } },
-        data: { acceptedAt: at },
+        // The code too: still the one checked, still good — spent with the link (#126).
+        where: {
+          id: 'inv-1',
+          tokenHash: 'token-hash',
+          userId: 'user-1',
+          acceptedAt: null,
+          expiresAt: { gt: at },
+          codeHash: 'code-hash',
+          codeExpiresAt: { gt: at },
+        },
+        data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
       });
       // The account's row first, on the condition it is still active: a deactivation is serialised with this.
       expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { joinedAt: at } });
@@ -317,7 +326,7 @@ describe('InvitationRepository, the rest of the port', () => {
     it('writes no password when the invitation was cancelled or accepted in the meantime', async () => {
       const { userUpdate, repository } = transactional(0);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
       expect(userUpdate).not.toHaveBeenCalled();
     });
 
@@ -325,7 +334,7 @@ describe('InvitationRepository, the rest of the port', () => {
       // The transaction rolls back: here, that the call says « not accepted ».
       const { repository, userUpdate } = transactional(1, false);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
       expect(userUpdate).not.toHaveBeenCalled();
     });
 
@@ -333,7 +342,7 @@ describe('InvitationRepository, the rest of the port', () => {
       const { repository, userUpdate } = transactional(1);
       userUpdate.mockResolvedValueOnce({ count: 0 });
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
     });
 
     it('reissues a link on a pending invitation only — an accepted one is never reopened', async () => {
@@ -341,7 +350,16 @@ describe('InvitationRepository, the rest of the port', () => {
       await expect(pending.repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(true);
       expect(pending.updateMany.mock.calls[0]?.[0]).toEqual({
         where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at } },
-        data: { tokenHash: 'new-hash', expiresAt: at },
+        // A new link, and no code yet: the old one's code is void, its limits start over (#126).
+        data: {
+          tokenHash: 'new-hash',
+          expiresAt: at,
+          codeHash: null,
+          codeExpiresAt: null,
+          codeAttempts: 0,
+          codesSent: 0,
+          codeSentAt: [],
+        },
       });
       // The person's other live links close in the same transaction.
       expect(pending.updateMany.mock.calls[1]?.[0]).toEqual({

@@ -9,7 +9,11 @@ import { InviteUserHandler } from '../../src/identity/application/commands/invit
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { UserResponseDto } from '../../src/identity/presentation/dto/user-response.dto';
+import { InvitationCodes } from '../../src/identity/application/services/invitation-code.service';
 import { atOnce, harness, ROUNDS } from './harness';
+
+/** The service that keeps a code's HMAC (#126), under a test secret. */
+const CODES = new InvitationCodes({ getOrThrow: () => ({ accessTokenSecret: 'int-secret' }) } as never);
 
 /**
  * PR 2b: a person P who signs in at A is invited by B under another name. B,
@@ -106,6 +110,7 @@ describe('inviting a person who already has an account elsewhere', () => {
     await h.base.invitation.create({
       data: { id: invitationId, userId: accountId, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById },
     });
+    await h.withCode(invitationId);
     return invitationId;
   }
 
@@ -113,9 +118,9 @@ describe('inviting a person who already has an account elsewhere', () => {
     const { b, real, known } = await scene();
     const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
 
-    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(true);
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date(), `code-${invitationId}`)).resolves.toBe(true);
     // Spent: a second time does nothing.
-    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date(), `code-${invitationId}`)).resolves.toBe(false);
 
     const account = await h.base.user.findUniqueOrThrow({ where: { id: known.user.id }, include: { person: true } });
     expect(account.joinedAt).not.toBeNull();
@@ -130,7 +135,7 @@ describe('inviting a person who already has an account elsewhere', () => {
     const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
     await h.base.user.update({ where: { id: known.user.id }, data: { active: false } });
 
-    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date(), `code-${invitationId}`)).resolves.toBe(false);
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
     expect((await h.base.user.findUniqueOrThrow({ where: { id: known.user.id } })).joinedAt).toBeNull();
   });
@@ -161,6 +166,7 @@ describe('inviting a person who already has an account elsewhere', () => {
     await h.base.invitation.create({
       data: { id: invitationId, userId: known.user.id, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById: b.accounts[0]!.id },
     });
+    await h.withCode(invitationId);
     const search = (text: string) => asB(() => h.invitations.search({ organizationId: b.organizationId, search: text }));
 
     expect((await search('Mejri')).total).toBe(0);
@@ -198,6 +204,11 @@ describe('inviting a person who already has an account elsewhere', () => {
     await h.base.invitation.create({
       data: { id: invitationId, userId: known.user.id, tokenHash: token, expiresAt: new Date(Date.now() + 3_600_000), invitedById: b.accounts[0]!.id },
     });
+    // A real code this time: the one sent to the invited address, as its HMAC.
+    await h.base.invitation.update({
+      where: { id: invitationId },
+      data: { codeHash: CODES.hash(invitationId, '042517'), codeExpiresAt: new Date(Date.now() + 900_000) },
+    });
     const accept = new AcceptInvitationHandler(
       h.invitations,
       h.users,
@@ -205,9 +216,10 @@ describe('inviting a person who already has an account elsewhere', () => {
       { hashToken: (clear: string) => clear } as never,
       { issueFor: async () => ({}) } as never,
       { getOrThrow: () => ({ minPasswordLength: 10 }) } as never,
+      CODES,
     );
 
-    await expect(accept.execute(new AcceptInvitationCommand(token, 'Un-Mot-De-Passe-Neuf-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(token, '042517', 'Un-Mot-De-Passe-Neuf-42!', null))).rejects.toBeInstanceOf(
       InvalidInvitationException,
     );
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
