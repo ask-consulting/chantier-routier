@@ -1,4 +1,4 @@
-import type { IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
+import type { ExternalRole, IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
 
 /**
  * Where the guard finds what a person may do. Declared here, by its consumer;
@@ -12,8 +12,17 @@ export interface IAccountStanding {
   active: boolean;
   /** Empty when not active. */
   grant: IAccessGrant;
-  /** An outside party (docs/02 §3.17): its grant is already cut to `EXTERNAL_PERMISSIONS`. */
+  /** An outside party (docs/02 §3.17): its grant is already cut to its role's boundary. */
   external: boolean;
+  /** Which outside party: the engineer alone signs statements. Null for staff. */
+  externalRole: ExternalRole | null;
+}
+
+/** An outside party's boundary depends on its role; staff have none. */
+export interface OutsideOptions {
+  external?: boolean;
+  /** Read with `external`: no role named, the strictest boundary. */
+  externalRole?: ExternalRole | null;
 }
 
 export interface AccessGrants {
@@ -82,20 +91,25 @@ export interface AccessSync {
   assertMayManage(
     actorId: string,
     targetId: string | null,
-    grants?: { role?: UserRole; accesses?: readonly IUserAccess[] },
+    /** `externalRole`: an outside role that opens more than the common boundary is an administrator's to give. */
+    grants?: { role?: UserRole; accesses?: readonly IUserAccess[]; externalRole?: ExternalRole | null },
     /** Read inside this transaction — under the lock — when given. */
     tx?: Transaction,
   ): Promise<void>;
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
-  check(accesses: readonly IUserAccess[], options?: { external?: boolean }): Promise<void>;
-  /** A new account's accesses, chosen with its invitation, in place of its role's. */
+  check(accesses: readonly IUserAccess[], options?: OutsideOptions): Promise<void>;
+  /**
+   * A new account's accesses, chosen with its invitation, in place of its
+   * role's. `invitedById`: who may give them is asked again under the lock —
+   * a profile widened since the invitation's first check is read as it now is.
+   */
   assign(
     organizationId: string,
     userId: string,
     accesses: readonly IUserAccess[],
-    options?: { external?: boolean },
+    options?: OutsideOptions & { invitedById?: string },
   ): Promise<void>;
 }
 

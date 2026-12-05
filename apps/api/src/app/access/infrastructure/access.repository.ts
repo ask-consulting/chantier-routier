@@ -14,9 +14,12 @@ import {
   normalizePermissions,
   Permission,
   UserRole,
+  ExternalRole,
+  ADMINISTRATOR_GRANTS,
+  externalRoleGrantedByAdministratorsOnly,
 } from '@chantia/shared';
 import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
-import { Transaction } from '@shared/auth';
+import { IAccountStanding, Transaction } from '@shared/auth';
 import { TENANT_PRISMA, TenantPrismaClient, TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { AccessRepositoryPort } from '../domain/access-repository.port';
 
@@ -52,11 +55,11 @@ const WITH_HOLDERS = { accesses: { select: { userId: true } } } as const;
 export class AccessRepository implements AccessRepositoryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }> {
+  async loadStanding(userId: string): Promise<IAccountStanding> {
     const [account, accesses] = await Promise.all([
       this.prisma.user.findFirst({
         where: { id: userId },
-        select: { active: true, kind: true, joinedAt: true, person: { select: { passwordHash: true } } },
+        select: { active: true, kind: true, externalRole: true, joinedAt: true, person: { select: { passwordHash: true } } },
       }),
       this.prisma.userAccess.findMany({
         where: { userId },
@@ -68,7 +71,12 @@ export class AccessRepository implements AccessRepositoryPort {
     // Nor an account that cannot be used — an invitation not yet accepted, a
     // person without a password: the one rule, isUsableAccount.
     if (!account || !isUsableAccount({ ...account, passwordHash: account.person.passwordHash })) {
-      return { active: false, grant: { accesses: [] }, external: account?.kind === 'external' };
+      return {
+        active: false,
+        grant: { accesses: [] },
+        external: account?.kind === 'external',
+        externalRole: account?.kind === 'external' ? ((account.externalRole as ExternalRole | null) ?? null) : null,
+      };
     }
     const grant: IAccessGrant = {
       accesses: accesses.map((access) => {
@@ -85,10 +93,12 @@ export class AccessRepository implements AccessRepositoryPort {
         };
       }),
     };
-    // An outside party's grant is cut to the boundary whatever is stored: a row
-    // written past `check` — by hand, by a migration — still opens nothing more.
+    // An outside party's grant is cut to its role's boundary whatever is
+    // stored: a row written past `check` — by hand, by a migration, a
+    // laboratory given the engineer's profile — still opens nothing more.
     const external = account.kind === 'external';
-    return { active: true, grant: external ? externalGrant(grant) : grant, external };
+    const externalRole = external ? ((account.externalRole as ExternalRole | null) ?? null) : null;
+    return { active: true, grant: external ? externalGrant(grant, externalRole) : grant, external, externalRole };
   }
 
   async listProfiles(tx?: Transaction): Promise<IAccessProfile[]> {
@@ -205,16 +215,19 @@ export class AccessRepository implements AccessRepositoryPort {
     return (await this.prisma.user.count({ where: { id: userId, active: true } })) > 0;
   }
 
-  async isExternal(userId: string): Promise<boolean> {
-    return (await this.prisma.user.count({ where: { id: userId, kind: 'external' } })) > 0;
+  async outsideParty(userId: string): Promise<{ role: ExternalRole | null } | null> {
+    const account = await this.prisma.user.findFirst({ where: { id: userId, kind: 'external' }, select: { externalRole: true } });
+    return account ? { role: (account.externalRole as ExternalRole | null) ?? null } : null;
   }
 
-  async heldByOutsideParty(profileId: string, tx?: Transaction): Promise<boolean> {
+  async outsideRolesHolding(profileId: string, tx?: Transaction): Promise<(ExternalRole | null)[]> {
     const db = tx ? prismaOf(tx) : this.prisma;
     const holders = await db.userAccess.findMany({ where: { profileId }, select: { userId: true } });
-    return (
-      (await db.user.count({ where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' } })) > 0
-    );
+    const outside = await db.user.findMany({
+      where: { id: { in: holders.map((h) => h.userId) }, kind: 'external' },
+      select: { externalRole: true },
+    });
+    return outside.map((account) => (account.externalRole as ExternalRole | null) ?? null);
   }
 
   async holdsProfile(userId: string, profileId: string): Promise<boolean> {
@@ -228,6 +241,18 @@ export class AccessRepository implements AccessRepositoryPort {
       return false;
     }
     return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
+  }
+
+  async isAdministratorsToManage(userId: string, tx?: Transaction): Promise<boolean> {
+    const db = tx ? prismaOf(tx) : this.prisma;
+    if (await this.holdsAdministratorProfile(userId, tx)) {
+      return true;
+    }
+    const account = await db.user.findFirst({ where: { id: userId }, select: { kind: true, externalRole: true } });
+    if (account?.kind === 'external' && externalRoleGrantedByAdministratorsOnly(account.externalRole as ExternalRole | null)) {
+      return true;
+    }
+    return (await db.userAccess.count({ where: { userId, profile: { permissions: { hasSome: [...ADMINISTRATOR_GRANTS] } } } })) > 0;
   }
 
   /**

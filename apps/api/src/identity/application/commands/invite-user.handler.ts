@@ -83,11 +83,13 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (external && !data.accesses?.length) {
       throw new ExternalWithoutAccessException();
     }
-    // Making an administrator — by role or by profile — is an administrator's to do.
-    // An outside party's role is ignored (it gets none); its accesses are checked below.
+    // Making an administrator — by role or by profile — is an administrator's to do;
+    // so is naming the engineer, whose role opens the measurements (4b).
+    // An outside party's staff role is ignored (it gets none); its accesses are checked below.
     await this.access.assertMayManage(invitedById, null, {
       role: external ? undefined : data.role,
       accesses: data.accesses,
+      externalRole: data.externalRole ?? null,
     });
     // A worker of this company, or none: another company's id reads as unknown.
     // An outside party gets no worker at all, whatever was sent.
@@ -96,7 +98,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     }
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
-      await this.access.check(data.accesses, { external });
+      await this.access.check(data.accesses, { external, externalRole: data.externalRole ?? null });
     }
 
     const draft = (person: string | null) =>
@@ -124,7 +126,11 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     // save. Not atomic with it: should this fail — unlikely once checked — the
     // account keeps its role's base profile, and no invitation is sent.
     if (data.accesses) {
-      await this.access.assign(organizationId, user.id, data.accesses, { external });
+      await this.access.assign(organizationId, user.id, data.accesses, {
+        external,
+        externalRole: data.externalRole ?? null,
+        invitedById,
+      });
     }
 
     const { invitationPath, expiresAt } = await this.invitationIssuer.issueFor(user, invitedById);

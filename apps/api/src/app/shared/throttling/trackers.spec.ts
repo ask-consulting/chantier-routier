@@ -107,7 +107,7 @@ describe('resolveCredentialSubject', () => {
         role: UserRole.ADMIN,
         email: 'chef@chantia.fr',
         grant: { accesses: [] },
-        external: false,
+        external: false, externalRole: null,
       },
     });
 

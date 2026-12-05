@@ -118,3 +118,15 @@ export const COMPANY_PRIVILEGES: ReadonlySet<Permission> = new Set(
 export function carriesCompanyPrivilege(permissions: readonly Permission[]): boolean {
   return permissions.some((permission) => COMPANY_PRIVILEGES.has(permission));
 }
+
+/**
+ * Given only by an administrator, though held on a list of worksites like
+ * any: naming who signs for the client. A manager of accounts who could hand
+ * `measurement:sign` out could choose the client's signatory.
+ */
+export const ADMINISTRATOR_GRANTS: ReadonlySet<Permission> = new Set([Permission.MEASUREMENT_SIGN]);
+
+/** What only an administrator may put in a profile, or give: the company's privileges, and the client's signature. */
+export function grantedByAdministratorsOnly(permissions: readonly Permission[]): boolean {
+  return carriesCompanyPrivilege(permissions) || permissions.some((permission) => ADMINISTRATOR_GRANTS.has(permission));
+}
