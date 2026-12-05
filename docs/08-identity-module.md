@@ -404,7 +404,19 @@ MIN_PASSWORD_LENGTH=10
 ALLOW_SELF_REGISTRATION=false
 # Durée de vie d'une invitation, en secondes (défaut 604800 = 7 jours).
 INVITATION_TTL=604800
+
+# Développement local seulement : écrit aussi dans la console le code
+# d'invitation (#126), qui sans Brevo n'arrive dans aucune boîte. L'API refuse
+# de démarrer avec ce drapeau si NODE_ENV=production.
+INVITATION_CODE_TO_CONSOLE=false
+
+# Requêtes par lien d'invitation (aperçu, code, acceptations), par fenêtre.
+THROTTLE_INVITATION_LIMIT=30
+THROTTLE_INVITATION_TTL=900
 ```
+
+Le code d'invitation (#126) n'a pas de secret à lui : sa clé HMAC est dérivée de
+`JWT_ACCESS_SECRET` par HKDF. Changer ce secret annule les codes en cours (15 minutes).
 
 Pas de valeur par défaut pour le secret, volontairement : elle embarquerait une clé
 de signature publiquement connue en production. Sur Render, `render.yaml` la fait

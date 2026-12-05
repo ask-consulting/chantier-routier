@@ -227,6 +227,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
 
   async issueCode(
     invitationId: string,
+    tokenHash: string,
     codeHash: string,
     at: Date,
     limits: { perHour: number; perInvitation: number; ttlMs: number },
@@ -244,7 +245,8 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
     // Conditional on the count read: two requests at once send one code.
     const { count } = await this.prisma.invitation.updateMany({
-      where: { id: invitationId, codesSent: row.codesSent, acceptedAt: null, expiresAt: { gt: at } },
+      // The link it was asked through, still the row's: one resent meanwhile gets no code.
+      where: { id: invitationId, tokenHash, codesSent: row.codesSent, acceptedAt: null, expiresAt: { gt: at } },
       data: {
         codeHash,
         codeExpiresAt: new Date(at.getTime() + limits.ttlMs),
@@ -277,13 +279,30 @@ export class InvitationRepository implements InvitationRepositoryPort {
     });
   }
 
+  async mayReissue(invitationId: string, at: Date, perHour: number): Promise<boolean> {
+    const row = await this.prisma.invitation.findUnique({ where: { id: invitationId }, select: { reissuedAt: true } });
+    const recent = (row?.reissuedAt ?? []).filter((sent) => sent.getTime() > at.getTime() - 3_600_000);
+    return recent.length < perHour;
+  }
+
   async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.invitation.updateMany({
         where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
         // A new link, and no code yet: the one sent for the old link is void,
         // and the limits start over — an administrator vouched for it again.
-        data: { tokenHash, expiresAt, codeHash: null, codeExpiresAt: null, codeAttempts: 0, codesSent: 0, codeSentAt: [] },
+        data: {
+          tokenHash,
+          expiresAt,
+          codeHash: null,
+          codeExpiresAt: null,
+          codeAttempts: 0,
+          codesSent: 0,
+          codeSentAt: [],
+          // Counted, the last hour's: resending starts the code's limits over,
+          // so resending is limited itself.
+          reissuedAt: { push: at },
+        },
       });
       if (count !== 1) {
         return false;

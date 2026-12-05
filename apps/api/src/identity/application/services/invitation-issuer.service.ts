@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { SendNotificationCommand } from '@notification/application/commands/send-notification.command';
@@ -65,6 +65,20 @@ export interface IssueOptions {
  * `apps/api/eslint.config.mjs` and `docs/14` §5.2 — and it is now one file
  * instead of one handler, which is what keeps the exception from spreading.
  */
+/** A link resent too often this hour: 429, in the shape of a domain error. */
+function tooManyResends(): HttpException {
+  const message = 'This invitation was resent too often: try again in an hour';
+  return new HttpException(
+    {
+      message,
+      errors: [{ field: 'invitation', code: 'invitations.errors.tooManyResends', message }],
+      error: 'Too Many Requests',
+      statusCode: HttpStatus.TOO_MANY_REQUESTS,
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+}
+
 @Injectable()
 export class InvitationIssuer {
   constructor(
@@ -84,6 +98,7 @@ export class InvitationIssuer {
   }
 
   private readonly config: IdentityConfig;
+  private readonly logger = new Logger(InvitationIssuer.name);
 
   async issueFor(
     user: User,
@@ -98,6 +113,11 @@ export class InvitationIssuer {
     const token = this.tokenIssuer.issueInvitationToken();
     const now = new Date();
     if (options.replacing) {
+      // A resend starts the code's limits over (#126): resends are limited
+      // themselves, or the limits would be worth nothing.
+      if (!(await this.invitations.mayReissue(options.replacing, now, INVITATION_CODE.resendsPerHour))) {
+        throw tooManyResends();
+      }
       // The same row, so the list keeps one line per person — and its
       // `createdAt`, the date somebody was first invited. Rewritten only while
       // still pending: an invitation accepted a moment ago is never reopened.
@@ -162,13 +182,17 @@ export class InvitationIssuer {
       return;
     }
     const code = this.codes.issue();
-    const issued = await this.invitations.issueCode(invitation.id, this.codes.hash(invitation.id, code), new Date(), {
+    const issued = await this.invitations.issueCode(invitation.id, invitation.tokenHash, this.codes.hash(invitation.id, code), new Date(), {
       perHour: INVITATION_CODE.perHour,
       perInvitation: INVITATION_CODE.perInvitation,
       ttlMs: INVITATION_CODE.ttlMinutes * 60_000,
     });
     if (!issued) {
       return;
+    }
+    if (this.config.invitationCodeToConsole) {
+      // Local development only, never in production (see readCodeToConsole).
+      this.logger.warn(`[dev] invitation code for ${user.email}: ${code}`);
     }
     const organization = await this.organizations.findById(user.organizationId);
     this.notifications.executeDetached(

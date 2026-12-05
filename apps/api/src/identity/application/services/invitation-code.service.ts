@@ -14,6 +14,11 @@ export const INVITATION_CODE = {
   perHour: 3,
   /** Codes sent over the invitation's whole life: then an administrator resends it. */
   perInvitation: 10,
+  /** Wrong codes for one invited account, whatever its link — a resend does not start it over. */
+  perAccount: 20,
+  perAccountWindowMs: 24 * 3_600_000,
+  /** Resends of one invitation an hour: each one starts the code's own limits over. */
+  resendsPerHour: 5,
 } as const;
 
 /**

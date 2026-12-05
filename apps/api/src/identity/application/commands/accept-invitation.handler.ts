@@ -68,12 +68,13 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     if (!user) {
       throw new InvalidInvitationException();
     }
+    // The code sent to the invited address (#126): the link alone, which its
+    // sender holds too, accepts nothing — and learns nothing, not even that
+    // the account was deactivated. Before anything else about the account.
+    const codeHash = await checkInvitationCode(this.invitations, this.users, this.codes, invitation, user, command.code);
     if (!user.active) {
       throw new AccountDisabledException();
     }
-    // The code sent to the invited address (#126): the link alone, which its
-    // sender holds too, accepts nothing. Before the password is even looked at.
-    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation.id, command.code);
 
     const violations = checkPasswordPolicy(command.password, {
       minLength: this.config.minPasswordLength,

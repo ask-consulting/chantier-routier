@@ -59,6 +59,13 @@ export interface UserRepositoryPort {
    * person is never touched. An account they already have here: 409.
    */
   addAccount(user: User): Promise<User>;
+  /**
+   * One try on the account's allowance of wrong invitation codes (#126): at
+   * most `max` in `windowMs`, across every link and invitation it had. False
+   * when spent. Given back when the code was right.
+   */
+  spendAccountCodeTry(account: { id: string; organizationId: string }, at: Date, limits: { max: number; windowMs: number }): Promise<boolean>;
+  giveBackAccountCodeTry(account: { id: string; organizationId: string }): Promise<void>;
   /** The person's usable accounts in every company — for them to choose from, nothing else. */
   accountChoicesOf(personId: string): Promise<AccountChoice[]>;
   /**

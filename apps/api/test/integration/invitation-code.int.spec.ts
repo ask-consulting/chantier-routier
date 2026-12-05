@@ -135,6 +135,49 @@ describe('the code sent to an invited address', () => {
     );
   });
 
+  it('resending does not start the count over: 20 wrong codes for the account, then even the right one is refused', async () => {
+    const { organizationId, admin, invitee, issuer, accept, token, invitationId, mailbox } = await scene();
+    let link = token;
+    const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000');
+
+    // Four rounds of « resend, a code, five wrong tries »: 20 wrong codes.
+    for (let round = 0; round < 4; round += 1) {
+      if (round > 0) {
+        const resent = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
+        link = resent.invitationPath.split('/').pop()!;
+      }
+      await issuer.sendCode(link);
+      const code = codesSent(mailbox).at(-1)!.data.code!;
+      for (let attempt = 0; attempt < INVITATION_CODE.maxAttempts; attempt += 1) {
+        await expect(accept.execute(new AcceptInvitationCommand(link, wrongFor(code), 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+          InvalidInvitationCodeException,
+        );
+      }
+    }
+
+    // A fresh resend, a fresh code — and the right one: refused, the account's allowance is spent.
+    const last = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
+    link = last.invitationPath.split('/').pop()!;
+    await issuer.sendCode(link);
+    const right = codesSent(mailbox).at(-1)!.data.code!;
+    await expect(accept.execute(new AcceptInvitationCommand(link, right, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+      InvalidInvitationCodeException,
+    );
+    expect((await h.base.user.findUniqueOrThrow({ where: { id: invitee.id } })).codeFailures).toBe(INVITATION_CODE.perAccount);
+    expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
+  });
+
+  it('resends a link at most 5 times an hour', async () => {
+    const { organizationId, admin, invitee, issuer, invitationId } = await scene();
+
+    for (let i = 0; i < INVITATION_CODE.resendsPerHour; i += 1) {
+      await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
+    }
+    await expect(h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }))).rejects.toMatchObject({
+      status: 429,
+    });
+  });
+
   it('sends nothing for a dead link — and says nothing either: the caller never waits on it', async () => {
     const { issuer, mailbox } = await scene();
 
