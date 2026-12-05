@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, proposedQuantity } from './measurement-rules';
+
+describe('measurement rules', () => {
+  it('proposes what is done to the end, less what signed statements kept — to the thousandth', () => {
+    expect(proposedQuantity(1200, 800)).toBe(400);
+    expect(proposedQuantity(0.3, 0.1)).toBe(0.2);
+  });
+
+  it('proposes a negative quantity when an entry was cut after its period was signed', () => {
+    expect(proposedQuantity(750, 800)).toBe(-50);
+  });
+
+  it('asks why when a line parts from the proposal, or deducts', () => {
+    expect(lineNeedsNote(400, 400)).toBe(false);
+    expect(lineNeedsNote(0.1 + 0.2, 0.3)).toBe(false);
+    expect(lineNeedsNote(380, 400)).toBe(true);
+    expect(lineNeedsNote(-50, -50)).toBe(true);
+  });
+
+  it('never keeps less than nothing of an item, all statements together', () => {
+    expect(keepsAtLeastNothing(800, -50)).toBe(true);
+    expect(keepsAtLeastNothing(800, -800)).toBe(true);
+    expect(keepsAtLeastNothing(800, -800.001)).toBe(false);
+    expect(keepsAtLeastNothing(0, -1)).toBe(false);
+  });
+
+  it('starts a period the day after the last one, across a month and a year', () => {
+    const first = { worksiteStart: '2026-03-01', firstEntry: null, periodEnd: '2026-03-31' };
+    expect(nextPeriodStart('2026-03-31', first)).toBe('2026-04-01');
+    expect(nextPeriodStart('2026-12-31', first)).toBe('2027-01-01');
+    expect(nextPeriodStart('2028-02-28', first)).toBe('2028-02-29');
+  });
+
+  it('starts the first with the worksite, else its first entry, else its own last day', () => {
+    expect(nextPeriodStart(null, { worksiteStart: '2026-03-01', firstEntry: '2026-03-04', periodEnd: '2026-03-31' })).toBe('2026-03-01');
+    expect(nextPeriodStart(null, { worksiteStart: null, firstEntry: '2026-03-04', periodEnd: '2026-03-31' })).toBe('2026-03-04');
+    expect(nextPeriodStart(null, { worksiteStart: null, firstEntry: null, periodEnd: '2026-03-31' })).toBe('2026-03-31');
+  });
+});

@@ -1119,7 +1119,8 @@
       "accounts": "Comptes et entreprise",
       "documents": "Documents et photos",
       "contract": "Marché et bordereau",
-      "planLibrary": "Bibliothèque de plans"
+      "planLibrary": "Bibliothèque de plans",
+      "measurements": "Métrés et attachements"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1158,7 +1159,10 @@
       "contract_read": "Voir le bordereau (sans les prix)",
       "contract_manage": "Gérer le bordereau et ses liens aux tâches",
       "quantity_record": "Saisir les quantités faites",
-      "quantity_correct": "Corriger ou annuler les quantités saisies"
+      "quantity_correct": "Corriger ou annuler les quantités saisies",
+      "measurement_read": "Voir les attachements (quantités, sans prix)",
+      "measurement_manage": "Préparer, ajuster et soumettre les attachements",
+      "measurement_sign": "Viser les attachements pour le client (maître d'œuvre)"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",

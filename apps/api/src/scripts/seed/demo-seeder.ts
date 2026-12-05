@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
   BASE_PROFILES,
+  PRESET_PROFILES,
   baseProfileFor,
   HOURS_PER_DAY,
   Locale,
@@ -148,6 +149,16 @@ async function seedAccesses(prisma: PrismaClient, data: DemoData): Promise<void>
       permissions: [...profile.permissions],
       isAdmin: profile.key === UserRole.ADMIN,
       baseKey: profile.key,
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.accessProfile.createMany({
+    data: PRESET_PROFILES.map((profile) => ({
+      organizationId: DEMO_ORGANIZATION_ID,
+      name: profile.name,
+      description: profile.description,
+      permissions: [...profile.permissions],
+      presetKey: profile.key,
     })),
     skipDuplicates: true,
   });

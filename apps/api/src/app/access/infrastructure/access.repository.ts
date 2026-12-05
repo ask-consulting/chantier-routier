@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   BASE_PROFILES,
+  PRESET_PROFILES,
   baseProfileFor,
   COMPANY_PRIVILEGES,
   externalGrant,
@@ -321,6 +322,18 @@ export class AccessRepository implements AccessRepositoryPort {
         permissions: [...profile.permissions],
         isAdmin: profile.key === UserRole.ADMIN,
         baseKey: profile.key,
+      })),
+      skipDuplicates: true,
+    });
+    // Found again by key: a company that renamed it is not given a second one,
+    // and one that named another profile so keeps its own.
+    await (tx ?? this.prisma).accessProfile.createMany({
+      data: PRESET_PROFILES.map((profile) => ({
+        organizationId,
+        name: profile.name,
+        description: profile.description,
+        permissions: [...profile.permissions],
+        presetKey: profile.key,
       })),
       skipDuplicates: true,
     });

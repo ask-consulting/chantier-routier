@@ -34,6 +34,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.CONTRACT_MANAGE,
     Permission.QUANTITY_RECORD,
     Permission.QUANTITY_CORRECT,
+    // Draws the statements up; signing them is the client's side.
+    Permission.MEASUREMENT_READ,
+    Permission.MEASUREMENT_MANAGE,
     Permission.EQUIPMENT_READ,
     Permission.EQUIPMENT_MANAGE,
     Permission.MATERIAL_READ,

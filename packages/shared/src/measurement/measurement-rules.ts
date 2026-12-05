@@ -1,0 +1,45 @@
+/**
+ * The rules of measurement statements (attachements, docs/02 §3.14) — pure,
+ * so the API and the screens agree. Quantities are kept to the thousandth.
+ */
+
+const thousandths = (value: number): number => Math.round(value * 1000);
+const fromThousandths = (value: number): number => value / 1000;
+
+/**
+ * What the entries propose for an item: everything done to the period's end,
+ * less what signed statements already kept. A cumulative, not a sum over the
+ * period: an entry corrected after its period was signed shows here, by
+ * itself, without reopening the signed one — and may make it negative.
+ */
+export function proposedQuantity(doneToEnd: number, keptBySigned: number): number {
+  return fromThousandths(thousandths(doneToEnd) - thousandths(keptBySigned));
+}
+
+/** A line says why when it parts from the proposal, or deducts. */
+export function lineNeedsNote(quantity: number, proposed: number): boolean {
+  return thousandths(quantity) !== thousandths(proposed) || quantity < 0;
+}
+
+/** What signed statements and this one keep of an item, together, never below 0. */
+export function keepsAtLeastNothing(keptBySigned: number, quantity: number): boolean {
+  return thousandths(keptBySigned) + thousandths(quantity) >= 0;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Where the next statement starts: the day after the last one ends, so that
+ * periods follow one another with no gap and no overlap. The first starts
+ * with the worksite, or with its first entry when it has no start date, or
+ * on its own last day.
+ */
+export function nextPeriodStart(
+  lastEnd: string | null,
+  first: { worksiteStart: string | null; firstEntry: string | null; periodEnd: string },
+): string {
+  if (lastEnd !== null) {
+    return new Date(Date.parse(`${lastEnd}T00:00:00.000Z`) + DAY_MS).toISOString().slice(0, 10);
+  }
+  return first.worksiteStart ?? first.firstEntry ?? first.periodEnd;
+}

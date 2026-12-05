@@ -48,6 +48,19 @@ export enum Permission {
    * kept with what it said before. The site manager's, as for the roll call.
    */
   QUANTITY_CORRECT = 'quantity:correct',
+  /**
+   * The worksite's measurement statements (attachements): what was agreed
+   * done over each period, item by item — quantities, never money.
+   */
+  MEASUREMENT_READ = 'measurement:read',
+  /** Draw a statement up, adjust its lines with a reason, submit it, take it back. */
+  MEASUREMENT_MANAGE = 'measurement:manage',
+  /**
+   * Sign a submitted statement for the client: the engineer's (maître
+   * d'œuvre), an outside account — never the company's own staff, whose
+   * signature would mean nothing.
+   */
+  MEASUREMENT_SIGN = 'measurement:sign',
 
   /**
    * The fleet: machines owned, leased or hired. Their money — price, payments,
