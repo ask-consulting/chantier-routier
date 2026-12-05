@@ -255,11 +255,15 @@ describe('InvitationRepository, the rest of the port', () => {
     expect(where.expiresAt.gt).toBeInstanceOf(Date);
   });
 
-  it('purges what can no longer be used, and says how many', async () => {
+  it('purges what can no longer be used as of its own clock, and says how many', async () => {
     const harness = setup();
     const before = new Date('2026-09-02T10:00:00Z');
-
-    expect(await harness.repository.deleteExpired(before)).toBe(3);
+    vi.useFakeTimers({ now: before, toFake: ['Date'] });
+    try {
+      expect(await harness.repository.deleteExpired()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(harness.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: before } } });
     // And the wrong-code counts (#126) whose window and last reset are both a day gone.
     const [sql, ...values] = harness.swept.mock.calls[0] as [TemplateStringsArray, ...unknown[]];

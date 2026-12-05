@@ -284,7 +284,7 @@ describe('the code sent to an invited address', () => {
       ],
     });
 
-    await h.invitations.deleteExpired(now);
+    await h.invitations.deleteExpired();
 
     const left = await h.base.invitationCodeFailure.findMany({ where: { organizationId }, select: { addressKey: true } });
     expect(left.map((row) => row.addressKey).sort()).toEqual([rows.counting, rows.resetToday].sort());

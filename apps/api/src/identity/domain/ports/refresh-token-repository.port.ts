@@ -13,8 +13,11 @@ export interface RefreshTokenRepositoryPort {
    * change, and on refresh-token reuse detection.
    */
   revokeAllForUser(userId: string, at?: Date): Promise<void>;
-  /** Housekeeping: drops rows that can no longer be used. */
-  deleteExpired(before?: Date): Promise<number>;
+  /**
+   * Housekeeping: drops rows that can no longer be used, as of now. No date
+   * is taken: a caller passing one ahead of time could sweep what still counts.
+   */
+  deleteExpired(): Promise<number>;
 }
 
 export const REFRESH_TOKEN_REPOSITORY_PORT = Symbol('RefreshTokenRepositoryPort');
