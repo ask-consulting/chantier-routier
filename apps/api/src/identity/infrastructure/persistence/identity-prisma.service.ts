@@ -177,34 +177,6 @@ export class IdentityPrismaService {
       : db.$executeRaw`UPDATE "identity"."app_users" SET "last_used_at" = ${at} WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid`;
   }
 
-  /**
-   * Takes one try on an invited account's code allowance (#126) — at most
-   * `max` wrong codes in `windowMs`, whatever link or invitation they came
-   * through, so that resending cannot start the count over. Raw SQL: one
-   * statement decides and counts, and the account's version does not move.
-   * False when the allowance is spent.
-   */
-  async spendAccountCodeTry(
-    account: { id: string; organizationId: string },
-    at: Date,
-    limits: { max: number; windowMs: number },
-  ): Promise<boolean> {
-    const cut = new Date(at.getTime() - limits.windowMs);
-    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
-      UPDATE "identity"."app_users"
-      SET "code_failures" = CASE WHEN "code_failures_since" IS NULL OR "code_failures_since" < ${cut} THEN 1 ELSE "code_failures" + 1 END,
-          "code_failures_since" = CASE WHEN "code_failures_since" IS NULL OR "code_failures_since" < ${cut} THEN ${at} ELSE "code_failures_since" END
-      WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid
-        AND ("code_failures_since" IS NULL OR "code_failures_since" < ${cut} OR "code_failures" < ${limits.max})
-      RETURNING "id"::text AS "id"`;
-    return rows.length === 1;
-  }
-
-  /** The try given back: the code was right. */
-  async giveBackAccountCodeTry(account: { id: string; organizationId: string }): Promise<void> {
-    await this.prisma.$executeRaw`UPDATE "identity"."app_users" SET "code_failures" = GREATEST("code_failures" - 1, 0) WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid`;
-  }
-
   /** The person an account belongs to, whatever company asks — an id, nothing else. */
   async personIdOfAccount(accountId: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ personId: string }[]>`SELECT "person_id"::text AS "personId" FROM "identity"."app_users" WHERE "id" = ${accountId}::uuid`;

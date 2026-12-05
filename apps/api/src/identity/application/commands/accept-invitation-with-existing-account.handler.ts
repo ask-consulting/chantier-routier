@@ -64,7 +64,7 @@ export class AcceptInvitationWithExistingAccountHandler
     }
     // The code sent to the invited address (#126), before the password: the
     // link alone, which its sender holds too, accepts nothing and tells nothing.
-    const codeHash = await checkInvitationCode(this.invitations, this.users, this.codes, invitation, user, command.code);
+    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation, user.email, command.code);
     // A person with no password yet answers exactly as a wrong password does,
     // at the same cost: the inviting company holds this link too, and must not
     // learn from it whether the person signs in elsewhere.

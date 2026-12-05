@@ -6,7 +6,11 @@ import { AcceptInvitationCommand } from '../../src/identity/application/commands
 import { AcceptInvitationHandler } from '../../src/identity/application/commands/accept-invitation.handler';
 import { INVITATION_CODE, InvitationCodes } from '../../src/identity/application/services/invitation-code.service';
 import { InvitationIssuer } from '../../src/identity/application/services/invitation-issuer.service';
-import { InvalidInvitationCodeException } from '../../src/identity/domain/exceptions/identity.exceptions';
+import { ResetInvitationCodeTriesCommand } from '../../src/identity/application/commands/reset-invitation-code-tries.command';
+import { ResetInvitationCodeTriesHandler } from '../../src/identity/application/commands/reset-invitation-code-tries.handler';
+import { AdministratorsOnlyException } from '../../src/app/access/domain/access.exceptions';
+import { User } from '../../src/identity/domain/entities/user.entity';
+import { InvalidInvitationCodeException, TooManyInvitationCodeTriesException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { atOnce, harness } from './harness';
 
 /**
@@ -135,17 +139,25 @@ describe('the code sent to an invited address', () => {
     );
   });
 
-  it('resending does not start the count over: 20 wrong codes for the account, then even the right one is refused', async () => {
-    const { organizationId, admin, invitee, issuer, accept, token, invitationId, mailbox } = await scene();
-    let link = token;
+  it('neither resending nor deleting and inviting again starts the count over: 20 wrong codes per address, then even the right one is refused', async () => {
+    const { organizationId, admin, invitee, issuer, accept, mailbox } = await scene();
+    const email = invitee.email;
     const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000');
+    let account = invitee;
 
-    // Four rounds of « resend, a code, five wrong tries »: 20 wrong codes.
+    // Four rounds: the even ones resend, the odd ones delete the account and invite the address again.
     for (let round = 0; round < 4; round += 1) {
-      if (round > 0) {
-        const resent = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
-        link = resent.invitationPath.split('/').pop()!;
+      if (round % 2 === 1) {
+        await h.as(organizationId, () => h.users.delete(account.id));
+        account = await h.as(organizationId, () =>
+          h.users.save(User.create({ id: randomUUID(), organizationId, email, firstName: 'Encore', lastName: 'Invité', role: UserRole.FOREMAN })),
+        );
       }
+      const pending = await h.base.invitation.findFirst({ where: { userId: account.id, acceptedAt: null } });
+      const handed = await h.as(organizationId, () =>
+        issuer.issueFor(account, admin.id, pending ? { replacing: pending.id } : {}),
+      );
+      const link = handed.invitationPath.split('/').pop()!;
       await issuer.sendCode(link);
       const code = codesSent(mailbox).at(-1)!.data.code!;
       for (let attempt = 0; attempt < INVITATION_CODE.maxAttempts; attempt += 1) {
@@ -155,16 +167,54 @@ describe('the code sent to an invited address', () => {
       }
     }
 
-    // A fresh resend, a fresh code — and the right one: refused, the account's allowance is spent.
-    const last = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
-    link = last.invitationPath.split('/').pop()!;
+    // Deleted and invited once more, a fresh code — and the right one: refused, the address's allowance is spent.
+    await h.as(organizationId, () => h.users.delete(account.id));
+    account = await h.as(organizationId, () =>
+      h.users.save(User.create({ id: randomUUID(), organizationId, email, firstName: 'Dernier', lastName: 'Essai', role: UserRole.FOREMAN })),
+    );
+    const last = await h.as(organizationId, () => issuer.issueFor(account, admin.id));
+    const link = last.invitationPath.split('/').pop()!;
     await issuer.sendCode(link);
     const right = codesSent(mailbox).at(-1)!.data.code!;
     await expect(accept.execute(new AcceptInvitationCommand(link, right, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+      TooManyInvitationCodeTriesException,
+    );
+    const counted = await h.base.invitationCodeFailure.findUniqueOrThrow({ where: { addressKey: CODES.addressKey(email) } });
+    expect(counted.failures).toBe(INVITATION_CODE.perAddress);
+    // Keyed by the address's HMAC, never the address.
+    expect(counted.addressKey).not.toContain(email.split('@')[0]);
+  });
+
+  it('counts nothing against the address without a live code — holding the link locks nobody out', async () => {
+    const { invitee, accept, token } = await scene();
+
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await expect(accept.execute(new AcceptInvitationCommand(token, '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+        InvalidInvitationCodeException,
+      );
+    }
+    expect(await h.base.invitationCodeFailure.findUnique({ where: { addressKey: CODES.addressKey(invitee.email) } })).toBeNull();
+  });
+
+  it('lets an administrator clear the address once a day — and nobody else', async () => {
+    const { organizationId, admin, invitee, issuer, accept, token, invitationId, mailbox } = await scene();
+    await issuer.sendCode(token);
+    const code = codesSent(mailbox)[0]!.data.code!;
+    await expect(accept.execute(new AcceptInvitationCommand(token, code === '000000' ? '111111' : '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
     );
-    expect((await h.base.user.findUniqueOrThrow({ where: { id: invitee.id } })).codeFailures).toBe(INVITATION_CODE.perAccount);
-    expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
+    const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
+
+    await h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, admin.id)));
+    expect((await h.base.invitationCodeFailure.findUniqueOrThrow({ where: { addressKey: CODES.addressKey(invitee.email) } })).failures).toBe(0);
+    // Once a day.
+    await expect(h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, admin.id)))).rejects.toMatchObject({
+      status: 429,
+    });
+    // Not by anyone who is not an administrator — here, the invited account itself.
+    await expect(
+      h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, invitee.id))),
+    ).rejects.toBeInstanceOf(AdministratorsOnlyException);
   });
 
   it('resends a link at most 5 times an hour', async () => {

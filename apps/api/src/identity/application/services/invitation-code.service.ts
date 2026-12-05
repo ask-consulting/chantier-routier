@@ -14,9 +14,11 @@ export const INVITATION_CODE = {
   perHour: 3,
   /** Codes sent over the invitation's whole life: then an administrator resends it. */
   perInvitation: 10,
-  /** Wrong codes for one invited account, whatever its link — a resend does not start it over. */
-  perAccount: 20,
-  perAccountWindowMs: 24 * 3_600_000,
+  /** Wrong codes for one invited address, whatever its link, account or company. */
+  perAddress: 20,
+  perAddressWindowMs: 24 * 3_600_000,
+  /** An administrator may clear an address's wrong codes once a day. */
+  resetIntervalMs: 24 * 3_600_000,
   /** Resends of one invitation an hour: each one starts the code's own limits over. */
   resendsPerHour: 5,
 } as const;
@@ -27,8 +29,8 @@ export const INVITATION_CODE = {
  * code's key says nothing of the JWT's. Rotating the JWT secret voids the codes
  * in flight: at 15 minutes, acceptable.
  */
-export function deriveInvitationCodeKey(jwtSecret: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', jwtSecret, Buffer.alloc(0), 'chantia/invitation-code', 32));
+export function deriveInvitationCodeKey(jwtSecret: string, label = 'chantia/invitation-code'): Buffer {
+  return Buffer.from(hkdfSync('sha256', jwtSecret, Buffer.alloc(0), label, 32));
 }
 
 /**
@@ -40,9 +42,21 @@ export function deriveInvitationCodeKey(jwtSecret: string): Buffer {
 @Injectable()
 export class InvitationCodes {
   private readonly key: Buffer;
+  /** Its own key, by its own label: an address's key says nothing of a code's. */
+  private readonly addressKeyKey: Buffer;
 
   constructor(config: ConfigService) {
-    this.key = deriveInvitationCodeKey(config.getOrThrow<IdentityConfig>('identity').accessTokenSecret);
+    const secret = config.getOrThrow<IdentityConfig>('identity').accessTokenSecret;
+    this.key = deriveInvitationCodeKey(secret);
+    this.addressKeyKey = deriveInvitationCodeKey(secret, 'chantia/invitation-address');
+  }
+
+  /**
+   * What the wrong codes of an invited address are counted under: an HMAC of
+   * the address, trimmed and lower-cased — never the address itself.
+   */
+  addressKey(email: string): string {
+    return createHmac('sha256', this.addressKeyKey).update(email.trim().toLowerCase()).digest('hex');
   }
 
   /** A fresh code: 6 digits, leading zeros kept. */

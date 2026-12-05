@@ -144,7 +144,16 @@ describe('readCodeToConsole — the invitation code in the console, for local de
     expect(readCodeToConsole({ NODE_ENV: 'development', INVITATION_CODE_TO_CONSOLE: 'true' })).toBe(true);
   });
 
-  it('refuses to start in production with it: a credential in a log', () => {
-    expect(() => readCodeToConsole({ NODE_ENV: 'production', INVITATION_CODE_TO_CONSOLE: 'true' })).toThrow(/never in production/);
+  it('writes it in the tests too', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'test', INVITATION_CODE_TO_CONSOLE: 'true' })).toBe(true);
+  });
+
+  it.each([
+    ['in production', { NODE_ENV: 'production' }],
+    ['with NODE_ENV unset — not assumed local', {}],
+    ['on a staging environment', { NODE_ENV: 'staging' }],
+    ['with real mail (Brevo), even locally', { NODE_ENV: 'development', EMAIL_PROVIDER: 'brevo' }],
+  ])('refuses to start %s: a credential in a log', (_label, env) => {
+    expect(() => readCodeToConsole({ ...env, INVITATION_CODE_TO_CONSOLE: 'true' })).toThrow(/only with NODE_ENV=development or test/);
   });
 });
