@@ -53,6 +53,8 @@ const share: ITaskContractItem = {
   label: item.label,
   unit: 'm3',
   plannedQuantity: 200,
+  plannedPkStartM: null,
+  plannedPkEndM: null,
   done: 230,
 };
 const entry: IQuantityEntry = {
