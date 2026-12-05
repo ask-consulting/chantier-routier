@@ -99,6 +99,12 @@ describe('InviteUserHandler and accesses', () => {
     expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: true, externalRole: ExternalRole.ENGINEER });
     expect(user).toMatchObject({ externalRole: ExternalRole.ENGINEER, role: UserRole.WORKER, workerId: null });
     expect(user.kind).toBe(UserKind.EXTERNAL);
+    // Naming the engineer is asked of the administrators' rule, like any role that opens more (4b).
+    expect(access.assertMayManage).toHaveBeenCalledWith('me', null, {
+      role: undefined,
+      accesses: ACCESSES,
+      externalRole: ExternalRole.ENGINEER,
+    });
   });
 
   it('refuses an outside party without accesses, before the account exists', async () => {
@@ -122,13 +128,21 @@ describe('InviteUserHandler and accesses', () => {
     await expect(
       handler.execute(new InviteUserCommand('org', { ...data, role: UserRole.ADMIN }, 'secretary')),
     ).rejects.toThrow('administrators only');
-    expect(access.assertMayManage).toHaveBeenCalledWith('secretary', null, { role: UserRole.ADMIN, accesses: undefined });
+    expect(access.assertMayManage).toHaveBeenCalledWith('secretary', null, {
+      role: UserRole.ADMIN,
+      accesses: undefined,
+      externalRole: null,
+    });
     expect(users.save).not.toHaveBeenCalled();
 
     await expect(
       handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'secretary')),
     ).rejects.toThrow('administrators only');
-    expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, { role: UserRole.WORKER, accesses: ACCESSES });
+    expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, {
+      role: UserRole.WORKER,
+      accesses: ACCESSES,
+      externalRole: null,
+    });
     expect(users.save).not.toHaveBeenCalled();
   });
 

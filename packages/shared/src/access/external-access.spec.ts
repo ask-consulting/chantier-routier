@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
 import { grantAllows } from './access-grant';
-import { EXTERNAL_PERMISSIONS, ExternalRole, externalGrant, externalPermissionsFor, permissionsBeyondExternal } from './external-access';
+import {
+  EXTERNAL_PERMISSIONS,
+  externalGrant,
+  externalPermissionsFor,
+  ExternalRole,
+  externalRoleGrantedByAdministratorsOnly,
+  permissionsBeyondExternal,
+} from './external-access';
 import { PRESET_PROFILES } from './access-grant';
 import { grantedByAdministratorsOnly } from './permission-catalog';
 
@@ -71,5 +78,14 @@ describe('the boundary of an outside account', () => {
     expect(grantedByAdministratorsOnly([Permission.MEASUREMENT_SIGN])).toBe(true);
     expect(grantedByAdministratorsOnly([Permission.USER_MANAGE])).toBe(true);
     expect(grantedByAdministratorsOnly([Permission.MEASUREMENT_READ, Permission.MEASUREMENT_MANAGE])).toBe(false);
+  });
+});
+
+describe('externalRoleGrantedByAdministratorsOnly (4b)', () => {
+  it('is the engineer’s role alone: the one that opens more than the common boundary', () => {
+    expect(externalRoleGrantedByAdministratorsOnly(ExternalRole.ENGINEER)).toBe(true);
+    for (const role of [ExternalRole.OWNER, ExternalRole.INSPECTOR, ExternalRole.LABORATORY, null, undefined]) {
+      expect(externalRoleGrantedByAdministratorsOnly(role)).toBe(false);
+    }
   });
 });

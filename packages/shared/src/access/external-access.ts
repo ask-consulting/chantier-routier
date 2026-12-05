@@ -49,6 +49,16 @@ export const EXTERNAL_PERMISSIONS_BY_ROLE: Readonly<Record<ExternalRole, Readonl
   [ExternalRole.LABORATORY]: new Set(),
 };
 
+/**
+ * Whether naming an outside party to this role is an administrator's to do:
+ * a role that opens more than the common boundary (4b: the engineer's, with
+ * the measurements). Given by an account manager, it would let them open
+ * what no administrator chose.
+ */
+export function externalRoleGrantedByAdministratorsOnly(role: ExternalRole | null | undefined): boolean {
+  return role != null && EXTERNAL_PERMISSIONS_BY_ROLE[role].size > 0;
+}
+
 /** Everything an outside party in that role may hold; no role known, the common boundary alone. */
 export function externalPermissionsFor(role: ExternalRole | null): ReadonlySet<Permission> {
   const own = role ? EXTERNAL_PERMISSIONS_BY_ROLE[role] : undefined;

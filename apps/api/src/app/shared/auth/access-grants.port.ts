@@ -91,7 +91,8 @@ export interface AccessSync {
   assertMayManage(
     actorId: string,
     targetId: string | null,
-    grants?: { role?: UserRole; accesses?: readonly IUserAccess[] },
+    /** `externalRole`: an outside role that opens more than the common boundary is an administrator's to give. */
+    grants?: { role?: UserRole; accesses?: readonly IUserAccess[]; externalRole?: ExternalRole | null },
     /** Read inside this transaction — under the lock — when given. */
     tx?: Transaction,
   ): Promise<void>;

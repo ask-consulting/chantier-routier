@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   baseProfileFor,
   carriesCompanyPrivilege,
+  externalRoleGrantedByAdministratorsOnly,
   grantedByAdministratorsOnly,
   IAccessGrant,
   IAccessProfile,
@@ -98,7 +99,7 @@ export class AccessService implements AccessGrants, AccessSync {
   async assertMayManage(
     actorId: string,
     targetId: string | null,
-    grants: { role?: UserRole; accesses?: readonly IUserAccess[] } = {},
+    grants: { role?: UserRole; accesses?: readonly IUserAccess[]; externalRole?: ExternalRole | null } = {},
     tx?: Transaction,
   ): Promise<void> {
     // The administrator's profile, or one that changes the company: an
@@ -115,7 +116,9 @@ export class AccessService implements AccessGrants, AccessSync {
     const role = grants.role ? baseProfileFor(grants.role) : null;
     const makesAdministrator =
       (role !== null && (grants.role === UserRole.ADMIN || grantedByAdministratorsOnly(role.permissions))) ||
-      (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
+      (grants.accesses ?? []).some((access) => privileged.has(access.profileId)) ||
+      // The engineer's role: an administrator names who signs for the client.
+      externalRoleGrantedByAdministratorsOnly(grants.externalRole);
     const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
       return;

@@ -83,11 +83,13 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     if (external && !data.accesses?.length) {
       throw new ExternalWithoutAccessException();
     }
-    // Making an administrator — by role or by profile — is an administrator's to do.
-    // An outside party's role is ignored (it gets none); its accesses are checked below.
+    // Making an administrator — by role or by profile — is an administrator's to do;
+    // so is naming the engineer, whose role opens the measurements (4b).
+    // An outside party's staff role is ignored (it gets none); its accesses are checked below.
     await this.access.assertMayManage(invitedById, null, {
       role: external ? undefined : data.role,
       accesses: data.accesses,
+      externalRole: data.externalRole ?? null,
     });
     // A worker of this company, or none: another company's id reads as unknown.
     // An outside party gets no worker at all, whatever was sent.

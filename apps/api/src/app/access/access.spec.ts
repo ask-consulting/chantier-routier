@@ -1079,6 +1079,18 @@ describe('profiles and accesses, the rules', () => {
       );
     });
 
+    it('lets only an administrator name an outside party to a role that opens more — the engineer’s (4b)', async () => {
+      // Holds no administrator's profile; « me » does.
+      await expect(service.assertMayManage('sec', null, { externalRole: ExternalRole.ENGINEER })).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      // A role that opens nothing more is an account manager's to give.
+      for (const role of [ExternalRole.OWNER, ExternalRole.INSPECTOR, ExternalRole.LABORATORY, null]) {
+        await expect(service.assertMayManage('sec', null, { externalRole: role })).resolves.toBeUndefined();
+      }
+      await expect(service.assertMayManage('me', null, { externalRole: ExternalRole.ENGINEER })).resolves.toBeUndefined();
+    });
+
     it('lets only an administrator manage an administrator, or make one', async () => {
       const secretary = { id: 'sec', organizationId: 'org' };
       holders.add('u');
