@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MeasurementStatus, Permission, PRESET_PROFILES, SignatureMode, UserRole } from '@chantia/shared';
 import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
@@ -280,5 +282,38 @@ describe('measurement statements, on a real database', () => {
     const named = await h.base.accessProfile.findMany({ where: { organizationId: other, name: "Maître d'œuvre" } });
     expect(named).toHaveLength(1);
     expect(named[0]).toMatchObject({ presetKey: null, permissions: [Permission.WORKSITE_READ] });
+  });
+
+  it('adds to the base project-lead profile the measurement rights it lacks — once each, whatever it already holds', async () => {
+    const migration = readFileSync(join(__dirname, '../../prisma/migrations/20261209090000_measurement_statements/migration.sql'), 'utf8');
+    const update = migration.slice(migration.lastIndexOf('UPDATE "public"."access_profiles"'));
+    const profiles = async (...held: string[][]) => {
+      const ids: string[] = [];
+      for (const permissions of held) {
+        const organizationId = randomUUID();
+        await h.base.organization.create({ data: { id: organizationId, name: `Test ${organizationId.slice(0, 8)}` } });
+        const row = await h.base.accessProfile.create({ data: { organizationId, name: 'Chef de projet', permissions, baseKey: 'site_manager' } });
+        ids.push(row.id);
+      }
+      return ids;
+    };
+    const [none, readOnly, manageOnly, both] = await profiles(
+      ['worksite:read'],
+      ['worksite:read', 'measurement:read'],
+      ['measurement:manage', 'worksite:read'],
+      ['measurement:read', 'measurement:manage'],
+    );
+    const before = (await h.base.accessProfile.findUniqueOrThrow({ where: { id: both! } })).updatedAt;
+
+    // Twice: a migration run again changes nothing more.
+    await h.base.$executeRawUnsafe(update);
+    await h.base.$executeRawUnsafe(update);
+
+    const held = async (id: string) => (await h.base.accessProfile.findUniqueOrThrow({ where: { id } })).permissions;
+    expect(await held(none!)).toEqual(['worksite:read', 'measurement:read', 'measurement:manage']);
+    expect(await held(readOnly!)).toEqual(['worksite:read', 'measurement:read', 'measurement:manage']);
+    expect(await held(manageOnly!)).toEqual(['measurement:manage', 'worksite:read', 'measurement:read']);
+    expect(await held(both!)).toEqual(['measurement:read', 'measurement:manage']);
+    expect((await h.base.accessProfile.findUniqueOrThrow({ where: { id: both! } })).updatedAt).toEqual(before);
   });
 });

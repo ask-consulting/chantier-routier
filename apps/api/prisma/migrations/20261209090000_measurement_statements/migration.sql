@@ -146,7 +146,13 @@ SELECT o."id", 'Maître d''œuvre', 'Lit le chantier et ses attachements, et les
 FROM "identity"."organizations" o
 ON CONFLICT DO NOTHING;
 
--- The base profile gets what ROLE_PERMISSIONS now gives its role.
+-- The base profile gets what ROLE_PERMISSIONS now gives its role: each
+-- permission it lacks, once, after those it has — one already added by hand
+-- is not doubled, and does not keep the other from being added.
 UPDATE "public"."access_profiles"
-SET "permissions" = "permissions" || ARRAY['measurement:read', 'measurement:manage']::TEXT[], "updated_at" = CURRENT_TIMESTAMP
-WHERE "base_key" = 'site_manager' AND NOT ("permissions" && ARRAY['measurement:read', 'measurement:manage']::TEXT[]);
+SET "permissions" = "permissions" || ARRAY(
+        SELECT p FROM unnest(ARRAY['measurement:read', 'measurement:manage']::TEXT[]) WITH ORDINALITY AS wanted(p, n)
+        WHERE NOT (p = ANY ("permissions")) ORDER BY n
+    ),
+    "updated_at" = CURRENT_TIMESTAMP
+WHERE "base_key" = 'site_manager' AND NOT ("permissions" @> ARRAY['measurement:read', 'measurement:manage']::TEXT[]);
