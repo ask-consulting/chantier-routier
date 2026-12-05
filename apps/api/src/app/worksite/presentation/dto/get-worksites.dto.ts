@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { WorksiteStatus } from '@chantia/shared';
+import { PageNumber } from '@shared/validation/page-number';
 
 /**
  * The columns a caller may sort by.
@@ -28,11 +29,7 @@ export const WORKSITE_SORT_FIELDS = [
 export const BUDGET_SORT_FIELDS: readonly string[] = ['totalBudget'];
 
 export class GetWorksitesDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, default: 20 })

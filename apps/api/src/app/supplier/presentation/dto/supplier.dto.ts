@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { ICreateSupplier, ISupplier } from '@chantia/shared';
 import { Supplier } from '../../domain/entities/supplier.entity';
+import { PageNumber } from '@shared/validation/page-number';
 
 /** Same loose shape as a client's contact: for a human to dial. */
 const PHONE = /^[0-9+().\s-]{6,30}$/;
@@ -49,11 +50,7 @@ export class UpdateSupplierDto extends PartialType(CreateSupplierDto) {}
 export const SUPPLIER_SORT_FIELDS = ['name', 'createdAt'] as const;
 
 export class GetSuppliersDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, default: 20 })

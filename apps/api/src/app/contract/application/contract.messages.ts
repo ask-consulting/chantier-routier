@@ -65,6 +65,7 @@ export class RecordQuantityCommand {
 
 export class GetLinearViewQuery {
   constructor(
+    readonly organizationId: string,
     readonly worksiteId: string,
     readonly page: number,
     readonly limit: number,

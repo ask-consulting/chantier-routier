@@ -5,8 +5,8 @@ import {
   WorksiteStatus,
   extentOf,
   ILinearView,
-  IPkEntry,
-  layerProgress,
+  IPkStretch,
+  layerProgressOf,
   pkStretch,
   ICreateContractItem,
   IContractItem,
@@ -607,7 +607,7 @@ export class ContractRepository implements ContractPort {
     });
   }
 
-  async linearView(worksiteId: string, page: number, limit: number): Promise<ILinearView> {
+  async linearView(organizationId: string, worksiteId: string, page: number, limit: number): Promise<ILinearView> {
     const where = { task: { worksiteId }, contractItem: { deletedAt: null } };
     const [total, rows, planned, recorded] = await Promise.all([
       this.prisma.taskContractItem.count({ where }),
@@ -634,19 +634,10 @@ export class ContractRepository implements ContractPort {
         _max: { pkEndM: true },
       }),
     ]);
-    const entries =
-      rows.length === 0
-        ? []
-        : await this.prisma.quantityEntry.findMany({
-            where: { taskContractItemId: { in: rows.map((row) => row.id) } },
-            select: { taskContractItemId: true, quantity: true, pkStartM: true, pkEndM: true },
-          });
-    const byShare = new Map<string, IPkEntry[]>();
-    for (const entry of entries) {
-      const list = byShare.get(entry.taskContractItemId) ?? [];
-      list.push({ quantity: entry.quantity.toNumber(), pkStartM: entry.pkStartM, pkEndM: entry.pkEndM });
-      byShare.set(entry.taskContractItemId, list);
-    }
+    const { done, withoutPk } = await this.doneByLayer(
+      organizationId,
+      rows.map((row) => row.id),
+    );
     return {
       worksiteId,
       extent: extentOf([
@@ -661,12 +652,72 @@ export class ContractRepository implements ContractPort {
         number: row.contractItem.number,
         label: row.contractItem.label,
         unit: row.contractItem.unit,
-        ...layerProgress(row.plannedPkStartM, row.plannedPkEndM, byShare.get(row.id) ?? []),
+        ...layerProgressOf(row.plannedPkStartM, row.plannedPkEndM, done.get(row.id) ?? [], withoutPk.get(row.id) ?? 0),
       })),
       total,
       page,
       limit,
     };
+  }
+
+  /**
+   * What is done on each share, merged by the database: one row per stretch
+   * of road, however many days it took — never the entries themselves, of
+   * which a long worksite has thousands. Stretches that overlap or touch are
+   * one (as `mergeStretches`); a cancelled entry (0) does not count; one with
+   * no PK is only counted. Raw SQL: the company is named here too.
+   */
+  private async doneByLayer(
+    organizationId: string,
+    shareIds: readonly string[],
+  ): Promise<{ done: Map<string, IPkStretch[]>; withoutPk: Map<string, number> }> {
+    const done = new Map<string, IPkStretch[]>();
+    const withoutPk = new Map<string, number>();
+    if (shareIds.length === 0) {
+      return { done, withoutPk };
+    }
+    const ids = [...shareIds];
+    const [stretches, missing] = await Promise.all([
+      this.prisma.$queryRaw<{ share: string; startM: number; endM: number }[]>`
+        WITH "entry" AS (
+          SELECT "task_contract_item_id" AS "share",
+                 LEAST("pk_start_m", "pk_end_m") AS "s",
+                 GREATEST("pk_start_m", "pk_end_m") AS "e"
+          FROM "public"."quantity_entries"
+          WHERE "task_contract_item_id" = ANY(${ids}::uuid[])
+            AND "organization_id" = ${organizationId}::uuid
+            AND "quantity" > 0
+            AND "pk_start_m" IS NOT NULL
+            AND "pk_end_m" IS NOT NULL
+        ), "reach" AS (
+          SELECT "share", "s", "e",
+                 MAX("e") OVER (PARTITION BY "share" ORDER BY "s", "e" ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS "before"
+          FROM "entry"
+        ), "piece" AS (
+          SELECT "share", "s", "e",
+                 SUM(CASE WHEN "before" IS NULL OR "s" > "before" THEN 1 ELSE 0 END) OVER (PARTITION BY "share" ORDER BY "s", "e") AS "n"
+          FROM "reach"
+        )
+        SELECT "share"::text AS "share", MIN("s")::int AS "startM", MAX("e")::int AS "endM"
+        FROM "piece"
+        GROUP BY "share", "n"
+        ORDER BY "share", MIN("s")`,
+      this.prisma.$queryRaw<{ share: string; n: number }[]>`
+        SELECT "task_contract_item_id"::text AS "share", count(*)::int AS "n"
+        FROM "public"."quantity_entries"
+        WHERE "task_contract_item_id" = ANY(${ids}::uuid[])
+          AND "organization_id" = ${organizationId}::uuid
+          AND "quantity" > 0
+          AND ("pk_start_m" IS NULL OR "pk_end_m" IS NULL)
+        GROUP BY "task_contract_item_id"`,
+    ]);
+    for (const { share, startM, endM } of stretches) {
+      done.set(share, [...(done.get(share) ?? []), { startM, endM }]);
+    }
+    for (const { share, n } of missing) {
+      withoutPk.set(share, n);
+    }
+    return { done, withoutPk };
   }
 
   async listCorrections(entryId: string): Promise<IQuantityCorrection[]> {

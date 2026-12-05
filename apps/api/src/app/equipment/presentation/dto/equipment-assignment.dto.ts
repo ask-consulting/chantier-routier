@@ -17,6 +17,7 @@ import {
 } from '@chantia/shared';
 import { EquipmentAssignment } from '../../domain/entities/equipment-assignment.entity';
 import { IsUuid } from '@shared/validation/uuid';
+import { PageNumber } from '@shared/validation/page-number';
 
 /** A day, not an instant — the same rule as the machine's own dates. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,11 +75,7 @@ export class UpdateEquipmentAssignmentDto implements IUpdateEquipmentAssignment 
 }
 
 export class GetEquipmentAssignmentsDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, default: 20 })

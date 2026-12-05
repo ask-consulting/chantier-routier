@@ -1,15 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { PageNumber } from '@shared/validation/page-number';
 
 export const WORKER_SORT_FIELDS = ['name', 'qualification', 'active', 'createdAt'] as const;
 
 export class GetWorkersDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, default: 20 })

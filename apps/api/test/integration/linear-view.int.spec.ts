@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { layerProgress, UserRole, type IPkEntry } from '@chantia/shared';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
 import { harness } from './harness';
 
@@ -72,15 +72,15 @@ describe('the linear view of a worksite', () => {
     await entry(s1.id, 5, null);
     await entry(s3.id, 10, [2500, 3000]);
     await entry(s4.id, 10, [9000, 9500]);
-    return { organizationId, worksiteId: worksite.id, s1, s2, s3 };
+    return { organizationId, worksiteId: worksite.id, s1, s2, s3, first, item, share, entry };
   }
 
   it('reads the layers in schedule then planning order, a page at a time, on one axis', async () => {
     const road = await aRoad();
     const repository = new ContractRepository(h.prisma);
 
-    const first = await h.as(road.organizationId, () => repository.linearView(road.worksiteId, 1, 2));
-    const second = await h.as(road.organizationId, () => repository.linearView(road.worksiteId, 2, 2));
+    const first = await h.as(road.organizationId, () => repository.linearView(road.organizationId, road.worksiteId, 1, 2));
+    const second = await h.as(road.organizationId, () => repository.linearView(road.organizationId, road.worksiteId, 2, 2));
 
     expect(first.total).toBe(3);
     expect(first.layers.map((l) => l.taskContractItemId)).toEqual([road.s1.id, road.s2.id]);
@@ -107,8 +107,59 @@ describe('the linear view of a worksite', () => {
     const { organizationId: other } = await h.company([{ role: UserRole.ADMIN }]);
     const repository = new ContractRepository(h.prisma);
 
-    const view = await h.as(other, () => repository.linearView(road.worksiteId, 1, 50));
+    const view = await h.as(other, () => repository.linearView(other, road.worksiteId, 1, 50));
 
     expect(view).toMatchObject({ total: 0, layers: [], extent: null });
+  });
+
+  it('merges the done stretches in the database as the shared rule does: touching, overlapping, cancelled, without PK', async () => {
+    const road = await aRoad();
+    const repository = new ContractRepository(h.prisma);
+    const layer = await road.share(road.first.id, (await road.item('3.9', 9)).id, [0, 1200]);
+    const typed: [number, [number, number] | null][] = [
+      [10, [0, 100]],
+      [10, [100, 200]], // touches: one stretch
+      [10, [300, 500]],
+      [10, [450, 600]], // overlaps the one before
+      [10, [1000, 1100]],
+      [0, [2000, 2100]], // cancelled
+      [10, null],
+      [10, null],
+    ];
+    const entries: IPkEntry[] = [];
+    for (const [quantity, pk] of typed) {
+      await road.entry(layer.id, quantity, pk);
+      entries.push({ quantity, pkStartM: pk?.[0] ?? null, pkEndM: pk?.[1] ?? null });
+    }
+    // Two hundred more, anywhere: the database and the shared rule must agree.
+    for (let i = 0; i < 200; i += 1) {
+      const start = (i * 7919) % 5000;
+      const pk: [number, number] = [start, start + ((i * 104729) % 90)];
+      await road.entry(layer.id, i % 13 === 0 ? 0 : 1, pk);
+      entries.push({ quantity: i % 13 === 0 ? 0 : 1, pkStartM: pk[0], pkEndM: pk[1] });
+    }
+
+    const view = await h.as(road.organizationId, () => repository.linearView(road.organizationId, road.worksiteId, 1, 50));
+    const found = view.layers.find((l) => l.taskContractItemId === layer.id)!;
+
+    expect({ done: found.done, doneMetres: found.doneMetres, within: found.doneWithinPlannedMetres, withoutPk: found.entriesWithoutPk }).toEqual(
+      (({ done, doneMetres, doneWithinPlannedMetres, entriesWithoutPk }) => ({
+        done,
+        doneMetres,
+        within: doneWithinPlannedMetres,
+        withoutPk: entriesWithoutPk,
+      }))(layerProgress(0, 1200, entries)),
+    );
+    expect(found.entriesWithoutPk).toBe(2);
+    // The database itself sends the stretches merged: as many rows as pieces of road, not entries.
+    const sent = await h.as(road.organizationId, () => repository['doneByLayer'](road.organizationId, [layer.id]));
+    expect(sent.done.get(layer.id)).toEqual(found.done);
+
+    // Asked in another company's name, the same rows give nothing.
+    const { organizationId: other } = await h.company([{ role: UserRole.ADMIN }]);
+    const elsewhere = await h.as(road.organizationId, () => repository.linearView(other, road.worksiteId, 1, 50));
+    const blind = elsewhere.layers.find((l) => l.taskContractItemId === layer.id);
+    expect(blind?.done ?? []).toEqual([]);
+    expect(blind?.entriesWithoutPk ?? 0).toBe(0);
   });
 });

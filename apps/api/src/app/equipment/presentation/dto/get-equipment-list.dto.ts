@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
+import { PageNumber } from '@shared/validation/page-number';
 
 /**
  * Sortable columns. No money among them: sorting by price would hand the
@@ -26,11 +27,7 @@ export const EQUIPMENT_SORT_FIELDS = [
 ] as const;
 
 export class GetEquipmentListDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, default: 20 })

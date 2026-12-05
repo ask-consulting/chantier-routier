@@ -32,6 +32,7 @@ import {
 } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 import { IsUuid } from '@shared/validation/uuid';
+import { PageNumber } from '@shared/validation/page-number';
 
 const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowInfinity: false };
 
@@ -222,11 +223,7 @@ export class GetQuantitiesDto {
 export const LINEAR_VIEW_MAX_LIMIT = 100;
 
 export class GetLinearViewDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, maximum: LINEAR_VIEW_MAX_LIMIT, default: 50 })
