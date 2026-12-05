@@ -44,10 +44,27 @@ export const SHARED_MESSAGES = {
   },
 } as const satisfies Record<'fr' | 'ar', Messages>;
 
-/** Every key of a message tree, dotted: `signIn.title`. */
+/** The plural forms a language may use (`Intl.PluralRules`); `other` is always there. */
+export const PLURAL_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'] as const;
+
+/**
+ * A plural message: its forms only, `other` among them — `{ one: '1 jour',
+ * other: '{count} jours' }`. Arabic uses all six; French, two. One key all
+ * the same: the languages need not have the same forms.
+ */
+export function isPlural(value: string | Messages): value is Record<string, string> {
+  if (typeof value === 'string' || !('other' in value)) {
+    return false;
+  }
+  return Object.entries(value).every(
+    ([form, text]) => (PLURAL_FORMS as readonly string[]).includes(form) && typeof text === 'string',
+  );
+}
+
+/** Every key of a message tree, dotted: `signIn.title`. A plural counts as one key. */
 export function messageKeys(messages: Messages, prefix = ''): string[] {
   return Object.entries(messages).flatMap(([key, value]) =>
-    typeof value === 'string' ? [`${prefix}${key}`] : messageKeys(value, `${prefix}${key}.`),
+    typeof value === 'string' || isPlural(value) ? [`${prefix}${key}`] : messageKeys(value, `${prefix}${key}.`),
   );
 }
 

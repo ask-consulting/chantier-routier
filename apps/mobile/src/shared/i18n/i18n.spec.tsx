@@ -3,17 +3,25 @@ import { render, screen, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Text } from 'react-native';
 import { applyDirection } from './direction';
-import { resolveLocale, translate } from './i18n';
+import { formatAmount, relativeTime } from '@/shared/lib/format';
+import { MESSAGES, pluralForm, resolveLocale, translate } from './i18n';
 import { I18nProvider, useI18n } from './i18n-provider';
 import { ar } from './messages/ar';
 import { fr } from './messages/fr';
 
 jest.mock('expo-updates', () => ({ reloadAsync: jest.fn(async () => undefined) }));
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
 
 let rtl = false;
 beforeEach(() => {
   rtl = false;
+  mockStore.clear();
   Object.defineProperty(I18nManager, 'isRTL', { get: () => rtl, configurable: true });
   jest.spyOn(I18nManager, 'allowRTL').mockImplementation(() => undefined);
   jest.spyOn(I18nManager, 'forceRTL').mockImplementation((value: boolean) => {
@@ -48,10 +56,10 @@ describe('the language spoken', () => {
 
 describe('the layout’s direction', () => {
   it('reloads only when the direction changes', async () => {
-    await expect(applyDirection(false, false)).resolves.toBe(false);
+    await expect(applyDirection(false, false)).resolves.toBe('fits');
     expect(Updates.reloadAsync).not.toHaveBeenCalled();
 
-    await expect(applyDirection(true, false)).resolves.toBe(true);
+    await expect(applyDirection(true, false)).resolves.toBe('reloading');
     expect(I18nManager.forceRTL).toHaveBeenCalledWith(true);
     expect(Updates.reloadAsync).toHaveBeenCalledTimes(1);
   });
@@ -64,7 +72,7 @@ describe('the layout’s direction', () => {
 
   it('goes on when the reload is refused — the direction applies at the next start', async () => {
     (Updates.reloadAsync as jest.Mock).mockRejectedValueOnce(new Error('ERR_UPDATES_DISABLED'));
-    await expect(applyDirection(true, false)).resolves.toBe(false);
+    await expect(applyDirection(true, false)).resolves.toBe('restartNeeded');
     expect(I18nManager.forceRTL).toHaveBeenCalledWith(true);
   });
 });
@@ -73,6 +81,73 @@ function Probe() {
   const { locale, ready, t } = useI18n();
   return <Text testID="probe">{`${locale}|${ready}|${t('signIn.submit')}`}</Text>;
 }
+
+describe('no reload loop', () => {
+  it('reloads once for a direction; if it did not take, starts all the same and says to restart', async () => {
+    // First start in Arabic: one reload asked, the marker set before it.
+    await expect(applyDirection(true, false)).resolves.toBe('reloading');
+    expect(mockStore.get('chantia.direction.reloadedFor')).toBe('rtl');
+    // The engine did not turn the layout: next start, no second reload.
+    rtl = false;
+    await expect(applyDirection(true, false)).resolves.toBe('restartNeeded');
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1);
+    // A third start: still no reload.
+    await expect(applyDirection(true, false)).resolves.toBe('restartNeeded');
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets the marker once the direction fits, so that a later change of language gets its reload', async () => {
+    await applyDirection(true, false);
+    rtl = true;
+    await expect(applyDirection(true, false)).resolves.toBe('fits');
+    expect(mockStore.size).toBe(0);
+    await expect(applyDirection(false, false)).resolves.toBe('reloading');
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the notice when the direction did not take', async () => {
+    mockStore.set('chantia.direction.reloadedFor', 'rtl');
+    function Restart() {
+      const { restartNeeded, ready, t } = useI18n();
+      return <Text testID="restart">{`${ready}|${restartNeeded ? t('app.restartForLanguage') : ''}`}</Text>;
+    }
+    await render(
+      <I18nProvider accountLocale="ar" known>
+        <Restart />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('restart').props.children).toBe('true|أعد تشغيل التطبيق لتطبيق اللغة.'));
+  });
+});
+
+describe('plurals and formats', () => {
+  it('chooses the plural form by CLDR’s rules — six in Arabic, two in French', () => {
+    const forms = (locale: Locale) => [0, 1, 2, 3, 10, 11, 99, 100, 102, 111].map((n) => pluralForm(locale, n));
+    expect(forms(Locale.ARABIC)).toEqual(['zero', 'one', 'two', 'few', 'few', 'many', 'many', 'other', 'other', 'many']);
+    expect(forms(Locale.FRENCH)).toEqual(['one', 'one', 'other', 'other', 'other', 'other', 'other', 'other', 'other', 'other']);
+  });
+
+  it('takes a plural message’s form from count, `other` failing that', () => {
+    const fr = MESSAGES[Locale.FRENCH] as Record<string, unknown>;
+    const ar = MESSAGES[Locale.ARABIC] as Record<string, unknown>;
+    fr.test = { days: { one: '{count} jour', other: '{count} jours' } };
+    ar.test = { days: { zero: 'لا يوم', one: 'يوم واحد', two: 'يومان', few: '{count} أيام', other: '{count} يوم' } };
+    try {
+      expect([0, 1, 2, 5].map((count) => translate(Locale.FRENCH, 'test.days', { count }))).toEqual(['0 jour', '1 jour', '2 jours', '5 jours']);
+      expect([0, 2, 5, 11].map((count) => translate(Locale.ARABIC, 'test.days', { count }))).toEqual(['لا يوم', 'يومان', '5 أيام', '11 يوم']);
+    } finally {
+      delete fr.test;
+      delete ar.test;
+    }
+  });
+
+  it('formats amounts and times in the language — Latin digits in both', () => {
+    expect(formatAmount(1_230_000, 0, 'ar')).toBe('1\u00a0230\u00a0د.ت');
+    expect(formatAmount(1_230_000, 0, 'fr')).toBe('1\u00a0230\u00a0DT');
+    expect(relativeTime(30, 'ar')).toBe('منذ 30\u00a0د');
+    expect(relativeTime(24 * 60, 'ar')).toBe('أمس');
+  });
+});
 
 describe('the language provider', () => {
   it('is ready at once when the direction already fits, and speaks the account’s language', async () => {
