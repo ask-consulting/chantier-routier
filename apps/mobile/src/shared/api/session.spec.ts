@@ -222,6 +222,73 @@ describe('the end of a session', () => {
   });
 });
 
+describe('what the expert asked of the session (#170)', () => {
+  it('revokes the session at the API with its bearer — renewed first when it ran out', async () => {
+    await signedIn(undefined, 1, 0);
+    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
+    api.onPost(`${BASE}/auth/logout`).reply((config) =>
+      config.headers?.Authorization === 'Bearer access-2' && JSON.parse(config.data as string).refreshToken === 'refresh-2' ? [204] : [401, {}],
+    );
+
+    await signOut();
+
+    const logout = api.history.post.find((call) => call.url === '/auth/logout');
+    expect(logout?.headers?.Authorization).toBe('Bearer access-2');
+    expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
+    expect(mockStore.size).toBe(0);
+  });
+
+  it('sends the bearer to the API alone — an absolute address is refused before it leaves', async () => {
+    const client = await signedIn();
+    api.onGet('https://elsewhere.example/steal').reply(401, {});
+
+    await expect(client.get('https://elsewhere.example/steal')).rejects.toThrow();
+
+    expect(api.history.get).toHaveLength(0);
+    expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
+  });
+
+  it('never renews on a 401 that is the answer itself — a wrong password, a dead invitation', async () => {
+    const client = await signedIn();
+    for (const path of ['/auth/login', '/auth/change-password', '/auth/accept-invitation', '/auth/invitation/code']) {
+      api.onPost(`${BASE}${path}`).reply(401, {});
+      await expect(client.post(path, { password: 'x' })).rejects.toBeInstanceOf(ApiError);
+    }
+
+    expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
+    expect(api.history.post.filter((call) => call.url === '/auth/login')).toHaveLength(1);
+    expect(currentAccessToken()).toBe('access-1');
+  });
+
+  it('never renews a request that carried no bearer', async () => {
+    const client = createApiClient(BASE);
+    api.onGet(`${BASE}/worksites`).reply(401, {});
+
+    await expect(client.get('/worksites')).rejects.toBeInstanceOf(ApiError);
+
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('ends the session on any refusal of the refresh, not only a 401', async () => {
+    await signedIn(undefined, 1, 0);
+    api.onPost(`${BASE}/auth/refresh`).reply(400, { message: 'Bad request' });
+    await expect(freshAccessToken()).resolves.toBeNull();
+    expect(mockStore.size).toBe(0);
+    expect(ended).toEqual(['expired']);
+  });
+
+  it('starts without a session when the secure store cannot be read — and clears it', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Keystore invalidated'));
+    createApiClient(BASE);
+
+    await expect(restoreSession()).resolves.toBe(false);
+
+    expect(mockStore.size).toBe(0);
+    expect(api.history.post).toHaveLength(0);
+  });
+});
+
 describe('a renewal still in flight', () => {
   /** A refresh the test answers when it chooses. */
   function heldRefresh() {
@@ -230,16 +297,36 @@ describe('a renewal still in flight', () => {
     return (tokens: unknown) => answer(tokens);
   }
 
-  it('reopens nothing when the person signs out meanwhile', async () => {
+  it('reopens nothing when the person signs out meanwhile — the newest token is the one revoked', async () => {
     await signedIn(undefined, 1, 0);
     const answer = heldRefresh();
     api.onPost(`${BASE}/auth/logout`).reply(204);
 
     const renewing = freshAccessToken();
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    // Signing out waits for the renewal in flight, then revokes what it gave.
+    const leaving = signOut();
+    answer(tokens(2));
+    await Promise.all([renewing, leaving]);
+
+    expect(mockStore.size).toBe(0);
+    expect(currentAccessToken()).toBeNull();
+    const logout = api.history.post.find((call) => call.url === '/auth/logout');
+    expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
+  });
+
+  it('writes nothing when the session ended while the renewal was asked', async () => {
+    await signedIn(undefined, 1, 0);
+    const answer = heldRefresh();
+    api.onGet(`${BASE}/worksites`).reply(401, {});
+
+    const renewing = freshAccessToken();
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    // Ended meanwhile by the API's refusal elsewhere — here, by hand.
+    mockStore.clear();
     await signOut();
     answer(tokens(2));
-    await expect(renewing).resolves.toBeNull();
+    await renewing;
 
     expect(mockStore.size).toBe(0);
     expect(currentAccessToken()).toBeNull();

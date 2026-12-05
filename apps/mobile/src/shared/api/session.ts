@@ -35,7 +35,8 @@ export type SessionEnd = 'signed-out' | 'expired';
 export interface SessionTransport {
   /** The API's answer to a refresh: new tokens, or `'refused'` (401/403) — anything else throws. */
   refresh(refreshToken: string): Promise<SessionTokens | 'refused'>;
-  logout(refreshToken: string): Promise<void>;
+  /** Revokes the session at the API: the refresh token, with the access token it needs as a bearer. */
+  logout(refreshToken: string, accessToken: string): Promise<void>;
 }
 
 let transport: SessionTransport | null = null;
@@ -53,6 +54,24 @@ const endListeners = new Set<(reason: SessionEnd) => void>();
 
 export function configureSession(next: SessionTransport): void {
   transport = next;
+}
+
+/**
+ * The stored refresh token — or none when the secure store cannot read it
+ * (an Android keystore invalidated by a new lock screen, say): then it is
+ * dropped, and the person signs in again rather than the app failing.
+ */
+async function storedRefreshToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  } catch {
+    try {
+      await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
+    } catch {
+      // Nothing more to do: the next sign-in writes over it.
+    }
+    return null;
+  }
 }
 
 export function currentAccessToken(): string | null {
@@ -88,7 +107,7 @@ export async function startSession(tokens: SessionTokens): Promise<void> {
 
 /** At start-up: a stored refresh token, renewed; none, no session. */
 export async function restoreSession(): Promise<boolean> {
-  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  const stored = await storedRefreshToken();
   if (!stored) {
     return false;
   }
@@ -113,7 +132,7 @@ async function renew(): Promise<string | null> {
     throw new Error('configureSession was not called');
   }
   const started = generation;
-  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  const stored = await storedRefreshToken();
   if (!stored) {
     await endSession('expired');
     return null;
@@ -151,7 +170,7 @@ export async function freshAccessToken(): Promise<string | null> {
   if (accessToken && expiresAt - Date.now() > RENEW_BEFORE_MS) {
     return accessToken;
   }
-  if (!accessToken && !(await SecureStore.getItemAsync(REFRESH_KEY, STORE))) {
+  if (!accessToken && !(await storedRefreshToken())) {
     return null;
   }
   return renewSession();
@@ -159,10 +178,15 @@ export async function freshAccessToken(): Promise<string | null> {
 
 /** The person signs out: the API forgets the session, then the device does — even offline. */
 export async function signOut(): Promise<void> {
-  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  const stored = await storedRefreshToken();
   if (stored && transport) {
     try {
-      await transport.logout(stored);
+      // The API revokes a session for whoever holds it: the bearer goes with
+      // the refresh token — renewed first if it ran out.
+      const bearer = await freshAccessToken();
+      if (bearer) {
+        await transport.logout((await storedRefreshToken()) ?? stored, bearer);
+      }
     } catch {
       // Offline, or already revoked: the device forgets it all the same.
     }
