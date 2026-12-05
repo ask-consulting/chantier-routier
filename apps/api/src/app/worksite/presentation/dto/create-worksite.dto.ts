@@ -1,11 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsNumber,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { IsEnum, IsNumber, IsOptional } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { ICreateWorksite, WorksiteStatus } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 import { CalendarDay } from '@shared/validation/calendar-day';
@@ -13,13 +8,11 @@ import { IsUuid } from '@shared/validation/uuid';
 
 export class CreateWorksiteDto implements ICreateWorksite {
   @ApiProperty({ example: 'RN7-2026' })
-  @IsString()
-  @MaxLength(50)
+  @PlainText({ max: 50 })
   code: string;
 
   @ApiProperty({ example: 'Réfection RN7 - section nord' })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200 })
   name: string;
 
   @ApiPropertyOptional({
@@ -31,7 +24,7 @@ export class CreateWorksiteDto implements ICreateWorksite {
   clientId?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
+  @PlainText({ max: 300, multiline: true })
   @IsOptional()
   address?: string | null;
 

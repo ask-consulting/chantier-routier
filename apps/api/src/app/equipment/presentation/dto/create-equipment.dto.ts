@@ -4,13 +4,12 @@ import {
   IsInt,
   IsISO8601,
   IsOptional,
-  IsString,
   Matches,
   Max,
-  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { AcquisitionMethod, EquipmentStatus, ICreateEquipment } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 import { IsUuid } from '@shared/validation/uuid';
@@ -34,38 +33,32 @@ export class CreateEquipmentDto implements ICreateEquipment {
   typeId: string;
 
   @ApiProperty({ example: 'Pelle CAT 320 n°2' })
-  @IsString()
+  @PlainText({ max: 150 })
   @MinLength(1)
-  @MaxLength(150)
   designation: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'PL-02' })
-  @IsString()
-  @MaxLength(30)
+  @PlainText({ max: 30 })
   @IsOptional()
   fleetNumber?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: 'Caterpillar' })
-  @IsString()
-  @MaxLength(60)
+  @PlainText({ max: 60 })
   @IsOptional()
   brand?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '320 GC' })
-  @IsString()
-  @MaxLength(60)
+  @PlainText({ max: 60 })
   @IsOptional()
   model?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(60)
+  @PlainText({ max: 60 })
   @IsOptional()
   serialNumber?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '215 TU 4521' })
-  @IsString()
-  @MaxLength(30)
+  @PlainText({ max: 30 })
   @IsOptional()
   registrationNumber?: string | null;
 
@@ -95,8 +88,7 @@ export class CreateEquipmentDto implements ICreateEquipment {
   acquisitionDate: string;
 
   @ApiPropertyOptional({ nullable: true, description: 'Seller, lessor or rental company.' })
-  @IsString()
-  @MaxLength(150)
+  @PlainText({ max: 150 })
   @IsOptional()
   supplier?: string | null;
 
@@ -154,8 +146,7 @@ export class CreateEquipmentDto implements ICreateEquipment {
   disposalDate?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   notes?: string | null;
 }
