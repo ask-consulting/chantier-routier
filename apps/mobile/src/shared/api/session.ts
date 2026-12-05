@@ -42,6 +42,13 @@ let transport: SessionTransport | null = null;
 let accessToken: string | null = null;
 let expiresAt = 0;
 let renewing: Promise<string | null> | null = null;
+/**
+ * Moves on every start and every end of a session. A renewal still in flight
+ * when the person signs out — or switches to another account — finds it moved
+ * and writes nothing: a late answer never reopens a session that was closed,
+ * nor overwrites the one that replaced it.
+ */
+let generation = 0;
 const endListeners = new Set<(reason: SessionEnd) => void>();
 
 export function configureSession(next: SessionTransport): void {
@@ -68,6 +75,7 @@ export function onSessionEnded(listener: (reason: SessionEnd) => void): () => vo
  * worse.
  */
 export async function startSession(tokens: SessionTokens): Promise<void> {
+  generation += 1;
   try {
     await SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken, STORE);
   } catch (error) {
@@ -104,6 +112,7 @@ async function renew(): Promise<string | null> {
   if (!transport) {
     throw new Error('configureSession was not called');
   }
+  const started = generation;
   const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
   if (!stored) {
     await endSession('expired');
@@ -114,6 +123,11 @@ async function renew(): Promise<string | null> {
     answer = await transport.refresh(stored);
   } catch {
     // No answer: a network problem is not the end of a session.
+    return null;
+  }
+  if (generation !== started) {
+    // Signed out, or another session started, while this one was asked:
+    // its answer belongs to nobody now.
     return null;
   }
   if (answer === 'refused') {
@@ -158,6 +172,7 @@ export async function signOut(): Promise<void> {
 
 /** Everything of the session gone from the device: the secure store, the memory, and what listens (cache, navigation). */
 async function endSession(reason: SessionEnd): Promise<void> {
+  generation += 1;
   accessToken = null;
   expiresAt = 0;
   try {

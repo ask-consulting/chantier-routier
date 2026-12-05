@@ -222,6 +222,44 @@ describe('the end of a session', () => {
   });
 });
 
+describe('a renewal still in flight', () => {
+  /** A refresh the test answers when it chooses. */
+  function heldRefresh() {
+    let answer: (tokens: unknown) => void = () => undefined;
+    api.onPost(`${BASE}/auth/refresh`).reply(() => new Promise((resolve) => (answer = (body) => resolve([200, body]))));
+    return (tokens: unknown) => answer(tokens);
+  }
+
+  it('reopens nothing when the person signs out meanwhile', async () => {
+    await signedIn(undefined, 1, 0);
+    const answer = heldRefresh();
+    api.onPost(`${BASE}/auth/logout`).reply(204);
+
+    const renewing = freshAccessToken();
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    await signOut();
+    answer(tokens(2));
+    await expect(renewing).resolves.toBeNull();
+
+    expect(mockStore.size).toBe(0);
+    expect(currentAccessToken()).toBeNull();
+  });
+
+  it('overwrites nothing when another account’s session started meanwhile', async () => {
+    await signedIn(undefined, 1, 0);
+    const answer = heldRefresh();
+
+    const renewing = freshAccessToken();
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    await startSession(tokens(9));
+    answer(tokens(2));
+    await renewing;
+
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-9');
+    expect(currentAccessToken()).toBe('access-9');
+  });
+});
+
 describe('errors', () => {
   it('keep nothing of the request: no token, no password, no code', async () => {
     const client = await signedIn();
