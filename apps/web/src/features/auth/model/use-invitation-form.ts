@@ -25,7 +25,7 @@ export const MIN_PASSWORD_LENGTH = 10;
  */
 export type InvitationError =
   | { kind: 'passwordRule'; code: string }
-  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' };
+  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' | 'tooManyCodeTries' };
 
 /**
  * The two ways in (PR 2b): choosing a password, or using the one already
@@ -173,9 +173,17 @@ function toExistingErrors(caught: unknown): InvitationError[] {
   return [{ kind: 'form', key: 'existingRefused' }];
 }
 
-/** The code refused — wrong, expired or spent (#126): said on its own, whichever way in. */
+/**
+ * The code refused — wrong, expired or spent (#126) — or too many wrong codes
+ * for this address today, where only the administrator can help: each said on
+ * its own, whichever way in.
+ */
 function codeRefused(caught: unknown): InvitationError[] | null {
-  return caught instanceof ApiError && caught.fields?.some((field) => field.code === 'invitation.errors.code')
-    ? [{ kind: 'form', key: 'codeRefused' }]
-    : null;
+  if (!(caught instanceof ApiError)) {
+    return null;
+  }
+  if (caught.fields?.some((field) => field.code === 'invitation.errors.tooManyCodeTries')) {
+    return [{ kind: 'form', key: 'tooManyCodeTries' }];
+  }
+  return caught.fields?.some((field) => field.code === 'invitation.errors.code') ? [{ kind: 'form', key: 'codeRefused' }] : null;
 }

@@ -249,6 +249,21 @@ describe('the code sent to the invited address (#126)', () => {
     expect(result.current.errors).toEqual([{ kind: 'form', key: 'codeRefused' }]);
     expect(result.current.password).toBe('Correct-Horse-42!');
   });
+
+  it('sends to the administrator once the address has had too many wrong codes', async () => {
+    session.acceptInvitation.mockRejectedValueOnce(
+      new ApiError(401, 'Too many tries', [{ field: 'code', code: 'invitation.errors.tooManyCodeTries', message: '' }]),
+    );
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    act(() => result.current.setCode('123456'));
+    act(() => result.current.setPassword('Correct-Horse-42!'));
+    act(() => result.current.setConfirmation('Correct-Horse-42!'));
+
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'tooManyCodeTries' }]);
+  });
 });
 
 describe('too many code requests on a link (#126)', () => {
