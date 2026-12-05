@@ -40,8 +40,10 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   const [worksiteIds, setWorksiteIds] = useState<string[]>([]);
   const [issued, setIssued] = useState<IInvitation | null>(null);
 
-  const fitting = (profiles.data ?? []).filter(fitsOutsideParty);
-  const chosen = profileId || fitting[0]?.id || '';
+  // Only what the chosen role may hold (#167): a profile picked for another
+  // role that no longer fits gives way to the first that does.
+  const fitting = (profiles.data ?? []).filter((profile) => fitsOutsideParty(profile, role));
+  const chosen = fitting.some((profile) => profile.id === profileId) ? profileId : (fitting[0]?.id ?? '');
   const complete =
     firstName.trim() !== '' && lastName.trim() !== '' && email.trim() !== '' && chosen !== '' && worksiteIds.length > 0;
   const taken = invite.error instanceof ApiError && invite.error.status === 409;

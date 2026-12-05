@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Permission, type IAccessProfile } from '@chantia/shared';
+import { ExternalRole, Permission, type IAccessProfile } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { fitsOutsideParty } from '../model/access';
@@ -62,10 +62,23 @@ afterEach(() => {
   cleanup();
 });
 
+const ENGINEER_PROFILE = profile({
+  id: 'moe',
+  name: "Maître d'œuvre",
+  permissions: [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permission.MEASUREMENT_SIGN],
+});
+
 describe('fitsOutsideParty', () => {
-  it('keeps the profiles within the boundary only', () => {
-    expect([ADMIN, LEAD, READER].filter(fitsOutsideParty).map((p) => p.id)).toEqual(['reader']);
+  it('keeps the profiles within the boundary only — no role known, the strictest', () => {
+    expect([ADMIN, LEAD, READER, ENGINEER_PROFILE].filter((p) => fitsOutsideParty(p)).map((p) => p.id)).toEqual(['reader']);
     expect(fitsOutsideParty(profile({ permissions: [] }))).toBe(false);
+  });
+
+  it('offers each role what it may hold (#167): the engineer the measurements, a laboratory not', () => {
+    const offered = (role: ExternalRole) => [ADMIN, LEAD, READER, ENGINEER_PROFILE].filter((p) => fitsOutsideParty(p, role)).map((p) => p.id);
+    expect(offered(ExternalRole.ENGINEER)).toEqual(['reader', 'moe']);
+    expect(offered(ExternalRole.LABORATORY)).toEqual(['reader']);
+    expect(offered(ExternalRole.OWNER)).toEqual(['reader']);
   });
 });
 
@@ -109,6 +122,27 @@ describe('ExternalPartiesPage', () => {
       accesses: [{ profileId: 'reader', allWorksites: false, worksiteIds: ['villa'] }],
     });
     expect(await screen.findByText(/\/invitation\/xyz/)).toBeTruthy();
+  });
+
+  it('offers each role only the profiles it may hold, and drops a choice the new role cannot take (#167)', async () => {
+    api.onGet('/access-profiles').reply(200, [ADMIN, LEAD, READER, ENGINEER_PROFILE]);
+    renderWithProviders(<ExternalPartiesPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Inviter un intervenant' }));
+    const dialog = screen.getByRole('dialog');
+    const offered = () => within(within(dialog).getByLabelText('Profil')).getAllByRole('option').map((option) => option.textContent);
+    const select = await within(dialog).findByLabelText('Profil');
+
+    // The engineer: the reader's profile, and the one that signs.
+    fireEvent.change(within(dialog).getByLabelText('Rôle'), { target: { value: 'engineer' } });
+    expect(offered()).toEqual(['Intervenant — lecture', "Maître d'œuvre"]);
+    fireEvent.change(select, { target: { value: 'moe' } });
+    expect((select as HTMLSelectElement).value).toBe('moe');
+
+    // A laboratory: the signing profile is no longer offered, nor kept as chosen.
+    fireEvent.change(within(dialog).getByLabelText('Rôle'), { target: { value: 'laboratory' } });
+    expect(offered()).toEqual(['Intervenant — lecture']);
+    expect((within(dialog).getByLabelText('Profil') as HTMLSelectElement).value).toBe('reader');
   });
 
   it('offers to create the reader profile when none fits yet', async () => {

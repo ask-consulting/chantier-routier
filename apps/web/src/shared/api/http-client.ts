@@ -29,23 +29,18 @@ export function setSessionRefresher(refresher: (() => Promise<string | null>) | 
   refreshSession = refresher;
 }
 
-export interface FieldError {
-  field: string;
-  /** An i18n key, e.g. `form.errors.password.minLength`. */
-  code: string;
-  message: string;
-}
+// One definition for the web and the mobile app (packages/shared).
+import { ApiError, type FieldError } from '@chantia/shared';
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    /** Present when the API rejected specific fields — all of them at once. */
-    readonly fields?: FieldError[],
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
+export type { FieldError };
+
+/**
+ * Where a 401 is the answer itself — a dead invitation, a wrong password —
+ * never a session to renew (#171). The sign-in and the acceptances go
+ * through Next's handlers; these are the ones that reach the API from here.
+ */
+const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
 
 /** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
@@ -92,7 +87,10 @@ apiClient.interceptors.response.use(
     }
 
     const original = error.config as RetriableConfig | undefined;
-    if (!refreshSession || !original || original._retried) {
+    // Renewed only for a request that carried a bearer, and never where the
+    // 401 is the answer itself (#171).
+    const carriedBearer = Boolean(original?.headers?.get?.('Authorization'));
+    if (!refreshSession || !original || original._retried || !carriedBearer || NEVER_RENEW.test(original.url ?? '')) {
       return Promise.reject(toApiError(error));
     }
 
