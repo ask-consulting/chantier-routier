@@ -15,6 +15,8 @@ import {
   Permission,
   UserRole,
   ExternalRole,
+  ADMINISTRATOR_GRANTS,
+  externalRoleGrantedByAdministratorsOnly,
 } from '@chantia/shared';
 import { USABLE_ACCOUNT } from '@shared/accounts/usable-account';
 import { IAccountStanding, Transaction } from '@shared/auth';
@@ -239,6 +241,18 @@ export class AccessRepository implements AccessRepositoryPort {
       return false;
     }
     return (await db.userAccess.count({ where: { userId, profile: { isAdmin: true } } })) > 0;
+  }
+
+  async isAdministratorsToManage(userId: string, tx?: Transaction): Promise<boolean> {
+    const db = tx ? prismaOf(tx) : this.prisma;
+    if (await this.holdsAdministratorProfile(userId, tx)) {
+      return true;
+    }
+    const account = await db.user.findFirst({ where: { id: userId }, select: { kind: true, externalRole: true } });
+    if (account?.kind === 'external' && externalRoleGrantedByAdministratorsOnly(account.externalRole as ExternalRole | null)) {
+      return true;
+    }
+    return (await db.userAccess.count({ where: { userId, profile: { permissions: { hasSome: [...ADMINISTRATOR_GRANTS] } } } })) > 0;
   }
 
   /**

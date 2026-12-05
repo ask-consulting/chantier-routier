@@ -119,8 +119,11 @@ export class AccessService implements AccessGrants, AccessSync {
       (grants.accesses ?? []).some((access) => privileged.has(access.profileId)) ||
       // The engineer's role: an administrator names who signs for the client.
       externalRoleGrantedByAdministratorsOnly(grants.externalRole);
-    const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
-    if (!makesAdministrator && !isAdministrator) {
+    // The target as it stands: an administrator, the client's signatory or
+    // the engineer is changed by an administrator only — activated,
+    // deactivated or given a profile alike.
+    const isAdministratorsToManage = targetId !== null && (await this.repository.isAdministratorsToManage(targetId, tx));
+    if (!makesAdministrator && !isAdministratorsToManage) {
       return;
     }
     if (!(await this.repository.holdsAdministratorProfile(actorId, tx))) {

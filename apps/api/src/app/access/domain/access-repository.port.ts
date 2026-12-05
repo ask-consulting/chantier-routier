@@ -45,6 +45,15 @@ export interface AccessRepositoryPort {
    * `underAdministratorsLock`'s, which asks for active accounts with a password.
    */
   holdsAdministratorProfile(userId: string, tx?: Transaction): Promise<boolean>;
+  /**
+   * Whether only an administrator may change this account — activate it,
+   * deactivate it, give it a profile: an administrator's account, one holding
+   * a profile with an administrator's grant (the client's signature), or an
+   * outside party whose role opens more than the common boundary (the
+   * engineer). An account manager would otherwise bring back, or keep, what
+   * an administrator chose to give or to take away.
+   */
+  isAdministratorsToManage(userId: string, tx?: Transaction): Promise<boolean>;
   /** Who is on this worksite through an access limited to a list, with which profile — read on `tx`. */
   worksiteMembers(worksiteId: string, tx: Transaction): Promise<{ userId: string; profileId: string }[]>;
   /**

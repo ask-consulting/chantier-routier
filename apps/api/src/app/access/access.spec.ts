@@ -596,6 +596,7 @@ describe('profiles and accesses, the rules', () => {
     findWorksiteIds: vi.fn(),
     isActiveUser: vi.fn(),
     holdsAdministratorProfile: vi.fn(),
+    isAdministratorsToManage: vi.fn(),
     outsideParty: vi.fn(),
     worksiteMembers: vi.fn(),
     applyWorksiteMembers: vi.fn(),
@@ -610,7 +611,10 @@ describe('profiles and accesses, the rules', () => {
   // The row lock, as the database would run it: the profile as it is, then the work.
   const PROFILE_TX = { profileTransaction: true };
   beforeEach(() => {
-    // Staff by default; held by no outside party.
+    // Staff by default; held by no outside party. A target is an
+    // administrator's to manage when it holds the administrator's profile,
+    // unless a test says it is the signatory or the engineer.
+    repo.isAdministratorsToManage.mockImplementation(async (id: string, tx?: unknown) => repo.holdsAdministratorProfile(id, tx));
     repo.outsideParty.mockResolvedValue(null);
     repo.outsideRolesHolding.mockResolvedValue([]);
     repo.withProfileLocked.mockImplementation(
@@ -1089,6 +1093,19 @@ describe('profiles and accesses, the rules', () => {
         await expect(service.assertMayManage('sec', null, { externalRole: role })).resolves.toBeUndefined();
       }
       await expect(service.assertMayManage('me', null, { externalRole: ExternalRole.ENGINEER })).resolves.toBeUndefined();
+    });
+
+    it('lets only an administrator change the engineer or the client’s signatory — reactivating them included', async () => {
+      const secretary = { id: 'sec', organizationId: 'org' };
+      repo.isAdministratorsToManage.mockImplementation(async (id: string) => id === 'engineer' || holders.has(id));
+
+      // What PATCH /users/:id asks, whatever it changes: the target as it stands decides.
+      await expect(service.assertMayManage(secretary.id, 'engineer', {})).rejects.toBeInstanceOf(AdministratorsOnlyException);
+      await expect(service.assertMayManage(secretary.id, 'engineer', { role: UserRole.WORKER })).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      await expect(service.assertMayManage(secretary.id, 'w', {})).resolves.toBeUndefined();
+      await expect(service.assertMayManage(admin.id, 'engineer', {})).resolves.toBeUndefined();
     });
 
     it('lets only an administrator manage an administrator, or make one', async () => {
