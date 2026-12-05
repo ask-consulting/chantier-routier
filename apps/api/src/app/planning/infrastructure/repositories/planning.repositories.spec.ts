@@ -164,6 +164,10 @@ describe('WorksitePlanRepository', () => {
     expect(row).toMatchObject({ organizationId: 'org', worksiteId: 'ws', plannedEnd: null });
     expect(row.plannedStart).toEqual(new Date('2026-01-02T00:00:00.000Z'));
     expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    // The lock names the company: raw SQL escapes the tenant filter.
+    const [sql, ...args] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('"organization_id" = ?::uuid FOR UPDATE');
+    expect(args).toEqual(['ws', 'org']);
   });
 
   it('writes nothing over an existing planning', async () => {

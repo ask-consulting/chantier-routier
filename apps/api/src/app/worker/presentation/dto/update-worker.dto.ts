@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsPositive, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsISO8601, IsOptional, IsPositive, IsString, MaxLength } from 'class-validator';
 import { IUpdateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
@@ -12,6 +12,13 @@ import { IsMoney } from '@shared/validation/is-money.decorator';
  * as a single timesheet points at the person.
  */
 export class UpdateWorkerDto implements IUpdateWorker {
+  @ApiPropertyOptional({
+    description: 'The `updatedAt` the change was made on: changed since by someone else, 409 rather than overwritten',
+  })
+  @IsISO8601({ strict: true })
+  @IsOptional()
+  expectedUpdatedAt?: string;
+
   @ApiPropertyOptional()
   @IsString()
   @MaxLength(150)

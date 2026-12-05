@@ -88,7 +88,8 @@
     "noResultDescription": "Essayez un autre nom ou code, ou changez le statut.",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "Le chantier n’a pas pu être enregistré."
+      "unknown": "Le chantier n’a pas pu être enregistré.",
+      "stale": "Ce chantier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez-le pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     },
     "pickWorksite": "Choisir un chantier…",
     "costs": "Coûts",
@@ -269,7 +270,9 @@
       "pkOrder": "Le PK de fin doit être après celui du début.",
       "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
       "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier.",
-      "scheduleClosed": "Ce chantier est terminé : on n'ajoute plus d'articles à son bordereau."
+      "scheduleClosed": "Ce chantier est terminé : son bordereau et la répartition des articles entre les tâches ne changent plus.",
+      "contractItemRemoved": "Un article de cette liste a été supprimé entre-temps : rechargez la page.",
+      "shareRemoved": "Cet article a été retiré de la tâche entre-temps : rechargez la page."
     }
   },
   "login": {
@@ -414,7 +417,8 @@
     "unknownError": "erreur inconnue",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "L’ouvrier n’a pas pu être enregistré."
+      "unknown": "L’ouvrier n’a pas pu être enregistré.",
+      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     }
   },
   "equipment": {
@@ -491,7 +495,8 @@
     "noResultDescription": "Essayez un autre mot, ou changez la catégorie ou le statut.",
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
-      "unknown": "Le matériel n’a pas pu être enregistré."
+      "unknown": "Le matériel n’a pas pu être enregistré.",
+      "stale": "Ce matériel a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez-le pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
     },
     "catalogError": "Impossible de charger le référentiel du matériel.",
     "planning": "Planning",

@@ -2,6 +2,7 @@ import { ForbiddenException, Inject } from '@nestjs/common';
 import { equipmentAvailability, Permission } from '@chantia/shared';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { Equipment } from '../../domain/entities/equipment.entity';
 import { EquipmentAssignedOutsideException } from '../../domain/exceptions/equipment-assignment.exceptions';
 import { UnknownEquipmentTypeException } from '../../domain/exceptions/equipment.exceptions';
@@ -37,11 +38,19 @@ export class UpdateEquipmentHandler implements ICommandHandler<UpdateEquipmentCo
   ) {}
 
   async execute(command: UpdateEquipmentCommand): Promise<Equipment> {
-    const { equipmentId, data, mayManageMoney } = command;
+    const { equipmentId, mayManageMoney } = command;
+    // Not a field of the machine: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     const equipment = await this.repository.findById(equipmentId);
     if (!equipment) {
       throw new ResourceNotFoundException('Equipment', equipmentId);
+    }
+    // Changed by someone else since it was read for this change: refused
+    // before anything else, rather than written over. The write is guarded
+    // too (the repository), for a change that lands between here and there.
+    if (expectedUpdatedAt !== undefined && equipment.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw new StaleEditException('machine');
     }
 
     // The acquisition date and the contract's end are what the cost is spread

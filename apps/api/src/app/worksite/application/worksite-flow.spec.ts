@@ -7,6 +7,7 @@ import { DeleteWorksiteCommand } from './commands/delete-worksite.command';
 import { DeleteWorksiteHandler } from './commands/delete-worksite.handler';
 import { UpdateWorksiteCommand } from './commands/update-worksite.command';
 import { UpdateWorksiteHandler } from './commands/update-worksite.handler';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { Worksite } from '../domain/entities/worksite.entity';
 import {
   InvalidWorksiteScheduleException,
@@ -90,6 +91,20 @@ describe('CreateWorksiteHandler', () => {
 });
 
 describe('UpdateWorksiteHandler', () => {
+  it('refuses a change made on an older copy, and writes one made on the copy as it stands', async () => {
+    const readAt = '2026-12-05T10:00:00.000Z';
+    const { repository, saved } = setup({ worksite: existing({ updatedAt: new Date(readAt) }) });
+    const handler = new UpdateWorksiteHandler(repository);
+
+    await expect(
+      handler.execute(new UpdateWorksiteCommand('worksite-1', { name: 'X', expectedUpdatedAt: '2026-12-05T09:00:00.000Z' })),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(saved).toHaveLength(0);
+
+    await handler.execute(new UpdateWorksiteCommand('worksite-1', { name: 'X', expectedUpdatedAt: readAt }));
+    expect(saved[0].name).toBe('X');
+  });
+
   it('changes only what the payload names', async () => {
     const { repository, saved } = setup();
 
@@ -198,6 +213,21 @@ describe('the client a worksite points at', () => {
 });
 
 describe('DeleteWorksiteHandler', () => {
+  it('reads again a worksite changed in between, and deletes it — once more, not forever', async () => {
+    const { repository } = setup();
+    vi.mocked(repository.save).mockRejectedValueOnce(new StaleEditException('worksite'));
+
+    await new DeleteWorksiteHandler(repository).execute(new DeleteWorksiteCommand('worksite-1'));
+
+    expect(repository.findById).toHaveBeenCalledTimes(2);
+    expect(repository.save).toHaveBeenCalledTimes(2);
+
+    vi.mocked(repository.save).mockRejectedValue(new StaleEditException('worksite'));
+    await expect(new DeleteWorksiteHandler(repository).execute(new DeleteWorksiteCommand('worksite-1'))).rejects.toBeInstanceOf(
+      StaleEditException,
+    );
+  });
+
   it('sets deletedAt and keeps everything else — never a real delete', async () => {
     const { repository, saved } = setup();
 
