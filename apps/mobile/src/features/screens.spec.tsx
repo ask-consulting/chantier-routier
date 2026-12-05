@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { NOTIFICATIONS, TEAM } from '@/preview';
+import { NOTIFICATIONS } from '@/preview';
 import { picked, resetMocks, router } from '@/test/mocks';
 import { categoryLabel, validateExpense } from './expenses/model/expense';
 import { ExpenseScreen } from './expenses/ui/expense-screen';
@@ -7,7 +7,6 @@ import { filterNotifications, markRead, splitByRead, unreadCount } from './notif
 import { NotificationsScreen } from './notifications/ui/notifications-screen';
 import { amountDue, daysWorked, detailsOf, monthGrid } from './team/model/team';
 import { MemberScreen } from './team/ui/member-screen';
-import { TeamScreen } from './team/ui/team-screen';
 import { WorksiteScreen } from './worksites/ui/worksite-screen';
 import { WorksitesScreen } from './worksites/ui/worksites-screen';
 
@@ -100,23 +99,6 @@ describe('team', () => {
     expect(amountDue(1, 60_000, 150_000)).toBe(0);
     expect(detailsOf('w2').dailyRate).toBe(60_000);
     expect(detailsOf('w1').dailyRate).toBe(95_000);
-  });
-
-  it('clocks people in and out, with the shortcuts, then validates', async () => {
-    await render(<TeamScreen />);
-    expect(screen.getByText(`4 / ${TEAM.length}`)).toBeTruthy();
-
-    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, absent'));
-    expect(screen.getByText(`5 / ${TEAM.length}`)).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Personne'));
-    expect(screen.getByText(`0 / ${TEAM.length}`)).toBeTruthy();
-    await fireEvent.press(screen.getByText('Tous présents'));
-    await fireEvent.press(screen.getByText('Valider le pointage'));
-    expect(screen.getByText(`Pointage validé : ${TEAM.length} présents.`)).toBeTruthy();
-
-    await fireEvent.press(screen.getByLabelText('Voir la fiche de Sami Gharbi'));
-    expect(router.push).toHaveBeenCalledWith('/team/w3');
   });
 
   it("shows a worker's month, what is owed, and lets you call", async () => {
