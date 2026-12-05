@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
 import { WorkerMapper } from '../mappers/worker.mapper';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { WorkerRepository } from './worker.repository';
 
 /**
@@ -31,22 +32,25 @@ function setup(rows: unknown[] = []) {
   // mixing a plain-number `create` payload into this mock would fail the
   // mapper's `.toNumber()` call for reasons that have nothing to do with what
   // each test is checking.
-  const upsert = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
+  const create = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
+  const updateMany = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
+  const findUniqueOrThrow = vi.fn(async (..._args: unknown[]) => rows[0] ?? row());
 
   const historyCreate = vi.fn(async (..._args: unknown[]) => ({}));
   const historyFindMany = vi.fn(async (..._args: unknown[]) => [] as unknown[]);
-  const $transaction = vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations));
-  const prisma = {
-    worker: { findMany, count, findUnique, upsert },
-    workerRateChange: { create: historyCreate, findMany: historyFindMany },
-    $transaction,
-  } as unknown as TenantPrismaClient;
+  const worker = { findMany, count, findUnique, create, updateMany, findUniqueOrThrow };
+  const workerRateChange = { create: historyCreate, findMany: historyFindMany };
+  // An interactive transaction: the callback gets the same delegates.
+  const $transaction = vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work({ worker, workerRateChange }));
+  const prisma = { worker, workerRateChange, $transaction } as unknown as TenantPrismaClient;
 
   return {
     findMany,
     count,
     findUnique,
-    upsert,
+    create,
+    updateMany,
+    findUniqueOrThrow,
     historyCreate,
     historyFindMany,
     $transaction,
@@ -148,7 +152,7 @@ describe('WorkerRepository, the rest of the port', () => {
 
   it('persists deletedAt exactly like any other change — there is no separate delete path', async () => {
     const deletedAt = new Date('2026-09-03T00:00:00Z');
-    const { repository, upsert } = setup([row({ deletedAt })]);
+    const { repository, create } = setup([row({ deletedAt })]);
     const worker = Worker.create({
       id: 'worker-1',
       organizationId: 'org-1',
@@ -161,8 +165,29 @@ describe('WorkerRepository, the rest of the port', () => {
 
     // What was actually handed to Prisma to write — the mapper's job, not the
     // repository's, but the seam a wrong `toPersistence` breaks silently.
-    const { create } = upsert.mock.calls[0][0] as { create: { deletedAt: Date | null } };
-    expect(create.deletedAt).toEqual(deletedAt);
+    const { data } = create.mock.calls[0][0] as { data: { deletedAt: Date | null } };
+    expect(data.deletedAt).toEqual(deletedAt);
+  });
+
+  it('writes a worker read before only if its row is still as read', async () => {
+    const readAt = new Date('2026-12-05T10:00:00.000Z');
+    const { repository, create, updateMany } = setup();
+
+    await repository.save(WorkerMapper.toDomain(row({ updatedAt: readAt })));
+
+    expect(create).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'worker-1', updatedAt: readAt },
+      data: expect.objectContaining({ name: 'Karim Benali' }),
+    });
+  });
+
+  it('refuses a worker changed meanwhile — nothing written over it', async () => {
+    const { repository, updateMany, findUniqueOrThrow } = setup();
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(repository.save(WorkerMapper.toDomain(row()))).rejects.toBeInstanceOf(StaleEditException);
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });
 
@@ -184,6 +209,16 @@ describe('WorkerRepository, the rate history', () => {
         changedById: 'u',
       },
     });
+  });
+
+  it('writes no history for a worker refused as changed meanwhile', async () => {
+    const { repository, updateMany, historyCreate } = setup();
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      repository.save(WorkerMapper.toDomain(row()), { previousRate: 16, changedById: 'u' }),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(historyCreate).not.toHaveBeenCalled();
   });
 
   it('writes no history without a change of rate', async () => {

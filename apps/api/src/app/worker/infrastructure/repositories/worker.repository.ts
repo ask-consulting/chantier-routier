@@ -5,6 +5,7 @@ import {
   today,
   toRateChange,
 } from '@shared/infrastructure/rate-history/rate-history';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { buildPrismaSearchQuery } from '@shared/infrastructure/repositories/prisma-search.helper';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
@@ -12,6 +13,25 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
 import { Worker } from '../../domain/entities/worker.entity';
 import { WorkerRateChange, WorkerRepositoryPort } from '../../domain/ports/worker-repository.port';
 import { WorkerMapper } from '../mappers/worker.mapper';
+
+type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+
+/**
+ * A new worker is created. One read before (it carries the `updatedAt` it was
+ * read at) is written only if its row is still as read: changed meanwhile by
+ * someone else, it is refused rather than written over — nothing written.
+ */
+async function writeUnchanged(db: TenantPrismaClient | TenantTransaction, worker: Worker) {
+  const data = WorkerMapper.toPersistence(worker);
+  if (!worker.updatedAt) {
+    return db.worker.create({ data });
+  }
+  const { count } = await db.worker.updateMany({ where: { id: worker.id, updatedAt: worker.updatedAt }, data });
+  if (count !== 1) {
+    throw new StaleEditException('worker');
+  }
+  return db.worker.findUniqueOrThrow({ where: { id: worker.id } });
+}
 
 @Injectable()
 export class WorkerRepository implements WorkerRepositoryPort {
@@ -54,32 +74,30 @@ export class WorkerRepository implements WorkerRepositoryPort {
   }
 
   async save(worker: Worker, rateChange?: WorkerRateChange): Promise<Worker> {
-    const data = WorkerMapper.toPersistence(worker);
-    const upsert = this.prisma.worker.upsert({
-      where: { id: worker.id },
-      create: data,
-      update: data,
-    });
     // No rate yet, no line: the history starts with the first rate set.
     if (!rateChange || worker.hourlyRate === null) {
-      return WorkerMapper.toDomain(await upsert);
+      return WorkerMapper.toDomain(await writeUnchanged(this.prisma, worker));
     }
-    // The worker's own rate is by the hour; it applies from today.
-    const [row] = await this.prisma.$transaction([
-      upsert,
-      this.prisma.workerRateChange.create({
+    const rate = worker.hourlyRate;
+    // One transaction: a worker refused as changed meanwhile leaves no line
+    // in the history either. The worker's own rate is by the hour; it
+    // applies from today.
+    const row = await this.prisma.$transaction(async (tx) => {
+      const written = await writeUnchanged(tx, worker);
+      await tx.workerRateChange.create({
         data: rateChangeData({
           organizationId: worker.organizationId,
           workerId: worker.id,
           scope: RateChangeScope.WORKER,
           payMode: PayMode.HOUR,
           previousRate: rateChange.previousRate,
-          rate: worker.hourlyRate,
+          rate,
           effectiveFrom: today(),
           changedById: rateChange.changedById,
         }),
-      }),
-    ]);
+      });
+      return written;
+    });
     return WorkerMapper.toDomain(row);
   }
 
