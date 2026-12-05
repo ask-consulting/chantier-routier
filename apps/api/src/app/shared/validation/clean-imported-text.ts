@@ -1,3 +1,5 @@
+import { LINE_SEPARATORS, TEXT_DIRECTION_MARKS } from './plain-text';
+
 /**
  * A text read from a file the person did not type here — a spreadsheet's
  * cell — made to follow the rule of every text shown to others
@@ -14,8 +16,9 @@
  * `cleaned` says whether a break or a mark was taken out — not spaces
  * alone: the import reports how many cells were.
  */
-const BREAKS = /[\t\n\r\u2028\u2029]+/gu;
-const HIDDEN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+const BREAKS = new RegExp(String.raw`[\t\n\r` + LINE_SEPARATORS + ']+', 'gu');
+/** What PlainText refuses on one line, once the breaks are spaces: the same marks, from one place. */
+const HIDDEN = new RegExp(String.raw`[\p{Cc}` + TEXT_DIRECTION_MARKS + ']', 'gu');
 const SPACES = / {2,}/g;
 
 export function cleanImportedText(raw: string): { text: string; cleaned: boolean } {
