@@ -79,6 +79,7 @@ export * from './purchases/delivery-rules';
 export * from './contract/contract-rules';
 export * from './contract/pk';
 export * from './contract/linear';
+export * from './contract/duration';
 export * from './contract/contract-import';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)

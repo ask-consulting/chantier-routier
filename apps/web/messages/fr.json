@@ -1330,7 +1330,13 @@
     "importPricesIgnored": "Les prix du fichier sont ignorés : vous ne voyez pas les prix de ce chantier. Les articles seront ajoutés avec un prix à saisir.",
     "importInvalid": "Valeur invalide.",
     "importError": "L'import a échoué. Réessayez.",
-    "imported": "{count, plural, one {# article importé.} other {# articles importés.}}"
+    "imported": "{count, plural, one {# article importé.} other {# articles importés.}}",
+    "dailyRate": "Cadence ({unit}/jour)",
+    "invalidRate": "Une cadence au-dessus de 0, trois décimales au plus.",
+    "durationFromRates": "{days, plural, one {# jour} other {# jours}} selon les cadences",
+    "durationSetBy": "(article {number}, le plus long)",
+    "durationPlanned": "Le planning en prévoit {days, plural, one {#} other {#}}.",
+    "durationLonger": "Plus long que prévu"
   },
   "externals": {
     "title": "Intervenants extérieurs",
