@@ -28,5 +28,12 @@ WHERE chain."id" = t."id" AND t."session_id" IS NULL;
 UPDATE "identity"."refresh_tokens" SET "session_id" = "id" WHERE "session_id" IS NULL;
 
 ALTER TABLE "identity"."refresh_tokens" ALTER COLUMN "session_id" SET NOT NULL;
+-- Set only now, after the filling (a default given with the column would have
+-- filled every row at once): during the deployment, the instance still running
+-- the previous code writes tokens without a session id — each then opens a
+-- session of its own instead of failing. To be dropped by a later migration (#195).
+ALTER TABLE "identity"."refresh_tokens" ALTER COLUMN "session_id" SET DEFAULT gen_random_uuid();
 CREATE INDEX "ix_refresh_tokens_session_id" ON "identity"."refresh_tokens"("session_id");
+-- (user_id, revoked_at) serves every lookup by user_id: the index on it alone goes.
 CREATE INDEX "ix_refresh_tokens_user_id_revoked_at" ON "identity"."refresh_tokens"("user_id", "revoked_at");
+DROP INDEX "identity"."ix_refresh_tokens_user_id";

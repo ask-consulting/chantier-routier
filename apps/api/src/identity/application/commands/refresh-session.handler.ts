@@ -22,6 +22,11 @@ import { RefreshSessionCommand } from './refresh-session.command';
  * legitimate client would have moved on to the replacement. Since we cannot know
  * which of the two parties is the thief, the whole family is revoked and both
  * are forced to log in again.
+ *
+ * Only a token *rotated* (it has a successor) is that mark, and only past
+ * `ROTATION_GRACE_MS` — two tabs renewing together are not a theft. A token
+ * revoked for any other reason (signed out, ended from « Mes appareils », a new
+ * password) is merely over: a 401, and nothing else ends.
  */
 @CommandHandler(RefreshSessionCommand)
 export class RefreshSessionHandler implements ICommandHandler<RefreshSessionCommand> {
@@ -45,6 +50,11 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       throw new InvalidRefreshTokenException();
     }
 
+    // Revoked: over. Revoked because it was rotated, and presented again past
+    // the grace: a theft — every session of the person ends.
+    if (stored.isRevoked() && !stored.isReplayed()) {
+      throw new InvalidRefreshTokenException();
+    }
     if (stored.isRevoked()) {
       this.logger.warn(
         `Reuse of a revoked refresh token for user ${stored.userId} — revoking every session of the person`,

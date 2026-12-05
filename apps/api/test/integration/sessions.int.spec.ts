@@ -12,6 +12,8 @@ import { UserRole } from '@chantia/shared';
 import { ACCESS_GRANTS, JwtAuthGuard, SESSION_LIVENESS } from '../../src/app/shared/auth';
 import { ResourceNotFoundException } from '../../src/app/shared/domain/exceptions/not-found.exception';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { LogoutCommand } from '../../src/identity/application/commands/logout.command';
+import { LogoutHandler } from '../../src/identity/application/commands/logout.handler';
 import { RefreshSessionCommand } from '../../src/identity/application/commands/refresh-session.command';
 import { RefreshSessionHandler } from '../../src/identity/application/commands/refresh-session.handler';
 import { RevokeOtherSessionsCommand, RevokeSessionCommand } from '../../src/identity/application/commands/revoke-session.command';
@@ -119,7 +121,8 @@ describe('my devices — the person’s sessions', () => {
     const first = await signedIn(atA.id);
     await h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, first.tokenHash, null)));
 
-    // The token switched away, presented again: a theft.
+    // The token switched away, presented again a minute later: a theft.
+    await h.base.refreshToken.updateMany({ where: { id: first.id }, data: { revokedAt: new Date(Date.now() - 60_000) } });
     await expect(
       h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, first.tokenHash, null))),
     ).rejects.toBeInstanceOf(InvalidRefreshTokenException);
@@ -209,6 +212,66 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveness.isLive(elsewhere.sessionId)).toBe(false);
     expect(await liveness.isLive(there.sessionId)).toBe(false);
     expect(await liveness.isLive(theirs.sessionId)).toBe(true);
+  });
+
+  it('a device ended from « Mes appareils » that tries to renew is refused — and the person’s kept session stands', async () => {
+    const { atA } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const switching = new SwitchAccountHandler(h.users, tokens, issuer as never, issuing);
+    const here = await signedIn(atA.id);
+    const other = await signedIn(atA.id);
+    const third = await signedIn(atA.id);
+
+    // « Déconnecter les autres appareils », then one of them renews a while later
+    // (its 401 made it try): past any grace, so that only the absence of a successor spares it.
+    const aMinuteAgo = () =>
+      h.base.refreshToken.updateMany({ where: { userId: atA.id, revokedAt: { not: null } }, data: { revokedAt: new Date(Date.now() - 60_000) } });
+    await revokingOthers.execute(new RevokeOtherSessionsCommand(atA.id, here.sessionId));
+    await aMinuteAgo();
+    await expect(refreshing.execute(new RefreshSessionCommand(other.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    expect(await liveness.isLive(here.sessionId)).toBe(true);
+
+    // The same through DELETE, and through a switch attempted with the ended token.
+    const fourth = await signedIn(atA.id);
+    await revoking.execute(new RevokeSessionCommand(atA.id, fourth.sessionId));
+    await aMinuteAgo();
+    await expect(refreshing.execute(new RefreshSessionCommand(fourth.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    await expect(
+      h.as((await h.base.user.findUniqueOrThrow({ where: { id: atA.id } })).organizationId, () =>
+        switching.execute(new SwitchAccountCommand(atA.id, atA.id, third.tokenHash, null)),
+      ),
+    ).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    expect(await liveness.isLive(here.sessionId)).toBe(true);
+    // The session kept still renews.
+    await expect(refreshing.execute(new RefreshSessionCommand(here.tokenHash, null))).resolves.toBeDefined();
+  });
+
+  it('signing out ends the whole session, conditionally — a refresh that committed first is ended too', async () => {
+    const { atA } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const first = await signedIn(atA.id);
+    // The client signs out with the token it holds while a renewal already rotated it.
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    const logout = new LogoutHandler(tokens, issuer as never, h.users);
+
+    await logout.execute(new LogoutCommand(atA.id, first.tokenHash));
+
+    expect(await liveness.isLive(first.sessionId)).toBe(false);
+    // The rotation's trail is kept: the first token still names its successor.
+    expect((await h.base.refreshToken.findUniqueOrThrow({ where: { id: first.id } })).replacedBy).not.toBeNull();
+  });
+
+  it('gives a token written without a session id — by the previous code, during a deployment — a session of its own', async () => {
+    const { atA } = await personInTwoCompanies();
+    const id = randomUUID();
+    await h.base.$executeRaw`INSERT INTO "identity"."refresh_tokens" ("id", "user_id", "token_hash", "expires_at") VALUES (${id}::uuid, ${atA.id}::uuid, ${`t-${id}`}, now() + interval '1 hour')`;
+    const row = await h.base.refreshToken.findUniqueOrThrow({ where: { id } });
+    expect(row.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await liveness.isLive(row.sessionId)).toBe(true);
   });
 
   it('a refresh under way does not carry on a session ended meanwhile', async () => {

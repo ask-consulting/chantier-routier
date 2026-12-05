@@ -1,4 +1,11 @@
 /**
+ * How long a token just rotated may come back without being taken for a theft:
+ * two tabs renewing at the same instant present the same token, and the second
+ * is late, not a thief. It gets a 401; nothing else ends.
+ */
+export const ROTATION_GRACE_MS = 30_000;
+
+/**
  * A single issued refresh token.
  *
  * The clear-text token never reaches this entity: only its SHA-256 hash is held
@@ -54,6 +61,20 @@ export class RefreshToken {
 
   isExpired(now: Date = new Date()): boolean {
     return this.expiresAt.getTime() <= now.getTime();
+  }
+
+  /**
+   * Presented again after it was rotated into another — and not just now: the
+   * mark of a theft (one of two holders moved on). A token revoked without a
+   * successor (signed out, « Mes appareils », a new password, an account
+   * disabled) is no such mark: it is merely over.
+   */
+  isReplayed(now: Date = new Date()): boolean {
+    return (
+      this.revokedAt !== null &&
+      this.replacedBy !== null &&
+      now.getTime() - this.revokedAt.getTime() >= ROTATION_GRACE_MS
+    );
   }
 
   /** Usable exactly once, before expiry, while not revoked. */

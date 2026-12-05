@@ -1,12 +1,13 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, Injectable, Post, UseGuards } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import throttlingConfig from '@config/throttling.config';
 import { SkipRateLimit } from './skip-rate-limit.decorator';
-import { ThrottlingModule } from './throttling.module';
+import { IDENTITY_THROTTLER, ThrottlingModule } from './throttling.module';
 
 /**
  * The wiring, end to end.
@@ -33,10 +34,30 @@ class ProbeController {
     return 'ok';
   }
 
+  /** Signed in, nothing in the body: counted per account (« Mes appareils »). */
+  @Post('mine')
+  @Throttle({ [IDENTITY_THROTTLER]: { limit: 2, ttl: minutes(1) } })
+  mine(): string {
+    return 'ok';
+  }
+
   @Post('exempt')
   @SkipRateLimit()
   exempt(@Body() _body: unknown): string {
     return 'ok';
+  }
+}
+
+/** Stands for the authentication guard: the caller named by a header, as the token would. */
+@Injectable()
+class SignedIn implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<Record<string, unknown> & { headers: Record<string, string> }>();
+    const account = request.headers['x-account'];
+    if (account) {
+      request['authUser'] = { id: account };
+    }
+    return true;
   }
 }
 
@@ -54,6 +75,7 @@ describe('ThrottlingModule', () => {
         ThrottlingModule,
       ],
       controllers: [ProbeController],
+      providers: [{ provide: APP_GUARD, useClass: SignedIn }],
     }).compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
@@ -115,6 +137,17 @@ describe('ThrottlingModule', () => {
     const { statusCode } = await post('/probe/login', { email: 'autre@chantia.fr' });
 
     expect(statusCode).toBe(201);
+  });
+
+  it('counts a signed-in caller by account where the body names nobody — each account on its own', async () => {
+    const as = (account: string) => app.inject({ method: 'POST', url: '/probe/mine', headers: { 'x-account': account } });
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      statuses.push((await as('account-1')).statusCode);
+    }
+    // Refused by the account's limit: three requests are still within the address's four.
+    expect(statuses).toEqual([201, 201, 429]);
+    expect((await as('account-2')).statusCode).toBe(201);
   });
 
   it('lets an exempt route through past both limits', async () => {
