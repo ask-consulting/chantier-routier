@@ -14,7 +14,7 @@ const has = (bytes: Uint8Array, text: string) => Buffer.from(bytes).includes(Buf
 
 // ── What a camera writes ─────────────────────────────────────────────────────
 
-/** An EXIF block, little- or big-endian: make, orientation, and a GPS block with a position. */
+/** An EXIF block, little- or big-endian: make, orientation, and a sub-block of its own. */
 function exifBody(orientation: number, little = true): Buffer {
   const u16 = (value: number) => {
     const b = Buffer.alloc(2);
@@ -37,10 +37,10 @@ function exifBody(orientation: number, little = true): Buffer {
   const entry = (tag: number, type: number, count: number, value: Buffer) =>
     Buffer.concat([u16(tag), u16(type), u32(count), Buffer.concat([value, Buffer.alloc(4)]).subarray(0, 4)]);
   const make = Buffer.from(`${SENTINEL}-MAKE\0`, 'latin1');
-  // Layout: header (8), IFD0 (2 + 3 × 12 + 4 = 42), GPS IFD (2 + 2 × 12 + 4 = 30), make, latitude.
+  // Layout: header (8), IFD0 (2 + 3 × 12 + 4 = 42), sub-IFD (2 + 2 × 12 + 4 = 30), make, values.
   const ifd0 = 8;
-  const gps = ifd0 + 42;
-  const makeAt = gps + 30;
+  const sub = ifd0 + 42;
+  const makeAt = sub + 30;
   const latitudeAt = makeAt + make.length;
   const tiff = Buffer.concat([
     Buffer.from(little ? 'II' : 'MM', 'latin1'),
@@ -49,14 +49,14 @@ function exifBody(orientation: number, little = true): Buffer {
     u16(3),
     entry(0x010f, 2, make.length, u32(makeAt)),
     entry(0x0112, 3, 1, u16(orientation)),
-    entry(0x8825, 4, 1, u32(gps)),
+    entry(0x8825, 4, 1, u32(sub)),
     u32(0),
     u16(2),
     entry(0x0001, 2, 2, Buffer.from('N\0', 'latin1')),
     entry(0x0002, 5, 3, u32(latitudeAt)),
     u32(0),
     make,
-    // 36° 48' 7": a place, as GPS writes it.
+    // Three rationals.
     ...[36, 1, 48, 1, 7, 1].map(u32),
   ]);
   return Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
@@ -68,7 +68,7 @@ const jpegSegment = (code: number, body: Buffer) => {
   return Buffer.concat([header, body]);
 };
 
-/** A JPEG as a phone sends it: EXIF with GPS, XMP, IPTC, a comment, and data after its end. */
+/** A JPEG as a phone sends it: EXIF, XMP, IPTC, a maker segment, a comment, and data after its end. */
 function withCameraJpeg(image: Buffer, orientation = 6): Buffer {
   const added = Buffer.concat([
     jpegSegment(0xe1, exifBody(orientation)),
@@ -252,7 +252,8 @@ describe('a file whose structure does not hold is refused, never looped on', () 
   it('a JPEG with a length past its end, too short, a scan that never ends, no end, or a second start', async () => {
     const image = withCameraJpeg(await jpeg());
     const soi = Buffer.from([0xff, 0xd8]);
-    unreadable(Buffer.concat([soi, Buffer.from([0xff, 0xe1, 0xff, 0xff, 0x00])]), 'image/jpeg');
+    // Refused where the length is read, not further on by chance.
+    expect(() => normalizeImage(Buffer.concat([soi, Buffer.from([0xff, 0xe1, 0xff, 0xff, 0x00])]), 'image/jpeg')).toThrow('a length runs past the end');
     unreadable(Buffer.concat([soi, Buffer.from([0xff, 0xe1, 0x00, 0x01])]), 'image/jpeg');
     unreadable(Buffer.concat([soi, Buffer.from([0xff, 0xda, 0x00, 0x02, 1, 2, 3])]), 'image/jpeg');
     unreadable(image.subarray(0, image.indexOf(Buffer.from([0xff, 0xd9]))), 'image/jpeg');
@@ -262,7 +263,7 @@ describe('a file whose structure does not hold is refused, never looped on', () 
     unreadable(Buffer.from([0xff, 0xd8]), 'image/jpeg');
   });
 
-  it('a JPEG whose EXIF holds a whole other JPEG, with its own GPS: all of it goes', async () => {
+  it('a JPEG whose EXIF holds a whole other JPEG: all of it goes', async () => {
     const image = await jpeg();
     const inner = withCameraJpeg(image);
     const sent = Buffer.concat([image.subarray(0, 2), jpegSegment(0xe1, Buffer.concat([exifBody(1), inner.subarray(0, 60_000)])), image.subarray(2)]);
