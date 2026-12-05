@@ -182,6 +182,40 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
   }
 
+  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // As the acceptance with a new password: the person's row first.
+        const owner = await tx.user.findUnique({ where: { id: userId }, select: { personId: true } });
+        if (!owner) {
+          return false;
+        }
+        await lockPerson(owner.personId, tx);
+        const { count } = await tx.invitation.updateMany({
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
+          data: { acceptedAt: at },
+        });
+        if (count !== 1) {
+          return false;
+        }
+        // Joined now, still active — and the account this sign-in opens next.
+        const joined = await tx.user.updateMany({
+          where: { id: userId, active: true, joinedAt: null },
+          data: { joinedAt: at, lastUsedAt: at },
+        });
+        if (joined.count !== 1) {
+          throw new NotAccepted();
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof NotAccepted) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.invitation.updateMany({
