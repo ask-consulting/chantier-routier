@@ -109,7 +109,7 @@ describe('AccessRepository', () => {
 
     await expect(repository.loadStanding('u')).resolves.toEqual({
       active: true,
-      external: true,
+      external: true, externalRole: null,
       grant: { accesses: [{ permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['A'], profileName: 'MOE' }] },
     });
   });
@@ -152,7 +152,7 @@ describe('AccessRepository', () => {
     ]);
     prisma.user.findFirst.mockResolvedValue(row);
 
-    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] }, external: false });
+    await expect(repository.loadStanding('u')).resolves.toEqual({ active: false, grant: { accesses: [] }, external: false, externalRole: null });
     expect(prisma.user.findFirst.mock.calls[0]?.[0]).toEqual({
       where: { id: 'u' },
       select: { active: true, kind: true, joinedAt: true, person: { select: { passwordHash: true } } },
@@ -530,7 +530,7 @@ describe('AccessController', () => {
     const controller = new AccessController(service as unknown as AccessService);
     const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
-    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false };
+    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false, externalRole: null };
 
     await expect(controller.listProfiles(false)).resolves.toEqual([]);
     await controller.getProfile(false, 'p');
@@ -857,7 +857,7 @@ describe('profiles and accesses, the rules', () => {
         );
       }
       await expect(
-        service.assign('org', 'x', [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }], { external: true }),
+        service.assign('org', 'x', [{ profileId: 'chef', allWorksites: false, worksiteIds: ['A'] }], { external: true, externalRole: null }),
       ).rejects.toBeInstanceOf(BeyondExternalBoundaryException);
       expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
 

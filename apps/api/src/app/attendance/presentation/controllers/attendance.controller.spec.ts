@@ -16,7 +16,7 @@ const user = (role: UserRole): AuthenticatedUser => ({
   organizationId: 'org',
   role,
   grant: baseGrant(role, 'all'),
-  external: false,
+  external: false, externalRole: null,
   email: 'chef@chantia.test',
 });
 

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   baseProfileFor,
   carriesCompanyPrivilege,
+  grantedByAdministratorsOnly,
   IAccessGrant,
   IAccessProfile,
   ISaveAccessProfile,
@@ -12,9 +13,10 @@ import {
   permissionsBeyondExternal,
   Permission,
   UserRole,
+  ExternalRole,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { AccessGrants, AccessSync, IAccountStanding, Transaction } from '@shared/auth';
+import { AccessGrants, AccessSync, IAccountStanding, OutsideOptions, Transaction } from '@shared/auth';
 import { ACCESS_REPOSITORY, AccessRepositoryPort } from '../domain/access-repository.port';
 import {
   AdminProfileLockedException,
@@ -56,7 +58,7 @@ export class AccessService implements AccessGrants, AccessSync {
   async standingOf(userId: string): Promise<IAccountStanding> {
     const cached = this.cache.get(userId);
     if (cached && cached.until > Date.now()) {
-      return { active: cached.active, grant: cached.grant, external: cached.external };
+      return { active: cached.active, grant: cached.grant, external: cached.external, externalRole: cached.externalRole };
     }
     const generation = this.generation;
     const standing = await this.repository.loadStanding(userId);
@@ -104,7 +106,7 @@ export class AccessService implements AccessGrants, AccessSync {
     const privileged = grants.accesses?.length
       ? new Set(
           (await this.repository.listProfiles(tx))
-            .filter((profile) => profile.isAdmin || carriesCompanyPrivilege(profile.permissions))
+            .filter((profile) => profile.isAdmin || grantedByAdministratorsOnly(profile.permissions))
             .map((profile) => profile.id),
         )
       : new Set<string>();
@@ -112,7 +114,7 @@ export class AccessService implements AccessGrants, AccessSync {
     // project lead's) is an administrator's to give, like the profile itself.
     const role = grants.role ? baseProfileFor(grants.role) : null;
     const makesAdministrator =
-      (role !== null && (grants.role === UserRole.ADMIN || carriesCompanyPrivilege(role.permissions))) ||
+      (role !== null && (grants.role === UserRole.ADMIN || grantedByAdministratorsOnly(role.permissions))) ||
       (grants.accesses ?? []).some((access) => privileged.has(access.profileId));
     const isAdministrator = targetId !== null && (await this.repository.holdsAdministratorProfile(targetId, tx));
     if (!makesAdministrator && !isAdministrator) {
@@ -180,10 +182,9 @@ export class AccessService implements AccessGrants, AccessSync {
       }
       // An outside party holds it: it stays within their boundary, or it would
       // give them what no invitation could.
-      if (
-        permissionsBeyondExternal(normalizePermissions(data.permissions)).length > 0 &&
-        (await this.repository.heldByOutsideParty(id, tx))
-      ) {
+      // Each in its own: a profile a laboratory holds does not take the signature.
+      const wanted = normalizePermissions(data.permissions);
+      if ((await this.repository.outsideRolesHolding(id, tx)).some((role) => permissionsBeyondExternal(wanted, role).length > 0)) {
         throw new BeyondExternalBoundaryException();
       }
       return this.repository.updateProfile(id, { ...data, name }, tx);
@@ -211,7 +212,7 @@ export class AccessService implements AccessGrants, AccessSync {
    * administrator's included, and anything about accounts, profiles or the
    * company, none of which is on the list. Read on `tx` when given.
    */
-  async check(accesses: readonly IUserAccess[], options: { external?: boolean; tx?: Transaction } = {}): Promise<void> {
+  async check(accesses: readonly IUserAccess[], options: OutsideOptions & { tx?: Transaction } = {}): Promise<void> {
     const profiles = new Map((await this.repository.listProfiles(options.tx)).map((profile) => [profile.id, profile]));
     if (accesses.some((access) => !profiles.has(access.profileId))) {
       throw new UnknownProfileException();
@@ -222,7 +223,7 @@ export class AccessService implements AccessGrants, AccessSync {
         return (
           access.allWorksites ||
           profile?.isAdmin === true ||
-          permissionsBeyondExternal(profile?.permissions ?? []).length > 0
+          permissionsBeyondExternal(profile?.permissions ?? [], options.externalRole ?? null).length > 0
         );
       });
       if (beyond) {
@@ -256,7 +257,7 @@ export class AccessService implements AccessGrants, AccessSync {
     organizationId: string,
     userId: string,
     accesses: readonly IUserAccess[],
-    options: { external?: boolean } = {},
+    options: OutsideOptions = {},
   ): Promise<void> {
     // Under the company's lock, as every other change of who holds what: a
     // profile widened meanwhile waits, or is read as it now is.
@@ -291,7 +292,7 @@ export class AccessService implements AccessGrants, AccessSync {
     const merged = mergeAccesses(accesses);
     // Checked under the lock, on its transaction — as the worksite's team is.
     await this.keepingAnAdministrator(caller.organizationId, async (tx) => {
-      await this.check(merged, { tx, external: await this.repository.isExternal(userId) });
+      await this.check(merged, { tx, ...outside(await this.repository.outsideParty(userId)) });
       await this.assertMayManage(caller.id, userId, { accesses: merged }, tx);
       await this.repository.replaceUserAccesses(caller.organizationId, userId, merged, tx);
     });
@@ -335,7 +336,7 @@ export class AccessService implements AccessGrants, AccessSync {
         // An outside party stays within its boundary here too.
         await this.check([{ profileId: member.profileId, allWorksites: false, worksiteIds: [worksiteId] }], {
           tx,
-          external: await this.repository.isExternal(member.userId),
+          ...outside(await this.repository.outsideParty(member.userId)),
         });
       }
       if (remove.length > 0 || add.length > 0) {
@@ -346,10 +347,11 @@ export class AccessService implements AccessGrants, AccessSync {
 
   /**
    * A permission that changes the company — put in a profile, it reaches
-   * whoever holds it — is an administrator's to add.
+   * whoever holds it — is an administrator's to add; so is the client's
+   * signature (`ADMINISTRATOR_GRANTS`).
    */
   private async assertMayGrantPrivileges(callerId: string, permissions: readonly Permission[]): Promise<void> {
-    if (carriesCompanyPrivilege(permissions) && !(await this.repository.holdsAdministratorProfile(callerId))) {
+    if (grantedByAdministratorsOnly(permissions) && !(await this.repository.holdsAdministratorProfile(callerId))) {
       throw new AdministratorsOnlyException();
     }
   }
@@ -391,4 +393,9 @@ export function mergeAccesses(accesses: readonly IUserAccess[]): IUserAccess[] {
     });
   }
   return [...byKey.values()];
+}
+
+/** An account as `check` reads it: staff, or an outside party in its role. */
+function outside(party: { role: ExternalRole | null } | null): OutsideOptions {
+  return party ? { external: true, externalRole: party.role } : { external: false };
 }

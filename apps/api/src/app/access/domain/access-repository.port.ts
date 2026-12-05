@@ -1,5 +1,5 @@
 import type {
-  IAccessGrant,
+  ExternalRole,
   IAccessProfile,
   ISaveAccessProfile,
   IUserAccess,
@@ -7,14 +7,14 @@ import type {
   UserRole,
 } from '@chantia/shared';
 
-import type { Transaction } from '@shared/auth';
+import type { IAccountStanding, Transaction } from '@shared/auth';
 
 export const ACCESS_REPOSITORY = Symbol('AccessRepository');
 
 /** No tenant in any read: the Prisma layer scopes them (docs/09). */
 export interface AccessRepositoryPort {
   /** Whether the account is active, and its grant — empty when it is not. */
-  loadStanding(userId: string): Promise<{ active: boolean; grant: IAccessGrant; external: boolean }>;
+  loadStanding(userId: string): Promise<IAccountStanding>;
   listProfiles(tx?: Transaction): Promise<IAccessProfile[]>;
   findProfile(id: string): Promise<IAccessProfile | null>;
   /** `work` on the profile as it is once its row is locked; null when unknown. */
@@ -31,12 +31,13 @@ export interface AccessRepositoryPort {
   findWorksiteIds(ids: string[], tx?: Transaction): Promise<string[]>;
   isActiveUser(userId: string): Promise<boolean>;
   /** The active accounts holding the administrator's profile. */
-  /** An outside party's account (docs/02 §3.17). */
-  isExternal(userId: string): Promise<boolean>;
+  /** An outside party's account (docs/02 §3.17), and its role; null for staff. */
+  outsideParty(userId: string): Promise<{ role: ExternalRole | null } | null>;
   holdsProfile(userId: string, profileId: string): Promise<boolean>;
   /** Held by at least one outside party's account. */
   /** Read on `tx` when given: under the locks of a profile's change. */
-  heldByOutsideParty(profileId: string, tx?: Transaction): Promise<boolean>;
+  /** The roles of the outside parties holding it — one entry per party, none when only staff do. */
+  outsideRolesHolding(profileId: string, tx?: Transaction): Promise<(ExternalRole | null)[]>;
   /**
    * Holds the administrator's profile, active or not — on purpose: a
    * deactivated administrator is still one to manage (reactivate, delete), and

@@ -17,7 +17,7 @@ const caller: AuthenticatedUser = {
   organizationId: 'org',
   role: UserRole.FOREMAN,
   grant: baseGrant(UserRole.FOREMAN, 'all'),
-  external: false,
+  external: false, externalRole: null,
   email: 'chef@test',
 };
 

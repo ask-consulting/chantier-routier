@@ -1,4 +1,4 @@
-import type { IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
+import type { ExternalRole, IAccessGrant, IUserAccess, UserRole } from '@chantia/shared';
 
 /**
  * Where the guard finds what a person may do. Declared here, by its consumer;
@@ -12,8 +12,17 @@ export interface IAccountStanding {
   active: boolean;
   /** Empty when not active. */
   grant: IAccessGrant;
-  /** An outside party (docs/02 §3.17): its grant is already cut to `EXTERNAL_PERMISSIONS`. */
+  /** An outside party (docs/02 §3.17): its grant is already cut to its role's boundary. */
   external: boolean;
+  /** Which outside party: the engineer alone signs statements. Null for staff. */
+  externalRole: ExternalRole | null;
+}
+
+/** An outside party's boundary depends on its role; staff have none. */
+export interface OutsideOptions {
+  external?: boolean;
+  /** Read with `external`: no role named, the strictest boundary. */
+  externalRole?: ExternalRole | null;
 }
 
 export interface AccessGrants {
@@ -89,13 +98,13 @@ export interface AccessSync {
   /** The account was deactivated or reactivated: forget what was loaded about it. */
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
-  check(accesses: readonly IUserAccess[], options?: { external?: boolean }): Promise<void>;
+  check(accesses: readonly IUserAccess[], options?: OutsideOptions): Promise<void>;
   /** A new account's accesses, chosen with its invitation, in place of its role's. */
   assign(
     organizationId: string,
     userId: string,
     accesses: readonly IUserAccess[],
-    options?: { external?: boolean },
+    options?: OutsideOptions,
   ): Promise<void>;
 }
 

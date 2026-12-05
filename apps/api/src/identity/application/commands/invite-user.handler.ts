@@ -96,7 +96,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     }
     // Before the account exists: a refused profile must not leave one behind.
     if (data.accesses) {
-      await this.access.check(data.accesses, { external });
+      await this.access.check(data.accesses, { external, externalRole: data.externalRole ?? null });
     }
 
     const draft = (person: string | null) =>
@@ -124,7 +124,7 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     // save. Not atomic with it: should this fail — unlikely once checked — the
     // account keeps its role's base profile, and no invitation is sent.
     if (data.accesses) {
-      await this.access.assign(organizationId, user.id, data.accesses, { external });
+      await this.access.assign(organizationId, user.id, data.accesses, { external, externalRole: data.externalRole ?? null });
     }
 
     const { invitationPath, expiresAt } = await this.invitationIssuer.issueFor(user, invitedById);
