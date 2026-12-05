@@ -46,6 +46,8 @@ export interface InvitationRepositoryPort {
     at: Date,
     /** The code checked: still the one on the row, still good — spent with the link (#126). */
     codeHash: string,
+    /** The name the new person confirmed (#132): each part given replaces the invitation's. */
+    chosen?: { firstName?: string; lastName?: string },
   ): Promise<boolean>;
   /**
    * Accepts an invitation for a person who already has a password (PR 2b):
@@ -94,8 +96,11 @@ export interface InvitationRepositoryPort {
    * same conditional write: two resends at once cannot both pass the limit.
    */
   reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date, perHour: number): Promise<'reissued' | 'not-pending' | 'too-many'>;
-  /** Housekeeping: drops rows that can no longer be used. */
-  deleteExpired(before?: Date): Promise<number>;
+  /**
+   * Housekeeping: drops rows that can no longer be used, as of now. No date
+   * is taken: a caller passing one ahead of time could sweep what still counts.
+   */
+  deleteExpired(): Promise<number>;
 }
 
 /** An invited address as its wrong codes are counted: the inviting company, and the address's HMAC. */

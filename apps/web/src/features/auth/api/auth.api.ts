@@ -26,8 +26,14 @@ export function signIn(email: string, password: string): Promise<SessionResponse
   return authFetch<SessionResponse>('login', { email, password });
 }
 
-export function acceptInvitation(token: string, code: string, password: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation', { token, code, password });
+/** With the name the new person confirmed or corrected (#132): theirs from then on. */
+export function acceptInvitation(
+  token: string,
+  code: string,
+  password: string,
+  name: { firstName: string; lastName: string },
+): Promise<SessionResponse> {
+  return authFetch<SessionResponse>('accept-invitation', { token, code, password, ...name });
 }
 
 /**
