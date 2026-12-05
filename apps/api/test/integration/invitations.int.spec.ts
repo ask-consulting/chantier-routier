@@ -69,8 +69,8 @@ describe('an invitation accepted while it is cancelled', () => {
     await h.as(organizationId, () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', now, `code-${invitationId}`));
 
     await expect(
-      h.as(organizationId, () => h.invitations.reissue(invitationId, 'new-hash', new Date(Date.now() + 3_600_000), new Date())),
-    ).resolves.toBe(false);
+      h.as(organizationId, () => h.invitations.reissue(invitationId, 'new-hash', new Date(Date.now() + 3_600_000), new Date(), 5)),
+    ).resolves.toBe('not-pending');
     const invitation = await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } });
     expect(invitation.acceptedAt).not.toBeNull();
     expect(invitation.tokenHash).toBe(`hash-${invitationId}`);

@@ -113,15 +113,22 @@ export class InvitationIssuer {
     const token = this.tokenIssuer.issueInvitationToken();
     const now = new Date();
     if (options.replacing) {
-      // A resend starts the code's limits over (#126): resends are limited
-      // themselves, or the limits would be worth nothing.
-      if (!(await this.invitations.mayReissue(options.replacing, now, INVITATION_CODE.resendsPerHour))) {
-        throw tooManyResends();
-      }
       // The same row, so the list keeps one line per person — and its
       // `createdAt`, the date somebody was first invited. Rewritten only while
       // still pending: an invitation accepted a moment ago is never reopened.
-      if (!(await this.invitations.reissue(options.replacing, token.tokenHash, token.expiresAt, now))) {
+      // A resend starts the code's own limits over (#126): resends are
+      // limited themselves, in the same conditional write.
+      const outcome = await this.invitations.reissue(
+        options.replacing,
+        token.tokenHash,
+        token.expiresAt,
+        now,
+        INVITATION_CODE.resendsPerHour,
+      );
+      if (outcome === 'too-many') {
+        throw tooManyResends();
+      }
+      if (outcome === 'not-pending') {
         // Say what it became: accepted, or expired, in the meantime.
         const current = await this.invitations.findById(options.replacing);
         throw new InvitationNotPendingException(current ? invitationStatusOf(current) : InvitationStatus.EXPIRED);

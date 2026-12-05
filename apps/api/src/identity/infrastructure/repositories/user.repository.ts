@@ -58,18 +58,6 @@ export class UserRepository implements UserRepositoryPort {
     return this.prisma.personIdByEmail(User.normalizeEmail(email));
   }
 
-  spendAccountCodeTry(
-    account: { id: string; organizationId: string },
-    at: Date,
-    limits: { max: number; windowMs: number },
-  ): Promise<boolean> {
-    return this.prisma.spendAccountCodeTry(account, at, limits);
-  }
-
-  giveBackAccountCodeTry(account: { id: string; organizationId: string }): Promise<void> {
-    return this.prisma.giveBackAccountCodeTry(account);
-  }
-
   async addAccount(user: User): Promise<User> {
     try {
       const row = await this.prisma.transaction(async (tx) => {

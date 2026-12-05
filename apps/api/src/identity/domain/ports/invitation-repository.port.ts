@@ -75,13 +75,25 @@ export interface InvitationRepositoryPort {
   /** The try given back: the code was right (a wrong password after it is not the code's fault). */
   giveBackCodeTry(invitationId: string, codeHash: string): Promise<void>;
   /**
+   * One try on an invited address's allowance of wrong codes (#126): at most
+   * `max` in `windowMs`, whatever link, invitation, account or company they
+   * came through. Keyed by the address's HMAC; global, tied to nothing.
+   * False when spent.
+   */
+  spendAddressCodeTry(addressKey: string, at: Date, limits: { max: number; windowMs: number }): Promise<boolean>;
+  giveBackAddressCodeTry(addressKey: string): Promise<void>;
+  /** An administrator's reset of an address's allowance: at most one per `minIntervalMs`. False if too soon. */
+  resetAddressCodeTries(addressKey: string, at: Date, minIntervalMs: number): Promise<boolean>;
+  /**
    * A new link on the same row, only if it is still pending at that instant:
    * an invitation accepted a moment ago is never reopened. Any other link of
    * the person closes in the same transaction. False otherwise.
    */
-  reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean>;
-  /** Whether the link may be resent again: fewer than `perHour` resends in the last hour (#126). */
-  mayReissue(invitationId: string, at: Date, perHour: number): Promise<boolean>;
+  /**
+   * …and at most `perHour` resends in the last hour (#126), counted in the
+   * same conditional write: two resends at once cannot both pass the limit.
+   */
+  reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date, perHour: number): Promise<'reissued' | 'not-pending' | 'too-many'>;
   /** Housekeeping: drops rows that can no longer be used. */
   deleteExpired(before?: Date): Promise<number>;
 }

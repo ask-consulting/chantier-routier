@@ -274,7 +274,8 @@ describe('InvitationRepository, the rest of the port', () => {
         invitedLocale: 'ar',
       }));
       const tx = {
-        invitation: { updateMany, findUniqueOrThrow },
+        // An older resend, out of the hour: dropped when the next one is written.
+        invitation: { updateMany, findUniqueOrThrow, findUnique: vi.fn(async () => ({ reissuedAt: [new Date(0)] })) },
         person: { updateMany: userUpdate },
         user: { updateMany: accountUpdate, findUnique: owner, findUniqueOrThrow: owner },
         $queryRaw: lock,
@@ -347,9 +348,10 @@ describe('InvitationRepository, the rest of the port', () => {
 
     it('reissues a link on a pending invitation only — an accepted one is never reopened', async () => {
       const pending = transactional(1);
-      await expect(pending.repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(true);
+      await expect(pending.repository.reissue('inv-1', 'new-hash', at, at, 5)).resolves.toBe('reissued');
       expect(pending.updateMany.mock.calls[0]?.[0]).toEqual({
-        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at } },
+        // On the resends read: one written meanwhile makes this match nothing.
+        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at }, reissuedAt: { equals: [new Date(0)] } },
         // A new link, and no code yet: the old one's code is void, its limits start over (#126).
         data: {
           tokenHash: 'new-hash',
@@ -359,7 +361,7 @@ describe('InvitationRepository, the rest of the port', () => {
           codeAttempts: 0,
           codesSent: 0,
           codeSentAt: [],
-          reissuedAt: { push: at },
+          reissuedAt: [at],
         },
       });
       // The person's other live links close in the same transaction.
@@ -368,7 +370,7 @@ describe('InvitationRepository, the rest of the port', () => {
         data: { expiresAt: at },
       });
 
-      await expect(transactional(0).repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(false);
+      await expect(transactional(0).repository.reissue('inv-1', 'new-hash', at, at, 5)).resolves.toBe('not-pending');
     });
   });
 });

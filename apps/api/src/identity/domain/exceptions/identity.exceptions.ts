@@ -208,3 +208,16 @@ export class InvalidInvitationCodeException extends DomainException {
     super(message, [{ field: 'code', code: 'invitation.errors.code', message }]);
   }
 }
+
+/**
+ * Too many wrong codes for this invited address today (#126): neutral, and the
+ * way out is an administrator — who resends the invitation, or clears the count.
+ */
+export class TooManyInvitationCodeTriesException extends DomainException {
+  readonly kind: DomainErrorKind = 'unauthenticated';
+
+  constructor() {
+    const message = 'Too many tries: ask your administrator to send the invitation again';
+    super(message, [{ field: 'code', code: 'invitation.errors.tooManyCodeTries', message }]);
+  }
+}

@@ -406,8 +406,9 @@ ALLOW_SELF_REGISTRATION=false
 INVITATION_TTL=604800
 
 # Développement local seulement : écrit aussi dans la console le code
-# d'invitation (#126), qui sans Brevo n'arrive dans aucune boîte. L'API refuse
-# de démarrer avec ce drapeau si NODE_ENV=production.
+# d'invitation (#126), qui sans Brevo n'arrive dans aucune boîte. Accepté
+# seulement si NODE_ENV vaut development ou test (pas absent) ET si
+# EMAIL_PROVIDER n'est pas brevo ; partout ailleurs, l'API refuse de démarrer.
 INVITATION_CODE_TO_CONSOLE=false
 
 # Requêtes par lien d'invitation (aperçu, code, acceptations), par fenêtre.

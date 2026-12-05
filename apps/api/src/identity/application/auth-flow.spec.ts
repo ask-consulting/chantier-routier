@@ -341,8 +341,28 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return true;
   }
 
-  async reissue(): Promise<boolean> {
+  async reissue(): Promise<'reissued'> {
     throw new Error('not used by the authentication journey');
+  }
+
+  /** Wrong codes per address (#126), as the repository counts them. */
+  readonly addressFailures = new Map<string, number>();
+
+  async spendAddressCodeTry(addressKey: string, _at: Date, limits: { max: number }): Promise<boolean> {
+    const failures = this.addressFailures.get(addressKey) ?? 0;
+    if (failures >= limits.max) {
+      return false;
+    }
+    this.addressFailures.set(addressKey, failures + 1);
+    return true;
+  }
+
+  async giveBackAddressCodeTry(addressKey: string): Promise<void> {
+    this.addressFailures.set(addressKey, Math.max(0, (this.addressFailures.get(addressKey) ?? 0) - 1));
+  }
+
+  async resetAddressCodeTries(): Promise<boolean> {
+    return true;
   }
 
   async deleteExpired(): Promise<number> {

@@ -100,15 +100,22 @@ function readWebAppUrl(): string {
 /**
  * `INVITATION_CODE_TO_CONSOLE=true`: in local development without Brevo, the
  * invitation code (#126) is also written to the console, or nobody could
- * accept. A credential in a log: refused outright in production, where the
- * API does not start with it.
+ * accept. A credential in a log, so allowed by a list, not refused by one:
+ * only with NODE_ENV `development` or `test` — set, not assumed — and no real
+ * mail provider. Anywhere else the API does not start with it.
  */
 export function readCodeToConsole(env: NodeJS.ProcessEnv = process.env): boolean {
-  const asked = env.INVITATION_CODE_TO_CONSOLE === 'true';
-  if (asked && env.NODE_ENV === 'production') {
-    throw new Error('INVITATION_CODE_TO_CONSOLE writes invitation codes to the log: never in production. Remove it.');
+  if (env.INVITATION_CODE_TO_CONSOLE !== 'true') {
+    return false;
   }
-  return asked;
+  const localEnv = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
+  if (!localEnv || env.EMAIL_PROVIDER === 'brevo') {
+    throw new Error(
+      'INVITATION_CODE_TO_CONSOLE writes invitation codes to the log: only with NODE_ENV=development or test, ' +
+        'and without EMAIL_PROVIDER=brevo. Remove it.',
+    );
+  }
+  return true;
 }
 
 export default registerAs(
