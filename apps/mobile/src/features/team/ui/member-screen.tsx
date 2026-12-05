@@ -1,10 +1,10 @@
 import { Phone, Wallet } from 'lucide-react-native';
 import { Linking, StyleSheet, View } from 'react-native';
-import { TEAM } from '@/demo';
+import { TEAM } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text, type Colors } from '@/shared/theme/tokens';
 import { formatAmount } from '@/shared/lib/format';
-import { AppText, Avatar, Badge, Button, Card, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Badge, Button, Card, PreviewBanner, Screen } from '@/shared/ui/kit';
 import { amountDue, daysWorked, detailsOf, monthGrid, type DayState } from '../model/team';
 
 /** The month shown: the last full one of the demonstration. */
@@ -52,7 +52,7 @@ export function MemberScreen({ id }: { id: string }) {
 
   return (
     <Screen edges={['bottom']}>
-      <DemoNotice>Exemple : la fiche et les montants sont fictifs.</DemoNotice>
+      <PreviewBanner>La fiche et les montants sont fictifs.</PreviewBanner>
       <Card style={{ padding: space.xl, alignItems: 'center', gap: space.md }}>
         <Avatar name={member.name} tone={member.tone} size="xl" decorative />
         <View style={{ alignItems: 'center' }}>

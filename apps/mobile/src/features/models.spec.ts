@@ -1,4 +1,4 @@
-import { POSTS, TEAM, WORKSITES } from '@/demo';
+import { POSTS, TEAM, WORKSITES } from '@/preview';
 import { likeCount, postsFor } from './feed/model/feed';
 import { markAll } from './team/model/team';
 import { currentPhaseIndex, filterWorksites, sortByRisk } from './worksites/model/worksites';

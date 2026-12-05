@@ -1,6 +1,6 @@
 import { Camera, Heart, MessageCircle, TriangleAlert, Truck } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import type { DemoPost } from '@/demo';
+import type { DemoPost } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { percent, relativeTime } from '@/shared/lib/format';

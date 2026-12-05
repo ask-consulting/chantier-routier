@@ -2,11 +2,11 @@ import { router } from 'expo-router';
 import { HardHat, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { WORKSITES, type DemoWorksite } from '@/demo';
+import { WORKSITES, type DemoWorksite } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { toneFor } from '@/shared/lib/format';
-import { AppText, Avatar, Badge, Card, Chip, Cover, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Badge, Card, Chip, Cover, PreviewBanner, Screen } from '@/shared/ui/kit';
 import {
   currentPhaseIndex,
   filterWorksites,
@@ -121,7 +121,7 @@ export function WorksitesScreen() {
 
   return (
     <Screen>
-      <DemoNotice>Exemple : ces chantiers sont fictifs, en attendant l&apos;API.</DemoNotice>
+      <PreviewBanner>Ces chantiers sont fictifs, en attendant l&apos;API.</PreviewBanner>
       <TextInput
         value={search}
         onChangeText={setSearch}

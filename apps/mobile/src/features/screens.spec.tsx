@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { NOTIFICATIONS, TEAM } from '@/demo';
+import { NOTIFICATIONS, TEAM } from '@/preview';
 import { picked, resetMocks, router } from '@/test/mocks';
 import { categoryLabel, validateExpense } from './expenses/model/expense';
 import { ExpenseScreen } from './expenses/ui/expense-screen';

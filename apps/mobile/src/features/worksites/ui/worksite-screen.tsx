@@ -3,11 +3,11 @@ import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WORKSITES } from '@/demo';
+import { WORKSITES } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { formatAmount, percent, toneFor } from '@/shared/lib/format';
-import { AppText, Avatar, Badge, Button, Card, Cover, ProgressBar, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Badge, Button, Card, Cover, PreviewBanner, ProgressBar, Screen } from '@/shared/ui/kit';
 import { HEALTH_LABEL, HEALTH_TONE } from '../model/worksites';
 
 type Tab = 'phases' | 'costs';
@@ -116,6 +116,9 @@ export function WorksiteScreen({ id }: { id: string }) {
           ))}
         </ScrollView>
       </Card>
+      <View style={{ paddingHorizontal: space.md }}>
+        <PreviewBanner>Ce chantier et ses chiffres sont fictifs.</PreviewBanner>
+      </View>
 
       <View style={{ paddingHorizontal: space.md }}>
         {tab === 'phases' ? (

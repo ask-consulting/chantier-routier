@@ -2,11 +2,11 @@ import { router } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
-import { WORKSITES, type DemoOrder } from '@/demo';
+import { WORKSITES, type DemoOrder } from '@/preview';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
-import { AppText, Badge, Button, Card, Chip, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Badge, Button, Card, Chip, PreviewBanner, Screen } from '@/shared/ui/kit';
 import {
   DELIVERY_ERRORS,
   formatQuantity,
@@ -65,7 +65,7 @@ export function DeliveryScreen() {
 
   return (
     <Screen edges={['bottom']}>
-      <DemoNotice>Exemple : la livraison n&apos;est pas encore enregistrée.</DemoNotice>
+      <PreviewBanner>La livraison n&apos;est pas encore enregistrée.</PreviewBanner>
 
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="muted">Chantier</AppText>

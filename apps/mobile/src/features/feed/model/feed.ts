@@ -1,4 +1,4 @@
-import type { DemoPost } from '@/demo';
+import type { DemoPost } from '@/preview';
 
 /** Every post, or one worksite's when its bubble is selected. */
 export function postsFor(posts: readonly DemoPost[], worksiteId: string | null): DemoPost[] {
