@@ -19,7 +19,7 @@ export class NetworkError extends Error {
  * Where a 401 is the answer itself — a wrong password, a dead invitation —
  * never a reason to renew: renewing there would only try the password twice.
  */
-const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
+const NEVER_RENEW = /^\/auth\/(login|demo|change-password|switch|accept-invitation|invitation\/)/;
 
 /**
  * The calls that open a session or need none: no bearer sent. Changing one's

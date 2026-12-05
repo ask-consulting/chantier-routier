@@ -2,8 +2,10 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
+import { queryClient } from '@/shared/api/query-client';
 import { dark, light } from '@/shared/theme/tokens';
 
 // The splash screen stays until the stored session is known: no blank frame,
@@ -36,9 +38,12 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <SessionProvider>
-        <Screens />
-      </SessionProvider>
+      <QueryClientProvider client={queryClient}>
+        {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
+        <SessionProvider onEnded={clearCache} onSwitched={clearCache}>
+          <Screens />
+        </SessionProvider>
+      </QueryClientProvider>
     </ThemeProvider>
   );
 }
@@ -49,15 +54,18 @@ export default function RootLayout() {
  * screens leave the navigation, history included, and nothing of the
  * previous account stays one « back » away.
  */
+const clearCache = () => queryClient.clear();
+
 function Screens() {
-  const { status } = useSession();
+  const { status, accountKey } = useSession();
   useSplashUntilKnown(status);
   if (status === 'loading') {
     return null;
   }
   const signedIn = status === 'signed-in';
   return (
-    <Stack>
+    // Keyed on the account: a switch to another company starts the navigation afresh.
+    <Stack key={accountKey}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
