@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
-import { readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
+import { READ_PACE, readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
 
 /** The problem a file is refused for, or null when it is read. */
 async function refusal(read: () => Promise<unknown>): Promise<string | null> {
@@ -86,8 +86,8 @@ describe('readFirstSheet — what it refuses', () => {
     expect(Date.now() - started).toBeLessThan(SHEET_LIMITS.deadlineMs);
   }, 30_000);
 
-  it('lets the server’s other work run while it reads a heavy file', async () => {
-    const bomb = new Uint8Array(40 * 1024 * 1024).fill(0x20);
+  it('lets the server’s other work run while it reads a heavy file — counted in turns, not in milliseconds', async () => {
+    const bomb = new Uint8Array(8 * 1024 * 1024).fill(0x20);
     bomb.set(strToU8('<worksheet><sheetData>'), 0);
     const bytes = xlsxOf([bomb]);
     let others = 0;
@@ -98,13 +98,24 @@ describe('readFirstSheet — what it refuses', () => {
         setImmediate(other);
       }
     };
+    // A clock that says the read has held the process long enough at every slice.
+    let tick = 0;
+    const pace = { now: () => (tick += READ_PACE.yieldAfterMs), yieldAfterMs: READ_PACE.yieldAfterMs };
     setImmediate(other);
 
-    // A read that held the process from start to end would leave no turn to the others.
-    await refusal(() => readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 64 * 1024 * 1024 }));
+    await readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 16 * 1024 * 1024 }, pace).catch(() => undefined);
     reading = false;
-    expect(others).toBeGreaterThan(1);
-  }, 30_000);
+    // A read that held the process from start to end would leave no turn to the others.
+    expect(others).toBeGreaterThan(10);
+
+    // And the clock decides: one that never says « long enough » leaves no turn.
+    others = 0;
+    reading = true;
+    setImmediate(other);
+    await readFirstSheet(bytes, { ...SHEET_LIMITS, inflatedBytes: 16 * 1024 * 1024 }, { now: () => 0, yieldAfterMs: 20 }).catch(() => undefined);
+    reading = false;
+    expect(others).toBeLessThanOrEqual(1);
+  });
 
   it('stops at the first row past the limit — a sheet of 100 000 rows', async () => {
     const rows = Array.from({ length: 100_000 }, (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`);
