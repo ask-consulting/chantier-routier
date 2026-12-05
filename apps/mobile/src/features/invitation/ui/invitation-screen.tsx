@@ -1,5 +1,6 @@
 import type { IInvitationPreview } from '@chantia/shared';
 import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -14,14 +15,29 @@ type Way = 'new' | 'existing';
 
 /**
  * Accepting an invitation on the phone, from `chantia://invitation#<token>`.
- * The token is read from the link and kept in this screen's memory only —
- * never in the navigation, never on disk. The code that accepts goes to the
- * invited address by mail; the two ways are the web's: a new password (and
- * the name, confirmed), or the account the person already has.
+ *
+ * Expo Router keeps a link's fragment in the route's params (`params['#']`),
+ * so the token arrives in the navigation state, readable by any screen. It
+ * is read once, copied into this screen's own state, and the param is wiped
+ * at once (`router.setParams({ '#': undefined })`): from then on it lives in
+ * this screen's memory only — never in the navigation, never on disk. The
+ * code that accepts goes to the invited address by mail; the two ways are the
+ * web's: a new password (and the name, confirmed), or the account the person
+ * already has.
  */
 export function InvitationScreen({ url }: { url?: string | null }) {
   const linked = Linking.useURL();
-  const token = invitationTokenFrom(url ?? linked);
+  const [token, setToken] = useState<string | null>(null);
+  const candidate = invitationTokenFrom(url ?? linked);
+
+  // Copied once, as the screen renders — then kept, whatever the link becomes.
+  if (candidate && !token) {
+    setToken(candidate);
+  }
+  useEffect(() => {
+    // Out of the navigation state, whatever it held.
+    router.setParams({ '#': undefined } as never);
+  }, [token]);
   const colors = useColors();
   const session = useSession();
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
@@ -55,7 +71,7 @@ export function InvitationScreen({ url }: { url?: string | null }) {
     };
   }, [token]);
 
-  if (!token || dead) {
+  if ((!token && !candidate) || dead) {
     return (
       <Screen edges={['top', 'bottom']}>
         <AppText variant="title">Invitation</AppText>
@@ -63,6 +79,11 @@ export function InvitationScreen({ url }: { url?: string | null }) {
       </Screen>
     );
   }
+  if (!token) {
+    // Read on the next turn, out of the navigation state.
+    return null;
+  }
+
 
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 

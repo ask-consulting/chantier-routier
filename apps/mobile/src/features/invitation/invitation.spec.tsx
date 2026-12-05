@@ -7,6 +7,7 @@ import { SessionProvider, useSession } from '@/features/session/session-provider
 import { invitationError } from './model/invitation-errors';
 import { InvitationScreen } from './ui/invitation-screen';
 import { ApiError } from '@chantia/shared';
+import { resetMocks, router } from '@/test/mocks';
 
 jest.mock('expo-linking', () => ({ useURL: () => null }));
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
@@ -29,6 +30,7 @@ const opened = { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 
 let api: MockAdapter;
 let renewals: MockAdapter;
 beforeEach(() => {
+  resetMocks();
   api = new MockAdapter(apiClient);
   renewals = new MockAdapter(sessionClient);
   mockStore.clear();
@@ -145,6 +147,19 @@ describe('accepting an invitation on the phone (PR4)', () => {
     expect(screen.getByLabelText('Choisissez un mot de passe').props.value).toBe('');
     // A 401 here is the answer, not a session to renew.
     expect(renewals.history.post).toHaveLength(0);
+  });
+
+  it('wipes the token from the navigation once read — kept in the screen’s memory only', async () => {
+    api.onPost(`${BASE}/auth/invitation/preview`, { token: TOKEN }).reply(200, PREVIEW);
+    await open();
+
+    expect(await screen.findByText('Rejoindre Sfax Travaux')).toBeTruthy();
+    // Expo Router keeps the fragment in the route's params: wiped from there.
+    expect(router.setParams).toHaveBeenCalledWith({ '#': undefined });
+    // And the screen still holds it: the code goes out for this invitation.
+    api.onPost(`${BASE}/auth/invitation/code`, { token: TOKEN }).reply(202);
+    await fireEvent.press(screen.getByText('Recevoir le code'));
+    expect(await screen.findByText(/un code vient d’être envoyé/)).toBeTruthy();
   });
 
   it('says a dead invitation as such', async () => {
