@@ -67,6 +67,20 @@ export interface IInvitationPreview {
   lastName: string;
   email: string;
   organizationName: string;
+  // Never whether the person already signs in elsewhere: the inviting company
+  // holds this link too (« copy the link »). The page offers both ways.
+}
+
+/**
+ * Accepting an invitation with the password the person already has (PR 2b).
+ * The email is the invitation's, sent back: the attempts are counted against
+ * it, as a sign-in's are — and any other address is refused before a password
+ * is looked at.
+ */
+export interface IAcceptInvitationWithExistingAccount {
+  token: string;
+  email: string;
+  password: string;
 }
 
 /** Payload for accepting an invitation: the token plus a chosen password. */

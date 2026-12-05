@@ -19,6 +19,8 @@ import {
   WeakPasswordException,
 } from '../domain/exceptions/identity.exceptions';
 import { AcceptInvitationCommand } from './commands/accept-invitation.command';
+import { AcceptInvitationWithExistingAccountCommand } from './commands/accept-invitation-with-existing-account.command';
+import { AcceptInvitationWithExistingAccountHandler } from './commands/accept-invitation-with-existing-account.handler';
 import { AcceptInvitationHandler } from './commands/accept-invitation.handler';
 import { LoginCommand } from './commands/login.command';
 import { LoginHandler } from './commands/login.handler';
@@ -231,6 +233,18 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return true;
   }
 
+  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+    const invitation = this.rows.get(invitationId);
+    const account = await this.users.findById(userId);
+    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
+      return false;
+    }
+    this.rows.set(invitationId, invitation.accept(at));
+    // Joined; the person — and their password — untouched.
+    this.users.rows.set(userId, User.create({ ...account, joinedAt: at }));
+    return true;
+  }
+
   async reissue(): Promise<boolean> {
     throw new Error('not used by the authentication journey');
   }
@@ -282,6 +296,7 @@ function setup() {
       sessionIssuer,
       config,
     ),
+    acceptExisting: new AcceptInvitationWithExistingAccountHandler(invitations, users, hasher, tokenIssuer, sessionIssuer),
   };
 }
 
@@ -699,5 +714,82 @@ describe('accepting an invitation', () => {
     await expect(
       h.accept.execute(new AcceptInvitationCommand('welcome', 'Another-Pass-99!', null)),
     ).rejects.toThrow(InvalidInvitationException);
+  });
+});
+
+describe('accepting an invitation with the password one already has (PR 2b)', () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+  });
+
+  /** A person who signs in elsewhere (a password), invited here: not joined yet. */
+  function invitedWithAccount(overrides: Partial<{ active: boolean; passwordHash: string | null }> = {}) {
+    const account = anAccount(h, overrides);
+    h.users.rows.set(account.id, User.create({ ...account, joinedAt: null }));
+    const invitation = Invitation.issue({
+      id: 'inv-1',
+      userId: account.id,
+      tokenHash: h.tokenIssuer.hashToken('welcome'),
+      expiresAt: new Date(Date.now() + 600_000),
+      acceptedAt: null,
+      invitedById: 'admin-1',
+    });
+    h.invitations.rows.set(invitation.id, invitation);
+    return account;
+  }
+  const accept = (overrides: Partial<{ token: string; email: string; password: string }> = {}) =>
+    h.acceptExisting.execute(
+      new AcceptInvitationWithExistingAccountCommand(
+        overrides.token ?? 'welcome',
+        overrides.email ?? 'chef@chantier.fr',
+        overrides.password ?? PASSWORD,
+        'Chrome',
+      ),
+    );
+
+  it('joins the account and signs in — the person’s password untouched', async () => {
+    invitedWithAccount();
+
+    await expect(accept({ email: ' Chef@Chantier.FR ' })).resolves.toMatchObject({ accessToken: expect.any(String) });
+    expect(h.users.rows.get('user-1')).toMatchObject({ passwordHash: `hashed:${PASSWORD}` });
+    expect(h.users.rows.get('user-1')?.joinedAt).not.toBeNull();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).not.toBeNull();
+  });
+
+  it('keeps the link usable after a wrong password', async () => {
+    invitedWithAccount();
+
+    await expect(accept({ password: 'not-the-one' })).rejects.toBeInstanceOf(InvalidCredentialsException);
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+    await expect(accept()).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['an unknown link', { token: 'nope' }],
+    ['another address than the invitation’s', { email: 'someone@else.tn' }],
+  ])('answers %s as any unusable link — after the cost of a verification', async (_label, overrides) => {
+    invitedWithAccount();
+
+    await expect(accept(overrides)).rejects.toBeInstanceOf(InvalidInvitationException);
+    expect(h.hasher.simulateVerify).toHaveBeenCalledOnce();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+  });
+
+  it('answers a person with no password yet exactly as a wrong password — whoever holds the link learns nothing', async () => {
+    invitedWithAccount({ passwordHash: null });
+
+    // The inviting company holds the link: « no password » and « wrong password » must look alike.
+    await expect(accept()).rejects.toBeInstanceOf(InvalidCredentialsException);
+    expect(h.hasher.simulateVerify).toHaveBeenCalledOnce();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+  });
+
+  it('says « disabled » only to whoever knows the password, and spends nothing', async () => {
+    invitedWithAccount({ active: false });
+
+    await expect(accept({ password: 'not-the-one' })).rejects.toBeInstanceOf(InvalidCredentialsException);
+    await expect(accept()).rejects.toBeInstanceOf(AccountDisabledException);
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
   });
 });

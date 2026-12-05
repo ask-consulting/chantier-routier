@@ -16,6 +16,7 @@ import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, Public } from '@shared/auth';
 import { IP_THROTTLER, SkipRateLimit } from '@shared/throttling';
 import { AcceptInvitationCommand } from '../../application/commands/accept-invitation.command';
+import { AcceptInvitationWithExistingAccountCommand } from '../../application/commands/accept-invitation-with-existing-account.command';
 import { ChangePasswordCommand } from '../../application/commands/change-password.command';
 import { UpdatePreferencesCommand } from '../../application/commands/update-preferences.command';
 import { GetInvitationQuery } from '../../application/queries/get-invitation.query';
@@ -29,7 +30,7 @@ import { IssuedSession } from '../../application/services/session-issuer.service
 import { User } from '../../domain/entities/user.entity';
 import { FreshAccountGuard } from '../guards/fresh-account.guard';
 import type { IInvitationPreview } from '@chantia/shared';
-import { AcceptInvitationDto } from '../dto/accept-invitation.dto';
+import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
 import { InvitationPreviewDto } from '../dto/invitation-response.dto';
 import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
@@ -170,6 +171,30 @@ export class AuthController {
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<AcceptInvitationCommand, IssuedSession>(
       new AcceptInvitationCommand(dto.token, dto.password, userAgent ?? null),
+    );
+    return AuthSessionResponseDto.fromIssuedSession(session);
+  }
+
+  @Public()
+  @Post('accept-invitation/existing-account')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Join a company from its invitation with the password you already have, and sign in',
+    description:
+      'For a person who already signs in to Chantia (the invitation page says so). The email is the ' +
+      'invitation’s: attempts are limited by it and by IP, as a sign-in’s are. A wrong password does ' +
+      'not spend the link.',
+  })
+  @ApiResponse({ status: 200, type: AuthSessionResponseDto })
+  @ApiResponse({ status: 401, description: 'Unknown, spent or expired link, another address — or a wrong password' })
+  @ApiResponse({ status: 403, description: 'Account deactivated' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async acceptInvitationWithExistingAccount(
+    @Body() dto: AcceptInvitationWithExistingAccountDto,
+    @Headers('user-agent') userAgent?: string,
+  ): Promise<AuthSessionResponseDto> {
+    const session = await this.commandBus.execute<AcceptInvitationWithExistingAccountCommand, IssuedSession>(
+      new AcceptInvitationWithExistingAccountCommand(dto.token, dto.email, dto.password, userAgent ?? null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
