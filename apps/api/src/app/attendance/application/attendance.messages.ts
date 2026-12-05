@@ -16,6 +16,18 @@ export class GetAttendanceDayQuery {
   ) {}
 }
 
+/** A worker's month on one worksite; `withPay` only for a caller who sees pay there. */
+export class GetWorkerAttendanceMonthQuery {
+  constructor(
+    public readonly caller: Caller,
+    public readonly worksiteId: string,
+    public readonly workerId: string,
+    /** `YYYY-MM`. */
+    public readonly month: string,
+    public readonly withPay: boolean,
+  ) {}
+}
+
 export class RecordAttendanceCommand {
   constructor(
     public readonly caller: Caller,
