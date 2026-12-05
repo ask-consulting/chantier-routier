@@ -1,11 +1,15 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
+import { REFRESH_TOKEN_REPOSITORY_PORT, RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
+
+/** The cron job's name, as the scheduler registers it. */
+export const DAILY_PURGE_JOB = 'daily-purge';
 
 /**
- * Once a day, what can no longer be used is removed: invitations past their
- * date, and the wrong-code counts (#126) a day past their window and their
- * last reset (#149).
+ * Once a day, what can no longer be used is removed (#149): invitations past
+ * their date, the wrong-code counts (#126) a day past their window and their
+ * last reset, and the refresh tokens past theirs.
  *
  * Idempotent and unlocked on purpose: two instances that both run it delete
  * the same rows once between them, and the second finds nothing — a lock
@@ -15,17 +19,25 @@ import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../doma
 export class DailyPurge {
   private readonly logger = new Logger(DailyPurge.name);
 
-  constructor(@Inject(INVITATION_REPOSITORY_PORT) private readonly invitations: InvitationRepositoryPort) {}
+  constructor(
+    @Inject(INVITATION_REPOSITORY_PORT) private readonly invitations: InvitationRepositoryPort,
+    @Inject(REFRESH_TOKEN_REPOSITORY_PORT) private readonly refreshTokens: RefreshTokenRepositoryPort,
+  ) {}
 
-  /** At 03:00, Tunis time: no one is inviting anyone then. */
-  @Cron('0 3 * * *', { name: 'daily-purge', timeZone: 'Africa/Tunis' })
+  /** At 03:00, Tunis time: no one is inviting anyone, nor signing in, then. */
+  @Cron('0 3 * * *', { name: DAILY_PURGE_JOB, timeZone: 'Africa/Tunis' })
   async run(at: Date = new Date()): Promise<void> {
+    // Each on its own: one failing does not keep the other from running.
+    await this.purge('expired invitation(s), and the stale wrong-code counts', () => this.invitations.deleteExpired(at));
+    await this.purge('expired refresh token(s)', () => this.refreshTokens.deleteExpired(at));
+  }
+
+  private async purge(what: string, work: () => Promise<number>): Promise<void> {
     try {
-      const invitations = await this.invitations.deleteExpired(at);
-      this.logger.log(`Daily purge: ${invitations} expired invitation(s), and the stale wrong-code counts`);
+      this.logger.log(`Daily purge: ${await work()} ${what}`);
     } catch (error) {
       // Tomorrow's run tries again; a failure here must not take the API down.
-      this.logger.error(`Daily purge failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.error(`Daily purge failed (${what}): ${error instanceof Error ? error.message : 'unknown error'}`);
     }
   }
 }
