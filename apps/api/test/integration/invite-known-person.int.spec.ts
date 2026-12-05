@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Locale, UserRole } from '@chantia/shared';
+import { AcceptInvitationCommand } from '../../src/identity/application/commands/accept-invitation.command';
+import { AcceptInvitationHandler } from '../../src/identity/application/commands/accept-invitation.handler';
+import { InvalidInvitationException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { InviteUserCommand } from '../../src/identity/application/commands/invite-user.command';
 import { InviteUserHandler } from '../../src/identity/application/commands/invite-user.handler';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
@@ -98,6 +101,40 @@ describe('inviting a person who already has an account elsewhere', () => {
     expect(detail).toMatchObject({ firstName: 'Sana', lastName: 'Mejri' });
   });
 
+  async function withInvitation(accountId: string, invitedById: string) {
+    const invitationId = randomUUID();
+    await h.base.invitation.create({
+      data: { id: invitationId, userId: accountId, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById },
+    });
+    return invitationId;
+  }
+
+  it('joins with the existing password: the link spent once, the account usable, the person untouched', async () => {
+    const { b, real, known } = await scene();
+    const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
+
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(true);
+    // Spent: a second time does nothing.
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+
+    const account = await h.base.user.findUniqueOrThrow({ where: { id: known.user.id }, include: { person: true } });
+    expect(account.joinedAt).not.toBeNull();
+    expect(account.person.passwordHash).toBe(real.passwordHash);
+    expect((await h.access.standingOf(known.user.id)).active).toBe(true);
+    // Their sign-in now opens it: used last.
+    expect(account.lastUsedAt).not.toBeNull();
+  });
+
+  it('joins nothing for an account deactivated meanwhile — and spends no link', async () => {
+    const { b, known } = await scene();
+    const invitationId = await withInvitation(known.user.id, b.accounts[0]!.id);
+    await h.base.user.update({ where: { id: known.user.id }, data: { active: false } });
+
+    await expect(h.invitations.joinWithExistingAccount(invitationId, `hash-${invitationId}`, known.user.id, new Date())).resolves.toBe(false);
+    expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
+    expect((await h.base.user.findUniqueOrThrow({ where: { id: known.user.id } })).joinedAt).toBeNull();
+  });
+
   it.each(Array.from({ length: ROUNDS }, (_, round) => round))(
     'two companies inviting one new address at once: both invitations, one person, no 409 (round %i)',
     async () => {
@@ -152,5 +189,32 @@ describe('inviting a person who already has an account elsewhere', () => {
     // The person is as first made: nobody's rename wrote on it.
     const person = await h.base.person.findFirstOrThrow({ where: { email } });
     expect(person.lastName).toBe('De B');
+  });
+
+  it('« create my password » on a known person’s link: refused as an unusable link, and the link is not spent', async () => {
+    const { b, real, known } = await scene();
+    const token = `t-${randomUUID()}`;
+    const invitationId = randomUUID();
+    await h.base.invitation.create({
+      data: { id: invitationId, userId: known.user.id, tokenHash: token, expiresAt: new Date(Date.now() + 3_600_000), invitedById: b.accounts[0]!.id },
+    });
+    const accept = new AcceptInvitationHandler(
+      h.invitations,
+      h.users,
+      { hash: async (plain: string) => 'scrypt:' + plain, verify: async () => false, simulateVerify: async () => undefined } as never,
+      { hashToken: (clear: string) => clear } as never,
+      { issueFor: async () => ({}) } as never,
+      { getOrThrow: () => ({ minPasswordLength: 10 }) } as never,
+    );
+
+    await expect(accept.execute(new AcceptInvitationCommand(token, 'Un-Mot-De-Passe-Neuf-42!', null))).rejects.toBeInstanceOf(
+      InvalidInvitationException,
+    );
+    expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
+    // Their password and their name, untouched.
+    expect(await h.base.person.findUniqueOrThrow({ where: { id: real.id } })).toMatchObject({
+      passwordHash: real.passwordHash,
+      lastName: 'Mejri',
+    });
   });
 });

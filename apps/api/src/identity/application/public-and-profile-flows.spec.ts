@@ -32,12 +32,12 @@ import { SessionIssuer } from './services/session-issuer.service';
  * sign-up, the invitation preview, their own profile.
  */
 
-const anAccount = (overrides: Partial<{ active: boolean; email: string }> = {}): User =>
+const anAccount = (overrides: Partial<{ active: boolean; email: string; passwordHash: string | null }> = {}): User =>
   User.create({
     id: 'user-1',
     organizationId: 'org-1',
     email: overrides.email ?? 'chef@chantier.fr',
-    passwordHash: 'hashed',
+    passwordHash: overrides.passwordHash === undefined ? 'hashed' : overrides.passwordHash,
     firstName: 'Amine',
     lastName: 'Ben Salah',
     role: UserRole.FOREMAN,
@@ -157,6 +157,13 @@ describe('previewing an invitation', () => {
       email: 'chef@chantier.fr',
       organizationName: 'Travaux du Sud',
     });
+  });
+
+  it('says nothing of whether the person signs in elsewhere — the inviting company holds the link too', async () => {
+    const withPassword = await preview(invitation(FUTURE), 'X', anAccount());
+    const without = await preview(invitation(FUTURE), 'X', anAccount({ passwordHash: null }));
+
+    expect(withPassword).toEqual(without);
   });
 
   it('still answers when the organization cannot be read', async () => {

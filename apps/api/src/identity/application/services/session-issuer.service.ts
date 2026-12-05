@@ -50,6 +50,11 @@ export class SessionIssuer {
       userAgent?: string | null;
       /** The token being rotated out, on a refresh. Revoked once the new one exists. */
       rotating?: RefreshToken;
+      /**
+       * The session being switched away from (PR 2b): revoked in the same
+       * transaction as the new one is stored — never two live, never none.
+       */
+      replacing?: RefreshToken;
     } = {},
   ): Promise<IssuedSession> {
     const accessToken = await this.tokenIssuer.issueAccessToken({
@@ -60,15 +65,16 @@ export class SessionIssuer {
     });
 
     const refreshToken = this.tokenIssuer.issueRefreshToken();
-    const stored = await this.refreshTokens.save(
-      RefreshToken.issue({
-        id: randomUUID(),
-        userId: user.id,
-        tokenHash: refreshToken.tokenHash,
-        expiresAt: refreshToken.expiresAt,
-        userAgent: options.userAgent ?? null,
-      }),
-    );
+    const next = RefreshToken.issue({
+      id: randomUUID(),
+      userId: user.id,
+      tokenHash: refreshToken.tokenHash,
+      expiresAt: refreshToken.expiresAt,
+      userAgent: options.userAgent ?? null,
+    });
+    const stored = options.replacing
+      ? await this.refreshTokens.replace(options.replacing, next)
+      : await this.refreshTokens.save(next);
 
     // Revoked only after the replacement is persisted: if this write fails the
     // client still holds a working token, which is far better than a client
