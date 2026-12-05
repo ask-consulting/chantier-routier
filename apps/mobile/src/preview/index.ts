@@ -119,26 +119,6 @@ export const POSTS: readonly DemoPost[] = [
   },
 ];
 
-export interface DemoMember {
-  id: string;
-  name: string;
-  role: string;
-  tone: Tone;
-}
-
-export const TEAM_WORKSITE = 'Route RR 117';
-
-export const TEAM: readonly DemoMember[] = [
-  { id: 'w1', name: 'Karim Ben Salah', role: 'Chef de chantier', tone: 'info' },
-  { id: 'w2', name: 'Mohamed Trabelsi', role: 'Conducteur de niveleuse', tone: 'signal' },
-  { id: 'w3', name: 'Sami Gharbi', role: 'Maçon', tone: 'success' },
-  { id: 'w4', name: 'Hedi Jaziri', role: 'Manœuvre', tone: 'neutral' },
-  { id: 'w5', name: 'Nabil Ayari', role: 'Chauffeur poids lourd', tone: 'info' },
-  { id: 'w6', name: 'Walid Mejri', role: 'Manœuvre', tone: 'signal' },
-];
-
-export const PRESENT_THIS_MORNING: readonly string[] = ['w1', 'w2', 'w3', 'w5'];
-
 /** The person holding the phone, until there is a session. */
 export const ME: Person & { role: string } = { name: 'Karim Ben Salah', tone: 'info', role: 'Chef de chantier' };
 
@@ -195,37 +175,6 @@ export const NOTIFICATIONS: readonly DemoNotification[] = [
   { id: 'n5', kind: 'stock', who: 'Route RR 117', tone: 'signal', text: "Il reste 15 t d'émulsion : de quoi tenir 2 jours.", minutesAgo: 1600, read: true, href: '/' },
   { id: 'n6', kind: 'like', who: 'Mohamed Trabelsi', tone: 'signal', text: 'et 11 autres aiment ta photo de la couche de base.', minutesAgo: 4000, read: true, href: '/posts/p1' },
 ];
-
-/** What a worker's page shows beyond the roll call. Amounts in millimes. */
-export interface MemberDetails {
-  phone: string;
-  dailyRate: number;
-  advance: number;
-  /** Days of the month this person was expected and did not come. */
-  absentDays: readonly number[];
-  worksites: readonly { name: string; since: string; current: boolean }[];
-}
-
-export const MEMBER_DEFAULTS: MemberDetails = {
-  phone: '+216 20 000 000',
-  dailyRate: 60_000,
-  advance: 0,
-  absentDays: [],
-  worksites: [{ name: TEAM_WORKSITE, since: '2 sept. 2026', current: true }],
-};
-
-export const MEMBER_DETAILS: Readonly<Record<string, Partial<MemberDetails>>> = {
-  w1: { dailyRate: 95_000 },
-  w3: {
-    absentDays: [12, 20],
-    advance: 150_000,
-    worksites: [
-      { name: TEAM_WORKSITE, since: '2 sept. 2026', current: true },
-      { name: "Pont de l'oued", since: '1er mars 2026', current: false },
-    ],
-  },
-  w4: { dailyRate: 45_000, absentDays: [5, 6, 19], advance: 150_000 },
-};
 
 /**
  * Orders waiting on site, as a foreman receives them: what is coming and how

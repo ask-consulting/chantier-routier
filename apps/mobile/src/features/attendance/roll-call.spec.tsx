@@ -5,7 +5,7 @@ import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
-import { resetMocks } from '@/test/mocks';
+import { resetMocks, router } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { forgetWorksite, lastWorksite } from './last-worksite';
 import { attendanceError, dayLabel, readError, reasonError, siteDay } from './model/attendance';
@@ -115,6 +115,18 @@ describe('the roll call, on the API', () => {
     expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy();
     // The task is left to the API: the worker's only one, deduced.
     expect(puts()).toEqual([{ url: `${DAY_URL}/workers/w1`, body: { present: true } }]);
+  });
+
+  it('opens a worker’s month beside the row, without recording anything', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    await open();
+    await screen.findByText('0 / 1');
+
+    await fireEvent.press(screen.getByLabelText('Fiche de Hedi Jaziri'));
+
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/team/[id]', params: { id: 'w1', worksite: WS1.id } });
+    expect(api.history.put).toHaveLength(0);
+    expect(screen.getByText('0 / 1')).toBeTruthy();
   });
 
   it('keeps the worksite chosen by this account, and forgets one the account is no longer on', async () => {

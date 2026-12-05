@@ -1,45 +1,47 @@
-import { MEMBER_DEFAULTS, MEMBER_DETAILS, type MemberDetails } from '@/preview';
+import type { IWorkerAttendanceDay } from '@chantia/shared';
 
-export function detailsOf(id: string): MemberDetails {
-  return { ...MEMBER_DEFAULTS, ...MEMBER_DETAILS[id] };
-}
-
-export type DayState = 'present' | 'absent' | 'rest' | 'blank';
+/** A day of the calendar: recorded present or absent, not recorded, or a blank before the first. */
+export type DayState = 'present' | 'absent' | 'none' | 'blank';
 
 export interface DayCell {
+  /** The day of the month, `null` for a blank before the first. */
   day: number | null;
   state: DayState;
+  /** Recorded, and not yet validated: the office may still see it change. */
+  pending: boolean;
+}
+
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+/** « décembre 2026 » for `2026-12`. */
+export function monthLabel(month: string): string {
+  return `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 }
 
 /**
- * A month as a calendar grid from Monday: blanks before the 1st, then each day
- * present, absent, or rest (Sunday). Days after `today` are blank — not worked yet.
+ * The weeks of a month, Monday first, each day as the roll call kept it:
+ * nothing is guessed — a day not recorded is said so, a Sunday included.
  */
-export function monthGrid(
-  year: number,
-  month: number,
-  absentDays: readonly number[],
-  today: number = Number.POSITIVE_INFINITY,
-): DayCell[] {
-  const leading = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
-  const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const absent = new Set(absentDays);
-  const cells: DayCell[] = Array.from({ length: leading }, () => ({ day: null, state: 'blank' }));
+export function monthCells(month: string, days: readonly IWorkerAttendanceDay[]): DayCell[] {
+  const year = Number(month.slice(0, 4));
+  const index = Number(month.slice(5, 7)) - 1;
+  const leading = (new Date(Date.UTC(year, index, 1)).getUTCDay() + 6) % 7;
+  const length = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
+  const byDay = new Map(days.map((day) => [Number(day.date.slice(8, 10)), day]));
+  const cells: DayCell[] = Array.from({ length: leading }, () => ({ day: null, state: 'blank', pending: false }));
   for (let day = 1; day <= length; day += 1) {
-    const sunday = new Date(Date.UTC(year, month, day)).getUTCDay() === 0;
+    const kept = byDay.get(day);
     cells.push({
       day,
-      state: sunday ? 'rest' : day > today ? 'blank' : absent.has(day) ? 'absent' : 'present',
+      state: kept ? (kept.present ? 'present' : 'absent') : 'none',
+      pending: kept !== undefined && !kept.validated,
     });
   }
   return cells;
 }
 
-export function daysWorked(cells: readonly DayCell[]): number {
-  return cells.filter((cell) => cell.state === 'present').length;
-}
-
-/** Days × rate, less what was advanced. Never below zero. */
-export function amountDue(days: number, dailyRate: number, advance: number): number {
-  return Math.max(0, days * dailyRate - advance);
+/** How many days the worker was there, and how many of them are not validated yet. */
+export function presence(days: readonly IWorkerAttendanceDay[]): { present: number; pending: number } {
+  const here = days.filter((day) => day.present);
+  return { present: here.length, pending: here.filter((day) => !day.validated).length };
 }

@@ -76,3 +76,35 @@ export interface IRecordAttendance {
   /** Required to change a validated day: it is kept with the correction. */
   reason?: string;
 }
+
+/** One day of a worker on a worksite, as the roll call kept it. */
+export interface IWorkerAttendanceDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  present: boolean;
+  /** The task the day is costed on; `null` on the worksite itself. */
+  task: IAttendanceTask | null;
+  /** Whether the day is validated: from then on, only the office corrects it. */
+  validated: boolean;
+}
+
+/** A worker's month on one worksite: the days recorded, and — to those who see pay — what they come to. */
+export interface IWorkerAttendanceMonth {
+  workerId: string;
+  workerName: string;
+  qualification: string | null;
+  worksiteId: string;
+  /** `YYYY-MM`. */
+  month: string;
+  /** The days recorded on this worksite that month, in order. */
+  days: IWorkerAttendanceDay[];
+  /**
+   * In the smallest unit, at the rates frozen on the days. Absent without
+   * `budget:read` on the worksite, and always for an outside party.
+   */
+  pay?: {
+    total: number;
+    /** Days present paid by the task: their lump sum is not in `total`. */
+    daysByTask: number;
+  };
+}
