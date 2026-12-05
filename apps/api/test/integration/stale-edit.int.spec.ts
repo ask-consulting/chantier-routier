@@ -6,6 +6,8 @@ import { Equipment } from '../../src/app/equipment/domain/entities/equipment.ent
 import { EquipmentRepository } from '../../src/app/equipment/infrastructure/repositories/equipment.repository';
 import { Worksite } from '../../src/app/worksite/domain/entities/worksite.entity';
 import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
+import { DeleteWorksiteCommand } from '../../src/app/worksite/application/commands/delete-worksite.command';
+import { DeleteWorksiteHandler } from '../../src/app/worksite/application/commands/delete-worksite.handler';
 import { harness } from './harness';
 
 /**
@@ -94,5 +96,31 @@ describe('a worksite changed meanwhile', () => {
     const row = await h.base.worksite.findUniqueOrThrow({ where: { id } });
     expect(row.name).toBe('RN7 A');
     expect(row.address).toBeNull();
+  });
+
+  it('deletes a worksite changed just before: read again, no 409 for a copy nobody held', async () => {
+    const { organizationId } = await h.company([{ role: UserRole.ADMIN }]);
+    const repository = new WorksiteRepository(h.prisma);
+    const id = randomUUID();
+    await h.as(organizationId, () =>
+      repository.save(Worksite.create({ id, organizationId, code: `RN-${id.slice(0, 6)}`, name: 'RN7', status: WorksiteStatus.IN_PROGRESS })),
+    );
+    // Someone else's change lands between the deletion's read and its write.
+    const real = repository.findById.bind(repository);
+    let first = true;
+    repository.findById = async (worksiteId: string) => {
+      const read = await real(worksiteId);
+      if (first) {
+        first = false;
+        await repository.save(read!.with({ name: 'RN7 B' }));
+      }
+      return read;
+    };
+
+    await h.as(organizationId, () => new DeleteWorksiteHandler(repository).execute(new DeleteWorksiteCommand(id)));
+
+    const row = await h.base.worksite.findUniqueOrThrow({ where: { id } });
+    expect(row.deletedAt).not.toBeNull();
+    expect(row.name).toBe('RN7 B');
   });
 });

@@ -213,6 +213,21 @@ describe('the client a worksite points at', () => {
 });
 
 describe('DeleteWorksiteHandler', () => {
+  it('reads again a worksite changed in between, and deletes it — once more, not forever', async () => {
+    const { repository } = setup();
+    vi.mocked(repository.save).mockRejectedValueOnce(new StaleEditException('worksite'));
+
+    await new DeleteWorksiteHandler(repository).execute(new DeleteWorksiteCommand('worksite-1'));
+
+    expect(repository.findById).toHaveBeenCalledTimes(2);
+    expect(repository.save).toHaveBeenCalledTimes(2);
+
+    vi.mocked(repository.save).mockRejectedValue(new StaleEditException('worksite'));
+    await expect(new DeleteWorksiteHandler(repository).execute(new DeleteWorksiteCommand('worksite-1'))).rejects.toBeInstanceOf(
+      StaleEditException,
+    );
+  });
+
   it('sets deletedAt and keeps everything else — never a real delete', async () => {
     const { repository, saved } = setup();
 

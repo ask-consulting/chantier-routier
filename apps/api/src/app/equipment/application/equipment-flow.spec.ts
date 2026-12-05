@@ -280,6 +280,17 @@ describe('UpdateEquipmentHandler — a price entered', () => {
 });
 
 describe('DeleteEquipmentHandler', () => {
+  it('reads and checks again a machine changed in between, then deletes it', async () => {
+    const { repository, assignments } = setup();
+    repository.save.mockRejectedValueOnce(new StaleEditException('machine'));
+
+    await new DeleteEquipmentHandler(repository, assignments).execute(new DeleteEquipmentCommand('eq-1'));
+
+    expect(repository.findById).toHaveBeenCalledTimes(2);
+    expect(assignments.countEndingFrom).toHaveBeenCalledTimes(2);
+    expect(repository.save).toHaveBeenCalledTimes(2);
+  });
+
   it('sets deletedAt — never a real delete — once nothing is booked from today', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-28T10:00:00Z'));

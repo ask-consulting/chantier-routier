@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { againIfStale } from '@shared/domain/exceptions/stale-edit.exception';
 import { Equipment } from '../../domain/entities/equipment.entity';
 import { EquipmentStillAssignedException } from '../../domain/exceptions/equipment-assignment.exceptions';
 import {
@@ -28,20 +29,24 @@ export class DeleteEquipmentHandler implements ICommandHandler<DeleteEquipmentCo
     private readonly assignments: EquipmentAssignmentRepositoryPort,
   ) {}
 
-  async execute(command: DeleteEquipmentCommand): Promise<Equipment> {
-    const equipment = await this.repository.findById(command.equipmentId);
-    if (!equipment) {
-      throw new ResourceNotFoundException('Equipment', command.equipmentId);
-    }
-    // Past assignments stay, and keep costing their worksites: the row
-    // survives for them. Current and future ones would be bookings of a
-    // machine nobody can see any more — they are cancelled first.
-    const today = new Date().toISOString().slice(0, 10);
-    const booked = await this.assignments.countEndingFrom(equipment.id, today);
-    if (booked > 0) {
-      throw new EquipmentStillAssignedException(booked);
-    }
+  execute(command: DeleteEquipmentCommand): Promise<Equipment> {
+    // Read and written here: changed by someone else in between, read and
+    // checked again.
+    return againIfStale(async () => {
+      const equipment = await this.repository.findById(command.equipmentId);
+      if (!equipment) {
+        throw new ResourceNotFoundException('Equipment', command.equipmentId);
+      }
+      // Past assignments stay, and keep costing their worksites: the row
+      // survives for them. Current and future ones would be bookings of a
+      // machine nobody can see any more — they are cancelled first.
+      const today = new Date().toISOString().slice(0, 10);
+      const booked = await this.assignments.countEndingFrom(equipment.id, today);
+      if (booked > 0) {
+        throw new EquipmentStillAssignedException(booked);
+      }
 
-    return this.repository.save(equipment.deleted());
+      return this.repository.save(equipment.deleted());
+    });
   }
 }

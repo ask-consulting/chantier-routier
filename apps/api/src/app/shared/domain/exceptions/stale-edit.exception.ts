@@ -12,3 +12,20 @@ export class StaleEditException extends DomainException {
     super(message, [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message }]);
   }
 }
+
+/**
+ * For a change the server reads and writes itself, with no copy held by the
+ * caller (a deletion): changed by someone else in between, it is read and
+ * checked again, then written — once more, not forever. A 409 asking the
+ * caller to reload would name a copy they never had.
+ */
+export async function againIfStale<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof StaleEditException) {
+      return work();
+    }
+    throw error;
+  }
+}

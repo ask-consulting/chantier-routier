@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { againIfStale } from '@shared/domain/exceptions/stale-edit.exception';
 import { Worksite } from '../../domain/entities/worksite.entity';
 import {
   WORKSITE_REPOSITORY_PORT,
@@ -27,14 +28,14 @@ export class DeleteWorksiteHandler implements ICommandHandler<DeleteWorksiteComm
     private readonly repository: WorksiteRepositoryPort,
   ) {}
 
-  async execute(command: DeleteWorksiteCommand): Promise<Worksite> {
-    const { worksiteId } = command;
-
-    const worksite = await this.repository.findById(worksiteId);
-    if (!worksite) {
-      throw new ResourceNotFoundException('Worksite', worksiteId);
-    }
-
-    return this.repository.save(worksite.deleted());
+  execute(command: DeleteWorksiteCommand): Promise<Worksite> {
+    // Read and written here: changed by someone else in between, read again.
+    return againIfStale(async () => {
+      const worksite = await this.repository.findById(command.worksiteId);
+      if (!worksite) {
+        throw new ResourceNotFoundException('Worksite', command.worksiteId);
+      }
+      return this.repository.save(worksite.deleted());
+    });
   }
 }
