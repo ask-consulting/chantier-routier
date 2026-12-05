@@ -1,11 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { apiClient, sessionClient , NetworkError } from '@/shared/api/http-client';
 import { currentAccessToken } from '@/shared/api/session';
-import { SessionProvider, useSession } from './session-provider';
+import * as SplashScreen from 'expo-splash-screen';
+import { SessionProvider, useSession, type SessionStatus } from './session-provider';
+import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
 import { ApiError } from '@chantia/shared';
+
+jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
 
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
@@ -119,6 +123,73 @@ describe('one end per session', () => {
   });
 });
 
+describe('a phone that starts offline (#173)', () => {
+  it('stays signed in under the last known name, and asks who it is again back in the foreground', async () => {
+    let onChange: ((state: string) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      onChange = listener as (state: string) => void;
+      return { remove: jest.fn() } as never;
+    });
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkErrorOnce();
+    await render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    // Nothing of the session was dropped.
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-0');
+
+    // Back online, back in the foreground: renewed, and asked again.
+    renewals.onPost(`${BASE}/auth/refresh`).reply(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, { ...ME, firstName: 'Amal' });
+    onChange?.('active');
+    await waitFor(() => expect(probe()).toBe('signed-in|Amal|'));
+  });
+
+  it('keeps the person signed in when who-am-I gets no answer after a renewal that worked', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).reply(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).networkError();
+    await render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+  });
+});
+
+describe('a sign-out the person chose', () => {
+  it('is said as such — never « your session ended » — even when the API refused the session meanwhile', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    function Leaver() {
+      const { signOut } = useSession();
+      return <Text onPress={() => void signOut()}>Partir</Text>;
+    }
+    await render(
+      <SessionProvider>
+        <Probe />
+        <Leaver />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+
+    // The token ran out; signing out renews first — and the API refuses.
+    jest.useFakeTimers({ now: Date.now() + 600_000, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'setInterval'] });
+    renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+    await fireEvent.press(screen.getByText('Partir'));
+
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+    jest.useRealTimers();
+  });
+});
+
 describe('signing in', () => {
   async function onSignIn() {
     await render(
@@ -176,5 +247,21 @@ describe('signing in', () => {
     expect(signInError(new NetworkError(true))).toMatch(/ne répond pas/);
     expect(signInError(new NetworkError(false))).toMatch(/Pas de connexion/);
     expect(signInError(new Error('Mot-De-Passe-42!'))).toBe('La connexion a échoué. Réessayez.');
+  });
+});
+
+describe('the splash screen', () => {
+  it('stays while the stored session is being known, and goes once it is', async () => {
+    const hide = SplashScreen.hideAsync as jest.Mock;
+    hide.mockClear();
+    function Splash({ status }: { status: SessionStatus }) {
+      useSplashUntilKnown(status);
+      return null;
+    }
+    const view = await render(<Splash status="loading" />);
+    expect(hide).not.toHaveBeenCalled();
+
+    await view.rerender(<Splash status="signed-in" />);
+    expect(hide).toHaveBeenCalledTimes(1);
   });
 });

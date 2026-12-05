@@ -1,9 +1,9 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { dark, light } from '@/shared/theme/tokens';
 
 // The splash screen stays until the stored session is known: no blank frame,
@@ -51,11 +51,7 @@ export default function RootLayout() {
  */
 function Screens() {
   const { status } = useSession();
-  useEffect(() => {
-    if (status !== 'loading') {
-      void SplashScreen.hideAsync();
-    }
-  }, [status]);
+  useSplashUntilKnown(status);
   if (status === 'loading') {
     return null;
   }
