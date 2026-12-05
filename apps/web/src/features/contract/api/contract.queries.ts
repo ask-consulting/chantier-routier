@@ -16,6 +16,7 @@ import {
   deleteContractItem,
   fetchContractItems,
   fetchCorrections,
+  fetchLinearView,
   fetchPlan,
   fetchQuantities,
   fetchTaskShares,
@@ -104,4 +105,12 @@ export function useCorrectQuantity(worksiteId: string) {
 /** Read when the correction dialog opens: what the entry said before. */
 export function useCorrections(entryId: string) {
   return useQuery({ queryKey: contractKeys.corrections(entryId), queryFn: () => fetchCorrections(entryId) });
+}
+
+export function useLinearView(worksiteId: string, page: number) {
+  return useQuery({
+    queryKey: contractKeys.linear(worksiteId, page),
+    queryFn: () => fetchLinearView(worksiteId, page),
+    placeholderData: (previous) => previous,
+  });
 }
