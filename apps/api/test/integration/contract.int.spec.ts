@@ -114,6 +114,25 @@ describe('the contract schedule, on a real database', () => {
     expect(rows.some((row) => row.id === s.share.id)).toBe(true);
   });
 
+  it('keeps a crew’s daily rate on a share, drops it when left out, and the database refuses 0', async () => {
+    const s = await aSchedule();
+    const list = (dailyRate?: number) => [
+      { contractItemId: s.measured.id, plannedQuantity: 600 },
+      { contractItemId: s.spare.id, plannedQuantity: 1850, dailyRate },
+    ];
+
+    const written = await s.as(() => repository.replaceShares(s.organizationId, s.task.id, list(250.5)));
+    expect(written.find((share) => share.contractItemId === s.spare.id)?.dailyRate).toBe(250.5);
+    expect(written.find((share) => share.contractItemId === s.measured.id)?.dailyRate).toBeNull();
+
+    const dropped = await s.as(() => repository.replaceShares(s.organizationId, s.task.id, list()));
+    expect(dropped.find((share) => share.contractItemId === s.spare.id)?.dailyRate).toBeNull();
+
+    await expect(
+      h.base.taskContractItem.update({ where: { id: s.share.id }, data: { dailyRate: 0 } }),
+    ).rejects.toThrow(/ck_task_contract_items_daily_rate_positive/);
+  });
+
   it('freezes the price and the quantity of a measured item, and keeps a measured share', async () => {
     const s = await aSchedule();
 

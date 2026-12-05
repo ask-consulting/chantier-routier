@@ -10,6 +10,7 @@ import { ResetInvitationCodeTriesCommand } from '../../src/identity/application/
 import { ResetInvitationCodeTriesHandler } from '../../src/identity/application/commands/reset-invitation-code-tries.handler';
 import { AdministratorsOnlyException } from '../../src/app/access/domain/access.exceptions';
 import { User } from '../../src/identity/domain/entities/user.entity';
+import { CODE_COUNT_KEPT_MS } from '../../src/identity/infrastructure/repositories/invitation.repository';
 import { InvalidInvitationCodeException, InvitationNotPendingException, TooManyInvitationCodeTriesException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { atOnce, harness } from './harness';
 
@@ -227,17 +228,44 @@ describe('the code sent to an invited address', () => {
       TooManyInvitationCodeTriesException,
     );
 
+    // Nor do resets cross: A clears its count, and B — the same address, the
+    // same day, its invitation still pending — clears its own all the same.
+    const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
+    await h.as(a.organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(a.invitationId, a.organizationId, a.admin.id)));
+    const invitationB = (await h.base.invitation.findFirstOrThrow({ where: { userId: inB.id, acceptedAt: null } })).id;
+    await expect(
+      h.as(b.organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationB, b.organizationId, b.admin.id))),
+    ).resolves.toBeUndefined();
+
     // B's invitation of the same address: its right code is taken, nothing of A's weighs on it.
     await b.issuer.sendCode(linkB);
     const codeB = codesSent(b.mailbox).at(-1)!.data.code!;
     await expect(b.accept.execute(new AcceptInvitationCommand(linkB, codeB, 'Un-Mot-De-Passe-42!', null))).resolves.toBeDefined();
+  });
 
-    // Nor do resets cross: A's leaves B's free, the same day.
-    const resetA = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
-    await h.as(a.organizationId, () => resetA.execute(new ResetInvitationCodeTriesCommand(a.invitationId, a.organizationId, a.admin.id)));
-    await expect(
-      h.as(b.organizationId, () => resetA.execute(new ResetInvitationCodeTriesCommand(b.invitationId, b.organizationId, b.admin.id))),
-    ).resolves.toBeUndefined();
+  it('keeps a wrong-code count as long as its window and its reset interval', () => {
+    expect(CODE_COUNT_KEPT_MS).toBe(INVITATION_CODE.perAddressWindowMs);
+    expect(CODE_COUNT_KEPT_MS).toBe(INVITATION_CODE.resetIntervalMs);
+  });
+
+  it('sweeps the counts a day past both their window and their last reset — and keeps the others', async () => {
+    const { organizationId } = await scene();
+    const now = new Date();
+    const old = new Date(now.getTime() - 25 * 3_600_000);
+    const recent = new Date(now.getTime() - 3_600_000);
+    const rows = { gone: randomUUID(), counting: randomUUID(), resetToday: randomUUID() };
+    await h.base.invitationCodeFailure.createMany({
+      data: [
+        { organizationId, addressKey: rows.gone, failures: 20, since: old, lastResetAt: old },
+        { organizationId, addressKey: rows.counting, failures: 3, since: recent },
+        { organizationId, addressKey: rows.resetToday, failures: 0, since: null, lastResetAt: recent },
+      ],
+    });
+
+    await h.invitations.deleteExpired(now);
+
+    const left = await h.base.invitationCodeFailure.findMany({ where: { organizationId }, select: { addressKey: true } });
+    expect(left.map((row) => row.addressKey).sort()).toEqual([rows.counting, rows.resetToday].sort());
   });
 
   it('clears only a pending invitation’s count — an accepted one is closed', async () => {

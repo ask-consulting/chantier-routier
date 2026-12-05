@@ -2,7 +2,16 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { formatPk, latestEntryDay, parsePk, Permission, type IQuantityEntry, type ITaskContractItem } from '@chantia/shared';
+import {
+  durationFromRates,
+  formatPk,
+  latestEntryDay,
+  parsePk,
+  Permission,
+  planDays,
+  type IQuantityEntry,
+  type ITaskContractItem,
+} from '@chantia/shared';
 import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { today, typed } from '@/shared/lib/typed';
@@ -49,12 +58,17 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
           onChange={(event) => setTaskId(event.target.value)}
         />
       </div>
-      <TaskPanel key={chosen.task.id} worksiteId={worksiteId} taskId={chosen.task.id} />
+      <TaskPanel
+        key={chosen.task.id}
+        worksiteId={worksiteId}
+        taskId={chosen.task.id}
+        plannedDays={chosen.task.plannedStart && chosen.task.plannedEnd ? planDays(chosen.task.plannedStart, chosen.task.plannedEnd) : null}
+      />
     </div>
   );
 }
 
-function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string }) {
+function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; taskId: string; plannedDays: number | null }) {
   const t = useTranslations('contract');
   const locale = useLocale() as Locale;
   const shares = useTaskShares(taskId);
@@ -110,6 +124,7 @@ function TaskPanel({ worksiteId, taskId }: { worksiteId: string; taskId: string 
               </li>
             ))}
           </ul>
+          {shares.data && <TaskDuration shares={shares.data} plannedDays={plannedDays} />}
         </CardBody>
       </Card>
 
@@ -413,6 +428,43 @@ function CorrectDialog({
   );
 }
 
+/**
+ * How long the task takes at its crews' rates — quantity ÷ rate, the longest
+ * share — beside what the planning gives it. Said, not applied: the dates
+ * stay the planning's to change.
+ */
+function TaskDuration({ shares, plannedDays }: { shares: readonly ITaskContractItem[]; plannedDays: number | null }) {
+  const t = useTranslations('contract');
+  const duration = durationFromRates(shares);
+  if (!duration) {
+    return null;
+  }
+  const setBy = shares.find((share) => share.contractItemId === duration.setBy);
+  const longer = plannedDays !== null && duration.days > plannedDays;
+  return (
+    <div className="flex flex-col gap-1 border-t border-border pt-3 text-sm">
+      <p>
+        {t('durationFromRates', { days: duration.days })}{' '}
+        {setBy && (
+          <span className="text-fg-muted">
+            {t('durationSetBy', { number: `\u2068${setBy.number}\u2069` })}
+          </span>
+        )}
+      </p>
+      {plannedDays !== null && (
+        <p className="text-fg-muted">
+          {t('durationPlanned', { days: plannedDays })}
+          {longer && (
+            <Badge tone="signal" className="ms-2">
+              {t('durationLonger')}
+            </Badge>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** A stretch typed as two PK, read: both or neither, each one a PK, in order. */
 function readStretch(start: string, end: string) {
   const pkStart = start.trim() ? parsePk(start) : null;
@@ -428,6 +480,8 @@ interface ShareDraft {
   quantity: string;
   start: string;
   end: string;
+  /** The crew's daily rate, in the item's unit; empty for none. */
+  rate: string;
 }
 
 /**
@@ -458,6 +512,7 @@ function LinkDialog({
           quantity: String(share.plannedQuantity),
           start: share.plannedPkStartM === null ? '' : formatPk(share.plannedPkStartM),
           end: share.plannedPkEndM === null ? '' : formatPk(share.plannedPkEndM),
+          rate: share.dailyRate === null ? '' : String(share.dailyRate),
         },
       ]),
     ),
@@ -466,8 +521,10 @@ function LinkDialog({
     contractItemId,
     plannedQuantity: typed(draft.quantity, 0),
     stretch: readStretch(draft.start, draft.end),
+    dailyRate: draft.rate.trim() ? typed(draft.rate, 0.001) : null,
+    badRate: draft.rate.trim() !== '' && typed(draft.rate, 0.001) === null,
   }));
-  const ok = chosen.every((share) => share.plannedQuantity !== null && share.stretch.ok);
+  const ok = chosen.every((share) => share.plannedQuantity !== null && share.stretch.ok && !share.badRate);
   const change = (itemId: string, field: keyof ShareDraft, value: string) =>
     setPlanned((current) => ({ ...current, [itemId]: { ...current[itemId]!, [field]: value } }));
   const why = refusal(save.error, (key) => tForm.has(key));
@@ -496,6 +553,7 @@ function LinkDialog({
                   plannedQuantity: share.plannedQuantity!,
                   plannedPkStartM: share.stretch.pkStart,
                   plannedPkEndM: share.stretch.pkEnd,
+                  dailyRate: share.dailyRate,
                 })),
                 { onSuccess: onClose },
               )
@@ -522,7 +580,7 @@ function LinkDialog({
                     setPlanned((current) => {
                       const next = { ...current };
                       if (event.target.checked) {
-                        next[item.id] = { quantity: '', start: '', end: '' };
+                        next[item.id] = { quantity: '', start: '', end: '', rate: '' };
                       } else {
                         delete next[item.id];
                       }
@@ -540,6 +598,15 @@ function LinkDialog({
                       value={draft.quantity}
                       error={draft.quantity.trim() && typed(draft.quantity, 0) === null ? t('invalidQuantity') : undefined}
                       onChange={(event) => change(item.id, 'quantity', event.target.value)}
+                    />
+                  </div>
+                  <div className="w-36">
+                    <Field
+                      label={t('dailyRate', { unit: item.unit })}
+                      inputMode="decimal"
+                      value={draft.rate}
+                      error={draft.rate.trim() && typed(draft.rate, 0.001) === null ? t('invalidRate') : undefined}
+                      onChange={(event) => change(item.id, 'rate', event.target.value)}
                     />
                   </div>
                   <div className="w-32">
