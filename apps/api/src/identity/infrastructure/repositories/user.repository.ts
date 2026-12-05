@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ExternalRole, isUsableAccount, UserKind, UserRole } from '@chantia/shared';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
@@ -231,6 +232,25 @@ export class UserRepository implements UserRepositoryPort {
     const renames = names.firstName !== undefined || names.lastName !== undefined;
 
     type Current = { personId: string };
+    // The account's row, written only if it is still as the change was made
+    // on (expectedUpdatedAt): changed by someone else meanwhile, refused — and
+    // the transaction with it, a person's rename included.
+    const writeAccount = async (db: TenantTransaction, data: Record<string, unknown>) => {
+      if (!changes.expectedUpdatedAt) {
+        return db.user.update({ where: { id }, data, ...WITH_PERSON });
+      }
+      // The date set here, not left to @updatedAt: a change of the person's
+      // name alone writes no column of the account, and an updateMany with
+      // nothing to write matches nothing — it would read as « changed since ».
+      const { count } = await db.user.updateMany({
+        where: { id, updatedAt: changes.expectedUpdatedAt },
+        data: { ...data, updatedAt: new Date() },
+      });
+      if (count !== 1) {
+        throw new StaleEditException('account');
+      }
+      return db.user.findUniqueOrThrow({ where: { id }, ...WITH_PERSON });
+    };
     const write = async (db: TenantTransaction, current: Current) => {
       // An invitation (not joined yet): the typed name is this company's own,
       // and only it changes — never the person, whom another company may have
@@ -243,14 +263,14 @@ export class UserRepository implements UserRepositoryPort {
         const fresh = await db.user.findUnique({ where: { id }, select: { joinedAt: true } });
         if (fresh && fresh.joinedAt === null) {
           const invited = { invitedFirstName: names.firstName, invitedLastName: names.lastName };
-          return db.user.update({ where: { id }, data: { ...account, ...invited }, ...WITH_PERSON });
+          return writeAccount(db, { ...account, ...invited });
         }
         if ((await this.prisma.allAccountIdsOf(current.personId, db)).some((other) => other !== id)) {
           throw new PersonSharedException();
         }
         await db.person.update({ where: { id: current.personId }, data: names });
       }
-      return db.user.update({ where: { id }, data: account, ...WITH_PERSON });
+      return writeAccount(db, account);
     };
 
     if (changes.role === undefined && changes.active === undefined) {

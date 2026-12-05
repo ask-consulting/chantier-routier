@@ -3,6 +3,7 @@ import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -32,7 +33,9 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
-    const { userId, data, actorId } = command;
+    const { userId, actorId } = command;
+    // Not a field of the account: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     // Tenant-scoped by the Prisma layer, so an account of another organization
     // is reported as missing rather than forbidden — "403" would confirm that
@@ -40,6 +43,13 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     const user = await this.users.findById(userId);
     if (!user) {
       throw new ResourceNotFoundException('User', userId);
+    }
+
+    // Changed by someone else since it was read for this change: refused
+    // before anything else. The write is guarded too (the repository).
+    const expected = expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (expected && user.updatedAt?.getTime() !== expected.getTime()) {
+      throw new StaleEditException('account');
     }
 
     const isDeactivated = data.active === false;
@@ -75,7 +85,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     // The same rules again, on the account as it is under the lock — not as it
     // was read above: an administrator may have changed it in between, and
     // resending one's own former role or `active: true` must not undo that.
-    const updated = await this.users.change(userId, data, async (current, tx) => {
+    const updated = await this.users.change(userId, { ...data, expectedUpdatedAt: expected }, async (current, tx) => {
       const ownRole = data.role !== undefined && data.role !== current.role;
       const ownActivation = data.active !== undefined && data.active !== current.active;
       if (userId === actorId && (ownRole || ownActivation)) {

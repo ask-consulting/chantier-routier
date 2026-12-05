@@ -6,6 +6,7 @@ import { User } from '../../domain/entities/user.entity';
 import { EmailAlreadyUsedException, PersonSharedException } from '../../domain/exceptions/identity.exceptions';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { WorkerAlreadyLinkedException } from '../../domain/exceptions/identity.exceptions';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { UserRepository } from './user.repository';
 
 /**
@@ -202,6 +203,20 @@ describe('a new account', () => {
 });
 
 describe('what an administrator changes', () => {
+  it('writes the account only if it is still as the change was made on — otherwise refused, the person untouched', async () => {
+    const readAt = new Date('2026-12-05T10:00:00.000Z');
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', joinedAt: new Date('2026-11-01') });
+    prisma.allAccountIdsOf.mockResolvedValue(['u']);
+    // Changed by someone else since: the conditional write matches nothing.
+    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(repository.change('u', { lastName: 'Byron', expectedUpdatedAt: readAt })).rejects.toBeInstanceOf(
+      StaleEditException,
+    );
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u', updatedAt: readAt }, data: expect.any(Object) });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('renames the person only when no other company has them', async () => {
     prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
     prisma.allAccountIdsOf.mockResolvedValue(['u']);
