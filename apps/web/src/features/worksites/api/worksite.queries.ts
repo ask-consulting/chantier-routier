@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IUpdateWorksite } from '@chantia/shared';
+import { isStaleEdit } from '@/shared/api/stale-edit';
 import {
   createWorksite,
   deleteWorksite,
@@ -58,6 +59,12 @@ export function useUpdateWorksite() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: IUpdateWorksite }) => updateWorksite(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: worksiteKeys.all }),
+    // Refused as out of date: fetched again, so reopening shows the latest.
+    onError: (error) => {
+      if (isStaleEdit(error)) {
+        void queryClient.invalidateQueries({ queryKey: worksiteKeys.all });
+      }
+    },
   });
 }
 
