@@ -65,8 +65,8 @@ describe('InviteUserHandler and accesses', () => {
   it('gives the invited account the accesses chosen with the invitation', async () => {
     const { user } = await handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'me'));
 
-    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: false });
-    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: false });
+    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: false, externalRole: null });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: false, externalRole: null });
     expect(access.check.mock.invocationCallOrder[0]).toBeLessThan(users.save.mock.invocationCallOrder[0]!);
   });
 
@@ -95,8 +95,8 @@ describe('InviteUserHandler and accesses', () => {
       ),
     );
 
-    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: true });
-    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: true });
+    expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: true, externalRole: ExternalRole.ENGINEER });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: true, externalRole: ExternalRole.ENGINEER });
     expect(user).toMatchObject({ externalRole: ExternalRole.ENGINEER, role: UserRole.WORKER, workerId: null });
     expect(user.kind).toBe(UserKind.EXTERNAL);
   });
