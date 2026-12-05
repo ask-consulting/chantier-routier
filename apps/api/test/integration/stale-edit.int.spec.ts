@@ -8,6 +8,8 @@ import { Worksite } from '../../src/app/worksite/domain/entities/worksite.entity
 import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
 import { DeleteWorksiteCommand } from '../../src/app/worksite/application/commands/delete-worksite.command';
 import { DeleteWorksiteHandler } from '../../src/app/worksite/application/commands/delete-worksite.handler';
+import { Worker } from '../../src/app/worker/domain/entities/worker.entity';
+import { WorkerRepository } from '../../src/app/worker/infrastructure/repositories/worker.repository';
 import { harness } from './harness';
 
 /**
@@ -122,5 +124,28 @@ describe('a worksite changed meanwhile', () => {
     const row = await h.base.worksite.findUniqueOrThrow({ where: { id } });
     expect(row.deletedAt).not.toBeNull();
     expect(row.name).toBe('RN7 B');
+  });
+});
+
+describe('a worker changed meanwhile', () => {
+  const h = harness();
+  afterAll(() => h.base.$disconnect());
+
+  it('refuses a raise made on an older copy, and leaves no line in the rate history', async () => {
+    const { organizationId } = await h.company([{ role: UserRole.ADMIN }]);
+    const repository = new WorkerRepository(h.prisma);
+    const id = randomUUID();
+    await h.as(organizationId, () => repository.save(Worker.create({ id, organizationId, name: 'Karim', hourlyRate: 18500 })));
+    const opened = await h.as(organizationId, () => repository.findById(id));
+
+    await h.as(organizationId, () => repository.save(opened!.with({ name: 'Karim B.' })));
+    await expect(
+      h.as(organizationId, () => repository.save(opened!.with({ hourlyRate: 21000 }), { previousRate: 18500, changedById: null })),
+    ).rejects.toBeInstanceOf(StaleEditException);
+
+    const row = await h.base.worker.findUniqueOrThrow({ where: { id } });
+    expect(row.name).toBe('Karim B.');
+    expect(Number(row.hourlyRate)).toBe(18500);
+    expect(await h.base.workerRateChange.count({ where: { workerId: id } })).toBe(0);
   });
 });

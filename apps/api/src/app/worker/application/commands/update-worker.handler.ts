@@ -1,6 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { Worker } from '../../domain/entities/worker.entity';
 import {
   WORKER_REPOSITORY_PORT,
@@ -30,12 +31,19 @@ export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand>
   ) {}
 
   async execute(command: UpdateWorkerCommand): Promise<Worker> {
-    const { workerId, data, changedById } = command;
+    const { workerId, changedById } = command;
+    // Not a field of the worker: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     const worker = await this.repository.findById(workerId);
     if (!worker) {
       // Another tenant's row is not found either — the filter saw to that.
       throw new ResourceNotFoundException('Worker', workerId);
+    }
+    // Changed by someone else since it was read for this change: refused
+    // before anything else. The write is guarded too (the repository).
+    if (expectedUpdatedAt !== undefined && worker.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw new StaleEditException('worker');
     }
 
     const raised = data.hourlyRate !== undefined && data.hourlyRate !== worker.hourlyRate;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { WorkerDeletedEvent } from '@shared/domain/events/worker-deleted.event';
 import { CreateWorkerCommand } from './commands/create-worker.command';
 import { CreateWorkerHandler } from './commands/create-worker.handler';
@@ -95,6 +96,19 @@ describe('CreateWorkerHandler', () => {
 });
 
 describe('UpdateWorkerHandler', () => {
+  it('refuses a change made on an older copy, and writes one made on the copy as it stands', async () => {
+    const readAt = '2026-12-05T10:00:00.000Z';
+    const { update, saved } = setup({ worker: existing({ updatedAt: new Date(readAt) }) });
+
+    await expect(
+      update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 20, expectedUpdatedAt: '2026-12-05T09:00:00.000Z' })),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(saved).toHaveLength(0);
+
+    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 20, expectedUpdatedAt: readAt }));
+    expect(saved[0].hourlyRate).toBe(20);
+  });
+
   it('deactivates without touching anything else', async () => {
     const { update, saved } = setup();
 
@@ -145,6 +159,17 @@ describe('UpdateWorkerHandler', () => {
 });
 
 describe('DeleteWorkerHandler', () => {
+  it('reads again a worker changed in between, deletes it and says so once', async () => {
+    const { remove, repository, publish } = setup();
+    vi.mocked(repository.save).mockRejectedValueOnce(new StaleEditException('worker'));
+
+    await remove.execute(new DeleteWorkerCommand('worker-1'));
+
+    expect(repository.findById).toHaveBeenCalledTimes(2);
+    expect(repository.save).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
   it('never removes the row — it sets deletedAt', async () => {
     const { remove, saved } = setup();
 
