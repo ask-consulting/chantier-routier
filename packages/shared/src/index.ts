@@ -3,6 +3,7 @@ export * from './enums/worksite.enums';
 export * from './enums/client.enums';
 export * from './enums/purchase.enums';
 export * from './enums/contract.enums';
+export * from './enums/measurement.enums';
 export * from './enums/equipment.enums';
 export * from './enums/user.enums';
 export * from './enums/permission.enums';
@@ -31,6 +32,7 @@ export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
 export * from './interfaces/contract.interface';
 export * from './interfaces/contract-import.interface';
+export * from './interfaces/measurement.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
 export * from './interfaces/organization.interface';
@@ -81,6 +83,8 @@ export * from './contract/pk';
 export * from './contract/linear';
 export * from './contract/duration';
 export * from './contract/contract-import';
+// Measurement statements (attachements): what each period keeps, signed by the client's side
+export * from './measurement/measurement-rules';
 
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';

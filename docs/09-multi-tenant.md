@@ -279,6 +279,26 @@ permettra d'en avoir plusieurs.
 L'e-mail est unique sans tenir compte de la casse : la colonne est en `citext`, et l'adresse est
 mise en minuscules à l'écriture.
 
+### Ce que montre un droit : le bordereau et ses exceptions
+
+À l'intérieur d'une entreprise, le filtre ne suffit plus : c'est la permission qui décide de ce
+qu'un appel montre. Les articles du bordereau (numéro, libellé, unité, quantités) sont réservés
+à `contract:read`. La vue linéaire exige en plus `worksite:read`. Un intervenant extérieur ne
+détient ni l'un ni l'autre, et il ne lit pas le bordereau. Les prix et les montants restent en
+plus derrière `budget:read`, même quand ils sont calculés.
+
+**Exception : les attachements** (`measurement:read`). Un attachement montre le numéro, le
+libellé et l'unité des articles qu'il retient, et seulement ceux-là. Il ne donne ni le reste du
+bordereau, ni un prix, ni un montant. Le maître d'œuvre en a besoin pour viser, et ces lignes
+reprennent le marché qu'il a lui-même. Avec `measurement:read` seul,
+`GET /worksites/:id/contract-items` répond 403, tandis que `GET /measurement-statements/:id`
+répond avec ses lignes (`measurement.controller.spec.ts`).
+
+Viser un attachement (`measurement:sign`), c'est l'accepter au nom du client. Un salarié de
+l'entreprise ne vise donc jamais, quel que soit son profil (403). Le visa hors ligne, c'est-à-dire
+une signature donnée sur papier, est enregistré par un administrateur, avec le nom du signataire
+et le motif. Il est journalisé, et il ne s'affiche jamais comme le visa du maître d'œuvre lui-même.
+
 ## 7. Ce que ça ne fait pas
 
 - **Le périmètre intra-tenant.** « L'ouvrier ne voit que ses propres pointages » n'est

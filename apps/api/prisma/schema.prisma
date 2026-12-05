@@ -307,13 +307,14 @@ model Worksite {
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
 
-  client               Client?               @relation(fields: [clientId], references: [id], onDelete: NoAction, map: "fk_worksites_clients")
+  client               Client?                @relation(fields: [clientId], references: [id], onDelete: NoAction, map: "fk_worksites_clients")
   timesheets           Timesheet[]
   expenses             Expense[]
   purchaseOrders       PurchaseOrder[]
   deliveries           Delivery[]
   contractItems        ContractItem[]
   quantityEntries      QuantityEntry[]
+  statements           MeasurementStatement[]
   equipmentAssignments EquipmentAssignment[]
   worksiteTasks        WorksiteTask[]
   accessScopes         UserAccessWorksite[]
@@ -1002,6 +1003,9 @@ model AccessProfile {
   permissions    String[]
   isAdmin        Boolean   @default(false) @map("is_admin")
   baseKey        UserRole? @map("base_key")
+  /// A preset profile no role stands for — `engineer` — found again by this
+  /// key whatever the company renamed it (PRESET_PROFILES).
+  presetKey      String?   @map("preset_key")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -1009,6 +1013,7 @@ model AccessProfile {
 
   @@unique([organizationId, name], map: "uq_access_profiles_organization_id_name")
   @@unique([organizationId, baseKey], map: "uq_access_profiles_organization_id_base_key")
+  @@unique([organizationId, presetKey], map: "uq_access_profiles_organization_id_preset_key")
   @@index([organizationId], map: "ix_access_profiles_organization_id")
   @@map("access_profiles")
   @@schema("public")
@@ -1556,6 +1561,7 @@ model ContractItem {
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
   worksite Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_contract_items_worksites")
+  lines    MeasurementLine[]
   tasks    TaskContractItem[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, on `(worksite_id,
@@ -1668,6 +1674,91 @@ enum ContractItemOrigin {
   amendment
 
   @@map("contract_item_origin")
+  @@schema("public")
+}
+
+/// A measurement statement (attachement): what the company and the client's
+/// side agree was done over a period, item by item (docs/02 §3.14). Periods
+/// follow one another with no gap; one statement at most is not signed yet.
+/// Signed, it never moves again: a trigger refuses it (see the migration).
+model MeasurementStatement {
+  id              String            @id(map: "pk_measurement_statements") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId  String            @map("organization_id") @db.Uuid
+  worksiteId      String            @map("worksite_id") @db.Uuid
+  /// 1, 2, 3… on the worksite, given under the worksite's lock.
+  number          Int
+  periodStart     DateTime          @map("period_start") @db.Date
+  periodEnd       DateTime          @map("period_end") @db.Date
+  status          MeasurementStatus @default(draft)
+  /// Every write adds one: a write sent from an older reading is refused.
+  version         Int               @default(1)
+  /// Soft reference to `identity.app_users.id`, and its label then.
+  createdById     String            @map("created_by_id") @db.Uuid
+  createdByLabel  String            @map("created_by_label")
+  submittedAt     DateTime?         @map("submitted_at")
+  returnReason    String?           @map("return_reason")
+  signedAt        DateTime?         @map("signed_at")
+  signatureMode   SignatureMode?    @map("signature_mode")
+  /// The engineer's account (external), or the administrator who recorded a
+  /// signature given outside (offline).
+  signedById      String?           @map("signed_by_id") @db.Uuid
+  signedByLabel   String?           @map("signed_by_label")
+  /// Offline: the name of who signed on paper, typed in.
+  signerName      String?           @map("signer_name")
+  /// Offline: why the signature was recorded that way.
+  signatureReason String?           @map("signature_reason")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  worksite Worksite          @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_measurement_statements_worksites")
+  lines    MeasurementLine[]
+
+  @@unique([worksiteId, number], map: "uq_measurement_statements_worksite_id_number")
+  @@index([organizationId], map: "ix_measurement_statements_organization_id")
+  @@map("measurement_statements")
+  @@schema("public")
+}
+
+/// One item of a statement. In a draft, only the lines adjusted by hand are
+/// stored; submitting stores them all, with the proposal of that moment.
+model MeasurementLine {
+  id               String   @id(map: "pk_measurement_lines") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  statementId      String   @map("statement_id") @db.Uuid
+  contractItemId   String   @map("contract_item_id") @db.Uuid
+  proposedQuantity Decimal  @map("proposed_quantity") @db.Decimal(14, 3)
+  /// Negative for a deduction; all statements together keep at least 0 of an
+  /// item, checked under the worksite's lock.
+  quantity         Decimal  @db.Decimal(14, 3)
+  note             String?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  statement    MeasurementStatement @relation(fields: [statementId], references: [id], onDelete: Cascade, map: "fk_measurement_lines_measurement_statements")
+  contractItem ContractItem         @relation(fields: [contractItemId], references: [id], onDelete: Restrict, map: "fk_measurement_lines_contract_items")
+
+  @@unique([statementId, contractItemId], map: "uq_measurement_lines_statement_id_contract_item_id")
+  @@index([organizationId], map: "ix_measurement_lines_organization_id")
+  @@index([contractItemId], map: "ix_measurement_lines_contract_item_id")
+  @@map("measurement_lines")
+  @@schema("public")
+}
+
+enum MeasurementStatus {
+  draft
+  submitted
+  signed
+
+  @@map("measurement_status")
+  @@schema("public")
+}
+
+enum SignatureMode {
+  external
+  offline
+
+  @@map("signature_mode")
   @@schema("public")
 }
 

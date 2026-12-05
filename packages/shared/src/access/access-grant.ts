@@ -131,6 +131,27 @@ export const BASE_PROFILES: readonly IBaseProfile[] = [
   },
 ];
 
+/**
+ * Profiles every company is also given, for a party no role stands for: the
+ * maître d'œuvre, an outside account. Found again by their key, not their
+ * name — a company may rename one. Given on a list of worksites, like any.
+ */
+export interface IPresetProfile {
+  key: 'engineer';
+  name: string;
+  description: string;
+  permissions: readonly Permission[];
+}
+
+export const PRESET_PROFILES: readonly IPresetProfile[] = [
+  {
+    key: 'engineer',
+    name: "Maître d'œuvre",
+    description: 'Lit le chantier et ses attachements, et les vise pour le client.',
+    permissions: [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permission.MEASUREMENT_SIGN],
+  },
+];
+
 export function baseProfileFor(role: UserRole): IBaseProfile {
   return BASE_PROFILES.find((profile) => profile.key === role) ?? BASE_PROFILES[BASE_PROFILES.length - 1]!;
 }
