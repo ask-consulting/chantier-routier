@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
 import { InvitationStatus } from '@chantia/shared';
 
 /**
@@ -10,18 +10,10 @@ import { InvitationStatus } from '@chantia/shared';
  * could name a tenant would be a request that could name somebody else's.
  */
 export class GetInvitationsDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'Free-text search on first name, last name, email' })

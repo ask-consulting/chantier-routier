@@ -23,6 +23,13 @@ import { lockPerson } from '../persistence/identity-prisma.service';
  * `InvitationSearchParams.organizationId` is required, so a caller cannot forget
  * it and quietly list another tenant's invitations.
  */
+/**
+ * How long a wrong-code count (#126) outlives its last use: the longer of its
+ * window and the reset interval — `INVITATION_CODE.perAddressWindowMs` and
+ * `resetIntervalMs`, both a day. A spec keeps the three in step.
+ */
+export const CODE_COUNT_KEPT_MS = 24 * 3_600_000;
+
 @Injectable()
 export class InvitationRepository implements InvitationRepositoryPort {
   constructor(
@@ -372,6 +379,14 @@ export class InvitationRepository implements InvitationRepositoryPort {
     const { count } = await this.prisma.invitation.deleteMany({
       where: { expiresAt: { lt: before } },
     });
+    // The wrong-code counts (#126) whose window and last reset are both over a
+    // day old: they no longer weigh on anything, and an address is not kept
+    // longer than it counts. Every company's at once — a sweep, which names
+    // none and reads nothing back.
+    const cut = new Date(before.getTime() - CODE_COUNT_KEPT_MS);
+    await this.prisma.$executeRaw`
+      DELETE FROM "identity"."invitation_code_failures"
+      WHERE ("since" IS NULL OR "since" < ${cut}) AND ("last_reset_at" IS NULL OR "last_reset_at" < ${cut})`;
     return count;
   }
 }
