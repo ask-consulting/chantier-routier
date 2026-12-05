@@ -31,6 +31,8 @@ interface SessionValue {
    * the history of another.
    */
   accountKey: number;
+  /** A switch under way: signing out waits for it to finish. */
+  switching: boolean;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -62,6 +64,7 @@ export function SessionProvider({
   const [user, setUser] = useState<KnownUser | null>(null);
   const [ended, setEnded] = useState<SessionEnd | null>(null);
   const [accountKey, setAccountKey] = useState(0);
+  const [switching, setSwitching] = useState(false);
   // Set when the session ends, cleared when a new one opens.
   const over = useRef(false);
   // Set while the person signs out: whatever ends the session then, it was their choice.
@@ -151,10 +154,17 @@ export function SessionProvider({
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
   const switchAccount = useCallback(
     async (accountId: string) => {
-      const me = await switchTo(accountId);
-      // Nothing of the company left behind: the cache first, then the screens.
-      onSwitched?.();
-      await opened(me);
+      setSwitching(true);
+      try {
+        const me = await switchTo(accountId);
+        // Nothing of the company left behind: the cache, the name kept for
+        // offline starts, then the screens.
+        onSwitched?.();
+        await forgetUser();
+        await opened(me);
+      } finally {
+        setSwitching(false);
+      }
     },
     [opened, onSwitched],
   );
@@ -164,8 +174,8 @@ export function SessionProvider({
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -296,7 +296,7 @@ describe('my companies and the switch (PR3)', () => {
     await signedInWith(queries);
     expect(await screen.findByLabelText('Ellouze Construction, entreprise actuelle')).toBeTruthy();
     queries.setQueryData(['worksites'], [{ id: 'w-of-o1' }]);
-    api.onPost(`${BASE}/auth/switch`, { refreshToken: 'refresh-1', accountId: 'a2' }).reply((config) =>
+    renewals.onPost(`${BASE}/auth/switch`, { refreshToken: 'refresh-1', accountId: 'a2' }).reply((config) =>
       config.headers?.Authorization === 'Bearer access-1' ? [200, { ...opened(5), user: { ...ME, firstName: 'Amel (Sfax)' } }] : [401, {}],
     );
 
@@ -320,13 +320,84 @@ describe('my companies and the switch (PR3)', () => {
     const queries = new QueryClient();
     await signedInWith(queries);
     await screen.findByLabelText('Passer à Sfax Travaux');
-    api.onPost(`${BASE}/auth/switch`).networkError();
+    renewals.onPost(`${BASE}/auth/switch`).networkError();
 
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
     expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
     expect(currentAccessToken()).toBe('access-1');
     expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+  });
+
+  it('switches with a token about to run out — renewed first, never waiting on itself (real clients)', async () => {
+    const queries = new QueryClient();
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, ACCOUNTS);
+    await render(
+      <QueryClientProvider client={queries}>
+        <SessionProvider>
+          <Probe />
+          <CompanySwitcher />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText('Passer à Sfax Travaux');
+    // Four minutes and a half later: the token has less than a minute left.
+    jest.useFakeTimers({ now: Date.now() + 270_000, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'setInterval'] });
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(2));
+    renewals.onPost(`${BASE}/auth/switch`).reply((config) =>
+      config.headers?.Authorization === 'Bearer access-2' ? [200, opened(5)] : [401, {}],
+    );
+    api.onGet(`${BASE}/worksites`).reply((config) => [200, { auth: config.headers?.Authorization }]);
+
+    await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
+
+    await waitFor(() => expect(currentAccessToken()).toBe('access-5'));
+    // Nothing left waiting: the next request goes, with the new session.
+    await expect(apiClient.get('/worksites')).resolves.toMatchObject({ data: { auth: 'Bearer access-5' } });
+    jest.useRealTimers();
+  });
+
+  it('leaves nothing waiting when the switch gets a 401 (real clients)', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries);
+    await screen.findByLabelText('Passer à Sfax Travaux');
+    renewals.onPost(`${BASE}/auth/switch`).reply(401, {});
+    api.onGet(`${BASE}/worksites`).reply((config) => [200, { auth: config.headers?.Authorization }]);
+
+    await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
+
+    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
+    await expect(apiClient.get('/worksites')).resolves.toMatchObject({ data: { auth: 'Bearer access-1' } });
+    expect(renewals.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(1);
+  });
+
+  it('says a switch is under way, so that signing out waits for it', async () => {
+    const queries = new QueryClient();
+    function Switching() {
+      return <Text testID="switching">{String(useSession().switching)}</Text>;
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, ACCOUNTS);
+    let answer: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => new Promise((resolve) => (answer = () => resolve([200, opened(5)]))));
+    await render(
+      <QueryClientProvider client={queries}>
+        <SessionProvider>
+          <Switching />
+          <CompanySwitcher />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+
+    await waitFor(() => expect(screen.getByTestId('switching').props.children).toBe('true'));
+    answer();
+    await waitFor(() => expect(screen.getByTestId('switching').props.children).toBe('false'));
   });
 
   it('empties the cache when the session ends', async () => {
