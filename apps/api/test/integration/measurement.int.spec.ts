@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { MeasurementStatus, Permission, PRESET_PROFILES, SignatureMode, UserRole } from '@chantia/shared';
+import { MeasurementStatus, Permission, PRESET_PROFILES, SignatureMode, UserRole, visibleStatuses } from '@chantia/shared';
 import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
 import {
@@ -25,6 +25,9 @@ import { atOnce, harness, ROUNDS } from './harness';
  * correction made after a signature shows, by itself, in the next statement,
  * a cut included — and a signed statement the database itself keeps frozen.
  */
+const ALL = visibleStatuses(false);
+const OUTSIDE = visibleStatuses(true);
+
 describe('measurement statements, on a real database', () => {
   const h = harness();
   afterAll(() => h.base.$disconnect());
@@ -150,7 +153,7 @@ describe('measurement statements, on a real database', () => {
     expect(s.line(submitted, '3.2')).toMatchObject({ proposedQuantity: -50, quantity: -50, note: 'reprise du 10 novembre' });
 
     // The first did not move; both together keep what was done.
-    const firstAgain = await s.as(() => statements.find(first.id));
+    const firstAgain = await s.as(() => statements.find(first.id, ALL));
     expect(s.line(firstAgain!, '3.2')).toMatchObject({ quantity: 200 });
     const kept = await h.base.measurementLine.aggregate({ where: { contractItemId: s.wearing.id }, _sum: { quantity: true } });
     expect(kept._sum.quantity?.toNumber()).toBe(150);
@@ -170,6 +173,8 @@ describe('measurement statements, on a real database', () => {
       { signatureMode: 'external' as const },
       { version: signed.version + 1 },
       { returnReason: 'rouvert' },
+      { returnerLabel: 'Quelqu’un' },
+      { engineerReturn: true },
     ]) {
       await expect(db.measurementStatement.update({ where: { id: signed.id }, data })).rejects.toThrow(frozen);
     }
@@ -187,7 +192,7 @@ describe('measurement statements, on a real database', () => {
     ).rejects.toThrow(frozen);
     await expect(db.measurementLine.update({ where: { id: line.id }, data: { updatedAt: new Date() } })).resolves.toBeDefined();
 
-    const after = await s.as(() => statements.find(signed.id));
+    const after = await s.as(() => statements.find(signed.id, ALL));
     expect(after).toMatchObject({ status: MeasurementStatus.SIGNED, signatureMode: SignatureMode.OFFLINE, signerName: 'Sami Trabelsi', recordedByLabel: 'Amel Ben Salah' });
     expect(after!.lines).toEqual(signed.lines);
   });
@@ -202,7 +207,7 @@ describe('measurement statements, on a real database', () => {
     await expect(
       s.as(() => statements.signOffline(s.organizationId, drawn.id, adjusted.version, s.writer, { signerName: 'X', reason: 'y' })),
     ).rejects.toBeInstanceOf(MeasurementStatusException);
-    await expect(s.as(() => statements.takeBack(s.organizationId, drawn.id, adjusted.version, 'non'))).rejects.toBeInstanceOf(
+    await expect(s.as(() => statements.takeBack(s.organizationId, drawn.id, adjusted.version, { reason: 'non', returner: s.writer, byEngineer: false }))).rejects.toBeInstanceOf(
       MeasurementStatusException,
     );
     // An item of another worksite, or none: not found.
@@ -220,10 +225,16 @@ describe('measurement statements, on a real database', () => {
     const submitted = await s.as(() => statements.submit(s.organizationId, drawn.id, adjusted.version));
     // Recorded after the submission, within its period: it waits for the draft again.
     await s.record(s.wearingShare, '2026-11-12', 40);
-    expect(s.line((await s.as(() => statements.find(drawn.id)))!, '3.2')).toMatchObject({ quantity: 200 });
+    expect(s.line((await s.as(() => statements.find(drawn.id, ALL)))!, '3.2')).toMatchObject({ quantity: 200 });
 
-    const back = await s.as(() => statements.takeBack(s.organizationId, drawn.id, submitted.version, 'quantités à revoir'));
-    expect(back).toMatchObject({ status: MeasurementStatus.DRAFT, returnReason: 'quantités à revoir', submittedAt: null });
+    const back = await s.as(() => statements.takeBack(s.organizationId, drawn.id, submitted.version, { reason: 'quantités à revoir', returner: s.writer, byEngineer: false }));
+    expect(back).toMatchObject({
+      status: MeasurementStatus.DRAFT,
+      returnReason: 'quantités à revoir',
+      returnedByLabel: 'Amel Ben Salah',
+      returnedByEngineer: false,
+      submittedAt: null,
+    });
     expect(s.line(back, '3.1')).toMatchObject({ proposedQuantity: 300, quantity: 280, note: 'métré' });
     expect(s.line(back, '3.2')).toMatchObject({ proposedQuantity: 240, quantity: 240, note: null });
   });
@@ -255,8 +266,8 @@ describe('measurement statements, on a real database', () => {
     const as = <T>(work: () => Promise<T>) => h.as(mine, work);
     const me = { id: accounts[0]!.id, label: 'Karim Jaziri' };
 
-    expect(await as(() => statements.find(drawn.id))).toBeNull();
-    expect(await as(() => statements.list(theirs.worksite.id))).toEqual([]);
+    expect(await as(() => statements.find(drawn.id, ALL))).toBeNull();
+    expect(await as(() => statements.list(theirs.worksite.id, ALL))).toEqual([]);
     await expect(as(() => statements.create(mine, theirs.worksite.id, '2026-11-30', me))).rejects.toBeInstanceOf(ResourceNotFoundException);
     await expect(as(() => statements.submit(mine, drawn.id, drawn.version))).rejects.toBeInstanceOf(ResourceNotFoundException);
     await expect(as(() => statements.deleteDraft(mine, drawn.id, drawn.version))).rejects.toBeInstanceOf(ResourceNotFoundException);
@@ -388,5 +399,107 @@ describe('measurement statements, on a real database', () => {
       SELECT pg_get_functiondef('public.purging_organization(uuid)'::regprocedure) AS definition`;
     expect(definition.toLowerCase()).toContain(`org = '${DEMO_ORGANIZATION_ID}'::uuid`);
     expect(definition).toContain('chantia.purge_org');
+  });
+  it('lets the engineer sign a submitted statement in their own name, as the engineer’s signature — frozen like any other', async () => {
+    const s = await aSite();
+    const engineer = { id: randomUUID(), label: 'Nadia Gharbi' };
+    const drawn = await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-11-15', s.writer));
+    const submitted = await s.as(() => statements.submit(s.organizationId, drawn.id, drawn.version));
+
+    const signed = await s.as(() => statements.signExternal(s.organizationId, drawn.id, submitted.version, engineer));
+    expect(signed).toMatchObject({
+      status: MeasurementStatus.SIGNED,
+      signatureMode: SignatureMode.EXTERNAL,
+      signerName: 'Nadia Gharbi',
+      signatureReason: null,
+      recordedByLabel: null,
+    });
+    expect(await h.base.measurementStatement.findUniqueOrThrow({ where: { id: drawn.id } })).toMatchObject({
+      signedById: engineer.id,
+      signedByLabel: 'Nadia Gharbi',
+      signerName: null,
+    });
+    await expect(h.base.measurementStatement.update({ where: { id: drawn.id }, data: { signedByLabel: 'X' } })).rejects.toThrow(/is signed/);
+    // Signed once: not twice.
+    await expect(s.as(() => statements.signExternal(s.organizationId, drawn.id, signed.version, engineer))).rejects.toBeInstanceOf(
+      MeasurementStatusException,
+    );
+  });
+
+  it('shows an outside party no draft — not in the list, not by its id, not through a signature or a refusal', async () => {
+    const s = await aSite();
+    const engineer = { id: randomUUID(), label: 'Nadia Gharbi' };
+    const first = await s.signed('2026-11-10');
+    const draft = await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-11-15', s.writer));
+
+    expect((await s.as(() => statements.list(s.worksite.id, OUTSIDE))).map((one) => one.id)).toEqual([first.id]);
+    expect((await s.as(() => statements.list(s.worksite.id, ALL))).map((one) => one.id)).toEqual([draft.id, first.id]);
+    expect(await s.as(() => statements.find(draft.id, OUTSIDE))).toBeNull();
+    await expect(s.as(() => statements.find(first.id, OUTSIDE))).resolves.toMatchObject({ id: first.id });
+    // A draft is not found, rather than refused for its status: nothing tells it is there.
+    await expect(s.as(() => statements.signExternal(s.organizationId, draft.id, draft.version, engineer))).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+    await expect(
+      s.as(() => statements.takeBack(s.organizationId, draft.id, draft.version, { reason: 'non', returner: engineer, byEngineer: true })),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
+
+    const submitted = await s.as(() => statements.submit(s.organizationId, draft.id, draft.version));
+    await expect(s.as(() => statements.find(draft.id, OUTSIDE))).resolves.toMatchObject({ status: MeasurementStatus.SUBMITTED });
+    expect(submitted.status).toBe(MeasurementStatus.SUBMITTED);
+  });
+
+  it('lets the engineer refuse a submitted statement: back to the company as a draft, named, with the reason', async () => {
+    const s = await aSite();
+    const engineer = { id: randomUUID(), label: 'Nadia Gharbi' };
+    const drawn = await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-11-15', s.writer));
+    const submitted = await s.as(() => statements.submit(s.organizationId, drawn.id, drawn.version));
+
+    const refused = await s.as(() =>
+      statements.takeBack(s.organizationId, drawn.id, submitted.version, { reason: 'couche de base à remesurer', returner: engineer, byEngineer: true }),
+    );
+    expect(refused).toMatchObject({
+      status: MeasurementStatus.DRAFT,
+      returnReason: 'couche de base à remesurer',
+      returnedByLabel: 'Nadia Gharbi',
+      returnedByEngineer: true,
+    });
+    // Out of the engineer's sight again, until the company submits it anew.
+    expect(await s.as(() => statements.find(drawn.id, OUTSIDE))).toBeNull();
+
+    // Named together or not at all; an engineer's return always named.
+    await expect(h.base.measurementStatement.update({ where: { id: drawn.id }, data: { returnerId: null } })).rejects.toThrow(
+      /ck_measurement_statements_returned_by/,
+    );
+    await expect(
+      h.base.measurementStatement.update({ where: { id: drawn.id }, data: { returnerId: null, returnerLabel: null } }),
+    ).rejects.toThrow(/ck_measurement_statements_returned_by/);
+  });
+
+  it('keeps on the schedule an item a statement keeps — signed, or adjusted in a draft — and lets go of one no statement holds', async () => {
+    const s = await aSite();
+    // Items on no task: only a statement can hold them.
+    const item = (number: string, position: number) =>
+      h.base.contractItem.create({
+        data: { organizationId: s.organizationId, worksiteId: s.worksite.id, number, label: `Article ${number}`, unit: 'u', unitPrice: 1n, contractQuantity: 10, position },
+      });
+    const [signedOne, draftedOne, loose] = [await item('4.1', 4), await item('4.2', 5), await item('9.9', 9)];
+
+    const first = await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-11-15', s.writer));
+    const adjusted = await s.as(() =>
+      statements.adjustLine(s.organizationId, first.id, signedOne.id, { version: first.version, quantity: 2, note: 'constaté sur place' }),
+    );
+    const submitted = await s.as(() => statements.submit(s.organizationId, first.id, adjusted.version));
+    await s.as(() => statements.signOffline(s.organizationId, first.id, submitted.version, s.writer, { signerName: 'Sami Trabelsi', reason: 'papier' }));
+    const second = await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-11-30', s.writer));
+    await s.as(() =>
+      statements.adjustLine(s.organizationId, second.id, draftedOne.id, { version: second.version, quantity: 3, note: 'constaté sur place' }),
+    );
+
+    await expect(s.as(() => contract.deleteItem(signedOne.id))).resolves.toBe('inStatement');
+    await expect(s.as(() => contract.deleteItem(draftedOne.id))).resolves.toBe('inStatement');
+    await expect(s.as(() => contract.deleteItem(loose.id))).resolves.toBe('deleted');
+    const left = await h.base.contractItem.findMany({ where: { id: { in: [signedOne.id, draftedOne.id, loose.id] } }, orderBy: { position: 'asc' } });
+    expect(left.map((one) => one.deletedAt === null)).toEqual([true, true, false]);
   });
 });

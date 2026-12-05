@@ -1698,6 +1698,10 @@ model MeasurementStatement {
   createdByLabel  String            @map("created_by_label")
   submittedAt     DateTime?         @map("submitted_at")
   returnReason    String?           @map("return_reason")
+  /// Who sent it back to draft, the last time — the engineer, or the company.
+  returnerId      String?           @map("returned_by_id") @db.Uuid
+  returnerLabel   String?           @map("returned_by_label")
+  engineerReturn  Boolean           @default(false) @map("returned_by_engineer")
   signedAt        DateTime?         @map("signed_at")
   signatureMode   SignatureMode?    @map("signature_mode")
   /// The engineer's account (external), or the administrator who recorded a
