@@ -164,6 +164,25 @@ export class IdentityPrismaService {
    * a second account, and nothing else of them comes out.
    */
   /** The person an account belongs to, whatever company asks — an id, nothing else. */
+  /**
+   * Notes an account's use — a sign-in, a switch to it — WITHOUT changing its
+   * version: raw SQL, so @updatedAt is not set, and a change an administrator
+   * made on the account's copy before is not refused as « changed meanwhile »
+   * because its owner signed in. The company named, as every raw query.
+   * `usableOnly`: only if the account is active and joined at this instant.
+   * How many rows (0 or 1).
+   */
+  async touchAccountUse(
+    account: { id: string; organizationId: string },
+    at: Date,
+    options: { usableOnly?: boolean; tx?: { $executeRaw: TenantPrismaClient['$executeRaw'] } } = {},
+  ): Promise<number> {
+    const db = options.tx ?? this.prisma;
+    return options.usableOnly
+      ? db.$executeRaw`UPDATE "identity"."app_users" SET "last_used_at" = ${at} WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid AND "active" AND "joined_at" IS NOT NULL`
+      : db.$executeRaw`UPDATE "identity"."app_users" SET "last_used_at" = ${at} WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid`;
+  }
+
   async personIdOfAccount(accountId: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ personId: string }[]>`SELECT "person_id"::text AS "personId" FROM "identity"."app_users" WHERE "id" = ${accountId}::uuid`;
     return rows[0]?.personId ?? null;

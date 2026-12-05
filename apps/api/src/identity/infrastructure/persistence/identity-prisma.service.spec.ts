@@ -43,3 +43,20 @@ describe('IdentityPrismaService.lockPerson', () => {
     expect(call.slice(1)).toEqual(['p']);
   });
 });
+
+describe('IdentityPrismaService.touchAccountUse', () => {
+  it('writes last_used_at alone, in raw SQL that names the company — no updated_at, so no new version', async () => {
+    const $executeRaw = vi.fn(async () => 1);
+    const service = new IdentityPrismaService({ $executeRaw } as unknown as TenantPrismaClient, new TenantContext());
+    const at = new Date('2026-12-05T10:00:00Z');
+
+    await expect(service.touchAccountUse({ id: 'u', organizationId: 'org' }, at, { usableOnly: true })).resolves.toBe(1);
+
+    const [sql, ...args] = $executeRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    const text = sql.join('?');
+    expect(text).toContain('SET "last_used_at" = ?');
+    expect(text).not.toContain('updated_at');
+    expect(text).toContain('"organization_id" = ?::uuid AND "active" AND "joined_at" IS NOT NULL');
+    expect(args).toEqual([at, 'u', 'org']);
+  });
+});

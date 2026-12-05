@@ -141,4 +141,21 @@ describe('a change made on an account changed since', () => {
       lastName: 'Byron',
     });
   });
+
+  it('is not refused because the account signed in, or was switched to, meanwhile — that is no change of it', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const [, b] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+    const readAt = (await h.base.user.findUniqueOrThrow({ where: { id: b.id } })).updatedAt;
+    const { personId } = await h.base.user.findUniqueOrThrow({ where: { id: b.id }, select: { personId: true } });
+    // Its owner signs in, then is switched to it, while the administrator edits the copy read before.
+    await h.users.update(b.id, { lastLoginAt: new Date() });
+    await h.as(organizationId, () => h.users.openAccountOfPerson(personId, b.id, new Date()));
+
+    const after = await h.base.user.findUniqueOrThrow({ where: { id: b.id } });
+    expect(after.updatedAt.getTime()).toBe(readAt.getTime());
+    expect(after.lastUsedAt).not.toBeNull();
+    await expect(h.as(organizationId, () => h.users.change(b.id, { lastName: 'Byron', expectedUpdatedAt: readAt }))).resolves.toMatchObject({
+      lastName: 'Byron',
+    });
+  });
 });

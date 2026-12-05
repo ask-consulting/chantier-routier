@@ -109,9 +109,8 @@ export class UserRepository implements UserRepositoryPort {
     // and on the condition that it is still usable at this instant: one
     // deactivated since it was listed is not opened.
     const row = await this.prisma.asCompany(chosen.organizationId, async () => {
-      const { count } = await this.prisma.user.updateMany({
-        where: { id: accountId, active: true, joinedAt: { not: null } },
-        data: { lastUsedAt: at },
+      const count = await this.prisma.touchAccountUse({ id: accountId, organizationId: chosen.organizationId }, at, {
+        usableOnly: true,
       });
       return count === 1 ? this.prisma.user.findUnique({ where: { id: accountId }, ...WITH_PERSON }) : null;
     });
@@ -315,7 +314,7 @@ export class UserRepository implements UserRepositoryPort {
   async update(id: string, changes: AccountFieldChanges): Promise<User> {
     const row = await this.prisma.transaction(async (tx) => {
       const db = tx as unknown as TenantTransaction;
-      const current = await db.user.findUnique({ where: { id }, select: { personId: true } });
+      const current = await db.user.findUnique({ where: { id }, select: { personId: true, organizationId: true } });
       if (!current) {
         throw new ResourceNotFoundException('User', id);
       }
@@ -323,12 +322,16 @@ export class UserRepository implements UserRepositoryPort {
       if (Object.values(person).some((value) => value !== undefined)) {
         await db.person.update({ where: { id: current.personId }, data: person });
       }
-      // A sign-in is this account's last use too: the next one opens it again.
-      return db.user.update({
-        where: { id },
-        data: { workerId: changes.workerId, lastUsedAt: changes.lastLoginAt },
-        ...WITH_PERSON,
-      });
+      // A sign-in is this account's last use too — the next one opens it
+      // again — noted without changing the account's version.
+      if (changes.lastLoginAt) {
+        await this.prisma.touchAccountUse({ id, organizationId: current.organizationId }, changes.lastLoginAt, { tx: db });
+      }
+      // A cleared worker link is a real change of the account: its version moves.
+      if (changes.workerId !== undefined) {
+        return db.user.update({ where: { id }, data: { workerId: changes.workerId }, ...WITH_PERSON });
+      }
+      return db.user.findUniqueOrThrow({ where: { id }, ...WITH_PERSON });
     });
     return UserMapper.toDomain(row);
   }

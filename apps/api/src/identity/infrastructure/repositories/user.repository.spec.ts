@@ -18,6 +18,7 @@ import { UserRepository } from './user.repository';
 const delegates = () => ({
   user: {
     findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
     updateMany: vi.fn(),
     findFirst: vi.fn(),
     findMany: vi.fn(),
@@ -38,6 +39,7 @@ const prisma = {
   accountPage: vi.fn(),
   accountChoicesOf: vi.fn(),
   personIdOfAccount: vi.fn(),
+  touchAccountUse: vi.fn(async () => 1),
   asCompany: vi.fn(async (_org: string, work: () => Promise<unknown>) => work()),
 };
 /** Inside the administrators' lock: its own object, so what runs there can be told apart. */
@@ -290,11 +292,15 @@ describe('what an administrator changes', () => {
 
 describe('what a person does to themselves', () => {
   it('writes a sign-in, a password or a language to the person, a cleared link to the account — never a role nor an activation', async () => {
-    prisma.user.findUnique.mockResolvedValue({ personId: 'p' });
+    prisma.user.findUnique.mockResolvedValue({ personId: 'p', organizationId: 'org' });
     prisma.user.update.mockResolvedValue(row(UserRole.FOREMAN));
+    prisma.user.findUniqueOrThrow.mockResolvedValue(row(UserRole.FOREMAN));
     const at = new Date();
 
     await repository.update('u', { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC });
+    // The sign-in noted on the account without moving its version.
+    expect(prisma.touchAccountUse).toHaveBeenCalledWith({ id: 'u', organizationId: 'org' }, at, { tx: prisma });
+    expect(prisma.user.update).not.toHaveBeenCalled();
     await repository.update('u', { workerId: null });
 
     expect(prisma.person.update).toHaveBeenCalledTimes(1);
@@ -302,10 +308,8 @@ describe('what a person does to themselves', () => {
       where: { id: 'p' },
       data: { lastLoginAt: at, passwordHash: 'h', locale: Locale.ARABIC },
     });
-    for (const [call] of prisma.user.update.mock.calls) {
-      // The account's last use goes with a sign-in: the next one opens it again.
-      expect(Object.keys(call.data)).toEqual(['workerId', 'lastUsedAt']);
-    }
+    // A cleared worker link is a real change: written as such, its version moving.
+    expect(prisma.user.update.mock.calls.map(([call]) => Object.keys(call.data))).toEqual([['workerId']]);
     expect(access.keepingAnAdministrator).not.toHaveBeenCalled();
   });
 
@@ -370,22 +374,20 @@ describe('opening another of the person’s accounts (a switch)', () => {
 
   it('opens it in its own company, on the condition it is still usable — and notes its use', async () => {
     prisma.accountChoicesOf.mockResolvedValue([choice]);
-    prisma.user.updateMany.mockResolvedValue({ count: 1 });
+    prisma.touchAccountUse.mockResolvedValue(1);
     prisma.user.findUnique.mockResolvedValue(row(UserRole.WORKER, { id: 'b', organizationId: 'org-b' }));
     const at = new Date('2026-12-05');
 
     await expect(repository.openAccountOfPerson('p', 'b', at)).resolves.toMatchObject({ id: 'b', organizationId: 'org-b' });
     expect(prisma.asCompany.mock.calls[0]?.[0]).toBe('org-b');
-    expect(prisma.user.updateMany).toHaveBeenCalledWith({
-      where: { id: 'b', active: true, joinedAt: { not: null } },
-      data: { lastUsedAt: at },
-    });
+    // Only if still usable, and without moving the account's version.
+    expect(prisma.touchAccountUse).toHaveBeenCalledWith({ id: 'b', organizationId: 'org-b' }, at, { usableOnly: true });
   });
 
   it('opens nothing deactivated between the list and the switch', async () => {
     prisma.accountChoicesOf.mockResolvedValue([choice]);
     // Listed as usable; deactivated by its company the instant after.
-    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+    prisma.touchAccountUse.mockResolvedValue(0);
 
     await expect(repository.openAccountOfPerson('p', 'b', new Date())).resolves.toBeNull();
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
