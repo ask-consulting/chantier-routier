@@ -348,17 +348,19 @@ class InMemoryInvitations implements InvitationRepositoryPort {
   /** Wrong codes per address (#126), as the repository counts them. */
   readonly addressFailures = new Map<string, number>();
 
-  async spendAddressCodeTry(addressKey: string, _at: Date, limits: { max: number }): Promise<boolean> {
-    const failures = this.addressFailures.get(addressKey) ?? 0;
+  async spendAddressCodeTry(address: { organizationId: string; key: string }, _at: Date, limits: { max: number }): Promise<boolean> {
+    const key = `${address.organizationId}/${address.key}`;
+    const failures = this.addressFailures.get(key) ?? 0;
     if (failures >= limits.max) {
       return false;
     }
-    this.addressFailures.set(addressKey, failures + 1);
+    this.addressFailures.set(key, failures + 1);
     return true;
   }
 
-  async giveBackAddressCodeTry(addressKey: string): Promise<void> {
-    this.addressFailures.set(addressKey, Math.max(0, (this.addressFailures.get(addressKey) ?? 0) - 1));
+  async giveBackAddressCodeTry(address: { organizationId: string; key: string }): Promise<void> {
+    const key = `${address.organizationId}/${address.key}`;
+    this.addressFailures.set(key, Math.max(0, (this.addressFailures.get(key) ?? 0) - 1));
   }
 
   async resetAddressCodeTries(): Promise<boolean> {

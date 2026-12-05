@@ -109,12 +109,14 @@ export class InvitationController {
   @ApiOperation({
     summary: 'Clear the wrong codes tried for this invitation’s address (#126) — administrators only',
     description:
-      'The way out of « too many tries » for the invited person, at most once a day per address. ' +
+      'The way out of « too many tries » for the invited person, on a pending invitation, at most ' +
+      'once a day per address. Counted for this company only. ' +
       'The link and its code are unchanged.',
   })
   @ApiResponse({ status: 204, description: 'Cleared' })
   @ApiResponse({ status: 403, description: 'Not an administrator' })
   @ApiResponse({ status: 404, description: 'Unknown invitation, or another tenant’s' })
+  @ApiResponse({ status: 409, description: 'Already accepted, or expired' })
   @ApiResponse({ status: 429, description: 'Already cleared today' })
   async resetCodeAttempts(@CurrentUser() caller: AuthenticatedUser, @Param('id', UuidPipe) id: string): Promise<void> {
     await this.commandBus.execute(new ResetInvitationCodeTriesCommand(id, caller.organizationId, caller.id));

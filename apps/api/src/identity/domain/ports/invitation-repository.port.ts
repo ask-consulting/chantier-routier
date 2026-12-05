@@ -75,15 +75,15 @@ export interface InvitationRepositoryPort {
   /** The try given back: the code was right (a wrong password after it is not the code's fault). */
   giveBackCodeTry(invitationId: string, codeHash: string): Promise<void>;
   /**
-   * One try on an invited address's allowance of wrong codes (#126): at most
-   * `max` in `windowMs`, whatever link, invitation, account or company they
-   * came through. Keyed by the address's HMAC; global, tied to nothing.
-   * False when spent.
+   * One try on the allowance of wrong codes for an address a company invited
+   * (#126): at most `max` in `windowMs`, whatever link, invitation or account
+   * they came through. Keyed by the company and the address's HMAC — another
+   * company's tries never count here. False when spent.
    */
-  spendAddressCodeTry(addressKey: string, at: Date, limits: { max: number; windowMs: number }): Promise<boolean>;
-  giveBackAddressCodeTry(addressKey: string): Promise<void>;
-  /** An administrator's reset of an address's allowance: at most one per `minIntervalMs`. False if too soon. */
-  resetAddressCodeTries(addressKey: string, at: Date, minIntervalMs: number): Promise<boolean>;
+  spendAddressCodeTry(address: InvitedAddress, at: Date, limits: { max: number; windowMs: number }): Promise<boolean>;
+  giveBackAddressCodeTry(address: InvitedAddress): Promise<void>;
+  /** An administrator's reset of that allowance: at most one per `minIntervalMs`. False if too soon. */
+  resetAddressCodeTries(address: InvitedAddress, at: Date, minIntervalMs: number): Promise<boolean>;
   /**
    * A new link on the same row, only if it is still pending at that instant:
    * an invitation accepted a moment ago is never reopened. Any other link of
@@ -96,6 +96,12 @@ export interface InvitationRepositoryPort {
   reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date, perHour: number): Promise<'reissued' | 'not-pending' | 'too-many'>;
   /** Housekeeping: drops rows that can no longer be used. */
   deleteExpired(before?: Date): Promise<number>;
+}
+
+/** An invited address as its wrong codes are counted: the inviting company, and the address's HMAC. */
+export interface InvitedAddress {
+  organizationId: string;
+  key: string;
 }
 
 export const INVITATION_REPOSITORY_PORT = Symbol('InvitationRepositoryPort');

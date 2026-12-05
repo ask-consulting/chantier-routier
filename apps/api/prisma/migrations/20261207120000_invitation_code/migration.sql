@@ -18,17 +18,19 @@ ALTER TABLE "identity"."invitations"
 -- limits as often as one likes.
 ALTER TABLE "identity"."invitations" ADD COLUMN "reissued_at" TIMESTAMP(3)[] NOT NULL DEFAULT ARRAY[]::TIMESTAMP(3)[];
 
--- Wrong codes tried for an invited ADDRESS, whatever its link, its invitation,
--- its account or its company: at most 20 in 24 hours. Keyed by an HMAC of the
--- normalized address (never the address), global — outside the tenant, since
--- one sender may hold several companies — and tied to nothing: deleting the
--- account and inviting the address again starts nothing over. Reset only by
--- its 24-hour window, or by an administrator, at most once a day.
+-- Wrong codes tried for an address invited by a company, whatever its link,
+-- invitation or account: at most 20 in 24 hours. Keyed by the company and an
+-- HMAC of the normalized address (never the address): one company's tries
+-- never weigh on another's invitation. Tied to no row — no foreign key, no
+-- cascade — so that deleting the account and inviting the address again
+-- starts nothing over. Reset only by its 24-hour window, or by one of the
+-- company's administrators, at most once a day.
 CREATE TABLE "identity"."invitation_code_failures" (
+    "organization_id" UUID NOT NULL,
     "address_key" TEXT NOT NULL,
     "failures" INTEGER NOT NULL DEFAULT 0,
     "since" TIMESTAMP(3),
     "last_reset_at" TIMESTAMP(3),
 
-    CONSTRAINT "pk_invitation_code_failures" PRIMARY KEY ("address_key")
+    CONSTRAINT "pk_invitation_code_failures" PRIMARY KEY ("organization_id", "address_key")
 );

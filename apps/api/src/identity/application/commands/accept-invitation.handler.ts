@@ -71,7 +71,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     // The code sent to the invited address (#126): the link alone, which its
     // sender holds too, accepts nothing — and learns nothing, not even that
     // the account was deactivated. Before anything else about the account.
-    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation, user.email, command.code);
+    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation, user, command.code);
     if (!user.active) {
       throw new AccountDisabledException();
     }

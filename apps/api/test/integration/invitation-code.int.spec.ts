@@ -10,7 +10,7 @@ import { ResetInvitationCodeTriesCommand } from '../../src/identity/application/
 import { ResetInvitationCodeTriesHandler } from '../../src/identity/application/commands/reset-invitation-code-tries.handler';
 import { AdministratorsOnlyException } from '../../src/app/access/domain/access.exceptions';
 import { User } from '../../src/identity/domain/entities/user.entity';
-import { InvalidInvitationCodeException, TooManyInvitationCodeTriesException } from '../../src/identity/domain/exceptions/identity.exceptions';
+import { InvalidInvitationCodeException, InvitationNotPendingException, TooManyInvitationCodeTriesException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { atOnce, harness } from './harness';
 
 /**
@@ -179,21 +179,77 @@ describe('the code sent to an invited address', () => {
     await expect(accept.execute(new AcceptInvitationCommand(link, right, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
       TooManyInvitationCodeTriesException,
     );
-    const counted = await h.base.invitationCodeFailure.findUniqueOrThrow({ where: { addressKey: CODES.addressKey(email) } });
+    const counted = await h.base.invitationCodeFailure.findUniqueOrThrow({
+      where: { organizationId_addressKey: { organizationId, addressKey: CODES.addressKey(email) } },
+    });
     expect(counted.failures).toBe(INVITATION_CODE.perAddress);
     // Keyed by the address's HMAC, never the address.
     expect(counted.addressKey).not.toContain(email.split('@')[0]);
   });
 
   it('counts nothing against the address without a live code — holding the link locks nobody out', async () => {
-    const { invitee, accept, token } = await scene();
+    const { organizationId, invitee, accept, token } = await scene();
 
     for (let attempt = 0; attempt < 30; attempt += 1) {
       await expect(accept.execute(new AcceptInvitationCommand(token, '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
         InvalidInvitationCodeException,
       );
     }
-    expect(await h.base.invitationCodeFailure.findUnique({ where: { addressKey: CODES.addressKey(invitee.email) } })).toBeNull();
+    expect(await h.base.invitationCodeFailure.findMany({ where: { organizationId } })).toEqual([]);
+  });
+
+  it('counts per inviting company: one company spending an address leaves another company’s invitation of it untouched', async () => {
+    const a = await scene();
+    const b = await scene();
+    const email = a.invitee.email;
+    // B invites the very address A invited.
+    const person = await h.base.person.findFirstOrThrow({ where: { accounts: { some: { id: a.invitee.id } } }, select: { id: true } });
+    const inB = await h.as(b.organizationId, () =>
+      h.users.addAccount(
+        User.create({ id: randomUUID(), organizationId: b.organizationId, personId: person.id, email, firstName: 'Même', lastName: 'Adresse', role: UserRole.FOREMAN }),
+      ),
+    );
+    const handedB = await h.as(b.organizationId, () => b.issuer.issueFor(inB, b.admin.id));
+    const linkB = handedB.invitationPath.split('/').pop()!;
+
+    // A's whole allowance spent on that address.
+    for (let attempt = 0; attempt < INVITATION_CODE.perAddress; attempt += 1) {
+      await expect(
+        h.invitations.spendAddressCodeTry({ organizationId: a.organizationId, key: CODES.addressKey(email) }, new Date(), {
+          max: INVITATION_CODE.perAddress,
+          windowMs: INVITATION_CODE.perAddressWindowMs,
+        }),
+      ).resolves.toBe(true);
+    }
+    await a.issuer.sendCode(a.token);
+    const codeA = codesSent(a.mailbox).at(-1)!.data.code!;
+    await expect(a.accept.execute(new AcceptInvitationCommand(a.token, codeA, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+      TooManyInvitationCodeTriesException,
+    );
+
+    // B's invitation of the same address: its right code is taken, nothing of A's weighs on it.
+    await b.issuer.sendCode(linkB);
+    const codeB = codesSent(b.mailbox).at(-1)!.data.code!;
+    await expect(b.accept.execute(new AcceptInvitationCommand(linkB, codeB, 'Un-Mot-De-Passe-42!', null))).resolves.toBeDefined();
+
+    // Nor do resets cross: A's leaves B's free, the same day.
+    const resetA = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
+    await h.as(a.organizationId, () => resetA.execute(new ResetInvitationCodeTriesCommand(a.invitationId, a.organizationId, a.admin.id)));
+    await expect(
+      h.as(b.organizationId, () => resetA.execute(new ResetInvitationCodeTriesCommand(b.invitationId, b.organizationId, b.admin.id))),
+    ).resolves.toBeUndefined();
+  });
+
+  it('clears only a pending invitation’s count — an accepted one is closed', async () => {
+    const { organizationId, admin, issuer, accept, token, invitationId, mailbox } = await scene();
+    await issuer.sendCode(token);
+    const code = codesSent(mailbox)[0]!.data.code!;
+    await accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null));
+    const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
+
+    await expect(
+      h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, admin.id))),
+    ).rejects.toBeInstanceOf(InvitationNotPendingException);
   });
 
   it('lets an administrator clear the address once a day — and nobody else', async () => {
@@ -206,7 +262,10 @@ describe('the code sent to an invited address', () => {
     const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
 
     await h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, admin.id)));
-    expect((await h.base.invitationCodeFailure.findUniqueOrThrow({ where: { addressKey: CODES.addressKey(invitee.email) } })).failures).toBe(0);
+    const cleared = await h.base.invitationCodeFailure.findUniqueOrThrow({
+      where: { organizationId_addressKey: { organizationId, addressKey: CODES.addressKey(invitee.email) } },
+    });
+    expect(cleared.failures).toBe(0);
     // Once a day.
     await expect(h.as(organizationId, () => reset.execute(new ResetInvitationCodeTriesCommand(invitationId, organizationId, admin.id)))).rejects.toMatchObject({
       status: 429,
