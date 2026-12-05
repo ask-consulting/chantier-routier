@@ -1,10 +1,9 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import sharp from 'sharp';
-import { AppModule } from '../app/app.module';
 import { IMAGE_TYPES, normalizeStoredImages, StoredImages } from '../app/files/application/normalize-stored-images';
 import { BLOB_STORE, BlobStore } from '../app/files/domain/file.ports';
 import { PrismaService } from '../app/shared/prisma/prisma.service';
+import { decodesFully, NormalizeStoredImagesModule } from './normalize-stored-images.module';
 
 /**
  * Normalizes the photos stored before uploads were: the same cleaning as a
@@ -17,7 +16,7 @@ import { PrismaService } from '../app/shared/prisma/prisma.service';
  */
 async function main(): Promise<void> {
   const apply = process.argv.includes('--apply');
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['warn', 'error'] });
+  const app = await NestFactory.createApplicationContext(NormalizeStoredImagesModule, { logger: ['warn', 'error'] });
   try {
     const blobs = app.get<BlobStore>(BLOB_STORE);
     if (!blobs.available) {
@@ -39,16 +38,7 @@ async function main(): Promise<void> {
         await prisma.storedFile.update({ where: { id }, data: { size } });
       },
     };
-    // Decoded in full: a file that would no longer open is not written.
-    const decodes = async (bytes: Buffer) => {
-      try {
-        await sharp(bytes, { failOn: 'error' }).raw().toBuffer();
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const tally = await normalizeStoredImages(images, blobs, apply, decodes);
+    const tally = await normalizeStoredImages(images, blobs, apply, decodesFully);
     console.log(`${apply ? 'Applied' : 'Dry run (--apply to write)'}: ${JSON.stringify(tally)}`);
   } finally {
     await app.close();
