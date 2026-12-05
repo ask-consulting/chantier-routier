@@ -70,6 +70,18 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
+  /** The person's usable accounts, every company here being « Org ». */
+  async accountChoicesOf(personId: string) {
+    return [...this.rows.values()]
+      .filter((u) => u.personId === personId && u.canAuthenticate())
+      .map((u) => ({ accountId: u.id, organizationId: u.organizationId, organizationName: `Org ${u.organizationId}`, role: u.role, externalRole: u.externalRole }));
+  }
+
+  async openAccountOfPerson(personId: string, accountId: string): Promise<User | null> {
+    const chosen = (await this.accountChoicesOf(personId)).find((choice) => choice.accountId === accountId);
+    return chosen ? (this.rows.get(accountId) ?? null) : null;
+  }
+
   /** As the repository: a usable account first, else the person's first one. */
   async findSignInAccount(email: string): Promise<User | null> {
     const mine = [...this.rows.values()].filter((u) => u.email === email);
@@ -144,6 +156,16 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     return token;
   }
 
+  /** Both, or neither: the old one still live, or nothing happens. */
+  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+    if (!this.rows.get(old.id)?.isUsable()) {
+      throw new Error('already replaced');
+    }
+    await this.save(next);
+    await this.save(old.revoke(next.id));
+    return next;
+  }
+
   async revokeAllForUser(userId: string, at: Date = new Date()): Promise<void> {
     for (const [id, token] of this.rows) {
       if (token.userId === userId && !token.isRevoked()) {
@@ -197,7 +219,7 @@ function setup() {
     users,
     refreshTokens,
     changePassword: new ChangePasswordHandler(users, hasher, refreshTokens, config),
-    logout: new LogoutHandler(refreshTokens, tokenIssuer),
+    logout: new LogoutHandler(refreshTokens, tokenIssuer, users),
     deleteUser: new DeleteUserHandler(users, accessFor(users)),
   };
 }

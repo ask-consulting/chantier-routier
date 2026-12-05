@@ -1,10 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isUsableAccount, UserKind, UserRole } from '@chantia/shared';
+import { ExternalRole, isUsableAccount, UserKind, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
 import { User } from '../../domain/entities/user.entity';
-import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import {
+  AccountChanges,
+  AccountChoice,
+  AccountFieldChanges,
+  UserRepositoryPort,
+} from '../../domain/ports/user-repository.port';
 import {
   EmailAlreadyUsedException,
   PersonGoneException,
@@ -80,6 +85,36 @@ export class UserRepository implements UserRepositoryPort {
       }
       throw error;
     }
+  }
+
+  async accountChoicesOf(personId: string): Promise<AccountChoice[]> {
+    const rows = await this.prisma.accountChoicesOf(personId);
+    return rows.map((row) => ({
+      accountId: row.id,
+      organizationId: row.organizationId,
+      organizationName: row.organizationName,
+      role: row.role as UserRole,
+      externalRole: row.externalRole as ExternalRole | null,
+    }));
+  }
+
+  async openAccountOfPerson(personId: string, accountId: string, at: Date): Promise<User | null> {
+    // Among the person's usable accounts only — the one query every id costs.
+    const chosen = (await this.prisma.accountChoicesOf(personId)).find((row) => row.id === accountId);
+    if (!chosen) {
+      return null;
+    }
+    // Then in its own company, as a request there would: its tenant filter —
+    // and on the condition that it is still usable at this instant: one
+    // deactivated since it was listed is not opened.
+    const row = await this.prisma.asCompany(chosen.organizationId, async () => {
+      const { count } = await this.prisma.user.updateMany({
+        where: { id: accountId, active: true, joinedAt: { not: null } },
+        data: { lastUsedAt: at },
+      });
+      return count === 1 ? this.prisma.user.findUnique({ where: { id: accountId }, ...WITH_PERSON }) : null;
+    });
+    return row ? UserMapper.toDomain(row) : null;
   }
 
   /** An account at this address — in the caller's company when there is one (the tenant filter). */
@@ -280,14 +315,12 @@ export class UserRepository implements UserRepositoryPort {
 
   /** Every account of the person this account belongs to — to close all their sessions at once. */
   async accountIdsOfPerson(id: string): Promise<string[]> {
-    const account = await this.prisma.user.findUnique({ where: { id }, select: { personId: true } });
-    if (!account) {
-      return [];
-    }
-    // Across companies on purpose, ids only: a password belongs to the person,
-    // so changing it closes every session of theirs, wherever it was opened.
-    return this.prisma.allAccountIdsOf(account.personId);
+    // The person found whatever company asks: a session's theft is followed
+    // into every company the person works for, not only the caller's.
+    const personId = await this.prisma.personIdOfAccount(id);
+    return personId ? this.prisma.allAccountIdsOf(personId) : [];
   }
+
 
   /**
    * The account and its accesses together, never leaving the company without

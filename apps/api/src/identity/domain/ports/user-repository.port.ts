@@ -1,5 +1,5 @@
 import type { Transaction } from '@shared/auth';
-import { Locale, UserRole } from '@chantia/shared';
+import { ExternalRole, Locale, UserRole } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { User } from '../entities/user.entity';
 
@@ -30,6 +30,14 @@ export interface AccountFieldChanges {
   workerId?: null;
 }
 
+export interface AccountChoice {
+  accountId: string;
+  organizationId: string;
+  organizationName: string;
+  role: UserRole;
+  externalRole: ExternalRole | null;
+}
+
 export interface UserRepositoryPort {
   /** Lookup by login identifier. The email is expected already normalised. */
   findByEmail(email: string): Promise<User | null>;
@@ -49,6 +57,14 @@ export interface UserRepositoryPort {
    * person is never touched. An account they already have here: 409.
    */
   addAccount(user: User): Promise<User>;
+  /** The person's usable accounts in every company — for them to choose from, nothing else. */
+  accountChoicesOf(personId: string): Promise<AccountChoice[]>;
+  /**
+   * Opens one of the person's usable accounts — in its own company — and
+   * notes its use: what a switch signs in to. Null for any other id: unknown,
+   * another person's, deactivated, not joined.
+   */
+  openAccountOfPerson(personId: string, accountId: string, at: Date): Promise<User | null>;
   findById(id: string): Promise<User | null>;
   /**
    * The account attached to an HR record, if there is one.
