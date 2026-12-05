@@ -302,7 +302,13 @@
     "haveAccount": "J’ai déjà un compte Chantia",
     "noAccount": "Je n’ai pas encore de compte : créer mon mot de passe",
     "existingRefused": "Mot de passe incorrect, ou lien d’invitation qui n’est plus valide",
-    "disabled": "Ce compte a été désactivé"
+    "disabled": "Ce compte a été désactivé",
+    "codeIntro": "Pour accepter, il faut un code envoyé à {email}.",
+    "sendCode": "M’envoyer le code",
+    "sendCodeAgain": "Renvoyer un code",
+    "codeSent": "Si cette invitation est valide, un code vient d’être envoyé. Pensez à regarder dans les indésirables. Il est valable 15 minutes.",
+    "code": "Code reçu (6 chiffres)",
+    "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau."
   },
   "session": {
     "signOut": "Se déconnecter"

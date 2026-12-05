@@ -23,6 +23,10 @@ export function InvitationForm({ token }: { token: string }) {
     invalid,
     mode,
     setMode,
+    code,
+    setCode,
+    codeRequest,
+    requestCode,
     password,
     setPassword,
     confirmation,
@@ -69,6 +73,30 @@ export function InvitationForm({ token }: { token: string }) {
 
           {errors.length > 0 && <ErrorList errors={errors} />}
 
+          {/* The code sent to the invited address (#126): the link alone accepts nothing. */}
+          <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
+            <p className="text-sm">{t('codeIntro', { email: preview?.email ?? '' })}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!preview || codeRequest === 'sending'}
+              onClick={() => void requestCode()}
+            >
+              {codeRequest === 'idle' ? t('sendCode') : t('sendCodeAgain')}
+            </Button>
+            {codeRequest === 'sent' && <p className="text-sm text-fg-muted">{t('codeSent')}</p>}
+            <Field
+              label={t('code')}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              dir="ltr"
+              disabled={!preview}
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+            />
+          </div>
+
           {mode === 'existing' ? (
             <form onSubmit={submit} className="flex flex-col gap-4">
               {/* The invitation's address: the one the account signs in with. */}
@@ -82,7 +110,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              <Button type="submit" variant="primary" disabled={pending || !preview}>
+              <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('joining') : t('join')}
               </Button>
             </form>
@@ -107,7 +135,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
               />
-              <Button type="submit" variant="primary" disabled={pending || !preview}>
+              <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('activating') : t('activate')}
               </Button>
             </form>
