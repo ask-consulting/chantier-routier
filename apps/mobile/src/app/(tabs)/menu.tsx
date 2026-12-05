@@ -25,7 +25,7 @@ const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] 
 export default function MenuScreen() {
   const colors = useColors();
   const scheme = useColorScheme();
-  const { user, signOut } = useSession();
+  const { user, signOut, switching } = useSession();
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>
@@ -67,7 +67,7 @@ export default function MenuScreen() {
         </View>
       </Card>
       {/* Everything of the session leaves this phone, even offline. */}
-      <Button variant="secondary" onPress={() => void signOut()}>
+      <Button variant="secondary" disabled={switching} onPress={() => void signOut()}>
         Se déconnecter
       </Button>
     </Screen>

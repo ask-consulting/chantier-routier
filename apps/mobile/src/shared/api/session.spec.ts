@@ -10,6 +10,7 @@ import {
   freshAccessToken,
   onSessionEnded,
   renewOnForeground,
+  renewSession,
   replaceSession,
   restoreSession,
   signOut,
@@ -413,8 +414,8 @@ describe('a renewal still in flight', () => {
 describe('switching to another account (PR3)', () => {
   it('replaces both tokens — the secure store first — with what the API opened', async () => {
     await signedIn();
-    const open = jest.fn(async (refreshToken: string) => {
-      expect(refreshToken).toBe('refresh-1');
+    const open = jest.fn(async (refreshToken: string, bearer: string) => {
+      expect([refreshToken, bearer]).toEqual(['refresh-1', 'access-1']);
       return tokens(7);
     });
 
@@ -436,24 +437,61 @@ describe('switching to another account (PR3)', () => {
     answer();
     await Promise.all([renewing, switching]);
 
-    expect(open).toHaveBeenCalledWith('refresh-2');
+    expect(open).toHaveBeenCalledWith('refresh-2', 'access-2');
     expect(currentAccessToken()).toBe('access-7');
   });
 
   it('makes a renewal asked during the switch wait for it — never present the revoked token', async () => {
-    await signedIn(undefined, 1, 0);
+    await signedIn();
     let opened: () => void = () => undefined;
     const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((resolve) => (opened = () => resolve(tokens(7)))));
     api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
 
     const switching = replaceSession(open);
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
-    const asked = freshAccessToken();
+    const asked = renewSession();
     opened();
 
     await expect(asked).resolves.toBe('access-7');
     await switching;
     expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
+  });
+});
+
+describe('the switch’s place among renewals (#180, second pass)', () => {
+  it('takes its place at once: a renewal asked while the switch reads the store waits, and never presents the same token', async () => {
+    await signedIn();
+    let readable: () => void = () => undefined;
+    (SecureStore.getItemAsync as jest.Mock).mockImplementationOnce(
+      (key: string) => new Promise((resolve) => (readable = () => resolve(mockStore.get(key) ?? null))),
+    );
+    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
+    const open = jest.fn(async () => tokens(7));
+
+    const switching = replaceSession(open);
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const asked = renewSession();
+    readable();
+    await switching;
+
+    await expect(asked).resolves.toBe('access-7');
+    expect(open).toHaveBeenCalledWith('refresh-1', 'access-1');
+    expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
+  });
+
+  it('hands back the previous token to what waited when the switch fails — never a request without a bearer', async () => {
+    await signedIn();
+    let fail: () => void = () => undefined;
+    const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((_resolve, reject) => (fail = () => reject(new Error('refused')))));
+
+    const switching = replaceSession(open).catch(() => 'failed');
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const asked = renewSession();
+    fail();
+
+    await expect(switching).resolves.toBe('failed');
+    await expect(asked).resolves.toBe('access-1');
+    expect(currentAccessToken()).toBe('access-1');
   });
 });
 
