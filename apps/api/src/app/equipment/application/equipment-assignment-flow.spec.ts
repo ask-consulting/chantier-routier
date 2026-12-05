@@ -80,6 +80,7 @@ function setup(
     countOutside: vi.fn(),
     countEndingFrom: vi.fn(),
     findWorksite: vi.fn(async (..._args: unknown[]) => (options.worksite === undefined ? MONASTIR : options.worksite)),
+    repriceAll: vi.fn(),
   } satisfies EquipmentAssignmentRepositoryPort;
   const equipment = {
     search: vi.fn(),
