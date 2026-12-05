@@ -25,7 +25,7 @@ describe('@PersonName()', () => {
 
   it('refuses a mark that turns the text around on screen', async () => {
     expect(await refused('Ali\u202Eazza')).toBe(true);
-    for (const mark of ['\u200E', '\u200F', '\u202A', '\u202D', '\u2066', '\u2069']) {
+    for (const mark of ['\u061C', '\u200E', '\u200F', '\u202A', '\u202D', '\u2066', '\u2069']) {
       expect(await refused(`Ali${mark}`)).toBe(true);
     }
   });
@@ -35,6 +35,9 @@ describe('@PersonName()', () => {
     expect(await refused('Ali\nBen')).toBe(true);
     expect(await refused('Ali\r')).toBe(true);
     expect(await refused('Ali\tBen')).toBe(true);
+    // Not control characters, but they break a line as \n does.
+    expect(await refused('Ali\u2028Ben')).toBe(true);
+    expect(await refused('Ali\u2029Ben')).toBe(true);
   });
 
   it('refuses a blank name or one too long', async () => {
