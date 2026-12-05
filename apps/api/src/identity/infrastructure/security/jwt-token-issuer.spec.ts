@@ -49,6 +49,7 @@ describe('JwtTokenIssuer', () => {
       org: 'org-1',
       role: UserRole.FOREMAN,
       email: 'chef@chantier.fr',
+      name: 'Amine Ben Salah',
     });
     const guard = new JwtAuthGuard(
       new Reflector(),
@@ -70,6 +71,8 @@ describe('JwtTokenIssuer', () => {
       organizationId: 'org-1',
       role: UserRole.FOREMAN,
       email: 'chef@chantier.fr',
+      // The name signed in, read back on the business side (#115).
+      displayName: 'Amine Ben Salah',
       grant: { accesses: [] },
       external: false,
     });
