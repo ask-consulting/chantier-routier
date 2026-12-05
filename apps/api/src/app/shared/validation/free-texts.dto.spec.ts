@@ -25,9 +25,9 @@ const errorsOn = (type: new () => object, body: object, texts: readonly string[]
     .map((error) => error.property)
     .filter((property) => texts.includes(property))
     .sort();
-const RLO = '‮';
-const ALM = '؜';
-const LS = ' ';
+const RLO = '\u202E';
+const ALM = '\u061C';
+const LS = '\u2028';
 const NUL = '\u0000';
 
 describe('the reasons of a correction and of a new rate', () => {
