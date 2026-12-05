@@ -121,7 +121,7 @@ export class ContractController {
   @Put('worksite-tasks/:id/contract-items')
   @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.CONTRACT_MANAGE)
-  @ApiOperation({ summary: 'Set every item a task covers', description: `Replaces the task's list. ${PRICES}` })
+  @ApiOperation({ summary: 'Set every item a task covers', description: `Replaces the task's list, whole: a planned stretch or a daily rate left out of a share is cleared, not kept. ${PRICES}` })
   @ApiResponse({ status: 400, description: 'Not a lowest line, an item twice, or an item of another worksite' })
   @ApiResponse({ status: 409, description: 'An item taken off carries quantities' })
   link(
