@@ -180,6 +180,37 @@ async function renew(): Promise<string | null> {
 }
 
 /**
+ * Another session in place of this one — the switch to another company's
+ * account (#173 PR3): `open` gets the current refresh token, the API revokes
+ * it and opens the new session. Kept in line with renewals both ways: one in
+ * flight is waited for first, and any asked during the switch waits for it —
+ * a renewal crossing it would present a revoked token, which the API reads as
+ * a stolen one and answers by closing every session of the person.
+ */
+export async function replaceSession(open: (refreshToken: string) => Promise<SessionTokens>): Promise<void> {
+  if (renewing) {
+    await renewing.catch(() => null);
+  }
+  const stored = await storedRefreshToken();
+  if (!stored) {
+    throw new Error('No session to replace');
+  }
+  const switching = open(stored).then(startSession);
+  const held: Promise<string | null> = switching.then(
+    () => accessToken,
+    () => null,
+  );
+  renewing = held;
+  try {
+    await switching;
+  } finally {
+    if (renewing === held) {
+      renewing = null;
+    }
+  }
+}
+
+/**
  * The access token to send now: renewed first when it is gone or has less
  * than `RENEW_BEFORE_MS` left — back from the background, typically.
  */

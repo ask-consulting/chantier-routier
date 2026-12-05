@@ -10,6 +10,7 @@ import {
   freshAccessToken,
   onSessionEnded,
   renewOnForeground,
+  replaceSession,
   restoreSession,
   signOut,
   startSession,
@@ -406,6 +407,53 @@ describe('a renewal still in flight', () => {
 
     expect(mockStore.get('chantia.session.refresh')).toBe('refresh-9');
     expect(currentAccessToken()).toBe('access-9');
+  });
+});
+
+describe('switching to another account (PR3)', () => {
+  it('replaces both tokens — the secure store first — with what the API opened', async () => {
+    await signedIn();
+    const open = jest.fn(async (refreshToken: string) => {
+      expect(refreshToken).toBe('refresh-1');
+      return tokens(7);
+    });
+
+    await replaceSession(open);
+
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-7');
+    expect(currentAccessToken()).toBe('access-7');
+  });
+
+  it('waits for a renewal in flight, and switches with the token it brought', async () => {
+    await signedIn(undefined, 1, 0);
+    let answer: () => void = () => undefined;
+    api.onPost(`${BASE}/auth/refresh`).reply(() => new Promise((resolve) => (answer = () => resolve([200, tokens(2)]))));
+    const open = jest.fn(async () => tokens(7));
+
+    const renewing = freshAccessToken();
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const switching = replaceSession(open);
+    answer();
+    await Promise.all([renewing, switching]);
+
+    expect(open).toHaveBeenCalledWith('refresh-2');
+    expect(currentAccessToken()).toBe('access-7');
+  });
+
+  it('makes a renewal asked during the switch wait for it — never present the revoked token', async () => {
+    await signedIn(undefined, 1, 0);
+    let opened: () => void = () => undefined;
+    const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((resolve) => (opened = () => resolve(tokens(7)))));
+    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
+
+    const switching = replaceSession(open);
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const asked = freshAccessToken();
+    opened();
+
+    await expect(asked).resolves.toBe('access-7');
+    await switching;
+    expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
   });
 });
 

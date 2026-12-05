@@ -4,7 +4,9 @@ import { AppState, Text } from 'react-native';
 import { apiClient, sessionClient , NetworkError } from '@/shared/api/http-client';
 import { currentAccessToken } from '@/shared/api/session';
 import * as SplashScreen from 'expo-splash-screen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession, type SessionStatus } from './session-provider';
+import { CompanySwitcher } from './ui/company-switcher';
 import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
 import { ApiError } from '@chantia/shared';
@@ -265,3 +267,79 @@ describe('the splash screen', () => {
     expect(hide).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('my companies and the switch (PR3)', () => {
+  const ACCOUNTS = [
+    { accountId: 'a1', organizationId: 'o1', organizationName: 'Ellouze Construction', role: 'foreman', externalRole: null, current: true },
+    { accountId: 'a2', organizationId: 'o2', organizationName: 'Sfax Travaux', role: 'site_manager', externalRole: null, current: false },
+  ];
+
+  async function signedInWith(queries: QueryClient, accounts: unknown[] = ACCOUNTS) {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, accounts);
+    const clear = () => queries.clear();
+    await render(
+      <QueryClientProvider client={queries}>
+        <SessionProvider onEnded={clear} onSwitched={clear}>
+          <Probe />
+          <CompanySwitcher />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+  }
+
+  it('lists the companies, the current one marked — and switches: new tokens, the cache emptied', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries);
+    expect(await screen.findByLabelText('Ellouze Construction, entreprise actuelle')).toBeTruthy();
+    queries.setQueryData(['worksites'], [{ id: 'w-of-o1' }]);
+    api.onPost(`${BASE}/auth/switch`, { refreshToken: 'refresh-1', accountId: 'a2' }).reply((config) =>
+      config.headers?.Authorization === 'Bearer access-1' ? [200, { ...opened(5), user: { ...ME, firstName: 'Amel (Sfax)' } }] : [401, {}],
+    );
+
+    await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
+
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-5');
+    expect(currentAccessToken()).toBe('access-5');
+    // Nothing of the first company is left in the cache.
+    expect(queries.getQueryData(['worksites'])).toBeUndefined();
+  });
+
+  it('shows nothing to choose for a person with one company', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries, [ACCOUNTS[0]]);
+    await waitFor(() => expect(api.history.get.some((call) => call.url === '/auth/accounts')).toBe(true));
+    expect(screen.queryByText('Mes entreprises')).toBeNull();
+  });
+
+  it('says a failed switch, and keeps the session as it was', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries);
+    await screen.findByLabelText('Passer à Sfax Travaux');
+    api.onPost(`${BASE}/auth/switch`).networkError();
+
+    await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
+
+    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
+    expect(currentAccessToken()).toBe('access-1');
+    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+  });
+
+  it('empties the cache when the session ends', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries);
+    queries.setQueryData(['worksites'], [{ id: 'w-of-o1' }]);
+    api.onGet(`${BASE}/worksites`).reply(401, {});
+    renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+
+    await expect(apiClient.get('/worksites')).rejects.toBeInstanceOf(ApiError);
+
+    await waitFor(() => expect(probe()).toBe('signed-out||expired'));
+    expect(queries.getQueryData(['worksites'])).toBeUndefined();
+  });
+});
+

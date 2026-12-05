@@ -9,7 +9,7 @@ import {
   signOut as endHere,
   type SessionEnd,
 } from '@/shared/api/session';
-import { fetchMe, openDemo, signIn as signInWith } from './api';
+import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } from './api';
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 
 export type SessionStatus = 'loading' | 'signed-out' | 'signed-in';
@@ -23,6 +23,14 @@ interface SessionValue {
   signIn(email: string, password: string): Promise<void>;
   openDemo(): Promise<void>;
   signOut(): Promise<void>;
+  /** Moves the session to another of the person's accounts: another company, a clean slate. */
+  switchAccount(accountId: string): Promise<void>;
+  /**
+   * Changes with every account the app shows — signed in, switched, signed
+   * out: the navigation is keyed on it, so no screen of one company stays in
+   * the history of another.
+   */
+  accountKey: number;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -39,10 +47,21 @@ const SessionContext = createContext<SessionValue | null>(null);
  *   screen, and the screens behind it leave with the navigation's protected
  *   group. A sign-out the person chose is said as such, never as « expired ».
  */
-export function SessionProvider({ children, onEnded }: { children: ReactNode; onEnded?: (reason: SessionEnd) => void }) {
+export function SessionProvider({
+  children,
+  onEnded,
+  onSwitched,
+}: {
+  children: ReactNode;
+  /** Once per session end: what clears the cache. */
+  onEnded?: (reason: SessionEnd) => void;
+  /** After a switch to another account: what clears the cache. */
+  onSwitched?: () => void;
+}) {
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [user, setUser] = useState<KnownUser | null>(null);
   const [ended, setEnded] = useState<SessionEnd | null>(null);
+  const [accountKey, setAccountKey] = useState(0);
   // Set when the session ends, cleared when a new one opens.
   const over = useRef(false);
   // Set while the person signs out: whatever ends the session then, it was their choice.
@@ -75,6 +94,7 @@ export function SessionProvider({ children, onEnded }: { children: ReactNode; on
       const reason: SessionEnd = leaving.current ? 'signed-out' : told;
       setUser(null);
       setStatus('signed-out');
+      setAccountKey((key) => key + 1);
       setEnded(reason === 'expired' ? reason : null);
       void forgetUser();
       onEnded?.(reason);
@@ -123,19 +143,29 @@ export function SessionProvider({ children, onEnded }: { children: ReactNode; on
     setEnded(null);
     setUser(me);
     setStatus('signed-in');
+    setAccountKey((key) => key + 1);
     await rememberUser(me);
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => opened(await signInWith(email, password)), [opened]);
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
+  const switchAccount = useCallback(
+    async (accountId: string) => {
+      const me = await switchTo(accountId);
+      // Nothing of the company left behind: the cache first, then the screens.
+      onSwitched?.();
+      await opened(me);
+    },
+    [opened, onSwitched],
+  );
   const signOut = useCallback(async () => {
     leaving.current = true;
     await endHere();
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut }),
-    [status, user, ended, signIn, demo, signOut],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

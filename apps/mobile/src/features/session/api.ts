@@ -1,6 +1,6 @@
-import type { IUser } from '@chantia/shared';
+import type { IAccountChoice, IUser } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
-import { startSession, type SessionTokens } from '@/shared/api/session';
+import { replaceSession, startSession, type SessionTokens } from '@/shared/api/session';
 
 /** What the API answers when it opens a session. */
 interface OpenedSession extends SessionTokens {
@@ -26,3 +26,24 @@ export function openDemo(): Promise<IUser> {
 export async function fetchMe(): Promise<IUser> {
   return (await apiClient.get<IUser>('/auth/me')).data;
 }
+
+/** The caller's accounts — one per company — the current one marked. */
+export async function fetchAccounts(): Promise<IAccountChoice[]> {
+  return (await apiClient.get<IAccountChoice[]>('/auth/accounts')).data;
+}
+
+/**
+ * The session moved to another of the person's accounts: the API revokes this
+ * one and opens the other, and the new tokens replace these — the secure
+ * store first.
+ */
+export async function switchAccount(accountId: string): Promise<IUser> {
+  let user: IUser | null = null;
+  await replaceSession(async (refreshToken) => {
+    const { data } = await apiClient.post<OpenedSession>('/auth/switch', { refreshToken, accountId });
+    user = data.user;
+    return { accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn };
+  });
+  return user as unknown as IUser;
+}
+

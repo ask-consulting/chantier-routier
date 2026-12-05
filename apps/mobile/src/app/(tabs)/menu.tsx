@@ -2,6 +2,7 @@ import { Bell, BrickWall, Handshake, Mail, Truck, Wallet } from 'lucide-react-na
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
+import { CompanySwitcher } from '@/features/session/ui/company-switcher';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
@@ -37,6 +38,7 @@ export default function MenuScreen() {
           </AppText>
         </View>
       </Card>
+      <CompanySwitcher />
       <View style={styles.grid}>
         {SECTIONS.map(({ label, Icon, href }) => (
           <Pressable
