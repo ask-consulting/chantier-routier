@@ -1,17 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsPositive, IsString, MaxLength } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
+import { IsBoolean, IsOptional, IsPositive } from 'class-validator';
 import { ICreateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
 export class CreateWorkerDto implements ICreateWorker {
   @ApiProperty({ example: 'Karim Benali' })
-  @IsString()
-  @MaxLength(150)
+  @PlainText({ max: 150, required: true })
   name: string;
 
   @ApiPropertyOptional({ example: 'Maçon', nullable: true })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   qualification?: string | null;
 

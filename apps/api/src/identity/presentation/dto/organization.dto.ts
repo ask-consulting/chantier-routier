@@ -1,21 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
+import { IsBoolean, IsEmail, IsOptional, MaxLength, ValidateIf } from 'class-validator';
 import { ISetAssistant, IUpdateOrganization } from '@chantia/shared';
 
 /** Absent: unchanged. `null` or empty: cleared. The currency is not here, on purpose. */
 export class UpdateOrganizationDto implements IUpdateOrganization {
   @ApiPropertyOptional({ example: 'ELLOUZE construction' })
   @IsOptional()
-  @IsString()
-  // Blanks are not a name: the entity trims, so « » would store nothing.
-  @Matches(/\S/)
-  @MaxLength(120)
+  // Blanks are not a name: the entity trims, so « » would store nothing. Read
+  // by every account of the company and by its outside parties: nothing hidden.
+  @PlainText({ max: 120, required: true })
   name?: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'Société ELLOUZE Construction SARL' })
   @IsOptional()
-  @IsString()
-  @MaxLength(160)
+  @PlainText({ max: 160 })
   legalName?: string | null;
 
   @ApiPropertyOptional({
@@ -24,20 +23,17 @@ export class UpdateOrganizationDto implements IUpdateOrganization {
     example: '1234567/A/M/000',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(32)
+  @PlainText({ max: 32 })
   taxId?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
-  @IsString()
-  @MaxLength(240)
+  @PlainText({ max: 240 })
   address?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
-  @IsString()
-  @MaxLength(32)
+  @PlainText({ max: 32 })
   phone?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
