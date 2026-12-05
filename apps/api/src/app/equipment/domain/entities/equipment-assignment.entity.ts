@@ -48,7 +48,7 @@ export interface EquipmentAssignmentProps {
  * a rate changed on the machine later (a rental going up) applies to the next
  * assignments and never rewrites what a worksite already cost. New dates are
  * priced with the same agreed pricing; a new rate means a new assignment —
- * save for one made before the machine had a price at all (`pricedWith`).
+ * save for one made before the machine had a price at all (`priceAgreedFor`).
  *
  * `equipment` and `worksite` are loaded with it on reads, to name them; after
  * a change the worksite is dropped until read back.
@@ -131,17 +131,19 @@ export class EquipmentAssignment {
    * The one exception to « it keeps the price it was made at »: made while the
    * machine's price was still to be entered, it cost 0 for want of a price,
    * not by agreement — the price entered since is the one it should have had.
-   * Its copy at that pricing, the cost recomputed; null when it was priced
-   * already (never rewritten) or when `pricing` has no price either.
+   * That pricing and what it makes of the period; null when the assignment was
+   * priced already (never rewritten) or when `current` has no price either.
+   * Static: the fleet's write reads only these four fields, not the whole row.
    */
-  pricedWith(pricing: EquipmentCostInput): EquipmentAssignment | null {
-    if (isPriced(this.pricing) || !isPriced(pricing)) {
+  static priceAgreedFor(
+    agreed: EquipmentCostInput,
+    current: EquipmentCostInput,
+    period: { startDate: string; endDate: string },
+  ): { pricing: EquipmentCostInput; cost: number } | null {
+    if (isPriced(agreed) || !isPriced(current)) {
       return null;
     }
-    return EquipmentAssignment.create(
-      { ...this.props, pricing: { ...pricing }, cost: undefined },
-      { equipment: this.equipment, worksite: this.worksite },
-    );
+    return { pricing: { ...current }, cost: equipmentCostOverPeriod(current, period.startDate, period.endDate) };
   }
 
   /** A changed copy. Loaded relations are dropped — they may no longer match. */

@@ -49,7 +49,17 @@ function setup(upsertError?: unknown) {
         if (upsertError) throw upsertError;
         return row();
       }),
+      update: vi.fn(async (..._args: unknown[]) => {
+        if (upsertError) throw upsertError;
+        return row();
+      }),
     },
+    equipmentAssignment: {
+      findMany: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
+      update: vi.fn(async (..._args: unknown[]) => ({})),
+    },
+    $queryRaw: vi.fn(async (..._args: unknown[]) => []),
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>, _options?: unknown): Promise<unknown> => work(prisma)),
   };
   return {
     prisma,
@@ -133,5 +143,65 @@ describe('EquipmentRepository', () => {
     const other = new Error('connection reset');
 
     await expect(setup(other).repository.save(machine)).rejects.toBe(other);
+  });
+
+  describe('saveAndPriceAssignments', () => {
+    const april = (pricing: unknown, id: string) => ({
+      id,
+      pricing,
+      startDate: new Date('2026-04-01T00:00:00.000Z'),
+      endDate: new Date('2026-04-10T00:00:00.000Z'),
+    });
+    const owned = { acquisitionMethod: 'cash_purchase', acquisitionDate: '2026-01-01', usefulLifeMonths: 60 };
+
+    it('locks the machine (no key), saves it, then locks and prices only what had no price — one transaction', async () => {
+      const { prisma, repository } = setup();
+      const atNone = april({ ...owned, purchasePrice: null }, 'as-none');
+      const atPrice = april({ ...owned, purchasePrice: 300_000 }, 'as-priced');
+      prisma.equipmentAssignment.findMany.mockResolvedValueOnce([atNone, atPrice]).mockResolvedValueOnce([atNone]);
+
+      await repository.saveAndPriceAssignments(machine);
+
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 20_000 });
+      const locks = prisma.$queryRaw.mock.calls.map((call) => call as [TemplateStringsArray, ...unknown[]]);
+      expect(locks.map(([sql]) => sql.join('?'))).toEqual([
+        expect.stringMatching(/"public"\."equipment" .*"organization_id".*FOR NO KEY UPDATE/),
+        expect.stringMatching(/"public"\."equipment_assignments" .*ANY.*"organization_id".*FOR UPDATE/),
+      ]);
+      expect(locks.map(([, ...values]) => values)).toEqual([
+        ['eq-1', 'org-1'],
+        [['as-none'], 'org-1'],
+      ]);
+      // Loaded bare: no machine, no worksite.
+      expect(prisma.equipmentAssignment.findMany).toHaveBeenLastCalledWith({
+        where: { id: { in: ['as-none'] } },
+        select: { id: true, pricing: true, startDate: true, endDate: true },
+      });
+      expect(prisma.equipmentAssignment.update).toHaveBeenCalledTimes(1);
+      expect(prisma.equipmentAssignment.update).toHaveBeenCalledWith({
+        where: { id: 'as-none' },
+        data: { pricing: expect.objectContaining({ purchasePrice: 365_000 }), cost: expect.any(Number) },
+      });
+    });
+
+    it('touches no assignment while the machine itself has no price', async () => {
+      const { prisma, repository } = setup();
+      prisma.equipment.update.mockResolvedValueOnce(row({ purchasePrice: null }));
+
+      await repository.saveAndPriceAssignments(machine);
+
+      expect(prisma.equipmentAssignment.findMany).not.toHaveBeenCalled();
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns a fleet number already used into its conflict, as save does', async () => {
+      const duplicate = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+      });
+      const { repository } = setup(duplicate);
+
+      await expect(repository.saveAndPriceAssignments(machine)).rejects.toBeInstanceOf(FleetNumberTakenException);
+    });
   });
 });
