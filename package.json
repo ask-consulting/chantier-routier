@@ -17,6 +17,7 @@
     "api": "pnpm --filter @chantia/api dev",
     "web": "pnpm --filter @chantia/web dev",
     "mobile": "pnpm --filter @chantia/mobile start",
+    "check:hidden": "node --test scripts/check-hidden-characters.test.mjs && node scripts/check-hidden-characters.mjs",
     "clean": "turbo run clean && rm -rf node_modules"
   },
   "devDependencies": {
