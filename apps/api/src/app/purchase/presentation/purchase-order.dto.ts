@@ -7,14 +7,13 @@ import {
   IsNumber,
   IsOptional,
   IsPositive,
-  IsString,
   Matches,
   Max,
-  MaxLength,
   Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   ICancelPurchaseOrder,
   ICreatePurchaseOrder,
@@ -61,8 +60,7 @@ export class IssuePurchaseOrderDto implements ICreatePurchaseOrder {
   expectedOn?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   notes?: string | null;
 
@@ -77,9 +75,7 @@ export class IssuePurchaseOrderDto implements ICreatePurchaseOrder {
 
 export class CancelPurchaseOrderDto implements ICancelPurchaseOrder {
   @ApiProperty({ example: 'Commandé en double' })
-  @IsString()
   @MinLength(1)
-  @Matches(/\S/)
-  @MaxLength(500)
+  @PlainText({ max: 500, multiline: true, required: true })
   reason: string;
 }

@@ -1,14 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsISO8601,
-  IsNumber,
-  IsOptional,
-  IsString,
-  MaxLength,
-  Min,
-  MinLength,
-} from 'class-validator';
+import { IsEnum, IsISO8601, IsNumber, IsOptional, Min, MinLength } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { IUpdateWorksite, WorksiteStatus } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 import { CalendarDay } from '@shared/validation/calendar-day';
@@ -30,16 +22,14 @@ export class UpdateWorksiteDto implements IUpdateWorksite {
   expectedUpdatedAt?: string;
 
   @ApiPropertyOptional({ example: 'RN7-2026' })
-  @IsString()
+  @PlainText({ max: 50 })
   @MinLength(1)
-  @MaxLength(50)
   @IsOptional()
   code?: string;
 
   @ApiPropertyOptional({ example: 'Réfection RN7 - section nord' })
-  @IsString()
+  @PlainText({ max: 200 })
   @MinLength(1)
-  @MaxLength(200)
   @IsOptional()
   name?: string;
 
@@ -52,8 +42,7 @@ export class UpdateWorksiteDto implements IUpdateWorksite {
   clientId?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(300)
+  @PlainText({ max: 300, multiline: true })
   @IsOptional()
   address?: string | null;
 
