@@ -1,3 +1,4 @@
+import { PersonName } from '@shared/validation/person-name';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -6,9 +7,7 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
-  IsNotEmpty,
   IsOptional,
-  IsString,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -44,16 +43,10 @@ export class InviteUserDto implements ICreateUser {
   @MaxLength(255)
   email: string;
 
-  @ApiProperty({ example: 'Karim' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
+  @PersonName({ example: 'Karim' })
   firstName: string;
 
-  @ApiProperty({ example: 'Benali' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
+  @PersonName({ example: 'Benali' })
   lastName: string;
 
   @ApiPropertyOptional({ enum: UserRole, default: UserRole.WORKER })

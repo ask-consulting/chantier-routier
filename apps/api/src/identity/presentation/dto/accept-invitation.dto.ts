@@ -1,5 +1,6 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { PersonName } from '@shared/validation/person-name';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 import { IAcceptInvitation, IAcceptInvitationWithExistingAccount } from '@chantia/shared';
 
 export class AcceptInvitationDto implements IAcceptInvitation {
@@ -22,18 +23,10 @@ export class AcceptInvitationDto implements IAcceptInvitation {
   password: string;
 
   /** The name as the person confirms or corrects it (#132): the invitation's when left out. */
-  @ApiPropertyOptional({ example: 'Karim', maxLength: 100 })
-  @IsOptional()
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(100)
+  @PersonName({ optional: true, example: 'Karim' })
   firstName?: string;
 
-  @ApiPropertyOptional({ example: 'Benali', maxLength: 100 })
-  @IsOptional()
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(100)
+  @PersonName({ optional: true, example: 'Benali' })
   lastName?: string;
 }
 
