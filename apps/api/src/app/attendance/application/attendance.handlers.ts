@@ -9,6 +9,9 @@ import {
   hoursFor,
   IAttendanceDay,
   isoDay,
+  IWorkerAttendanceMonth,
+  monthBounds,
+  monthPay,
   rateOn,
   grantAllows,
   Permission,
@@ -28,6 +31,7 @@ import { assembleDay } from './attendance-day';
 import {
   Caller,
   GetAttendanceDayQuery,
+  GetWorkerAttendanceMonthQuery,
   RecordAttendanceCommand,
   ValidateAttendanceDayCommand,
 } from './attendance.messages';
@@ -66,6 +70,38 @@ export class GetAttendanceDayHandler implements IQueryHandler<GetAttendanceDayQu
       this.port.findDay(worksiteId, date),
     ]);
     return assembleDay(worksiteId, date, roster, rows);
+  }
+}
+
+/**
+ * A worker's month on one worksite, for whoever reads its timesheets there:
+ * the days the roll call kept — present or not, on which task, validated or
+ * not — and, for whoever sees pay there, what they come to at the rates
+ * frozen on them. A worker this worksite never had is not found, as an
+ * unknown id: a worksite one reads does not list the company's workers.
+ */
+@QueryHandler(GetWorkerAttendanceMonthQuery)
+export class GetWorkerAttendanceMonthHandler implements IQueryHandler<GetWorkerAttendanceMonthQuery> {
+  constructor(@Inject(ATTENDANCE_PORT) private readonly port: AttendancePort) {}
+
+  async execute({ caller, worksiteId, workerId, month, withPay }: GetWorkerAttendanceMonthQuery): Promise<IWorkerAttendanceMonth> {
+    const exists = await this.port.worksiteExists(worksiteId);
+    if (!exists || !grantAllows(caller.grant, Permission.WORKSITE_READ, worksiteId)) {
+      throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    const worker = await this.port.findWorksiteWorker(worksiteId, workerId);
+    if (!worker) {
+      throw new ResourceNotFoundException('Worker', workerId);
+    }
+    const { first, last } = monthBounds(month);
+    const rows = await this.port.findWorkerDays(worksiteId, workerId, first, last);
+    return {
+      ...worker,
+      worksiteId,
+      month,
+      days: rows.map(({ date, present, task, validated }) => ({ date, present, task, validated })),
+      ...(withPay ? { pay: monthPay(rows) } : {}),
+    };
   }
 }
 
@@ -193,6 +229,7 @@ export class ValidateAttendanceDayHandler implements ICommandHandler<ValidateAtt
 
 export const ATTENDANCE_HANDLERS = [
   GetAttendanceDayHandler,
+  GetWorkerAttendanceMonthHandler,
   RecordAttendanceHandler,
   ValidateAttendanceDayHandler,
 ];
