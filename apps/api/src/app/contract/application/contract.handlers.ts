@@ -1,3 +1,5 @@
+import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
+import { namedAuthor } from '@shared/accounts/named-author';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { IContractItem, ILinearView, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
@@ -184,7 +186,10 @@ export class GetQuantitiesHandler implements IQueryHandler<GetQuantitiesQuery> {
  */
 @CommandHandler(CorrectQuantityCommand)
 export class CorrectQuantityHandler implements ICommandHandler<CorrectQuantityCommand> {
-  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+  constructor(
+    @Inject(CONTRACT_PORT) private readonly contract: ContractPort,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
 
   async execute({ organizationId, entryId, corrector, data }: CorrectQuantityCommand): Promise<IQuantityEntry> {
     const entry = await this.contract.findEntry(entryId);
@@ -194,7 +199,8 @@ export class CorrectQuantityHandler implements ICommandHandler<CorrectQuantityCo
     if (entry.worksiteCompleted) {
       throw new WorksiteCompletedException();
     }
-    return this.contract.correctQuantity(organizationId, entry, quantityCorrection(data, entry.worksiteStartsOn), corrector);
+    const correction = quantityCorrection(data, entry.worksiteStartsOn);
+    return this.contract.correctQuantity(organizationId, entry, correction, await namedAuthor(this.accounts, corrector.id));
   }
 }
 

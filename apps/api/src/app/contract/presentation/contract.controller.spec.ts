@@ -1,4 +1,4 @@
-import { ExecutionContext, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -140,6 +140,13 @@ const port = {
   })),
 } satisfies ContractPort;
 
+/** Identity's names of the company's active accounts. */
+const accounts = {
+  activeNames: vi.fn(async (ids: readonly string[]) =>
+    [{ id: 'u-2', firstName: 'Karim', lastName: 'Jaziri' }].filter((account) => ids.includes(account.id)),
+  ),
+};
+
 function controller(): ContractController {
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
     [GetContractItemsQuery, new GetContractItemsHandler(port)],
@@ -150,7 +157,7 @@ function controller(): ContractController {
     [SetTaskContractItemsCommand, new SetTaskContractItemsHandler(port)],
     [RecordQuantityCommand, new RecordQuantityHandler(port)],
     [GetQuantitiesQuery, new GetQuantitiesHandler(port)],
-    [CorrectQuantityCommand, new CorrectQuantityHandler(port)],
+    [CorrectQuantityCommand, new CorrectQuantityHandler(port, accounts)],
     [GetQuantityCorrectionsQuery, new GetQuantityCorrectionsHandler(port)],
     [GetLinearViewQuery, new GetLinearViewHandler(port)],
   ]);
@@ -343,28 +350,29 @@ describe('ContractController — rules', () => {
 
   it('corrects an entry with its reason and who did it, cancels at 0, and keeps the rules of a new one', async () => {
     const fixed = { doneOn: '2026-12-03', quantity: 0, reason: ' Doublon ' };
-    await expect(controller().correct('org-1', 'u-2', 'chef@ex.tn', 'e-1', fixed)).resolves.toBe(entry);
+    await expect(controller().correct('org-1', 'u-2', 'e-1', fixed)).resolves.toBe(entry);
     expect(port.correctQuantity).toHaveBeenCalledWith(
       'org-1',
       entryRef,
       { doneOn: '2026-12-03', quantity: 0, pkStartM: null, pkEndM: null, reason: 'Doublon' },
-      { id: 'u-2', label: 'chef@ex.tn' },
+      { id: 'u-2', label: 'Karim Jaziri' },
     );
 
-    await expect(controller().correct('org-1', 'u-2', undefined, 'e-1', { ...fixed, reason: ' ' })).rejects.toBeInstanceOf(
+    await expect(controller().correct('org-1', 'u-2', 'e-1', { ...fixed, reason: ' ' })).rejects.toBeInstanceOf(
       InvalidQuantityEntryException,
     );
     port.findEntry.mockResolvedValueOnce({ ...entryRef, worksiteCompleted: true });
-    await expect(controller().correct('org-1', 'u-2', undefined, 'e-1', fixed)).rejects.toBeInstanceOf(
+    await expect(controller().correct('org-1', 'u-2', 'e-1', fixed)).rejects.toBeInstanceOf(
       WorksiteCompletedException,
     );
     port.findEntry.mockResolvedValueOnce(null);
-    await expect(controller().correct('org-1', 'u-2', undefined, 'x', fixed)).rejects.toBeInstanceOf(
+    await expect(controller().correct('org-1', 'u-2', 'x', fixed)).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
-    // No email on the token: the account's id stands for it.
-    await controller().correct('org-1', 'u-2', undefined, 'e-1', fixed);
-    expect(port.correctQuantity).toHaveBeenLastCalledWith('org-1', entryRef, expect.anything(), { id: 'u-2', label: 'u-2' });
+    // The name the company sees, never the email; deactivated meanwhile, nothing written.
+    const calls = port.correctQuantity.mock.calls.length;
+    await expect(controller().correct('org-1', 'gone', 'e-1', fixed)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(port.correctQuantity).toHaveBeenCalledTimes(calls);
   });
 
   it('lists an entry’s corrections; 404 on an entry that is not there', async () => {
