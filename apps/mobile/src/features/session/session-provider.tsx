@@ -56,9 +56,9 @@ export function SessionProvider({
 }: {
   children: ReactNode;
   /** Once per session end: what clears the cache. */
-  onEnded?: (reason: SessionEnd) => void;
+  onEnded?: (reason: SessionEnd, accountId: string | null) => void;
   /** After a switch to another account: what clears the cache. */
-  onSwitched?: () => void;
+  onSwitched?: (previousAccountId: string | null) => void;
 }) {
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [user, setUser] = useState<KnownUser | null>(null);
@@ -67,6 +67,13 @@ export function SessionProvider({
   const [switching, setSwitching] = useState(false);
   // Set when the session ends, cleared when a new one opens.
   const over = useRef(false);
+  // The account shown, kept for what follows its end: what the phone kept for it goes with it.
+  const signedIn = useRef<string | null>(null);
+  useEffect(() => {
+    if (user) {
+      signedIn.current = user.id;
+    }
+  }, [user]);
   // Set while the person signs out: whatever ends the session then, it was their choice.
   const leaving = useRef(false);
 
@@ -100,7 +107,8 @@ export function SessionProvider({
       setAccountKey((key) => key + 1);
       setEnded(reason === 'expired' ? reason : null);
       void forgetUser();
-      onEnded?.(reason);
+      onEnded?.(reason, signedIn.current);
+      signedIn.current = null;
     });
     const stopForeground = renewOnForeground();
     let live = true;
@@ -159,7 +167,7 @@ export function SessionProvider({
         const me = await switchTo(accountId);
         // Nothing of the company left behind: the cache, the name kept for
         // offline starts, then the screens.
-        onSwitched?.();
+        onSwitched?.(signedIn.current);
         await forgetUser();
         await opened(me);
       } finally {

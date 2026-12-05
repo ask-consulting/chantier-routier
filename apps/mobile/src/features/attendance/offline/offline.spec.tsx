@@ -1,0 +1,375 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Text } from 'react-native';
+import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
+import { isOnline } from '@/shared/api/online';
+import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen } from '@/shared/offline/device-store';
+import { pendingWrites, setPendingWrites } from '@/shared/offline/outbox';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { fetchMyAccess } from '@/features/session/use-permission';
+import MenuScreen from '@/app/(tabs)/menu';
+import { resetMocks } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { siteDay } from '../model/attendance';
+import { RollCallScreen } from '../ui/roll-call-screen';
+import { merged, nextDue, outcomeOf, retryDelay, fresh, type QueuedTap } from './queue';
+import { AttendanceQueueProvider } from './queue-provider';
+import { keepDay, keepWorksites, keptDay, keptWorksites, readQueue } from './storage';
+
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
+const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
+const FOREMAN = [Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
+const grant = (permissions: Permission[]) => ({
+  accesses: [{ profileId: 'p1', profileName: 'Chef de chantier', permissions, allWorksites: false, worksiteIds: [WS1.id] }],
+});
+
+const entry = (workerId: string, workerName: string, over: Partial<IAttendanceEntry> = {}): IAttendanceEntry => ({
+  workerId,
+  workerName,
+  qualification: 'Manœuvre',
+  present: null,
+  hours: null,
+  taskId: null,
+  tasks: [],
+  corrections: [],
+  ...over,
+});
+const dayOf = (date: string, entries: IAttendanceEntry[], validatedAt: string | null = null): IAttendanceDay => ({
+  worksiteId: WS1.id,
+  date,
+  validatedAt,
+  validatedBy: validatedAt ? 'u1' : null,
+  entries,
+});
+
+/** Only the clock is faked: the timers stay real, so the requests answer as they do. */
+const REAL_TIMERS = ['setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'performance', 'hrtime'] as const;
+const clockAt = (now: Date) => jest.useFakeTimers({ now, doNotFake: [...REAL_TIMERS] });
+
+const tap = (over: Partial<QueuedTap> = {}): QueuedTap => ({
+  worksiteId: WS1.id,
+  date: '2026-12-04',
+  workerId: 'w1',
+  present: true,
+  queuedAt: 1_000,
+  attempts: 0,
+  nextTryAt: 1_000,
+  ...over,
+});
+
+let api: MockAdapter;
+let renewals: MockAdapter;
+beforeEach(async () => {
+  resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
+  setPendingWrites(0);
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, ME);
+  reopen(ME.id);
+});
+afterEach(() => {
+  api.restore();
+  renewals.restore();
+  jest.useRealTimers();
+});
+
+describe('the queue of taps', () => {
+  it('sends the last state per worker and day: five taps on the same person are one', () => {
+    let queue: QueuedTap[] = [];
+    for (const [at, present] of [[1, true], [2, false], [3, true], [4, false], [5, true]] as const) {
+      queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: 'w1', present, queuedAt: at });
+    }
+    queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: 'w2', present: false, queuedAt: 6 });
+    expect(queue.map(({ workerId, present }) => [workerId, present])).toEqual([
+      ['w1', true],
+      ['w2', false],
+    ]);
+    // Another day of the same person is another request.
+    expect(merged(queue, { worksiteId: 'ws', date: '2026-12-05', workerId: 'w1', present: false, queuedAt: 7 })).toHaveLength(3);
+  });
+
+  it('starts a new tap afresh, a refused one included', () => {
+    const queue = [tap({ refused: 'non', attempts: 3, nextTryAt: 99_999 })];
+    expect(merged(queue, { worksiteId: WS1.id, date: '2026-12-04', workerId: 'w1', present: false, queuedAt: 2_000 })).toEqual([
+      { worksiteId: WS1.id, date: '2026-12-04', workerId: 'w1', present: false, queuedAt: 2_000, attempts: 0, nextTryAt: 2_000 },
+    ]);
+  });
+
+  it('waits longer after each failure, five minutes at most', () => {
+    expect([1, 2, 3, 4, 10].map(retryDelay)).toEqual([5_000, 10_000, 20_000, 40_000, 300_000]);
+  });
+
+  it('sends in order, skips the refused and the waiting, forgets what is older than seven days', () => {
+    const queue = [tap({ workerId: 'a', refused: 'non' }), tap({ workerId: 'b', nextTryAt: 5_000 }), tap({ workerId: 'c' })];
+    expect(nextDue(queue, 2_000)?.workerId).toBe('c');
+    expect(nextDue(queue, 6_000)?.workerId).toBe('b');
+    expect(fresh([tap({ queuedAt: 0 }), tap({ queuedAt: 10 })], MAX_AGE_MS + 5).map((queued) => queued.queuedAt)).toEqual([10]);
+  });
+
+  it('tells a retry from the session’s end and from a refusal', () => {
+    expect(outcomeOf(new NetworkError(false))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new NetworkError(true))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(503, 'x'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(429, 'x'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(401, 'x'))).toEqual({ kind: 'session' });
+    expect(outcomeOf(new ApiError(403, 'x'))).toEqual({ kind: 'refused', message: "Ce pointage n'est pas modifiable depuis votre compte." });
+  });
+});
+
+describe('the network', () => {
+  it('is there only when connected and not known to be cut off — a captive portal is not', () => {
+    expect(isOnline({ isConnected: true, isInternetReachable: true })).toBe(true);
+    expect(isOnline({ isConnected: true, isInternetReachable: null })).toBe(true);
+    expect(isOnline({ isConnected: true, isInternetReachable: false })).toBe(false);
+    expect(isOnline({ isConnected: false, isInternetReachable: null })).toBe(false);
+    expect(isOnline({ isConnected: null, isInternetReachable: null })).toBe(false);
+  });
+});
+
+describe('what the phone keeps', () => {
+  it('keeps under the account: another account never reads it', async () => {
+    await keep('u1', 'thing', { a: 1 }, 1_000);
+    expect((await read('u1', 'thing', 2_000))?.value).toEqual({ a: 1 });
+    expect(await read('u2', 'thing', 2_000)).toBeNull();
+    expect((await AsyncStorage.getAllKeys()).every((key) => key.startsWith('chantia.device.u1.'))).toBe(true);
+  });
+
+  it('throws away what is older than seven days, on read and at start-up', async () => {
+    await keep('u1', 'old', 1, 0);
+    await keep('u2', 'old', 2, 0);
+    await keep('u1', 'new', 3, MAX_AGE_MS);
+    expect(await read('u1', 'old', MAX_AGE_MS + 1)).toBeNull();
+    await forgetExpired(MAX_AGE_MS + 1);
+    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u1.new']);
+  });
+
+  it('forgets one account whole, and a late write for it brings nothing back until it signs in again', async () => {
+    await keep('u1', 'a', 1);
+    await keep('u2', 'a', 2);
+    await forgetAccount('u1');
+    await keep('u1', 'late', 3);
+    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u2.a']);
+    reopen('u1');
+    await keep('u1', 'again', 4);
+    expect(await read('u1', 'again')).not.toBeNull();
+  });
+
+  it('keeps the least: no hours, no corrections, no figures of a worksite, no names in the rights', async () => {
+    const day = dayOf('2026-12-04', [
+      entry('w1', 'Hedi Jaziri', {
+        present: true,
+        hours: 8,
+        taskId: 't1',
+        tasks: [{ id: 't1', label: 'Bordures' }],
+        corrections: [{ id: 'c', correctedById: 'u9', correctedBy: 'x@b.tn', correctedAt: 'z', reason: 'r', before: { present: false, hours: 0, taskId: null }, after: { present: true, hours: 8, taskId: 't1' } }],
+      }),
+    ]);
+    expect(keptDay(day)).toEqual({
+      worksiteId: WS1.id,
+      date: '2026-12-04',
+      validatedAt: null,
+      entries: [{ workerId: 'w1', workerName: 'Hedi Jaziri', qualification: 'Manœuvre', present: true, taskId: 't1', tasks: [{ id: 't1', label: 'Bordures' }] }],
+    });
+    expect(keptWorksites([WS1 as never])).toEqual([{ id: WS1.id, code: 'RN7', name: 'RN7 nord' }]);
+
+    api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    await fetchMyAccess('u1');
+    expect(JSON.parse((await AsyncStorage.getItem('chantia.device.u1.access'))!).value).toEqual({
+      accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }],
+    });
+  });
+});
+
+/** The screen, signed in as the account, inside the queue. */
+async function open() {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={queries}>
+      <SessionProvider>
+        <AttendanceQueueProvider>
+          <RollCallScreen />
+        </AttendanceQueueProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  return queries;
+}
+
+const puts = () => api.history.put.map((call) => ({ url: call.url, body: JSON.parse(call.data as string) as Record<string, unknown> }));
+
+function answers(date: string, entries: IAttendanceEntry[]) {
+  api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+  api.onGet(`${BASE}/my-worksites`).reply(200, [WS1]);
+  api.onGet(`${BASE}/worksites/${WS1.id}/attendance/${date}`).reply(200, dayOf(date, entries));
+}
+
+describe('the roll call without network', () => {
+  it('keeps the taps on the phone, says so, and sends the last one per person when the network comes back', async () => {
+    const today = siteDay();
+    answers(today, [entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]);
+    api.onPut(new RegExp(`/attendance/${today}/workers/`)).reply((config) => {
+      const body = JSON.parse(config.data as string) as { present: boolean };
+      return [200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: body.present, hours: 8 }), entry('w2', 'Sami Gharbi')])];
+    });
+    await open();
+    await screen.findByText('0 / 2');
+
+    await act(async () => goOffline());
+    for (let n = 0; n < 5; n += 1) {
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+    }
+
+    expect(screen.getByLabelText('Hedi Jaziri, présent, en attente d’envoi')).toBeTruthy();
+    expect(screen.getByText(/1 pointage en attente d'envoi : ils partiront au retour du réseau\./)).toBeTruthy();
+    expect(screen.getByText('La validation se fait en ligne : elle verrouille le jour.')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    expect(api.history.put).toHaveLength(0);
+    expect(await readQueue(ME.id)).toHaveLength(1);
+
+    await act(async () => goOnline());
+
+    await waitFor(() => expect(puts()).toEqual([{ url: `/worksites/${WS1.id}/attendance/${today}/workers/w1`, body: { present: true } }]));
+    await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
+    expect(pendingWrites()).toBe(0);
+    expect(await readQueue(ME.id)).toEqual([]);
+  });
+
+  it('shows the list last read when the API cannot be reached, and when it was read', async () => {
+    const today = siteDay();
+    // What an earlier visit kept on the phone.
+    await keepWorksites(ME.id, [WS1 as never]);
+    await keepDay(ME.id, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    await keep(ME.id, 'access', { accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }] });
+    // No network for the API this time.
+    api.onGet(`${BASE}/me/access`).networkError();
+    api.onGet(`${BASE}/my-worksites`).networkError();
+    api.onGet(new RegExp('/attendance/')).networkError();
+    await open();
+
+    expect(await screen.findByText('1 / 1')).toBeTruthy();
+    expect(screen.getByText(/Liste lue à \d\d:\d\d\./)).toBeTruthy();
+    // The rights read before still let the foreman tap.
+    expect(screen.getByLabelText('Hedi Jaziri, présent').props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it('sends a tap made at 23:59 for its own day, even when the network comes back the next morning', async () => {
+    clockAt(new Date('2026-12-04T22:59:00Z'));
+    answers('2026-12-04', [entry('w1', 'Hedi Jaziri')]);
+    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/2026-12-05`).reply(200, dayOf('2026-12-05', [entry('w1', 'Hedi Jaziri')]));
+    api.onPut(new RegExp('/workers/w1')).reply(200, dayOf('2026-12-04', [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    await open();
+    await screen.findByText(/vendredi 4 décembre/);
+
+    await act(async () => goOffline());
+    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
+    jest.setSystemTime(new Date('2026-12-05T06:30:00Z'));
+    await act(async () => goOnline());
+
+    await waitFor(() => expect(puts().map((call) => call.url)).toEqual([`/worksites/${WS1.id}/attendance/2026-12-04/workers/w1`]));
+  });
+
+  it('tries again after a server error, later; says a refusal on the row and does not send it again', async () => {
+    const start = new Date();
+    clockAt(start);
+    const today = siteDay();
+    answers(today, [entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]);
+    api.onPut(new RegExp('/workers/w1')).replyOnce(503, {}).onPut(new RegExp('/workers/w1')).reply(200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 }), entry('w2', 'Sami Gharbi')]));
+    api.onPut(new RegExp('/workers/w2')).reply(403, { message: 'This day was validated' });
+    await open();
+    await screen.findByText('0 / 2');
+
+    await fireEvent.press(screen.getByLabelText('Sami Gharbi, pas encore pointé'));
+    expect(await screen.findByText("Ce pointage n'est pas modifiable depuis votre compte.")).toBeTruthy();
+    expect(screen.getByLabelText('Sami Gharbi, pas encore pointé')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
+    await waitFor(() => expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(1));
+    expect(screen.getByLabelText('Hedi Jaziri, présent, en attente d’envoi')).toBeTruthy();
+
+    // Before its wait is over, the network coming back sends nothing.
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(1);
+    // Five seconds later, it goes.
+    jest.setSystemTime(new Date(start.getTime() + 5_100));
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
+    expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(2);
+    // The refused one was sent once, never again.
+    expect(api.history.put.filter((call) => call.url?.endsWith('/w2'))).toHaveLength(1);
+  });
+
+  it('never shows nor sends what another account left on the phone', async () => {
+    const today = siteDay();
+    await keep('u2', 'attendance.queue', [tap({ date: today, queuedAt: Date.now(), nextTryAt: Date.now() })]);
+    answers(today, [entry('w1', 'Hedi Jaziri')]);
+    await open();
+    await screen.findByText('0 / 1');
+    expect(screen.queryByText(/en attente d'envoi/)).toBeNull();
+    expect(api.history.put).toHaveLength(0);
+    expect(pendingWrites()).toBe(0);
+  });
+
+  it('corrects a validated day online only', async () => {
+    const today = siteDay();
+    api.onGet(`${BASE}/me/access`).reply(200, grant([...FOREMAN, Permission.TIMESHEET_CORRECT]));
+    api.onGet(`${BASE}/my-worksites`).reply(200, [WS1]);
+    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/${today}`).reply(200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: false, hours: 0 })], '2026-12-05T08:00:00Z'));
+    await open();
+    await screen.findByText(/Touchez une personne pour corriger/);
+
+    await act(async () => goOffline());
+    expect(screen.getByText(/La correction se fait en ligne\./)).toBeTruthy();
+    expect(screen.getByLabelText('Hedi Jaziri, absent').props.accessibilityState).toMatchObject({ disabled: true });
+  });
+});
+
+describe('leaving with taps not sent', () => {
+  function Status() {
+    const { status } = useSession();
+    return <Text>{status}</Text>;
+  }
+
+  it('asks before signing out, then signs out — and tells whose account ended', async () => {
+    renewals.onPost(`${BASE}/auth/logout`).reply(204);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, []);
+    const onEnded = jest.fn();
+    const queries = new QueryClient();
+    await render(
+      <QueryClientProvider client={queries}>
+        <SessionProvider onEnded={onEnded}>
+          <Status />
+          <MenuScreen />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('signed-in');
+    await act(async () => setPendingWrites(2));
+
+    await fireEvent.press(screen.getByText('Se déconnecter'));
+    expect(screen.getByText(/2 pointages ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
+    expect(renewals.history.post.filter((call) => call.url === '/auth/logout')).toHaveLength(0);
+
+    await fireEvent.press(screen.getByText('Se déconnecter quand même'));
+    await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', ME.id));
+  });
+});

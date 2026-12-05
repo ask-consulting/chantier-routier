@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -5,8 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { resetMocks } from '@/test/mocks';
+import { goOnline } from '@/test/network';
 import { forgetWorksite, lastWorksite } from './last-worksite';
 import { attendanceError, dayLabel, readError, reasonError, siteDay } from './model/attendance';
+import { AttendanceQueueProvider } from './offline/queue-provider';
 import { RollCallScreen } from './ui/roll-call-screen';
 
 const mockStore = new Map<string, string>();
@@ -53,8 +56,10 @@ const DAY_URL = `/worksites/${WS1.id}/attendance/${TODAY}`;
 
 let api: MockAdapter;
 let renewals: MockAdapter;
-beforeEach(() => {
+beforeEach(async () => {
   resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
   api = new MockAdapter(apiClient);
   renewals = new MockAdapter(sessionClient);
   mockStore.clear();
@@ -75,7 +80,9 @@ async function open(permissions: Permission[] = FOREMAN, worksites = [WS1]) {
   await render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
-        <RollCallScreen />
+        <AttendanceQueueProvider>
+          <RollCallScreen />
+        </AttendanceQueueProvider>
       </SessionProvider>
     </QueryClientProvider>,
   );
@@ -241,7 +248,9 @@ describe('the roll call, on the API', () => {
     await render(
       <QueryClientProvider client={queries}>
         <SessionProvider>
-          <RollCallScreen />
+          <AttendanceQueueProvider>
+            <RollCallScreen />
+          </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );

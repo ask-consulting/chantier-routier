@@ -91,7 +91,7 @@ describe('the session on this phone', () => {
     await expect(apiClient.get('/worksites')).rejects.toBeInstanceOf(ApiError);
 
     await waitFor(() => expect(probe()).toBe('signed-out||expired'));
-    expect(ended).toHaveBeenCalledWith('expired');
+    expect(ended).toHaveBeenCalledWith('expired', 'u1');
     expect(mockStore.size).toBe(0);
   });
 });
@@ -121,7 +121,7 @@ describe('one end per session', () => {
 
     await waitFor(() => expect(probe()).toBe('signed-out||expired'));
     expect(ended).toHaveBeenCalledTimes(1);
-    expect(ended).toHaveBeenCalledWith('expired');
+    expect(ended).toHaveBeenCalledWith('expired', 'u1');
   });
 });
 

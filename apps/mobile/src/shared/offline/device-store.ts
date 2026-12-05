@@ -1,0 +1,104 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+/**
+ * What the phone keeps for an account so that it works without network.
+ *
+ * - Plain storage (not encrypted), so the least that can do the job: the
+ *   callers store names and states, never an amount, a wage or a phone number.
+ * - Every key carries the account's id: another account on the same phone
+ *   never reads it.
+ * - Kept seven days at most: older is thrown away at start-up and on read.
+ * - Out of the phone's backups: `allowBackup` is off on Android, and iOS keeps
+ *   this storage out of iCloud (`RCTAsyncStorageExcludeFromBackup`).
+ * - Gone when the person signs out or moves to another company.
+ */
+const ROOT = 'chantia.device.';
+export const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+interface Stored<T> {
+  savedAt: number;
+  value: T;
+}
+
+const prefixOf = (accountId: string) => `${ROOT}${accountId}.`;
+
+/**
+ * Accounts whose data was just wiped: a write still in flight for one of
+ * them (a send answered after the sign-out) must not bring it back. Open
+ * again when the account signs in.
+ */
+const closed = new Set<string>();
+
+export function reopen(accountId: string): void {
+  closed.delete(accountId);
+}
+const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
+
+export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {
+  if (closed.has(accountId)) {
+    return;
+  }
+  try {
+    await AsyncStorage.setItem(keyOf(accountId, name), JSON.stringify({ savedAt: now, value } satisfies Stored<T>));
+  } catch {
+    // Not kept: offline, the screen has nothing to show — nothing worse.
+  }
+}
+
+/** What was kept for the account under that name, with when — nothing past seven days. */
+export async function read<T>(accountId: string, name: string, now: number = Date.now()): Promise<Stored<T> | null> {
+  try {
+    const raw = await AsyncStorage.getItem(keyOf(accountId, name));
+    if (!raw) {
+      return null;
+    }
+    const stored = JSON.parse(raw) as Stored<T>;
+    if (typeof stored.savedAt !== 'number' || now - stored.savedAt > MAX_AGE_MS) {
+      await AsyncStorage.removeItem(keyOf(accountId, name));
+      return null;
+    }
+    return stored;
+  } catch {
+    return null;
+  }
+}
+
+export async function forget(accountId: string, name: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(keyOf(accountId, name));
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** Everything kept for the account. */
+export async function forgetAccount(accountId: string): Promise<void> {
+  closed.add(accountId);
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(prefixOf(accountId)));
+    await AsyncStorage.multiRemove(keys);
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** At start-up: whatever was kept more than seven days ago, for any account, goes. */
+export async function forgetExpired(now: number = Date.now()): Promise<void> {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(ROOT));
+    const old: string[] = [];
+    for (const [key, raw] of await AsyncStorage.multiGet(keys)) {
+      try {
+        const stored = raw ? (JSON.parse(raw) as Partial<Stored<unknown>>) : null;
+        if (!stored || typeof stored.savedAt !== 'number' || now - stored.savedAt > MAX_AGE_MS) {
+          old.push(key);
+        }
+      } catch {
+        old.push(key);
+      }
+    }
+    await AsyncStorage.multiRemove(old);
+  } catch {
+    // Nothing to do.
+  }
+}
