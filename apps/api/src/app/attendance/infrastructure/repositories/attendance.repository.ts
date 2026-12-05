@@ -8,6 +8,8 @@ import {
   DayRow,
   RecordRow,
   RosterRow,
+  WorkerDayRow,
+  WorksiteWorker,
 } from '../../domain/ports/attendance.port';
 
 /**
@@ -146,6 +148,39 @@ export class AttendanceRepository implements AttendancePort {
       validatedAt: row.validatedAt,
       validatedById: row.validatedById,
       corrections: row.corrections.map(toCorrection),
+    }));
+  }
+
+  async findWorksiteWorker(worksiteId: string, workerId: string): Promise<WorksiteWorker | null> {
+    const worker = await this.prisma.worker.findFirst({
+      where: {
+        id: workerId,
+        deletedAt: null,
+        OR: [
+          { worksiteWorkers: { some: { worksiteId } } },
+          { taskWorkers: { some: { task: { worksiteId } } } },
+          { timesheets: { some: { worksiteId } } },
+        ],
+      },
+      select: { id: true, name: true, qualification: true },
+    });
+    return worker ? { workerId: worker.id, workerName: worker.name, qualification: worker.qualification } : null;
+  }
+
+  async findWorkerDays(worksiteId: string, workerId: string, first: string, last: string): Promise<WorkerDayRow[]> {
+    const rows = await this.prisma.timesheet.findMany({
+      where: { worksiteId, workerId, date: { gte: asDate(first), lte: asDate(last) } },
+      include: { task: { select: { id: true, label: true } } },
+      orderBy: { date: 'asc' },
+    });
+    return rows.map((row) => ({
+      date: isoDay(row.date),
+      present: row.present,
+      hours: row.hoursWorked.toNumber(),
+      task: row.task ? { id: row.task.id, label: row.task.label } : null,
+      validated: row.validatedAt !== null,
+      payMode: row.payMode as PayMode | null,
+      rate: row.rate === null ? null : Number(row.rate),
     }));
   }
 
