@@ -128,6 +128,7 @@ describe('apiFetch failures', () => {
 describe('apiFetch and the expired session', () => {
   it('refreshes once on a 401, then retries', async () => {
     const refresh = vi.fn(async () => 'jeton-neuf');
+    setAccessToken('jeton-vieux');
     setSessionRefresher(refresh);
     apiMock
       .onGet('/worksites')
@@ -143,6 +144,7 @@ describe('apiFetch and the expired session', () => {
 
   it('gives up after the second 401 instead of looping', async () => {
     const refresh = vi.fn(async () => 'jeton-neuf');
+    setAccessToken('jeton-vieux');
     setSessionRefresher(refresh);
     apiMock.onGet('/worksites').reply(401, { message: 'expiré' });
 
@@ -154,11 +156,35 @@ describe('apiFetch and the expired session', () => {
   });
 
   it('does not retry when the refresh itself comes back empty', async () => {
+    setAccessToken('jeton-vieux');
     setSessionRefresher(vi.fn(async () => null));
     apiMock.onGet('/worksites').reply(401, { message: 'expiré' });
 
     await expect(apiFetch('/worksites')).rejects.toMatchObject({ status: 401 });
     expect(apiMock.history.get).toHaveLength(1);
+  });
+
+  it('does not refresh a request that carried no bearer (#171)', async () => {
+    const refresh = vi.fn(async () => 'jeton-neuf');
+    setSessionRefresher(refresh);
+    apiMock.onGet('/worksites').reply(401, { message: 'expiré' });
+
+    await expect(apiFetch('/worksites')).rejects.toMatchObject({ status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(apiMock.history.get).toHaveLength(1);
+  });
+
+  it('does not refresh where the 401 is the answer itself — a dead invitation (#171)', async () => {
+    const refresh = vi.fn(async () => 'jeton-neuf');
+    setSessionRefresher(refresh);
+    setAccessToken('jeton-vieux');
+    apiMock.onPost('/auth/invitation/preview').reply(401, { message: 'Invalid invitation' });
+    apiMock.onPost('/auth/invitation/code').reply(401, {});
+
+    await expect(apiFetch('/auth/invitation/preview', { method: 'POST', data: { token: 't' } })).rejects.toMatchObject({ status: 401 });
+    await expect(apiFetch('/auth/invitation/code', { method: 'POST', data: { token: 't' } })).rejects.toMatchObject({ status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(apiMock.history.post).toHaveLength(2);
   });
 
   it('does not try to refresh when nothing can refresh', async () => {
