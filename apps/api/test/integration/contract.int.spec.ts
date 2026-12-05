@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import Fastify from 'fastify';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { MAX_FILE_BYTES, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
 import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { ImportContractItemsCommand, ImportContractItemsHandler } from '../../src/app/contract/application/contract-import.handlers';
@@ -208,6 +208,72 @@ describe('the contract schedule, on a real database', () => {
       expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
     }
   });
+
+  /** Sessions of this database waiting on a row lock right now. */
+  async function lockWaits(): Promise<number> {
+    const [row] = await h.base.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM pg_stat_activity WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`;
+    return row?.n ?? 0;
+  }
+
+  it('changes no price under a first entry: the entry waits for the price, or the price is refused — ten times', async () => {
+    const s = await aSchedule();
+
+    for (let round = 0; round < 10; round += 1) {
+      const item = await h.base.contractItem.create({
+        data: {
+          organizationId: s.organizationId,
+          worksiteId: s.worksite.id,
+          number: `9.${round}`,
+          label: `Article 9.${round}`,
+          unit: 'm3',
+          unitPrice: 42_000n,
+          contractQuantity: 1000,
+          position: 10 + round,
+        },
+      });
+      const link = await h.base.taskContractItem.create({
+        data: { organizationId: s.organizationId, taskId: s.task.id, contractItemId: item.id, plannedQuantity: 100 },
+      });
+      const share = { ...s.share, id: link.id, contractItemId: item.id };
+      const finished: string[] = [];
+
+      // A list written on another task holds the item a moment, as replaceShares does.
+      let release!: () => void;
+      let holding = false;
+      const held = h.base.$transaction(
+        async (other) => {
+          await other.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${item.id}::uuid FOR SHARE`;
+          holding = true;
+          await new Promise<void>((resolve) => (release = resolve));
+        },
+        { timeout: 20_000 },
+      );
+      await vi.waitFor(() => expect(holding).toBe(true));
+
+      const price = s.as(() => repository.updateItem(s.organizationId, item.id, { unitPrice: 50_000 }, true)).then((updated) => {
+        finished.push('price');
+        return updated;
+      });
+      await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
+      const recorded = s.as(() => repository.recordQuantity(s.organizationId, share, entry, randomUUID())).then(() => {
+        finished.push('entry');
+      });
+      // The entry goes as far as it may: to its end, or to a lock.
+      await vi.waitFor(async () => expect(finished.includes('entry') || (await lockWaits()) >= 2).toBe(true));
+      release();
+      await held;
+      const [updated] = await Promise.all([price, recorded]);
+
+      const stored = await h.base.contractItem.findUniqueOrThrow({ where: { id: item.id } });
+      if (updated === null) {
+        expect(stored.unitPrice).toBe(42_000n);
+      } else {
+        // Changed: then before any entry — the entry waited for it.
+        expect(finished).toEqual(['price', 'entry']);
+        expect(stored.unitPrice).toBe(50_000n);
+      }
+    }
+  }, 60_000);
 
   describe('an import, through its controller, a real file and a real request', () => {
     const app = Fastify();
