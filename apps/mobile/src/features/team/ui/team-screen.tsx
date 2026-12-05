@@ -2,10 +2,10 @@ import { router } from 'expo-router';
 import { ChevronRight, CircleCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { PRESENT_THIS_MORNING, TEAM, TEAM_WORKSITE } from '@/demo';
+import { PRESENT_THIS_MORNING, TEAM, TEAM_WORKSITE } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
-import { AppText, Avatar, Button, Card, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Button, Card, PreviewBanner, Screen } from '@/shared/ui/kit';
 import { toggled } from '@/shared/lib/sets';
 import { markAll } from '../model/team';
 
@@ -25,7 +25,7 @@ export function TeamScreen() {
 
   return (
     <Screen>
-      <DemoNotice>Exemple : l&apos;équipe est fictive et le pointage n&apos;est pas enregistré.</DemoNotice>
+      <PreviewBanner>L&apos;équipe est fictive et le pointage n&apos;est pas enregistré.</PreviewBanner>
       <Card style={{ padding: space.lg, gap: space.md }}>
         <View style={styles.between}>
           <View>

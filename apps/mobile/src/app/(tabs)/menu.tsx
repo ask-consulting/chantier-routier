@@ -1,10 +1,10 @@
 import { Bell, BrickWall, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
-import { ME } from '@/demo';
+import { useSession } from '@/features/session/session-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
-import { AppText, Avatar, Badge, Card, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 
 /**
  * The « Menu » tab: who you are, every other section as a tile, the settings.
@@ -24,13 +24,17 @@ const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] 
 export default function MenuScreen() {
   const colors = useColors();
   const scheme = useColorScheme();
+  const { user, signOut } = useSession();
+  const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>
       <Card style={styles.me}>
-        <Avatar name={ME.name} tone={ME.tone} size="lg" decorative />
-        <View>
-          <AppText variant="title">{ME.name}</AppText>
-          <AppText variant="muted">{ME.role} · exemple</AppText>
+        <Avatar name={name} tone="info" size="lg" decorative />
+        <View style={{ flexShrink: 1 }}>
+          <AppText variant="title">{name}</AppText>
+          <AppText variant="muted" numberOfLines={1}>
+            {user?.email ?? ''}
+          </AppText>
         </View>
       </Card>
       <View style={styles.grid}>
@@ -60,6 +64,10 @@ export default function MenuScreen() {
           <AppText>{scheme === 'dark' ? 'Sombre' : 'Clair'}, comme le téléphone</AppText>
         </View>
       </Card>
+      {/* Everything of the session leaves this phone, even offline. */}
+      <Button variant="secondary" onPress={() => void signOut()}>
+        Se déconnecter
+      </Button>
     </Screen>
   );
 }

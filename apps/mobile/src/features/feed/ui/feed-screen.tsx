@@ -2,11 +2,11 @@ import { router } from 'expo-router';
 import { Camera, Receipt, UserCheck, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { ME, POSTS, WORKSITES } from '@/demo';
+import { ME, POSTS, WORKSITES } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { toneFor } from '@/shared/lib/format';
-import { AppText, Avatar, Card, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Card, PreviewBanner, Screen } from '@/shared/ui/kit';
 import { toggled } from '@/shared/lib/sets';
 import { postsFor } from '../model/feed';
 import { PostCard } from './post-card';
@@ -27,7 +27,7 @@ export function FeedScreen() {
 
   return (
     <Screen>
-      <DemoNotice>Exemple : ces publications sont fictives, en attendant l&apos;API.</DemoNotice>
+      <PreviewBanner>Ces publications sont fictives, en attendant l&apos;API.</PreviewBanner>
 
       <Card>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bubbles}>

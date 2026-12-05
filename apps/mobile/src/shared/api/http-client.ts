@@ -15,6 +15,13 @@ export class NetworkError extends Error {
   }
 }
 
+/**
+ * The calls that open a session or need none — signing in, the demo, an
+ * invitation: no token sent, and a 401 there is the answer (a wrong
+ * password, a dead link), never a reason to renew or to end a session.
+ */
+const PUBLIC_AUTH = /^\/auth\/(login|demo|accept-invitation|invitation\/)/;
+
 /** Marks a request that already went through one renew-and-retry. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
@@ -45,10 +52,11 @@ function tokensOf(data: unknown): SessionTokens {
 }
 
 /**
- * The client every screen uses, and the bare one the session renews with.
- * Built from a base URL so that tests give their own.
+ * The client every screen uses, and the bare one the session renews with —
+ * returned as `session` so that tests can answer for it too. Built from a
+ * base URL so that tests give their own.
  */
-export function createApiClient(baseURL: string): AxiosInstance {
+export function createApiClients(baseURL: string): { client: AxiosInstance; session: AxiosInstance } {
   // The session's own calls: no token, no retry — they are the retry.
   const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS });
   configureSession({
@@ -75,7 +83,7 @@ export function createApiClient(baseURL: string): AxiosInstance {
     if (config.data === undefined && !config.headers.has('Content-Type')) {
       config.headers.setContentType(null);
     }
-    const token = await freshAccessToken();
+    const token = PUBLIC_AUTH.test(config.url ?? '') ? null : await freshAccessToken();
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }
@@ -91,7 +99,7 @@ export function createApiClient(baseURL: string): AxiosInstance {
         return Promise.reject(toAppError(error));
       }
       const original = error.config as RetriableConfig | undefined;
-      if (!original || original._retried) {
+      if (!original || original._retried || PUBLIC_AUTH.test(original.url ?? '')) {
         return Promise.reject(toAppError(error));
       }
       const renewed = await renewSession();
@@ -104,8 +112,15 @@ export function createApiClient(baseURL: string): AxiosInstance {
     },
   );
 
-  return client;
+  return { client, session: bare };
 }
 
-/** The app's client, on the API of this build. */
-export const apiClient = createApiClient(resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__));
+/** The screens' client, built alone (tests). */
+export function createApiClient(baseURL: string): AxiosInstance {
+  return createApiClients(baseURL).client;
+}
+
+/** The app's clients, on the API of this build. */
+export const { client: apiClient, session: sessionClient } = createApiClients(
+  resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__),
+);

@@ -246,7 +246,32 @@ export function ProgressBar({ value, color, track }: { value: number; color: str
   );
 }
 
-/** « Exemple : … » — every screen without an API says so, at the top. */
-export function DemoNotice({ children }: { children: ReactNode }) {
-  return <AppText variant="small">{children}</AppText>;
+/** The words of the preview banner: the same on every screen, so that nobody reads past it. */
+export const PREVIEW_TITLE = 'Aperçu — données fictives';
+
+/**
+ * At the top of every business screen not yet wired to the API: a real
+ * account must never take a made-up figure for its own. Removed screen by
+ * screen as each is wired. `children` says what this screen does not do yet.
+ */
+export function PreviewBanner({ children }: { children?: ReactNode }) {
+  const colors = useColors();
+  return (
+    <View
+      accessibilityRole="alert"
+      accessibilityLabel={PREVIEW_TITLE}
+      testID="preview-banner"
+      style={{
+        backgroundColor: colors.signalSubtle,
+        borderColor: colors.signal,
+        borderWidth: 1,
+        borderRadius: radius.control,
+        padding: space.sm,
+        gap: 2,
+      }}
+    >
+      <Text style={{ color: colors.signalOnSubtle, fontSize: text.sm, fontWeight: '700' }}>{PREVIEW_TITLE}</Text>
+      {children ? <Text style={{ color: colors.signalOnSubtle, fontSize: text.xs }}>{children}</Text> : null}
+    </View>
+  );
 }

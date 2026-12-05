@@ -2,7 +2,7 @@ import { router, Tabs } from 'expo-router';
 import { Bell, HardHat, House, LayoutGrid, Plus, Users } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NOTIFICATIONS } from '@/demo';
+import { NOTIFICATIONS } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { unreadCount } from '@/features/notifications/model/notifications';
 

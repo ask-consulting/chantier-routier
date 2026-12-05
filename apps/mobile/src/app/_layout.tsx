@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { dark, light } from '@/shared/theme/tokens';
 
 /**
@@ -29,7 +30,32 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack>
+      <SessionProvider>
+        <Screens />
+      </SessionProvider>
+    </ThemeProvider>
+  );
+}
+
+/**
+ * Signed in, the app; signed out, the sign-in screen alone. The guards are
+ * the session's: when it ends — signed out, expired, revoked — the protected
+ * screens leave the navigation, history included, and nothing of the
+ * previous account stays one « back » away.
+ */
+function Screens() {
+  const { status } = useSession();
+  if (status === 'loading') {
+    // The splash screen stays until the stored session is known.
+    return null;
+  }
+  const signedIn = status === 'signed-in';
+  return (
+    <Stack>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
@@ -48,7 +74,7 @@ export default function RootLayout() {
             headerShown: false,
           }}
         />
-      </Stack>
-    </ThemeProvider>
+      </Stack.Protected>
+    </Stack>
   );
 }

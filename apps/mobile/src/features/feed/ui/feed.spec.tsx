@@ -21,7 +21,8 @@ describe('validateDraft', () => {
 describe('FeedScreen', () => {
   it('says the posts are an example, and shows every kind', async () => {
     await render(<FeedScreen />);
-    expect(screen.getByText(/Exemple : ces publications sont fictives/)).toBeTruthy();
+    expect(screen.getByText('Aperçu — données fictives')).toBeTruthy();
+    expect(screen.getByText(/Ces publications sont fictives/)).toBeTruthy();
     expect(screen.getByText('Photo : Couche de base, PK 12')).toBeTruthy();
     expect(screen.getByText('14 / 16')).toBeTruthy();
     expect(screen.getByText('Pose des bordures : 3 jours de retard')).toBeTruthy();

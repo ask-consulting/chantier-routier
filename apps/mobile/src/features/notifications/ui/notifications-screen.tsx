@@ -1,11 +1,11 @@
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { NOTIFICATIONS, type DemoNotification } from '@/demo';
+import { NOTIFICATIONS, type DemoNotification } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { relativeTime } from '@/shared/lib/format';
-import { AppText, Avatar, Card, Chip, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Card, Chip, PreviewBanner, Screen } from '@/shared/ui/kit';
 import {
   FILTER_LABELS,
   filterNotifications,
@@ -60,7 +60,7 @@ export function NotificationsScreen() {
       {/* « Tout lu » on its own line: beside three chips it ran off a 360 px screen. */}
       <View style={styles.bar}>
         <View style={{ flex: 1 }}>
-          <DemoNotice>Exemple : ces notifications sont fictives.</DemoNotice>
+          <PreviewBanner>Ces notifications sont fictives.</PreviewBanner>
         </View>
         <Pressable
           accessibilityRole="button"
