@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { earliestPeriodEnd, keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, PERIOD_FLOOR, proposedQuantity } from './measurement-rules';
+import { MeasurementStatus } from '../enums/measurement.enums';
+import { earliestPeriodEnd, keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, PERIOD_FLOOR, proposedQuantity, visibleStatuses } from './measurement-rules';
 
 describe('measurement rules', () => {
   it('proposes what is done to the end, less what signed statements kept — to the thousandth', () => {
@@ -45,5 +46,12 @@ describe('measurement rules', () => {
     expect(earliestPeriodEnd('0001-01-01')).toBe(PERIOD_FLOOR);
     expect(earliestPeriodEnd('1999-12-31')).toBe(PERIOD_FLOOR);
     expect(PERIOD_FLOOR).toBe('2000-01-01');
+  });
+});
+
+describe('the statements a caller reads', () => {
+  it('shows an outside party what was submitted to it and what was signed, never a draft', () => {
+    expect(visibleStatuses(true)).toEqual([MeasurementStatus.SUBMITTED, MeasurementStatus.SIGNED]);
+    expect(visibleStatuses(false)).toEqual([MeasurementStatus.DRAFT, MeasurementStatus.SUBMITTED, MeasurementStatus.SIGNED]);
   });
 });

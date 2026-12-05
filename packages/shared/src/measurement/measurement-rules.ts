@@ -3,6 +3,8 @@
  * so the API and the screens agree. Quantities are kept to the thousandth.
  */
 
+import { MeasurementStatus } from '../enums/measurement.enums';
+
 const thousandths = (value: number): number => Math.round(value * 1000);
 const fromThousandths = (value: number): number => value / 1000;
 
@@ -50,4 +52,15 @@ export const PERIOD_FLOOR = '2000-01-01';
 /** The earliest day a statement may end: the worksite's start, never before `PERIOD_FLOOR`. */
 export function earliestPeriodEnd(worksiteStart: string | null): string {
   return worksiteStart !== null && worksiteStart > PERIOD_FLOOR ? worksiteStart : PERIOD_FLOOR;
+}
+
+/**
+ * The statements an outside party reads: those submitted to the client's
+ * side, and those signed — never a draft, the company's work in progress.
+ */
+export const OUTSIDE_PARTY_STATUSES: readonly MeasurementStatus[] = [MeasurementStatus.SUBMITTED, MeasurementStatus.SIGNED];
+
+/** The statuses a caller reads: all of them for the company's staff, the outside party's for an outside party. */
+export function visibleStatuses(external: boolean): readonly MeasurementStatus[] {
+  return external ? OUTSIDE_PARTY_STATUSES : [MeasurementStatus.DRAFT, ...OUTSIDE_PARTY_STATUSES];
 }

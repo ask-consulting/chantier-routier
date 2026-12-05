@@ -72,3 +72,17 @@ export class SignatureNotAllowedException extends DomainException {
     super(message, [{ field: 'signature', code: 'form.errors.signatureNotAllowed', message }]);
   }
 }
+
+/**
+ * A submitted statement goes back to draft by the company — its staff, with
+ * measurement:manage — or by the engineer who refuses it. Each by its own
+ * way, never the other's.
+ */
+export class MeasurementReturnNotAllowedException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    const message = 'This account cannot send the statement back this way';
+    super(message, [{ field: 'status', code: 'form.errors.measurementReturnNotAllowed', message }]);
+  }
+}

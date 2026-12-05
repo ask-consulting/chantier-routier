@@ -39,6 +39,10 @@ export interface IMeasurementStatement {
   recordedByLabel: string | null;
   /** The reason it was last taken back to draft. */
   returnReason: string | null;
+  /** Who sent it back to draft, the last time: a name, or null when nobody was recorded. */
+  returnedByLabel: string | null;
+  /** True when the engineer refused it; false when the company took it back. */
+  returnedByEngineer: boolean;
   /** In the list, absent; read one by one. */
   lines?: IMeasurementLine[];
 }

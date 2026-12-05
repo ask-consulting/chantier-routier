@@ -1,4 +1,4 @@
-import type { IMeasurementStatement } from '@chantia/shared';
+import type { IMeasurementStatement, MeasurementStatus } from '@chantia/shared';
 
 export const MEASUREMENT_PORT = Symbol('MeasurementPort');
 
@@ -22,9 +22,10 @@ export interface OfflineSignatureData {
  * checked under it.
  */
 export interface MeasurementPort {
-  list(worksiteId: string): Promise<IMeasurementStatement[]>;
-  /** With its lines: live proposals in a draft, as stored once submitted. */
-  find(id: string): Promise<IMeasurementStatement | null>;
+  /** Those in one of the statuses given: the caller's own view (`visibleStatuses`). */
+  list(worksiteId: string, statuses: readonly MeasurementStatus[]): Promise<IMeasurementStatement[]>;
+  /** With its lines: live proposals in a draft, as stored once submitted. Null outside the statuses given. */
+  find(id: string, statuses: readonly MeasurementStatus[]): Promise<IMeasurementStatement | null>;
   create(organizationId: string, worksiteId: string, periodEnd: string, writer: Writer): Promise<IMeasurementStatement>;
   adjustLine(
     organizationId: string,
@@ -36,7 +37,15 @@ export interface MeasurementPort {
   resetLine(organizationId: string, id: string, contractItemId: string, version: number): Promise<IMeasurementStatement>;
   deleteDraft(organizationId: string, id: string, version: number): Promise<void>;
   submit(organizationId: string, id: string, version: number): Promise<IMeasurementStatement>;
-  takeBack(organizationId: string, id: string, version: number, reason: string): Promise<IMeasurementStatement>;
+  /** Back to draft with the reason, and who sent it back: the company, or the engineer refusing it. */
+  takeBack(
+    organizationId: string,
+    id: string,
+    version: number,
+    data: { reason: string; returner: Writer; byEngineer: boolean },
+  ): Promise<IMeasurementStatement>;
+  /** The engineer's own signature, from the outside party's account. */
+  signExternal(organizationId: string, id: string, version: number, signer: Writer): Promise<IMeasurementStatement>;
   signOffline(
     organizationId: string,
     id: string,

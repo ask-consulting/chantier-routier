@@ -10,6 +10,7 @@ import {
   earliestPeriodEnd,
   proposedQuantity,
   SignatureMode,
+  visibleStatuses,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
@@ -173,6 +174,8 @@ function toStatement(row: StatementRow, lines?: IMeasurementLine[]): IMeasuremen
     signatureReason: row.signatureReason,
     recordedByLabel: row.signatureMode === SignatureMode.OFFLINE ? row.signedByLabel : null,
     returnReason: row.returnReason,
+    returnedByLabel: row.returnerLabel,
+    returnedByEngineer: row.engineerReturn,
     ...(lines ? { lines } : {}),
   };
 }
@@ -181,13 +184,16 @@ function toStatement(row: StatementRow, lines?: IMeasurementLine[]): IMeasuremen
 export class MeasurementRepository implements MeasurementPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
-  async list(worksiteId: string): Promise<IMeasurementStatement[]> {
-    const rows = await this.prisma.measurementStatement.findMany({ where: { worksiteId }, orderBy: { number: 'desc' } });
+  async list(worksiteId: string, statuses: readonly MeasurementStatus[]): Promise<IMeasurementStatement[]> {
+    const rows = await this.prisma.measurementStatement.findMany({
+      where: { worksiteId, status: { in: [...statuses] } },
+      orderBy: { number: 'desc' },
+    });
     return rows.map((row) => toStatement(row));
   }
 
-  async find(id: string): Promise<IMeasurementStatement | null> {
-    const row = await this.prisma.measurementStatement.findFirst({ where: { id } });
+  async find(id: string, statuses: readonly MeasurementStatus[]): Promise<IMeasurementStatement | null> {
+    const row = await this.prisma.measurementStatement.findFirst({ where: { id, status: { in: [...statuses] } } });
     return row ? this.read(this.prisma, row) : null;
   }
 
@@ -251,6 +257,8 @@ export class MeasurementRepository implements MeasurementPort {
   /**
    * Opens a write on a statement: its worksite locked, then itself; the
    * version the caller read, and a status the write fits, checked under them.
+   * A statement the caller does not read (`visible`) is not found: an
+   * outside party learns nothing of a draft.
    */
   private async write<T>(
     organizationId: string,
@@ -258,6 +266,7 @@ export class MeasurementRepository implements MeasurementPort {
     version: number,
     status: MeasurementStatus,
     change: (tx: TenantTransaction, row: StatementRow) => Promise<T>,
+    visible: readonly MeasurementStatus[] = visibleStatuses(false),
   ): Promise<T> {
     const known = await this.prisma.measurementStatement.findFirst({ where: { id }, select: { worksiteId: true } });
     if (!known) {
@@ -269,7 +278,7 @@ export class MeasurementRepository implements MeasurementPort {
       }
       await lockStatement(tx, organizationId, id);
       const row = await tx.measurementStatement.findFirst({ where: { id } });
-      if (!row) {
+      if (!row || !visible.includes(row.status as MeasurementStatus)) {
         throw new ResourceNotFoundException('MeasurementStatement', id);
       }
       if (row.version !== version) {
@@ -363,15 +372,46 @@ export class MeasurementRepository implements MeasurementPort {
     });
   }
 
-  /** Back to draft, with the reason: the adjusted lines stay, the others follow the entries again. */
-  takeBack(organizationId: string, id: string, version: number, reason: string): Promise<IMeasurementStatement> {
+  /**
+   * Back to draft, with the reason and who sent it back: the adjusted lines
+   * stay, the others follow the entries again.
+   */
+  takeBack(
+    organizationId: string,
+    id: string,
+    version: number,
+    data: { reason: string; returner: Writer; byEngineer: boolean },
+  ): Promise<IMeasurementStatement> {
     return this.write(organizationId, id, version, MeasurementStatus.SUBMITTED, async (tx) => {
       await tx.measurementLine.deleteMany({ where: { statementId: id, note: null } });
       return this.read(
         tx,
-        await this.bump(tx, id, { status: MeasurementStatus.DRAFT, submittedAt: null, returnReason: reason }),
+        await this.bump(tx, id, {
+          status: MeasurementStatus.DRAFT,
+          submittedAt: null,
+          returnReason: data.reason,
+          returnerId: data.returner.id,
+          returnerLabel: data.returner.label,
+          engineerReturn: data.byEngineer,
+        }),
       );
-    });
+    }, visibleStatuses(data.byEngineer));
+  }
+
+  signExternal(organizationId: string, id: string, version: number, signer: Writer): Promise<IMeasurementStatement> {
+    return this.write(organizationId, id, version, MeasurementStatus.SUBMITTED, async (tx) =>
+      this.read(
+        tx,
+        await this.bump(tx, id, {
+          status: MeasurementStatus.SIGNED,
+          signedAt: new Date(),
+          signatureMode: SignatureMode.EXTERNAL,
+          signedById: signer.id,
+          signedByLabel: signer.label,
+        }),
+      ),
+      visibleStatuses(true),
+    );
   }
 
   signOffline(

@@ -1,10 +1,14 @@
 import { Inject, Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IMeasurementStatement, UserRole } from '@chantia/shared';
+import { ExternalRole, IMeasurementStatement, UserRole, visibleStatuses } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { OfflineSignatureNotAllowedException, SignatureNotAllowedException } from '../domain/measurement.exceptions';
+import {
+  MeasurementReturnNotAllowedException,
+  OfflineSignatureNotAllowedException,
+  SignatureNotAllowedException,
+} from '../domain/measurement.exceptions';
 import { MEASUREMENT_PORT, MeasurementPort } from '../domain/measurement.port';
 import {
   AdjustMeasurementLineCommand,
@@ -16,17 +20,21 @@ import {
   ResetMeasurementLineCommand,
   ReturnMeasurementStatementCommand,
   SignMeasurementStatementCommand,
+  type Signer,
   SubmitMeasurementStatementCommand,
 } from './measurement.messages';
 
 const clean = (text: string): string => text.trim();
 
+/** The engineer, for the client: an outside party's account in the engineer's role — never the company's staff. */
+const isEngineer = (caller: Signer): boolean => caller.external && caller.externalRole === ExternalRole.ENGINEER;
+
 @QueryHandler(GetMeasurementStatementsQuery)
 export class GetMeasurementStatementsHandler implements IQueryHandler<GetMeasurementStatementsQuery> {
   constructor(@Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort) {}
 
-  execute({ worksiteId }: GetMeasurementStatementsQuery): Promise<IMeasurementStatement[]> {
-    return this.statements.list(worksiteId);
+  execute({ worksiteId, external }: GetMeasurementStatementsQuery): Promise<IMeasurementStatement[]> {
+    return this.statements.list(worksiteId, visibleStatuses(external));
   }
 }
 
@@ -40,8 +48,8 @@ export class GetMeasurementStatementsHandler implements IQueryHandler<GetMeasure
 export class GetMeasurementStatementHandler implements IQueryHandler<GetMeasurementStatementQuery> {
   constructor(@Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort) {}
 
-  async execute({ id }: GetMeasurementStatementQuery): Promise<IMeasurementStatement> {
-    const statement = await this.statements.find(id);
+  async execute({ id, external }: GetMeasurementStatementQuery): Promise<IMeasurementStatement> {
+    const statement = await this.statements.find(id, visibleStatuses(external));
     if (!statement) {
       throw new ResourceNotFoundException('MeasurementStatement', id);
     }
@@ -98,25 +106,56 @@ export class SubmitMeasurementStatementHandler implements ICommandHandler<Submit
   }
 }
 
+/**
+ * Back to draft, named: the company's staff take it back, the engineer
+ * refuses it. Neither goes the other's way — an outside party is never the
+ * company, and the company never speaks for the engineer.
+ */
 @CommandHandler(ReturnMeasurementStatementCommand)
 export class ReturnMeasurementStatementHandler implements ICommandHandler<ReturnMeasurementStatementCommand> {
-  constructor(@Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort) {}
+  constructor(
+    @Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
 
-  execute({ organizationId, id, version, reason }: ReturnMeasurementStatementCommand): Promise<IMeasurementStatement> {
-    return this.statements.takeBack(organizationId, id, version, clean(reason));
+  async execute({ organizationId, id, version, reason, returner, by }: ReturnMeasurementStatementCommand): Promise<IMeasurementStatement> {
+    const byEngineer = by === 'engineer';
+    if (byEngineer ? !isEngineer(returner) : returner.external) {
+      throw new MeasurementReturnNotAllowedException();
+    }
+    return this.statements.takeBack(organizationId, id, version, {
+      reason: clean(reason),
+      returner: await namedAuthor(this.accounts, returner.id),
+      byEngineer,
+    });
   }
 }
 
 /**
- * The engineer's signature, for the client. Never the company's staff: a
- * statement its own people signed would not be agreed by anyone — so staff
- * are refused whatever a profile gives them. The engineer's own account
- * signs from the outside-party release on; until then, nobody signs here.
+ * The engineer's signature, for the client: an outside party's own account
+ * in the engineer's role, holding measurement:sign on this worksite (the
+ * route's guard). Never the company's staff: a statement its own people
+ * signed would not be agreed by anyone — so staff are refused whatever a
+ * profile gives them, and so is any other outside role.
  */
 @CommandHandler(SignMeasurementStatementCommand)
 export class SignMeasurementStatementHandler implements ICommandHandler<SignMeasurementStatementCommand> {
-  execute(_command: SignMeasurementStatementCommand): Promise<IMeasurementStatement> {
-    return Promise.reject(new SignatureNotAllowedException());
+  private readonly logger = new Logger('MeasurementSignature');
+
+  constructor(
+    @Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
+
+  async execute({ organizationId, id, version, signer }: SignMeasurementStatementCommand): Promise<IMeasurementStatement> {
+    if (!isEngineer(signer)) {
+      throw new SignatureNotAllowedException();
+    }
+    const signed = await this.statements.signExternal(organizationId, id, version, await namedAuthor(this.accounts, signer.id));
+    this.logger.log(
+      `signed by the engineer: organization=${organizationId} worksite=${signed.worksiteId} statement=${signed.id} number=${signed.number} by=${signer.id}`,
+    );
+    return signed;
   }
 }
 
