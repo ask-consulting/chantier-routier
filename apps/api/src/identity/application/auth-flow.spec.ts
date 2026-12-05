@@ -88,6 +88,17 @@ class InMemoryUsers implements UserRepositoryPort {
     return [...this.rows.values()].find((u) => u.email === email) ?? null;
   }
 
+  /** The person behind an address, in any company: here, an account's person id. */
+  async findPersonIdByEmail(email: string): Promise<string | null> {
+    return [...this.rows.values()].find((u) => u.email === email)?.personId ?? null;
+  }
+
+  /** A second account for a known person: kept as given (the typed name is what is shown). */
+  async addAccount(user: User): Promise<User> {
+    this.rows.set(user.id, user);
+    return user;
+  }
+
   /** As the repository: a usable account first, else the person's first one. */
   async findSignInAccount(email: string): Promise<User | null> {
     const mine = [...this.rows.values()].filter((u) => u.email === email);
