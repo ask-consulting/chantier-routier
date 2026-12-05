@@ -382,4 +382,11 @@ describe('measurement statements, on a real database', () => {
     const first = await s.as(() => statements.create(s.organizationId, bare.id, '2000-01-01', s.writer));
     expect(first).toMatchObject({ periodStart: '2000-01-01', periodEnd: '2000-01-01' });
   });
+
+  it('keeps the purge door the demo’s alone in the function the database runs', async () => {
+    const [{ definition }] = await h.base.$queryRaw<{ definition: string }[]>`
+      SELECT pg_get_functiondef('public.purging_organization(uuid)'::regprocedure) AS definition`;
+    expect(definition.toLowerCase()).toContain(`org = '${DEMO_ORGANIZATION_ID}'::uuid`);
+    expect(definition).toContain('chantia.purge_org');
+  });
 });
