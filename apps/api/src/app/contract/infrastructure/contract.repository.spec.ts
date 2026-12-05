@@ -10,6 +10,7 @@ import {
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ContractRepository } from './contract.repository';
 
 const decimal = (value: number) => new Prisma.Decimal(value);
@@ -206,7 +207,9 @@ describe('ContractRepository', () => {
     vi.clearAllMocks();
     let moving = 0;
     tx.taskContractItem.findMany.mockImplementation(async () => [{ taskId: `t-${(moving += 1)}` }]);
-    await expect(repository.updateItem('org-1', 'ci-1', { label: 'x' }, false)).rejects.toThrow();
+    await expect(repository.updateItem('org-1', 'ci-1', { label: 'x' }, false)).rejects.toBeInstanceOf(StaleEditException);
+    // Every round read its tasks twice: three rounds, then the 409.
+    expect(tx.taskContractItem.findMany).toHaveBeenCalledTimes(6);
     expect(tx.contractItem.updateMany).not.toHaveBeenCalled();
     tx.taskContractItem.findMany.mockReset().mockResolvedValue([]);
   });

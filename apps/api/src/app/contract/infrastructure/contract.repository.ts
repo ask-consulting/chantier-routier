@@ -16,6 +16,7 @@ import {
   IContractImportLine,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   ContractItemNumberTakenException,
@@ -57,7 +58,10 @@ async function isCompleted(
  * takes its locks in one order: the worksite (shared, `isCompleted`), then
  * its tasks (by id), then the item — so that two of them never wait on each
  * other in a circle. A write may skip a link of the chain, never go back up
- * it. Raw SQL: the company is named here too.
+ * it. Off the chain, before it: a quantity entry, locked first by its
+ * correction alone. Harmless while no other write locks an entry; a new one
+ * that does must take it first too, never in the middle of the chain. Raw
+ * SQL: the company is named here too.
  */
 async function lockTask(tx: Pick<TenantTransaction, '$queryRaw'>, organizationId: string, taskId: string): Promise<void> {
   await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${taskId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
@@ -349,8 +353,12 @@ export class ContractRepository implements ContractPort {
         const written = await this.clashing(() => this.prisma.$transaction((tx) => this.writeItem(tx, organizationId, id, data, frozenOnceMeasured)));
         return written ? this.findItem(id) : null;
       } catch (error) {
-        if (!(error instanceof TasksMoved) || round >= ITEM_WRITE_ROUNDS) {
+        if (!(error instanceof TasksMoved)) {
           throw error;
+        }
+        // Its tasks keep moving: the person reloads and tries again, a 409 — not a 500.
+        if (round >= ITEM_WRITE_ROUNDS) {
+          throw new StaleEditException('ContractItem');
         }
       }
     }
