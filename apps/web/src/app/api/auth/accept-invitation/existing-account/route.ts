@@ -1,0 +1,31 @@
+import { NextResponse } from 'next/server';
+import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
+import { setRefreshToken } from '@/shared/api/session-cookie';
+
+/**
+ * Joins a company from its invitation with the password the person already
+ * has (PR 2b), and opens the session — as accepting with a new one does. The
+ * language stays the person's own: their account elsewhere already set it.
+ */
+export async function POST(request: Request): Promise<NextResponse> {
+  const payload = (await request.json()) as { token: string; email: string; password: string };
+
+  try {
+    const session = await callApi<AuthSession>('/auth/accept-invitation/existing-account', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
+    return NextResponse.json({
+      accessToken: session.accessToken,
+      expiresIn: session.expiresIn,
+      user: session.user,
+      currency: session.currency,
+    });
+  } catch (error) {
+    if (error instanceof ApiCallError) {
+      return NextResponse.json(error.body, { status: error.status });
+    }
+    throw error;
+  }
+}
