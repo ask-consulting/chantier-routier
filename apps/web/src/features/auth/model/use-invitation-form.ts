@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { IInvitationPreview } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { previewInvitation } from '../api/auth.api';
+import { previewInvitation, requestInvitationCode } from '../api/auth.api';
 import { useSession } from './session-provider';
 
 /** The minimum the API enforces. Quoted only to fill the rule message. */
@@ -25,7 +25,7 @@ export const MIN_PASSWORD_LENGTH = 10;
  */
 export type InvitationError =
   | { kind: 'passwordRule'; code: string }
-  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' };
+  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' };
 
 /**
  * The two ways in (PR 2b): choosing a password, or using the one already
@@ -44,6 +44,9 @@ export type InvitationMode = 'new' | 'existing';
 export function useInvitationForm(token: string) {
   const { acceptInvitation, acceptInvitationWithExistingAccount } = useSession();
   const [mode, setMode] = useState<InvitationMode>('new');
+  /** The code sent to the invited address (#126), as typed. */
+  const [code, setCode] = useState('');
+  const [codeRequest, setCodeRequest] = useState<'idle' | 'sending' | 'sent'>('idle');
 
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -73,6 +76,20 @@ export function useInvitationForm(token: string) {
     };
   }, [token]);
 
+  /**
+   * « Send me the code » (#126). The answer says nothing — sent or not, the
+   * API answers alike — so the page only says where to look. Asking again is
+   * allowed: the API keeps its own limits.
+   */
+  async function requestCode(): Promise<void> {
+    setCodeRequest('sending');
+    try {
+      await requestInvitationCode(token);
+    } finally {
+      setCodeRequest('sent');
+    }
+  }
+
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     if (mode === 'existing') {
@@ -83,9 +100,9 @@ export function useInvitationForm(token: string) {
       setPending(true);
       try {
         // The invitation's own address, sent back: attempts are counted against it.
-        await acceptInvitationWithExistingAccount(token, preview.email, password);
+        await acceptInvitationWithExistingAccount(token, code.trim(), preview.email, password);
       } catch (caught) {
-        setErrors(toExistingErrors(caught));
+        setErrors(codeRefused(caught) ?? toExistingErrors(caught));
         setPending(false);
       }
       return;
@@ -98,9 +115,9 @@ export function useInvitationForm(token: string) {
     setErrors([]);
     setPending(true);
     try {
-      await acceptInvitation(token, password);
+      await acceptInvitation(token, code.trim(), password);
     } catch (caught) {
-      setErrors(toErrors(caught));
+      setErrors(codeRefused(caught) ?? toErrors(caught));
       setPending(false);
     }
   }
@@ -109,6 +126,10 @@ export function useInvitationForm(token: string) {
     preview,
     invalid,
     mode,
+    code,
+    setCode,
+    codeRequest,
+    requestCode,
     setMode: (next: InvitationMode) => {
       setMode(next);
       setErrors([]);
@@ -147,4 +168,11 @@ function toExistingErrors(caught: unknown): InvitationError[] {
     return [{ kind: 'form', key: 'disabled' }];
   }
   return [{ kind: 'form', key: 'existingRefused' }];
+}
+
+/** The code refused — wrong, expired or spent (#126): said on its own, whichever way in. */
+function codeRefused(caught: unknown): InvitationError[] | null {
+  return caught instanceof ApiError && caught.fields?.some((field) => field.code === 'invitation.errors.code')
+    ? [{ kind: 'form', key: 'codeRefused' }]
+    : null;
 }
