@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { CreateEquipmentCommand } from './commands/create-equipment.command';
 import { CreateEquipmentHandler } from './commands/create-equipment.handler';
 import { DeleteEquipmentCommand } from './commands/delete-equipment.command';
@@ -216,6 +217,40 @@ describe('UpdateEquipmentHandler', () => {
         new UpdateEquipmentCommand('nope', {}, true),
       ),
     ).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+});
+
+describe('UpdateEquipmentHandler — a copy changed meanwhile', () => {
+  const READ_AT = '2026-12-05T10:00:00.000Z';
+  const asRead = () => Equipment.create({ ...existing().costInput, id: 'eq-1', organizationId: 'org-1', typeId: 'motor_grader', designation: 'Niveleuse 140K', updatedAt: new Date(READ_AT) });
+
+  it('refuses a change made on an older copy — before anything is written', async () => {
+    const { repository, catalog, assignments } = setup({ found: asRead() });
+
+    await expect(
+      new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+        new UpdateEquipmentCommand('eq-1', { designation: 'X', expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, true),
+      ),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.saveAndPriceAssignments).not.toHaveBeenCalled();
+  });
+
+  it('writes a change made on the copy as it stands — the mark itself never reaching the machine', async () => {
+    const { repository, catalog, assignments, saved } = setup({ found: asRead() });
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse', expectedUpdatedAt: READ_AT }, false),
+    );
+    // And without the mark, as before: an older client.
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse' }, false),
+    );
+
+    expect(saved).toHaveLength(2);
+    expect(saved[0].designation).toBe('Niveleuse');
+    expect(Object.keys(saved[0])).not.toContain('expectedUpdatedAt');
+    expect((saved[0] as unknown as { props: Record<string, unknown> }).props).not.toHaveProperty('expectedUpdatedAt');
   });
 });
 

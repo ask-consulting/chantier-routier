@@ -49,6 +49,7 @@ const grader: IEquipment = {
   monthlyPayment: null,
   buyoutValue: null,
   dailyRate: null,
+  updatedAt: '2026-12-05T10:00:00.000Z',
 };
 
 let mock: MockAdapter;
@@ -187,6 +188,8 @@ describe('EquipmentDrawer, the money', () => {
     expect(sent).not.toHaveProperty('acquisitionMethod');
     expect(sent).not.toHaveProperty('acquisitionDate');
     expect(sent).not.toHaveProperty('contractEndDate');
+    // Made on the copy as it was opened: the API refuses it if changed since.
+    expect(sent.expectedUpdatedAt).toBe('2026-12-05T10:00:00.000Z');
   });
 
   it('asks a lease for a payment and an end, and a buyout value', async () => {
@@ -304,6 +307,21 @@ describe('EquipmentDrawer, editing and state', () => {
     fireEvent.click(save());
 
     expect(await screen.findByText('Ce numéro de parc est déjà utilisé')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('says the machine was changed meanwhile, and stays open — nothing pinned to a field', async () => {
+    mockReply(409, {
+      message: 'This machine was changed meanwhile',
+      errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: '…' }],
+    });
+    const onClose = vi.fn();
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} />);
+    await ready();
+
+    fireEvent.click(save());
+
+    expect(await screen.findByText(/modifié entre-temps par quelqu’un d’autre/)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
   });
 

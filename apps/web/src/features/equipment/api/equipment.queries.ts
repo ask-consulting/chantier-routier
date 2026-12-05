@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/shared/api/http-client';
 import type { IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
 import {
   createAssignment,
@@ -49,6 +50,13 @@ export function useUpdateEquipment() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: IUpdateEquipment }) => updateEquipment(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all }),
+    // Refused as out of date: the list is fetched again, so reopening shows
+    // the latest version.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: equipmentKeys.all });
+      }
+    },
   });
 }
 

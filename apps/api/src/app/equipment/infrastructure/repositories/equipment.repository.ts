@@ -7,6 +7,7 @@ import { getPrismaPagination } from '@shared/infrastructure/repositories/search-
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { EquipmentAssignment } from '../../domain/entities/equipment-assignment.entity';
 import { Equipment } from '../../domain/entities/equipment.entity';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { FleetNumberTakenException } from '../../domain/exceptions/equipment.exceptions';
 import { EquipmentRepositoryPort } from '../../domain/ports/equipment-repository.port';
 import { EquipmentMapper } from '../mappers/equipment.mapper';
@@ -18,6 +19,25 @@ import { EquipmentMapper } from '../mappers/equipment.mapper';
 export const PRICE_TRANSACTION_MS = 20_000;
 
 const day = (value: Date): string => value.toISOString().slice(0, 10);
+
+type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+
+/**
+ * A new machine is created. One read before (it carries the `updatedAt` it was
+ * read at) is written only if its row is still as read: changed meanwhile by
+ * someone else, it is refused rather than written over — nothing written.
+ */
+async function writeUnchanged(db: TenantPrismaClient | TenantTransaction, equipment: Equipment) {
+  const data = EquipmentMapper.toPersistence(equipment);
+  if (!equipment.updatedAt) {
+    return db.equipment.create({ data });
+  }
+  const { count } = await db.equipment.updateMany({ where: { id: equipment.id, updatedAt: equipment.updatedAt }, data });
+  if (count !== 1) {
+    throw new StaleEditException('machine');
+  }
+  return db.equipment.findUniqueOrThrow({ where: { id: equipment.id } });
+}
 
 @Injectable()
 export class EquipmentRepository implements EquipmentRepositoryPort {
@@ -60,14 +80,8 @@ export class EquipmentRepository implements EquipmentRepositoryPort {
   }
 
   async save(equipment: Equipment): Promise<Equipment> {
-    const data = EquipmentMapper.toPersistence(equipment);
     try {
-      const row = await this.prisma.equipment.upsert({
-        where: { id: equipment.id },
-        create: data,
-        update: data,
-      });
-      return EquipmentMapper.toDomain(row);
+      return EquipmentMapper.toDomain(await writeUnchanged(this.prisma, equipment));
     } catch (error) {
       throw this.fleetNumberConflict(error, equipment) ?? error;
     }
@@ -81,7 +95,6 @@ export class EquipmentRepository implements EquipmentRepositoryPort {
   }
 
   async saveAndPriceAssignments(equipment: Equipment): Promise<Equipment> {
-    const data = EquipmentMapper.toPersistence(equipment);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -89,8 +102,7 @@ export class EquipmentRepository implements EquipmentRepositoryPort {
           // being created for it (a foreign key to it) is not held up. Raw
           // SQL escapes the tenant filter: the company is named here too.
           await tx.$queryRaw`SELECT 1 FROM "public"."equipment" WHERE "id" = ${equipment.id}::uuid AND "organization_id" = ${equipment.organizationId}::uuid FOR NO KEY UPDATE`;
-          const row = await tx.equipment.update({ where: { id: equipment.id }, data });
-          const saved = EquipmentMapper.toDomain(row);
+          const saved = EquipmentMapper.toDomain(await writeUnchanged(tx, equipment));
           const current = saved.costInput;
           if (!isPriced(current)) {
             return saved;
