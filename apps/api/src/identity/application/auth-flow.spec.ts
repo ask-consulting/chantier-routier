@@ -14,6 +14,7 @@ import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../doma
 import {
   AccountDisabledException,
   InvalidCredentialsException,
+  InvalidInvitationCodeException,
   InvalidInvitationException,
   InvalidRefreshTokenException,
   WeakPasswordException,
@@ -25,12 +26,17 @@ import { SwitchAccountCommand } from './commands/switch-account.command';
 import { SwitchAccountHandler } from './commands/switch-account.handler';
 import { GetMyAccountsHandler } from './queries/get-my-accounts.handler';
 import { GetMyAccountsQuery } from './queries/get-my-accounts.query';
+import { InvitationCodes } from './services/invitation-code.service';
 import { AcceptInvitationHandler } from './commands/accept-invitation.handler';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { LoginCommand } from './commands/login.command';
 import { LoginHandler } from './commands/login.handler';
 import { RefreshSessionCommand } from './commands/refresh-session.command';
 import { RefreshSessionHandler } from './commands/refresh-session.handler';
+
+/** The code every invitation here was sent (#126), and the service that keeps its HMAC. */
+const CODE = '042517';
+const CODES = new InvitationCodes({ getOrThrow: () => ({ accessTokenSecret: 'test-secret' }) } as unknown as ConfigService);
 import { SessionIssuer } from './services/session-issuer.service';
 
 /**
@@ -93,6 +99,22 @@ class InMemoryUsers implements UserRepositoryPort {
 
   async findByEmail(email: string): Promise<User | null> {
     return [...this.rows.values()].find((u) => u.email === email) ?? null;
+  }
+
+  /** Wrong invitation codes per account (#126), as the repository counts them. */
+  readonly codeFailures = new Map<string, number>();
+
+  async spendAccountCodeTry(account: { id: string }, _at: Date, limits: { max: number }): Promise<boolean> {
+    const failures = this.codeFailures.get(account.id) ?? 0;
+    if (failures >= limits.max) {
+      return false;
+    }
+    this.codeFailures.set(account.id, failures + 1);
+    return true;
+  }
+
+  async giveBackAccountCodeTry(account: { id: string }): Promise<void> {
+    this.codeFailures.set(account.id, Math.max(0, (this.codeFailures.get(account.id) ?? 0) - 1));
   }
 
   /** The person behind an address, in any company: here, an account's person id. */
@@ -225,8 +247,38 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
 class InMemoryInvitations implements InvitationRepositoryPort {
   readonly rows = new Map<string, Invitation>();
 
+  /** Tries taken on each invitation's code; a code past its tries, or spent, is gone. */
+  readonly tries = new Map<string, number>();
+  readonly spent = new Set<string>();
+
   /** Acceptance writes the account too, in one transaction — here, the same map. */
   constructor(private readonly users: InMemoryUsers) {}
+
+  /** Every invitation here has been sent CODE (#126): its hash, as the repository keeps it. */
+  private codeOf(invitationId: string): string {
+    return CODES.hash(invitationId, CODE);
+  }
+
+  async issueCode(): Promise<boolean> {
+    return true;
+  }
+
+  async mayReissue(): Promise<boolean> {
+    return true;
+  }
+
+  async spendCodeTry(invitationId: string, _at: Date, maxAttempts: number): Promise<string | null> {
+    const tries = this.tries.get(invitationId) ?? 0;
+    if (this.spent.has(invitationId) || tries >= maxAttempts) {
+      return null;
+    }
+    this.tries.set(invitationId, tries + 1);
+    return this.codeOf(invitationId);
+  }
+
+  async giveBackCodeTry(invitationId: string): Promise<void> {
+    this.tries.set(invitationId, Math.max(0, (this.tries.get(invitationId) ?? 0) - 1));
+  }
 
   async findByTokenHash(tokenHash: string): Promise<Invitation | null> {
     return [...this.rows.values()].find((i) => i.tokenHash === tokenHash) ?? null;
@@ -247,12 +299,21 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     userId: string,
     passwordHash: string,
     at: Date,
+    codeHash: string,
   ): Promise<boolean> {
     const invitation = this.rows.get(invitationId);
     const account = await this.users.findById(userId);
-    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
+    if (
+      !invitation?.isUsable(at) ||
+      invitation.userId !== userId ||
+      invitation.tokenHash !== tokenHash ||
+      !account?.active ||
+      codeHash !== this.codeOf(invitationId) ||
+      this.spent.has(invitationId)
+    ) {
       return false;
     }
+    this.spent.add(invitationId);
     this.rows.set(invitationId, invitation.accept(at));
     const updated = await this.users.update(userId, { passwordHash, lastLoginAt: at });
     // Accepting joins the account, as the repository does.
@@ -260,20 +321,50 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return true;
   }
 
-  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date, codeHash: string): Promise<boolean> {
     const invitation = this.rows.get(invitationId);
     const account = await this.users.findById(userId);
-    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
+    if (
+      !invitation?.isUsable(at) ||
+      invitation.userId !== userId ||
+      invitation.tokenHash !== tokenHash ||
+      !account?.active ||
+      codeHash !== this.codeOf(invitationId) ||
+      this.spent.has(invitationId)
+    ) {
       return false;
     }
+    this.spent.add(invitationId);
     this.rows.set(invitationId, invitation.accept(at));
     // Joined; the person — and their password — untouched.
     this.users.rows.set(userId, User.create({ ...account, joinedAt: at }));
     return true;
   }
 
-  async reissue(): Promise<boolean> {
+  async reissue(): Promise<'reissued'> {
     throw new Error('not used by the authentication journey');
+  }
+
+  /** Wrong codes per address (#126), as the repository counts them. */
+  readonly addressFailures = new Map<string, number>();
+
+  async spendAddressCodeTry(address: { organizationId: string; key: string }, _at: Date, limits: { max: number }): Promise<boolean> {
+    const key = `${address.organizationId}/${address.key}`;
+    const failures = this.addressFailures.get(key) ?? 0;
+    if (failures >= limits.max) {
+      return false;
+    }
+    this.addressFailures.set(key, failures + 1);
+    return true;
+  }
+
+  async giveBackAddressCodeTry(address: { organizationId: string; key: string }): Promise<void> {
+    const key = `${address.organizationId}/${address.key}`;
+    this.addressFailures.set(key, Math.max(0, (this.addressFailures.get(key) ?? 0) - 1));
+  }
+
+  async resetAddressCodeTries(): Promise<boolean> {
+    return true;
   }
 
   async deleteExpired(): Promise<number> {
@@ -322,8 +413,9 @@ function setup() {
       tokenIssuer,
       sessionIssuer,
       config,
+      CODES,
     ),
-    acceptExisting: new AcceptInvitationWithExistingAccountHandler(invitations, users, hasher, tokenIssuer, sessionIssuer),
+    acceptExisting: new AcceptInvitationWithExistingAccountHandler(invitations, users, hasher, tokenIssuer, sessionIssuer, CODES),
     switchAccount: new SwitchAccountHandler(users, refreshTokens, tokenIssuer, sessionIssuer),
     myAccounts: new GetMyAccountsHandler(users),
   };
@@ -631,7 +723,7 @@ describe('accepting an invitation', () => {
     anInvitation();
 
     const session = await h.accept.execute(
-      new AcceptInvitationCommand('welcome', PASSWORD, 'Chrome'),
+      new AcceptInvitationCommand('welcome', CODE, PASSWORD, 'Chrome'),
     );
 
     expect(session.accessToken).toBeTruthy();
@@ -648,7 +740,7 @@ describe('accepting an invitation', () => {
       return false;
     });
 
-    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null))).rejects.toBeInstanceOf(
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationException,
     );
     expect(h.users.rows.get('user-1')?.passwordHash).toBeNull();
@@ -657,9 +749,9 @@ describe('accepting an invitation', () => {
 
   it('takes a link once: a second acceptance of it is refused', async () => {
     anInvitation();
-    await h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null));
+    await h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null));
 
-    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', 'An-Other-Pass-99!', null))).rejects.toBeInstanceOf(
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, 'An-Other-Pass-99!', null))).rejects.toBeInstanceOf(
       InvalidInvitationException,
     );
     expect(h.refreshTokens.live('user-1')).toHaveLength(1);
@@ -667,7 +759,7 @@ describe('accepting an invitation', () => {
 
   it('lets the new account sign in normally afterwards', async () => {
     anInvitation();
-    await h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null));
+    await h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null));
 
     await expect(
       h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, null)),
@@ -686,7 +778,7 @@ describe('accepting an invitation', () => {
     arrange();
 
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null)),
     ).rejects.toThrow(InvalidInvitationException);
   });
 
@@ -695,7 +787,7 @@ describe('accepting an invitation', () => {
     h.users.rows.set('user-1', anAccount(h, { passwordHash: null, active: false }));
 
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null)),
     ).rejects.toThrow(AccountDisabledException);
   });
 
@@ -703,7 +795,7 @@ describe('accepting an invitation', () => {
     anInvitation();
 
     const error = await h.accept
-      .execute(new AcceptInvitationCommand('welcome', 'short', null))
+      .execute(new AcceptInvitationCommand('welcome', CODE, 'short', null))
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(WeakPasswordException);
@@ -719,12 +811,12 @@ describe('accepting an invitation', () => {
     anInvitation();
 
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', 'short', null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, 'short', null)),
     ).rejects.toThrow(WeakPasswordException);
 
     expect(h.invitations.rows.get('inv-1')?.isUsable()).toBe(true);
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null)),
     ).resolves.toBeTruthy();
   });
 
@@ -732,16 +824,16 @@ describe('accepting an invitation', () => {
     anInvitation();
 
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', 'chef@chantier.fr1A!', null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, 'chef@chantier.fr1A!', null)),
     ).rejects.toThrow(WeakPasswordException);
   });
 
   it('cannot be replayed once it has worked', async () => {
     anInvitation();
-    await h.accept.execute(new AcceptInvitationCommand('welcome', PASSWORD, null));
+    await h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null));
 
     await expect(
-      h.accept.execute(new AcceptInvitationCommand('welcome', 'Another-Pass-99!', null)),
+      h.accept.execute(new AcceptInvitationCommand('welcome', CODE, 'Another-Pass-99!', null)),
     ).rejects.toThrow(InvalidInvitationException);
   });
 });
@@ -767,10 +859,11 @@ describe('accepting an invitation with the password one already has (PR 2b)', ()
     h.invitations.rows.set(invitation.id, invitation);
     return account;
   }
-  const accept = (overrides: Partial<{ token: string; email: string; password: string }> = {}) =>
+  const accept = (overrides: Partial<{ token: string; code: string; email: string; password: string }> = {}) =>
     h.acceptExisting.execute(
       new AcceptInvitationWithExistingAccountCommand(
         overrides.token ?? 'welcome',
+        overrides.code ?? CODE,
         overrides.email ?? 'chef@chantier.fr',
         overrides.password ?? PASSWORD,
         'Chrome',
@@ -894,5 +987,54 @@ describe('switching to another of one’s accounts (PR 2b)', () => {
     await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', 'forged', null))).rejects.toBeInstanceOf(
       InvalidRefreshTokenException,
     );
+  });
+});
+
+describe('the code sent to the invited address (#126)', () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+    anAccount(h, { passwordHash: null });
+    h.invitations.rows.set(
+      'inv-1',
+      Invitation.issue({
+        id: 'inv-1',
+        userId: 'user-1',
+        tokenHash: h.tokenIssuer.hashToken('welcome'),
+        expiresAt: new Date(Date.now() + 600_000),
+        acceptedAt: null,
+        invitedById: 'admin-1',
+      }),
+    );
+  });
+
+  it('accepts nothing with the link alone — a wrong code is refused, before any password, and the link stays', async () => {
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', '000000', PASSWORD, null))).rejects.toBeInstanceOf(
+      InvalidInvitationCodeException,
+    );
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+    expect(h.users.rows.get('user-1')?.passwordHash).toBeNull();
+
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null))).resolves.toBeDefined();
+  });
+
+  it('spends the code after 5 wrong tries: then even the right one is refused — ask for a new one', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await expect(h.accept.execute(new AcceptInvitationCommand('welcome', '000000', PASSWORD, null))).rejects.toBeInstanceOf(
+        InvalidInvitationCodeException,
+      );
+    }
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null))).rejects.toBeInstanceOf(
+      InvalidInvitationCodeException,
+    );
+  });
+
+  it('does not count a right code against its tries when what fails is the password', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, 'short', null))).rejects.toBeInstanceOf(
+        WeakPasswordException,
+      );
+    }
+    await expect(h.accept.execute(new AcceptInvitationCommand('welcome', CODE, PASSWORD, null))).resolves.toBeDefined();
   });
 });
