@@ -294,11 +294,13 @@ mise en minuscules à l'écriture.
   (`allAccountIdsOf`), la personne d'un compte (`personIdOfAccount`) et la personne d'une
   adresse (`personIdByEmail`). `accountChoicesOf` lit aussi hors tenant, pour la personne
   elle-même ; il rend le nom de l'entreprise et le rôle, et rien d'autre.
-  Une autre exception voulue est le compteur des codes d'invitation faux (#126),
-  `identity.invitation_code_failures`. Il est global, sans `organization_id`, et indexé
-  par un HMAC de l'adresse invitée, jamais l'adresse elle-même. Un même expéditeur
-  peut tenir plusieurs entreprises, et supprimer un compte pour réinviter son adresse
-  ne doit rien remettre à zéro.
+  Le compteur des codes d'invitation faux (#126), `identity.invitation_code_failures`,
+  porte bien `organization_id` : sa clé est (entreprise, HMAC de l'adresse invitée),
+  jamais l'adresse elle-même. Les essais d'une entreprise ne pèsent donc jamais sur
+  l'invitation d'une autre. Son exception est d'un autre ordre : la table n'a aucune
+  clé étrangère ni cascade vers le compte ou la personne, pour que supprimer un compte
+  et réinviter son adresse ne remette rien à zéro. Le SQL brut qui la lit et l'écrit
+  nomme l'entreprise.
   Toute autre requête brute nomme l'entreprise.
 - **La défense en base.** Ce n'est pas du RLS Postgres : l'isolation est appliquée par
   l'application. Un accès direct à la base (psql, Studio) voit tout. Passer à RLS reste

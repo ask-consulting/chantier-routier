@@ -1668,18 +1668,21 @@ enum ContractItemOrigin {
   @@schema("public")
 }
 
-/// Wrong invitation codes tried for an invited address (#126), whatever its
-/// link, invitation, account or company: at most 20 in 24 hours. Keyed by an
-/// HMAC of the normalized address, never the address. Global — outside the
-/// tenant (docs/09) — and tied to nothing, so that deleting an account and
-/// inviting the address again starts nothing over.
+/// Wrong invitation codes tried for an address invited by a company (#126),
+/// whatever its link, invitation or account: at most 20 in 24 hours. Keyed by
+/// the company and an HMAC of the normalized address, never the address: one
+/// company's tries never weigh on another's invitation. No foreign key, no
+/// cascade (docs/09), so that deleting an account and inviting the address
+/// again starts nothing over.
 model InvitationCodeFailure {
-  addressKey  String    @id(map: "pk_invitation_code_failures") @map("address_key")
-  failures    Int       @default(0)
-  since       DateTime?
+  organizationId String    @map("organization_id") @db.Uuid
+  addressKey     String    @map("address_key")
+  failures       Int       @default(0)
+  since          DateTime?
   /// An administrator's reset: at most one a day.
-  lastResetAt DateTime? @map("last_reset_at")
+  lastResetAt    DateTime? @map("last_reset_at")
 
+  @@id([organizationId, addressKey], map: "pk_invitation_code_failures")
   @@map("invitation_code_failures")
   @@schema("identity")
 }

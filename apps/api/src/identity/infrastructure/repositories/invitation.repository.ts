@@ -8,6 +8,7 @@ import { Invitation } from '../../domain/entities/invitation.entity';
 import {
   InvitationRepositoryPort,
   InvitationSearchParams,
+  InvitedAddress,
 } from '../../domain/ports/invitation-repository.port';
 import { InvitationMapper } from '../mappers/invitation.mapper';
 import { VISIBLE_FIRST_NAME, VISIBLE_LAST_NAME } from '../mappers/visible-identity';
@@ -279,15 +280,15 @@ export class InvitationRepository implements InvitationRepositoryPort {
     });
   }
 
-  async spendAddressCodeTry(addressKey: string, at: Date, limits: { max: number; windowMs: number }): Promise<boolean> {
+  async spendAddressCodeTry(address: InvitedAddress, at: Date, limits: { max: number; windowMs: number }): Promise<boolean> {
     const cut = new Date(at.getTime() - limits.windowMs);
-    // One statement decides and counts, a new address included. Raw SQL on a
-    // table outside the tenant on purpose (docs/09): one sender may hold
-    // several companies, the allowance is the address's.
+    // One statement decides and counts, a new address included. Raw SQL that
+    // names the company: the row is the inviting company's, and tied to no
+    // account, so that deleting one starts nothing over (docs/09).
     const rows = await this.prisma.$queryRaw<{ addressKey: string }[]>`
-      INSERT INTO "identity"."invitation_code_failures" ("address_key", "failures", "since")
-      VALUES (${addressKey}, 1, ${at})
-      ON CONFLICT ("address_key") DO UPDATE
+      INSERT INTO "identity"."invitation_code_failures" ("organization_id", "address_key", "failures", "since")
+      VALUES (${address.organizationId}::uuid, ${address.key}, 1, ${at})
+      ON CONFLICT ("organization_id", "address_key") DO UPDATE
       SET "failures" = CASE WHEN "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} THEN 1 ELSE "invitation_code_failures"."failures" + 1 END,
           "since" = CASE WHEN "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} THEN ${at} ELSE "invitation_code_failures"."since" END
       WHERE "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} OR "invitation_code_failures"."failures" < ${limits.max}
@@ -295,18 +296,20 @@ export class InvitationRepository implements InvitationRepositoryPort {
     return rows.length === 1;
   }
 
-  async giveBackAddressCodeTry(addressKey: string): Promise<void> {
-    await this.prisma.$executeRaw`UPDATE "identity"."invitation_code_failures" SET "failures" = GREATEST("failures" - 1, 0) WHERE "address_key" = ${addressKey}`;
+  async giveBackAddressCodeTry(address: InvitedAddress): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "identity"."invitation_code_failures" SET "failures" = GREATEST("failures" - 1, 0)
+      WHERE "organization_id" = ${address.organizationId}::uuid AND "address_key" = ${address.key}`;
   }
 
-  async resetAddressCodeTries(addressKey: string, at: Date, minIntervalMs: number): Promise<boolean> {
+  async resetAddressCodeTries(address: InvitedAddress, at: Date, minIntervalMs: number): Promise<boolean> {
     const cut = new Date(at.getTime() - minIntervalMs);
     // An address with nothing counted yet is marked reset too: the next reset
     // within the day is refused all the same.
     const count = await this.prisma.$executeRaw`
-      INSERT INTO "identity"."invitation_code_failures" ("address_key", "failures", "since", "last_reset_at")
-      VALUES (${addressKey}, 0, NULL, ${at})
-      ON CONFLICT ("address_key") DO UPDATE SET "failures" = 0, "since" = NULL, "last_reset_at" = ${at}
+      INSERT INTO "identity"."invitation_code_failures" ("organization_id", "address_key", "failures", "since", "last_reset_at")
+      VALUES (${address.organizationId}::uuid, ${address.key}, 0, NULL, ${at})
+      ON CONFLICT ("organization_id", "address_key") DO UPDATE SET "failures" = 0, "since" = NULL, "last_reset_at" = ${at}
       WHERE "invitation_code_failures"."last_reset_at" IS NULL OR "invitation_code_failures"."last_reset_at" < ${cut}`;
     return count === 1;
   }

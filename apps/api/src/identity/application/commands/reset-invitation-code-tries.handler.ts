@@ -3,15 +3,17 @@ import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { UserRole } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { InvitationNotPendingException } from '../../domain/exceptions/identity.exceptions';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { INVITATION_CODE, InvitationCodes } from '../services/invitation-code.service';
 import { ResetInvitationCodeTriesCommand } from './reset-invitation-code-tries.command';
 
 /**
- * An administrator clears an invited address's wrong codes (#126) — the way
- * out of « too many tries » that is not deleting and inviting again. Once a
- * day per address. Logged by invitation and administrator, never the address.
+ * An administrator clears the wrong codes of an address their company invited (#126) — the way
+ * out of « too many tries » that is not deleting and inviting again. Pending
+ * invitations only; once a day per address and company. Logged by invitation
+ * and administrator, never the address.
  */
 @CommandHandler(ResetInvitationCodeTriesCommand)
 export class ResetInvitationCodeTriesHandler implements ICommandHandler<ResetInvitationCodeTriesCommand> {
@@ -35,7 +37,13 @@ export class ResetInvitationCodeTriesHandler implements ICommandHandler<ResetInv
     await this.access.assertMayManage(requestedById, null, { role: UserRole.ADMIN });
 
     const at = new Date();
-    if (!(await this.invitations.resetAddressCodeTries(this.codes.addressKey(user.email), at, INVITATION_CODE.resetIntervalMs))) {
+    // Only while it can still be accepted: a cleared count on a closed
+    // invitation would serve nobody.
+    if (!invitation.isUsable(at)) {
+      throw new InvitationNotPendingException(invitation.isAccepted() ? 'already accepted' : 'expired');
+    }
+    const address = { organizationId, key: this.codes.addressKey(user.email) };
+    if (!(await this.invitations.resetAddressCodeTries(address, at, INVITATION_CODE.resetIntervalMs))) {
       const message = 'This address was already cleared today';
       throw new HttpException(
         {

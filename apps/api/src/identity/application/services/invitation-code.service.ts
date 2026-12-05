@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, hkdfSync, randomInt, timingSafeEqual } from 'node:crypto';
+import { User } from '../../domain/entities/user.entity';
 import { IdentityConfig } from '../../config/identity.config';
 
 /** The rules of an invitation's code (ticket #126). */
@@ -52,11 +53,12 @@ export class InvitationCodes {
   }
 
   /**
-   * What the wrong codes of an invited address are counted under: an HMAC of
-   * the address, trimmed and lower-cased — never the address itself.
+   * What the wrong codes of an invited address are counted under, with the
+   * inviting company: an HMAC of the address, normalized as an account's is —
+   * never the address itself.
    */
   addressKey(email: string): string {
-    return createHmac('sha256', this.addressKeyKey).update(email.trim().toLowerCase()).digest('hex');
+    return createHmac('sha256', this.addressKeyKey).update(User.normalizeEmail(email)).digest('hex');
   }
 
   /** A fresh code: 6 digits, leading zeros kept. */
