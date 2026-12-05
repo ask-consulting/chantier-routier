@@ -174,7 +174,12 @@ describe('the roll call of a day', () => {
 });
 
 describe('tapping a worker', () => {
-  const handler = new RecordAttendanceHandler(port);
+  const accounts = {
+    activeNames: vi.fn(async (ids: readonly string[]) =>
+      [{ id: 'u-foreman', firstName: 'Amel', lastName: 'Ben Salah' }].filter((account) => ids.includes(account.id)),
+    ),
+  };
+  const handler = new RecordAttendanceHandler(port, accounts);
   const record = (
     workerId: string,
     data: IRecordAttendance,
@@ -319,7 +324,7 @@ describe('tapping a worker', () => {
 
       expect(port.record.mock.calls[0]?.[1]).toEqual({
         correctedById: 'u-foreman',
-        correctedByLabel: 'chef@chantia.test',
+        correctedByLabel: 'Amel Ben Salah',
         reason: 'Absent, oublié le matin',
         before: { present: true, hours: 8, taskId: 'base' },
       });

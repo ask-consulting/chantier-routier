@@ -84,7 +84,8 @@ export class CorrectQuantityCommand {
     readonly organizationId: string,
     readonly entryId: string,
     /** The account, and its email as it is now — kept with the correction. */
-    readonly corrector: { id: string; label: string },
+    /** Who corrects, as the token says; named by the handler. */
+    readonly corrector: { id: string },
     readonly data: ICorrectQuantity,
   ) {}
 }

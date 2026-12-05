@@ -1,3 +1,4 @@
+import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ExecutionContext, ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
@@ -15,7 +16,6 @@ import {
   GetMeasurementStatementHandler,
   GetMeasurementStatementsHandler,
   RecordOfflineSignatureHandler,
-  UNNAMED_AUTHOR,
   ResetMeasurementLineHandler,
   ReturnMeasurementStatementHandler,
   SignMeasurementStatementHandler,
