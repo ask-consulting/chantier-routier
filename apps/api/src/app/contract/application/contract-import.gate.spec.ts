@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { ContractImportGate, IMPORT_RATE, IMPORT_TURN_MS } from './contract-import.gate';
+import { ContractImportGate, IMPORT_RATE, IMPORT_TURN_MS, isImportBusy } from './contract-import.gate';
 
 const codeOf = (attempt: () => unknown): string | null => {
   try {
@@ -73,25 +73,73 @@ describe('ContractImportGate', () => {
     }
   });
 
-  it('takes turns: a company turned away during a read goes before the one that read', async () => {
-    let now = 1_000_000;
-    const gate = new ContractImportGate(() => now);
+  it('takes back the count of a request turned away as busy — once', () => {
+    const gate = new ContractImportGate(() => 1_000_000);
+    for (let i = 0; i < 100; i += 1) {
+      const takeBack = gate.admit('u-1', 'org-1');
+      takeBack();
+      takeBack();
+    }
+    // A hundred turned away: still all ten of the account's, twenty of the company's.
+    for (let i = 0; i < IMPORT_RATE.limit; i += 1) {
+      expect(codeOf(() => gate.admit('u-1', 'org-1'))).toBeNull();
+    }
+    for (let i = 0; i < IMPORT_RATE.companyLimit - IMPORT_RATE.limit; i += 1) {
+      expect(codeOf(() => gate.admit(`u-${i + 2}`, 'org-1'))).toBeNull();
+    }
+  });
+
+  it('tells its busy refusal from any other error', async () => {
+    const gate = new ContractImportGate();
     let finish!: () => void;
     const first = gate.alone('org-1', () => new Promise<void>((resolve) => (finish = resolve)));
-    await expect(gate.alone('org-2', async () => 'meanwhile')).rejects.toMatchObject(busy);
+    const refused = await gate.alone('org-2', async () => 'meanwhile').catch((error: unknown) => error);
     finish();
     await first;
 
-    await expect(gate.alone('org-1', async () => 'again')).rejects.toMatchObject(busy);
-    await expect(gate.alone('org-2', async () => 'its turn')).resolves.toBe('its turn');
-    await expect(gate.alone('org-1', async () => 'then')).resolves.toBe('then');
+    expect(isImportBusy(refused)).toBe(true);
+    expect(isImportBusy(new Error('busy'))).toBe(false);
+    expect(isImportBusy((() => {
+      try {
+        gate.admit('u', 'o');
+        for (let i = 0; i < 20; i += 1) gate.admit('u', 'o');
+      } catch (error) {
+        return error;
+      }
+    })())).toBe(false);
+  });
 
-    // A turn not taken lapses: nobody is held back for long.
-    const second = gate.alone('org-1', () => new Promise<void>((resolve) => (finish = resolve)));
-    await expect(gate.alone('org-3', async () => 'meanwhile')).rejects.toMatchObject(busy);
+  it('serves the companies turned away in the order they came: with three, none waits for ever', async () => {
+    const gate = new ContractImportGate(() => 1_000_000);
+    let finish!: () => void;
+    const read = (company: string) => gate.alone(company, () => new Promise<void>((resolve) => (finish = resolve)));
+
+    const a = read('A');
+    await expect(gate.alone('B', async () => 'x')).rejects.toMatchObject(busy);
+    await expect(gate.alone('C', async () => 'x')).rejects.toMatchObject(busy);
     finish();
-    await second;
+    await a;
+
+    // A and C come back first: B, turned away before C, goes first.
+    await expect(gate.alone('A', async () => 'x')).rejects.toMatchObject(busy);
+    await expect(gate.alone('C', async () => 'x')).rejects.toMatchObject(busy);
+    await expect(gate.alone('B', async () => 'B reads')).resolves.toBe('B reads');
+    await expect(gate.alone('A', async () => 'x')).rejects.toMatchObject(busy);
+    await expect(gate.alone('C', async () => 'C reads')).resolves.toBe('C reads');
+    await expect(gate.alone('A', async () => 'A reads')).resolves.toBe('A reads');
+  });
+
+  it('keeps a place in line ten seconds at most: a company that does not come back holds nobody up', async () => {
+    let now = 1_000_000;
+    const gate = new ContractImportGate(() => now);
+    let finish!: () => void;
+    const a = gate.alone('A', () => new Promise<void>((resolve) => (finish = resolve)));
+    await expect(gate.alone('B', async () => 'x')).rejects.toMatchObject(busy);
+    finish();
+    await a;
+
+    await expect(gate.alone('A', async () => 'x')).rejects.toMatchObject(busy);
     now += IMPORT_TURN_MS + 1;
-    await expect(gate.alone('org-1', async () => 'later')).resolves.toBe('later');
+    await expect(gate.alone('A', async () => 'A reads')).resolves.toBe('A reads');
   });
 });

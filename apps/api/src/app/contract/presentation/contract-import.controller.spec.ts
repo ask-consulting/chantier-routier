@@ -16,7 +16,7 @@ import type { ContractPort } from '../domain/contract.port';
 import type { ImportRow } from '../domain/contract-import';
 import type { SheetReader } from '../domain/sheet-reader.port';
 import { ContractImportController, receiveXlsx } from './contract-import.controller';
-import { ContractImportGate } from '../application/contract-import.gate';
+import { ContractImportGate, IMPORT_RATE } from '../application/contract-import.gate';
 
 /**
  * The sheet as bytes, for a reader double: the real reader is the
@@ -193,6 +193,34 @@ describe('ContractImportController', () => {
       await limited.preview('u-3', 'org-1', manager, 'ws-1', file());
     }
     await expect(limited.import('u-3', 'org-1', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('counts no request turned away while another file is read: retrying does not use up the minute', async () => {
+    const gate = new ContractImportGate();
+    let release!: () => void;
+    const slow: SheetReader = {
+      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes) as never))),
+    };
+    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, gate);
+    const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
+    const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, gate);
+    const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
+
+    const first = gated.preview('u-1', 'org-1', manager, 'ws-1', file());
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    for (let i = 0; i < 30; i += 1) {
+      await expect(gated.preview('u-2', 'org-2', manager, 'ws-2', file())).rejects.toMatchObject({ status: 429 });
+    }
+    release();
+    await first;
+
+    // Thirty turned away, none counted: the account still has its ten.
+    const quick = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate);
+    const quickBus = { execute: (message: object) => quick.execute(message as never) };
+    const open = new ContractImportController(bus as unknown as CommandBus, quickBus as unknown as QueryBus, gate);
+    for (let i = 0; i < IMPORT_RATE.limit; i += 1) {
+      await expect(open.preview('u-2', 'org-2', manager, 'ws-2', file())).resolves.toMatchObject({ lines: expect.any(Array) });
+    }
   });
 
   it('holds no one up while it writes: only the reading is one at a time', async () => {
