@@ -19,7 +19,14 @@ import {
   WeakPasswordException,
 } from '../domain/exceptions/identity.exceptions';
 import { AcceptInvitationCommand } from './commands/accept-invitation.command';
+import { AcceptInvitationWithExistingAccountCommand } from './commands/accept-invitation-with-existing-account.command';
+import { AcceptInvitationWithExistingAccountHandler } from './commands/accept-invitation-with-existing-account.handler';
+import { SwitchAccountCommand } from './commands/switch-account.command';
+import { SwitchAccountHandler } from './commands/switch-account.handler';
+import { GetMyAccountsHandler } from './queries/get-my-accounts.handler';
+import { GetMyAccountsQuery } from './queries/get-my-accounts.query';
 import { AcceptInvitationHandler } from './commands/accept-invitation.handler';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { LoginCommand } from './commands/login.command';
 import { LoginHandler } from './commands/login.handler';
 import { RefreshSessionCommand } from './commands/refresh-session.command';
@@ -99,6 +106,18 @@ class InMemoryUsers implements UserRepositoryPort {
     return user;
   }
 
+  /** The person's usable accounts, every company here being « Org ». */
+  async accountChoicesOf(personId: string) {
+    return [...this.rows.values()]
+      .filter((u) => u.personId === personId && u.canAuthenticate())
+      .map((u) => ({ accountId: u.id, organizationId: u.organizationId, organizationName: `Org ${u.organizationId}`, role: u.role, externalRole: u.externalRole }));
+  }
+
+  async openAccountOfPerson(personId: string, accountId: string): Promise<User | null> {
+    const chosen = (await this.accountChoicesOf(personId)).find((choice) => choice.accountId === accountId);
+    return chosen ? (this.rows.get(accountId) ?? null) : null;
+  }
+
   /** As the repository: a usable account first, else the person's first one. */
   async findSignInAccount(email: string): Promise<User | null> {
     const mine = [...this.rows.values()].filter((u) => u.email === email);
@@ -176,6 +195,16 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     return token;
   }
 
+  /** Both, or neither: the old one still live, or nothing happens. */
+  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+    if (!this.rows.get(old.id)?.isUsable()) {
+      throw new Error('already replaced');
+    }
+    await this.save(next);
+    await this.save(old.revoke(next.id));
+    return next;
+  }
+
   async revokeAllForUser(userId: string, at: Date = new Date()): Promise<void> {
     for (const [id, token] of this.rows) {
       if (token.userId === userId && !token.isRevoked()) {
@@ -231,6 +260,18 @@ class InMemoryInvitations implements InvitationRepositoryPort {
     return true;
   }
 
+  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+    const invitation = this.rows.get(invitationId);
+    const account = await this.users.findById(userId);
+    if (!invitation?.isUsable(at) || invitation.userId !== userId || invitation.tokenHash !== tokenHash || !account?.active) {
+      return false;
+    }
+    this.rows.set(invitationId, invitation.accept(at));
+    // Joined; the person — and their password — untouched.
+    this.users.rows.set(userId, User.create({ ...account, joinedAt: at }));
+    return true;
+  }
+
   async reissue(): Promise<boolean> {
     throw new Error('not used by the authentication journey');
   }
@@ -282,6 +323,9 @@ function setup() {
       sessionIssuer,
       config,
     ),
+    acceptExisting: new AcceptInvitationWithExistingAccountHandler(invitations, users, hasher, tokenIssuer, sessionIssuer),
+    switchAccount: new SwitchAccountHandler(users, refreshTokens, tokenIssuer, sessionIssuer),
+    myAccounts: new GetMyAccountsHandler(users),
   };
 }
 
@@ -699,5 +743,156 @@ describe('accepting an invitation', () => {
     await expect(
       h.accept.execute(new AcceptInvitationCommand('welcome', 'Another-Pass-99!', null)),
     ).rejects.toThrow(InvalidInvitationException);
+  });
+});
+
+describe('accepting an invitation with the password one already has (PR 2b)', () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+  });
+
+  /** A person who signs in elsewhere (a password), invited here: not joined yet. */
+  function invitedWithAccount(overrides: Partial<{ active: boolean; passwordHash: string | null }> = {}) {
+    const account = anAccount(h, overrides);
+    h.users.rows.set(account.id, User.create({ ...account, joinedAt: null }));
+    const invitation = Invitation.issue({
+      id: 'inv-1',
+      userId: account.id,
+      tokenHash: h.tokenIssuer.hashToken('welcome'),
+      expiresAt: new Date(Date.now() + 600_000),
+      acceptedAt: null,
+      invitedById: 'admin-1',
+    });
+    h.invitations.rows.set(invitation.id, invitation);
+    return account;
+  }
+  const accept = (overrides: Partial<{ token: string; email: string; password: string }> = {}) =>
+    h.acceptExisting.execute(
+      new AcceptInvitationWithExistingAccountCommand(
+        overrides.token ?? 'welcome',
+        overrides.email ?? 'chef@chantier.fr',
+        overrides.password ?? PASSWORD,
+        'Chrome',
+      ),
+    );
+
+  it('joins the account and signs in — the person’s password untouched', async () => {
+    invitedWithAccount();
+
+    await expect(accept({ email: ' Chef@Chantier.FR ' })).resolves.toMatchObject({ accessToken: expect.any(String) });
+    expect(h.users.rows.get('user-1')).toMatchObject({ passwordHash: `hashed:${PASSWORD}` });
+    expect(h.users.rows.get('user-1')?.joinedAt).not.toBeNull();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).not.toBeNull();
+  });
+
+  it('keeps the link usable after a wrong password', async () => {
+    invitedWithAccount();
+
+    await expect(accept({ password: 'not-the-one' })).rejects.toBeInstanceOf(InvalidCredentialsException);
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+    await expect(accept()).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['an unknown link', { token: 'nope' }],
+    ['another address than the invitation’s', { email: 'someone@else.tn' }],
+  ])('answers %s as any unusable link — after the cost of a verification', async (_label, overrides) => {
+    invitedWithAccount();
+
+    await expect(accept(overrides)).rejects.toBeInstanceOf(InvalidInvitationException);
+    expect(h.hasher.simulateVerify).toHaveBeenCalledOnce();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+  });
+
+  it('answers a person with no password yet exactly as a wrong password — whoever holds the link learns nothing', async () => {
+    invitedWithAccount({ passwordHash: null });
+
+    // The inviting company holds the link: « no password » and « wrong password » must look alike.
+    await expect(accept()).rejects.toBeInstanceOf(InvalidCredentialsException);
+    expect(h.hasher.simulateVerify).toHaveBeenCalledOnce();
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+  });
+
+  it('says « disabled » only to whoever knows the password, and spends nothing', async () => {
+    invitedWithAccount({ active: false });
+
+    await expect(accept({ password: 'not-the-one' })).rejects.toBeInstanceOf(InvalidCredentialsException);
+    await expect(accept()).rejects.toBeInstanceOf(AccountDisabledException);
+    expect(h.invitations.rows.get('inv-1')?.acceptedAt).toBeNull();
+  });
+});
+
+describe('switching to another of one’s accounts (PR 2b)', () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+  });
+
+  /** A person signed in at A, with an account at B — and the session's refresh token at A. */
+  async function twoCompanies(atB: Partial<{ active: boolean; joinedAt: Date | null }> = {}) {
+    const a = anAccount(h);
+    const b = User.create({ ...a, id: 'user-at-b', organizationId: 'org-b', joinedAt: new Date('2026-11-02'), ...atB });
+    h.users.rows.set(b.id, b);
+    const session = await h.login.execute(new LoginCommand({ email: a.email, password: PASSWORD }, null));
+    return { a, b, refreshToken: session.refreshToken };
+  }
+
+  it('lists the person’s usable accounts, this one marked', async () => {
+    await twoCompanies();
+
+    await expect(h.myAccounts.execute(new GetMyAccountsQuery('user-1'))).resolves.toEqual([
+      expect.objectContaining({ accountId: 'user-1', current: true }),
+      expect.objectContaining({ accountId: 'user-at-b', organizationId: 'org-b', current: false }),
+    ]);
+  });
+
+  it('moves the session: a new one at B, the one at A revoked — never two live', async () => {
+    const { refreshToken } = await twoCompanies();
+
+    const session = await h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null));
+
+    expect(session.user.id).toBe('user-at-b');
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+    expect(h.refreshTokens.live('user-at-b')).toHaveLength(1);
+  });
+
+  it.each([
+    ['unknown', 'nope', {}],
+    ['deactivated', 'user-at-b', { active: false }],
+    ['not joined yet', 'user-at-b', { joinedAt: null }],
+    ['the current one', 'user-1', {}],
+  ])('answers 404 for an account that is %s — and keeps the session', async (_label, target, atB) => {
+    const { refreshToken } = await twoCompanies(atB);
+
+    await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', target, refreshToken, null))).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
+  });
+
+  it('answers 404 for another person’s account', async () => {
+    const { refreshToken } = await twoCompanies();
+    h.users.rows.set('stranger', User.create({ ...anAccount(h, { email: 'x@y.tn' }), id: 'stranger', personId: 'other', joinedAt: new Date() }));
+
+    await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'stranger', refreshToken, null))).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+  });
+
+  it('refuses a refresh token that is not this session’s, or already used', async () => {
+    const { refreshToken } = await twoCompanies();
+    await h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null));
+
+    // Used once already: switching again with it is a reuse — every session of A ends, as on /auth/refresh.
+    await h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, null));
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
+    await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null))).rejects.toBeInstanceOf(
+      InvalidRefreshTokenException,
+    );
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+    await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', 'forged', null))).rejects.toBeInstanceOf(
+      InvalidRefreshTokenException,
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { ExternalRole } from '../access/external-access';
 import { UserRole } from '../enums/user.enums';
 import { IUser } from './user.interface';
 
@@ -67,10 +68,42 @@ export interface IInvitationPreview {
   lastName: string;
   email: string;
   organizationName: string;
+  // Never whether the person already signs in elsewhere: the inviting company
+  // holds this link too (« copy the link »). The page offers both ways.
+}
+
+/**
+ * Accepting an invitation with the password the person already has (PR 2b).
+ * The email is the invitation's, sent back: the attempts are counted against
+ * it, as a sign-in's are — and any other address is refused before a password
+ * is looked at.
+ */
+export interface IAcceptInvitationWithExistingAccount {
+  token: string;
+  email: string;
+  password: string;
 }
 
 /** Payload for accepting an invitation: the token plus a chosen password. */
 export interface IAcceptInvitation {
   token: string;
   password: string;
+}
+
+/** One of the caller's accounts they may switch to (PR 2b): their own, in a company. */
+export interface IAccountChoice {
+  accountId: string;
+  organizationId: string;
+  organizationName: string;
+  role: UserRole;
+  externalRole: ExternalRole | null;
+  /** The account this session is on. */
+  current: boolean;
+}
+
+/** Switching the session to another of the caller's accounts. */
+export interface ISwitchAccount {
+  accountId: string;
+  /** The session's refresh token: revoked as the new session is made. */
+  refreshToken: string;
 }

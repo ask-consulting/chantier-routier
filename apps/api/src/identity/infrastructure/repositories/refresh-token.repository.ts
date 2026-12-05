@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { RefreshToken } from '../../domain/entities/refresh-token.entity';
+import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
 import { RefreshTokenMapper } from '../mappers/refresh-token.mapper';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
@@ -19,6 +20,23 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
       where: { id: token.id },
       create: data,
       update: data,
+    });
+    return RefreshTokenMapper.toDomain(row);
+  }
+
+  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+    const row = await this.prisma.transaction(async (tx) => {
+      const created = await tx.refreshToken.create({ data: RefreshTokenMapper.toPersistence(next) });
+      // Still live at this instant, or nothing at all: a token used twice at
+      // once is replaced once.
+      const { count } = await tx.refreshToken.updateMany({
+        where: { id: old.id, revokedAt: null },
+        data: { revokedAt: new Date(), replacedBy: created.id },
+      });
+      if (count !== 1) {
+        throw new InvalidRefreshTokenException();
+      }
+      return created;
     });
     return RefreshTokenMapper.toDomain(row);
   }
