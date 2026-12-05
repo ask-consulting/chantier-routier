@@ -1,4 +1,5 @@
 import { ContractItemOrigin } from '../enums/contract.enums';
+import type { IPkStretch } from '../contract/linear';
 
 /**
  * One item of a worksite's contract schedule (bordereau des prix / détail
@@ -52,6 +53,9 @@ export interface ITaskContractItem {
   label: string;
   unit: string;
   plannedQuantity: number;
+  /** Where along the road this task is to do it, metres from the origin: both or neither. */
+  plannedPkStartM: number | null;
+  plannedPkEndM: number | null;
   /** Recorded so far against this share. */
   done: number;
   /** Money, behind `budget:read` like the item's. */
@@ -62,6 +66,9 @@ export interface ITaskContractItem {
 export interface ITaskContractItemShare {
   contractItemId: string;
   plannedQuantity: number;
+  /** Where along the road, both ends or neither; left out, none. */
+  plannedPkStartM?: number | null;
+  plannedPkEndM?: number | null;
 }
 
 /** Every item a task covers, replacing what it covered before. */
@@ -124,3 +131,39 @@ export interface IRecordQuantity {
   pkEndM?: number | null;
   note?: string | null;
 }
+
+/**
+ * One layer of the linear view: a task's share of an item — « couche de base,
+ * tranche 1 » — where it was planned along the road and where it is done.
+ * Metres only: no price, no amount.
+ */
+export interface ILinearLayer {
+  taskContractItemId: string;
+  taskId: string;
+  taskLabel: string;
+  contractItemId: string;
+  number: string;
+  label: string;
+  unit: string;
+  /** `null` when the share was given no stretch. */
+  planned: IPkStretch | null;
+  /** Merged: overlapping days counted once, cancelled entries left out. */
+  done: IPkStretch[];
+  doneMetres: number;
+  /** Of `planned`, the metres done; `null` without a planned stretch. */
+  doneWithinPlannedMetres: number | null;
+  /** Entries recorded without a PK: done, but nowhere on the line. */
+  entriesWithoutPk: number;
+}
+
+/** A worksite's linear view, a page of layers at a time. */
+export interface ILinearView {
+  worksiteId: string;
+  /** From the first to the last PK on the whole worksite — every page shares it. */
+  extent: IPkStretch | null;
+  layers: ILinearLayer[];
+  total: number;
+  page: number;
+  limit: number;
+}
+

@@ -10,6 +10,7 @@ import { SHEET_READER, SheetReader } from '../domain/sheet-reader.port';
 /** What importing a file would do — read, checked, nothing written. */
 export class PreviewContractImportQuery {
   constructor(
+    public readonly organizationId: string,
     public readonly worksiteId: string,
     public readonly bytes: Uint8Array,
     /** The predicate a typed item's price answers to: `budget:read` on the worksite. */
@@ -35,9 +36,9 @@ export class PreviewContractImportHandler implements IQueryHandler<PreviewContra
     private readonly gate: ContractImportGate,
   ) {}
 
-  async execute({ worksiteId, bytes, withPrices }: PreviewContractImportQuery): Promise<IContractImportPreview> {
+  async execute({ organizationId, worksiteId, bytes, withPrices }: PreviewContractImportQuery): Promise<IContractImportPreview> {
     // Only the reading is one at a time: writing the items holds no one up.
-    const rows = await this.gate.alone(() => this.sheets.read(bytes));
+    const rows = await this.gate.alone(organizationId, () => this.sheets.read(bytes));
     return planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
   }
 }
@@ -53,7 +54,7 @@ export class ImportContractItemsHandler implements ICommandHandler<ImportContrac
   /** Read and checked again: the file may not be the one previewed, and the schedule may have moved. */
   async execute({ organizationId, worksiteId, bytes, withPrices }: ImportContractItemsCommand): Promise<IContractImportResult> {
     // Only the reading is one at a time: writing the items holds no one up.
-    const rows = await this.gate.alone(() => this.sheets.read(bytes));
+    const rows = await this.gate.alone(organizationId, () => this.sheets.read(bytes));
     const plan = planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
     if (plan.problems.length > 0) {
       throw new ContractImportRejectedException(plan.problems);

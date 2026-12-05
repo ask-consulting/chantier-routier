@@ -3,6 +3,11 @@ import { Prisma } from '@prisma/client';
 import {
   ContractItemOrigin,
   WorksiteStatus,
+  extentOf,
+  ILinearView,
+  IPkEntry,
+  layerProgress,
+  pkStretch,
   ICreateContractItem,
   IContractItem,
   IQuantityCorrection,
@@ -132,6 +137,8 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
     label: row.contractItem.label,
     unit: row.contractItem.unit,
     plannedQuantity,
+    plannedPkStartM: row.plannedPkStartM,
+    plannedPkEndM: row.plannedPkEndM,
     done: done.get(row.id) ?? 0,
     unitPrice,
     plannedValue: lineValue(plannedQuantity, unitPrice),
@@ -433,8 +440,20 @@ export class ContractRepository implements ContractPort {
         for (const share of shares) {
           await tx.taskContractItem.upsert({
             where: { taskId_contractItemId: { taskId, contractItemId: share.contractItemId } },
-            create: { organizationId, taskId, contractItemId: share.contractItemId, plannedQuantity: share.plannedQuantity },
-            update: { plannedQuantity: share.plannedQuantity },
+            create: {
+              organizationId,
+              taskId,
+              contractItemId: share.contractItemId,
+              plannedQuantity: share.plannedQuantity,
+              plannedPkStartM: share.plannedPkStartM ?? null,
+              plannedPkEndM: share.plannedPkEndM ?? null,
+            },
+            // The whole list is given each time: a stretch left out is removed.
+            update: {
+              plannedQuantity: share.plannedQuantity,
+              plannedPkStartM: share.plannedPkStartM ?? null,
+              plannedPkEndM: share.plannedPkEndM ?? null,
+            },
           });
         }
         await recomputeProgress(tx, organizationId, [taskId]);
@@ -586,6 +605,68 @@ export class ContractRepository implements ContractPort {
       await recomputeProgress(tx, organizationId, [entry.taskId]);
       return toEntry(row);
     });
+  }
+
+  async linearView(worksiteId: string, page: number, limit: number): Promise<ILinearView> {
+    const where = { task: { worksiteId }, contractItem: { deletedAt: null } };
+    const [total, rows, planned, recorded] = await Promise.all([
+      this.prisma.taskContractItem.count({ where }),
+      this.prisma.taskContractItem.findMany({
+        where,
+        select: {
+          id: true,
+          taskId: true,
+          contractItemId: true,
+          plannedPkStartM: true,
+          plannedPkEndM: true,
+          task: { select: { label: true } },
+          contractItem: { select: { number: true, label: true, unit: true } },
+        },
+        orderBy: [{ contractItem: { position: 'asc' } }, { task: { sortOrder: 'asc' } }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      // The extent is the whole worksite's, so that every page shares one axis.
+      this.prisma.taskContractItem.aggregate({ where, _min: { plannedPkStartM: true }, _max: { plannedPkEndM: true } }),
+      this.prisma.quantityEntry.aggregate({
+        where: { worksiteId, quantity: { gt: 0 }, share: { contractItem: { deletedAt: null } } },
+        _min: { pkStartM: true },
+        _max: { pkEndM: true },
+      }),
+    ]);
+    const entries =
+      rows.length === 0
+        ? []
+        : await this.prisma.quantityEntry.findMany({
+            where: { taskContractItemId: { in: rows.map((row) => row.id) } },
+            select: { taskContractItemId: true, quantity: true, pkStartM: true, pkEndM: true },
+          });
+    const byShare = new Map<string, IPkEntry[]>();
+    for (const entry of entries) {
+      const list = byShare.get(entry.taskContractItemId) ?? [];
+      list.push({ quantity: entry.quantity.toNumber(), pkStartM: entry.pkStartM, pkEndM: entry.pkEndM });
+      byShare.set(entry.taskContractItemId, list);
+    }
+    return {
+      worksiteId,
+      extent: extentOf([
+        pkStretch(planned._min.plannedPkStartM, planned._max.plannedPkEndM),
+        pkStretch(recorded._min.pkStartM, recorded._max.pkEndM),
+      ]),
+      layers: rows.map((row) => ({
+        taskContractItemId: row.id,
+        taskId: row.taskId,
+        taskLabel: row.task.label,
+        contractItemId: row.contractItemId,
+        number: row.contractItem.number,
+        label: row.contractItem.label,
+        unit: row.contractItem.unit,
+        ...layerProgress(row.plannedPkStartM, row.plannedPkEndM, byShare.get(row.id) ?? []),
+      })),
+      total,
+      page,
+      limit,
+    };
   }
 
   async listCorrections(entryId: string): Promise<IQuantityCorrection[]> {

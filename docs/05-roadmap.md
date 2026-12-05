@@ -128,6 +128,8 @@ son effet sur la date de fin.
 Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §1 règles 6 et 7, §3.14).
 
 - Bordereau du chantier : articles, unités, prix unitaires, quantités au marché ; import Excel.
+  L'import depuis un PDF sort de L1b et passe à LIA (décision provisoire du 7 décembre 2026,
+  tech lead) : lire un PDF demande l'IA, dont le socle n'existe pas encore.
 - Lien articles ↔ tâches ; avancement calculé à partir des quantités réalisées.
 - Saisie des quantités du jour, avec PK de début et de fin sur un ouvrage linéaire.
 - Durée d'une tâche calculée à partir d'un rendement (quantité ÷ cadence).
@@ -298,7 +300,7 @@ Ajouté le 4 décembre 2026 ([`02`](02-mvp-perimetre.md), §1 règle 8 et §3.18
 |---|---|
 | Lecture du bon de livraison photographié — **la première** | L5b |
 | Lecture du ticket de pont-bascule | L5a |
-| Import du bordereau depuis un PDF ou un Excel | L1b |
+| Import du bordereau depuis un PDF (l'Excel, sans IA, est livré en L1b) | LIA, après son socle |
 | Brouillon du journal de chantier, PV de réunion, demande de prolongation de délai | L3b |
 | Courriers aux sous-traitants | L7 |
 | Commentaire des écarts et de la prévision de fin | L6 |

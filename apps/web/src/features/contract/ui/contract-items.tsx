@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
 import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
-import { CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
+import { CreateIcon, DeleteIcon, EditIcon, ImportIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
@@ -12,6 +12,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { useContractItems, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
 import { formatQuantity, refusal } from '../model/contract-display';
+import { ContractImportDialog } from './contract-import';
 
 /**
  * The worksite's schedule of items — what the contract asks for, how much of
@@ -26,20 +27,45 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<IContractItem | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<number | null>(null);
   const remove = useDeleteContractItem(worksiteId);
   const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
   const why = refusal(remove.error, (key) => tForm.has(key));
 
   const add = canManage && (
-    <Button variant="primary" onClick={() => setEditing('new')}>
-      <CreateIcon className="size-4 shrink-0" aria-hidden />
-      {t('addItem')}
-    </Button>
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setImported(null);
+          setImporting(true);
+        }}
+      >
+        <ImportIcon className="size-4 shrink-0" aria-hidden />
+        {t('import')}
+      </Button>
+      <Button variant="primary" onClick={() => setEditing('new')}>
+        <CreateIcon className="size-4 shrink-0" aria-hidden />
+        {t('addItem')}
+      </Button>
+    </div>
   );
 
   return (
     <div className="flex flex-col gap-section">
       <div className="flex justify-end">{add}</div>
+      {imported !== null && <Alert tone="success">{t('imported', { count: imported })}</Alert>}
+      {importing && (
+        <ContractImportDialog
+          worksiteId={worksiteId}
+          onClose={() => setImporting(false)}
+          onImported={(created) => {
+            setImporting(false);
+            setImported(created);
+          }}
+        />
+      )}
       {editing && (
         <ItemDialog worksiteId={worksiteId} item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
       )}

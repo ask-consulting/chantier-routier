@@ -1007,7 +1007,8 @@
     "feed": "آخر الأخبار",
     "notifications": "الإشعارات",
     "settings": "الإعدادات",
-    "contract": "البوردرو"
+    "contract": "البوردرو",
+    "linear": "التقدّم على الطريق"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1301,7 +1302,41 @@
     "reason": "السبب",
     "pastCorrections": "التصليحات اللي فاتت",
     "cancelled": "ملغى",
-    "corrected": "مصلّح"
+    "corrected": "مصلّح",
+    "plannedPkStart": "PK البداية المبرمج",
+    "plannedPkEnd": "PK النهاية المبرمج",
+    "linear": {
+      "legendPlanned": "مبرمج",
+      "legendDone": "مكمول",
+      "planned": "مبرمج {stretch}",
+      "noPlan": "حتى تروسو ما تبرمج",
+      "done": "{metres} م مكمولين",
+      "donePlanned": "{done} م مكمولين من {planned} م مبرمجين",
+      "withoutPk": "{count, plural, one {# تسجيل بلا PK} other {# تسجيلات بلا PK}}",
+      "empty": "ما فما شي باش يتحط على الطريق توّا",
+      "emptyDescription": "اربط فصول البوردرو بالمهام مع الـPK المبرمجين، ومبعد سجّل الكميات بالـPK متاعهم.",
+      "loadError": "ما نجمناش نحمّلو التقدّم على الطريق.",
+      "pages": "الصفحات",
+      "previous": "اللي قبل",
+      "next": "اللي بعد",
+      "page": "صفحة {page} من {pages}"
+    },
+    "import": "استيراد",
+    "importTitle": "استيراد البوردرو من Excel",
+    "importHint": "فيشي ‎.xlsx ما يفوتش 2 ميغا. تتقرا الورقة الأولى: سطر عناوين فيه رقم، البيان، الوحدة والكمية، والسوم بالدينار موش ضروري. الفصول تتزاد بعد آخر فصل، الكل وإلا حتى شي.",
+    "importChoose": "اختار فيشي",
+    "importChooseAnother": "اختار فيشي آخر",
+    "importConfirm": "{count, plural, =0 {استيراد} one {استيراد فصل واحد} other {استيراد # فصول}}",
+    "importLines": "{count, plural, one {فصل واحد باش يتزاد} other {# فصول باش يتزادو}}",
+    "importMore": "{count, plural, one {وفصل آخر} other {و# فصول أخرى}}",
+    "importProblems": "{count, plural, one {مشكلة وحدة لازم تتصلّح في الفيشي، وبعد اختارو من جديد. ما يتزاد شي ما دام فما مشاكل.} other {# مشاكل لازم يتصلّحو في الفيشي، وبعد اختارو من جديد. ما يتزاد شي ما دام فما مشاكل.}}",
+    "importRow": "السطر",
+    "importColumn": "العمود",
+    "importProblem": "المشكلة",
+    "importPricesIgnored": "أسوام الفيشي ما تتحسبش: ما تنجمش تشوف أسوام الشانطي هذا. الفصول تتزاد والسوم يتكتب بعد.",
+    "importInvalid": "قيمة موش صحيحة.",
+    "importError": "الاستيراد ما مشاش. عاود.",
+    "imported": "{count, plural, one {فصل واحد تزاد.} other {# فصول تزادو.}}"
   },
   "externals": {
     "title": "المتدخلين من برّا",

@@ -1,0 +1,159 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ContractItemOrigin, Permission, type IContractImportPreview, type IContractItem } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { renderWithProviders } from '@/test/render';
+import { ContractItems } from './contract-items';
+
+/**
+ * The schedule from a spreadsheet.
+ *
+ *   1. **Nothing is added before it is looked at**: the file is previewed, then confirmed.
+ *   2. **Every problem is said on its row and column**, and nothing can be confirmed while one is left.
+ *   3. **A refused file, or a busy server, is said in words.**
+ *   4. **Without the prices, the file's are said to be left out.**
+ */
+
+let granted = new Set<Permission>(Object.values(Permission));
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: Permission) => granted.has(permission),
+}));
+
+const item: IContractItem = {
+  id: 'ci-1',
+  worksiteId: 'ws-1',
+  number: '1',
+  label: 'Déblais',
+  unit: 'm3',
+  contractQuantity: 100,
+  origin: ContractItemOrigin.CONTRACT,
+  position: 1,
+  allocated: 0,
+  overAllocated: false,
+  done: 0,
+};
+
+const PREVIEW = '/worksites/ws-1/contract-items/import/preview';
+const IMPORT = '/worksites/ws-1/contract-items/import';
+const twoLines: IContractImportPreview = {
+  lines: [
+    { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42_500 },
+    { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95_000 },
+  ],
+  problems: [],
+  pricesIgnored: false,
+};
+
+let mock: MockAdapter;
+
+beforeEach(() => {
+  granted = new Set(Object.values(Permission));
+  mock = new MockAdapter(apiClient);
+  mock.onGet('/worksites/ws-1/contract-items').reply(200, [item]);
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  mock.restore();
+  cleanup();
+});
+
+const sheet = (name = 'bordereau.xlsx') => new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], name);
+
+async function openAndChoose(file = sheet()) {
+  renderWithProviders(<ContractItems worksiteId="ws-1" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Importer' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText('Choisir un fichier'), { target: { files: [file] } });
+  return dialog;
+}
+
+const fieldError = (status: number, field: string, code: string): [number, object] => [
+  status,
+  { statusCode: status, message: code, errors: [{ field, code, message: code }] },
+];
+
+describe('ContractImportDialog', () => {
+  it('previews the file, then adds its items on confirmation — the file sent both times', async () => {
+    mock.onPost(PREVIEW).reply(200, twoLines);
+    mock.onPost(IMPORT).reply(201, { created: 2 });
+    const dialog = await openAndChoose();
+
+    expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
+    expect(within(dialog).getByText('Grave concassée')).toBeTruthy();
+    expect(within(dialog).getByText('bordereau.xlsx')).toBeTruthy();
+    expect(mock.history.post[0]?.data).toBeInstanceOf(FormData);
+    expect((mock.history.post[0]?.data as FormData).get('file')).toBeInstanceOf(File);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
+    expect(await screen.findByText('2 articles importés.')).toBeTruthy();
+    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says every problem on its row and column, and confirms nothing while one is left', async () => {
+    mock.onPost(PREVIEW).reply(200, {
+      lines: [twoLines.lines[0]],
+      problems: [
+        { row: 4, field: 'contractQuantity', code: 'contractImport.errors.notANumber' },
+        { row: 5, field: 'number', code: 'contractImport.errors.numberTaken' },
+        { row: 6, field: 'label', code: 'form.errors.required' },
+      ],
+      pricesIgnored: false,
+    });
+    const dialog = await openAndChoose();
+
+    expect(await within(dialog).findByText(/3 problèmes à corriger/)).toBeTruthy();
+    const rows = within(dialog).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['4', 'Qté au marché', 'Ce n\'est pas un nombre.'],
+      ['5', 'N°', 'Ce numéro existe déjà dans le bordereau.'],
+      ['6', 'Désignation', expect.any(String)],
+    ]);
+    expect((within(dialog).getByRole('button', { name: 'Importer' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says why a file is refused, and when the server is reading another one', async () => {
+    mock.onPost(PREVIEW).replyOnce(...fieldError(400, 'file', 'contractImport.errors.notXlsx'));
+    const dialog = await openAndChoose(sheet('bordereau.csv'));
+    expect(await within(dialog).findByText('Ce fichier n\'est pas un classeur Excel (.xlsx).')).toBeTruthy();
+
+    mock.onPost(PREVIEW).replyOnce(...fieldError(429, 'file', 'contractImport.errors.busy'));
+    fireEvent.change(within(dialog).getByLabelText('Choisir un fichier'), { target: { files: [sheet()] } });
+    expect(await within(dialog).findByText(/Un autre fichier est en cours de lecture/)).toBeTruthy();
+  });
+
+  it('shows the lines refused at confirmation — a number taken meanwhile — and imports nothing', async () => {
+    mock.onPost(PREVIEW).reply(200, twoLines);
+    mock.onPost(IMPORT).reply(...fieldError(400, '4.number', 'contractImport.errors.numberTaken'));
+    const dialog = await openAndChoose();
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Importer 2 articles' }));
+    expect(await within(dialog).findByText(/1 problème à corriger/)).toBeTruthy();
+    expect(within(dialog).getByText('Ce numéro existe déjà dans le bordereau.')).toBeTruthy();
+    expect(screen.queryByText(/importés/)).toBeNull();
+  });
+
+  it('says the file’s prices are left out for whoever does not see the worksite’s', async () => {
+    granted.delete(Permission.BUDGET_READ);
+    const { unitPrice: _a, ...first } = twoLines.lines[0]!;
+    mock.onPost(PREVIEW).reply(200, { lines: [first], problems: [], pricesIgnored: true });
+    const dialog = await openAndChoose();
+
+    expect(await within(dialog).findByText(/Les prix du fichier sont ignorés/)).toBeTruthy();
+    expect(within(dialog).queryByText('Prix unitaire')).toBeNull();
+  });
+
+  it('is not offered to whoever may not change the schedule', async () => {
+    granted.delete(Permission.CONTRACT_MANAGE);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Déblais')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Importer' })).toBeNull();
+  });
+});

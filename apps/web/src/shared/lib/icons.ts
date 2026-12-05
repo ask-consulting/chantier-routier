@@ -23,6 +23,7 @@ export {
   Users as WorkerIcon,
   Clock as TimesheetIcon,
   ListChecks as ChecklistIcon,
+  Route as LinearIcon,
   StickyNote as NoteIcon,
   ShoppingCart as PurchaseIcon,
   BrickWall as MaterialIcon,
@@ -53,6 +54,7 @@ export {
   Search as SearchIcon,
   SlidersHorizontal as FilterIcon,
   Download as ExportIcon,
+  Upload as ImportIcon,
   RefreshCw as RefreshIcon,
 
   // --- Navigation -----------------------------------------------------------
