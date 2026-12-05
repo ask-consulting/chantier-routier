@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doneStretches, doneWithin, extentOf, layerProgress, mergeStretches, pkStretch, stretchesLength } from './linear';
+import { doneStretches, doneWithin, extentOf, layerProgress, layerProgressOf, mergeStretches, pkStretch, stretchesLength } from './linear';
 
 describe('pkStretch', () => {
   it('puts a stretch given backwards in order', () => {
@@ -124,6 +124,24 @@ describe('layerProgress', () => {
 
   it('has nothing done within a plan it does not have', () => {
     expect(layerProgress(null, null, [{ quantity: 1, pkStartM: 0, pkEndM: 10 }]).doneWithinPlannedMetres).toBeNull();
+  });
+});
+
+describe('layerProgressOf', () => {
+  it('answers as layerProgress does, from stretches already found', () => {
+    const entries = [
+      { quantity: 5, pkStartM: 1300, pkEndM: 1650 },
+      { quantity: 5, pkStartM: 1200, pkEndM: 1400 },
+      { quantity: 3, pkStartM: null, pkEndM: null },
+    ];
+    expect(layerProgressOf(1000, 2000, [{ startM: 1200, endM: 1650 }], 1)).toEqual(layerProgress(1000, 2000, entries));
+  });
+
+  it('merges again what it is given, in any order', () => {
+    const progress = layerProgressOf(null, null, [{ startM: 1600, endM: 1800 }, { startM: 1200, endM: 1650 }], 0);
+    expect(progress.done).toEqual([{ startM: 1200, endM: 1800 }]);
+    expect(progress.doneMetres).toBe(600);
+    expect(progress.doneWithinPlannedMetres).toBeNull();
   });
 });
 
