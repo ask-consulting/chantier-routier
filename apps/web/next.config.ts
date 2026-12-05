@@ -11,6 +11,18 @@ const nextConfig: NextConfig = {
    * switcher. Bookmarks and links in old e-mails still land somewhere sensible.
    * Not permanent: these paths may mean something else one day.
    */
+  /**
+   * The invitation page carries a credential in its address — the token, in
+   * the fragment now (#166), in the path for links sent before. No page of it
+   * tells another site where it came from.
+   */
+  async headers() {
+    return ['/invitation', '/invitation/:path*'].map((source) => ({
+      source,
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }));
+  },
+
   async redirects() {
     return [
       { source: '/worksites', destination: '/settings/worksites', permanent: false },

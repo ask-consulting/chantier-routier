@@ -63,7 +63,7 @@ describe('the code sent to an invited address', () => {
     );
     // What the administrator is handed: the link, to copy.
     const handed = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id));
-    const token = handed.invitationPath.split('/').pop()!;
+    const token = handed.invitationPath.split('#').pop()!;
     const invitationId = (await h.base.invitation.findFirstOrThrow({ where: { userId: invitee.id, acceptedAt: null } })).id;
     return { organizationId, admin, invitee, issuer, accept, handed, token, invitationId, mailbox };
   }
@@ -122,7 +122,7 @@ describe('the code sent to an invited address', () => {
 
     const resent = await h.as(organizationId, () => issuer.issueFor(invitee, admin.id, { replacing: invitationId }));
     expect(JSON.stringify(resent)).not.toContain(code);
-    const newToken = resent.invitationPath.split('/').pop()!;
+    const newToken = resent.invitationPath.split('#').pop()!;
 
     await expect(accept.execute(new AcceptInvitationCommand(newToken, code, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
@@ -180,7 +180,7 @@ describe('the code sent to an invited address', () => {
       const handed = await h.as(organizationId, () =>
         issuer.issueFor(account, admin.id, pending ? { replacing: pending.id } : {}),
       );
-      const link = handed.invitationPath.split('/').pop()!;
+      const link = handed.invitationPath.split('#').pop()!;
       await issuer.sendCode(link);
       const code = codesSent(mailbox).at(-1)!.data.code!;
       for (let attempt = 0; attempt < INVITATION_CODE.maxAttempts; attempt += 1) {
@@ -196,7 +196,7 @@ describe('the code sent to an invited address', () => {
       h.users.save(User.create({ id: randomUUID(), organizationId, email, firstName: 'Dernier', lastName: 'Essai', role: UserRole.FOREMAN })),
     );
     const last = await h.as(organizationId, () => issuer.issueFor(account, admin.id));
-    const link = last.invitationPath.split('/').pop()!;
+    const link = last.invitationPath.split('#').pop()!;
     await issuer.sendCode(link);
     const right = codesSent(mailbox).at(-1)!.data.code!;
     await expect(accept.execute(new AcceptInvitationCommand(link, right, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
@@ -233,7 +233,7 @@ describe('the code sent to an invited address', () => {
       ),
     );
     const handedB = await h.as(b.organizationId, () => b.issuer.issueFor(inB, b.admin.id));
-    const linkB = handedB.invitationPath.split('/').pop()!;
+    const linkB = handedB.invitationPath.split('#').pop()!;
 
     // A's whole allowance spent on that address.
     for (let attempt = 0; attempt < INVITATION_CODE.perAddress; attempt += 1) {
