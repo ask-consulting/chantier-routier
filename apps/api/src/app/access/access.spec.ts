@@ -669,6 +669,26 @@ describe('profiles and accesses, the rules', () => {
     expect(repo.createProfile).toHaveBeenCalledTimes(1);
   });
 
+  it('lets only an administrator take the client’s signature back out of a profile', async () => {
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.findProfileIdByName.mockResolvedValue('p');
+    repo.holdsProfile.mockResolvedValue(false);
+    repo.holdsAdministratorProfile.mockImplementation(async (id: string) => id === 'admin');
+    repo.findProfile.mockResolvedValue(
+      profile({ permissions: [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permission.MEASUREMENT_SIGN] }),
+    );
+    const withoutSign = { name: 'MOE', permissions: [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ] };
+
+    await expect(service.updateProfile('p', withoutSign, 'sec')).rejects.toBeInstanceOf(AdministratorsOnlyException);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+    // Keeping it, and taking away what is anyone's to take, is hers.
+    await service.updateProfile('p', { name: 'MOE', permissions: [Permission.WORKSITE_READ, Permission.MEASUREMENT_SIGN] }, 'sec');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(1);
+    // The administrator takes the signature back.
+    await service.updateProfile('p', withoutSign, 'admin');
+    expect(repo.updateProfile).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a profile within the boundary of each outside role that holds it — a laboratory’s takes no signature', async () => {
     repo.findProfile.mockResolvedValue(profile({ permissions: [Permission.WORKSITE_READ] }));
     repo.findProfileIdByName.mockResolvedValue('p');

@@ -180,8 +180,12 @@ export class AccessService implements AccessGrants, AccessSync {
         throw new ProfileNameTakenException(name);
       }
       if (callerId !== undefined) {
+        // Added or taken away alike: what only an administrator gives — the
+        // company's privileges, the client's signature — only an
+        // administrator takes back, from everyone holding the profile.
         const added = data.permissions.filter((permission) => !profile.permissions.includes(permission));
-        await this.assertMayGrantPrivileges(callerId, added);
+        const removed = profile.permissions.filter((permission) => !data.permissions.includes(permission));
+        await this.assertMayGrantPrivileges(callerId, [...added, ...removed]);
         if ((await this.repository.holdsProfile(callerId, id)) && !(await this.repository.holdsAdministratorProfile(callerId))) {
           throw new OwnProfileException();
         }
