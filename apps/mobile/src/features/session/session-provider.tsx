@@ -178,7 +178,10 @@ export function SessionProvider({
       try {
         me = await switchTo(accountId);
       } catch (error) {
-        onStayed?.();
+        // Still the same account — unless the session ended meanwhile.
+        if (!over.current) {
+          onStayed?.();
+        }
         setSwitching(false);
         throw error;
       }
