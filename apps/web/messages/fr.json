@@ -270,7 +270,9 @@
       "pkOrder": "Le PK de fin doit être après celui du début.",
       "worksiteCompleted": "Ce chantier est terminé : on n'y saisit plus de quantités.",
       "dayTooEarly": "Ce jour est trop ancien : un an au plus, ou depuis le début prévu du chantier.",
-      "scheduleClosed": "Ce chantier est terminé : on n'ajoute plus d'articles à son bordereau."
+      "scheduleClosed": "Ce chantier est terminé : son bordereau et la répartition des articles entre les tâches ne changent plus.",
+      "contractItemRemoved": "Un article de cette liste a été supprimé entre-temps : rechargez la page.",
+      "shareRemoved": "Cet article a été retiré de la tâche entre-temps : rechargez la page."
     }
   },
   "login": {
