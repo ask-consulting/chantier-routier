@@ -23,6 +23,7 @@ export {
   Users as WorkerIcon,
   Clock as TimesheetIcon,
   ListChecks as ChecklistIcon,
+  FileCheck as MeasurementIcon,
   Route as LinearIcon,
   StickyNote as NoteIcon,
   ShoppingCart as PurchaseIcon,
