@@ -2,12 +2,12 @@ import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Fuel, Truck, UserRound, Wrench } from 'lucide-react-native';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { WORKSITES } from '@/demo';
+import { WORKSITES } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { formatAmount, parseAmount } from '@/shared/lib/format';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
-import { AppText, Button, Card, Chip, DemoNotice, Screen } from '@/shared/ui/kit';
+import { AppText, Button, Card, Chip, PreviewBanner, Screen } from '@/shared/ui/kit';
 import {
   CATEGORIES,
   categoryLabel,
@@ -65,7 +65,7 @@ export function ExpenseScreen() {
 
   return (
     <Screen edges={['bottom']}>
-      <DemoNotice>Exemple : la dépense n&apos;est pas encore enregistrée.</DemoNotice>
+      <PreviewBanner>La dépense n&apos;est pas encore enregistrée.</PreviewBanner>
       <Card style={{ padding: space.xl, alignItems: 'center', gap: 4 }}>
         <AppText variant="muted">Montant</AppText>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.sm, maxWidth: '100%' }}>

@@ -9,7 +9,7 @@ import {
   OfflineSignatureNotAllowedException,
   SignatureNotAllowedException,
 } from '../domain/measurement.exceptions';
-import { MEASUREMENT_PORT, MeasurementPort, STATEMENT } from '../domain/measurement.port';
+import { MEASUREMENT_PORT, MeasurementPort } from '../domain/measurement.port';
 import {
   AdjustMeasurementLineCommand,
   CreateMeasurementStatementCommand,
@@ -52,7 +52,7 @@ export class GetMeasurementStatementHandler implements IQueryHandler<GetMeasurem
   async execute({ id, external }: GetMeasurementStatementQuery): Promise<IMeasurementStatement> {
     const statement = await this.statements.find(id, visibleStatuses(external));
     if (!statement) {
-      throw new ResourceNotFoundException(STATEMENT, id);
+      throw new ResourceNotFoundException('MeasurementStatement', id);
     }
     return external ? forOutsideParty(statement) : statement;
   }

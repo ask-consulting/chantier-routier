@@ -2,11 +2,11 @@ import { Camera, Send } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COMMENTS, ME, POSTS, WORKSITES, type DemoComment } from '@/demo';
+import { COMMENTS, ME, POSTS, WORKSITES, type DemoComment } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { relativeTime } from '@/shared/lib/format';
-import { AppText, Avatar, Card, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Card, PreviewBanner, Screen } from '@/shared/ui/kit';
 import { PostCard } from './post-card';
 
 /**
@@ -42,6 +42,7 @@ export function PostScreen({ id }: { id: string }) {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
       <Screen>
+        <PreviewBanner>Cette publication et ses commentaires sont fictifs.</PreviewBanner>
         <PostCard
           post={{ ...post, comments: comments.length }}
           worksiteName={WORKSITES.find((worksite) => worksite.id === post.worksiteId)?.name ?? ''}

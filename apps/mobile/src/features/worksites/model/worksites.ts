@@ -1,4 +1,4 @@
-import type { DemoWorksite, Health } from '@/demo';
+import type { DemoWorksite, Health } from '@/preview';
 import type { Tone } from '@/shared/theme/tokens';
 
 /** « Dans les temps » is the normal state: green stays for what is finished. */

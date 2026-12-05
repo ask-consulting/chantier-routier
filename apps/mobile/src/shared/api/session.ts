@@ -113,6 +113,15 @@ export async function startSession(tokens: SessionTokens): Promise<void> {
   expiresAt = Date.now() + tokens.expiresIn * 1000;
 }
 
+/**
+ * Whether a session is still kept on this phone — renewed or not. After a
+ * renewal that got no answer (offline), it still is: only a refusal of the
+ * API takes it away.
+ */
+export async function hasStoredSession(): Promise<boolean> {
+  return (await storedRefreshToken()) !== null;
+}
+
 /** At start-up: a stored refresh token, renewed; none, no session. */
 export async function restoreSession(): Promise<boolean> {
   const stored = await storedRefreshToken();

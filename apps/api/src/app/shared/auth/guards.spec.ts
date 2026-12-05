@@ -133,6 +133,26 @@ describe('PermissionsGuard', () => {
     expect(locator.worksiteOf).toHaveBeenCalledWith('worksiteTask', TASK_A);
   });
 
+  it('answers a resource out of reach exactly as one that does not exist — its own name and id, never its worksite’s (#175)', async () => {
+    const asks = {
+      [PERMISSIONS_KEY]: [Permission.PROGRESS_RECORD],
+      [WORKSITE_OF_KEY]: { resource: 'worksiteTask', param: 'id' },
+    };
+    const MISSING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const answer = async (id: string) =>
+      (await permissions.canActivate(contextFor(asks, foreman, { id })).catch((error: unknown) => error)) as NotFoundException;
+
+    const outOfReach = await answer(TASK_B);
+    const unknown = await answer(MISSING);
+
+    expect(outOfReach).toBeInstanceOf(NotFoundException);
+    expect(outOfReach.message).toBe(`WorksiteTask with id ${TASK_B} not found`);
+    expect(outOfReach.message).not.toContain(B);
+    expect(unknown.message).toBe(`WorksiteTask with id ${MISSING} not found`);
+    // The same shape, word for word, but for the id each asked about.
+    expect(outOfReach.message.replace(TASK_B, '<id>')).toBe(unknown.message.replace(MISSING, '<id>'));
+  });
+
   it('answers 404 for a worksite of another company — even to an access on every worksite', async () => {
     const asks = { [PERMISSIONS_KEY]: [Permission.TIMESHEET_MANAGE] };
     await expect(permissions.canActivate(contextFor(asks, lead, { worksiteId: OTHER_COMPANY }))).rejects.toThrow(

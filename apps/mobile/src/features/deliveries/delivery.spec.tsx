@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { OPEN_ORDERS } from '@/demo';
+import { OPEN_ORDERS } from '@/preview';
 import { picked, resetMocks, router } from '@/test/mocks';
 import { formatQuantity, ordersFor, parseQuantity, previewLine, remainingOf, validateDelivery } from './model/delivery';
 import { DeliveryScreen } from './ui/delivery-screen';
@@ -45,7 +45,8 @@ describe('the delivery, counted', () => {
 describe('DeliveryScreen', () => {
   it('shows the expected quantities and never a price', async () => {
     await render(<DeliveryScreen />);
-    expect(screen.getByText(/Exemple : la livraison/)).toBeTruthy();
+    expect(screen.getByText('Aperçu — données fictives')).toBeTruthy();
+    expect(screen.getByText(/La livraison n.est pas encore enregistrée/)).toBeTruthy();
     expect(screen.getByText(/Commandé 200 t · déjà reçu 120 t/)).toBeTruthy();
     expect(screen.queryByText(/DT/)).toBeNull();
   });
