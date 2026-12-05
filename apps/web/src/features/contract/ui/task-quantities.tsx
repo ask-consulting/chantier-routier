@@ -413,7 +413,28 @@ function CorrectDialog({
   );
 }
 
-/** Which items the task carries, and how much of each it is planned to do. */
+/** A stretch typed as two PK, read: both or neither, each one a PK, in order. */
+function readStretch(start: string, end: string) {
+  const pkStart = start.trim() ? parsePk(start) : null;
+  const pkEnd = end.trim() ? parsePk(end) : null;
+  const badStart = start.trim() !== '' && pkStart === null;
+  const badEnd = end.trim() !== '' && pkEnd === null;
+  const oneEnd = (start.trim() === '') !== (end.trim() === '');
+  const reversed = pkStart !== null && pkEnd !== null && pkEnd < pkStart;
+  return { pkStart, pkEnd, badStart, badEnd, oneEnd, reversed, ok: !badStart && !badEnd && !oneEnd && !reversed };
+}
+
+interface ShareDraft {
+  quantity: string;
+  start: string;
+  end: string;
+}
+
+/**
+ * Which items the task carries, how much of each it is planned to do, and
+ * where along the road. The whole list is sent each time: a stretch shown
+ * here is a stretch sent back, so saving never drops one.
+ */
 function LinkDialog({
   worksiteId,
   taskId,
@@ -429,11 +450,26 @@ function LinkDialog({
   const tForm = useTranslations('form.errors');
   const items = useContractItems(worksiteId);
   const save = useSetTaskShares(worksiteId, taskId);
-  const [planned, setPlanned] = useState<Record<string, string>>(() =>
-    Object.fromEntries(shares.map((share) => [share.contractItemId, String(share.plannedQuantity)])),
+  const [planned, setPlanned] = useState<Record<string, ShareDraft>>(() =>
+    Object.fromEntries(
+      shares.map((share) => [
+        share.contractItemId,
+        {
+          quantity: String(share.plannedQuantity),
+          start: share.plannedPkStartM === null ? '' : formatPk(share.plannedPkStartM),
+          end: share.plannedPkEndM === null ? '' : formatPk(share.plannedPkEndM),
+        },
+      ]),
+    ),
   );
-  const chosen = Object.entries(planned).map(([contractItemId, value]) => ({ contractItemId, plannedQuantity: typed(value, 0) }));
-  const ok = chosen.every((share) => share.plannedQuantity !== null);
+  const chosen = Object.entries(planned).map(([contractItemId, draft]) => ({
+    contractItemId,
+    plannedQuantity: typed(draft.quantity, 0),
+    stretch: readStretch(draft.start, draft.end),
+  }));
+  const ok = chosen.every((share) => share.plannedQuantity !== null && share.stretch.ok);
+  const change = (itemId: string, field: keyof ShareDraft, value: string) =>
+    setPlanned((current) => ({ ...current, [itemId]: { ...current[itemId]!, [field]: value } }));
   const why = refusal(save.error, (key) => tForm.has(key));
 
   return (
@@ -455,7 +491,12 @@ function LinkDialog({
             disabled={!ok}
             onClick={() =>
               save.mutate(
-                chosen.map((share) => ({ contractItemId: share.contractItemId, plannedQuantity: share.plannedQuantity! })),
+                chosen.map((share) => ({
+                  contractItemId: share.contractItemId,
+                  plannedQuantity: share.plannedQuantity!,
+                  plannedPkStartM: share.stretch.pkStart,
+                  plannedPkEndM: share.stretch.pkEnd,
+                })),
                 { onSuccess: onClose },
               )
             }
@@ -469,18 +510,19 @@ function LinkDialog({
         {save.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
         {items.data?.length === 0 && <p className="text-sm text-fg-muted">{t('emptyDescription')}</p>}
         {items.data?.map((item) => {
-          const value = planned[item.id];
+          const draft = planned[item.id];
+          const stretch = draft ? readStretch(draft.start, draft.end) : null;
           return (
             <div key={item.id} className="flex flex-wrap items-end gap-3 border-t border-border pt-3 first:border-t-0">
               <div className="min-w-48 flex-1">
                 <Checkbox
                   label={`${item.number} · ${item.label}`}
-                  checked={value !== undefined}
+                  checked={draft !== undefined}
                   onChange={(event) =>
                     setPlanned((current) => {
                       const next = { ...current };
                       if (event.target.checked) {
-                        next[item.id] = '';
+                        next[item.id] = { quantity: '', start: '', end: '' };
                       } else {
                         delete next[item.id];
                       }
@@ -489,16 +531,48 @@ function LinkDialog({
                   }
                 />
               </div>
-              {value !== undefined && (
-                <div className="w-40">
-                  <Field
-                    label={t('plannedIn', { unit: item.unit })}
-                    inputMode="decimal"
-                    value={value}
-                    error={value.trim() && typed(value, 0) === null ? t('invalidQuantity') : undefined}
-                    onChange={(event) => setPlanned((current) => ({ ...current, [item.id]: event.target.value }))}
-                  />
-                </div>
+              {draft !== undefined && stretch !== null && (
+                <>
+                  <div className="w-40">
+                    <Field
+                      label={t('plannedIn', { unit: item.unit })}
+                      inputMode="decimal"
+                      value={draft.quantity}
+                      error={draft.quantity.trim() && typed(draft.quantity, 0) === null ? t('invalidQuantity') : undefined}
+                      onChange={(event) => change(item.id, 'quantity', event.target.value)}
+                    />
+                  </div>
+                  <div className="w-32">
+                    <Field
+                      label={t('plannedPkStart')}
+                      placeholder="0+000"
+                      dir="ltr"
+                      value={draft.start}
+                      error={
+                        stretch.badStart ? t('invalidPk') : stretch.oneEnd && draft.start.trim() === '' ? tForm('pkBothEnds') : undefined
+                      }
+                      onChange={(event) => change(item.id, 'start', event.target.value)}
+                    />
+                  </div>
+                  <div className="w-32">
+                    <Field
+                      label={t('plannedPkEnd')}
+                      placeholder="2+400"
+                      dir="ltr"
+                      value={draft.end}
+                      error={
+                        stretch.badEnd
+                          ? t('invalidPk')
+                          : stretch.reversed
+                            ? tForm('pkOrder')
+                            : stretch.oneEnd && draft.end.trim() === ''
+                              ? tForm('pkBothEnds')
+                              : undefined
+                      }
+                      onChange={(event) => change(item.id, 'end', event.target.value)}
+                    />
+                  </div>
+                </>
               )}
             </div>
           );
