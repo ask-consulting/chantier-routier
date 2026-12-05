@@ -34,7 +34,7 @@ const CLAIMS = {
 };
 
 const issuer = {
-  issueAccessToken: async (claims: typeof CLAIMS) => ({
+  issueAccessToken: async (claims: typeof CLAIMS & { name?: string }) => ({
     token: await jwt.signAsync(claims, {
       secret: SECRET,
       issuer: ISSUER,
@@ -99,9 +99,27 @@ describe('JwtAuthGuard', () => {
       organizationId: 'org-1',
       role: UserRole.SITE_MANAGER,
       email: 'chef@chantier.fr',
+      // No name in the token: shown by the address (#115).
+      displayName: 'chef@chantier.fr',
       grant: GRANT,
       external: false,
     });
+  });
+
+  it('shows the caller by the name the token carries (#115)', async () => {
+    const { token } = await issuer.issueAccessToken({ ...CLAIMS, name: 'Amine Ben Salah' });
+    const request = withAuthorization(`Bearer ${token}`);
+
+    await guard.canActivate(contextFor(request));
+    expect(request[AUTH_USER_KEY]?.displayName).toBe('Amine Ben Salah');
+  });
+
+  it('falls back to the address when the name is blank (#115)', async () => {
+    const { token } = await issuer.issueAccessToken({ ...CLAIMS, name: '  ' });
+    const request = withAuthorization(`Bearer ${token}`);
+
+    await guard.canActivate(contextFor(request));
+    expect(request[AUTH_USER_KEY]?.displayName).toBe('chef@chantier.fr');
   });
 
   it('refuses a deactivated account with a 401, valid token or not — on any route, permission or none', async () => {

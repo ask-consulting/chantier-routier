@@ -530,7 +530,7 @@ describe('AccessController', () => {
     const controller = new AccessController(service as unknown as AccessService);
     const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
-    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false };
+    const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', displayName: 'A B', grant, external: false };
 
     await expect(controller.listProfiles(false)).resolves.toEqual([]);
     await controller.getProfile(false, 'p');

@@ -19,6 +19,7 @@ const caller: AuthenticatedUser = {
   grant: baseGrant(UserRole.FOREMAN, 'all'),
   external: false,
   email: 'chef@test',
+  displayName: 'Chef',
 };
 
 describe('the « mes chantiers » routes', () => {

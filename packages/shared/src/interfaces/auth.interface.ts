@@ -45,6 +45,11 @@ export interface IAccessTokenClaims {
   org: string;
   role: UserRole;
   email: string;
+  /**
+   * The person's full name, as an author is shown (#115). Absent from tokens
+   * issued before it existed; a rename shows at the next refresh.
+   */
+  name?: string;
 }
 
 /**

@@ -62,6 +62,7 @@ export class SessionIssuer {
       org: user.organizationId,
       role: user.role,
       email: user.email,
+      name: user.fullName,
     });
 
     const refreshToken = this.tokenIssuer.issueRefreshToken();

@@ -14,6 +14,11 @@ export interface AuthenticatedUser {
   role: UserRole;
   email: string;
   /**
+   * How the caller is shown as an author (#115): their full name, or their
+   * address when the token carries none. What a write freezes as `…_by_label`.
+   */
+  displayName: string;
+  /**
    * What the caller may do, and on which worksites — loaded by the permissions
    * guard on every authenticated request. Empty until then.
    */

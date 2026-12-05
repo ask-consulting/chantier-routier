@@ -1,6 +1,6 @@
 import type { Transaction } from '@shared/auth';
 import { ConfigService } from '@nestjs/config';
-import { UserRole } from '@chantia/shared';
+import { IAccessTokenClaims, UserRole } from '@chantia/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Invitation } from '../domain/entities/invitation.entity';
 import { Organization } from '../domain/entities/organization.entity';
@@ -72,7 +72,11 @@ class FakePasswordHasher implements PasswordHasherPort {
 class FakeTokenIssuer implements TokenIssuerPort {
   private counter = 0;
 
-  async issueAccessToken(): Promise<{ token: string; expiresIn: number }> {
+  /** What each access token said, in order. */
+  readonly claims: IAccessTokenClaims[] = [];
+
+  async issueAccessToken(claims: IAccessTokenClaims): Promise<{ token: string; expiresIn: number }> {
+    this.claims.push(claims);
     return { token: `access-${++this.counter}`, expiresIn: 300 };
   }
 
@@ -463,6 +467,14 @@ describe('signing in', () => {
     expect(session.currency).toBe('EUR');
     expect(h.users.rows.get('user-1')?.lastLoginAt).toBeInstanceOf(Date);
     expect(h.refreshTokens.live('user-1')).toHaveLength(1);
+  });
+
+  it('puts the person’s full name in the access token, as authors are shown (#115)', async () => {
+    anAccount(h);
+
+    await h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, 'Safari'));
+
+    expect(h.tokenIssuer.claims.at(-1)).toMatchObject({ email: 'chef@chantier.fr', name: 'Amine Ben Salah' });
   });
 
   it('accepts the address in any casing it was typed', async () => {

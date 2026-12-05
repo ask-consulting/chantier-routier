@@ -18,6 +18,7 @@ const user = (role: UserRole): AuthenticatedUser => ({
   grant: baseGrant(role, 'all'),
   external: false,
   email: 'chef@chantia.test',
+  displayName: 'Chef',
 });
 
 describe('the attendance routes', () => {
