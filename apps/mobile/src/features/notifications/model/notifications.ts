@@ -1,4 +1,4 @@
-import type { DemoNotification, NotificationKind } from '@/demo';
+import type { DemoNotification, NotificationKind } from '@/preview';
 
 export type NotificationFilter = 'all' | 'todo' | 'alerts';
 

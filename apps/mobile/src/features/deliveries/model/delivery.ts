@@ -1,5 +1,5 @@
 import { lineReceipt, type LineReceipt } from '@chantia/shared';
-import { OPEN_ORDERS, type DemoOrder } from '@/demo';
+import { OPEN_ORDERS, type DemoOrder } from '@/preview';
 
 /** A delivery counted on site. No API yet: the form says what it would record. */
 

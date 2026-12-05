@@ -1,4 +1,4 @@
-import { MEMBER_DEFAULTS, MEMBER_DETAILS, type DemoMember, type MemberDetails } from '@/demo';
+import { MEMBER_DEFAULTS, MEMBER_DETAILS, type DemoMember, type MemberDetails } from '@/preview';
 
 /** Everyone, or no one: the two shortcuts a roll call needs. */
 export function markAll(team: readonly DemoMember[], present: boolean): Set<string> {

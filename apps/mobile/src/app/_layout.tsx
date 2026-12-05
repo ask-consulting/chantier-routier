@@ -1,7 +1,14 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { dark, light } from '@/shared/theme/tokens';
+
+// The splash screen stays until the stored session is known: no blank frame,
+// and no sign-in screen flashing before a session that is in fact restored.
+void SplashScreen.preventAutoHideAsync();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -29,7 +36,32 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack>
+      <SessionProvider>
+        <Screens />
+      </SessionProvider>
+    </ThemeProvider>
+  );
+}
+
+/**
+ * Signed in, the app; signed out, the sign-in screen alone. The guards are
+ * the session's: when it ends — signed out, expired, revoked — the protected
+ * screens leave the navigation, history included, and nothing of the
+ * previous account stays one « back » away.
+ */
+function Screens() {
+  const { status } = useSession();
+  useSplashUntilKnown(status);
+  if (status === 'loading') {
+    return null;
+  }
+  const signedIn = status === 'signed-in';
+  return (
+    <Stack>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
@@ -48,7 +80,7 @@ export default function RootLayout() {
             headerShown: false,
           }}
         />
-      </Stack>
-    </ThemeProvider>
+      </Stack.Protected>
+    </Stack>
   );
 }

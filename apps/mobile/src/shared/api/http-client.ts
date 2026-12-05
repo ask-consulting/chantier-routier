@@ -62,10 +62,11 @@ function tokensOf(data: unknown): SessionTokens {
 }
 
 /**
- * The client every screen uses, and the bare one the session renews with.
- * Built from a base URL so that tests give their own.
+ * The client every screen uses, and the bare one the session renews with —
+ * returned as `session` so that tests can answer for it too. Built from a
+ * base URL so that tests give their own.
  */
-export function createApiClient(baseURL: string): AxiosInstance {
+export function createApiClients(baseURL: string): { client: AxiosInstance; session: AxiosInstance } {
   // The session's own calls: no token, no retry — they are the retry.
   const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false });
   configureSession({
@@ -133,8 +134,15 @@ export function createApiClient(baseURL: string): AxiosInstance {
     },
   );
 
-  return client;
+  return { client, session: bare };
 }
 
-/** The app's client, on the API of this build. */
-export const apiClient = createApiClient(resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__));
+/** The screens' client, built alone (tests). */
+export function createApiClient(baseURL: string): AxiosInstance {
+  return createApiClients(baseURL).client;
+}
+
+/** The app's clients, on the API of this build. */
+export const { client: apiClient, session: sessionClient } = createApiClients(
+  resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__),
+);
