@@ -81,6 +81,7 @@ export * from './purchases/delivery-rules';
 export * from './contract/contract-rules';
 export * from './contract/pk';
 export * from './contract/linear';
+export * from './contract/duration';
 export * from './contract/contract-import';
 // Measurement statements (attachements): what each period keeps, signed by the client's side
 export * from './measurement/measurement-rules';

@@ -29,10 +29,13 @@ function setup(rows: unknown[] = []) {
   const deleteMany = vi.fn(async (..._args: unknown[]) => ({ count: 3 }));
   /** The accounts a search matched, on their visible names. */
   const named = vi.fn(async (..._args: unknown[]) => [{ id: 'u-1' }]);
+  /** Raw writes: the sweep of the wrong-code counts. */
+  const swept = vi.fn(async (..._args: unknown[]) => 0);
 
   const prisma = {
     invitation: { findMany, count, findUnique, updateMany, deleteMany },
     $queryRaw: named,
+    $executeRaw: swept,
   } as unknown as TenantPrismaClient;
 
   return {
@@ -42,6 +45,7 @@ function setup(rows: unknown[] = []) {
     updateMany,
     deleteMany,
     named,
+    swept,
     repository: new InvitationRepository(prisma),
   };
 }
@@ -257,7 +261,12 @@ describe('InvitationRepository, the rest of the port', () => {
 
     expect(await harness.repository.deleteExpired(before)).toBe(3);
     expect(harness.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: before } } });
+    // And the wrong-code counts (#126) whose window and last reset are both a day gone.
+    const [sql, ...values] = harness.swept.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('DELETE FROM "identity"."invitation_code_failures"');
+    expect(values).toEqual([new Date('2026-09-01T10:00:00Z'), new Date('2026-09-01T10:00:00Z')]);
   });
+
 
   describe('writes that only hold while the invitation is pending', () => {
     function transactional(count: number, accountActive = true) {
@@ -274,7 +283,8 @@ describe('InvitationRepository, the rest of the port', () => {
         invitedLocale: 'ar',
       }));
       const tx = {
-        invitation: { updateMany, findUniqueOrThrow },
+        // An older resend, out of the hour: dropped when the next one is written.
+        invitation: { updateMany, findUniqueOrThrow, findUnique: vi.fn(async () => ({ reissuedAt: [new Date(0)] })) },
         person: { updateMany: userUpdate },
         user: { updateMany: accountUpdate, findUnique: owner, findUniqueOrThrow: owner },
         $queryRaw: lock,
@@ -290,7 +300,7 @@ describe('InvitationRepository, the rest of the port', () => {
     it('accepts and sets the password together, matching a pending invitation only', async () => {
       const { updateMany, userUpdate, accountUpdate, lock, repository } = transactional(1);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(true);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(true);
 
       // The person's row before anything else — the order of a rename and of a deletion.
       const [sql, ...args] = lock.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
@@ -300,8 +310,17 @@ describe('InvitationRepository, the rest of the port', () => {
 
       // The token read is the one still on the row: a resend since would not match.
       expect(updateMany.mock.calls[0]?.[0]).toEqual({
-        where: { id: 'inv-1', tokenHash: 'token-hash', userId: 'user-1', acceptedAt: null, expiresAt: { gt: at } },
-        data: { acceptedAt: at },
+        // The code too: still the one checked, still good — spent with the link (#126).
+        where: {
+          id: 'inv-1',
+          tokenHash: 'token-hash',
+          userId: 'user-1',
+          acceptedAt: null,
+          expiresAt: { gt: at },
+          codeHash: 'code-hash',
+          codeExpiresAt: { gt: at },
+        },
+        data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
       });
       // The account's row first, on the condition it is still active: a deactivation is serialised with this.
       expect(accountUpdate).toHaveBeenCalledWith({ where: { id: 'user-1', active: true }, data: { joinedAt: at } });
@@ -317,7 +336,7 @@ describe('InvitationRepository, the rest of the port', () => {
     it('writes no password when the invitation was cancelled or accepted in the meantime', async () => {
       const { userUpdate, repository } = transactional(0);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
       expect(userUpdate).not.toHaveBeenCalled();
     });
 
@@ -325,7 +344,7 @@ describe('InvitationRepository, the rest of the port', () => {
       // The transaction rolls back: here, that the call says « not accepted ».
       const { repository, userUpdate } = transactional(1, false);
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
       expect(userUpdate).not.toHaveBeenCalled();
     });
 
@@ -333,15 +352,26 @@ describe('InvitationRepository, the rest of the port', () => {
       const { repository, userUpdate } = transactional(1);
       userUpdate.mockResolvedValueOnce({ count: 0 });
 
-      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at)).resolves.toBe(false);
+      await expect(repository.acceptWithPassword('inv-1', 'token-hash', 'user-1', 'hash', at, 'code-hash')).resolves.toBe(false);
     });
 
     it('reissues a link on a pending invitation only — an accepted one is never reopened', async () => {
       const pending = transactional(1);
-      await expect(pending.repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(true);
+      await expect(pending.repository.reissue('inv-1', 'new-hash', at, at, 5)).resolves.toBe('reissued');
       expect(pending.updateMany.mock.calls[0]?.[0]).toEqual({
-        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at } },
-        data: { tokenHash: 'new-hash', expiresAt: at },
+        // On the resends read: one written meanwhile makes this match nothing.
+        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: at }, reissuedAt: { equals: [new Date(0)] } },
+        // A new link, and no code yet: the old one's code is void, its limits start over (#126).
+        data: {
+          tokenHash: 'new-hash',
+          expiresAt: at,
+          codeHash: null,
+          codeExpiresAt: null,
+          codeAttempts: 0,
+          codesSent: 0,
+          codeSentAt: [],
+          reissuedAt: [at],
+        },
       });
       // The person's other live links close in the same transaction.
       expect(pending.updateMany.mock.calls[1]?.[0]).toEqual({
@@ -349,7 +379,7 @@ describe('InvitationRepository, the rest of the port', () => {
         data: { expiresAt: at },
       });
 
-      await expect(transactional(0).repository.reissue('inv-1', 'new-hash', at, at)).resolves.toBe(false);
+      await expect(transactional(0).repository.reissue('inv-1', 'new-hash', at, at, 5)).resolves.toBe('not-pending');
     });
   });
 });

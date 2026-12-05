@@ -304,7 +304,15 @@
     "haveAccount": "J’ai déjà un compte Chantia",
     "noAccount": "Je n’ai pas encore de compte : créer mon mot de passe",
     "existingRefused": "Mot de passe incorrect, ou lien d’invitation qui n’est plus valide",
-    "disabled": "Ce compte a été désactivé"
+    "disabled": "Ce compte a été désactivé",
+    "codeIntro": "Pour accepter, il faut un code envoyé à {email}.",
+    "sendCode": "M’envoyer le code",
+    "sendCodeAgain": "Renvoyer un code",
+    "codeSent": "Si cette invitation est valide, un code vient d’être envoyé. Pensez à regarder dans les indésirables. Il est valable 15 minutes.",
+    "code": "Code reçu (6 chiffres)",
+    "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.",
+    "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation.",
+    "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de vous renvoyer l’invitation."
   },
   "session": {
     "signOut": "Se déconnecter"
@@ -1334,7 +1342,13 @@
     "importPricesIgnored": "Les prix du fichier sont ignorés : vous ne voyez pas les prix de ce chantier. Les articles seront ajoutés avec un prix à saisir.",
     "importInvalid": "Valeur invalide.",
     "importError": "L'import a échoué. Réessayez.",
-    "imported": "{count, plural, one {# article importé.} other {# articles importés.}}"
+    "imported": "{count, plural, one {# article importé.} other {# articles importés.}}",
+    "dailyRate": "Cadence ({unit}/jour)",
+    "invalidRate": "Une cadence au-dessus de 0, trois décimales au plus.",
+    "durationFromRates": "{days, plural, one {# jour} other {# jours}} selon les cadences",
+    "durationSetBy": "(article {number}, le plus long)",
+    "durationPlanned": "Le planning en prévoit {days, plural, one {#} other {#}}.",
+    "durationLonger": "Plus long que prévu"
   },
   "externals": {
     "title": "Intervenants extérieurs",

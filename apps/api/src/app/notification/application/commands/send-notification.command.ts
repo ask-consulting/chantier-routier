@@ -21,5 +21,10 @@ export class SendNotificationCommand {
     readonly recipient: NotificationRecipient,
     /** Values for the template's `{{placeholders}}`. All of them, or it throws. */
     readonly data: Readonly<Record<string, string>>,
+    /**
+     * The placeholders whose values are credentials — a link that accepts an
+     * invitation, a code. Sent to the recipient, never written in a log.
+     */
+    readonly secrets: readonly string[] = [],
   ) {}
 }

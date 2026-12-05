@@ -8,6 +8,7 @@ import { Invitation } from '../../domain/entities/invitation.entity';
 import {
   InvitationRepositoryPort,
   InvitationSearchParams,
+  InvitedAddress,
 } from '../../domain/ports/invitation-repository.port';
 import { InvitationMapper } from '../mappers/invitation.mapper';
 import { VISIBLE_FIRST_NAME, VISIBLE_LAST_NAME } from '../mappers/visible-identity';
@@ -22,6 +23,13 @@ import { lockPerson } from '../persistence/identity-prisma.service';
  * `InvitationSearchParams.organizationId` is required, so a caller cannot forget
  * it and quietly list another tenant's invitations.
  */
+/**
+ * How long a wrong-code count (#126) outlives its last use: the longer of its
+ * window and the reset interval — `INVITATION_CODE.perAddressWindowMs` and
+ * `resetIntervalMs`, both a day. A spec keeps the three in step.
+ */
+export const CODE_COUNT_KEPT_MS = 24 * 3_600_000;
+
 @Injectable()
 export class InvitationRepository implements InvitationRepositoryPort {
   constructor(
@@ -117,6 +125,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
     userId: string,
     passwordHash: string,
     at: Date,
+    codeHash: string,
   ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -137,8 +146,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // or a second acceptance that got there first leaves nothing to
         // match, and nothing is written.
         const { count } = await tx.invitation.updateMany({
-          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
-          data: { acceptedAt: at },
+          // The code too: still the one checked, still good — spent with the link.
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at }, codeHash, codeExpiresAt: { gt: at } },
+          data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
         });
         if (count !== 1) {
           return false;
@@ -182,7 +192,13 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
   }
 
-  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+  async joinWithExistingAccount(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    at: Date,
+    codeHash: string,
+  ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // As the acceptance with a new password: the person's row first.
@@ -192,8 +208,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
         }
         await lockPerson(owner.personId, tx);
         const { count } = await tx.invitation.updateMany({
-          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
-          data: { acceptedAt: at },
+          // The code too: still the one checked, still good — spent with the link.
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at }, codeHash, codeExpiresAt: { gt: at } },
+          data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
         });
         if (count !== 1) {
           return false;
@@ -216,14 +233,131 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
   }
 
-  async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
+  async issueCode(
+    invitationId: string,
+    tokenHash: string,
+    codeHash: string,
+    at: Date,
+    limits: { perHour: number; perInvitation: number; ttlMs: number },
+  ): Promise<boolean> {
+    const row = await this.prisma.invitation.findUnique({
+      where: { id: invitationId },
+      select: { codesSent: true, codeSentAt: true },
+    });
+    if (!row) {
+      return false;
+    }
+    const recent = row.codeSentAt.filter((sent) => sent.getTime() > at.getTime() - 3_600_000);
+    if (recent.length >= limits.perHour || row.codesSent >= limits.perInvitation) {
+      return false;
+    }
+    // Conditional on the count read: two requests at once send one code.
+    const { count } = await this.prisma.invitation.updateMany({
+      // The link it was asked through, still the row's: one resent meanwhile gets no code.
+      where: { id: invitationId, tokenHash, codesSent: row.codesSent, acceptedAt: null, expiresAt: { gt: at } },
+      data: {
+        codeHash,
+        codeExpiresAt: new Date(at.getTime() + limits.ttlMs),
+        codeAttempts: 0,
+        codesSent: row.codesSent + 1,
+        codeSentAt: [...recent, at],
+      },
+    });
+    return count === 1;
+  }
+
+  async spendCodeTry(invitationId: string, at: Date, maxAttempts: number): Promise<string | null> {
+    const row = await this.prisma.invitation.findUnique({ where: { id: invitationId }, select: { codeHash: true } });
+    if (!row?.codeHash) {
+      return null;
+    }
+    // The try taken before the comparison, on this very code: tries made at
+    // once are counted one by one, and none goes past the limit.
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { id: invitationId, codeHash: row.codeHash, codeExpiresAt: { gt: at }, codeAttempts: { lt: maxAttempts } },
+      data: { codeAttempts: { increment: 1 } },
+    });
+    return count === 1 ? row.codeHash : null;
+  }
+
+  async giveBackCodeTry(invitationId: string, codeHash: string): Promise<void> {
+    await this.prisma.invitation.updateMany({
+      where: { id: invitationId, codeHash, codeAttempts: { gt: 0 } },
+      data: { codeAttempts: { decrement: 1 } },
+    });
+  }
+
+  async spendAddressCodeTry(address: InvitedAddress, at: Date, limits: { max: number; windowMs: number }): Promise<boolean> {
+    const cut = new Date(at.getTime() - limits.windowMs);
+    // One statement decides and counts, a new address included. Raw SQL that
+    // names the company: the row is the inviting company's, and tied to no
+    // account, so that deleting one starts nothing over (docs/09).
+    const rows = await this.prisma.$queryRaw<{ addressKey: string }[]>`
+      INSERT INTO "identity"."invitation_code_failures" ("organization_id", "address_key", "failures", "since")
+      VALUES (${address.organizationId}::uuid, ${address.key}, 1, ${at})
+      ON CONFLICT ("organization_id", "address_key") DO UPDATE
+      SET "failures" = CASE WHEN "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} THEN 1 ELSE "invitation_code_failures"."failures" + 1 END,
+          "since" = CASE WHEN "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} THEN ${at} ELSE "invitation_code_failures"."since" END
+      WHERE "invitation_code_failures"."since" IS NULL OR "invitation_code_failures"."since" < ${cut} OR "invitation_code_failures"."failures" < ${limits.max}
+      RETURNING "address_key" AS "addressKey"`;
+    return rows.length === 1;
+  }
+
+  async giveBackAddressCodeTry(address: InvitedAddress): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "identity"."invitation_code_failures" SET "failures" = GREATEST("failures" - 1, 0)
+      WHERE "organization_id" = ${address.organizationId}::uuid AND "address_key" = ${address.key}`;
+  }
+
+  async resetAddressCodeTries(address: InvitedAddress, at: Date, minIntervalMs: number): Promise<boolean> {
+    const cut = new Date(at.getTime() - minIntervalMs);
+    // An address with nothing counted yet is marked reset too: the next reset
+    // within the day is refused all the same.
+    const count = await this.prisma.$executeRaw`
+      INSERT INTO "identity"."invitation_code_failures" ("organization_id", "address_key", "failures", "since", "last_reset_at")
+      VALUES (${address.organizationId}::uuid, ${address.key}, 0, NULL, ${at})
+      ON CONFLICT ("organization_id", "address_key") DO UPDATE SET "failures" = 0, "since" = NULL, "last_reset_at" = ${at}
+      WHERE "invitation_code_failures"."last_reset_at" IS NULL OR "invitation_code_failures"."last_reset_at" < ${cut}`;
+    return count === 1;
+  }
+
+  async reissue(
+    invitationId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    at: Date,
+    perHour: number,
+  ): Promise<'reissued' | 'not-pending' | 'too-many'> {
     return this.prisma.$transaction(async (tx) => {
+      const before = await tx.invitation.findUnique({ where: { id: invitationId }, select: { reissuedAt: true } });
+      if (!before) {
+        return 'not-pending';
+      }
+      // Only the last hour's resends are kept: the count needs no more, and
+      // the column does not grow with every resend there ever was.
+      const lastHour = before.reissuedAt.filter((sent) => sent.getTime() > at.getTime() - 3_600_000);
+      if (lastHour.length >= perHour) {
+        return 'too-many';
+      }
       const { count } = await tx.invitation.updateMany({
-        where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
-        data: { tokenHash, expiresAt },
+        // On the resends read: one written meanwhile makes this match nothing.
+        where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at }, reissuedAt: { equals: before.reissuedAt } },
+        // A new link, and no code yet: the one sent for the old link is void,
+        // and the code's own limits start over — the address's do not.
+        data: {
+          tokenHash,
+          expiresAt,
+          codeHash: null,
+          codeExpiresAt: null,
+          codeAttempts: 0,
+          codesSent: 0,
+          codeSentAt: [],
+          reissuedAt: [...lastHour, at],
+        },
       });
       if (count !== 1) {
-        return false;
+        const still = await tx.invitation.findUnique({ where: { id: invitationId }, select: { acceptedAt: true, expiresAt: true } });
+        return still && still.acceptedAt === null && still.expiresAt > at ? 'too-many' : 'not-pending';
       }
       // Any other link still out for the same person closes in the same
       // transaction: never two live links, not even for an instant.
@@ -232,14 +366,23 @@ export class InvitationRepository implements InvitationRepositoryPort {
         where: { userId, id: { not: invitationId }, acceptedAt: null, expiresAt: { gt: at } },
         data: { expiresAt: at },
       });
-      return true;
+      return 'reissued';
     });
   }
+
 
   async deleteExpired(before: Date = new Date()): Promise<number> {
     const { count } = await this.prisma.invitation.deleteMany({
       where: { expiresAt: { lt: before } },
     });
+    // The wrong-code counts (#126) whose window and last reset are both over a
+    // day old: they no longer weigh on anything, and an address is not kept
+    // longer than it counts. Every company's at once — a sweep, which names
+    // none and reads nothing back.
+    const cut = new Date(before.getTime() - CODE_COUNT_KEPT_MS);
+    await this.prisma.$executeRaw`
+      DELETE FROM "identity"."invitation_code_failures"
+      WHERE ("since" IS NULL OR "since" < ${cut}) AND ("last_reset_at" IS NULL OR "last_reset_at" < ${cut})`;
     return count;
   }
 }

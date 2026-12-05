@@ -167,6 +167,7 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
     plannedQuantity,
     plannedPkStartM: row.plannedPkStartM,
     plannedPkEndM: row.plannedPkEndM,
+    dailyRate: row.dailyRate === null ? null : row.dailyRate.toNumber(),
     done: done.get(row.id) ?? 0,
     unitPrice,
     plannedValue: lineValue(plannedQuantity, unitPrice),
@@ -520,12 +521,14 @@ export class ContractRepository implements ContractPort {
               plannedQuantity: share.plannedQuantity,
               plannedPkStartM: share.plannedPkStartM ?? null,
               plannedPkEndM: share.plannedPkEndM ?? null,
+              dailyRate: share.dailyRate ?? null,
             },
-            // The whole list is given each time: a stretch left out is removed.
+            // The whole list is given each time: a stretch or a rate left out is removed.
             update: {
               plannedQuantity: share.plannedQuantity,
               plannedPkStartM: share.plannedPkStartM ?? null,
               plannedPkEndM: share.plannedPkEndM ?? null,
+              dailyRate: share.dailyRate ?? null,
             },
           });
         }
