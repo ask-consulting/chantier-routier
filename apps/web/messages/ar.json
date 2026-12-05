@@ -999,7 +999,8 @@
     "feed": "آخر الأخبار",
     "notifications": "الإشعارات",
     "settings": "الإعدادات",
-    "contract": "البوردرو"
+    "contract": "البوردرو",
+    "linear": "التقدّم على الطريق"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1294,6 +1295,24 @@
     "pastCorrections": "التصليحات اللي فاتت",
     "cancelled": "ملغى",
     "corrected": "مصلّح",
+    "plannedPkStart": "PK البداية المبرمج",
+    "plannedPkEnd": "PK النهاية المبرمج",
+    "linear": {
+      "legendPlanned": "مبرمج",
+      "legendDone": "مكمول",
+      "planned": "مبرمج {stretch}",
+      "noPlan": "حتى تروسو ما تبرمج",
+      "done": "{metres} م مكمولين",
+      "donePlanned": "{done} م مكمولين من {planned} م مبرمجين",
+      "withoutPk": "{count, plural, one {# تسجيل بلا PK} other {# تسجيلات بلا PK}}",
+      "empty": "ما فما شي باش يتحط على الطريق توّا",
+      "emptyDescription": "اربط فصول البوردرو بالمهام مع الـPK المبرمجين، ومبعد سجّل الكميات بالـPK متاعهم.",
+      "loadError": "ما نجمناش نحمّلو التقدّم على الطريق.",
+      "pages": "الصفحات",
+      "previous": "اللي قبل",
+      "next": "اللي بعد",
+      "page": "صفحة {page} من {pages}"
+    },
     "import": "استيراد",
     "importTitle": "استيراد البوردرو من Excel",
     "importHint": "فيشي ‎.xlsx ما يفوتش 2 ميغا. تتقرا الورقة الأولى: سطر عناوين فيه رقم، البيان، الوحدة والكمية، والسوم بالدينار موش ضروري. الفصول تتزاد بعد آخر فصل، الكل وإلا حتى شي.",

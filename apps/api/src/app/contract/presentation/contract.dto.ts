@@ -112,6 +112,24 @@ export class TaskContractItemShareDto implements ITaskContractItemShare {
   @Min(0)
   @Max(CONTRACT_QUANTITY_MAX)
   plannedQuantity: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Where along the road, metres from the origin (PK 1+200 is 1200); both ends or neither',
+    example: 0,
+  })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  plannedPkStartM?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 2400 })
+  @IsInt()
+  @Min(0)
+  @Max(PK_MAX_METRES)
+  @IsOptional()
+  plannedPkEndM?: number | null;
 }
 
 export class SetTaskContractItemsDto implements ISetTaskContractItems {
@@ -198,4 +216,24 @@ export class GetQuantitiesDto {
   @IsUuid()
   @IsOptional()
   contractItemId?: string;
+}
+
+/** The most layers a page of the linear view carries: a large worksite has hundreds. */
+export const LINEAR_VIEW_MAX_LIMIT = 100;
+
+export class GetLinearViewDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: LINEAR_VIEW_MAX_LIMIT, default: 50 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(LINEAR_VIEW_MAX_LIMIT)
+  @IsOptional()
+  limit?: number;
 }

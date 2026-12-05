@@ -1,4 +1,4 @@
-import type { IWorksiteTask } from '@chantia/shared';
+import type { IPkStretch, IWorksiteTask } from '@chantia/shared';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 
@@ -24,4 +24,15 @@ export function refusal(error: unknown, known: (key: string) => boolean): string
   const code = error instanceof ApiError ? error.fields?.[0]?.code : undefined;
   const key = code?.startsWith('form.errors.') ? code.slice('form.errors.'.length) : null;
   return key !== null && known(key) ? key : null;
+}
+
+/**
+ * Where a stretch sits on the line drawn for `extent`, in percent from its
+ * start: a stretch too short to see is drawn a sliver wide.
+ */
+export function stretchOnLine(stretch: IPkStretch, extent: IPkStretch): { left: number; width: number } {
+  const length = Math.max(1, extent.endM - extent.startM);
+  const left = ((Math.max(stretch.startM, extent.startM) - extent.startM) / length) * 100;
+  const right = ((Math.min(stretch.endM, extent.endM) - extent.startM) / length) * 100;
+  return { left: Math.min(100, Math.max(0, left)), width: Math.max(0.5, right - left) };
 }
