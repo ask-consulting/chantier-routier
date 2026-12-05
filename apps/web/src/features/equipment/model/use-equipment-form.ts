@@ -17,7 +17,7 @@ import { useCreateEquipment, useUpdateEquipment } from '../api/equipment.queries
 import { findType } from './equipment-display';
 
 /** Why a machine could not be saved, as a key under `equipment.error.*`. */
-export type EquipmentErrorKey = 'invalidInput' | 'unknown';
+export type EquipmentErrorKey = 'invalidInput' | 'unknown' | 'stale';
 
 /** A refusal pinned to one field, as a key under `form.errors.*`. */
 export type EquipmentFieldErrorKey =
@@ -334,17 +334,22 @@ export function useEquipmentForm(
     const payload = withMoney
       ? all
       : { ...all, ...WITHOUT_MONEY, ...(isEditing ? { acquisitionDate: undefined } : {}) };
+    // The copy this change was made on: changed by someone else since, the
+    // API refuses it (409) rather than write over theirs.
+    const edited = isEditing && equipment.updatedAt ? { ...payload, expectedUpdatedAt: equipment.updatedAt } : payload;
 
     try {
       if (isEditing) {
-        await update.mutateAsync({ id: equipment.id, data: payload });
+        await update.mutateAsync({ id: equipment.id, data: edited });
       } else {
         await create.mutateAsync(payload);
       }
       return true;
     } catch (caught) {
       const onFields = toFieldErrors(caught);
-      if (Object.keys(onFields).length > 0) {
+      if (isStale(caught)) {
+        setError('stale');
+      } else if (Object.keys(onFields).length > 0) {
         setServerFieldErrors(onFields);
       } else {
         setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown');
@@ -390,6 +395,11 @@ const KNOWN: Record<string, EquipmentFieldErrorKey> = {
   'form.errors.unknownEquipmentType': 'unknownEquipmentType',
   'form.errors.fleetNumberTaken': 'fleetNumberTaken',
 };
+
+/** Changed by someone else since it was opened: the whole form is out of date, not a field. */
+function isStale(caught: unknown): boolean {
+  return caught instanceof ApiError && caught.status === 409 && !!caught.fields?.some((f) => f.code === 'form.errors.stale');
+}
 
 /** The API's per-field refusals this form knows how to say; anything else is a general alert. */
 function toFieldErrors(caught: unknown): FieldErrors {

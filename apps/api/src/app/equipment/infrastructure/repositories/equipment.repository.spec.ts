@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { AcquisitionMethod } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Equipment } from '../../domain/entities/equipment.entity';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { FleetNumberTakenException } from '../../domain/exceptions/equipment.exceptions';
 import { EquipmentRepository } from './equipment.repository';
 
@@ -39,20 +40,21 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function setup(upsertError?: unknown) {
+function setup(writeError?: unknown) {
   const prisma = {
     equipment: {
       findMany: vi.fn(async (..._args: unknown[]) => [row()]),
       count: vi.fn(async (..._args: unknown[]) => 1),
       findUnique: vi.fn(async (..._args: unknown[]) => row()),
-      upsert: vi.fn(async (..._args: unknown[]) => {
-        if (upsertError) throw upsertError;
+      create: vi.fn(async (..._args: unknown[]) => {
+        if (writeError) throw writeError;
         return row();
       }),
-      update: vi.fn(async (..._args: unknown[]) => {
-        if (upsertError) throw upsertError;
-        return row();
+      updateMany: vi.fn(async (..._args: unknown[]) => {
+        if (writeError) throw writeError;
+        return { count: 1 };
       }),
+      findUniqueOrThrow: vi.fn(async (..._args: unknown[]) => row()),
     },
     equipmentAssignment: {
       findMany: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
@@ -78,6 +80,10 @@ const machine = Equipment.create({
   purchasePrice: 365_000,
   usefulLifeMonths: 60,
 });
+
+/** As read: it carries the `updatedAt` of its row. */
+const READ_AT = new Date('2026-12-05T10:00:00.000Z');
+const read = Equipment.create({ ...machine.costInput, id: 'eq-1', organizationId: 'org-1', typeId: 'crawler_excavator', designation: 'Pelle CAT 320', fleetNumber: 'PL-02', updatedAt: READ_AT });
 
 describe('EquipmentRepository', () => {
   it('excludes soft-deleted rows from the list and its count, sorted by designation', async () => {
@@ -122,10 +128,30 @@ describe('EquipmentRepository', () => {
 
     await repository.save(machine);
 
-    const { create } = prisma.equipment.upsert.mock.calls[0][0] as {
-      create: { acquisitionDate: Date };
+    const { data } = prisma.equipment.create.mock.calls[0][0] as {
+      data: { acquisitionDate: Date };
     };
-    expect(create.acquisitionDate.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+    expect(data.acquisitionDate.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('writes a machine read before only if its row is still as read', async () => {
+    const { repository, prisma } = setup();
+
+    await repository.save(read);
+
+    expect(prisma.equipment.create).not.toHaveBeenCalled();
+    expect(prisma.equipment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'eq-1', updatedAt: READ_AT },
+      data: expect.objectContaining({ designation: 'Pelle CAT 320' }),
+    });
+  });
+
+  it('refuses a machine changed meanwhile — nothing written over it', async () => {
+    const { repository, prisma } = setup();
+    prisma.equipment.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(repository.save(read)).rejects.toBeInstanceOf(StaleEditException);
+    expect(prisma.equipment.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   it('turns a unique violation into a fleet-number conflict', async () => {
@@ -160,7 +186,7 @@ describe('EquipmentRepository', () => {
       const atPrice = april({ ...owned, purchasePrice: 300_000 }, 'as-priced');
       prisma.equipmentAssignment.findMany.mockResolvedValueOnce([atNone, atPrice]).mockResolvedValueOnce([atNone]);
 
-      await repository.saveAndPriceAssignments(machine);
+      await repository.saveAndPriceAssignments(read);
 
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 20_000 });
       const locks = prisma.$queryRaw.mock.calls.map((call) => call as [TemplateStringsArray, ...unknown[]]);
@@ -186,12 +212,20 @@ describe('EquipmentRepository', () => {
 
     it('touches no assignment while the machine itself has no price', async () => {
       const { prisma, repository } = setup();
-      prisma.equipment.update.mockResolvedValueOnce(row({ purchasePrice: null }));
+      prisma.equipment.findUniqueOrThrow.mockResolvedValueOnce(row({ purchasePrice: null }));
 
-      await repository.saveAndPriceAssignments(machine);
+      await repository.saveAndPriceAssignments(read);
 
       expect(prisma.equipmentAssignment.findMany).not.toHaveBeenCalled();
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a machine changed meanwhile: the transaction writes nothing', async () => {
+      const { prisma, repository } = setup();
+      prisma.equipment.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(repository.saveAndPriceAssignments(read)).rejects.toBeInstanceOf(StaleEditException);
+      expect(prisma.equipmentAssignment.findMany).not.toHaveBeenCalled();
     });
 
     it('turns a fleet number already used into its conflict, as save does', async () => {
@@ -201,7 +235,7 @@ describe('EquipmentRepository', () => {
       });
       const { repository } = setup(duplicate);
 
-      await expect(repository.saveAndPriceAssignments(machine)).rejects.toBeInstanceOf(FleetNumberTakenException);
+      await expect(repository.saveAndPriceAssignments(read)).rejects.toBeInstanceOf(FleetNumberTakenException);
     });
   });
 });

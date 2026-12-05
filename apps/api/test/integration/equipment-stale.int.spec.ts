@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { AcquisitionMethod, UserRole } from '@chantia/shared';
+import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale-edit.exception';
+import { Equipment } from '../../src/app/equipment/domain/entities/equipment.entity';
+import { EquipmentRepository } from '../../src/app/equipment/infrastructure/repositories/equipment.repository';
+import { harness } from './harness';
+
+/**
+ * Two people change the same machine from the copy they each opened: the
+ * second is refused, not written over the first — on a real Postgres, where
+ * `updated_at` is what Prisma sets and compares.
+ */
+describe('a machine changed meanwhile', () => {
+  const h = harness();
+  afterAll(() => h.base.$disconnect());
+
+  async function aMachine() {
+    const { organizationId } = await h.company([{ role: UserRole.ADMIN }]);
+    const repository = new EquipmentRepository(h.prisma);
+    const { id: typeId } = await h.base.equipmentType.findUniqueOrThrow({ where: { code: 'motor_grader' } });
+    const created = await h.as(organizationId, () =>
+      repository.save(
+        Equipment.create({
+          id: randomUUID(),
+          organizationId,
+          typeId,
+          designation: 'Niveleuse',
+          acquisitionMethod: AcquisitionMethod.CASH_PURCHASE,
+          acquisitionDate: '2026-01-01',
+          purchasePrice: null,
+          usefulLifeMonths: null,
+        }),
+      ),
+    );
+    return { organizationId, repository, id: created.id };
+  }
+
+  it('writes the first change and refuses the second, made on the same copy', async () => {
+    const { organizationId, repository, id } = await aMachine();
+    const opened = await h.as(organizationId, () => repository.findById(id));
+
+    const first = await h.as(organizationId, () => repository.save(opened!.with({ designation: 'Niveleuse A' })));
+    expect(first.updatedAt!.getTime()).toBeGreaterThan(opened!.updatedAt!.getTime());
+
+    await expect(
+      h.as(organizationId, () => repository.save(opened!.with({ status: undefined, notes: 'B' }))),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    const row = await h.base.equipment.findUniqueOrThrow({ where: { id } });
+    expect(row.designation).toBe('Niveleuse A');
+    expect(row.notes).toBeNull();
+
+    // Read again, the change goes through.
+    const fresh = await h.as(organizationId, () => repository.findById(id));
+    await h.as(organizationId, () => repository.save(fresh!.with({ notes: 'B' })));
+    expect((await h.base.equipment.findUniqueOrThrow({ where: { id } })).notes).toBe('B');
+  });
+
+  it('refuses a price entered on an older copy: neither the machine nor its assignments written', async () => {
+    const { organizationId, repository, id } = await aMachine();
+    const opened = await h.as(organizationId, () => repository.findById(id));
+    await h.as(organizationId, () => repository.save(opened!.with({ designation: 'Niveleuse A' })));
+
+    await expect(
+      h.as(organizationId, () =>
+        repository.saveAndPriceAssignments(opened!.with({ purchasePrice: 420_000, usefulLifeMonths: 60 })),
+      ),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    const row = await h.base.equipment.findUniqueOrThrow({ where: { id } });
+    expect(row.purchasePrice).toBeNull();
+    expect(row.designation).toBe('Niveleuse A');
+  });
+});
