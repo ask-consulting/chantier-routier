@@ -1,0 +1,184 @@
+import { AppState, type AppStateStatus } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
+/**
+ * The session on this device.
+ *
+ * - The refresh token — thirty days, single-use, rotated on every refresh —
+ *   lives in the platform's secure store (Keychain, Keystore), readable only
+ *   while the device is unlocked and never restored onto another device.
+ *   Never AsyncStorage, never a file.
+ * - The access token — a few minutes — lives in memory only: a killed app
+ *   starts again from the refresh token.
+ *
+ * One renewal at a time: however many requests find the token stale or get a
+ * 401 together, they all wait for the same promise.
+ */
+
+const REFRESH_KEY = 'chantia.session.refresh';
+const STORE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+
+/** Renewed before any request once it has less than this left. */
+export const RENEW_BEFORE_MS = 60_000;
+
+export interface SessionTokens {
+  accessToken: string;
+  refreshToken: string;
+  /** Seconds the access token lasts. */
+  expiresIn: number;
+}
+
+/** Why the session ended: the person left, or the API would not renew it (expired, revoked, account disabled). */
+export type SessionEnd = 'signed-out' | 'expired';
+
+/** How the session reaches the API, given by the HTTP client: no request of its own here. */
+export interface SessionTransport {
+  /** The API's answer to a refresh: new tokens, or `'refused'` (401/403) — anything else throws. */
+  refresh(refreshToken: string): Promise<SessionTokens | 'refused'>;
+  logout(refreshToken: string): Promise<void>;
+}
+
+let transport: SessionTransport | null = null;
+let accessToken: string | null = null;
+let expiresAt = 0;
+let renewing: Promise<string | null> | null = null;
+const endListeners = new Set<(reason: SessionEnd) => void>();
+
+export function configureSession(next: SessionTransport): void {
+  transport = next;
+}
+
+export function currentAccessToken(): string | null {
+  return accessToken;
+}
+
+/**
+ * Who clears what when the session ends — the query cache, the navigation.
+ * Called on every end, signed out or refused alike. Returns the unsubscribe.
+ */
+export function onSessionEnded(listener: (reason: SessionEnd) => void): () => void {
+  endListeners.add(listener);
+  return () => endListeners.delete(listener);
+}
+
+/**
+ * A session the API just opened (sign-in, accepted invitation, switch). The
+ * refresh token is written first: should the secure store refuse it, nothing
+ * is kept — a session that could not be renewed would only end later, and
+ * worse.
+ */
+export async function startSession(tokens: SessionTokens): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken, STORE);
+  } catch (error) {
+    await endSession('expired');
+    throw error;
+  }
+  accessToken = tokens.accessToken;
+  expiresAt = Date.now() + tokens.expiresIn * 1000;
+}
+
+/** At start-up: a stored refresh token, renewed; none, no session. */
+export async function restoreSession(): Promise<boolean> {
+  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  if (!stored) {
+    return false;
+  }
+  return (await renewSession()) !== null;
+}
+
+/**
+ * A new access token, from the stored refresh token — once, however many ask
+ * at the same time. Refused by the API (expired, revoked, reused, account
+ * disabled): the session ends here. No answer at all (offline, timeout): the
+ * session stays, and the caller gets nothing this time.
+ */
+export function renewSession(): Promise<string | null> {
+  renewing ??= renew().finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
+async function renew(): Promise<string | null> {
+  if (!transport) {
+    throw new Error('configureSession was not called');
+  }
+  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  if (!stored) {
+    await endSession('expired');
+    return null;
+  }
+  let answer: SessionTokens | 'refused';
+  try {
+    answer = await transport.refresh(stored);
+  } catch {
+    // No answer: a network problem is not the end of a session.
+    return null;
+  }
+  if (answer === 'refused') {
+    await endSession('expired');
+    return null;
+  }
+  try {
+    // Rotated: the new token is stored before anything uses the new session.
+    await startSession(answer);
+  } catch {
+    return null;
+  }
+  return accessToken;
+}
+
+/**
+ * The access token to send now: renewed first when it is gone or has less
+ * than `RENEW_BEFORE_MS` left — back from the background, typically.
+ */
+export async function freshAccessToken(): Promise<string | null> {
+  if (accessToken && expiresAt - Date.now() > RENEW_BEFORE_MS) {
+    return accessToken;
+  }
+  if (!accessToken && !(await SecureStore.getItemAsync(REFRESH_KEY, STORE))) {
+    return null;
+  }
+  return renewSession();
+}
+
+/** The person signs out: the API forgets the session, then the device does — even offline. */
+export async function signOut(): Promise<void> {
+  const stored = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+  if (stored && transport) {
+    try {
+      await transport.logout(stored);
+    } catch {
+      // Offline, or already revoked: the device forgets it all the same.
+    }
+  }
+  await endSession('signed-out');
+}
+
+/** Everything of the session gone from the device: the secure store, the memory, and what listens (cache, navigation). */
+async function endSession(reason: SessionEnd): Promise<void> {
+  accessToken = null;
+  expiresAt = 0;
+  try {
+    await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
+  } finally {
+    for (const listener of [...endListeners]) {
+      listener(reason);
+    }
+  }
+}
+
+/**
+ * Back in the foreground: the access token is renewed now if it ran out
+ * while the app slept, by the same single promise as every request.
+ * Returns the unsubscribe.
+ */
+export function renewOnForeground(): () => void {
+  const subscription = AppState.addEventListener('change', (state: AppStateStatus) => {
+    if (state === 'active') {
+      void freshAccessToken();
+    }
+  });
+  return () => subscription.remove();
+}

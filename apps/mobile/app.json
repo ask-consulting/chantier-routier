@@ -43,7 +43,8 @@
           "cameraPermission": "Chantia utilise l'appareil photo pour photographier le chantier et les reçus.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

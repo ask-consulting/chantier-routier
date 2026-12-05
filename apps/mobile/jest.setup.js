@@ -22,3 +22,6 @@ jest.mock('lucide-react-native', () =>
 
 // The system insets, without a native SafeAreaProvider: the library's own mock.
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+// The API of the tests: any https address — no request leaves the test.
+process.env.EXPO_PUBLIC_API_URL = 'https://api.test';

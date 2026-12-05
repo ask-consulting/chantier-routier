@@ -89,3 +89,4 @@ export * from './measurement/measurement-rules';
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';
 export * from './equipment/assignment-rules';
+export * from './http/api-error';

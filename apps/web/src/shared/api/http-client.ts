@@ -29,23 +29,11 @@ export function setSessionRefresher(refresher: (() => Promise<string | null>) | 
   refreshSession = refresher;
 }
 
-export interface FieldError {
-  field: string;
-  /** An i18n key, e.g. `form.errors.password.minLength`. */
-  code: string;
-  message: string;
-}
+// One definition for the web and the mobile app (packages/shared).
+import { ApiError, type FieldError } from '@chantia/shared';
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    /** Present when the API rejected specific fields — all of them at once. */
-    readonly fields?: FieldError[],
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
+export type { FieldError };
 
 /** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
