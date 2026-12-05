@@ -7,6 +7,7 @@ import {
   ITaskContractItemShare,
   IUpdateContractItem,
   IContractImportLine,
+  ILinearView,
 } from '@chantia/shared';
 import { QuantityCorrectionData, QuantityEntryData } from './quantity-entry';
 
@@ -107,4 +108,10 @@ export interface ContractPort {
   ): Promise<IQuantityEntry>;
   /** The corrections of an entry, oldest first. */
   listCorrections(entryId: string): Promise<IQuantityCorrection[]>;
+
+  /**
+   * The worksite's linear view: its shares of current items, in schedule then
+   * planning order, a page at a time; the extent over the whole worksite.
+   */
+  linearView(worksiteId: string, page: number, limit: number): Promise<ILinearView>;
 }

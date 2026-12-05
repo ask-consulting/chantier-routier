@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Card, CardBody } from '@/shared/ui';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, TaskQuantities } from '@/features/contract';
+import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import {
@@ -127,6 +127,24 @@ export function ContractScreen() {
           <ContractItems worksiteId={worksite.id} />
           <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
           <TaskQuantities worksiteId={worksite.id} />
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/** Along the road: where each layer was planned, and where it is done. */
+export function LinearScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('linear')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <LinearView worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
         </Section>
       )}
     </CurrentWorksite>

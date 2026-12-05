@@ -999,7 +999,8 @@
     "feed": "Fil d'activité",
     "notifications": "Notifications",
     "settings": "Paramètres",
-    "contract": "Bordereau"
+    "contract": "Bordereau",
+    "linear": "Avancement linéaire"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1293,7 +1294,41 @@
     "reason": "Motif",
     "pastCorrections": "Corrections précédentes",
     "cancelled": "Annulée",
-    "corrected": "Corrigée"
+    "corrected": "Corrigée",
+    "plannedPkStart": "PK début prévu",
+    "plannedPkEnd": "PK fin prévu",
+    "linear": {
+      "legendPlanned": "Prévu",
+      "legendDone": "Fait",
+      "planned": "Prévu {stretch}",
+      "noPlan": "Aucun tronçon prévu",
+      "done": "{metres} m faits",
+      "donePlanned": "{done} m faits sur {planned} m prévus",
+      "withoutPk": "{count, plural, one {# saisie sans PK} other {# saisies sans PK}}",
+      "empty": "Rien à placer sur la route pour l'instant",
+      "emptyDescription": "Reliez des articles du bordereau aux tâches, avec leurs PK prévus, puis saisissez les quantités avec leurs PK.",
+      "loadError": "La vue linéaire n'a pas pu être chargée.",
+      "pages": "Pages",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "page": "Page {page} sur {pages}"
+    },
+    "import": "Importer",
+    "importTitle": "Importer le bordereau depuis Excel",
+    "importHint": "Un fichier .xlsx de 2 Mo au plus. La première feuille est lue : une ligne d'en-tête avec N°, Désignation, Unité et Quantité, le prix unitaire en dinars étant facultatif. Les articles sont ajoutés après le dernier, tous ou aucun.",
+    "importChoose": "Choisir un fichier",
+    "importChooseAnother": "Choisir un autre fichier",
+    "importConfirm": "{count, plural, =0 {Importer} one {Importer # article} other {Importer # articles}}",
+    "importLines": "{count, plural, one {# article à ajouter} other {# articles à ajouter}}",
+    "importMore": "{count, plural, one {et # autre article} other {et # autres articles}}",
+    "importProblems": "{count, plural, one {# problème à corriger dans le fichier, puis choisissez-le à nouveau. Rien n'est importé tant qu'il en reste.} other {# problèmes à corriger dans le fichier, puis choisissez-le à nouveau. Rien n'est importé tant qu'il en reste.}}",
+    "importRow": "Ligne",
+    "importColumn": "Colonne",
+    "importProblem": "Problème",
+    "importPricesIgnored": "Les prix du fichier sont ignorés : vous ne voyez pas les prix de ce chantier. Les articles seront ajoutés avec un prix à saisir.",
+    "importInvalid": "Valeur invalide.",
+    "importError": "L'import a échoué. Réessayez.",
+    "imported": "{count, plural, one {# article importé.} other {# articles importés.}}"
   },
   "externals": {
     "title": "Intervenants extérieurs",
