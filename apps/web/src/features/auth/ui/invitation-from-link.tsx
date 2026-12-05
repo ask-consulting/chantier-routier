@@ -15,7 +15,9 @@ const TOKEN = /^[A-Za-z0-9_-]{16,512}$/;
  * in the history, not behind the back button, not in a copied address.
  */
 export function readInvitationToken(hash: string, fromPath?: string): string | null {
-  const candidate = fromPath ?? decodeURIComponent(hash.replace(/^#/, ''));
+  // No decoding: a base64url token has nothing to decode, and a malformed
+  // escape must not throw — it is simply not a token.
+  const candidate = fromPath ?? hash.replace(/^#/, '');
   return TOKEN.test(candidate) ? candidate : null;
 }
 
@@ -24,8 +26,11 @@ export function InvitationFromLink({ fromPath }: { fromPath?: string }) {
   const [token, setToken] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
-    setToken(readInvitationToken(window.location.hash, fromPath));
+    const hash = window.location.hash;
+    // Wiped first, before anything that could fail: whatever follows, the
+    // address no longer holds it.
     window.history.replaceState(window.history.state, '', '/invitation');
+    setToken(readInvitationToken(hash, fromPath));
   }, [fromPath]);
 
   if (token === undefined) {

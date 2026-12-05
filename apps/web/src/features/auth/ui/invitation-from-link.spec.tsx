@@ -54,6 +54,16 @@ describe('the invitation page (#166)', () => {
     expect(window.location.href).not.toContain(TOKEN);
   });
 
+  it('survives a malformed fragment: no exception, the address wiped all the same, a dead link', async () => {
+    window.history.pushState(null, '', '/invitation#%E0%A4%A');
+
+    render(<InvitationFromLink />);
+
+    await waitFor(() => expect(seen.token).toBe(''));
+    expect(window.location.pathname).toBe('/invitation');
+    expect(window.location.hash).toBe('');
+  });
+
   it('answers a page with no token as a dead link', async () => {
     window.history.pushState(null, '', '/invitation');
 

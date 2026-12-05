@@ -6,12 +6,6 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@chantia/shared'],
 
   /**
-   * The addresses that moved when the interface took a current worksite: the
-   * company's lists went to Paramètres, and « Mes chantiers » became the
-   * switcher. Bookmarks and links in old e-mails still land somewhere sensible.
-   * Not permanent: these paths may mean something else one day.
-   */
-  /**
    * The invitation page carries a credential in its address — the token, in
    * the fragment now (#166), in the path for links sent before. No page of it
    * tells another site where it came from.
@@ -23,6 +17,12 @@ const nextConfig: NextConfig = {
     }));
   },
 
+  /**
+   * The addresses that moved when the interface took a current worksite: the
+   * company's lists went to Paramètres, and « Mes chantiers » became the
+   * switcher. Bookmarks and links in old e-mails still land somewhere sensible.
+   * Not permanent: these paths may mean something else one day.
+   */
   async redirects() {
     return [
       { source: '/worksites', destination: '/settings/worksites', permanent: false },
