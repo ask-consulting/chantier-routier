@@ -387,8 +387,8 @@ describe('ContractController — rules', () => {
   it.each([
     ['record', Permission.QUANTITY_RECORD, 'taskContractItem'],
     ['quantities', Permission.CONTRACT_READ, undefined],
-    // Metres, no money: reading the worksite is enough, never budget:read.
-    ['linearView', Permission.WORKSITE_READ, undefined],
+    // The schedule's numbers and words: contract:read, as the schedule; no money, never budget:read.
+    ['linearView', Permission.CONTRACT_READ, undefined],
     ['list', Permission.CONTRACT_READ, undefined],
     ['create', Permission.CONTRACT_MANAGE, undefined],
     ['update', Permission.CONTRACT_MANAGE, 'contractItem'],

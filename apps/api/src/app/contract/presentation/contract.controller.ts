@@ -155,7 +155,9 @@ export class ContractController {
   }
 
   @Get('worksites/:worksiteId/linear-view')
-  @RequirePermissions(Permission.WORKSITE_READ)
+  // The schedule's numbers and words, and the tasks': read as the schedule
+  // is, never by whoever reads only the worksite.
+  @RequirePermissions(Permission.CONTRACT_READ)
   @ApiOperation({
     summary: 'Along the road, where each layer was planned and where it is done',
     description: `Metres from the origin, no price. A page of layers at a time (${LINEAR_VIEW_MAX_LIMIT} at most); the extent is the whole worksite's.`,
