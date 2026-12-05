@@ -6,7 +6,7 @@ import { Avatar, Button, Card } from '@/shared/ui';
 import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { Can, useAccountTitle, useSession } from '@/features/auth';
+import { Can, CompanySwitcher, useAccountTitle, useSession } from '@/features/auth';
 import { NAV, SETTINGS_LINK } from '../nav';
 
 /**
@@ -49,6 +49,8 @@ export function MenuScreen() {
           <span className="text-sm text-fg-muted">{title}</span>
         </div>
       </Card>
+
+      <CompanySwitcher />
 
       <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         {sections.map(({ href, key, Icon, ...rest }) => {

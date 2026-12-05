@@ -293,7 +293,16 @@
     "activating": "Activation…",
     "mismatch": "Les deux mots de passe ne correspondent pas",
     "expired": "Ce lien d’invitation n’est plus valide",
-    "expiredHelp": "Il a peut-être déjà été utilisé, ou il a expiré. Demandez une nouvelle invitation à votre administrateur."
+    "expiredHelp": "Il a peut-être déjà été utilisé, ou il a expiré. Demandez une nouvelle invitation à votre administrateur.",
+    "introExisting": "Vous êtes invité à rejoindre {organization}. Entrez le mot de passe de votre compte Chantia.",
+    "email": "E-mail",
+    "existingPassword": "Votre mot de passe Chantia",
+    "join": "Rejoindre",
+    "joining": "Connexion…",
+    "haveAccount": "J’ai déjà un compte Chantia",
+    "noAccount": "Je n’ai pas encore de compte : créer mon mot de passe",
+    "existingRefused": "Mot de passe incorrect, ou lien d’invitation qui n’est plus valide",
+    "disabled": "Ce compte a été désactivé"
   },
   "session": {
     "signOut": "Se déconnecter"
@@ -1353,5 +1362,11 @@
     "errors": {
       "personShared": "Le nom de cette personne ne peut être modifié que par elle-même."
     }
+  },
+  "companySwitcher": {
+    "title": "Mes entreprises",
+    "current": "Actuelle",
+    "switch": "Passer",
+    "failed": "Le changement d’entreprise a échoué. Réessayez."
   }
 }
