@@ -75,4 +75,27 @@ describe('accounts only an administrator changes (4b)', () => {
     await h.as(organizationId, () => update.execute(new UpdateUserCommand(account.id, { active: true }, manager.id)));
     expect((await h.base.user.findUniqueOrThrow({ where: { id: account.id } })).active).toBe(true);
   });
+
+  it('is frozen in the database too: kind and outside role never change, whatever writes', async () => {
+    const { organizationId, admin, account } = await scene('laboratory');
+
+    // Straight to the table, past every route: refused.
+    await expect(
+      h.base.user.update({ where: { id: account.id }, data: { externalRole: ExternalRole.ENGINEER } }),
+    ).rejects.toThrow(/cannot change/);
+    await expect(
+      h.base.user.update({ where: { id: account.id }, data: { kind: 'staff', externalRole: null } }),
+    ).rejects.toThrow(/cannot change/);
+    expect(await h.base.user.findUniqueOrThrow({ where: { id: account.id }, select: { kind: true, externalRole: true } })).toEqual({
+      kind: 'external',
+      externalRole: ExternalRole.LABORATORY,
+    });
+
+    // The account's ordinary changes, which write the row again, go through.
+    await h.as(organizationId, () => update.execute(new UpdateUserCommand(account.id, { firstName: 'Labo', active: true }, admin.id)));
+    expect(await h.base.user.findUniqueOrThrow({ where: { id: account.id }, select: { active: true, externalRole: true } })).toEqual({
+      active: true,
+      externalRole: ExternalRole.LABORATORY,
+    });
+  });
 });
