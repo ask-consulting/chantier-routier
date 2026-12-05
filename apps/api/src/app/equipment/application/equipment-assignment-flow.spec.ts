@@ -80,12 +80,12 @@ function setup(
     countOutside: vi.fn(),
     countEndingFrom: vi.fn(),
     findWorksite: vi.fn(async (..._args: unknown[]) => (options.worksite === undefined ? MONASTIR : options.worksite)),
-    repriceAll: vi.fn(),
   } satisfies EquipmentAssignmentRepositoryPort;
   const equipment = {
     search: vi.fn(),
     findById: vi.fn(async (..._args: unknown[]) => (options.machine === undefined ? roller : options.machine)),
     save: vi.fn(),
+    saveAndPriceAssignments: vi.fn(),
   } satisfies EquipmentRepositoryPort;
   return { assignments, equipment, saved };
 }
@@ -359,6 +359,19 @@ describe('EquipmentAssignment', () => {
     expect(assignment.with({ notes: null }).notes).toBeNull();
     expect(assignment.with({ worksiteId: MONASTIR.id }).worksite).toBeNull();
     expect(assignment.with({ worksiteId: SOUSSE.id }).worksite).toEqual(SOUSSE);
+  });
+
+  it('takes the price entered since only if it was made at none — and never a price that is none', () => {
+    const period = { startDate: '2026-04-01', endDate: '2026-04-10' };
+    const hire = { acquisitionMethod: AcquisitionMethod.SHORT_TERM_RENTAL, acquisitionDate: '2026-03-01' };
+
+    expect(EquipmentAssignment.priceAgreedFor(hire, { ...hire, dailyRate: 450 }, period)).toEqual({
+      pricing: { ...hire, dailyRate: 450 },
+      cost: 4_500,
+    });
+    // Made at a price, it keeps it: a rate changed later never reaches it.
+    expect(EquipmentAssignment.priceAgreedFor({ ...hire, dailyRate: 300 }, { ...hire, dailyRate: 450 }, period)).toBeNull();
+    expect(EquipmentAssignment.priceAgreedFor(hire, hire, period)).toBeNull();
   });
 
   it('prices itself from its own pricing, not the machine’s', () => {
