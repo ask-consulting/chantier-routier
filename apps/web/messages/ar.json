@@ -1342,7 +1342,13 @@
     "importPricesIgnored": "أسوام الفيشي ما تتحسبش: ما تنجمش تشوف أسوام الشانطي هذا. الفصول تتزاد والسوم يتكتب بعد.",
     "importInvalid": "قيمة موش صحيحة.",
     "importError": "الاستيراد ما مشاش. عاود.",
-    "imported": "{count, plural, one {فصل واحد تزاد.} other {# فصول تزادو.}}"
+    "imported": "{count, plural, one {فصل واحد تزاد.} other {# فصول تزادو.}}",
+    "dailyRate": "الكادونس ({unit}/نهار)",
+    "invalidRate": "كادونس أكثر من 0، ثلاثة أرقام بعد الفاصل على الأكثر.",
+    "durationFromRates": "{days, plural, one {# نهار} other {# أيام}} حسب الكادونس",
+    "durationSetBy": "(الفصل {number}، الأطول)",
+    "durationPlanned": "البلانينغ يحسب {days, plural, one {#} other {#}}.",
+    "durationLonger": "أطول من المبرمج"
   },
   "externals": {
     "title": "المتدخلين من برّا",

@@ -1581,6 +1581,9 @@ model TaskContractItem {
   /// both or neither, in order (checks in the migration).
   plannedPkStartM Int?     @map("planned_pk_start_m")
   plannedPkEndM   Int?     @map("planned_pk_end_m")
+  /// What the crew does in a day, in the item's unit: quantity ÷ rate is the
+  /// task's duration. Positive when given (check in the migration).
+  dailyRate       Decimal? @map("daily_rate") @db.Decimal(14, 3)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
