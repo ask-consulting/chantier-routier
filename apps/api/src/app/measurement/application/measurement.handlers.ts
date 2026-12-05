@@ -1,10 +1,11 @@
-import { Inject, Logger, UnauthorizedException } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { IMeasurementStatement, UserRole } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
+import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { OfflineSignatureNotAllowedException, SignatureNotAllowedException } from '../domain/measurement.exceptions';
-import { MEASUREMENT_PORT, MeasurementPort, Writer } from '../domain/measurement.port';
+import { MEASUREMENT_PORT, MeasurementPort } from '../domain/measurement.port';
 import {
   AdjustMeasurementLineCommand,
   CreateMeasurementStatementCommand,
@@ -19,23 +20,6 @@ import {
 } from './measurement.messages';
 
 const clean = (text: string): string => text.trim();
-
-/** The label of an author whose account shows no name. */
-export const UNNAMED_AUTHOR = 'Compte sans nom';
-
-/**
- * The author as the statement keeps it: the name the company sees of the
- * account (identity's `visibleIdentity`), never its email — the engineer,
- * an outside party, reads it. No name to show: a neutral label, still never
- * the email. An account no longer active writes nothing.
- */
-async function named(accounts: AccountDirectory, id: string): Promise<Writer> {
-  const [account] = await accounts.activeNames([id]);
-  if (!account) {
-    throw new UnauthorizedException('Account disabled');
-  }
-  return { id, label: `${account.firstName} ${account.lastName}`.trim() || UNNAMED_AUTHOR };
-}
 
 @QueryHandler(GetMeasurementStatementsQuery)
 export class GetMeasurementStatementsHandler implements IQueryHandler<GetMeasurementStatementsQuery> {
@@ -73,7 +57,7 @@ export class CreateMeasurementStatementHandler implements ICommandHandler<Create
   ) {}
 
   async execute({ organizationId, worksiteId, periodEnd, writer }: CreateMeasurementStatementCommand): Promise<IMeasurementStatement> {
-    return this.statements.create(organizationId, worksiteId, periodEnd, await named(this.accounts, writer.id));
+    return this.statements.create(organizationId, worksiteId, periodEnd, await namedAuthor(this.accounts, writer.id));
   }
 }
 
@@ -154,7 +138,7 @@ export class RecordOfflineSignatureHandler implements ICommandHandler<RecordOffl
     if (recorder.external || recorder.role !== UserRole.ADMIN) {
       throw new OfflineSignatureNotAllowedException();
     }
-    const signed = await this.statements.signOffline(organizationId, id, version, await named(this.accounts, recorder.id), {
+    const signed = await this.statements.signOffline(organizationId, id, version, await namedAuthor(this.accounts, recorder.id), {
       signerName: clean(data.signerName),
       reason: clean(data.reason),
     });
