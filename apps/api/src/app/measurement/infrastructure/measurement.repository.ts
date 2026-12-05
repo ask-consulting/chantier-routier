@@ -7,6 +7,7 @@ import {
   lineNeedsNote,
   MeasurementStatus,
   nextPeriodStart,
+  earliestPeriodEnd,
   proposedQuantity,
   SignatureMode,
 } from '@chantia/shared';
@@ -222,7 +223,14 @@ export class MeasurementRepository implements MeasurementPort {
         periodEnd,
       });
       const tomorrow = day(new Date(Date.now() + DAY_MS));
-      if (!isRealDay(periodEnd) || periodEnd < periodStart || periodEnd > tomorrow) {
+      // Not before the worksite starts — nor, with no start, before 2000: a
+      // year the database cannot hold is a refusal, never a failure.
+      if (
+        !isRealDay(periodEnd) ||
+        periodEnd < earliestPeriodEnd(site.startsOn) ||
+        periodEnd < periodStart ||
+        periodEnd > tomorrow
+      ) {
         throw new InvalidPeriodEndException(periodStart);
       }
       const row = await tx.measurementStatement.create({

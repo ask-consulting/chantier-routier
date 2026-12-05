@@ -43,3 +43,11 @@ export function nextPeriodStart(
   }
   return first.worksiteStart ?? first.firstEntry ?? first.periodEnd;
 }
+
+/** No statement ends before this day, on a worksite with no start date. */
+export const PERIOD_FLOOR = '2000-01-01';
+
+/** The earliest day a statement may end: the worksite's start, else `PERIOD_FLOOR`. */
+export function earliestPeriodEnd(worksiteStart: string | null): string {
+  return worksiteStart ?? PERIOD_FLOOR;
+}

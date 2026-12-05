@@ -2,7 +2,10 @@ import type { IMeasurementStatement } from '@chantia/shared';
 
 export const MEASUREMENT_PORT = Symbol('MeasurementPort');
 
-/** Who writes, as the token says — its label kept with what it wrote. */
+/**
+ * Who writes — its label kept with what it wrote: the name the company sees
+ * of the account, never its email (an outside party reads the statement).
+ */
 export interface Writer {
   id: string;
   label: string;

@@ -74,9 +74,18 @@ ALTER TABLE "public"."measurement_lines" ADD CONSTRAINT "fk_measurement_lines_co
 -- and none of what it says changes. Only `updated_at`, a technical column,
 -- may move. The columns are named one by one, so that a column added later
 -- is not frozen by accident — nor left out without a decision.
+--
+-- One door, for a delete only: the purge of a whole company, which names that
+-- company for its own transaction alone — `set_config('chantia.purge_org',
+-- <id>, true)`, as the demo's reset does. It opens the rows of that company,
+-- never another's, and closes with the transaction.
+CREATE FUNCTION "public"."purging_organization"(org UUID) RETURNS BOOLEAN AS $$
+    SELECT org = NULLIF(current_setting('chantia.purge_org', true), '')::UUID;
+$$ LANGUAGE sql STABLE;
+
 CREATE FUNCTION "public"."measurement_statements_frozen"() RETURNS trigger AS $$
 BEGIN
-    IF OLD."status" <> 'signed' THEN
+    IF OLD."status" <> 'signed' OR (TG_OP = 'DELETE' AND "public"."purging_organization"(OLD."organization_id")) THEN
         RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
     END IF;
     IF TG_OP = 'DELETE' THEN
@@ -107,6 +116,9 @@ CREATE TRIGGER "tg_measurement_statements_frozen"
 -- on the statement they leave as on the one they would join.
 CREATE FUNCTION "public"."measurement_lines_frozen"() RETURNS trigger AS $$
 BEGIN
+    IF TG_OP = 'DELETE' AND "public"."purging_organization"(OLD."organization_id") THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP IN ('UPDATE', 'DELETE') AND EXISTS (
         SELECT 1 FROM "public"."measurement_statements" s WHERE s."id" = OLD."statement_id" AND s."status" = 'signed'
     ) THEN

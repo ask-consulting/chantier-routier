@@ -1,4 +1,4 @@
-import { ExecutionContext, ForbiddenException, Logger } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import {
   GetMeasurementStatementHandler,
   GetMeasurementStatementsHandler,
   RecordOfflineSignatureHandler,
+  UNNAMED_AUTHOR,
   ResetMeasurementLineHandler,
   ReturnMeasurementStatementHandler,
   SignMeasurementStatementHandler,
@@ -56,19 +57,29 @@ const statement: IMeasurementStatement = {
 };
 
 let port: { [K in keyof MeasurementPort]: ReturnType<typeof vi.fn> };
+/** Identity's names of the company's active accounts: u-1 and u-2; x-9 deactivated. */
+const accounts = {
+  activeNames: vi.fn(async (ids: readonly string[]) =>
+    [
+      { id: 'u-1', firstName: 'Amel', lastName: 'Ben Salah' },
+      { id: 'u-2', firstName: 'Karim', lastName: 'Jaziri' },
+      { id: 'u-3', firstName: ' ', lastName: '' },
+    ].filter((account) => ids.includes(account.id)),
+  ),
+};
 
 function controller(): MeasurementController {
   const handlers = new Map<unknown, { execute: (message: never) => unknown }>([
     [GetMeasurementStatementsQuery, new GetMeasurementStatementsHandler(port as never)],
     [GetMeasurementStatementQuery, new GetMeasurementStatementHandler(port as never)],
-    [CreateMeasurementStatementCommand, new CreateMeasurementStatementHandler(port as never)],
+    [CreateMeasurementStatementCommand, new CreateMeasurementStatementHandler(port as never, accounts)],
     [AdjustMeasurementLineCommand, new AdjustMeasurementLineHandler(port as never)],
     [ResetMeasurementLineCommand, new ResetMeasurementLineHandler(port as never)],
     [DeleteMeasurementStatementCommand, new DeleteMeasurementStatementHandler(port as never)],
     [SubmitMeasurementStatementCommand, new SubmitMeasurementStatementHandler(port as never)],
     [ReturnMeasurementStatementCommand, new ReturnMeasurementStatementHandler(port as never)],
     [SignMeasurementStatementCommand, new SignMeasurementStatementHandler()],
-    [RecordOfflineSignatureCommand, new RecordOfflineSignatureHandler(port as never)],
+    [RecordOfflineSignatureCommand, new RecordOfflineSignatureHandler(port as never, accounts)],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   return new MeasurementController(bus as unknown as QueryBus, bus as unknown as CommandBus);
@@ -89,9 +100,19 @@ beforeEach(() => {
 });
 
 describe('MeasurementController', () => {
-  it('draws up a statement in the caller’s company, by who drew it', async () => {
-    await controller().create('org-1', 'u-1', 'conducteur@example.test', 'ws-1', { periodEnd: '2026-11-30' });
-    expect(port.create).toHaveBeenCalledWith('org-1', 'ws-1', '2026-11-30', { id: 'u-1', label: 'conducteur@example.test' });
+  it('draws up a statement in the caller’s company, under the name the company sees — never an email', async () => {
+    await controller().create('org-1', 'u-1', 'ws-1', { periodEnd: '2026-11-30' });
+    expect(port.create).toHaveBeenCalledWith('org-1', 'ws-1', '2026-11-30', { id: 'u-1', label: 'Amel Ben Salah' });
+  });
+
+  it('keeps a neutral label for an account that shows no name — still not its email', async () => {
+    await controller().create('org-1', 'u-3', 'ws-1', { periodEnd: '2026-11-30' });
+    expect(port.create).toHaveBeenCalledWith('org-1', 'ws-1', '2026-11-30', { id: 'u-3', label: UNNAMED_AUTHOR });
+  });
+
+  it('lets an account deactivated meanwhile write nothing', async () => {
+    await expect(controller().create('org-1', 'x-9', 'ws-1', { periodEnd: '2026-11-30' })).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(port.create).not.toHaveBeenCalled();
   });
 
   it('answers 404 on a statement that is not there', async () => {
@@ -119,7 +140,7 @@ describe('MeasurementController', () => {
 
   it('refuses the signature to the company’s staff, even holding measurement:sign — and writes nothing', async () => {
     for (const role of [UserRole.ADMIN, UserRole.SITE_MANAGER, UserRole.FOREMAN]) {
-      await expect(controller().sign('org-1', 'u-1', 'staff@example.test', role, false, 'ms-1', { version: 4 })).rejects.toBeInstanceOf(
+      await expect(controller().sign('org-1', 'u-1', role, false, 'ms-1', { version: 4 })).rejects.toBeInstanceOf(
         SignatureNotAllowedException,
       );
     }
@@ -128,7 +149,7 @@ describe('MeasurementController', () => {
   });
 
   it('keeps the outside party’s signature closed until it opens with its own checks', async () => {
-    await expect(controller().sign('org-1', 'x-1', 'moe@example.test', UserRole.WORKER, true, 'ms-1', { version: 4 })).rejects.toBeInstanceOf(
+    await expect(controller().sign('org-1', 'x-1', UserRole.WORKER, true, 'ms-1', { version: 4 })).rejects.toBeInstanceOf(
       SignatureNotAllowedException,
     );
   });
@@ -142,18 +163,18 @@ describe('MeasurementController', () => {
       [UserRole.FOREMAN, false],
       [UserRole.ADMIN, true],
     ] as const) {
-      await expect(controller().signOffline('org-1', 'u-2', 'x@example.test', role, external, 'ms-1', dto)).rejects.toBeInstanceOf(
+      await expect(controller().signOffline('org-1', 'u-2', role, external, 'ms-1', dto)).rejects.toBeInstanceOf(
         OfflineSignatureNotAllowedException,
       );
     }
     expect(port.signOffline).not.toHaveBeenCalled();
 
-    await controller().signOffline('org-1', 'u-1', 'admin@example.test', UserRole.ADMIN, false, 'ms-1', dto);
+    await controller().signOffline('org-1', 'u-1', UserRole.ADMIN, false, 'ms-1', dto);
     expect(port.signOffline).toHaveBeenCalledWith(
       'org-1',
       'ms-1',
       4,
-      { id: 'u-1', label: 'admin@example.test', role: UserRole.ADMIN, external: false },
+      { id: 'u-1', label: 'Amel Ben Salah' },
       { signerName: 'Sami Trabelsi', reason: 'visé sur papier en réunion de chantier' },
     );
     expect(log).toHaveBeenCalledTimes(1);
