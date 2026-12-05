@@ -1,13 +1,23 @@
-import type { IUser } from '@chantia/shared';
+import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, type SessionEnd } from '@/shared/api/session';
+import { AppState } from 'react-native';
+import {
+  hasStoredSession,
+  onSessionEnded,
+  renewOnForeground,
+  restoreSession,
+  signOut as endHere,
+  type SessionEnd,
+} from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith } from './api';
+import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 
 export type SessionStatus = 'loading' | 'signed-out' | 'signed-in';
 
 interface SessionValue {
   status: SessionStatus;
-  user: IUser | null;
+  /** Who is signed in — the last known when the phone started offline, until the API answers again. */
+  user: KnownUser | null;
   /** Why the last session ended, when it was not the person's choice — said once on the sign-in screen. */
   ended: SessionEnd | null;
   signIn(email: string, password: string): Promise<void>;
@@ -18,71 +28,114 @@ interface SessionValue {
 const SessionContext = createContext<SessionValue | null>(null);
 
 /**
- * Who is signed in on this phone. At start-up, the stored session is restored
- * (or not); back in the foreground, the token is renewed if it ran out; and
- * whenever the session ends — signed out, expired, revoked, the account
- * disabled — everything of it goes: the person is back on the sign-in screen,
- * and the screens behind it are gone with the navigation's protected group.
+ * Who is signed in on this phone.
+ *
+ * - At start-up, the stored session is restored. Offline — a worksite often
+ *   is — it stays: the person keeps working under the last known name, and
+ *   « who am I » is asked again on the way back to the foreground. Only a
+ *   refusal of the API ends it.
+ * - Whenever the session ends — signed out, expired, revoked, the account
+ *   disabled — everything of it goes, once: the person is back on the sign-in
+ *   screen, and the screens behind it leave with the navigation's protected
+ *   group. A sign-out the person chose is said as such, never as « expired ».
  */
 export function SessionProvider({ children, onEnded }: { children: ReactNode; onEnded?: (reason: SessionEnd) => void }) {
   const [status, setStatus] = useState<SessionStatus>('loading');
-  const [user, setUser] = useState<IUser | null>(null);
+  const [user, setUser] = useState<KnownUser | null>(null);
   const [ended, setEnded] = useState<SessionEnd | null>(null);
   // Set when the session ends, cleared when a new one opens.
   const over = useRef(false);
+  // Set while the person signs out: whatever ends the session then, it was their choice.
+  const leaving = useRef(false);
+
+  /** Who is signed in, asked of the API; no answer, the last known stays. */
+  const refreshMe = useCallback(async () => {
+    try {
+      const me = await fetchMe();
+      setUser(me);
+      await rememberUser(me);
+    } catch (error) {
+      // A refusal ends the session through the client already; anything else
+      // (offline, a timeout) keeps the last known name.
+      if (error instanceof ApiError && error.status === 401) {
+        return;
+      }
+    }
+  }, []);
 
   useEffect(() => {
     // One end per session, whatever is told: a session refused by the API and
-    // then signed out is told twice (« expired », then « signed-out ») — the
-    // first word stays, and what clears the cache and the screens runs once.
-    const stopEnded = onSessionEnded((reason) => {
+    // then signed out is told twice — what clears the cache and the screens
+    // runs once.
+    const stopEnded = onSessionEnded((told) => {
       if (over.current) {
         return;
       }
       over.current = true;
+      const reason: SessionEnd = leaving.current ? 'signed-out' : told;
       setUser(null);
       setStatus('signed-out');
       setEnded(reason === 'expired' ? reason : null);
+      void forgetUser();
       onEnded?.(reason);
     });
     const stopForeground = renewOnForeground();
     let live = true;
-    restoreSession()
-      .then(async (restored) => (restored ? fetchMe() : null))
-      .catch(() => null)
-      .then((me) => {
-        if (!live) {
-          return;
-        }
-        setUser(me);
-        setStatus(me ? 'signed-in' : 'signed-out');
-      });
+    void (async () => {
+      const restored = await restoreSession().catch(() => false);
+      // Not renewed, but still kept: no answer from the API, not a refusal.
+      const offline = !restored && (await hasStoredSession());
+      if (!live) {
+        return;
+      }
+      if (!restored && !offline) {
+        setStatus('signed-out');
+        return;
+      }
+      setUser(await knownUser());
+      setStatus('signed-in');
+      if (restored) {
+        await refreshMe();
+      }
+    })();
+    // Back in the foreground: who am I, again — the name may have changed,
+    // or the phone may have been offline at start-up.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !over.current) {
+        void hasStoredSession().then(async (kept) => {
+          if (kept) {
+            await refreshMe();
+          }
+        });
+      }
+    });
     return () => {
       live = false;
       stopEnded();
       stopForeground();
+      appState.remove();
     };
-  }, [onEnded]);
+  }, [onEnded, refreshMe]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const me = await signInWith(email, password);
+  const opened = useCallback(async (me: KnownUser) => {
     over.current = false;
+    leaving.current = false;
     setEnded(null);
     setUser(me);
     setStatus('signed-in');
+    await rememberUser(me);
   }, []);
 
-  const demo = useCallback(async () => {
-    const me = await openDemo();
-    over.current = false;
-    setEnded(null);
-    setUser(me);
-    setStatus('signed-in');
+  const signIn = useCallback(async (email: string, password: string) => opened(await signInWith(email, password)), [opened]);
+  const demo = useCallback(async () => opened(await openDemo()), [opened]);
+  const signOut = useCallback(async () => {
+    leaving.current = true;
+    await endHere();
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut: endHere }),
-    [status, user, ended, signIn, demo],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut }),
+    [status, user, ended, signIn, demo, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

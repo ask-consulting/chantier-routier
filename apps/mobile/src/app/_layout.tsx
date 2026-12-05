@@ -1,8 +1,14 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { dark, light } from '@/shared/theme/tokens';
+
+// The splash screen stays until the stored session is known: no blank frame,
+// and no sign-in screen flashing before a session that is in fact restored.
+void SplashScreen.preventAutoHideAsync();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -45,8 +51,12 @@ export default function RootLayout() {
  */
 function Screens() {
   const { status } = useSession();
+  useEffect(() => {
+    if (status !== 'loading') {
+      void SplashScreen.hideAsync();
+    }
+  }, [status]);
   if (status === 'loading') {
-    // The splash screen stays until the stored session is known.
     return null;
   }
   const signedIn = status === 'signed-in';
