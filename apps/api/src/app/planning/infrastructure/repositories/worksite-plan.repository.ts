@@ -54,9 +54,10 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     tasks: NewTask[],
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      // Locks the worksite so that two clicks cannot both find it empty. The
-      // caller's right to it was checked through the tenant filter just before.
-      await tx.$queryRaw`SELECT 1 FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid FOR UPDATE`;
+      // Locks the worksite so that two clicks cannot both find it empty. Raw
+      // SQL escapes the tenant filter: the company is named here too, as in
+      // every raw query (docs/09), whatever was checked before.
+      await tx.$queryRaw`SELECT 1 FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       if ((await tx.worksiteTask.count({ where: { worksiteId } })) > 0) {
         return false;
       }

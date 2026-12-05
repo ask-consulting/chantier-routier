@@ -42,6 +42,12 @@ export interface ICreateWorker {
 
 /** Every field optional: the same payload deactivates, renames or re-rates. */
 export interface IUpdateWorker {
+  /**
+   * The `updatedAt` of the copy the change was made on: changed by someone
+   * else since, the change is refused (409 `form.errors.stale`) rather than
+   * written over theirs. Optional while every client does not send it yet.
+   */
+  expectedUpdatedAt?: string;
   name?: string;
   qualification?: string | null;
   hourlyRate?: number;
