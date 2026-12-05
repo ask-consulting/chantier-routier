@@ -21,6 +21,12 @@ export class NetworkError extends Error {
  */
 const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
 
+/**
+ * The calls that open a session or need none: no bearer sent. Changing one's
+ * password is not one of them — it needs the bearer, it only never renews.
+ */
+const NO_BEARER = /^\/auth\/(login|demo|accept-invitation|invitation\/)/;
+
 /** Only paths on the API: an absolute address never gets the bearer, nor a renewal. */
 function isApiPath(url: string | undefined): boolean {
   return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
@@ -91,7 +97,7 @@ export function createApiClient(baseURL: string): AxiosInstance {
       // A path of the API only: the bearer never leaves for another host.
       throw new Error('Only paths of the API are requested');
     }
-    const token = NEVER_RENEW.test(config.url ?? '') ? null : await freshAccessToken();
+    const token = NO_BEARER.test(config.url ?? '') ? null : await freshAccessToken();
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }

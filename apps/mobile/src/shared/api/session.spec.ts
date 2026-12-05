@@ -260,6 +260,22 @@ describe('what the expert asked of the session (#170)', () => {
     expect(currentAccessToken()).toBe('access-1');
   });
 
+  it('sends the bearer to change one’s password — which only never renews', async () => {
+    const client = await signedIn();
+    api.onPost(`${BASE}/auth/change-password`).reply((config) => (config.headers?.Authorization === 'Bearer access-1' ? [204] : [401, {}]));
+
+    await expect(client.post('/auth/change-password', { currentPassword: 'a', newPassword: 'b' })).resolves.toMatchObject({ status: 204 });
+  });
+
+  it('sends no bearer with the calls that open a session or need none', async () => {
+    const client = await signedIn();
+    for (const path of ['/auth/login', '/auth/demo', '/auth/accept-invitation', '/auth/invitation/preview']) {
+      api.onPost(`${BASE}${path}`).reply(200, {});
+      await client.post(path, {});
+    }
+    expect(api.history.post.map((call) => call.headers?.Authorization)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it('never renews a request that carried no bearer', async () => {
     const client = createApiClient(BASE);
     api.onGet(`${BASE}/worksites`).reply(401, {});
