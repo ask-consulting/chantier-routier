@@ -117,6 +117,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
     userId: string,
     passwordHash: string,
     at: Date,
+    codeHash: string,
   ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -137,8 +138,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // or a second acceptance that got there first leaves nothing to
         // match, and nothing is written.
         const { count } = await tx.invitation.updateMany({
-          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
-          data: { acceptedAt: at },
+          // The code too: still the one checked, still good — spent with the link.
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at }, codeHash, codeExpiresAt: { gt: at } },
+          data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
         });
         if (count !== 1) {
           return false;
@@ -182,7 +184,13 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
   }
 
-  async joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean> {
+  async joinWithExistingAccount(
+    invitationId: string,
+    tokenHash: string,
+    userId: string,
+    at: Date,
+    codeHash: string,
+  ): Promise<boolean> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // As the acceptance with a new password: the person's row first.
@@ -192,8 +200,9 @@ export class InvitationRepository implements InvitationRepositoryPort {
         }
         await lockPerson(owner.personId, tx);
         const { count } = await tx.invitation.updateMany({
-          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at } },
-          data: { acceptedAt: at },
+          // The code too: still the one checked, still good — spent with the link.
+          where: { id: invitationId, tokenHash, userId, acceptedAt: null, expiresAt: { gt: at }, codeHash, codeExpiresAt: { gt: at } },
+          data: { acceptedAt: at, codeHash: null, codeExpiresAt: null },
         });
         if (count !== 1) {
           return false;
@@ -216,11 +225,65 @@ export class InvitationRepository implements InvitationRepositoryPort {
     }
   }
 
+  async issueCode(
+    invitationId: string,
+    codeHash: string,
+    at: Date,
+    limits: { perHour: number; perInvitation: number; ttlMs: number },
+  ): Promise<boolean> {
+    const row = await this.prisma.invitation.findUnique({
+      where: { id: invitationId },
+      select: { codesSent: true, codeSentAt: true },
+    });
+    if (!row) {
+      return false;
+    }
+    const recent = row.codeSentAt.filter((sent) => sent.getTime() > at.getTime() - 3_600_000);
+    if (recent.length >= limits.perHour || row.codesSent >= limits.perInvitation) {
+      return false;
+    }
+    // Conditional on the count read: two requests at once send one code.
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { id: invitationId, codesSent: row.codesSent, acceptedAt: null, expiresAt: { gt: at } },
+      data: {
+        codeHash,
+        codeExpiresAt: new Date(at.getTime() + limits.ttlMs),
+        codeAttempts: 0,
+        codesSent: row.codesSent + 1,
+        codeSentAt: [...recent, at],
+      },
+    });
+    return count === 1;
+  }
+
+  async spendCodeTry(invitationId: string, at: Date, maxAttempts: number): Promise<string | null> {
+    const row = await this.prisma.invitation.findUnique({ where: { id: invitationId }, select: { codeHash: true } });
+    if (!row?.codeHash) {
+      return null;
+    }
+    // The try taken before the comparison, on this very code: tries made at
+    // once are counted one by one, and none goes past the limit.
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { id: invitationId, codeHash: row.codeHash, codeExpiresAt: { gt: at }, codeAttempts: { lt: maxAttempts } },
+      data: { codeAttempts: { increment: 1 } },
+    });
+    return count === 1 ? row.codeHash : null;
+  }
+
+  async giveBackCodeTry(invitationId: string, codeHash: string): Promise<void> {
+    await this.prisma.invitation.updateMany({
+      where: { id: invitationId, codeHash, codeAttempts: { gt: 0 } },
+      data: { codeAttempts: { decrement: 1 } },
+    });
+  }
+
   async reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.invitation.updateMany({
         where: { id: invitationId, acceptedAt: null, expiresAt: { gt: at } },
-        data: { tokenHash, expiresAt },
+        // A new link, and no code yet: the one sent for the old link is void,
+        // and the limits start over — an administrator vouched for it again.
+        data: { tokenHash, expiresAt, codeHash: null, codeExpiresAt: null, codeAttempts: 0, codesSent: 0, codeSentAt: [] },
       });
       if (count !== 1) {
         return false;

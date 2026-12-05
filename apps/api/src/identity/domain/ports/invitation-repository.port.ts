@@ -44,6 +44,8 @@ export interface InvitationRepositoryPort {
     userId: string,
     passwordHash: string,
     at: Date,
+    /** The code checked: still the one on the row, still good — spent with the link (#126). */
+    codeHash: string,
   ): Promise<boolean>;
   /**
    * Accepts an invitation for a person who already has a password (PR 2b):
@@ -51,7 +53,21 @@ export interface InvitationRepositoryPort {
    * invitation is still pending and the account active at that instant. The
    * person is not written. False when any of that no longer holds.
    */
-  joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date): Promise<boolean>;
+  joinWithExistingAccount(invitationId: string, tokenHash: string, userId: string, at: Date, codeHash: string): Promise<boolean>;
+  /**
+   * A new code on a pending invitation (#126), if its limits allow: at most
+   * `perHour` in the last hour and `perInvitation` in all. The previous code
+   * is replaced, its tries reset. False when a limit, or the link, says no.
+   */
+  issueCode(invitationId: string, codeHash: string, at: Date, limits: { perHour: number; perInvitation: number; ttlMs: number }): Promise<boolean>;
+  /**
+   * Takes one try on the invitation's current code — before it is compared,
+   * so that tries made at once cannot exceed the limit — and hands back the
+   * code's hash. Null when there is no code, it expired, or its tries are spent.
+   */
+  spendCodeTry(invitationId: string, at: Date, maxAttempts: number): Promise<string | null>;
+  /** The try given back: the code was right (a wrong password after it is not the code's fault). */
+  giveBackCodeTry(invitationId: string, codeHash: string): Promise<void>;
   /**
    * A new link on the same row, only if it is still pending at that instant:
    * an invitation accepted a moment ago is never reopened. Any other link of

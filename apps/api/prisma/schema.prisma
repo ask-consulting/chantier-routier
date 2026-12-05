@@ -215,12 +215,12 @@ model RefreshToken {
 /// Delivery goes through the notification module: the API issues the token and
 /// hands the render to `SendNotificationCommand` (docs/14 §5.2).
 model Invitation {
-  id          String    @id(map: "pk_invitations") @default(uuid()) @db.Uuid
-  userId      String    @map("user_id") @db.Uuid
+  id            String     @id(map: "pk_invitations") @default(uuid()) @db.Uuid
+  userId        String     @map("user_id") @db.Uuid
   /// SHA-256 of the opaque token. The token itself is never persisted.
-  tokenHash   String    @unique(map: "uq_invitations_token_hash") @map("token_hash")
-  expiresAt   DateTime  @map("expires_at")
-  acceptedAt  DateTime? @map("accepted_at")
+  tokenHash     String     @unique(map: "uq_invitations_token_hash") @map("token_hash")
+  expiresAt     DateTime   @map("expires_at")
+  acceptedAt    DateTime?  @map("accepted_at")
   /// Who invited them.
   ///
   /// A real relation since 2 September 2026. It was a bare id at first — a
@@ -231,8 +231,18 @@ model Invitation {
   /// Nullable, and `SetNull` rather than `Cascade`: an invitation outlives the
   /// admin who sent it and then left, and deleting a manager must never take
   /// somebody else's pending invitation with it.
-  invitedById String?   @map("invited_by_id") @db.Uuid
-  createdAt   DateTime  @default(now()) @map("created_at")
+  invitedById   String?    @map("invited_by_id") @db.Uuid
+  /// HMAC of the code sent to the invited address on request (#126), bound to
+  /// this invitation — never the code. With the link, it lets them accept.
+  codeHash      String?    @map("code_hash")
+  codeExpiresAt DateTime?  @map("code_expires_at")
+  /// Wrong tries on the current code: at 5, it is spent.
+  codeAttempts  Int        @default(0) @map("code_attempts")
+  /// Codes sent over the invitation's life: at most 10.
+  codesSent     Int        @default(0) @map("codes_sent")
+  /// When the recent codes were sent: at most 3 an hour.
+  codeSentAt    DateTime[] @default([]) @map("code_sent_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
 
   user      User  @relation("InvitationInvitee", fields: [userId], references: [id], onDelete: Cascade, map: "fk_invitations_app_users")
   invitedBy User? @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: SetNull, map: "fk_invitations_invited_by")
@@ -428,6 +438,7 @@ model Expense {
 enum NotificationSubject {
   invitation
   access_request
+  invitation_code
 
   @@map("notification_subject")
   @@schema("notification")
