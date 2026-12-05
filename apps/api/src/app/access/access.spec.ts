@@ -862,6 +862,28 @@ describe('profiles and accesses, the rules', () => {
       expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
     });
 
+    it('asks again, under the lock, whether the inviter may give the accesses — a profile widened since is read as it is', async () => {
+      const chosen = [{ profileId: 'reader', allWorksites: false, worksiteIds: ['ws'] }];
+      // Under the lock, the profile now carries the client's signature.
+      repo.listProfiles.mockImplementation(async (tx?: unknown) => [
+        profile({
+          id: 'reader',
+          permissions:
+            tx === TX
+              ? [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permission.MEASUREMENT_SIGN]
+              : [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ],
+        }),
+      ]);
+
+      await expect(service.assign('org', 'new', chosen, { invitedById: 'sec' })).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
+      // By an administrator, the same goes through.
+      await service.assign('org', 'new', chosen, { invitedById: 'me' });
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+
     it('replaces them, merged per profile and scope', async () => {
       await service.setUserAccesses(admin, 'u', [
         { profileId: 'p', allWorksites: false, worksiteIds: ['A'] },

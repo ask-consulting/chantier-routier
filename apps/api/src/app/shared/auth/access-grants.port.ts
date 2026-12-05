@@ -100,12 +100,16 @@ export interface AccessSync {
   changed(): void;
   /** Refuses profiles or worksites that are not the organization's — before anything is written. */
   check(accesses: readonly IUserAccess[], options?: OutsideOptions): Promise<void>;
-  /** A new account's accesses, chosen with its invitation, in place of its role's. */
+  /**
+   * A new account's accesses, chosen with its invitation, in place of its
+   * role's. `invitedById`: who may give them is asked again under the lock —
+   * a profile widened since the invitation's first check is read as it now is.
+   */
   assign(
     organizationId: string,
     userId: string,
     accesses: readonly IUserAccess[],
-    options?: OutsideOptions,
+    options?: OutsideOptions & { invitedById?: string },
   ): Promise<void>;
 }
 

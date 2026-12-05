@@ -66,7 +66,7 @@ describe('InviteUserHandler and accesses', () => {
     const { user } = await handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'me'));
 
     expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: false, externalRole: null });
-    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: false, externalRole: null });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: false, externalRole: null, invitedById: 'me' });
     expect(access.check.mock.invocationCallOrder[0]).toBeLessThan(users.save.mock.invocationCallOrder[0]!);
   });
 
@@ -96,7 +96,11 @@ describe('InviteUserHandler and accesses', () => {
     );
 
     expect(access.check).toHaveBeenCalledWith(ACCESSES, { external: true, externalRole: ExternalRole.ENGINEER });
-    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, { external: true, externalRole: ExternalRole.ENGINEER });
+    expect(access.assign).toHaveBeenCalledWith('org', user.id, ACCESSES, {
+      external: true,
+      externalRole: ExternalRole.ENGINEER,
+      invitedById: 'me',
+    });
     expect(user).toMatchObject({ externalRole: ExternalRole.ENGINEER, role: UserRole.WORKER, workerId: null });
     expect(user.kind).toBe(UserKind.EXTERNAL);
     // Naming the engineer is asked of the administrators' rule, like any role that opens more (4b).

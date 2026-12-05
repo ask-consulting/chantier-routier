@@ -263,12 +263,17 @@ export class AccessService implements AccessGrants, AccessSync {
     organizationId: string,
     userId: string,
     accesses: readonly IUserAccess[],
-    options: OutsideOptions = {},
+    options: OutsideOptions & { invitedById?: string } = {},
   ): Promise<void> {
+    const { invitedById, ...outsideOptions } = options;
     // Under the company's lock, as every other change of who holds what: a
-    // profile widened meanwhile waits, or is read as it now is.
+    // profile widened meanwhile waits, or is read as it now is — and who may
+    // give it is asked again on that reading, not on the invitation's.
     await this.keepingAnAdministrator(organizationId, async (tx) => {
-      await this.check(accesses, { ...options, tx });
+      await this.check(accesses, { ...outsideOptions, tx });
+      if (invitedById) {
+        await this.assertMayManage(invitedById, null, { accesses, externalRole: outsideOptions.externalRole ?? null }, tx);
+      }
       await this.repository.replaceUserAccesses(organizationId, userId, mergeAccesses(accesses), tx);
     });
     this.changed();

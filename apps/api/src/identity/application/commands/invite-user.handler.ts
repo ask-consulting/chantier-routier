@@ -126,7 +126,11 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     // save. Not atomic with it: should this fail — unlikely once checked — the
     // account keeps its role's base profile, and no invitation is sent.
     if (data.accesses) {
-      await this.access.assign(organizationId, user.id, data.accesses, { external, externalRole: data.externalRole ?? null });
+      await this.access.assign(organizationId, user.id, data.accesses, {
+        external,
+        externalRole: data.externalRole ?? null,
+        invitedById,
+      });
     }
 
     const { invitationPath, expiresAt } = await this.invitationIssuer.issueFor(user, invitedById);
