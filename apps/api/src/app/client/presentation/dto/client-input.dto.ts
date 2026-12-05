@@ -7,7 +7,7 @@ import {
   IsOptional,
   Matches,
   MaxLength,
-  } from 'class-validator';
+} from 'class-validator';
 import { IBillingAddressInput, IClientContactInput } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
