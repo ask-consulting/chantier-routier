@@ -15,6 +15,17 @@ export class NetworkError extends Error {
   }
 }
 
+/**
+ * Where a 401 is the answer itself — a wrong password, a dead invitation —
+ * never a reason to renew: renewing there would only try the password twice.
+ */
+const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
+
+/** Only paths on the API: an absolute address never gets the bearer, nor a renewal. */
+function isApiPath(url: string | undefined): boolean {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
+}
+
 /** Marks a request that already went through one renew-and-retry. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
@@ -50,24 +61,25 @@ function tokensOf(data: unknown): SessionTokens {
  */
 export function createApiClient(baseURL: string): AxiosInstance {
   // The session's own calls: no token, no retry — they are the retry.
-  const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS });
+  const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false });
   configureSession({
     async refresh(refreshToken) {
       try {
         return tokensOf((await bare.post('/auth/refresh', { refreshToken })).data);
       } catch (error) {
-        if (isAxiosError(error) && (error.response?.status === 401 || error.response?.status === 403)) {
+        // Any refusal of the API is the end of the session; only no answer is not.
+        if (isAxiosError(error) && error.response && error.response.status >= 400 && error.response.status < 500) {
           return 'refused';
         }
         throw toAppError(error);
       }
     },
-    async logout(refreshToken) {
-      await bare.post('/auth/logout', { refreshToken });
+    async logout(refreshToken, accessToken) {
+      await bare.post('/auth/logout', { refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } });
     },
   });
 
-  const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS });
+  const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false });
 
   client.interceptors.request.use(async (config) => {
     // As on the web: Fastify refuses a request that announces JSON and
@@ -75,7 +87,11 @@ export function createApiClient(baseURL: string): AxiosInstance {
     if (config.data === undefined && !config.headers.has('Content-Type')) {
       config.headers.setContentType(null);
     }
-    const token = await freshAccessToken();
+    if (!isApiPath(config.url)) {
+      // A path of the API only: the bearer never leaves for another host.
+      throw new Error('Only paths of the API are requested');
+    }
+    const token = NEVER_RENEW.test(config.url ?? '') ? null : await freshAccessToken();
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }
@@ -91,7 +107,10 @@ export function createApiClient(baseURL: string): AxiosInstance {
         return Promise.reject(toAppError(error));
       }
       const original = error.config as RetriableConfig | undefined;
-      if (!original || original._retried) {
+      // Renewed only for a request that carried a bearer, on the API, and
+      // where a 401 means « your session », not « your password ».
+      const carriedBearer = Boolean(original?.headers?.get?.('Authorization'));
+      if (!original || original._retried || !carriedBearer || NEVER_RENEW.test(original.url ?? '')) {
         return Promise.reject(toAppError(error));
       }
       const renewed = await renewSession();
