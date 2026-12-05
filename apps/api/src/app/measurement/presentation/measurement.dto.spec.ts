@@ -33,9 +33,29 @@ describe('measurement DTOs', () => {
     expect(signature({})).toEqual([]);
     expect(signature({ signerName: '  ' })).toEqual(['signerName']);
     expect(signature({ reason: '' })).toEqual(['reason']);
-    expect(signature({ signerName: 'Sami‮ilsebart' })).toEqual(['signerName']);
-    expect(signature({ signerName: 'Sami⁦T⁩' })).toEqual(['signerName']);
+    expect(signature({ signerName: 'Sami\u202Eilsebart' })).toEqual(['signerName']);
+    expect(signature({ signerName: 'Sami\u2066T\u2069' })).toEqual(['signerName']);
     expect(signature({ signerName: 'Sami\u0007' })).toEqual(['signerName']);
     expect(signature({ signerName: 'سامي الطرابلسي' })).toEqual([]);
+  });
+
+  it('refuses a mark that turns the text around in every reason and note — and keeps their line breaks', () => {
+    const rlo = '\u202E';
+    const alm = '\u061C';
+    expect(errorsOn(plainToInstance(ReturnMeasurementStatementDto, { version: 2, reason: `à revoir${rlo}` }))).toEqual(['reason']);
+    expect(errorsOn(plainToInstance(OfflineSignatureDto, { version: 3, signerName: 'Sami Trabelsi', reason: `papier${alm}` }))).toEqual(['reason']);
+    expect(errorsOn(plainToInstance(AdjustMeasurementLineDto, { version: 1, quantity: 10, note: `métré${rlo}` }))).toEqual(['note']);
+    expect(
+      errorsOn(plainToInstance(AdjustMeasurementLineDto, { version: 1, quantity: 10, note: 'métré contradictoire\nlu en réunion' })),
+    ).toEqual([]);
+    expect(errorsOn(plainToInstance(ReturnMeasurementStatementDto, { version: 2, reason: 'à revoir :\n- article 3.1' }))).toEqual([]);
+  });
+
+  it('takes the signer’s name as any person’s name: a hundred characters at most', () => {
+    const signature = (signerName: string) =>
+      errorsOn(plainToInstance(OfflineSignatureDto, { version: 3, signerName, reason: 'visé sur papier' }));
+    expect(signature('S'.repeat(100))).toEqual([]);
+    expect(signature('S'.repeat(101))).toEqual(['signerName']);
+    expect(signature('Sami' + '\u2028' + 'Trabelsi')).toEqual(['signerName']);
   });
 });

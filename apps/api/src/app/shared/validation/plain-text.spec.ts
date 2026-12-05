@@ -1,0 +1,58 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { describe, expect, it } from 'vitest';
+import { CalendarDay } from './calendar-day';
+import { PlainText } from './plain-text';
+
+class OneLine {
+  @PlainText({ max: 20, required: true })
+  text!: string;
+}
+
+class Lines {
+  @PlainText({ max: 50, multiline: true })
+  text!: string;
+}
+
+class Day {
+  @CalendarDay()
+  day!: string;
+}
+
+const passes = (type: new () => object, value: unknown) => validateSync(plainToInstance(type, value)).length === 0;
+
+describe('PlainText', () => {
+  it('takes a text in Arabic or Latin letters, and refuses one only of spaces when required', () => {
+    expect(passes(OneLine, { text: 'Béton B25 — دفعة' })).toBe(true);
+    expect(passes(OneLine, { text: '   ' })).toBe(false);
+    expect(passes(OneLine, { text: 'x'.repeat(21) })).toBe(false);
+  });
+
+  it('refuses what hides or turns the text around, on one line or several', () => {
+    for (const hidden of ['\u0000', '\u0007', '\u001B', '\u007F', '\u0085', '\u061C', '\u200E', '\u200F', '\u2028', '\u2029', '\u202A', '\u202E', '\u2066', '\u2069']) {
+      expect(passes(OneLine, { text: `a${hidden}b` })).toBe(false);
+      expect(passes(Lines, { text: `a${hidden}b` })).toBe(false);
+    }
+  });
+
+  it('keeps line breaks and tabs in a text over lines — never on one line', () => {
+    for (const kept of ['\n', '\r\n', '\t']) {
+      expect(passes(Lines, { text: `métré${kept}contradictoire` })).toBe(true);
+      expect(passes(OneLine, { text: `a${kept}b` })).toBe(false);
+    }
+  });
+});
+
+describe('CalendarDay', () => {
+  it('takes a day, or a time, between 2000 and 2100', () => {
+    for (const day of ['2000-01-01', '2026-09-01', '2026-09-01T08:00:00Z', '2100-12-31']) {
+      expect(passes(Day, { day })).toBe(true);
+    }
+  });
+
+  it('refuses a year the business does not mean, and what is not a day', () => {
+    for (const day of ['0000-01-01', '1999-12-31', '2101-01-01', '9999-12-31', '2026-02-30', 'demain', 20260901]) {
+      expect(passes(Day, { day })).toBe(false);
+    }
+  });
+});

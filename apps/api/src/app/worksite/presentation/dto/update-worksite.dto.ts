@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { IUpdateWorksite, WorksiteStatus } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
+import { CalendarDay } from '@shared/validation/calendar-day';
 import { IsUuid } from '@shared/validation/uuid';
 
 /**
@@ -67,12 +68,12 @@ export class UpdateWorksiteDto implements IUpdateWorksite {
   longitude?: number | null;
 
   @ApiPropertyOptional({ nullable: true, example: '2026-09-01' })
-  @IsISO8601()
+  @CalendarDay()
   @IsOptional()
   plannedStartDate?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '2026-12-15' })
-  @IsISO8601()
+  @CalendarDay()
   @IsOptional()
   plannedEndDate?: string | null;
 
