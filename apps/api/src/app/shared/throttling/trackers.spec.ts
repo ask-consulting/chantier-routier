@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { AUTH_USER_KEY } from '../auth/authenticated-user';
-import { ThrottledRequest, resolveClientIp, resolveCredentialSubject } from './trackers';
+import { ThrottledRequest, resolveClientIp, resolveCredentialSubject, resolveInvitationSubject } from './trackers';
 
 /**
  * Rate limiting is only worth what its tracker is worth: bucket on a value the
@@ -119,5 +119,24 @@ describe('resolveCredentialSubject', () => {
     // one route's traffic lock out another's.
     expect(resolveCredentialSubject(aRequest({ body: { refreshToken: 'abc' } }))).toBeNull();
     expect(resolveCredentialSubject(aRequest())).toBeNull();
+  });
+});
+
+describe('resolveInvitationSubject — an invitation’s link (#126)', () => {
+  it('buckets the preview, the code requested and the acceptances on the link — hashed', () => {
+    const fromParams = resolveInvitationSubject(aRequest({ params: { token: 'abc-token' } }));
+    const fromBody = resolveInvitationSubject(aRequest({ body: { token: 'abc-token', code: '123456', password: 'x' } }));
+
+    expect(fromParams).toMatch(/^invitation:[0-9a-f]{32}$/);
+    expect(fromBody).toBe(fromParams);
+    expect(fromParams).not.toContain('abc-token');
+  });
+
+  it('stands aside for a request with no link', () => {
+    expect(resolveInvitationSubject(aRequest({ body: { email: 'a@b.tn' } }))).toBeNull();
+  });
+
+  it('leaves the identity limiter on the address: the person is the target', () => {
+    expect(resolveCredentialSubject(aRequest({ body: { token: 't', email: 'Moe@Bet.tn' } }))).toBe('email:moe@bet.tn');
   });
 });

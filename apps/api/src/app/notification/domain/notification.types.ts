@@ -8,6 +8,7 @@
 export enum NotificationSubject {
   INVITATION = 'invitation',
   ACCESS_REQUEST = 'access_request',
+  INVITATION_CODE = 'invitation_code',
 }
 
 export enum NotificationChannel {

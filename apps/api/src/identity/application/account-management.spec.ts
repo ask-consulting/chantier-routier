@@ -59,6 +59,22 @@ class InMemoryUsers implements UserRepositoryPort {
     return [...this.rows.values()].find((u) => u.email === email) ?? null;
   }
 
+  /** Wrong invitation codes per account (#126), as the repository counts them. */
+  readonly codeFailures = new Map<string, number>();
+
+  async spendAccountCodeTry(account: { id: string }, _at: Date, limits: { max: number }): Promise<boolean> {
+    const failures = this.codeFailures.get(account.id) ?? 0;
+    if (failures >= limits.max) {
+      return false;
+    }
+    this.codeFailures.set(account.id, failures + 1);
+    return true;
+  }
+
+  async giveBackAccountCodeTry(account: { id: string }): Promise<void> {
+    this.codeFailures.set(account.id, Math.max(0, (this.codeFailures.get(account.id) ?? 0) - 1));
+  }
+
   /** The person behind an address, in any company: here, an account's person id. */
   async findPersonIdByEmail(email: string): Promise<string | null> {
     return [...this.rows.values()].find((u) => u.email === email)?.personId ?? null;

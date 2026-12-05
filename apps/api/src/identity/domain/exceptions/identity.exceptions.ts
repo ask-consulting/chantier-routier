@@ -195,3 +195,29 @@ export class PersonGoneException extends Error {
     super('The person was removed meanwhile');
   }
 }
+
+/**
+ * The code sent to the invited address is wrong, expired or spent (#126). One
+ * answer for all three, and the link stays: ask for a new code.
+ */
+export class InvalidInvitationCodeException extends DomainException {
+  readonly kind: DomainErrorKind = 'unauthenticated';
+
+  constructor() {
+    const message = 'This code is wrong or no longer valid: ask for a new one';
+    super(message, [{ field: 'code', code: 'invitation.errors.code', message }]);
+  }
+}
+
+/**
+ * Too many wrong codes for this invited address today (#126): neutral, and the
+ * way out is an administrator — who resends the invitation, or clears the count.
+ */
+export class TooManyInvitationCodeTriesException extends DomainException {
+  readonly kind: DomainErrorKind = 'unauthenticated';
+
+  constructor() {
+    const message = 'Too many tries: ask your administrator to send the invitation again';
+    super(message, [{ field: 'code', code: 'invitation.errors.tooManyCodeTries', message }]);
+  }
+}

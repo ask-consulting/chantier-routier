@@ -32,9 +32,17 @@ export class LogEmailSender implements ChannelSenderPort {
         `To:      ${message.recipient.name ?? ''} <${message.recipient.email}>`,
         `Subject: ${message.subjectLine ?? '(none)'}`,
         '',
-        message.body,
+        redact(message.body, message.secrets),
         '───────────────────────────────────────────',
       ].join('\n'),
     );
   }
+}
+
+/**
+ * The message as it may be logged: every secret — an invitation's link, its
+ * code — replaced, even in dev. A log is read by more people than a mailbox.
+ */
+export function redact(text: string, secrets: readonly string[] = []): string {
+  return secrets.filter((secret) => secret.length > 0).reduce((out, secret) => out.split(secret).join('[masqué]'), text);
 }

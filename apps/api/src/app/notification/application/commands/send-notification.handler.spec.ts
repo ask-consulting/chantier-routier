@@ -71,6 +71,7 @@ describe('execute', () => {
         recipient: { email: 'chef@chantier.fr', name: 'Amine' },
         subjectLine: 'Bienvenue Amine',
         body: 'Lien : https://app/invitation/abc',
+        secrets: [],
       },
     ]);
   });

@@ -80,6 +80,8 @@ export interface IInvitationPreview {
  */
 export interface IAcceptInvitationWithExistingAccount {
   token: string;
+  /** The code sent to the invited address (#126). */
+  code: string;
   email: string;
   password: string;
 }
@@ -87,6 +89,8 @@ export interface IAcceptInvitationWithExistingAccount {
 /** Payload for accepting an invitation: the token plus a chosen password. */
 export interface IAcceptInvitation {
   token: string;
+  /** The code sent to the invited address (#126): the link alone does not accept. */
+  code: string;
   password: string;
 }
 

@@ -8,6 +8,12 @@ import { DEFAULT_JWT_ISSUER, requireEnv } from '@config/auth.config';
  * the business API keeps only `auth.config.ts` (verification).
  */
 export interface IdentityConfig {
+  /**
+   * Local development only: the invitation code is also written to the
+   * console (#126), since without Brevo it reaches no mailbox. Refused at
+   * startup in production (`readCodeToConsole`).
+   */
+  invitationCodeToConsole?: boolean;
   /** HS256 signing secret. Verifiers must be configured with the same value. */
   accessTokenSecret: string;
   issuer: string;
@@ -91,6 +97,27 @@ function readWebAppUrl(): string {
   return configured.replace(/\/+$/, '');
 }
 
+/**
+ * `INVITATION_CODE_TO_CONSOLE=true`: in local development without Brevo, the
+ * invitation code (#126) is also written to the console, or nobody could
+ * accept. A credential in a log, so allowed by a list, not refused by one:
+ * only with NODE_ENV `development` or `test` — set, not assumed — and no real
+ * mail provider. Anywhere else the API does not start with it.
+ */
+export function readCodeToConsole(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.INVITATION_CODE_TO_CONSOLE !== 'true') {
+    return false;
+  }
+  const localEnv = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
+  if (!localEnv || env.EMAIL_PROVIDER === 'brevo') {
+    throw new Error(
+      'INVITATION_CODE_TO_CONSOLE writes invitation codes to the log: only with NODE_ENV=development or test, ' +
+        'and without EMAIL_PROVIDER=brevo. Remove it.',
+    );
+  }
+  return true;
+}
+
 export default registerAs(
   'identity',
   (): IdentityConfig => ({
@@ -105,5 +132,6 @@ export default registerAs(
     // Trailing slash trimmed once here, so every caller can concatenate a path
     // that starts with one without producing `//invitation`.
     webAppUrl: readWebAppUrl(),
+    invitationCodeToConsole: readCodeToConsole(),
   }),
 );

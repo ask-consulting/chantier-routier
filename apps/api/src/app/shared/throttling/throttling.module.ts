@@ -8,11 +8,13 @@ import {
   asThrottledRequest,
   resolveClientIp,
   resolveCredentialSubject,
+  resolveInvitationSubject,
 } from './trackers';
 
 /** Limiter names. Exported so `@SkipRateLimit()` can name both of them. */
 export const IP_THROTTLER = 'ip';
 export const IDENTITY_THROTTLER = 'identity';
+export const INVITATION_THROTTLER = 'invitation';
 
 /**
  * One bucket per limiter and subject — *not* per route.
@@ -73,6 +75,17 @@ function requestOf(context: ExecutionContext): ThrottledRequest {
                 resolveCredentialSubject(requestOf(context)) === null,
               getTracker: (req: Record<string, unknown>): string =>
                 resolveCredentialSubject(asThrottledRequest(req)) ?? '',
+              generateKey: bucketKey,
+            },
+            {
+              // An invitation's link, whoever holds it (#126): its preview,
+              // its code, its acceptances share one bucket.
+              name: INVITATION_THROTTLER,
+              limit: config.invitationLimit,
+              ttl: seconds(config.invitationTtl),
+              blockDuration: seconds(config.blockDuration),
+              skipIf: (context: ExecutionContext): boolean => resolveInvitationSubject(requestOf(context)) === null,
+              getTracker: (req: Record<string, unknown>): string => resolveInvitationSubject(asThrottledRequest(req)) ?? '',
               generateKey: bucketKey,
             },
           ],

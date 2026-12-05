@@ -113,5 +113,5 @@ export interface ContractPort {
    * The worksite's linear view: its shares of current items, in schedule then
    * planning order, a page at a time; the extent over the whole worksite.
    */
-  linearView(worksiteId: string, page: number, limit: number): Promise<ILinearView>;
+  linearView(organizationId: string, worksiteId: string, page: number, limit: number): Promise<ILinearView>;
 }

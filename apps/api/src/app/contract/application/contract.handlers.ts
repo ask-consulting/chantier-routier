@@ -212,13 +212,15 @@ export class GetQuantityCorrectionsHandler implements IQueryHandler<GetQuantityC
 
 /**
  * Along the road, where each layer was planned and where it is done. Metres
- * only — no price — so it needs no more than reading the worksite.
+ * only — no price, so never budget:read. But it names the schedule's items
+ * and the tasks: its route asks for worksite:read *and* contract:read, and an
+ * outside party, who holds only the first, is refused. Do not drop the second.
  */
 @QueryHandler(GetLinearViewQuery)
 export class GetLinearViewHandler implements IQueryHandler<GetLinearViewQuery> {
   constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
 
-  execute({ worksiteId, page, limit }: GetLinearViewQuery): Promise<ILinearView> {
-    return this.contract.linearView(worksiteId, page, limit);
+  execute({ organizationId, worksiteId, page, limit }: GetLinearViewQuery): Promise<ILinearView> {
+    return this.contract.linearView(organizationId, worksiteId, page, limit);
   }
 }
