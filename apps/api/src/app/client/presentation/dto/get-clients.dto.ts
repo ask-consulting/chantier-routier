@@ -1,8 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { ClientType } from '@chantia/shared';
-import { PageNumber } from '@shared/validation/page-number';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
 
 /** An allow-list, like `WORKSITE_SORT_FIELDS`: an unknown key is a 400, not a 500. */
 export const CLIENT_SORT_FIELDS = ['displayName', 'type', 'billingCity', 'createdAt'] as const;
@@ -11,11 +11,7 @@ export class GetClientsDto {
   @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({

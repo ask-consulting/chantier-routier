@@ -155,6 +155,35 @@ describe('the linear view of a worksite', () => {
     const sent = await h.as(road.organizationId, () => repository['doneByLayer'](road.organizationId, [layer.id]));
     expect(sent.done.get(layer.id)).toEqual(found.done);
 
+    // An entry of ANOTHER company on this very share id — written straight to
+    // the table, as no route could — is not this layer's: the raw SQL ignores it.
+    const { organizationId: stranger } = await h.company([{ role: UserRole.ADMIN }]);
+    await h.base.quantityEntry.create({
+      data: {
+        organizationId: stranger,
+        worksiteId: road.worksiteId,
+        taskContractItemId: layer.id,
+        doneOn: new Date('2026-12-01'),
+        quantity: 50,
+        pkStartM: 8000,
+        pkEndM: 9000,
+        enteredById: randomUUID(),
+      },
+    });
+    await h.base.quantityEntry.create({
+      data: {
+        organizationId: stranger,
+        worksiteId: road.worksiteId,
+        taskContractItemId: layer.id,
+        doneOn: new Date('2026-12-01'),
+        quantity: 50,
+        enteredById: randomUUID(),
+      },
+    });
+    const again = await h.as(road.organizationId, () => repository['doneByLayer'](road.organizationId, [layer.id]));
+    expect(again.done.get(layer.id)).toEqual(found.done);
+    expect(again.withoutPk.get(layer.id)).toBe(2);
+
     // Asked in another company's name, the same rows give nothing.
     const { organizationId: other } = await h.company([{ role: UserRole.ADMIN }]);
     const elsewhere = await h.as(road.organizationId, () => repository.linearView(other, road.worksiteId, 1, 50));

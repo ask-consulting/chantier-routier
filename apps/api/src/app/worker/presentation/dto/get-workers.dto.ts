@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
-import { PageNumber } from '@shared/validation/page-number';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
+import { PageNumber, PageSize } from '@shared/validation/page-number';
 
 export const WORKER_SORT_FIELDS = ['name', 'qualification', 'active', 'createdAt'] as const;
 
@@ -9,11 +9,7 @@ export class GetWorkersDto {
   @PageNumber()
   page?: number;
 
-  @ApiPropertyOptional({ minimum: 1, default: 20 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
+  @PageSize()
   limit?: number;
 
   @ApiPropertyOptional({ description: 'Disable pagination and return all rows' })
