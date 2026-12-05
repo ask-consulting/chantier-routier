@@ -26,13 +26,26 @@ export function signIn(email: string, password: string): Promise<SessionResponse
   return authFetch<SessionResponse>('login', { email, password });
 }
 
-export function acceptInvitation(token: string, password: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation', { token, password });
+export function acceptInvitation(token: string, code: string, password: string): Promise<SessionResponse> {
+  return authFetch<SessionResponse>('accept-invitation', { token, code, password });
+}
+
+/**
+ * « Send me the code » (#126): the code goes to the invited address, never to
+ * this page. The API answers the same whatever it did — there is nothing to read.
+ */
+export async function requestInvitationCode(token: string): Promise<void> {
+  await apiFetch<void>(`/auth/invitation/${encodeURIComponent(token)}/code`, { method: 'POST' });
 }
 
 /** Joining a company with the password one already has: the invitation's address is sent back. */
-export function acceptInvitationWithExistingAccount(token: string, email: string, password: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation/existing-account', { token, email, password });
+export function acceptInvitationWithExistingAccount(
+  token: string,
+  code: string,
+  email: string,
+  password: string,
+): Promise<SessionResponse> {
+  return authFetch<SessionResponse>('accept-invitation/existing-account', { token, code, email, password });
 }
 
 /** Moves this browser's session to another of one's accounts. */

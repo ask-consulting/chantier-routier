@@ -4,7 +4,8 @@ import { ApiError } from '@/shared/api/http-client';
 import { useInvitationForm } from './use-invitation-form';
 
 const previewInvitation = vi.hoisted(() => vi.fn());
-vi.mock('../api/auth.api', () => ({ previewInvitation }));
+const requestInvitationCode = vi.hoisted(() => vi.fn(async (_token: string) => {}));
+vi.mock('../api/auth.api', () => ({ previewInvitation, requestInvitationCode }));
 
 const session = vi.hoisted(() => ({
   acceptInvitation: vi.fn(async (_token: string, _password: string) => {}),
@@ -76,11 +77,13 @@ describe('submitting', () => {
   it('activates the account with the chosen password', async () => {
     const { result } = renderHook(() => useInvitationForm('welcome'));
 
+    act(() => result.current.setCode('042517'));
     act(() => result.current.setPassword('Correct-Horse-42!'));
     act(() => result.current.setConfirmation('Correct-Horse-42!'));
     await act(async () => await result.current.submit(SUBMIT));
 
-    expect(session.acceptInvitation).toHaveBeenCalledWith('welcome', 'Correct-Horse-42!');
+    // The code sent to the invited address goes with it (#126).
+    expect(session.acceptInvitation).toHaveBeenCalledWith('welcome', '042517', 'Correct-Horse-42!');
   });
 
   /** Caught here, so a typo never costs a round-trip nor burns the link. */
@@ -169,6 +172,7 @@ describe('joining with the password one already has (PR 2b)', () => {
     const hook = renderHook(() => useInvitationForm('welcome'));
     await waitFor(() => expect(hook.result.current.preview).toEqual(PREVIEW));
     act(() => hook.result.current.setMode('existing'));
+    act(() => hook.result.current.setCode('042517'));
     act(() => hook.result.current.setPassword('mon-mot-de-passe'));
     return hook;
   }
@@ -185,7 +189,7 @@ describe('joining with the password one already has (PR 2b)', () => {
 
     await act(() => result.current.submit(SUBMIT));
 
-    expect(session.acceptInvitationWithExistingAccount).toHaveBeenCalledWith('welcome', 'chef@chantier.fr', 'mon-mot-de-passe');
+    expect(session.acceptInvitationWithExistingAccount).toHaveBeenCalledWith('welcome', '042517', 'chef@chantier.fr', 'mon-mot-de-passe');
     expect(session.acceptInvitation).not.toHaveBeenCalled();
   });
 
@@ -215,5 +219,61 @@ describe('joining with the password one already has (PR 2b)', () => {
 
     expect(result.current.password).toBe('');
     expect(result.current.errors).toEqual([]);
+  });
+});
+
+describe('the code sent to the invited address (#126)', () => {
+  it('asks for it on request, and only says where to look — whatever the API did', async () => {
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    expect(result.current.codeRequest).toBe('idle');
+
+    await act(async () => await result.current.requestCode());
+
+    expect(requestInvitationCode).toHaveBeenCalledWith('welcome');
+    expect(result.current.codeRequest).toBe('sent');
+  });
+
+  it('says a refused code on its own, whichever way in — and keeps the rest as typed', async () => {
+    session.acceptInvitation.mockRejectedValueOnce(
+      new ApiError(401, 'This code is wrong or no longer valid', [{ field: 'code', code: 'invitation.errors.code', message: '' }]),
+    );
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    act(() => result.current.setCode('000000'));
+    act(() => result.current.setPassword('Correct-Horse-42!'));
+    act(() => result.current.setConfirmation('Correct-Horse-42!'));
+
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'codeRefused' }]);
+    expect(result.current.password).toBe('Correct-Horse-42!');
+  });
+
+  it('sends to the administrator once the address has had too many wrong codes', async () => {
+    session.acceptInvitation.mockRejectedValueOnce(
+      new ApiError(401, 'Too many tries', [{ field: 'code', code: 'invitation.errors.tooManyCodeTries', message: '' }]),
+    );
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    act(() => result.current.setCode('123456'));
+    act(() => result.current.setPassword('Correct-Horse-42!'));
+    act(() => result.current.setConfirmation('Correct-Horse-42!'));
+
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'tooManyCodeTries' }]);
+  });
+});
+
+describe('too many code requests on a link (#126)', () => {
+  it('says so, rather than that a code was sent', async () => {
+    requestInvitationCode.mockRejectedValueOnce(new ApiError(429, 'Too many attempts'));
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+
+    await act(async () => await result.current.requestCode());
+
+    expect(result.current.codeRequest).toBe('tooMany');
   });
 });

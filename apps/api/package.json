@@ -12,7 +12,7 @@
     "start": "node dist/main.js",
     "start:prod": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
-    "lint": "eslint src",
+    "lint": "eslint src test",
     "test": "vitest run --passWithNoTests --coverage",
     "clean": "rm -rf dist",
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
