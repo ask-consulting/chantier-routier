@@ -5,26 +5,22 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
-  IsNotEmpty,
   IsOptional,
-  IsString,
-  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ISaveAccessProfile, ISetUserAccesses, IUserAccess, Permission } from '@chantia/shared';
+import { PlainText } from '@shared/validation/plain-text';
 import { IsUuid } from '@shared/validation/uuid';
 
 export class SaveAccessProfileDto implements ISaveAccessProfile {
+  /** Read by every account manager, and shown on each account: nothing hidden in it. */
   @ApiProperty({ example: 'Secrétaire' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(60)
+  @PlainText({ max: 60, required: true })
   name: string;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
-  @IsString()
-  @MaxLength(240)
+  @PlainText({ max: 240, multiline: true })
   description?: string | null;
 
   @ApiProperty({ enum: Permission, isArray: true })

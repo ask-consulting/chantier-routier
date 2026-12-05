@@ -36,6 +36,7 @@ import type { IAccountChoice, IInvitationPreview } from '@chantia/shared';
 import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
 import { InvitationPreviewDto } from '../dto/invitation-response.dto';
+import { InvitationTokenDto } from '../dto/invitation-token.dto';
 import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { LoginDto } from '../dto/login.dto';
@@ -143,9 +144,43 @@ export class AuthController {
   }
 
   @Public()
-  @Get('invitation/:token')
+  @Post('invitation/preview')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'What the invitation page shows before asking for a password',
+    description:
+      'Public: the token is the credential — in the body, never in the address, which intermediaries ' +
+      'log (#145). Returns only the invitee’s own details.',
+  })
+  @ApiResponse({ status: 200, type: InvitationPreviewDto })
+  @ApiResponse({ status: 401, description: 'Unknown, already used or expired' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  previewInvitation(@Body() dto: InvitationTokenDto): Promise<InvitationPreviewDto> {
+    return this.queryBus.execute<GetInvitationQuery, IInvitationPreview>(new GetInvitationQuery(dto.token));
+  }
+
+  @Public()
+  @Post('invitation/code')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Send the code that, with this link, accepts the invitation — to the invited address',
+    description:
+      'Public: the token is the credential, in the body (#145). Always 202, the same for every link: ' +
+      'the code, if the link is good and its limits allow (3 an hour, 10 in all), goes to the invited ' +
+      'address only. It lasts 15 minutes.',
+  })
+  @ApiResponse({ status: 202, description: 'Asked for — never told whether it was sent' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async sendInvitationCode(@Body() dto: InvitationTokenDto): Promise<void> {
+    await this.commandBus.execute(new RequestInvitationCodeCommand(dto.token));
+  }
+
+  /** Before #145: the token in the address. Kept while pages loaded before the change still call it. */
+  @Public()
+  @Get('invitation/:token')
+  @ApiOperation({
+    deprecated: true,
+    summary: 'What the invitation page shows before asking for a password — use POST /auth/invitation/preview',
     description: 'Public: the token is the credential. Returns only the invitee’s own details.',
   })
   @ApiResponse({ status: 200, type: InvitationPreviewDto })
@@ -157,11 +192,13 @@ export class AuthController {
     );
   }
 
+  /** Before #145: the token in the address. Kept while pages loaded before the change still call it. */
   @Public()
   @Post('invitation/:token/code')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: 'Send the code that, with this link, accepts the invitation — to the invited address',
+    deprecated: true,
+    summary: 'Send the code to the invited address — use POST /auth/invitation/code',
     description:
       'Public: the token is the credential. Always 202, the same for every link: the code, if the ' +
       'link is good and its limits allow (3 an hour, 10 in all), goes to the invited address only. ' +

@@ -175,8 +175,11 @@ imbriquées).
 | Méthode | Route | Accès |
 |---|---|---|
 | POST | `/auth/register` | **fermé** — répond 404, voir §5 bis |
-| GET | `/auth/invitation/:token` | public — ce qu'affiche la page d'invitation |
+| POST | `/auth/invitation/preview` | public — ce qu'affiche la page d'invitation ; le jeton dans le corps (#145) |
+| POST | `/auth/invitation/code` | public — envoie le code à l'adresse invitée (#126) ; le jeton dans le corps (#145) |
 | POST | `/auth/accept-invitation` | public — choisit un mot de passe et connecte |
+
+Les anciennes routes `GET /auth/invitation/:token` et `POST /auth/invitation/:token/code` restent servies, marquées dépréciées, le temps que les pages ouvertes avant le changement se rechargent. Elles seront retirées ensuite : le jeton ne doit plus figurer dans une adresse, que les intermédiaires journalisent.
 | PATCH | `/auth/preferences` | authentifié — sa propre langue |
 | POST | `/auth/login` | public |
 | POST | `/auth/refresh` | public (le refresh token *est* la preuve) |
@@ -232,7 +235,8 @@ d'environnement est exactement ce qu'un script d'amorçage ne doit pas faire.
 ADMIN    POST /users { email, prénom, nom, rôle, langue }
          → { invitationPath: "/invitation/aB3x…", expiresAt }
 
-INVITÉ   GET  /auth/invitation/:token     → son nom, son organisation
+INVITÉ   POST /auth/invitation/preview    → son nom, son organisation   (jeton dans le corps)
+         POST /auth/invitation/code       → le code, à l'adresse invitée
          POST /auth/accept-invitation     → choisit son mot de passe
          → connecté immédiatement
 ```

@@ -4,6 +4,8 @@ import {
   type IAccessProfile,
   type Permission,
   type PermissionScope,
+  externalPermissionsFor,
+  type ExternalRole,
 } from '@chantia/shared';
 
 /** The message key of a permission: `worksite:read` → `worksite_read`. */
@@ -85,13 +87,18 @@ export function filterUsers<U extends { id: string; firstName: string; lastName:
   });
 }
 
-/** A profile an outside party may hold: not the administrator's, and nothing beyond the boundary. */
-export function fitsOutsideParty(profile: Pick<IAccessProfile, 'isAdmin' | 'permissions'>): boolean {
-  return (
-    !profile.isAdmin &&
-    profile.permissions.length > 0 &&
-    profile.permissions.every((permission) => EXTERNAL_PERMISSIONS.has(permission))
-  );
+/**
+ * A profile an outside party in that role may hold (#167): not the
+ * administrator's, and nothing beyond its role's boundary — the engineer's
+ * takes the measurements, a laboratory's does not. No role: the strictest.
+ * The API refuses the rest anyway; this only spares the choice.
+ */
+export function fitsOutsideParty(
+  profile: Pick<IAccessProfile, 'isAdmin' | 'permissions'>,
+  role: ExternalRole | null = null,
+): boolean {
+  const boundary = externalPermissionsFor(role);
+  return !profile.isAdmin && profile.permissions.length > 0 && profile.permissions.every((permission) => boundary.has(permission));
 }
 
 /** The profile offered when the company has none an outside party may hold yet. */
