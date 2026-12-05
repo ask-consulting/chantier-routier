@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AcquisitionMethod, EquipmentStatus } from '@chantia/shared';
+import { AcquisitionMethod, EquipmentStatus, type EquipmentCostInput } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { CreateEquipmentCommand } from './commands/create-equipment.command';
 import { CreateEquipmentHandler } from './commands/create-equipment.handler';
@@ -14,6 +14,7 @@ import { GetEquipmentCatalogHandler } from './queries/get-equipment-catalog.hand
 import { GetEquipmentListHandler } from './queries/get-equipment-list.handler';
 import { GetEquipmentListQuery } from './queries/get-equipment-list.query';
 import { Equipment } from '../domain/entities/equipment.entity';
+import { EquipmentAssignment } from '../domain/entities/equipment-assignment.entity';
 import {
   EquipmentAssignedOutsideException,
   EquipmentStillAssignedException,
@@ -74,6 +75,7 @@ function setup(
     countOutside: vi.fn(async (..._args: unknown[]) => options.outside ?? 0),
     countEndingFrom: vi.fn(async (..._args: unknown[]) => options.booked ?? 0),
     findWorksite: vi.fn(),
+    repriceAll: vi.fn(async (..._args: unknown[]) => 0),
   } satisfies EquipmentAssignmentRepositoryPort;
   return { repository, catalog, assignments, saved };
 }
@@ -209,6 +211,51 @@ describe('UpdateEquipmentHandler', () => {
         new UpdateEquipmentCommand('nope', {}, true),
       ),
     ).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+});
+
+describe('UpdateEquipmentHandler — a price entered', () => {
+  it('reprices the machine’s assignments made at no price, by the rule of the assignment', async () => {
+    const unpriced = { ...existing().costInput, purchasePrice: null };
+    const { repository, catalog, assignments } = setup({ found: existing().with({ purchasePrice: null }, { defaultUsefulLifeMonths: 60 }) });
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { purchasePrice: 420_000 }, true),
+    );
+
+    expect(assignments.repriceAll).toHaveBeenCalledWith('eq-1', 'org-1', expect.any(Function));
+    const rule = assignments.repriceAll.mock.calls[0][2] as (
+      a: EquipmentAssignment,
+      pricing: EquipmentCostInput,
+    ) => EquipmentAssignment | null;
+    const now = existing().costInput;
+    const booked = (pricing: EquipmentCostInput) =>
+      EquipmentAssignment.create({
+        id: 'as-1',
+        organizationId: 'org-1',
+        equipmentId: 'eq-1',
+        worksiteId: 'ws-1',
+        startDate: '2026-04-01',
+        endDate: '2026-04-10',
+        pricing,
+      });
+    const repriced = rule(booked(unpriced), now);
+    expect(repriced?.pricing.purchasePrice).toBe(420_000);
+    expect(repriced?.cost).toBeGreaterThan(0);
+    // One made at a price keeps it — a rate changed later never reaches it.
+    expect(rule(booked({ ...unpriced, purchasePrice: 300_000 }), now)).toBeNull();
+    // Nor does a machine still without a price give one.
+    expect(rule(booked(unpriced), unpriced)).toBeNull();
+  });
+
+  it('touches no assignment without the right to set money', async () => {
+    const { repository, catalog, assignments } = setup();
+
+    await new UpdateEquipmentHandler(repository, catalog, assignments).execute(
+      new UpdateEquipmentCommand('eq-1', { designation: 'Niveleuse' }, false),
+    );
+
+    expect(assignments.repriceAll).not.toHaveBeenCalled();
   });
 });
 
