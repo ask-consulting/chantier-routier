@@ -82,16 +82,21 @@ export function resolveCredentialSubject(req: ThrottledRequest): string | null {
     }
   }
 
-  // No address: an invitation's link names the person as surely (#126) — the
-  // code requested for it, the code tried with it. Kept hashed: the bucket's
-  // key is not a credential.
-  const token = stringField(req.params, 'token') ?? stringField(req.body, 'token');
-  if (token) {
-    return `invitation:${createHash('sha256').update(token.slice(0, MAX_TOKEN_LENGTH)).digest('hex').slice(0, 32)}`;
-  }
-
   const caller = req[AUTH_USER_KEY];
   return caller ? `user:${caller.id}` : null;
+}
+
+/**
+ * The invitation a request is about, by its link (#126): its preview, the code
+ * asked for it, the acceptances made with it share one bucket — whoever holds
+ * the link, from wherever. Kept hashed: the bucket's key is not a credential.
+ * Null when the request carries no link: that limiter then stands aside.
+ */
+export function resolveInvitationSubject(req: ThrottledRequest): string | null {
+  const token = stringField(req.params, 'token') ?? stringField(req.body, 'token');
+  return token
+    ? `invitation:${createHash('sha256').update(token.slice(0, MAX_TOKEN_LENGTH)).digest('hex').slice(0, 32)}`
+    : null;
 }
 
 /** A non-empty string field of a raw object, or null. */

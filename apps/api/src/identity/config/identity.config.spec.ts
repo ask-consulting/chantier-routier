@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import identityConfig, { IdentityConfig } from './identity.config';
+import identityConfig, { IdentityConfig, readCodeToConsole } from './identity.config';
 
 /**
  * The identity settings, and mostly the one whose default is dangerous.
@@ -132,5 +132,19 @@ describe('the rest of the identity settings', () => {
 
     process.env.JWT_ACCESS_TTL = '0';
     expect(load().accessTokenTtl).toBe(5 * 60);
+  });
+});
+
+describe('readCodeToConsole — the invitation code in the console, for local development only (#126)', () => {
+  it('is off unless asked', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'development' })).toBe(false);
+  });
+
+  it('writes the code in development when asked', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'development', INVITATION_CODE_TO_CONSOLE: 'true' })).toBe(true);
+  });
+
+  it('refuses to start in production with it: a credential in a log', () => {
+    expect(() => readCodeToConsole({ NODE_ENV: 'production', INVITATION_CODE_TO_CONSOLE: 'true' })).toThrow(/never in production/);
   });
 });

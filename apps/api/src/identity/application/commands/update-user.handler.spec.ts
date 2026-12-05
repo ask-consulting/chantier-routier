@@ -8,6 +8,7 @@ import {
   SelfTargetedActionException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { UpdateUserCommand } from './update-user.command';
 import { UpdateUserHandler } from './update-user.handler';
 
@@ -269,5 +270,56 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     // Unlinking needs no check.
     await handler.execute(new UpdateUserCommand('other', { workerId: null }, 'me'));
     expect(users.change).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('UpdateUserHandler — a change made on an account changed since (409)', () => {
+  const READ_AT = new Date('2026-12-05T10:00:00.000Z');
+  const readAt = () =>
+    User.create({ ...aUser({ role: UserRole.FOREMAN }), updatedAt: READ_AT });
+
+  it('refuses a change made on an older copy, before anything is written — once the rights are checked', async () => {
+    const { handler, users, access } = build(readAt());
+
+    await expect(
+      handler.execute(new UpdateUserCommand('user-1', { active: false, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'admin')),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(users.change).not.toHaveBeenCalled();
+    expect(access.assertMayManage).toHaveBeenCalled();
+  });
+
+  it('answers a caller without the right 403, never 409 — the version is not theirs to probe', async () => {
+    // An administrator's account, an older copy, a caller who is not an administrator.
+    const admin = User.create({ ...aUser({ role: UserRole.ADMIN }), updatedAt: READ_AT });
+    const { handler, users } = build(admin, { actorIsAdmin: false });
+
+    await expect(
+      handler.execute(new UpdateUserCommand('user-1', { active: false, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'secretary')),
+    ).rejects.toThrow('administrators only');
+    expect(users.change).not.toHaveBeenCalled();
+  });
+
+  it('answers a change to one’s own role 403 too — before the version', async () => {
+    const { handler } = build(readAt());
+
+    await expect(
+      handler.execute(new UpdateUserCommand('user-1', { role: UserRole.ADMIN, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'user-1')),
+    ).rejects.toBeInstanceOf(SelfTargetedActionException);
+  });
+
+  it('passes the version on to the write, which refuses a change landing in between', async () => {
+    const { handler, users } = build(readAt());
+
+    await handler.execute(new UpdateUserCommand('user-1', { lastName: 'Byron', expectedUpdatedAt: READ_AT.toISOString() }, 'admin'));
+
+    expect((users.change as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toEqual({ lastName: 'Byron', expectedUpdatedAt: READ_AT });
+  });
+
+  it('writes as before without a version: a toggle carries no copy', async () => {
+    const { handler, users } = build(readAt());
+
+    await handler.execute(new UpdateUserCommand('user-1', { active: false }, 'admin'));
+
+    expect((users.change as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toEqual({ active: false, expectedUpdatedAt: undefined });
   });
 });

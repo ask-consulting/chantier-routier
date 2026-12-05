@@ -359,6 +359,7 @@ describe('InvitationRepository, the rest of the port', () => {
           codeAttempts: 0,
           codesSent: 0,
           codeSentAt: [],
+          reissuedAt: { push: at },
         },
       });
       // The person's other live links close in the same transaction.

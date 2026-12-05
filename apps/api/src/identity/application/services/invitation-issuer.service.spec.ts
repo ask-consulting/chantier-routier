@@ -12,6 +12,7 @@ import { InvitationIssuer } from './invitation-issuer.service';
 function setup(reissued: boolean) {
   const invitations = {
     reissue: vi.fn(async (..._args: unknown[]) => reissued),
+    mayReissue: vi.fn(async (..._args: unknown[]) => true),
     revokeOutstandingFor: vi.fn(async (..._args: unknown[]) => 0),
     save: vi.fn(async (invitation: unknown) => invitation),
     // What the row became meanwhile: accepted.

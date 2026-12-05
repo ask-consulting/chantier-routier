@@ -111,33 +111,37 @@ model Organization {
 /// person is (email, password, name, language) is `Person`'s, shared by all of
 /// their accounts: no company reads or writes it except through this account.
 model User {
-  id               String        @id(map: "pk_app_users") @default(uuid()) @db.Uuid
-  organizationId   String        @map("organization_id") @db.Uuid
-  personId         String        @map("person_id") @db.Uuid
-  role             UserRole      @default(worker)
+  id                String        @id(map: "pk_app_users") @default(uuid()) @db.Uuid
+  organizationId    String        @map("organization_id") @db.Uuid
+  personId          String        @map("person_id") @db.Uuid
+  role              UserRole      @default(worker)
   /// Staff or outside party. An outside account's role column stays `worker`
   /// and grants nothing: its accesses are chosen with its invitation, within
   /// `EXTERNAL_PERMISSIONS`, never derived from the role.
-  kind             UserKind      @default(staff)
-  externalRole     ExternalRole? @map("external_role")
-  active           Boolean       @default(true)
+  kind              UserKind      @default(staff)
+  externalRole      ExternalRole? @map("external_role")
+  active            Boolean       @default(true)
   /// Soft reference to `public.workers.id` — deliberately NOT a foreign key, so
   /// the identity context stays extractable. Nulled by the application when the
   /// worker is deleted.
-  workerId         String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
+  workerId          String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
   /// When the person accepted this account: null while it is an invitation.
   /// Usable means active, joined, and a person with a password (USABLE_ACCOUNT).
-  joinedAt         DateTime?     @map("joined_at")
+  joinedAt          DateTime?     @map("joined_at")
   /// The last sign-in to or switch to this account: sign-in opens the latest usable one.
-  lastUsedAt       DateTime?     @map("last_used_at")
+  lastUsedAt        DateTime?     @map("last_used_at")
+  /// Wrong invitation codes tried for this account, whatever its link (#126):
+  /// at most 20 in 24 hours, from `codeFailuresSince`. Survives a resend.
+  codeFailures      Int           @default(0) @map("code_failures")
+  codeFailuresSince DateTime?     @map("code_failures_since")
   /// What the inviting company typed, for a person who already had an account
   /// elsewhere: shown instead of the person's own until they join (PR 2b), so
   /// the company learns nothing it did not type. Null for everyone else.
-  invitedFirstName String?       @map("invited_first_name")
-  invitedLastName  String?       @map("invited_last_name")
-  invitedLocale    UserLocale?   @map("invited_locale")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  invitedFirstName  String?       @map("invited_first_name")
+  invitedLastName   String?       @map("invited_last_name")
+  invitedLocale     UserLocale?   @map("invited_locale")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
 
   person            Person             @relation(fields: [personId], references: [id], onDelete: Restrict, map: "fk_app_users_people")
   organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
@@ -242,6 +246,8 @@ model Invitation {
   codesSent     Int        @default(0) @map("codes_sent")
   /// When the recent codes were sent: at most 3 an hour.
   codeSentAt    DateTime[] @default([]) @map("code_sent_at")
+  /// When the link was resent lately: at most 5 an hour.
+  reissuedAt    DateTime[] @default([]) @map("reissued_at")
   createdAt     DateTime   @default(now()) @map("created_at")
 
   user      User  @relation("InvitationInvitee", fields: [userId], references: [id], onDelete: Cascade, map: "fk_invitations_app_users")

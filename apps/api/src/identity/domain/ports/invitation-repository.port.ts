@@ -59,7 +59,13 @@ export interface InvitationRepositoryPort {
    * `perHour` in the last hour and `perInvitation` in all. The previous code
    * is replaced, its tries reset. False when a limit, or the link, says no.
    */
-  issueCode(invitationId: string, codeHash: string, at: Date, limits: { perHour: number; perInvitation: number; ttlMs: number }): Promise<boolean>;
+  issueCode(
+    invitationId: string,
+    tokenHash: string,
+    codeHash: string,
+    at: Date,
+    limits: { perHour: number; perInvitation: number; ttlMs: number },
+  ): Promise<boolean>;
   /**
    * Takes one try on the invitation's current code — before it is compared,
    * so that tries made at once cannot exceed the limit — and hands back the
@@ -74,6 +80,8 @@ export interface InvitationRepositoryPort {
    * the person closes in the same transaction. False otherwise.
    */
   reissue(invitationId: string, tokenHash: string, expiresAt: Date, at: Date): Promise<boolean>;
+  /** Whether the link may be resent again: fewer than `perHour` resends in the last hour (#126). */
+  mayReissue(invitationId: string, at: Date, perHour: number): Promise<boolean>;
   /** Housekeeping: drops rows that can no longer be used. */
   deleteExpired(before?: Date): Promise<number>;
 }

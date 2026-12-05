@@ -3,6 +3,7 @@ import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { UserKind } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
@@ -32,7 +33,9 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
-    const { userId, data, actorId } = command;
+    const { userId, actorId } = command;
+    // Not a field of the account: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     // Tenant-scoped by the Prisma layer, so an account of another organization
     // is reported as missing rather than forbidden — "403" would confirm that
@@ -70,12 +73,21 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     // now, and again under the lock when the role or the activation changes.
     await this.access.assertMayManage(actorId, userId, { role: data.role });
 
+    // Changed by someone else since it was read for this change: refused —
+    // but only after every right is checked, so that a caller without the
+    // right learns nothing of the account's version (a 403, never a 409).
+    // The write is guarded too, under the lock (the repository).
+    const expected = expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (expected && user.updatedAt?.getTime() !== expected.getTime()) {
+      throw new StaleEditException('account');
+    }
+
     // Only what was asked is written. Leaving the company without an active
     // administrator is refused there: counted under the lock that writes.
     // The same rules again, on the account as it is under the lock — not as it
     // was read above: an administrator may have changed it in between, and
     // resending one's own former role or `active: true` must not undo that.
-    const updated = await this.users.change(userId, data, async (current, tx) => {
+    const updated = await this.users.change(userId, { ...data, expectedUpdatedAt: expected }, async (current, tx) => {
       const ownRole = data.role !== undefined && data.role !== current.role;
       const ownActivation = data.active !== undefined && data.active !== current.active;
       if (userId === actorId && (ownRole || ownActivation)) {

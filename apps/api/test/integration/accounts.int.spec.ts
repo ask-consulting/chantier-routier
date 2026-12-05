@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { Transaction } from '../../src/app/shared/auth';
 import { UserRole } from '@chantia/shared';
 import { LastAdministratorException } from '../../src/app/access/domain/access.exceptions';
+import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale-edit.exception';
 import { atOnce, harness, ROUNDS } from './harness';
 
 /**
@@ -110,5 +111,51 @@ describe('a sign-in racing a demotion', () => {
     expect(row.person.lastLoginAt).not.toBeNull();
     const profiles = await h.base.userAccess.findMany({ where: { userId: b.id }, include: { profile: true } });
     expect(profiles.map((access) => access.profile.baseKey)).toEqual(['foreman']);
+  });
+});
+
+describe('a change made on an account changed since', () => {
+  it('is refused, and nothing of it is written — the person’s rename rolled back with it', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const [, b] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+    const readAt = (await h.base.user.findUniqueOrThrow({ where: { id: b.id } })).updatedAt;
+    // Someone else changes the account meanwhile.
+    await h.as(organizationId, () => h.users.change(b.id, { role: UserRole.WORKER }));
+
+    await expect(
+      h.as(organizationId, () => h.users.change(b.id, { lastName: 'Byron', active: false, expectedUpdatedAt: readAt })),
+    ).rejects.toBeInstanceOf(StaleEditException);
+
+    const row = await h.base.user.findUniqueOrThrow({ where: { id: b.id }, include: { person: true } });
+    expect(row.active).toBe(true);
+    expect(row.role).toBe('worker');
+    expect(row.person.lastName).not.toBe('Byron');
+  });
+
+  it('is written when the account is still as read', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const [, b] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+    const readAt = (await h.base.user.findUniqueOrThrow({ where: { id: b.id } })).updatedAt;
+
+    await expect(h.as(organizationId, () => h.users.change(b.id, { lastName: 'Byron', expectedUpdatedAt: readAt }))).resolves.toMatchObject({
+      lastName: 'Byron',
+    });
+  });
+
+  it('is not refused because the account signed in, or was switched to, meanwhile — that is no change of it', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.FOREMAN }]);
+    const [, b] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
+    const readAt = (await h.base.user.findUniqueOrThrow({ where: { id: b.id } })).updatedAt;
+    const { personId } = await h.base.user.findUniqueOrThrow({ where: { id: b.id }, select: { personId: true } });
+    // Its owner signs in, then is switched to it, while the administrator edits the copy read before.
+    await h.users.update(b.id, { lastLoginAt: new Date() });
+    await h.as(organizationId, () => h.users.openAccountOfPerson(personId, b.id, new Date()));
+
+    const after = await h.base.user.findUniqueOrThrow({ where: { id: b.id } });
+    expect(after.updatedAt.getTime()).toBe(readAt.getTime());
+    expect(after.lastUsedAt).not.toBeNull();
+    await expect(h.as(organizationId, () => h.users.change(b.id, { lastName: 'Byron', expectedUpdatedAt: readAt }))).resolves.toMatchObject({
+      lastName: 'Byron',
+    });
   });
 });
