@@ -7,6 +7,7 @@ import {
   IContractItem,
   IQuantityCorrection,
   IQuantityEntry,
+  ILinearView,
   ITaskContractItem,
   Permission,
 } from '@chantia/shared';
@@ -15,6 +16,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetLinearViewQuery,
   GetQuantitiesQuery,
   GetTaskContractItemsQuery,
   CorrectQuantityCommand,
@@ -25,7 +27,9 @@ import {
 } from '../application/contract.messages';
 import {
   CreateContractItemDto,
+  GetLinearViewDto,
   GetQuantitiesDto,
+  LINEAR_VIEW_MAX_LIMIT,
   CorrectQuantityDto,
   RecordQuantityDto,
   SetTaskContractItemsDto,
@@ -148,6 +152,16 @@ export class ContractController {
     @Body() dto: RecordQuantityDto,
   ): Promise<IQuantityEntry> {
     return this.commandBus.execute(new RecordQuantityCommand(organizationId, shareId, userId, dto));
+  }
+
+  @Get('worksites/:worksiteId/linear-view')
+  @RequirePermissions(Permission.WORKSITE_READ)
+  @ApiOperation({
+    summary: 'Along the road, where each layer was planned and where it is done',
+    description: `Metres from the origin, no price. A page of layers at a time (${LINEAR_VIEW_MAX_LIMIT} at most); the extent is the whole worksite's.`,
+  })
+  linearView(@Param('worksiteId', UuidPipe) worksiteId: string, @Query() query: GetLinearViewDto): Promise<ILinearView> {
+    return this.queryBus.execute(new GetLinearViewQuery(worksiteId, query.page ?? 1, query.limit ?? 50));
   }
 
   @Get('worksites/:worksiteId/quantities')

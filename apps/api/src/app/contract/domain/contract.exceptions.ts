@@ -66,6 +66,16 @@ export class UnknownContractItemException extends DomainException {
   }
 }
 
+/** A share's planned stretch with one end, or ending before it starts. */
+export class InvalidShareStretchException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(index: number, end: 'plannedPkStartM' | 'plannedPkEndM', code: string) {
+    const message = `Share ${index + 1}: a planned stretch has both ends, in order, or none`;
+    super(message, [{ field: `items.${index}.${end}`, code, message }]);
+  }
+}
+
 /** One share per item and task: two would be added up without anyone meaning it. */
 export class DuplicateContractItemShareException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';

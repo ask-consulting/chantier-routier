@@ -9,6 +9,7 @@ import {
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
+  GetLinearViewHandler,
   GetQuantitiesHandler,
   GetQuantityCorrectionsHandler,
   GetTaskContractItemsHandler,
@@ -21,6 +22,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetLinearViewQuery,
   GetQuantitiesQuery,
   GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
@@ -35,6 +37,7 @@ import {
   InvalidQuantityEntryException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
+  InvalidShareStretchException,
   UnknownContractItemException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
@@ -70,6 +73,8 @@ const share: ITaskContractItem = {
   label: 'Couche de base en grave concassée',
   unit: 'm3',
   plannedQuantity: 600,
+  plannedPkStartM: null,
+  plannedPkEndM: null,
   done: 230,
   unitPrice: 42_000,
   plannedValue: 25_200_000,
@@ -121,6 +126,14 @@ const port = {
   findEntry: vi.fn(async (..._args: unknown[]): Promise<typeof entryRef | null> => entryRef),
   correctQuantity: vi.fn(async (..._args: unknown[]) => entry),
   listCorrections: vi.fn(async (..._args: unknown[]) => []),
+  linearView: vi.fn(async (worksiteId: string, page: number, limit: number) => ({
+    worksiteId,
+    extent: null,
+    layers: [],
+    total: 0,
+    page,
+    limit,
+  })),
 } satisfies ContractPort;
 
 function controller(): ContractController {
@@ -135,6 +148,7 @@ function controller(): ContractController {
     [GetQuantitiesQuery, new GetQuantitiesHandler(port)],
     [CorrectQuantityCommand, new CorrectQuantityHandler(port)],
     [GetQuantityCorrectionsQuery, new GetQuantityCorrectionsHandler(port)],
+    [GetLinearViewQuery, new GetLinearViewHandler(port)],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   return new ContractController(bus as unknown as QueryBus, bus as unknown as CommandBus);
@@ -276,6 +290,25 @@ describe('ContractController — rules', () => {
     expect(port.replaceShares).toHaveBeenCalledWith('org-1', 't-1', shares.items);
   });
 
+  it('gives a share a planned stretch with both ends, in order — or none', async () => {
+    const oneEnd = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600, plannedPkStartM: 1200 }] };
+    await expect(controller().link('org-1', manager, 't-1', oneEnd)).rejects.toBeInstanceOf(InvalidShareStretchException);
+    const backwards = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600, plannedPkStartM: 1650, plannedPkEndM: 1200 }] };
+    await expect(controller().link('org-1', manager, 't-1', backwards)).rejects.toBeInstanceOf(InvalidShareStretchException);
+    expect(port.replaceShares).not.toHaveBeenCalled();
+
+    const stretch = { items: [{ contractItemId: 'ci-1', plannedQuantity: 600, plannedPkStartM: 1200, plannedPkEndM: 1650 }] };
+    await controller().link('org-1', manager, 't-1', stretch);
+    expect(port.replaceShares).toHaveBeenCalledWith('org-1', 't-1', stretch.items);
+  });
+
+  it('reads the linear view a page at a time, 50 layers unless asked otherwise', async () => {
+    await controller().linearView('ws-1', {});
+    expect(port.linearView).toHaveBeenLastCalledWith('ws-1', 1, 50);
+    await controller().linearView('ws-1', { page: 3, limit: 100 });
+    expect(port.linearView).toHaveBeenLastCalledWith('ws-1', 3, 100);
+  });
+
   it('freezes the price and the quantity of a measured item, never its words', async () => {
     await controller().update('org-1', manager, 'ci-1', { label: 'Grave 0/31,5' });
     expect(port.updateItem).toHaveBeenLastCalledWith('org-1', 'ci-1', { label: 'Grave 0/31,5' }, false);
@@ -354,6 +387,8 @@ describe('ContractController — rules', () => {
   it.each([
     ['record', Permission.QUANTITY_RECORD, 'taskContractItem'],
     ['quantities', Permission.CONTRACT_READ, undefined],
+    // Metres, no money: reading the worksite is enough, never budget:read.
+    ['linearView', Permission.WORKSITE_READ, undefined],
     ['list', Permission.CONTRACT_READ, undefined],
     ['create', Permission.CONTRACT_MANAGE, undefined],
     ['update', Permission.CONTRACT_MANAGE, 'contractItem'],
