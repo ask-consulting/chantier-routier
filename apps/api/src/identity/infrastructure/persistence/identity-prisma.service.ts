@@ -159,12 +159,6 @@ export class IdentityPrismaService {
   }
 
   /**
-   * The person signing in with this address, in any company — their id only.
-   * Raw SQL on purpose: an invitation must know the person exists to give them
-   * a second account, and nothing else of them comes out.
-   */
-  /** The person an account belongs to, whatever company asks — an id, nothing else. */
-  /**
    * Notes an account's use — a sign-in, a switch to it — WITHOUT changing its
    * version: raw SQL, so @updatedAt is not set, and a change an administrator
    * made on the account's copy before is not refused as « changed meanwhile »
@@ -183,11 +177,17 @@ export class IdentityPrismaService {
       : db.$executeRaw`UPDATE "identity"."app_users" SET "last_used_at" = ${at} WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid`;
   }
 
+  /** The person an account belongs to, whatever company asks — an id, nothing else. */
   async personIdOfAccount(accountId: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ personId: string }[]>`SELECT "person_id"::text AS "personId" FROM "identity"."app_users" WHERE "id" = ${accountId}::uuid`;
     return rows[0]?.personId ?? null;
   }
 
+  /**
+   * The person signing in with this address, in any company — their id only.
+   * Raw SQL on purpose: an invitation must know the person exists to give them
+   * a second account, and nothing else of them comes out.
+   */
   async personIdByEmail(email: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "identity"."people" WHERE "email" = ${email}`;
     return rows[0]?.id ?? null;
