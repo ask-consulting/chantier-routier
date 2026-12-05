@@ -25,7 +25,7 @@ export const MIN_PASSWORD_LENGTH = 10;
  */
 export type InvitationError =
   | { kind: 'passwordRule'; code: string }
-  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' | 'tooManyCodeTries' };
+  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' | 'tooManyCodeTries' | 'nameRequired' };
 
 /**
  * The two ways in (PR 2b): choosing a password, or using the one already
@@ -51,6 +51,9 @@ export function useInvitationForm(token: string) {
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [password, setPassword] = useState('');
+  // The name the person confirms or corrects (#132), filled from the invitation.
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [errors, setErrors] = useState<InvitationError[]>([]);
   const [pending, setPending] = useState(false);
@@ -63,6 +66,8 @@ export function useInvitationForm(token: string) {
         // must not overwrite the current preview.
         if (!abandoned) {
           setPreview(found);
+          setFirstName(found.firstName);
+          setLastName(found.lastName);
         }
       })
       .catch(() => {
@@ -115,10 +120,16 @@ export function useInvitationForm(token: string) {
       return;
     }
 
+    const name = { firstName: firstName.trim(), lastName: lastName.trim() };
+    if (!name.firstName || !name.lastName) {
+      setErrors([{ kind: 'form', key: 'nameRequired' }]);
+      return;
+    }
+
     setErrors([]);
     setPending(true);
     try {
-      await acceptInvitation(token, code.trim(), password);
+      await acceptInvitation(token, code.trim(), password, name);
     } catch (caught) {
       setErrors(codeRefused(caught) ?? toErrors(caught));
       setPending(false);
@@ -139,6 +150,10 @@ export function useInvitationForm(token: string) {
       setPassword('');
       setConfirmation('');
     },
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
     password,
     setPassword,
     confirmation,

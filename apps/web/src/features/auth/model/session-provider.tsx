@@ -13,7 +13,7 @@ interface SessionContextValue {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   /** `code`: the one sent to the invited address (#126). */
-  acceptInvitation: (token: string, code: string, password: string) => Promise<void>;
+  acceptInvitation: (token: string, code: string, password: string, name: { firstName: string; lastName: string }) => Promise<void>;
   /** With the password the person already has: the invitation's address is sent back. */
   acceptInvitationWithExistingAccount: (token: string, code: string, email: string, password: string) => Promise<void>;
   /** This browser's session moves to another of one's accounts; the page starts again there. */
@@ -94,8 +94,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const acceptInvitation = useCallback(
-    async (token: string, code: string, password: string) => {
-      apply(await authApi.acceptInvitation(token, code, password));
+    async (token: string, code: string, password: string, name: { firstName: string; lastName: string }) => {
+      apply(await authApi.acceptInvitation(token, code, password, name));
       window.location.assign('/');
     },
     [apply],
