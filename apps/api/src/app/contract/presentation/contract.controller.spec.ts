@@ -78,6 +78,7 @@ const share: ITaskContractItem = {
   plannedQuantity: 600,
   plannedPkStartM: null,
   plannedPkEndM: null,
+  dailyRate: null,
   done: 230,
   unitPrice: 42_000,
   plannedValue: 25_200_000,

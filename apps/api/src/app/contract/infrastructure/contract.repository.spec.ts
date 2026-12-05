@@ -357,21 +357,21 @@ describe('ContractRepository', () => {
     prisma.taskContractItem.findMany.mockResolvedValueOnce([]);
     await repository.replaceShares('org-1', 't-1', [
       { contractItemId: 'ci-1', plannedQuantity: 600 },
-      { contractItemId: 'ci-2', plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400 },
+      { contractItemId: 'ci-2', plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400, dailyRate: 250 },
     ]);
 
     expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({
       where: { taskId: 't-1', contractItemId: { notIn: ['ci-1', 'ci-2'] } },
     });
-    // A stretch left out is none: the whole list is given each time.
-    const none = { plannedPkStartM: null, plannedPkEndM: null };
+    // A stretch or a rate left out is none: the whole list is given each time.
+    const none = { plannedPkStartM: null, plannedPkEndM: null, dailyRate: null };
     expect(tx.taskContractItem.upsert).toHaveBeenCalledWith({
       where: { taskId_contractItemId: { taskId: 't-1', contractItemId: 'ci-1' } },
       create: { organizationId: 'org-1', taskId: 't-1', contractItemId: 'ci-1', plannedQuantity: 600, ...none },
       update: { plannedQuantity: 600, ...none },
     });
     expect(tx.taskContractItem.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400 } }),
+      expect.objectContaining({ update: { plannedQuantity: 300, plannedPkStartM: 0, plannedPkEndM: 2400, dailyRate: 250 } }),
     );
   });
 
@@ -382,11 +382,21 @@ describe('ContractRepository', () => {
         taskId: 't-1',
         contractItemId: 'ci-1',
         plannedQuantity: decimal(0.5),
+        dailyRate: decimal(250.5),
         contractItem: { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 1001n },
       },
+      {
+        id: 's-2',
+        taskId: 't-1',
+        contractItemId: 'ci-2',
+        plannedQuantity: decimal(1),
+        dailyRate: null,
+        contractItem: { number: '3.2.2', label: 'Imprégnation', unit: 'm2', unitPrice: 1n },
+      },
     ]);
-    const [share] = await repository.taskShares('t-1');
-    expect(share).toMatchObject({ number: '3.2.1', plannedQuantity: 0.5, unitPrice: 1001, plannedValue: 501 });
+    const [share, unrated] = await repository.taskShares('t-1');
+    expect(share).toMatchObject({ number: '3.2.1', plannedQuantity: 0.5, dailyRate: 250.5, unitPrice: 1001, plannedValue: 501 });
+    expect(unrated?.dailyRate).toBeNull();
   });
 
   it('imports the lines after the last item, and turns a number taken meanwhile into that line’s problem', async () => {

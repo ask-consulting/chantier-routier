@@ -56,6 +56,8 @@ export interface ITaskContractItem {
   /** Where along the road this task is to do it, metres from the origin: both or neither. */
   plannedPkStartM: number | null;
   plannedPkEndM: number | null;
+  /** What the crew does in a day, in the item's unit: with the planned quantity, the task's duration. */
+  dailyRate: number | null;
   /** Recorded so far against this share. */
   done: number;
   /** Money, behind `budget:read` like the item's. */
@@ -69,6 +71,8 @@ export interface ITaskContractItemShare {
   /** Where along the road, both ends or neither; left out, none. */
   plannedPkStartM?: number | null;
   plannedPkEndM?: number | null;
+  /** In the item's unit a day, above 0; left out, none. */
+  dailyRate?: number | null;
 }
 
 /** Every item a task covers, replacing what it covered before. */

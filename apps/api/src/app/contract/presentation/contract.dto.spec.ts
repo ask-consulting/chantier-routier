@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
-import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, UpdateContractItemDto } from './contract.dto';
+import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, UpdateContractItemDto } from './contract.dto';
 
 const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
 /** As the global pipe validates: a field the DTO does not declare is refused. */
@@ -55,5 +55,19 @@ describe('contract DTOs', () => {
     expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, { worksiteId: '5b7e3a0e-6c3f-4c55-9f3f-2a1d1f0a9b11' }))).toEqual([
       'worksiteId',
     ]);
+  });
+
+  it('takes a crew’s daily rate above 0, to the thousandth — or none', () => {
+    const share = (dailyRate: unknown) =>
+      errorsOn(plainToInstance(TaskContractItemShareDto, { contractItemId: '5b7e3a0e-6c3f-4c55-9f3f-2a1d1f0a9b11', plannedQuantity: 600, dailyRate }));
+    expect(share(undefined)).toEqual([]);
+    expect(share(null)).toEqual([]);
+    expect(share(250.5)).toEqual([]);
+    expect(share(0.001)).toEqual([]);
+    expect(share(0)).toEqual(['dailyRate']);
+    expect(share(-5)).toEqual(['dailyRate']);
+    expect(share(0.0001)).toEqual(['dailyRate']);
+    expect(share(CONTRACT_QUANTITY_MAX + 1)).toEqual(['dailyRate']);
+    expect(share('250')).toEqual(['dailyRate']);
   });
 });

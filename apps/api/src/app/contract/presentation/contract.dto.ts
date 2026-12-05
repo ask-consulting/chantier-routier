@@ -130,6 +130,17 @@ export class TaskContractItemShareDto implements ITaskContractItemShare {
   @Max(PK_MAX_METRES)
   @IsOptional()
   plannedPkEndM?: number | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "What the crew does in a day, in the item's unit (m3 a day): the task lasts quantity ÷ rate",
+    example: 250,
+  })
+  @IsNumber(QUANTITY)
+  @Min(0.001)
+  @Max(CONTRACT_QUANTITY_MAX)
+  @IsOptional()
+  dailyRate?: number | null;
 }
 
 export class SetTaskContractItemsDto implements ISetTaskContractItems {
