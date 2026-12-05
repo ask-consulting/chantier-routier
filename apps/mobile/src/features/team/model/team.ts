@@ -1,9 +1,4 @@
-import { MEMBER_DEFAULTS, MEMBER_DETAILS, type DemoMember, type MemberDetails } from '@/preview';
-
-/** Everyone, or no one: the two shortcuts a roll call needs. */
-export function markAll(team: readonly DemoMember[], present: boolean): Set<string> {
-  return new Set(present ? team.map((member) => member.id) : []);
-}
+import { MEMBER_DEFAULTS, MEMBER_DETAILS, type MemberDetails } from '@/preview';
 
 export function detailsOf(id: string): MemberDetails {
   return { ...MEMBER_DEFAULTS, ...MEMBER_DETAILS[id] };

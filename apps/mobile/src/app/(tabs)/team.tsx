@@ -1,3 +1,3 @@
-import { TeamScreen } from '@/features/team/ui/team-screen';
+import { RollCallScreen } from '@/features/attendance/ui/roll-call-screen';
 
-export default TeamScreen;
+export default RollCallScreen;
