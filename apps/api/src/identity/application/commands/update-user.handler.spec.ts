@@ -278,14 +278,33 @@ describe('UpdateUserHandler — a change made on an account changed since (409)'
   const readAt = () =>
     User.create({ ...aUser({ role: UserRole.FOREMAN }), updatedAt: READ_AT });
 
-  it('refuses a change made on an older copy, before anything is written', async () => {
+  it('refuses a change made on an older copy, before anything is written — once the rights are checked', async () => {
     const { handler, users, access } = build(readAt());
 
     await expect(
       handler.execute(new UpdateUserCommand('user-1', { active: false, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'admin')),
     ).rejects.toBeInstanceOf(StaleEditException);
     expect(users.change).not.toHaveBeenCalled();
-    expect(access.assertMayManage).not.toHaveBeenCalled();
+    expect(access.assertMayManage).toHaveBeenCalled();
+  });
+
+  it('answers a caller without the right 403, never 409 — the version is not theirs to probe', async () => {
+    // An administrator's account, an older copy, a caller who is not an administrator.
+    const admin = User.create({ ...aUser({ role: UserRole.ADMIN }), updatedAt: READ_AT });
+    const { handler, users } = build(admin, { actorIsAdmin: false });
+
+    await expect(
+      handler.execute(new UpdateUserCommand('user-1', { active: false, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'secretary')),
+    ).rejects.toThrow('administrators only');
+    expect(users.change).not.toHaveBeenCalled();
+  });
+
+  it('answers a change to one’s own role 403 too — before the version', async () => {
+    const { handler } = build(readAt());
+
+    await expect(
+      handler.execute(new UpdateUserCommand('user-1', { role: UserRole.ADMIN, expectedUpdatedAt: '2026-12-05T09:59:59.999Z' }, 'user-1')),
+    ).rejects.toBeInstanceOf(SelfTargetedActionException);
   });
 
   it('passes the version on to the write, which refuses a change landing in between', async () => {

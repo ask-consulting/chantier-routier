@@ -45,13 +45,6 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       throw new ResourceNotFoundException('User', userId);
     }
 
-    // Changed by someone else since it was read for this change: refused
-    // before anything else. The write is guarded too (the repository).
-    const expected = expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
-    if (expected && user.updatedAt?.getTime() !== expected.getTime()) {
-      throw new StaleEditException('account');
-    }
-
     const isDeactivated = data.active === false;
     /** Any self-inflicted role change, in either direction. Resending the same role is a no-op. */
     const changesOwnRole = data.role !== undefined && data.role !== user.role;
@@ -79,6 +72,15 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     // Only an administrator manages an administrator, or makes one — checked
     // now, and again under the lock when the role or the activation changes.
     await this.access.assertMayManage(actorId, userId, { role: data.role });
+
+    // Changed by someone else since it was read for this change: refused —
+    // but only after every right is checked, so that a caller without the
+    // right learns nothing of the account's version (a 403, never a 409).
+    // The write is guarded too, under the lock (the repository).
+    const expected = expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (expected && user.updatedAt?.getTime() !== expected.getTime()) {
+      throw new StaleEditException('account');
+    }
 
     // Only what was asked is written. Leaving the company without an active
     // administrator is refused there: counted under the lock that writes.
