@@ -58,21 +58,6 @@ export function fetchMyAccounts(): Promise<IAccountChoice[]> {
   return apiFetch<IAccountChoice[]>('/auth/accounts');
 }
 
-/** Joining a company with the password one already has: the invitation's address is sent back. */
-export function acceptInvitationWithExistingAccount(token: string, email: string, password: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation/existing-account', { token, email, password });
-}
-
-/** Moves this browser's session to another of one's accounts. */
-export function switchAccount(accountId: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('switch', { accountId }, { withAccess: true });
-}
-
-/** The companies one may switch to: one's own usable accounts, this one marked. */
-export function fetchMyAccounts(): Promise<IAccountChoice[]> {
-  return apiFetch<IAccountChoice[]>('/auth/accounts');
-}
-
 export function refreshSession(): Promise<SessionResponse> {
   return authFetch<SessionResponse>('refresh');
 }
