@@ -1,5 +1,5 @@
 import type { IUser } from '@chantia/shared';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, type SessionEnd } from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith } from './api';
 
@@ -28,9 +28,18 @@ export function SessionProvider({ children, onEnded }: { children: ReactNode; on
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [user, setUser] = useState<IUser | null>(null);
   const [ended, setEnded] = useState<SessionEnd | null>(null);
+  // Set when the session ends, cleared when a new one opens.
+  const over = useRef(false);
 
   useEffect(() => {
+    // One end per session, whatever is told: a session refused by the API and
+    // then signed out is told twice (« expired », then « signed-out ») — the
+    // first word stays, and what clears the cache and the screens runs once.
     const stopEnded = onSessionEnded((reason) => {
+      if (over.current) {
+        return;
+      }
+      over.current = true;
       setUser(null);
       setStatus('signed-out');
       setEnded(reason === 'expired' ? reason : null);
@@ -57,6 +66,7 @@ export function SessionProvider({ children, onEnded }: { children: ReactNode; on
 
   const signIn = useCallback(async (email: string, password: string) => {
     const me = await signInWith(email, password);
+    over.current = false;
     setEnded(null);
     setUser(me);
     setStatus('signed-in');
@@ -64,6 +74,7 @@ export function SessionProvider({ children, onEnded }: { children: ReactNode; on
 
   const demo = useCallback(async () => {
     const me = await openDemo();
+    over.current = false;
     setEnded(null);
     setUser(me);
     setStatus('signed-in');

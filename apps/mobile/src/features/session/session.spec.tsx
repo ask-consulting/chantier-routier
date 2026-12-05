@@ -90,6 +90,35 @@ describe('the session on this phone', () => {
   });
 });
 
+describe('one end per session', () => {
+  it('tells the end once — « expired » kept — when a refused session is then signed out', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).replyOnce(200, ME);
+    const ended = jest.fn();
+    function Leaver() {
+      const { signOut } = useSession();
+      return <Text onPress={() => void signOut()}>Partir</Text>;
+    }
+    await render(
+      <SessionProvider onEnded={ended}>
+        <Probe />
+        <Leaver />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+
+    api.onGet(`${BASE}/worksites`).reply(401, {});
+    renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+    await expect(apiClient.get('/worksites')).rejects.toBeInstanceOf(ApiError);
+    await fireEvent.press(screen.getByText('Partir'));
+
+    await waitFor(() => expect(probe()).toBe('signed-out||expired'));
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(ended).toHaveBeenCalledWith('expired');
+  });
+});
+
 describe('signing in', () => {
   async function onSignIn() {
     await render(
