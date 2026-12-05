@@ -1,6 +1,6 @@
 import { Inject, Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { ExternalRole, IMeasurementStatement, UserRole, visibleStatuses } from '@chantia/shared';
+import { ExternalRole, forOutsideParty, IMeasurementStatement, UserRole, visibleStatuses } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -9,7 +9,7 @@ import {
   OfflineSignatureNotAllowedException,
   SignatureNotAllowedException,
 } from '../domain/measurement.exceptions';
-import { MEASUREMENT_PORT, MeasurementPort } from '../domain/measurement.port';
+import { MEASUREMENT_PORT, MeasurementPort, STATEMENT } from '../domain/measurement.port';
 import {
   AdjustMeasurementLineCommand,
   CreateMeasurementStatementCommand,
@@ -33,8 +33,9 @@ const isEngineer = (caller: Signer): boolean => caller.external && caller.extern
 export class GetMeasurementStatementsHandler implements IQueryHandler<GetMeasurementStatementsQuery> {
   constructor(@Inject(MEASUREMENT_PORT) private readonly statements: MeasurementPort) {}
 
-  execute({ worksiteId, external }: GetMeasurementStatementsQuery): Promise<IMeasurementStatement[]> {
-    return this.statements.list(worksiteId, visibleStatuses(external));
+  async execute({ worksiteId, external }: GetMeasurementStatementsQuery): Promise<IMeasurementStatement[]> {
+    const statements = await this.statements.list(worksiteId, visibleStatuses(external));
+    return external ? statements.map(forOutsideParty) : statements;
   }
 }
 
@@ -51,9 +52,9 @@ export class GetMeasurementStatementHandler implements IQueryHandler<GetMeasurem
   async execute({ id, external }: GetMeasurementStatementQuery): Promise<IMeasurementStatement> {
     const statement = await this.statements.find(id, visibleStatuses(external));
     if (!statement) {
-      throw new ResourceNotFoundException('MeasurementStatement', id);
+      throw new ResourceNotFoundException(STATEMENT, id);
     }
-    return statement;
+    return external ? forOutsideParty(statement) : statement;
   }
 }
 
@@ -123,11 +124,12 @@ export class ReturnMeasurementStatementHandler implements ICommandHandler<Return
     if (byEngineer ? !isEngineer(returner) : returner.external) {
       throw new MeasurementReturnNotAllowedException();
     }
-    return this.statements.takeBack(organizationId, id, version, {
+    const back = await this.statements.takeBack(organizationId, id, version, {
       reason: clean(reason),
       returner: await namedAuthor(this.accounts, returner.id),
       byEngineer,
     });
+    return byEngineer ? forOutsideParty(back) : back;
   }
 }
 
@@ -155,7 +157,7 @@ export class SignMeasurementStatementHandler implements ICommandHandler<SignMeas
     this.logger.log(
       `signed by the engineer: organization=${organizationId} worksite=${signed.worksiteId} statement=${signed.id} number=${signed.number} by=${signer.id}`,
     );
-    return signed;
+    return forOutsideParty(signed);
   }
 }
 

@@ -3,6 +3,12 @@ import type { IMeasurementStatement, MeasurementStatus } from '@chantia/shared';
 export const MEASUREMENT_PORT = Symbol('MeasurementPort');
 
 /**
+ * The resource's name in a 404: the permissions guard's own, so that a
+ * statement hidden from the caller answers exactly as one that is not there.
+ */
+export const STATEMENT = 'measurementStatement';
+
+/**
  * Who writes — its label kept with what it wrote: the name the company sees
  * of the account, never its email (an outside party reads the statement).
  */

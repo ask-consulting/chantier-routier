@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MeasurementStatus } from '../enums/measurement.enums';
-import { earliestPeriodEnd, keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, PERIOD_FLOOR, proposedQuantity, visibleStatuses } from './measurement-rules';
+import { earliestPeriodEnd, keepsAtLeastNothing, lineNeedsNote, nextPeriodStart, PERIOD_FLOOR, proposedQuantity, visibleStatuses, forOutsideParty } from './measurement-rules';
+import { SignatureMode } from '../enums/measurement.enums';
+import type { IMeasurementStatement } from '../interfaces/measurement.interface';
 
 describe('measurement rules', () => {
   it('proposes what is done to the end, less what signed statements kept — to the thousandth', () => {
@@ -53,5 +55,40 @@ describe('the statements a caller reads', () => {
   it('shows an outside party what was submitted to it and what was signed, never a draft', () => {
     expect(visibleStatuses(true)).toEqual([MeasurementStatus.SUBMITTED, MeasurementStatus.SIGNED]);
     expect(visibleStatuses(false)).toEqual([MeasurementStatus.DRAFT, MeasurementStatus.SUBMITTED, MeasurementStatus.SIGNED]);
+  });
+});
+
+describe('a statement as an outside party reads it', () => {
+  const statement: IMeasurementStatement = {
+    id: 's',
+    worksiteId: 'w',
+    number: 1,
+    periodStart: '2026-11-01',
+    periodEnd: '2026-11-30',
+    status: MeasurementStatus.SUBMITTED,
+    version: 3,
+    createdByLabel: 'Amel Ben Salah',
+    submittedAt: '2026-12-01T08:00:00.000Z',
+    signedAt: null,
+    signatureMode: null as SignatureMode | null,
+    signerName: null,
+    signatureReason: null,
+    recordedByLabel: null,
+    returnReason: 'erreur de saisie du pointeur',
+    returnedByLabel: 'Karim Jaziri',
+    returnedByEngineer: false,
+    lines: [{ contractItemId: 'ci', number: '3.1', label: 'Couche de base', unit: 'm3', proposedQuantity: 300, quantity: 280, note: 'métré' }],
+  };
+
+  it('keeps what the statement claims, and none of the company’s inside', () => {
+    const seen = forOutsideParty(statement);
+    expect(seen).toMatchObject({ returnReason: null, returnedByLabel: null, returnedByEngineer: false });
+    expect(seen.lines).toEqual([{ contractItemId: 'ci', number: '3.1', label: 'Couche de base', unit: 'm3', quantity: 280, note: 'métré' }]);
+    expect(statement.lines![0]).toHaveProperty('proposedQuantity', 300);
+  });
+
+  it('keeps the engineer’s own refusal, and a list without lines as it is', () => {
+    const refused = { ...statement, returnedByEngineer: true, returnReason: 'à remesurer', returnedByLabel: 'Nadia Gharbi', lines: undefined };
+    expect(forOutsideParty(refused)).toEqual(refused);
   });
 });

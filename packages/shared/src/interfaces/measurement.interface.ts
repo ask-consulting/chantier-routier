@@ -9,8 +9,12 @@ export interface IMeasurementLine {
   number: string;
   label: string;
   unit: string;
-  /** Done to the end of the period, less what signed statements already kept. Negative after a cut. */
-  proposedQuantity: number;
+  /**
+   * Done to the end of the period, less what signed statements already kept.
+   * Negative after a cut. The company's own figure, from its site records:
+   * absent for an outside party, who reads what the statement claims.
+   */
+  proposedQuantity?: number;
   /** What the statement keeps; negative for a deduction. */
   quantity: number;
   /** Why it differs from the proposal, or deducts; null when it follows it. */

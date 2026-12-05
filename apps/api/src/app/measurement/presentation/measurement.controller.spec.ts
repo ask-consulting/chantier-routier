@@ -145,6 +145,26 @@ describe('MeasurementController', () => {
     await expect(controller().find(false, 'ms-x')).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 
+  it('shows an outside party what the statement claims — not the proposals, nor a return by the company', async () => {
+    const inside = {
+      ...statement,
+      returnReason: 'erreur du pointeur',
+      returnedByLabel: 'Karim Jaziri',
+      returnedByEngineer: false,
+      lines: [{ contractItemId: 'ci-1', number: '3.1', label: 'Couche de base', unit: 'm3', proposedQuantity: 300, quantity: 280, note: 'métré' }],
+    };
+    port.find.mockResolvedValue(inside);
+    port.list.mockResolvedValue([inside]);
+    port.signExternal.mockResolvedValue({ ...inside, status: MeasurementStatus.SIGNED });
+
+    for (const seen of [await controller().find(true, 'ms-1'), (await controller().list(true, 'ws-1'))[0]!, await controller().sign(ENGINEER, 'ms-1', { version: 4 })]) {
+      expect(seen).toMatchObject({ returnReason: null, returnedByLabel: null });
+      expect(seen.lines?.[0]).not.toHaveProperty('proposedQuantity');
+    }
+    // The company reads it all.
+    expect(await controller().find(false, 'ms-1')).toEqual(inside);
+  });
+
   it('shows the company every statement, and an outside party none of its drafts', async () => {
     await controller().list(false, 'ws-1');
     expect(port.list).toHaveBeenLastCalledWith('ws-1', DRAFT_TOO);

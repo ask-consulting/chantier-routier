@@ -22,7 +22,7 @@ import {
   MeasurementStatementOpenException,
   MeasurementStatusException,
 } from '../domain/measurement.exceptions';
-import { MeasurementPort, OfflineSignatureData, Writer } from '../domain/measurement.port';
+import { MeasurementPort, OfflineSignatureData, STATEMENT, Writer } from '../domain/measurement.port';
 
 type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
 type Db = TenantPrismaClient | TenantTransaction;
@@ -138,7 +138,10 @@ async function draftLines(db: Db, row: StatementRow): Promise<DraftLine[]> {
 }
 
 /** The words of the items a statement keeps — those only, never a price. */
-async function withItems(db: Db, lines: readonly DraftLine[]): Promise<IMeasurementLine[]> {
+/** A line as the company reads it: the proposal always there. */
+type CompanyLine = IMeasurementLine & { proposedQuantity: number };
+
+async function withItems(db: Db, lines: readonly DraftLine[]): Promise<CompanyLine[]> {
   if (lines.length === 0) {
     return [];
   }
@@ -270,16 +273,16 @@ export class MeasurementRepository implements MeasurementPort {
   ): Promise<T> {
     const known = await this.prisma.measurementStatement.findFirst({ where: { id }, select: { worksiteId: true } });
     if (!known) {
-      throw new ResourceNotFoundException('MeasurementStatement', id);
+      throw new ResourceNotFoundException(STATEMENT, id);
     }
     return this.prisma.$transaction(async (tx) => {
       if (!(await lockWorksite(tx, organizationId, known.worksiteId))) {
-        throw new ResourceNotFoundException('MeasurementStatement', id);
+        throw new ResourceNotFoundException(STATEMENT, id);
       }
       await lockStatement(tx, organizationId, id);
       const row = await tx.measurementStatement.findFirst({ where: { id } });
       if (!row || !visible.includes(row.status as MeasurementStatus)) {
-        throw new ResourceNotFoundException('MeasurementStatement', id);
+        throw new ResourceNotFoundException(STATEMENT, id);
       }
       if (row.version !== version) {
         throw new StaleEditException('MeasurementStatement');
