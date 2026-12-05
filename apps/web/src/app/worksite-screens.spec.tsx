@@ -1,0 +1,59 @@
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Permission } from '@chantia/shared';
+import { renderWithProviders } from '@/test/render';
+import { ContractScreen, CostsScreen, LinearScreen } from './worksite-screens';
+
+/**
+ * A worksite page reached by its address without the right to it says so —
+ * the menu hides its entry, but a typed address or a shared link still lands.
+ */
+
+let held: Permission[] = [];
+vi.mock('@/features/auth/model/use-permissions', async (actual) => ({
+  ...(await actual<object>()),
+  useEveryPermission: (wanted: readonly Permission[]) => wanted.every((permission) => held.includes(permission)),
+}));
+vi.mock('@/features/my-worksites', () => ({
+  CurrentWorksite: ({ children }: { children: (worksite: { id: string; name: string }) => React.ReactNode }) =>
+    children({ id: 'ws-1', name: 'RN7' }),
+  WorksiteHome: () => null,
+  WorksiteMembers: () => null,
+  currentPhaseIndex: () => 0,
+}));
+vi.mock('@/features/contract', () => ({
+  ContractItems: () => <p>bordereau</p>,
+  TaskQuantities: () => null,
+  LinearView: () => <p>la route</p>,
+}));
+vi.mock('@/features/worksites', () => ({
+  WorksiteCosts: () => <p>les coûts</p>,
+  WorksitePage: () => null,
+}));
+
+afterEach(cleanup);
+
+describe('worksite screens reached without the right', () => {
+  it.each([
+    ['the linear view, without contract:read', LinearScreen, [Permission.WORKSITE_READ]],
+    ['the linear view, without worksite:read', LinearScreen, [Permission.CONTRACT_READ]],
+    ['the schedule, without contract:read', ContractScreen, [Permission.WORKSITE_READ]],
+    ['the costs, without budget:read', CostsScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ]],
+  ] as const)('says access is refused: %s', (_case, Screen, permissions) => {
+    held = [...permissions];
+    renderWithProviders(<Screen />);
+    expect(screen.getByText('Accès refusé')).toBeTruthy();
+    expect(screen.queryByText(/bordereau|la route|les coûts/)).toBeNull();
+  });
+
+  it.each([
+    [LinearScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ], 'la route'],
+    [ContractScreen, [Permission.CONTRACT_READ], 'bordereau'],
+    [CostsScreen, [Permission.BUDGET_READ], 'les coûts'],
+  ] as const)('draws the page with the right', (Screen, permissions, content) => {
+    held = [...permissions];
+    renderWithProviders(<Screen />);
+    expect(screen.getByText(content)).toBeTruthy();
+    expect(screen.queryByText('Accès refusé')).toBeNull();
+  });
+});

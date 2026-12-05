@@ -11,7 +11,7 @@ import { InvitationIssuer } from './invitation-issuer.service';
 /** Where a link comes into existence — and, on a resend, where one may not be reopened. */
 function setup(reissued: boolean) {
   const invitations = {
-    reissue: vi.fn(async (..._args: unknown[]) => reissued),
+    reissue: vi.fn(async (..._args: unknown[]) => (reissued ? 'reissued' : 'not-pending')),
     revokeOutstandingFor: vi.fn(async (..._args: unknown[]) => 0),
     save: vi.fn(async (invitation: unknown) => invitation),
     // What the row became meanwhile: accepted.
@@ -26,6 +26,8 @@ function setup(reissued: boolean) {
     } as unknown as TokenIssuerPort,
     notifications as never,
     { getOrThrow: () => ({ webAppUrl: 'https://app' }) } as unknown as ConfigService,
+    {} as never,
+    {} as never,
   );
   const user = User.create({
     id: 'user-1',
@@ -46,7 +48,7 @@ describe('InvitationIssuer, on a resend', () => {
       invitationPath: '/invitation/clear',
     });
 
-    expect(invitations.reissue).toHaveBeenCalledWith('inv-1', 'hash', expect.any(Date), expect.any(Date));
+    expect(invitations.reissue).toHaveBeenCalledWith('inv-1', 'hash', expect.any(Date), expect.any(Date), 5);
     // The other links close inside `reissue`, in its transaction.
     expect(invitations.revokeOutstandingFor).not.toHaveBeenCalled();
     expect(invitations.save).not.toHaveBeenCalled();

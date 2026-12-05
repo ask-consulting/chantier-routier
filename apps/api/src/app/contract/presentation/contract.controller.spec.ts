@@ -130,7 +130,7 @@ const port = {
   findEntry: vi.fn(async (..._args: unknown[]): Promise<typeof entryRef | null> => entryRef),
   correctQuantity: vi.fn(async (..._args: unknown[]) => entry),
   listCorrections: vi.fn(async (..._args: unknown[]) => []),
-  linearView: vi.fn(async (worksiteId: string, page: number, limit: number) => ({
+  linearView: vi.fn(async (_organizationId: string, worksiteId: string, page: number, limit: number) => ({
     worksiteId,
     extent: null,
     layers: [],
@@ -307,10 +307,10 @@ describe('ContractController — rules', () => {
   });
 
   it('reads the linear view a page at a time, 50 layers unless asked otherwise', async () => {
-    await controller().linearView('ws-1', {});
-    expect(port.linearView).toHaveBeenLastCalledWith('ws-1', 1, 50);
-    await controller().linearView('ws-1', { page: 3, limit: 100 });
-    expect(port.linearView).toHaveBeenLastCalledWith('ws-1', 3, 100);
+    await controller().linearView('org-1', 'ws-1', {});
+    expect(port.linearView).toHaveBeenLastCalledWith('org-1', 'ws-1', 1, 50);
+    await controller().linearView('org-1', 'ws-1', { page: 3, limit: 100 });
+    expect(port.linearView).toHaveBeenLastCalledWith('org-1', 'ws-1', 3, 100);
   });
 
   it('freezes the price and the quantity of a measured item, never its words', async () => {

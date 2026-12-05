@@ -24,6 +24,9 @@ import { UnlinkDeletedWorkerHandler } from './application/events/unlink-deleted-
 import { GetUserByIdHandler } from './application/queries/get-user-by-id.handler';
 import { GetUsersHandler } from './application/queries/get-users.handler';
 import { InvitationIssuer } from './application/services/invitation-issuer.service';
+import { InvitationCodes } from './application/services/invitation-code.service';
+import { RequestInvitationCodeHandler } from './application/commands/request-invitation-code.handler';
+import { ResetInvitationCodeTriesHandler } from './application/commands/reset-invitation-code-tries.handler';
 import { SessionIssuer } from './application/services/session-issuer.service';
 import identityConfig from './config/identity.config';
 import { INVITATION_REPOSITORY_PORT } from './domain/ports/invitation-repository.port';
@@ -65,6 +68,8 @@ const CommandHandlers = [
   ResendInvitationHandler,
   CancelInvitationHandler,
   AcceptInvitationHandler,
+  RequestInvitationCodeHandler,
+  ResetInvitationCodeTriesHandler,
   SwitchAccountHandler,
   AcceptInvitationWithExistingAccountHandler,
   UpdatePreferencesHandler,
@@ -125,6 +130,7 @@ const Adapters = [
     IdentityPrismaService,
     SessionIssuer,
     InvitationIssuer,
+    InvitationCodes,
     FreshAccountGuard,
     ...CommandHandlers,
     ...QueryHandlers,

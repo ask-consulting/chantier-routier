@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import identityConfig, { IdentityConfig } from './identity.config';
+import identityConfig, { IdentityConfig, readCodeToConsole } from './identity.config';
 
 /**
  * The identity settings, and mostly the one whose default is dangerous.
@@ -132,5 +132,28 @@ describe('the rest of the identity settings', () => {
 
     process.env.JWT_ACCESS_TTL = '0';
     expect(load().accessTokenTtl).toBe(5 * 60);
+  });
+});
+
+describe('readCodeToConsole — the invitation code in the console, for local development only (#126)', () => {
+  it('is off unless asked', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'development' })).toBe(false);
+  });
+
+  it('writes the code in development when asked', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'development', INVITATION_CODE_TO_CONSOLE: 'true' })).toBe(true);
+  });
+
+  it('writes it in the tests too', () => {
+    expect(readCodeToConsole({ NODE_ENV: 'test', INVITATION_CODE_TO_CONSOLE: 'true' })).toBe(true);
+  });
+
+  it.each([
+    ['in production', { NODE_ENV: 'production' }],
+    ['with NODE_ENV unset — not assumed local', {}],
+    ['on a staging environment', { NODE_ENV: 'staging' }],
+    ['with real mail (Brevo), even locally', { NODE_ENV: 'development', EMAIL_PROVIDER: 'brevo' }],
+  ])('refuses to start %s: a credential in a log', (_label, env) => {
+    expect(() => readCodeToConsole({ ...env, INVITATION_CODE_TO_CONSOLE: 'true' })).toThrow(/only with NODE_ENV=development or test/);
   });
 });

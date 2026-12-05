@@ -20,6 +20,13 @@ export interface ThrottlingConfig {
   /** Credential-subject window, seconds. */
   identityTtl: number;
   /**
+   * Requests per invitation link — its preview, its code, its acceptances —
+   * per `invitationTtl` (#126). Loose enough for a person reloading the page,
+   * tight enough for someone else holding the link.
+   */
+  invitationLimit: number;
+  invitationTtl: number;
+  /**
    * How long a caller stays locked out once a limit is passed, seconds.
    *
    * Longer than the window on purpose: otherwise an attacker at the ceiling
@@ -60,6 +67,8 @@ export default registerAs(
     ipTtl: positiveInt(process.env.THROTTLE_IP_TTL, ONE_MINUTE),
     identityLimit: positiveInt(process.env.THROTTLE_IDENTITY_LIMIT, 10),
     identityTtl: positiveInt(process.env.THROTTLE_IDENTITY_TTL, FIFTEEN_MINUTES),
+    invitationLimit: positiveInt(process.env.THROTTLE_INVITATION_LIMIT, 30),
+    invitationTtl: positiveInt(process.env.THROTTLE_INVITATION_TTL, FIFTEEN_MINUTES),
     blockDuration: positiveInt(process.env.THROTTLE_BLOCK_DURATION, FIFTEEN_MINUTES),
     trustedProxyHops: nonNegativeInt(process.env.TRUSTED_PROXY_HOPS, 0),
   }),
