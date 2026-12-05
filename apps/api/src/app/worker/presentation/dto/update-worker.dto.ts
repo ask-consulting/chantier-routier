@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsISO8601, IsOptional, IsPositive, IsString, MaxLength } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
+import { IsBoolean, IsISO8601, IsOptional, IsPositive } from 'class-validator';
 import { IUpdateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
@@ -20,14 +21,12 @@ export class UpdateWorkerDto implements IUpdateWorker {
   expectedUpdatedAt?: string;
 
   @ApiPropertyOptional()
-  @IsString()
-  @MaxLength(150)
+  @PlainText({ max: 150, required: true })
   @IsOptional()
   name?: string;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   qualification?: string | null;
 
