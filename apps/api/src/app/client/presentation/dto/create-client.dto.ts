@@ -1,12 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PlainText } from '@shared/validation/plain-text';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
   IsOptional,
-  IsString,
-  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ClientType, ICreateClient } from '@chantia/shared';
@@ -24,14 +23,12 @@ export class CreateClientDto implements ICreateClient {
   type: ClientType;
 
   @ApiPropertyOptional({ nullable: true, description: 'Individuals only.' })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   firstName?: string | null;
 
   @ApiPropertyOptional({ nullable: true, description: 'Individuals only.' })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   lastName?: string | null;
 
@@ -40,8 +37,7 @@ export class CreateClientDto implements ICreateClient {
     description: 'Legal entities only — the raison sociale.',
     example: 'Municipalité de Sousse',
   })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200 })
   @IsOptional()
   legalName?: string | null;
 

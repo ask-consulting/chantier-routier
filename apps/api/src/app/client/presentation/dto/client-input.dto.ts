@@ -1,14 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   IsBoolean,
   IsEmail,
   IsISO31661Alpha2,
   IsOptional,
-  IsString,
   Matches,
   MaxLength,
-  MinLength,
-} from 'class-validator';
+  } from 'class-validator';
 import { IBillingAddressInput, IClientContactInput } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -21,26 +20,22 @@ const PHONE = /^[0-9+().\s-]{6,30}$/;
 
 export class BillingAddressDto implements IBillingAddressInput {
   @ApiPropertyOptional({ nullable: true, example: '12 avenue Habib Bourguiba' })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200 })
   @IsOptional()
   line1?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200 })
   @IsOptional()
   line2?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '4000' })
-  @IsString()
-  @MaxLength(20)
+  @PlainText({ max: 20 })
   @IsOptional()
   postalCode?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: 'Sousse' })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   city?: string | null;
 
@@ -57,20 +52,16 @@ export class ClientContactDto implements IClientContactInput {
   id?: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'Sami' })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   firstName?: string | null;
 
   @ApiProperty({ example: 'Trabelsi' })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
+  @PlainText({ max: 100, required: true })
   lastName: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'Directeur technique' })
-  @IsString()
-  @MaxLength(100)
+  @PlainText({ max: 100 })
   @IsOptional()
   position?: string | null;
 
