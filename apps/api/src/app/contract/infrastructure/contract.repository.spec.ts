@@ -34,9 +34,9 @@ const row = {
 };
 
 const tx = {
-  taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), count: vi.fn() },
+  taskContractItem: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), count: vi.fn(), findUniqueOrThrow: vi.fn() },
   contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
-  quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn() },
+  quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn(), count: vi.fn() },
   quantityCorrection: { create: vi.fn() },
   worksiteTask: { updateMany: vi.fn(), findFirst: vi.fn() },
   $queryRaw: vi.fn(),
@@ -49,7 +49,7 @@ function rawAnswers(worksiteStatus = 'in_progress') {
     if (text.includes('"public"."worksites"')) {
       return [{ status: worksiteStatus }];
     }
-    if (text.includes('"public"."contract_items"') && text.includes('FOR SHARE')) {
+    if (text.includes('"public"."contract_items"') && text.includes('FOR SHARE') && Array.isArray(args[0])) {
       return (args[0] as string[]).map((id) => ({ id }));
     }
     return [];
@@ -91,8 +91,17 @@ beforeEach(() => {
   tx.$queryRaw.mockReset().mockImplementation(rawAnswers());
   tx.worksiteTask.findFirst.mockResolvedValue({ worksiteId: 'ws-1' });
   tx.taskContractItem.count.mockResolvedValue(1);
-  tx.contractItem.findFirst.mockResolvedValue({ organizationId: 'org-1' });
+  tx.contractItem.findFirst.mockResolvedValue({ organizationId: 'org-1', worksiteId: 'ws-1' });
+  tx.quantityEntry.count.mockResolvedValue(0);
+  tx.taskContractItem.findUniqueOrThrow.mockResolvedValue({ contractItemId: 'ci-1' });
 });
+
+/** The raw locks taken, in order: the table, then the id locked. */
+const lockedRows = () =>
+  tx.$queryRaw.mock.calls.map((call) => {
+    const text = (call[0] as string[]).join('?');
+    return `${/"public"\."(\w+)"/.exec(text)?.[1]}:${String(call[1])}${text.includes('FOR UPDATE') ? ':update' : ':share'}`;
+  });
 
 describe('ContractRepository', () => {
   it('values an item once and adds up how much the tasks share — over the contract, said', async () => {
@@ -158,30 +167,48 @@ describe('ContractRepository', () => {
     await expect(repository.updateItem('org-1', 'ci-1', { number: '1' }, false)).rejects.toBe(other);
   });
 
-  it('freezes a measured item’s price in the statement that writes it, and reweighs its tasks', async () => {
-    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 0 });
+  it('freezes a measured item’s price, counted under the locks: the worksite, its tasks, then the item', async () => {
+    tx.taskContractItem.findMany.mockResolvedValueOnce([{ taskId: 't-2' }, { taskId: 't-1' }]).mockResolvedValueOnce([{ taskId: 't-1' }, { taskId: 't-2' }]);
+    tx.quantityEntry.count.mockResolvedValueOnce(3);
     await expect(repository.updateItem('org-1', 'ci-1', { unitPrice: 5 }, true)).resolves.toBeNull();
-    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({
-      id: 'ci-1',
-      deletedAt: null,
-      tasks: { none: { entries: { some: {} } } },
-    });
+    expect(lockedRows()).toEqual(['worksites:ws-1:share', 'worksite_tasks:t-1:update', 'worksite_tasks:t-2:update', 'contract_items:ci-1:update']);
+    expect(tx.quantityEntry.count).toHaveBeenCalledWith({ where: { share: { contractItemId: 'ci-1' } } });
+    expect(tx.contractItem.updateMany).not.toHaveBeenCalled();
+    // Raw SQL: the company named, as the tenant filter does not reach it.
+    expect(tx.$queryRaw.mock.calls.every((call) => call[2] === 'org-1')).toBe(true);
+  });
 
-    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
+  it('changes a price nothing measured, and reweighs every task carrying the item', async () => {
     tx.taskContractItem.findMany
+      .mockResolvedValueOnce([{ taskId: 't-2' }, { taskId: 't-1' }])
       .mockResolvedValueOnce([{ taskId: 't-2' }, { taskId: 't-1' }])
       .mockResolvedValue([{ id: 's-1', plannedQuantity: decimal(10), contractItem: { unitPrice: 5n } }]);
     tx.quantityEntry.groupBy.mockResolvedValue([{ taskContractItemId: 's-1', _sum: { quantity: decimal(4) } }]);
+    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
     prisma.contractItem.findFirst.mockResolvedValueOnce({ ...row, tasks: [] });
+
     await repository.updateItem('org-1', 'ci-1', { unitPrice: 5 }, true);
 
-    // Both tasks locked, in a fixed order, then written.
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
-    expect(tx.$queryRaw.mock.calls.map((call) => call[1])).toEqual(['t-1', 't-2']);
-    // Raw SQL: the company named, as the tenant filter does not reach it.
-    expect(tx.$queryRaw.mock.calls.every((call) => call[2] === 'org-1')).toBe(true);
-    expect((tx.$queryRaw.mock.calls[0]?.[0] as string[]).join('?')).toContain('"organization_id" = ?');
+    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null });
     expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 40 } });
+    expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-2' }, data: { progress: 40 } });
+  });
+
+  it('starts an item’s change over when a task was linked under it, and gives up after three rounds', async () => {
+    tx.taskContractItem.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ taskId: 't-9' }]);
+    tx.taskContractItem.findMany.mockResolvedValueOnce([{ taskId: 't-9' }]).mockResolvedValueOnce([{ taskId: 't-9' }]);
+    tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
+    prisma.contractItem.findFirst.mockResolvedValueOnce({ ...row, tasks: [] });
+    await expect(repository.updateItem('org-1', 'ci-1', { label: 'x' }, false)).resolves.not.toBeNull();
+    // The second round held the new task before the item.
+    expect(lockedRows().filter((lock) => lock.startsWith('worksite_tasks'))).toEqual(['worksite_tasks:t-9:update']);
+
+    vi.clearAllMocks();
+    let moving = 0;
+    tx.taskContractItem.findMany.mockImplementation(async () => [{ taskId: `t-${(moving += 1)}` }]);
+    await expect(repository.updateItem('org-1', 'ci-1', { label: 'x' }, false)).rejects.toThrow();
+    expect(tx.contractItem.updateMany).not.toHaveBeenCalled();
+    tx.taskContractItem.findMany.mockReset().mockResolvedValue([]);
   });
 
   it('records a quantity and writes the task’s progress in the same transaction', async () => {
@@ -211,6 +238,8 @@ describe('ContractRepository', () => {
     );
 
     expect(entry).toMatchObject({ doneOn: '2026-12-04', quantity: 230, taskId: 't-1', pkStartM: 1200 });
+    // The worksite, the task, then the item, shared: its price waits for this entry.
+    expect(lockedRows().slice(0, 3)).toEqual(['worksites:ws-1:share', 'worksite_tasks:t-1:update', 'contract_items:ci-1:share']);
     expect(tx.quantityEntry.create.mock.calls[0]?.[0].data).toMatchObject({ worksiteId: 'ws-1', taskContractItemId: 's-1' });
     expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 23 } });
   });
@@ -242,8 +271,8 @@ describe('ContractRepository', () => {
     tx.taskContractItem.count.mockResolvedValueOnce(0);
     tx.contractItem.updateMany.mockResolvedValueOnce({ count: 1 });
     await expect(repository.deleteItem('ci-1')).resolves.toBe('deleted');
-    const [lock] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray];
-    expect(lock.join('?')).toContain('"contract_items" WHERE "id" = ?::uuid AND "organization_id" = ?::uuid FOR UPDATE');
+    // The order every write keeps: the worksite, then (no task) the item.
+    expect(lockedRows()).toEqual(['worksites:ws-1:share', 'contract_items:ci-1:update']);
     expect(tx.taskContractItem.count).toHaveBeenCalledWith({ where: { contractItemId: 'ci-1' } });
     expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null });
 
@@ -409,6 +438,7 @@ describe('ContractRepository', () => {
     expect(locks[1]?.[0]).toContain('"worksites"');
     expect(locks[1]?.[0]).toContain('FOR SHARE');
     expect(locks[2]?.[0]).toContain('"worksite_tasks"');
+    expect(lockedRows()[3]).toBe('contract_items:ci-1:share');
     expect(tx.quantityCorrection.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         organizationId: 'org-1',
