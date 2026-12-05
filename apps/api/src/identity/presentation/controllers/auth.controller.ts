@@ -16,6 +16,7 @@ import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, Public } from '@shared/auth';
 import { IP_THROTTLER, SkipRateLimit } from '@shared/throttling';
 import { AcceptInvitationCommand } from '../../application/commands/accept-invitation.command';
+import { RequestInvitationCodeCommand } from '../../application/commands/request-invitation-code.command';
 import { AcceptInvitationWithExistingAccountCommand } from '../../application/commands/accept-invitation-with-existing-account.command';
 import { ChangePasswordCommand } from '../../application/commands/change-password.command';
 import { UpdatePreferencesCommand } from '../../application/commands/update-preferences.command';
@@ -157,6 +158,22 @@ export class AuthController {
   }
 
   @Public()
+  @Post('invitation/:token/code')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Send the code that, with this link, accepts the invitation — to the invited address',
+    description:
+      'Public: the token is the credential. Always 202, the same for every link: the code, if the ' +
+      'link is good and its limits allow (3 an hour, 10 in all), goes to the invited address only. ' +
+      'It lasts 15 minutes.',
+  })
+  @ApiResponse({ status: 202, description: 'Asked for — never told whether it was sent' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async requestInvitationCode(@Param('token') token: string): Promise<void> {
+    await this.commandBus.execute(new RequestInvitationCodeCommand(token));
+  }
+
+  @Public()
   @Post('accept-invitation')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -173,7 +190,7 @@ export class AuthController {
     @Headers('user-agent') userAgent?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<AcceptInvitationCommand, IssuedSession>(
-      new AcceptInvitationCommand(dto.token, dto.password, userAgent ?? null),
+      new AcceptInvitationCommand(dto.token, dto.code, dto.password, userAgent ?? null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
@@ -197,7 +214,7 @@ export class AuthController {
     @Headers('user-agent') userAgent?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<AcceptInvitationWithExistingAccountCommand, IssuedSession>(
-      new AcceptInvitationWithExistingAccountCommand(dto.token, dto.email, dto.password, userAgent ?? null),
+      new AcceptInvitationWithExistingAccountCommand(dto.token, dto.code, dto.email, dto.password, userAgent ?? null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }

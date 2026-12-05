@@ -74,7 +74,17 @@ export function harness() {
     return rows.map((row) => row.id);
   }
 
-  return { base, prisma, tenant, access, users, invitations, as, company, activeAdministrators };
+  /** An invitation sent a code (#126): its stored hash, here a plain marker, good for 15 minutes. */
+  async function withCode(invitationId: string): Promise<string> {
+    const codeHash = `code-${invitationId}`;
+    await base.invitation.update({
+      where: { id: invitationId },
+      data: { codeHash, codeExpiresAt: new Date(Date.now() + 900_000), codeAttempts: 0 },
+    });
+    return codeHash;
+  }
+
+  return { base, prisma, tenant, access, users, invitations, as, company, activeAdministrators, withCode };
 }
 
 /**

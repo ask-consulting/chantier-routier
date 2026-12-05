@@ -39,7 +39,7 @@ export class SendNotificationHandler {
   }
 
   async execute(command: SendNotificationCommand): Promise<void> {
-    const { subject, channel, locale, recipient, data } = command;
+    const { subject, channel, locale, recipient, data, secrets } = command;
 
     const sender = this.senders.get(channel);
     if (!sender) {
@@ -58,7 +58,7 @@ export class SendNotificationHandler {
     }
 
     const { subjectLine, body } = template.render(data);
-    await sender.send({ recipient, subjectLine, body });
+    await sender.send({ recipient, subjectLine, body, secrets: secrets.map((key) => data[key]).filter((value): value is string => !!value) });
   }
 
   /**

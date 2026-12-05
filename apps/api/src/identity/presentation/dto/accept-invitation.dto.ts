@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 import { IAcceptInvitation, IAcceptInvitationWithExistingAccount } from '@chantia/shared';
 
 export class AcceptInvitationDto implements IAcceptInvitation {
@@ -8,6 +8,11 @@ export class AcceptInvitationDto implements IAcceptInvitation {
   @IsNotEmpty()
   @MaxLength(512)
   token: string;
+
+  /** Sent to the invited address on request (POST /auth/invitation/:token/code). */
+  @ApiProperty({ description: 'The 6-digit code sent to the invited address', example: '042517' })
+  @Matches(/^\d{6}$/)
+  code: string;
 
   /** Policy enforced by the handler — see docs/08-identity-module.md §7. */
   @ApiProperty({ format: 'password', minLength: 10 })
@@ -24,6 +29,11 @@ export class AcceptInvitationWithExistingAccountDto implements IAcceptInvitation
   @IsNotEmpty()
   @MaxLength(512)
   token: string;
+
+  /** Sent to the invited address on request (POST /auth/invitation/:token/code). */
+  @ApiProperty({ description: 'The 6-digit code sent to the invited address', example: '042517' })
+  @Matches(/^\d{6}$/)
+  code: string;
 
   /** The invitation's address, sent back: attempts are counted against it, as a sign-in's are. */
   @ApiProperty({ format: 'email' })

@@ -164,10 +164,11 @@ describe('a person with accounts in two companies', () => {
       await h.base.invitation.create({
         data: { id: invitationId, userId: invitee.id, tokenHash: `hash-${invitationId}`, expiresAt: new Date(Date.now() + 3_600_000), invitedById: admin.id },
       });
+      await h.withCode(invitationId);
 
       const [rename, acceptance] = await atOnce<unknown>([
         () => h.as(organizationId, () => h.users.change(invitee.id, { lastName: 'Renommé' })),
-        () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', new Date()),
+        () => h.invitations.acceptWithPassword(invitationId, `hash-${invitationId}`, invitee.id, 'scrypt$chosen', new Date(), `code-${invitationId}`),
       ]);
 
       expect(rename?.status).toBe('fulfilled');
