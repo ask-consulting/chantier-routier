@@ -1,4 +1,6 @@
 import type {
+  IContractImportPreview,
+  IContractImportResult,
   ICorrectQuantity,
   ICreateContractItem,
   IContractItem,
@@ -67,4 +69,27 @@ export function fetchCorrections(entryId: string): Promise<IQuantityCorrection[]
 /** The worksite's tasks, to pick the one quantities are recorded on — the endpoint called directly. */
 export function fetchPlan(worksiteId: string): Promise<IWorksitePlan> {
   return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`);
+}
+
+/** The spreadsheet, as the API takes it: one file, no field. */
+function sheetForm(file: File): FormData {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return form;
+}
+
+/** What importing the file would add — nothing written yet. */
+export function previewContractImport(worksiteId: string, file: File): Promise<IContractImportPreview> {
+  return apiFetch<IContractImportPreview>(`/worksites/${worksiteId}/contract-items/import/preview`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
+}
+
+/** The file's items added, all of them or none. */
+export function importContractItems(worksiteId: string, file: File): Promise<IContractImportResult> {
+  return apiFetch<IContractImportResult>(`/worksites/${worksiteId}/contract-items/import`, {
+    method: 'POST',
+    data: sheetForm(file),
+  });
 }

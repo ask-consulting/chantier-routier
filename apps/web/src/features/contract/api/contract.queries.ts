@@ -19,6 +19,8 @@ import {
   fetchPlan,
   fetchQuantities,
   fetchTaskShares,
+  importContractItems,
+  previewContractImport,
   recordQuantity,
   setTaskShares,
   updateContractItem,
@@ -104,4 +106,17 @@ export function useCorrectQuantity(worksiteId: string) {
 /** Read when the correction dialog opens: what the entry said before. */
 export function useCorrections(entryId: string) {
   return useQuery({ queryKey: contractKeys.corrections(entryId), queryFn: () => fetchCorrections(entryId) });
+}
+
+/** Reads a file and says what it would add. Writes nothing: nothing to refresh. */
+export function usePreviewContractImport(worksiteId: string) {
+  return useMutation({ mutationFn: (file: File) => previewContractImport(worksiteId, file) });
+}
+
+export function useImportContractItems(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importContractItems(worksiteId, file),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
 }
