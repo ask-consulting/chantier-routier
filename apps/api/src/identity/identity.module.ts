@@ -18,6 +18,7 @@ import { UpdatePreferencesHandler } from './application/commands/update-preferen
 import { DeleteUserHandler } from './application/commands/delete-user.handler';
 import { DemoLoginHandler } from './application/commands/demo-login.handler';
 import { LoginHandler } from './application/commands/login.handler';
+import { EndSessionHandler } from './application/commands/end-session.handler';
 import { LogoutHandler } from './application/commands/logout.handler';
 import { RefreshSessionHandler } from './application/commands/refresh-session.handler';
 import { RegisterHandler } from './application/commands/register.handler';
@@ -70,6 +71,7 @@ const CommandHandlers = [
   DemoLoginHandler,
   RefreshSessionHandler,
   LogoutHandler,
+  EndSessionHandler,
   ChangePasswordHandler,
   InviteUserHandler,
   ResendInvitationHandler,
