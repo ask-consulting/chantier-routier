@@ -14,6 +14,12 @@ export interface RefreshTokenRepositoryPort {
    */
   revokeAllForUser(userId: string, at?: Date): Promise<void>;
   /**
+   * Ends a session — every token of its chain still standing, without a
+   * successor (a sign-out is not a rotation). Repeated while one still stands:
+   * a refresh committed meanwhile is ended too.
+   */
+  revokeSession(sessionId: string): Promise<void>;
+  /**
    * Housekeeping: drops rows that can no longer be used, as of now. No date
    * is taken: a caller passing one ahead of time could sweep what still counts.
    */

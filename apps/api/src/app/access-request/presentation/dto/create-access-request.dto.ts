@@ -1,16 +1,18 @@
 import { AccessRequestKind, AccessRequestLocale, ICreateAccessRequest } from '@chantia/shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 
-/** At least one visible character, and no control character such as a line break. */
-const SINGLE_LINE = /^[^\p{Cc}]*[^\p{Cc}\s][^\p{Cc}]*$/u;
 const PHONE = /^\+?[0-9][0-9 .()-]{5,28}$/;
 
 export class CreateAccessRequestDto implements ICreateAccessRequest {
+  /**
+   * Sent without an account, read by an administrator and put in a mail's
+   * subject: not blank, one line, and nothing hidden — no control character,
+   * no line or paragraph separator, no mark that turns the text around.
+   */
   @ApiProperty({ example: 'Société Exemple' })
-  @IsString()
-  @MaxLength(150)
-  @Matches(SINGLE_LINE)
+  @PlainText({ max: 150, required: true })
   company: string;
 
   @ApiProperty({ example: '+216 71 000 000' })
@@ -26,6 +28,10 @@ export class CreateAccessRequestDto implements ICreateAccessRequest {
   @IsEnum(AccessRequestLocale)
   locale: AccessRequestLocale;
 
+  /**
+   * The honeypot: never stored, never shown, and checked by being filled at
+   * all. Left as it is — a 400 on what a bot types there would tell it apart.
+   */
   @ApiPropertyOptional({ description: 'Leave empty. Only a bot fills this in.' })
   @IsString()
   @MaxLength(200)
