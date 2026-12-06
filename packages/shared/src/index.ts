@@ -25,7 +25,9 @@ export * from './files/file-kinds';
 
 // Password policy: not here. It carries a 10,000-word blocklist that only the
 // API needs, and this package is CommonJS, so a bundler cannot drop what a
-// screen does not use. Import it from `@chantia/shared/security`.
+// screen does not use. Import it from `@chantia/shared/security`. What a form shows of
+// it — the minimum length, the rules' names — comes from here, without the list.
+export * from './security/password-rules';
 
 // Interfaces (shared transport contracts API <-> web <-> mobile)
 export * from './interfaces/worksite.interface';

@@ -21,8 +21,8 @@ describe('the calls that present the refresh cookie', () => {
     await switchAccount('account-2');
     await signOut();
 
-    // The sign-out carries the access token: it names the session to end.
-    expect(authFetch).toHaveBeenLastCalledWith('logout', undefined, expect.objectContaining({ withAccess: true }));
+    // The sign-out needs no access token: the refresh cookie names the session.
+    expect(authFetch).toHaveBeenLastCalledWith('logout', undefined, expect.not.objectContaining({ withAccess: true }));
     expect(request.mock.calls.map(([name]) => name)).toEqual([
       'chantia:session-refresh-token',
       'chantia:session-refresh-token',

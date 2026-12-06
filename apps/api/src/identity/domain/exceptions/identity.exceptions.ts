@@ -1,3 +1,4 @@
+import { CHANGE_PASSWORD_ERRORS } from '@chantia/shared';
 import { PasswordRule } from '@chantia/shared/security';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
@@ -11,6 +12,20 @@ export class InvalidCredentialsException extends DomainException {
 
   constructor() {
     super('Invalid email or password');
+  }
+}
+
+/**
+ * Changing one's password, the current one given does not match: an error of
+ * the form, on its field — the caller is signed in, and stays so. Never a 401,
+ * which on that route says the session itself is over.
+ */
+export class CurrentPasswordWrongException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'The current password does not match';
+    super(message, [{ field: 'currentPassword', code: CHANGE_PASSWORD_ERRORS.currentPasswordWrong, message }]);
   }
 }
 
