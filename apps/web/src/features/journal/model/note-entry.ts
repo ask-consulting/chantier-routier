@@ -34,12 +34,6 @@ export function noteError(error: unknown): string {
  */
 export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'invalid', 'inFuture', 'notYours']);
 
-/** A task to take a note on: its id and its path in the plan. */
-export interface NoteTask {
-  id: string;
-  label: string;
-}
-
 /** Why a withdrawal was refused, as a message key under `journalNote.withdrawErrors`. */
 export function withdrawError(error: unknown): string {
   if (!(error instanceof ApiError)) {

@@ -10,13 +10,14 @@ import {
   JournalEntryKind,
   saysSomething,
   type IJournalEntry,
+  type TaskOption,
 } from '@chantia/shared';
 import { Alert, Button, Card, CardBody } from '@/shared/ui';
 import { useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { recordJournalEntry, uploadJournalPhoto } from '../api/journal-entry.api';
 import { journalKeys } from '../api/journal.queries';
-import { noteError, RESTART_AFTER, type NoteTask } from '../model/note-entry';
+import { noteError, RESTART_AFTER } from '../model/note-entry';
 
 /**
  * One try at taking a note: its key, its time, and each photo's file once
@@ -47,7 +48,7 @@ export function JournalNoteForm({
   date: string;
   closed: boolean;
   /** The worksite's tasks to take the note on; none chosen, the note is the day's. */
-  tasks?: readonly NoteTask[];
+  tasks?: readonly TaskOption[];
   /** The note this one corrects: received already, so it has its id (docs/19 — online only). */
   corrects?: IJournalEntry | null;
   onCancelCorrection?: () => void;

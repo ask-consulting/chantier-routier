@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Permission } from '@chantia/shared';
+import { Permission, taskOptions } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
@@ -10,7 +10,7 @@ import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { ExpenseForm, taskOptions, WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,

@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import { siteDay, taskOptions } from '../model/expense-entry';
+import { siteDay } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
 /** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */

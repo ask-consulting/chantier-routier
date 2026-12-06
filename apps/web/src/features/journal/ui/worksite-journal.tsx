@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { askedDay, siteToday } from '../model/journal-view';
-import type { NoteTask } from '../model/note-entry';
+import type { TaskOption } from '@chantia/shared';
 import { JournalDay } from './journal-day';
 import { JournalDays } from './journal-days';
 
@@ -12,7 +12,7 @@ import { JournalDays } from './journal-days';
  * address (`?date=`), so a page reloads where it was and can be shared; a day
  * that is not one, or still to come, shows the list.
  */
-export function WorksiteJournal({ worksiteId, tasks = [] }: { worksiteId: string; /** The plan's tasks, read where the features meet. */ tasks?: readonly NoteTask[] }) {
+export function WorksiteJournal({ worksiteId, tasks = [] }: { worksiteId: string; /** The plan's tasks, read where the features meet. */ tasks?: readonly TaskOption[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const today = siteToday();

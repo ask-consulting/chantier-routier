@@ -97,6 +97,7 @@
     "laborCost": "اليد العاملة",
     "expensesCost": "المصاريف",
     "equipmentCost": "المعدات",
+    "purchasesCost": "المشتريات المستلمة",
     "actualCost": "التكلفة الإجمالية",
     "openWorksite": "فتح الورش {name}",
     "noClient": "بدون عميل",

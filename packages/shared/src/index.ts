@@ -70,6 +70,7 @@ export * from './planning/progress';
 export * from './planning/summary';
 export * from './planning/pay';
 export * from './planning/materials';
+export * from './planning/task-options';
 
 // The daily roll call: which task a day is costed on, and when it is locked
 export * from './attendance/attendance';
