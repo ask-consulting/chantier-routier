@@ -6,11 +6,15 @@ import { useSyncExternalStore } from 'react';
  * another company. Nothing of the writes themselves, only their count.
  */
 let pending = 0;
+/** Each queue's own count: the roll call's taps, the receptions. */
+const bySource = new Map<string, number>();
 const listeners = new Set<() => void>();
 
-export function setPendingWrites(count: number): void {
-  if (count !== pending) {
-    pending = count;
+export function setPendingWrites(source: string, count: number): void {
+  bySource.set(source, count);
+  const total = [...bySource.values()].reduce((sum, value) => sum + value, 0);
+  if (total !== pending) {
+    pending = total;
     listeners.forEach((listener) => listener());
   }
 }

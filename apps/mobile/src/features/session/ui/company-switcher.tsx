@@ -80,8 +80,8 @@ export function CompanySwitcher() {
       {asking && unsent > 0 && (
         <UnsentConfirm
           count={unsent}
-          action="changez d'entreprise"
-          confirmLabel={`Passer à ${asking.organizationName}`}
+          reason="switch"
+          organizationName={asking.organizationName}
           onCancel={() => setAsking(null)}
           onConfirm={() => void choose(asking, true)}
         />

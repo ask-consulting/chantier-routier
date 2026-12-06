@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   api.restore();
-  setPendingWrites(0);
+  setPendingWrites('attendance', 0);
 });
 
 async function open(locale: 'fr' | 'ar' = 'fr') {
@@ -120,7 +120,7 @@ describe('my devices on the phone', () => {
   });
 
   it('says what is not sent yet would be lost, before this phone is signed out', async () => {
-    setPendingWrites(2);
+    setPendingWrites('attendance', 2);
     api.onGet('/auth/sessions').reply(200, [here, laptop]);
     await open();
 

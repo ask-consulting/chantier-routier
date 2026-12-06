@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { I18nManager } from 'react-native';
+import { I18nManager, Platform } from 'react-native';
 import {
   ApiError,
   Locale,
@@ -20,7 +20,14 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
 import { manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
-import { goOnline } from '@/test/network';
+import { files , File as PhoneFile } from '@/test/file-system';
+import { goOffline, goOnline } from '@/test/network';
+import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
+import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
+import { pendingWrites, resumeWrites, stopWrites, writeTicket } from '@/shared/offline/outbox';
+import { forgetAccountPhotos, forgetExpiredPhotos, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { DeliveryQueueProvider } from './offline/queue-provider';
+import { isQueuedReception, nextDue, outcomeOf, splitByAge, type QueuedReception } from './offline/queue';
 import {
   deliveryOf,
   formatQuantity,
@@ -34,6 +41,7 @@ import {
   type ReceivableOrder,
 } from './model/delivery';
 import { DeliveryScreen } from './ui/delivery-screen';
+import { DroppedReceptionsBanner } from './ui/dropped-banner';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 
@@ -162,7 +170,16 @@ function answers() {
   api.onGet(`${BASE}/my-worksites`).reply(200, [RN7, VILLA]);
   api.onGet(DELIVERIES_URL).reply(200, []);
 }
+let clock: jest.SpyInstance | undefined;
+/** The phone's clock, moved forward. */
+function later(ms: number) {
+  const now = Date.now();
+  clock?.mockRestore();
+  clock = jest.spyOn(Date, 'now').mockReturnValue(now + ms);
+}
 afterEach(() => {
+  clock?.mockRestore();
+  clock = undefined;
   api.restore();
   renewals.restore();
 });
@@ -171,15 +188,44 @@ async function open(access: object = RECEIVER, locale: string | null = null) {
   api.onGet(`${BASE}/me/access`).reply(200, access);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   client = queries;
-  await render(
+  return render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
-        <I18nProvider accountLocale={locale} known>
-          <DeliveryScreen />
-        </I18nProvider>
+        <DeliveryQueueProvider>
+          <I18nProvider accountLocale={locale} known>
+            <DroppedReceptionsBanner />
+            <DeliveryScreen />
+          </I18nProvider>
+        </DeliveryQueueProvider>
       </SessionProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Where the reception's photo waits on the phone — in the caches on iOS, out of iCloud. */
+const PHOTO_1 = 'file:///caches/chantia-photos/u1/key-1.jpg';
+const WAITING = 'Gardée sur le téléphone : elle part dès que le réseau le permet.';
+const LOST = 'Photo du bon perdue sur le téléphone : reprenez-la, ou envoyez sans photo.';
+const kept = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+
+/** Counts 40 t of gravel and photographs the note, without sending yet: offline. */
+/** The network drops then comes back — each seen by the app. */
+async function networkBack() {
+  await act(async () => goOffline());
+  await act(async () => goOnline());
+}
+
+async function receiveOffline(photo = true) {
+  await screen.findByLabelText(GRAVEL_FIELD);
+  goOffline();
+  await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+  if (photo) {
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+  }
+  await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+  await waitFor(() => expect(screen.getAllByText(WAITING).length).toBeGreaterThan(0));
 }
 
 const GRAVEL_FIELD = 'Quantité reçue : Grave concassée 0/31,5';
@@ -253,6 +299,13 @@ describe('the delivery, counted', () => {
 });
 
 describe('a photo made ready to send', () => {
+  it('leaves nothing of the camera’s original — its position with it — once the copy is made', async () => {
+    files.set('file:///camera/IMG_1.jpg', { modificationTime: Date.now() });
+    const prepared = await preparePhoto({ uri: 'file:///camera/IMG_1.jpg', width: 1200, height: 900 });
+    expect(files.has('file:///camera/IMG_1.jpg')).toBe(false);
+    expect(files.has(prepared.uri)).toBe(true);
+  });
+
   it('re-encodes as a JPEG at 0.7, its long side brought down to 1600', async () => {
     await preparePhoto({ uri: 'file:///wide.jpg', width: 4000, height: 3000 });
     await preparePhoto({ uri: 'file:///tall.jpg', width: 3000, height: 4000 });
@@ -318,7 +371,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(api.history.post).toHaveLength(0);
   });
 
-  it('records: the note’s photo made small and sent first, then the delivery pointing at it', async () => {
+  it('records: the note’s photo made small, kept apart, sent first, then the delivery pointing at it', async () => {
     picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 4000, height: 3000 }];
     api.onPost(FILES_URL).reply(201, { id: 'file-1' });
     api.onPost(RECORD_URL).reply(201, delivered('d-new'));
@@ -338,7 +391,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(posts(FILES_URL)).toHaveLength(1);
     expect(appended.mock.calls).toEqual([
       ['kind', 'delivery_note'],
-      ['file', expect.objectContaining({ uri: 'file:///note.jpg.jpeg', type: 'image/jpeg' })],
+      ['file', expect.objectContaining({ uri: PHOTO_1, type: 'image/jpeg' })],
     ]);
     appended.mockRestore();
     expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual({
@@ -351,67 +404,188 @@ describe('DeliveryScreen, on the API', () => {
       noteNumber: 'BL 4512',
       noteFileId: 'file-1',
     });
+    // Sent: nothing of it stays on the phone.
+    expect(files.has(PHOTO_1)).toBe(false);
+    expect(await kept()).not.toContain('key-1');
+    expect(pendingWrites()).toBe(0);
 
     await fireEvent.press(screen.getByText('Retour'));
     expect(router.back).toHaveBeenCalled();
   });
 
-  it('sends the photo once: a retry after a failed delivery points at the file already sent', async () => {
-    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+  it('sends again what the API did not answer — the same key, the photo already sent', async () => {
     api.onPost(FILES_URL).reply(201, { id: 'file-1' });
     api.onPost(RECORD_URL).replyOnce(500, { message: 'boom' }).onPost(RECORD_URL).reply(201, delivered('d-new'));
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
     await open();
 
     await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
     await fireEvent.press(screen.getByText('Prendre'));
     await screen.findByText('Bon photographié');
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    expect(await screen.findByText('L’enregistrement a échoué. Réessayez.')).toBeTruthy();
+    await waitFor(() => expect(posts(RECORD_URL)).toHaveLength(1));
+    expect(screen.getAllByText(WAITING).length).toBeGreaterThan(0);
+    expect(screen.getByText('1 réception à envoyer')).toBeTruthy();
 
-    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    // Not before its time: 5 s after the first failure.
+    await networkBack();
+    expect(posts(RECORD_URL)).toHaveLength(1);
+    later(6_000);
+    await networkBack();
     expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
     expect(posts(FILES_URL)).toHaveLength(1);
-    // The same reception twice: the same photo, the same key — the API records it once.
     expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string))).toEqual([
       expect.objectContaining({ noteFileId: 'file-1', clientId: 'key-1' }),
       expect.objectContaining({ noteFileId: 'file-1', clientId: 'key-1' }),
     ]);
+    expect(screen.queryByText('1 réception à envoyer')).toBeNull();
   });
 
-  it('sends a retaken photo anew', async () => {
-    picked.photos = [{ uri: 'file:///first.jpg', name: 'a.jpg', width: 100, height: 100 }];
-    api.onPost(FILES_URL).replyOnce(201, { id: 'file-1' }).onPost(FILES_URL).reply(201, { id: 'file-2' });
-    api.onPost(RECORD_URL).replyOnce(500, {}).onPost(RECORD_URL).reply(201, delivered('d-new'));
+  it('keeps one copy of the note: a photo taken again replaces the one before, in the caches too', async () => {
     await open();
-
-    await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
+    await screen.findByLabelText(GRAVEL_FIELD);
+    picked.photos = [{ uri: 'file:///camera/first.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
     await fireEvent.press(screen.getByText('Prendre'));
     await screen.findByText('Bon photographié');
-    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    await screen.findByText('L’enregistrement a échoué. Réessayez.');
+    expect(files.has('file:///camera/first.jpg.jpeg')).toBe(true);
 
-    picked.photos = [{ uri: 'file:///second.jpg', name: 'b.jpg', width: 100, height: 100 }];
+    picked.photos = [{ uri: 'file:///camera/second.jpg', name: 'IMG_2.jpg', width: 1200, height: 900 }];
     await fireEvent.press(screen.getByText('Refaire'));
-    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(2));
-    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    await screen.findByText(/reçue contre BC-2026-0007/);
-    expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string).noteFileId)).toEqual(['file-1', 'file-2']);
+    await waitFor(() => expect(files.has('file:///camera/second.jpg.jpeg')).toBe(true));
+    expect(files.has('file:///camera/first.jpg.jpeg')).toBe(false);
   });
 
-  it('records nothing without network, and says so', async () => {
-    api.onPost(RECORD_URL).networkError();
+  /** A photo upload that answers only when the test says so. */
+  function heldUpload() {
+    let answer: () => void = () => undefined;
+    api.onPost(FILES_URL).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([201, { id: 'file-1' }]);
+        }),
+    );
+    return { answer: () => answer() };
+  }
+
+  it('records nothing of a reception given up while its photo was on its way', async () => {
+    const upload = heldUpload();
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
     await open();
-    await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
-    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    expect(await screen.findByText('Pas de réseau : rien n’est enregistré. Réessayez une fois en ligne.')).toBeTruthy();
+    await receiveOffline();
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts(FILES_URL)).toHaveLength(1));
+
+    await fireEvent.press(screen.getByLabelText('Retirer la réception BC-2026-0007'));
+    await act(async () => upload.answer());
+
+    await waitFor(() => expect(screen.queryByText('1 réception à envoyer')).toBeNull());
+    expect(posts(RECORD_URL)).toHaveLength(0);
   });
 
-  it('says when the reception was already recorded with other content', async () => {
+  it('records nothing when the person leaves the account while the photo is on its way — a switch or a sign-out', async () => {
+    const upload = heldUpload();
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts(FILES_URL)).toHaveLength(1));
+
+    // What leaving does first, before the account changes: the writes stop.
+    await act(async () => stopWrites());
+    await act(async () => upload.answer());
+
+    expect(posts(RECORD_URL)).toHaveLength(0);
+    resumeWrites();
+  });
+
+  it('keeps a reception made without network on the phone — never a price — and sends it when the network is back', async () => {
+    api.onPost(FILES_URL).reply(201, { id: 'file-1' });
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+
+    expect(api.history.post).toHaveLength(0);
+    expect(files.has(PHOTO_1)).toBe(true);
+    expect(pendingWrites()).toBe(1);
+    expect(screen.getByText('1 réception à envoyer')).toBeTruthy();
+    expect(screen.getByText(`${siteDay()} · BC-2026-0007 · Carrière Ben Arous`)).toBeTruthy();
+    const onPhone = await kept();
+    expect(onPhone).toContain('key-1');
+    expect(onPhone).not.toMatch(/unitPrice|lineTotal|"total"|45000/);
+
+    goOnline();
+    expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
+    expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-1' }));
+    expect(files.has(PHOTO_1)).toBe(false);
+    expect(pendingWrites()).toBe(0);
+  });
+
+  it('counts a reception without network from the orders read last, and says when', async () => {
+    const first = await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    await first.unmount();
+
+    goOffline();
+    api.onGet(ORDERS_URL).networkError();
+    await open();
+    expect(await screen.findByText(/^Hors réseau : commandes lues à \d\d:\d\d$/)).toBeTruthy();
+    expect(screen.getByLabelText(GRAVEL_FIELD)).toBeTruthy();
+    expect(screen.queryByText(/DT|45|9 000/)).toBeNull();
+  });
+
+  it('holds a reception whose photo left the phone: sent only with a new photo', async () => {
+    api.onPost(FILES_URL).reply(201, { id: 'file-2' });
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+    // iOS emptied its caches.
+    files.delete(PHOTO_1);
+
+    goOnline();
+    expect((await screen.findAllByText(LOST)).length).toBeGreaterThan(0);
+    expect(api.history.post).toHaveLength(0);
+    // Held for the person: not counted as waiting to leave on its own.
+    expect(screen.getByText('1 réception à envoyer')).toBeTruthy();
+
+    picked.photos = [{ uri: 'file:///again.jpg', name: 'IMG_2.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Reprendre la photo'));
+    expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
+    expect(posts(FILES_URL)).toHaveLength(1);
+    expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-2' }));
+  });
+
+  it('sends one whose photo is lost without it only when the person says so', async () => {
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+    files.delete(PHOTO_1);
+    goOnline();
+    await screen.findAllByText(LOST);
+
+    await fireEvent.press(screen.getByText('Envoyer sans photo'));
+    expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
+    expect(posts(FILES_URL)).toHaveLength(0);
+    const body = JSON.parse(posts(RECORD_URL)[0]!.data as string);
+    expect(body.clientId).toBe('key-1');
+    expect(body).not.toHaveProperty('noteFileId');
+  });
+
+  it('says when the reception was already recorded with other content, never sends it again, and lets it go', async () => {
     api.onPost(RECORD_URL).reply(409, { message: 'taken', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'taken' }] });
     await open();
     await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    expect(await screen.findByText('Cette réception est déjà enregistrée, avec un autre contenu. Voyez les dernières réceptions.')).toBeTruthy();
+    const taken = 'Cette réception est déjà enregistrée, avec un autre contenu. Voyez les dernières réceptions.';
+    expect((await screen.findAllByText(taken)).length).toBeGreaterThan(0);
+    expect(pendingWrites()).toBe(0);
+
+    later(10 * 60_000);
+    await networkBack();
+    expect(posts(RECORD_URL)).toHaveLength(1);
+
+    await fireEvent.press(screen.getByLabelText('Retirer la réception BC-2026-0007'));
+    await waitFor(() => expect(screen.queryByText('1 réception à envoyer')).toBeNull());
+    expect(await kept()).not.toContain('key-1');
   });
 
   it('says when the order was cancelled meanwhile', async () => {
@@ -419,15 +593,74 @@ describe('DeliveryScreen, on the API', () => {
     await open();
     await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-    expect(await screen.findByText('Cette commande a été annulée entre-temps.')).toBeTruthy();
+    expect((await screen.findAllByText('Cette commande a été annulée entre-temps.')).length).toBeGreaterThan(0);
   });
 
-  it('says it is offline when the orders cannot be read, then reads them on retry', async () => {
+  it('gives up a reception past seven days, its photo with it, and says so until read', async () => {
+    const first = await open();
+    await receiveOffline();
+    await first.unmount();
+
+    later(8 * 24 * 3600 * 1000);
+    await open();
+    expect(await screen.findByText('1 réception de plus de 7 jours n’a pas pu être envoyée : elle a été retirée du téléphone.')).toBeTruthy();
+    expect(files.size).toBe(0);
+    expect(screen.queryByText('1 réception à envoyer')).toBeNull();
+    expect(api.history.post).toHaveLength(0);
+
+    // Not read yet: said again on the next opening.
+    await screen.unmount();
+    await open();
+    await fireEvent.press(await screen.findByText('Compris'));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
+    await screen.unmount();
+    await open();
+    await screen.findByText('Choisir une commande').catch(() => undefined);
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
+  });
+
+  it('says so too for one without a photo, the app not opened for a week — cleared at start-up', async () => {
+    const first = await open();
+    await receiveOffline(false);
+    await first.unmount();
+
+    later(8 * 24 * 3600 * 1000);
+    await forgetExpired();
+    expect(await kept()).not.toContain('BC-2026-0007');
+    await open();
+    expect(await screen.findByText('1 réception de plus de 7 jours n’a pas pu être envoyée : elle a été retirée du téléphone.')).toBeTruthy();
+  });
+
+  it('says it on any screen, not only the reception’s — a lost proof the person must hear of', async () => {
+    const first = await open();
+    await receiveOffline();
+    await first.unmount();
+
+    later(8 * 24 * 3600 * 1000);
+    api.onGet(`${BASE}/me/access`).reply(200, RECEIVER);
+    await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <DeliveryQueueProvider>
+            <I18nProvider accountLocale={null} known>
+              <DroppedReceptionsBanner />
+            </I18nProvider>
+          </DeliveryQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/^1 réception de plus de 7 jours/)).toBeTruthy();
+    expect(screen.queryByLabelText(GRAVEL_FIELD)).toBeNull();
+    await fireEvent.press(screen.getByText('Compris'));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
+  });
+
+  it('says it is offline when the orders were never read, then reads them on retry', async () => {
     api.resetHandlers();
     answers();
     api.onGet(ORDERS_URL).networkErrorOnce().onGet(ORDERS_URL).reply(200, [GRAVEL]);
     await open();
-    expect(await screen.findByText('Hors réseau : la réception se fait en ligne pour l’instant.')).toBeTruthy();
+    expect(await screen.findByText('Hors réseau, et les commandes de ce chantier n’ont pas encore été lues sur ce téléphone. Réessayez une fois en ligne.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
     expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
   });
@@ -470,5 +703,138 @@ describe('DeliveryScreen, on the API', () => {
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     await screen.findByText('Une autre réception');
     expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string).clientId)).toEqual(['key-1', 'key-2']);
+  });
+});
+
+describe('the reception queue', () => {
+  const reception = (over: Partial<QueuedReception> = {}): QueuedReception => ({
+    key: 'k1',
+    worksiteId: 'rn7',
+    orderId: '0007',
+    orderReference: 'BC-2026-0007',
+    supplierName: 'Carrière Ben Arous',
+    deliveredOn: '2026-12-05',
+    lines: [{ orderLineId: 'l1', quantity: 40, name: 'Grave', unit: 't' }],
+    withPhoto: false,
+    queuedAt: 1_000,
+    attempts: 0,
+    nextTryAt: 1_000,
+    ...over,
+  });
+
+  it('reads back only what this app writes: no key that leaves its folder, no line without quantity', () => {
+    expect(isQueuedReception(reception())).toBe(true);
+    expect(isQueuedReception(reception({ key: '../../documents/x' }))).toBe(false);
+    expect(isQueuedReception(reception({ worksiteId: 'a/b' }))).toBe(false);
+    expect(isQueuedReception(reception({ lines: [] }))).toBe(false);
+    expect(isQueuedReception(reception({ lines: [{ orderLineId: 'l1', quantity: -1, name: 'G', unit: 't' }] }))).toBe(false);
+    expect(isQueuedReception(reception({ refused: 'offline' as never }))).toBe(false);
+    expect(isQueuedReception({ ...reception(), deliveredOn: 'demain' })).toBe(false);
+  });
+
+  it('drops what is past seven days, or dated in the future', () => {
+    const now = 10 * 24 * 3600 * 1000;
+    const { fresh, dropped } = splitByAge([reception({ key: 'old', queuedAt: 1 }), reception({ key: 'new', queuedAt: now - 1 }), reception({ key: 'later', queuedAt: now + 1 })], now);
+    expect(fresh.map((kept) => kept.key)).toEqual(['new']);
+    expect(dropped.map((gone) => gone.key)).toEqual(['old', 'later']);
+  });
+
+  it('sends in order, never one refused, waiting, or held for its photo', () => {
+    expect(nextDue([reception({ key: 'a', refused: 'gone' }), reception({ key: 'b', photoLost: true }), reception({ key: 'c', nextTryAt: 5_000 }), reception({ key: 'd' })], 2_000)?.key).toBe('d');
+  });
+
+  it('retries what may pass later, keeps for the account on 401, gives up on a refusal', () => {
+    expect(outcomeOf(new NetworkError(false))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(503, 'down'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(429, 'slow'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(401, 'who'))).toEqual({ kind: 'session' });
+    expect(outcomeOf(new ApiError(404, 'gone'))).toEqual({ kind: 'refused', reason: 'gone' });
+    expect(outcomeOf(new ApiError(400, 'bad'))).toEqual({ kind: 'refused', reason: 'refused' });
+  });
+});
+
+describe('the photos waiting on the phone', () => {
+  it('keeps nothing for an account just left — not even a photo whose move ends after it was wiped', async () => {
+    files.set('file:///tmp/late.jpg', { modificationTime: Date.now() });
+    void forgetAccount('u9');
+    await keepPhoto('u9', 'k1', 'file:///tmp/late.jpg');
+    expect(hasPhoto('u9', 'k1')).toBe(false);
+    expect(files.has('file:///tmp/late.jpg')).toBe(false);
+    reopen('u9');
+
+    // The move under way when the account is left: its folder does not come back.
+    files.set('file:///tmp/slow.jpg', { modificationTime: Date.now() });
+    let finish: () => void = () => undefined;
+    const move = jest.spyOn(PhoneFile.prototype, 'move').mockImplementation(function (this: PhoneFile, target: PhoneFile) {
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          files.set(target.uri, { modificationTime: Date.now() });
+          files.delete(this.uri);
+          resolve();
+        };
+      });
+    });
+    const keeping = keepPhoto('u9', 'k2', 'file:///tmp/slow.jpg');
+    void forgetAccount('u9');
+    forgetAccountPhotos('u9');
+    finish();
+    await keeping;
+    move.mockRestore();
+    expect(hasPhoto('u9', 'k2')).toBe(false);
+    reopen('u9');
+  });
+
+  it('lives in the caches on iOS — never backed up — and in the documents on Android', async () => {
+    files.set('file:///tmp/a.jpg', { modificationTime: Date.now() });
+    await keepPhoto('u1', 'k1', 'file:///tmp/a.jpg');
+    expect(photoUri('u1', 'k1')).toBe('file:///caches/chantia-photos/u1/k1.jpg');
+    const android = jest.replaceProperty(Platform, 'OS', 'android');
+    expect(photoUri('u1', 'k1')).toBe('file:///documents/chantia-photos/u1/k1.jpg');
+    android.restore();
+  });
+
+  it('never names a file outside the account’s folder', () => {
+    expect(() => photoUri('u1', '../u2/k1')).toThrow();
+    expect(() => photoUri('../u2', 'k1')).toThrow();
+    expect(hasPhoto('u1', '../../x')).toBe(false);
+  });
+
+  it('goes with the account, and past seven days for any account', async () => {
+    files.set('file:///tmp/a.jpg', { modificationTime: Date.now() });
+    files.set('file:///tmp/b.jpg', { modificationTime: Date.now() });
+    await keepPhoto('u1', 'k1', 'file:///tmp/a.jpg');
+    await keepPhoto('u2', 'k2', 'file:///tmp/b.jpg');
+    // Moved, not copied: nothing of the note stays where signing out would not reach.
+    expect(files.has('file:///tmp/a.jpg')).toBe(false);
+    forgetAccountPhotos('u1');
+    expect(hasPhoto('u1', 'k1')).toBe(false);
+    expect(hasPhoto('u2', 'k2')).toBe(true);
+    forgetExpiredPhotos(Date.now() + 8 * 24 * 3600 * 1000);
+    expect(hasPhoto('u2', 'k2')).toBe(false);
+  });
+});
+
+describe('when the session ends', () => {
+  afterEach(() => {
+    resumeWrites();
+  });
+
+  it('stops every send, whatever the reason — an expired session too, so nothing is tried again under the next one', () => {
+    for (const reason of ['expired', 'signed-out'] as const) {
+      resumeWrites();
+      const clearCache = jest.fn();
+      sessionEnded(reason, 'u1', clearCache);
+      expect(writeTicket()).toBeNull();
+      expect(clearCache).toHaveBeenCalled();
+    }
+  });
+
+  it('keeps the photos of an expired session for the same account, and lets them go on a sign-out or a switch', () => {
+    files.set(photoUri('u1', 'k1'), { modificationTime: Date.now() });
+    sessionEnded('expired', 'u1', () => undefined);
+    expect(hasPhoto('u1', 'k1')).toBe(true);
+    sessionSwitched('u1', () => undefined);
+    expect(hasPhoto('u1', 'k1')).toBe(false);
+    reopen('u1');
   });
 });

@@ -1,6 +1,7 @@
 import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import { NetworkError } from '@/shared/api/http-client';
 import {
   hasStoredSession,
   onSessionEnded,
@@ -35,6 +36,16 @@ interface SessionValue {
   acceptedInvitation(user: KnownUser): Promise<void>;
   /** A switch under way: signing out waits for it to finish. */
   switching: boolean;
+  /** The account as the API answered a change of it (the language): shown, and kept for an offline start. */
+  meChanged(me: KnownUser): Promise<void>;
+  /**
+   * Work that ends every session at the API (a new password), then the
+   * sign-out here: left first, as any sign-out — so a request refused
+   * meanwhile ends it as the person's choice. Refused outright, the account
+   * stays and the error is thrown; no answer, it may have been done: signed
+   * out all the same.
+   */
+  signOutAfter(work: () => Promise<void>): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -174,6 +185,10 @@ export function SessionProvider({
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
   const switchAccount = useCallback(
     async (accountId: string) => {
+      // Leaving already — a password being changed ends every session of the person: no company to go to.
+      if (leaving.current) {
+        return;
+      }
       onLeaving?.('switch');
       setSwitching(true);
       let me: KnownUser;
@@ -205,9 +220,50 @@ export function SessionProvider({
     await endHere();
   }, [onLeaving]);
 
+  // One at a time: a second call while one runs gets the same outcome, never a second request.
+  const outAfter = useRef<Promise<void> | null>(null);
+  const signOutAfter = useCallback(
+    (work: () => Promise<void>) => {
+      if (outAfter.current) {
+        return outAfter.current;
+      }
+      const run = async () => {
+        onLeaving?.('sign-out');
+        leaving.current = true;
+        const who = signedIn.current;
+        try {
+          await work();
+        } catch (error) {
+          // Refused outright, and still this account's session: it stays.
+          if (!(error instanceof NetworkError) && !over.current && signedIn.current === who) {
+            leaving.current = false;
+            onStayed?.();
+            throw error;
+          }
+        }
+        await endHere();
+      };
+      const running = run().finally(() => {
+        outAfter.current = null;
+      });
+      outAfter.current = running;
+      return running;
+    },
+    [onLeaving, onStayed],
+  );
+
+  const meChanged = useCallback(async (me: KnownUser) => {
+    // Ended meanwhile, or another account since — a switch: nothing of this one comes back.
+    if (over.current || me.id !== signedIn.current) {
+      return;
+    }
+    await rememberUser(me);
+    setUser(me);
+  }, []);
+
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged, signOutAfter }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged, signOutAfter],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -21,24 +21,8 @@ let accessToken: string | null = null;
 /** Lets the client refresh once and retry, instead of bouncing the user to the login page. */
 let refreshSession: (() => Promise<string | null>) | null = null;
 
-export function setAccessToken(token: string | null, expiresIn?: number): void {
+export function setAccessToken(token: string | null): void {
   accessToken = token;
-  accessTokenExpiresAt = token && expiresIn !== undefined ? Date.now() + expiresIn * 1000 : null;
-}
-
-/** When the access token runs out; null when unknown or none. */
-let accessTokenExpiresAt: number | null = null;
-
-/**
- * Whether there is an access token with more than `marginMs` left — what a
- * call that must carry the session (signing out) checks before it goes. An
- * expiry not told counts as fresh: the API's 401 is the answer then.
- */
-export function hasFreshAccessToken(marginMs = 30_000): boolean {
-  if (!accessToken) {
-    return false;
-  }
-  return accessTokenExpiresAt === null || accessTokenExpiresAt - Date.now() > marginMs;
 }
 
 export function setSessionRefresher(refresher: (() => Promise<string | null>) | null): void {
