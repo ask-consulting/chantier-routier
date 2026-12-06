@@ -1,4 +1,6 @@
 import { create, isAxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import { ApiError, type FieldError } from '@chantia/shared';
 import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
 import { configureSession, freshAccessToken, renewSession, type SessionTokens } from './session';
@@ -66,9 +68,20 @@ function tokensOf(data: unknown): SessionTokens {
  * returned as `session` so that tests can answer for it too. Built from a
  * base URL so that tests give their own.
  */
+/**
+ * How the app names itself to the API: « Mes appareils » shows it as
+ * « Chantia mobile · Android » — read there through a closed list, so these
+ * words are the ones the list knows.
+ */
+export function appUserAgent(os: string = Platform.OS, version: string | undefined = Constants.expoConfig?.version): string {
+  const system = os === 'android' ? 'Android' : os === 'ios' ? 'ios' : 'unknown';
+  return `Chantia/${version ?? '0'} (${system})`;
+}
+
 export function createApiClients(baseURL: string): { client: AxiosInstance; session: AxiosInstance } {
+  const headers = { 'User-Agent': appUserAgent() };
   // The session's own calls: no token, no retry — they are the retry.
-  const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false });
+  const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
   configureSession({
     async refresh(refreshToken) {
       try {
@@ -90,7 +103,7 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
     },
   });
 
-  const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false });
+  const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
 
   client.interceptors.request.use(async (config) => {
     // As on the web: Fastify refuses a request that announces JSON and
