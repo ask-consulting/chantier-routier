@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, describe, expect, it } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, UserRole } from '@chantia/shared';
+import { NewExpense } from '../../src/app/expense/domain/expense';
+import { InvalidExpenseException } from '../../src/app/expense/domain/expense.exceptions';
+import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
 import { FileStoreService } from '../../src/app/files/application/file-store.service';
 import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
 import { harness } from './harness';
@@ -55,7 +58,7 @@ describe('the files sent and never claimed', () => {
       h.base.expense.create({
         data: { organizationId, worksiteId: worksite.id, amount: 12_500n, date: new Date('2026-11-20T00:00:00Z'), paidFrom: 'worksite_cash', receiptFileId: fileId },
       });
-    return { file, claim };
+    return { organizationId, worksite, author: accounts[0]!, file, claim };
   }
 
   const exists = async (id: string) => (await h.base.storedFile.count({ where: { id } })) === 1;
@@ -105,5 +108,25 @@ describe('the files sent and never claimed', () => {
 
     await expect(rows.deleteIfUnclaimed(late.id, 'expense_receipt')).resolves.toBe(false);
     expect(await exists(late.id)).toBe(true);
+  });
+
+  it('answers 400 on the receipt when the purge removed it after the check — never a 500', async () => {
+    const one = await aCompany();
+    const gone = await one.file(10);
+    // Checked by the handler, then purged before the insert.
+    await expect(rows.deleteIfUnclaimed(gone.id, 'expense_receipt')).resolves.toBe(true);
+
+    const expense = NewExpense.create({
+      id: randomUUID(),
+      organizationId: one.organizationId,
+      worksiteId: one.worksite.id,
+      recordedBy: { id: one.author.id, label: 'Test 0' },
+      data: { type: ExpenseType.FUEL, amount: 12_500, spentOn: '2026-11-20', paidFrom: ExpensePaidFrom.WORKSITE_CASH, receiptFileId: gone.id },
+    });
+    const refused = await h.as(one.organizationId, () => new ExpenseRepository(h.prisma).record(expense)).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(InvalidExpenseException);
+    expect((refused as InvalidExpenseException).fieldErrors).toEqual([expect.objectContaining({ field: 'receiptFileId', code: EXPENSE_ERRORS.invalid })]);
+    expect(await h.base.expense.count({ where: { id: expense.id } })).toBe(0);
   });
 });

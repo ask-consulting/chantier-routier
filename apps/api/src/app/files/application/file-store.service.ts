@@ -6,6 +6,7 @@ import {
   BLOB_STORE,
   BlobStore,
   CLAIMED_FILE_KINDS,
+  ClaimedFileKind,
   FILE_REPOSITORY,
   FileRepositoryPort,
   FileStore,
@@ -56,7 +57,7 @@ export class FileStoreService implements FileStore {
     for (const kind of CLAIMED_FILE_KINDS) {
       for (const file of await this.files.findUnclaimed(kind, before, PURGE_BATCH)) {
         // The row first, on condition: if an expense claimed it meanwhile, its bytes stay.
-        if (!(await this.files.deleteIfUnclaimed(file.id, kind))) {
+        if (!(await this.deleted(file.id, kind))) {
           continue;
         }
         removed += 1;
@@ -72,5 +73,18 @@ export class FileStoreService implements FileStore {
       this.logger.warn(`${kept} stored object(s) of removed files could not be deleted`);
     }
     return removed;
+  }
+
+  /**
+   * The row removed, or kept: claimed meanwhile, or refused by the database —
+   * an expense taking it at that very moment meets the foreign key. Kept, it
+   * is tried again tomorrow; the purge goes on with the others.
+   */
+  private async deleted(id: string, kind: ClaimedFileKind): Promise<boolean> {
+    try {
+      return await this.files.deleteIfUnclaimed(id, kind);
+    } catch {
+      return false;
+    }
   }
 }

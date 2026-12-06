@@ -526,6 +526,22 @@ describe('FileStoreService — for the modules of business documents', () => {
       expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/free`]]);
     });
 
+    it('keeps a file the database refuses to remove — an expense taking it at that moment — and goes on with the others', async () => {
+      files.findUnclaimed.mockResolvedValue([
+        { id: 'raced', storageKey: `${ORG}/${WS}/raced` },
+        { id: 'free', storageKey: `${ORG}/${WS}/free` },
+      ]);
+      files.deleteIfUnclaimed.mockImplementation(async (id: string) => {
+        if (id === 'raced') {
+          throw new Error('violates foreign key constraint');
+        }
+        return true;
+      });
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(1);
+      expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/free`]]);
+    });
+
     it('goes on when the bytes cannot be deleted — the row is gone, the rest is purged', async () => {
       files.findUnclaimed.mockResolvedValue([
         { id: 'a', storageKey: `${ORG}/${WS}/a` },
