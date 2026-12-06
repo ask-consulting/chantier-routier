@@ -1,3 +1,5 @@
+// First, as the error tracking's SDK asks (it does nothing without SENTRY_DSN).
+import './instrument';
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -9,7 +11,7 @@ import multipart from '@fastify/multipart';
 import { MAX_FILE_BYTES } from '@chantia/shared';
 import { AppModule } from './app/app.module';
 import { AppConfig } from '@config/app.config';
-import { DomainExceptionFilter } from '@shared/presentation/domain-exception.filter';
+import { ReportingExceptionFilter } from '@shared/error-tracking';
 import { isAllowedOrigin } from '@shared/security/cors-origins';
 import { securityHeaderOptions } from '@shared/security/security-headers';
 import { ValidationException } from '@shared/presentation/exceptions/validation.exception';
@@ -47,10 +49,11 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  // Business errors are plain `Error`s (see `shared/domain/domain.exception.ts`);
-  // this is the single place that turns them into HTTP. Registered after the
-  // pipe so the order reads the way a request flows.
-  app.useGlobalFilters(new DomainExceptionFilter());
+  // Business errors are plain `Error`s (see `shared/domain/domain.exception.ts`),
+  // turned into HTTP by `DomainExceptionFilter`; the reporting filter hands them
+  // to it, reports the unexpected (500 and above) and leaves the rest to Nest.
+  // Registered after the pipe so the order reads the way a request flows.
+  app.useGlobalFilters(new ReportingExceptionFilter(app.getHttpAdapter()));
 
   app.enableShutdownHooks();
 

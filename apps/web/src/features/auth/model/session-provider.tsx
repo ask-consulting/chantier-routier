@@ -23,6 +23,12 @@ interface SessionContextValue {
   /** This browser's session moves to another of one's accounts; the page starts again there. */
   switchAccount: (accountId: string) => Promise<void>;
   /**
+   * Aborted as this session ends here — a switch, a sign-out — before another
+   * one takes its place: work started under it (a photo being sent, the
+   * expense after it) stops, never to go on under the next account.
+   */
+  sessionSignal: () => AbortSignal;
+  /**
    * Ends the session, here and at the API. `notice`: what the sign-in screen
    * says next — a fixed word, never an address.
    */
@@ -139,6 +145,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply],
   );
 
+  /** Aborted when this session ends here, then renewed for the next. */
+  const ending = useRef(new AbortController());
+  const sessionSignal = useCallback(() => ending.current.signal, []);
+
   const switchAccount = useCallback(
     async (accountId: string) => {
       // Leaving: every session is being ended at the API — no new one opens now.
@@ -148,6 +158,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Switching, from now: no password change starts under this account,
       // to land under the next one.
       switching.current = true;
+      // What was under way for this account stops before the switch is even
+      // asked: nothing started here may land once the next account is in
+      // place. A switch refused leaves a fresh signal, for what comes next.
+      ending.current.abort();
+      ending.current = new AbortController();
       let session: SessionResponse;
       try {
         try {
@@ -189,6 +204,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
+    // What was under way for this session stops first.
+    ending.current.abort();
+    ending.current = new AbortController();
     // The refresh cookie names the session to end: nothing to renew first,
     // however long the tab slept.
     await authApi.signOut().catch(() => undefined);
@@ -200,7 +218,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, leave, stay }}
+      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, sessionSignal, leave, stay }}
     >
       {children}
     </SessionContext.Provider>

@@ -5,6 +5,7 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
+import { reportError } from '@shared/error-tracking';
 
 /**
  * Clears `app_users.worker_id` when the HR record it points at is deleted.
@@ -53,6 +54,7 @@ export class UnlinkDeletedWorkerHandler implements IEventHandler<WorkerDeletedEv
         `Failed to unlink the account of deleted worker ${workerId}: ` +
           (error instanceof Error ? error.message : String(error)),
       );
+      reportError(error, 'unlink-deleted-worker');
     }
   }
 }

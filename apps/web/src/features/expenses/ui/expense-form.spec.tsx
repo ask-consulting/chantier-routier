@@ -1,0 +1,307 @@
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { setCurrency } from '@/shared/lib/currency';
+import { renderWithProviders } from '@/test/render';
+import { siteDay, taskOptions } from '../model/expense-entry';
+import { ExpenseForm } from './expense-form';
+
+/** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
+const session = vi.hoisted(() => ({ ending: new AbortController() }));
+vi.mock('@/features/auth', () => ({ useSession: () => ({ sessionSignal: () => session.ending.signal }) }));
+
+describe('the day of an expense', () => {
+  it('counts the day on the site’s clock', () => {
+    const lateEvening = new Date('2026-12-06T22:30:00Z'); // 23:30 in Tunis
+    expect(siteDay(lateEvening)).toBe('2026-12-06');
+    expect(siteDay(new Date('2026-12-06T23:30:00Z'))).toBe('2026-12-07');
+  });
+});
+
+const EXPENSE = {
+  id: 'e-1',
+  worksiteId: 'w-1',
+  type: ExpenseType.FUEL,
+  amount: 12_500,
+  spentOn: '2026-12-06',
+  label: null,
+  supplier: null,
+  paidFrom: ExpensePaidFrom.WORKSITE_CASH,
+  taskId: null,
+  taskLabel: null,
+  hasReceipt: true,
+  recordedById: 'u-1',
+  recordedByLabel: 'Amel',
+  cancelledAt: null,
+  cancelledByLabel: null,
+  cancelReason: null,
+  createdAt: '2026-12-06T10:00:00Z',
+};
+
+let api: MockAdapter;
+let keys = 0;
+beforeEach(() => {
+  session.ending = new AbortController();
+  keys = 0;
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${(keys += 1)}` as `${string}-${string}-${string}-${string}-${string}`);
+  setCurrency('TND');
+  api = new MockAdapter(apiClient);
+});
+afterEach(() => {
+  api.restore();
+  vi.restoreAllMocks();
+  cleanup();
+});
+
+const posted = () => api.history.post.filter((request) => request.url?.endsWith('/expenses')).map((request) => ({ url: request.url, body: JSON.parse(request.data as string) }));
+const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/files'));
+
+function fill(amount = '12,500', receipt?: File) {
+  fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.FUEL } });
+  fireEvent.change(screen.getByLabelText('Montant (DT)'), { target: { value: amount } });
+  if (receipt) {
+    fireEvent.change(screen.getByLabelText('Justificatif (photo ou PDF)'), { target: { files: [receipt] } });
+  }
+}
+const send = (name = 'Enregistrer la dépense') => fireEvent.click(screen.getByRole('button', { name }));
+const photo = (name = 'recu.jpg') => new File(['x'], name, { type: 'image/jpeg' });
+
+describe('entering an expense', () => {
+  it('says what amount it understood before anything is sent — and sends nothing it did not understand', async () => {
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    expect(screen.getByText(/Compris : 12,5/)).toBeTruthy();
+
+    fill('1 234');
+    send();
+    expect(await screen.findByText(/sans séparateur de milliers/)).toBeTruthy();
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('sends the receipt first, then the expense under its key — and says it is recorded', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+
+    expect(await screen.findByText(/Dépense de 12,5.* enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(1);
+    expect(posted()).toEqual([
+      {
+        url: '/worksites/w-1/expenses',
+        body: expect.objectContaining({ clientId: '00000000-0000-4000-8000-000000000001', amount: 12_500, type: ExpenseType.FUEL, receiptFileId: 'f-1' }),
+      },
+    ]);
+  });
+
+  it('sent again after no answer: the same key, the same worksite, the receipt not sent twice — even if the current worksite changed', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce();
+    api.onPost('/worksites/w-1/expenses').reply(200, EXPENSE);
+    const view = renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/Pas de réponse/)).toBeTruthy();
+
+    // The current worksite moved meanwhile: this entry stays the first one's.
+    view.rerender(<ExpenseForm worksiteId="w-2" worksiteName="RN8 sud" />);
+    expect(screen.getByText(/RN7 nord — gardé pour cette saisie/)).toBeTruthy();
+    send('Renvoyer');
+
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(1);
+    const sent = posted();
+    expect(sent.map(({ url }) => url)).toEqual(['/worksites/w-1/expenses', '/worksites/w-1/expenses']);
+    expect(sent[1]!.body.clientId).toBe(sent[0]!.body.clientId);
+    expect(sent[1]!.body.receiptFileId).toBe('f-1');
+  });
+
+  it('asks for another receipt when that one is another expense’s', async () => {
+    api.onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-1' }).onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-2' });
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken, message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/déjà joint à une autre dépense/)).toBeTruthy();
+
+    fill('12,500', photo('autre.jpg'));
+    send('Renvoyer');
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(2);
+    expect(posted()[1]!.body.receiptFileId).toBe('f-2');
+  });
+
+  it('says a key already used for other content — and « another expense » starts with a new key', async () => {
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: EXPENSE_ERRORS.clientIdTaken, message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    send();
+    expect(await screen.findByText(/déjà été enregistrée avec un autre contenu/)).toBeTruthy();
+    send('Renvoyer');
+    fireEvent.click(await screen.findByRole('button', { name: 'Une autre dépense' }));
+
+    fill('3');
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(3));
+    const keysSent = posted().map(({ body }) => body.clientId);
+    expect(keysSent[0]).toBe(keysSent[1]);
+    expect(keysSent[2]).not.toBe(keysSent[0]);
+  });
+
+  it('sends no expense when the session ends right after the photo went — a switch never carries it to the next account', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    // The switch lands in the window between the photo's answer and the expense:
+    // the photo is sent and answered, then the session ends.
+    const switchAfterPhoto = apiClient.interceptors.response.use((response) => {
+      if (response.config.url?.endsWith('/files')) {
+        session.ending.abort();
+      }
+      return response;
+    });
+    try {
+      renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+      fill('12,500', photo());
+      send();
+      await waitFor(() => expect(uploads()).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(posted()).toHaveLength(0);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      apiClient.interceptors.response.eject(switchAfterPhoto);
+    }
+  });
+
+  it('after a key already used, « start again » keeps what was typed and sends it under a new key', async () => {
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: EXPENSE_ERRORS.clientIdTaken, message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second!.body.clientId).not.toBe(first!.body.clientId);
+    expect(second!.body.amount).toBe(12_500);
+  });
+
+  it('frees the file field when its receipt was refused — the old file no longer shows', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken, message: 'x' }] });
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    const before = screen.getByLabelText('Justificatif (photo ou PDF)');
+    send();
+    await screen.findByText(/déjà joint à une autre dépense/);
+    const after = screen.getByLabelText('Justificatif (photo ou PDF)') as HTMLInputElement;
+    expect(after).not.toBe(before);
+    expect(after.files?.length ?? 0).toBe(0);
+    expect(after.disabled).toBe(false);
+  });
+
+  it('a receipt the API cannot attach (400) frees the field and sends the new one — the entry is never stuck on it', async () => {
+    api.onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-1' }).onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-2' });
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'receiptFileId', code: 'invalid', message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/ne peut pas être joint/)).toBeTruthy();
+    const field = screen.getByLabelText('Justificatif (photo ou PDF)') as HTMLInputElement;
+    expect(field.disabled).toBe(false);
+    expect(field.files?.length ?? 0).toBe(0);
+
+    fill('12,500', photo('autre.jpg'));
+    send('Renvoyer');
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(2);
+    expect(posted().map(({ body }) => body.receiptFileId)).toEqual(['f-1', 'f-2']);
+    expect(posted()[0]!.body.clientId).toBe(posted()[1]!.body.clientId);
+  });
+
+  it('holds what was sent once the answer is lost: nothing to change, no « start again » — only the same expense, under the same key', async () => {
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce().onPost('/worksites/w-1/expenses').replyOnce(201, EXPENSE);
+    const tasks = [{ id: 't-1', label: 'Terrassement' }];
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fill('12,500');
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+
+    for (const label of ['Nature', 'Montant (DT)', 'Payée le', 'Libellé', 'Fournisseur', 'Tâche']) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true);
+    }
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.matches(':disabled')).toBe(true);
+    }
+    expect(screen.queryByRole('button', { name: 'Recommencer avec une nouvelle saisie' })).toBeNull();
+
+    send('Renvoyer');
+    await screen.findByText(/enregistrée sur RN7 nord/);
+    const [first, second] = posted();
+    expect(second!.body).toEqual(first!.body);
+  });
+
+  it('after a refusal that says nothing was recorded, « start again » opens the fields and sends under a new key', async () => {
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'amount', code: 'invalid', message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+
+    const amount = screen.getByLabelText('Montant (DT)') as HTMLInputElement;
+    expect(amount.disabled).toBe(false);
+    fill('13');
+    send();
+    await screen.findByText(/enregistrée sur RN7 nord/);
+    const [first, second] = posted();
+    expect(second!.body.clientId).not.toBe(first!.body.clientId);
+    expect(second!.body.amount).toBe(13_000);
+  });
+
+  it('books it on a task of the worksite when one is chosen — on the general costs otherwise', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    const tasks = taskOptions([
+      { id: 't-1', level: 'lot' as never, label: 'Terrassement', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [
+        { id: 't-2', level: 'task' as never, label: 'Déblai', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] },
+      ] },
+    ]);
+    expect(tasks).toEqual([
+      { id: 't-1', label: 'Terrassement' },
+      { id: 't-2', label: 'Terrassement › Déblai' },
+    ]);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fill('12,500');
+    fireEvent.change(screen.getByLabelText('Tâche'), { target: { value: 't-2' } });
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Une autre dépense' }));
+    fill('3');
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted().map(({ body }) => body.taskId)).toEqual(['t-2', null]);
+  });
+});

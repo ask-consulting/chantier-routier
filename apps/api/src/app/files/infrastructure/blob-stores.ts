@@ -78,7 +78,8 @@ export class LocalBlobStore implements BlobStore {
 
   private pathOf(key: string): string {
     if (!isStorageKey(key)) {
-      throw new Error(`Not a storage key: ${key}`);
+      // Not the key itself: it holds the file's name.
+      throw new Error('Not a storage key');
     }
     return join(this.root, key);
   }

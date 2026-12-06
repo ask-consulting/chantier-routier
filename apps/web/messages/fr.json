@@ -937,42 +937,6 @@
     "again": "Publier autre chose",
     "offline": "Plus tard : sans réseau, la publication attendra dans le téléphone et partira au retour du réseau."
   },
-  "expense": {
-    "title": "Nouvelle dépense",
-    "demoNotice": "Exemple : la dépense n'est pas encore enregistrée.",
-    "amount": "Montant",
-    "whatFor": "C'est pour quoi ?",
-    "category": {
-      "fuel": "Carburant",
-      "materials": "Matières",
-      "rental": "Location",
-      "advance": "Avance ouvrier",
-      "repair": "Réparation",
-      "other": "Autre"
-    },
-    "worksite": "Chantier",
-    "paidFrom": "Payé avec",
-    "paid": {
-      "worksiteCash": "Caisse du chantier",
-      "company": "Compte de la société",
-      "ownPocket": "De ma poche"
-    },
-    "receipt": "Photo du reçu",
-    "receiptHint": "Plutôt qu'un reçu à recopier",
-    "receiptTaken": "Reçu photographié",
-    "take": "Prendre",
-    "retake": "Refaire",
-    "submit": "Enregistrer la dépense",
-    "error": {
-      "amount": "Indiquez un montant valide, par exemple 350 ou 350,500.",
-      "category": "Choisissez à quoi correspond la dépense.",
-      "worksite": "Choisissez le chantier."
-    },
-    "saved": "Dépense de {amount} enregistrée : {category}.",
-    "demoAfter": "C'est un exemple : elle ne comptera dans les coûts du chantier qu'une fois l'API branchée.",
-    "backToFeed": "Retour à l'accueil",
-    "another": "Ajouter une autre dépense"
-  },
   "notifications": {
     "title": "Notifications",
     "demoNotice": "Exemple : ces notifications sont fictives.",
@@ -1031,7 +995,9 @@
     "linear": "Avancement linéaire",
     "noAccess": "Accès refusé",
     "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur.",
-    "expenses": "Dépenses"
+    "expenses": "Dépenses",
+    "newExpense": "Nouvelle dépense",
+    "myExpenses": "Mes dépenses"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1637,12 +1603,47 @@
     "generalCosts": "Frais généraux du chantier",
     "recordedBy": "saisie par {name}",
     "cancelledBy": "par {name} : {reason}",
-    "receiptGone": "Justificatif introuvable"
+    "receiptGone": "Justificatif introuvable",
+    "emptyMineTitle": "Vous n’avez saisi aucune dépense sur ce chantier"
   },
   "expenses": {
     "errors": {
       "clientIdTaken": "Cette saisie a déjà été enregistrée avec un autre contenu.",
       "alreadyCancelled": "Cette dépense a déjà été annulée."
     }
+  },
+  "expenseEntry": {
+    "worksite": "Pour le chantier {name}",
+    "worksiteLocked": "Pour le chantier {name} — gardé pour cette saisie",
+    "type": "Nature",
+    "chooseType": "Choisir…",
+    "amount": "Montant (DT)",
+    "amountHint": "Par exemple 350 ou 12,500",
+    "amountRead": "Compris : {amount}",
+    "spentOn": "Payée le",
+    "label": "Libellé",
+    "supplier": "Fournisseur",
+    "paidFrom": "Payée avec",
+    "receipt": "Justificatif (photo ou PDF)",
+    "submit": "Enregistrer la dépense",
+    "retry": "Renvoyer",
+    "recorded": "Dépense de {amount} enregistrée sur {worksite} : {type}.",
+    "another": "Une autre dépense",
+    "errors": {
+      "type": "Choisissez la nature de la dépense.",
+      "amount": "Montant non compris : un nombre, avec au plus trois décimales après la virgule (350 ou 12,500), sans séparateur de milliers.",
+      "spentOn": "La date ne peut pas dépasser demain.",
+      "receiptFileId": "Ce justificatif ne peut pas être joint. Choisissez une photo ou un PDF.",
+      "receiptTaken": "Ce justificatif est déjà joint à une autre dépense. Choisissez-en un autre.",
+      "clientIdTaken": "Cette saisie a déjà été enregistrée avec un autre contenu. Commencez une autre dépense.",
+      "notYours": "Vous ne pouvez pas saisir de dépense sur ce chantier.",
+      "tooMany": "Trop d’envois. Réessayez dans un moment.",
+      "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
+      "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
+      "failed": "L’enregistrement a échoué. Renvoyez."
+    },
+    "restart": "Recommencer avec une nouvelle saisie",
+    "task": "Tâche",
+    "generalCosts": "Frais généraux du chantier"
   }
 }

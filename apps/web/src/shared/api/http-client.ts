@@ -60,7 +60,8 @@ const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invi
  * asked before them — a dead session must not stand between a person and the
  * invitation they opened.
  */
-const NO_BEARER = /^\/auth\/(login|demo|register|accept-invitation|invitation\/)/;
+// Anchored at both ends where a route is whole: a later `/auth/login-…` is not public by chance.
+const NO_BEARER = /^\/auth\/(?:(?:login|demo|register)$|accept-invitation(?:\/existing-account)?$|invitation\/)/;
 
 /** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
@@ -150,6 +151,8 @@ export interface ApiRequestConfig {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   data?: unknown;
   headers?: Record<string, string>;
+  /** Stops the call — a session ending here, say. */
+  signal?: AbortSignal;
 }
 
 /** A call to the Nest API, carrying the access token. */
@@ -159,6 +162,7 @@ export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): 
     method: config.method ?? 'GET',
     data: config.data,
     headers: config.headers,
+    signal: config.signal,
   });
   return response.data;
 }

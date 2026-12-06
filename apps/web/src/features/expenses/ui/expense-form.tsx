@@ -1,0 +1,290 @@
+'use client';
+
+import { useRef, useState, type FormEvent } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  EXPENSE_LABEL_MAX,
+  EXPENSE_PAID_FROM_LABELS,
+  EXPENSE_SUPPLIER_MAX,
+  EXPENSE_TYPE_LABELS,
+  ExpensePaidFrom,
+  ExpenseType,
+  parseExpenseAmount,
+  type IExpense,
+} from '@chantia/shared';
+import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { useSession } from '@/features/auth';
+import { formatAmount } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
+import { expenseKeys } from '../api/expense.queries';
+import { entryError, latestExpenseDay, RESTART_AFTER, siteDay, type TaskOption } from '../model/expense-entry';
+
+/**
+ * One try at recording an expense: its key, the worksite it is for, and the
+ * receipt once sent. Fixed at the first send — a retry after an answer lost
+ * goes under the same key, to the same worksite, with the same receipt.
+ */
+interface Attempt {
+  clientId: string;
+  worksiteId: string;
+  worksiteName: string;
+  receiptFileId: string | null;
+}
+
+/**
+ * Entering an expense of a worksite, on the API. The amount is read as written
+ * in Tunisia (« 12,500 »), and what is understood is shown before anything is
+ * sent. From the first send, the entry is held to its key and its worksite:
+ * sent again, the API gives back the expense recorded, never a second one.
+ * « Another expense » starts a new entry.
+ */
+export function ExpenseForm({
+  worksiteId,
+  worksiteName,
+  tasks = [],
+}: {
+  worksiteId: string;
+  worksiteName: string;
+  /** The worksite's tasks to book it on; none chosen, the worksite's general costs. */
+  tasks?: readonly TaskOption[];
+}) {
+  const t = useTranslations('expenseEntry');
+  const locale = useLocale() as Locale;
+  const queryClient = useQueryClient();
+  const { sessionSignal } = useSession();
+  const [type, setType] = useState<ExpenseType | ''>('');
+  const [amount, setAmount] = useState('');
+  const [spentOn, setSpentOn] = useState(() => siteDay(new Date()));
+  const [label, setLabel] = useState('');
+  const [supplier, setSupplier] = useState('');
+  const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>(ExpensePaidFrom.WORKSITE_CASH);
+  const [taskId, setTaskId] = useState('');
+  const [receipt, setReceipt] = useState<File | null>(null);
+  // Changed to empty the file field: a file input cannot be cleared through its value.
+  const [fileField, setFileField] = useState(0);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [recorded, setRecorded] = useState<IExpense | null>(null);
+  // Two submits in one frame: the state is not there yet, this is.
+  const sending = useRef(false);
+
+  const millimes = parseExpenseAmount(amount);
+  // From the first send, what was sent is held: an answer lost, the same key
+  // must carry the same content — changed, it would be refused as another
+  // expense's key, and « start again » would record a second one. Only
+  // « start again » and « another expense » free it.
+  const held = attempt !== null;
+  const latest = latestExpenseDay(new Date());
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending.current) {
+      return;
+    }
+    setFailure(null);
+    if (!type) {
+      setFailure('type');
+      return;
+    }
+    if (millimes === null) {
+      setFailure('amount');
+      return;
+    }
+    if (!spentOn || spentOn > latest) {
+      setFailure('spentOn');
+      return;
+    }
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null };
+    setAttempt(current);
+    sending.current = true;
+    setPending(true);
+    // This session's: a switch or a sign-out stops what it started here.
+    const signal = sessionSignal();
+    try {
+      // The receipt once: a retry does not send the photo again.
+      const receiptFileId = current.receiptFileId ?? (receipt ? await uploadReceipt(current.worksiteId, receipt, signal) : null);
+      if (signal.aborted) {
+        // The session ended while the photo went: no expense under the next one.
+        return;
+      }
+      if (receiptFileId !== current.receiptFileId) {
+        setAttempt({ ...current, receiptFileId });
+      }
+      const expense = await recordExpense(current.worksiteId, {
+        clientId: current.clientId,
+        type,
+        amount: millimes,
+        spentOn,
+        label: label.trim() || null,
+        supplier: supplier.trim() || null,
+        paidFrom,
+        taskId: taskId || null,
+        receiptFileId,
+      }, signal);
+      setRecorded(expense);
+      await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
+    } catch (error) {
+      if (signal.aborted) {
+        // Stopped by the session's end: nothing to say on a page about to leave.
+        return;
+      }
+      const key = entryError(error);
+      if (key === 'receiptTaken' || key === 'receiptFileId') {
+        // That photo is another expense's, or cannot be attached: the field is
+        // freed for another one, and the next send uploads it.
+        setReceipt(null);
+        setFileField((field) => field + 1);
+        setAttempt({ ...current, receiptFileId: null });
+      }
+      setFailure(key);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  };
+
+  /** After a refusal that says nothing was recorded: the same entry, under a new key, open to change. */
+  const restart = () => {
+    setAttempt(null);
+    setFailure(null);
+  };
+
+  const another = () => {
+    setType('');
+    setAmount('');
+    setSpentOn(siteDay(new Date()));
+    setLabel('');
+    setSupplier('');
+    setTaskId('');
+    setReceipt(null);
+    setFileField((field) => field + 1);
+    setAttempt(null);
+    setFailure(null);
+    setRecorded(null);
+  };
+
+  if (recorded) {
+    return (
+      <Card>
+        <CardBody className="flex flex-col gap-3">
+          <Alert tone="success">
+            {t('recorded', {
+              amount: formatAmount(recorded.amount, locale, 3),
+              type: EXPENSE_TYPE_LABELS[recorded.type][locale],
+              worksite: attempt?.worksiteName ?? worksiteName,
+            })}
+          </Alert>
+          <div>
+            <Button variant="primary" onClick={another}>
+              {t('another')}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardBody>
+        <form method="post" onSubmit={submit} className="flex flex-col gap-4">
+          {/* Held to the worksite of the first send: the same key never goes to another. */}
+          <p className="text-sm text-fg-muted">
+            {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
+          </p>
+          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure !== null && RESTART_AFTER.has(failure) && (
+            <div>
+              <Button variant="secondary" onClick={restart}>
+                {t('restart')}
+              </Button>
+            </div>
+          )}
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t('type')}
+            <select
+              value={type}
+              onChange={(event) => setType(event.target.value as ExpenseType)}
+              required
+              disabled={held}
+              className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+            >
+              <option value="" disabled>
+                {t('chooseType')}
+              </option>
+              {Object.values(ExpenseType).map((value) => (
+                <option key={value} value={value}>
+                  {EXPENSE_TYPE_LABELS[value][locale]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <Field
+            label={t('amount')}
+            inputMode="decimal"
+            autoComplete="off"
+            required
+            disabled={held}
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
+          />
+          <Field label={t('spentOn')} type="date" required disabled={held} max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
+          <Field label={t('label')} disabled={held} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
+          <Field label={t('supplier')} disabled={held} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
+
+          {tasks.length > 0 && (
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('task')}
+              <select
+                value={taskId}
+                disabled={held}
+                onChange={(event) => setTaskId(event.target.value)}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="">{t('generalCosts')}</option>
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <fieldset disabled={held} className="flex flex-col gap-1.5">
+            <legend className="mb-1 text-sm font-medium">{t('paidFrom')}</legend>
+            {Object.values(ExpensePaidFrom).map((value) => (
+              <label key={value} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="paidFrom" value={value} checked={paidFrom === value} onChange={() => setPaidFrom(value)} />
+                {EXPENSE_PAID_FROM_LABELS[value][locale]}
+              </label>
+            ))}
+          </fieldset>
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t('receipt')}
+            <input
+              key={fileField}
+              type="file"
+              accept="image/*,application/pdf"
+              // Once sent, the photo stays that entry's: no other one to pick.
+              disabled={attempt?.receiptFileId != null}
+              onChange={(event) => setReceipt(event.target.files?.[0] ?? null)}
+              className="text-sm font-normal"
+            />
+          </label>
+
+          <Button type="submit" variant="primary" loading={pending}>
+            {t(attempt ? 'retry' : 'submit')}
+          </Button>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}

@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
 import { RequestInvitationCodeCommand } from './request-invitation-code.command';
+import { reportError } from '@shared/error-tracking';
 
 /**
  * « Send me the code » on an invitation's page (#126). Answers at once, the
@@ -19,6 +20,7 @@ export class RequestInvitationCodeHandler implements ICommandHandler<RequestInvi
   async execute({ token }: RequestInvitationCodeCommand): Promise<void> {
     void this.issuer.sendCode(token).catch((error: unknown) => {
       this.logger.error(`Could not issue an invitation code: ${error instanceof Error ? error.name : 'unknown error'}`);
+      reportError(error, 'invitation-code');
     });
   }
 }

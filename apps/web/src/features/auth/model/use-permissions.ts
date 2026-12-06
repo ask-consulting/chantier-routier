@@ -74,8 +74,13 @@ export function useAccountTitle(roleLabel: string): string {
   return names.length > 0 ? names.join(' · ') : roleLabel;
 }
 
-export function useEveryPermission(permissions: readonly Permission[]): boolean {
+export function useEveryPermission(permissions: readonly Permission[], worksiteId?: string): boolean {
   const held = usePermissions();
+  const grant = useAccessGrant();
+  // On a worksite: held there — a right on another worksite is not this one's.
+  if (worksiteId !== undefined) {
+    return grant !== null && permissions.every((permission) => grantAllows(grant, permission, worksiteId));
+  }
   return permissions.every((permission) => held.includes(permission));
 }
 
