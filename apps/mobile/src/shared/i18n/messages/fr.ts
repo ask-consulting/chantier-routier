@@ -159,6 +159,7 @@ export const fr = {
     cancel: 'Annuler',
     saved: 'Avancement enregistré.',
     fromQuantities: 'Avancement calculé à partir des quantités du métré : il ne se saisit pas ici.',
+    fromCheck: 'L’avancement d’un contrôle suit son résultat : il ne se saisit pas ici.',
     errors: {
       fromQuantities: 'Cette tâche prend son avancement des quantités du métré : rien n’a été changé.',
       fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',
