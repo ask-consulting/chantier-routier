@@ -5,6 +5,7 @@ import MockAdapter from 'axios-mock-adapter';
 import * as SecureStore from 'expo-secure-store';
 import { apiClient, appUserAgent } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { setPendingWrites } from '@/shared/offline/outbox';
 import { MyDevicesScreen } from './my-devices-screen';
 
 const mockSignOut = jest.fn(async () => undefined);
@@ -37,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   api.restore();
+  setPendingWrites(0);
 });
 
 async function open(locale: 'fr' | 'ar' = 'fr') {
@@ -93,6 +95,18 @@ describe('my devices on the phone', () => {
     await fireEvent.press(screen.getByText('Oui, déconnecter'));
 
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+  });
+
+  it('says what is not sent yet would be lost, before this phone is signed out', async () => {
+    setPendingWrites(2);
+    api.onGet('/auth/sessions').reply(200, [here, laptop]);
+    await open();
+
+    await fireEvent.press(await screen.findByLabelText('Déconnecter Chantia mobile · Android'));
+    expect(screen.getByText(/2 saisies pas encore envoyées seront perdues/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Annuler'));
+    expect(api.history.delete).toHaveLength(0);
+    expect(mockSignOut).not.toHaveBeenCalled();
   });
 
   it('signs every other device out; a 429 has its own words; the list is read again after a failure', async () => {

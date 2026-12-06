@@ -115,6 +115,10 @@ export const fr = {
     signOutOthers: 'Déconnecter tous les autres appareils',
     confirmOneBody: '{device} devra se reconnecter. Il perd l’accès tout de suite.',
     confirmCurrentBody: 'Vous serez déconnecté de ce téléphone.',
+    confirmCurrentUnsent: {
+      one: 'Vous serez déconnecté de ce téléphone, et {count} saisie pas encore envoyée sera perdue. Attendez le réseau pour l’envoyer.',
+      other: 'Vous serez déconnecté de ce téléphone, et {count} saisies pas encore envoyées seront perdues. Attendez le réseau pour les envoyer.',
+    },
     confirmOthersBody: 'Tous vos autres appareils, dans toutes vos entreprises, devront se reconnecter. Ce téléphone reste connecté.',
     confirm: 'Oui, déconnecter',
     cancel: 'Annuler',

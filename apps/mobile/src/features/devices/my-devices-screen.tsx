@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { usePendingWrites } from '@/shared/offline/outbox';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
@@ -24,6 +25,8 @@ export function MyDevicesScreen() {
   const { t, relativeTime } = useI18n();
   const colors = useColors();
   const { signOut } = useSession();
+  // Signing this phone out loses what is not sent yet: said before, as the menu does.
+  const unsent = usePendingWrites();
   const queryClient = useQueryClient();
   const devices = useQuery({ queryKey: MY_DEVICES_KEY, queryFn: fetchDevices });
   const [asked, setAsked] = useState<Asked>(null);
@@ -43,7 +46,8 @@ export function MyDevicesScreen() {
     }
     return client ?? system ?? t('devices.unknown');
   };
-  const ago = (iso: string) => relativeTime((Date.now() - new Date(iso).getTime()) / 60_000);
+  // Counted from when the list was read: what it says was true then.
+  const ago = (iso: string) => relativeTime((devices.dataUpdatedAt - new Date(iso).getTime()) / 60_000);
 
   const confirm = async () => {
     const what = asked;
@@ -107,7 +111,11 @@ export function MyDevicesScreen() {
                 {t('devices.since', { when: ago(device.since) })} · {t('devices.lastActive', { when: ago(device.lastActiveAt) })}
               </AppText>
               {asked?.kind === 'one' && asked.id === device.id ? (
-                confirmation(device.current ? t('devices.confirmCurrentBody') : t('devices.confirmOneBody', { device: name(device) }))
+                confirmation(device.current
+                    ? unsent > 0
+                      ? t('devices.confirmCurrentUnsent', { count: unsent })
+                      : t('devices.confirmCurrentBody')
+                     : t('devices.confirmOneBody', { device: name(device) }))
               ) : (
                 <Button variant="secondary" accessibilityLabel={t('devices.signOutNamed', { device: name(device) })} onPress={() => setAsked({ kind: 'one', id: device.id })}>
                   {t('devices.signOutOne')}
