@@ -124,6 +124,7 @@ export type WorksiteResource =
   | 'purchaseOrder'
   | 'delivery'
   | 'expense'
+  | 'journalEntry'
   | 'contractItem'
   | 'taskContractItem'
   | 'quantityEntry'

@@ -7,6 +7,8 @@ import { ClaimedFileKind, FileRepositoryPort, StoredFileRecord } from '../domain
 /** What claiming means, per kind: the row that points at the file. */
 const UNCLAIMED: Record<ClaimedFileKind, Prisma.StoredFileWhereInput> = {
   expense_receipt: { expense: { is: null } },
+  // No note's photo row points at it — the NO ACTION key would refuse the delete otherwise.
+  journal_photo: { journalPhoto: { is: null } },
 };
 
 type Row = {
