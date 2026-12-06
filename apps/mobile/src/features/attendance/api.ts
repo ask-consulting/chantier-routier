@@ -25,8 +25,9 @@ export async function recordAttendance(
   date: string,
   workerId: string,
   body: IRecordAttendance,
+  signal?: AbortSignal,
 ): Promise<IAttendanceDay> {
-  return (await apiClient.put<IAttendanceDay>(`${dayPath(worksiteId, date)}/workers/${encodeURIComponent(workerId)}`, body)).data;
+  return (await apiClient.put<IAttendanceDay>(`${dayPath(worksiteId, date)}/workers/${encodeURIComponent(workerId)}`, body, { signal })).data;
 }
 
 /** The day validated: whoever was not tapped is recorded absent, then the day is locked. */
