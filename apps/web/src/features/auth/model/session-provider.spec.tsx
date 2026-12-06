@@ -1,6 +1,7 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@/shared/api/http-client';
+import MockAdapter from 'axios-mock-adapter';
+import { ApiError, apiClient } from '@/shared/api/http-client';
 import { SessionProvider, useSession } from './session-provider';
 
 const authApi = vi.hoisted(() => ({
@@ -87,5 +88,30 @@ describe('signing out', () => {
     expect(authApi.refreshSession).not.toHaveBeenCalled();
     expect(authApi.signOut).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('ends an expired session here without navigating — the guard of the page sends to /login, with no notice', async () => {
+    const api = new MockAdapter(apiClient);
+    try {
+      render(
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>,
+      );
+      await waitFor(() => expect(session?.user).not.toBeNull());
+
+      // A request meets a 401, and the renewal it asks for is refused: the session is over.
+      api.onGet('/me/access').reply(401, {});
+      authApi.refreshSession.mockRejectedValueOnce(new ApiError(401, 'over'));
+      await act(async () => {
+        await apiClient.get('/me/access').catch(() => undefined);
+      });
+
+      await waitFor(() => expect(session?.user).toBeNull());
+      expect(assign).not.toHaveBeenCalled();
+      expect(authApi.signOut).not.toHaveBeenCalled();
+    } finally {
+      api.restore();
+    }
   });
 });

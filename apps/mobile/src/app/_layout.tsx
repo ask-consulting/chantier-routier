@@ -8,6 +8,7 @@ import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
 import { queryClient } from '@/shared/api/query-client';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
 import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
@@ -106,7 +107,8 @@ function Screens() {
     <>
       {/* The direction did not take after its one reload: said, never a reload loop. */}
       {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
-      {/* Receptions given up past seven days: a lost proof, said on every screen until read. */}
+      {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
+      {signedIn && <DroppedTapsBanner />}
       {signedIn && <DroppedReceptionsBanner />}
       {signedIn && <DroppedExpensesBanner />}
       {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
