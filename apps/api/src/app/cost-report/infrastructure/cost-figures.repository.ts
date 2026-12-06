@@ -58,12 +58,13 @@ export class CostFiguresRepository implements CostFiguresPort {
   }
 
   async gaps(worksiteId: string): Promise<IFigureGaps> {
-    const [unvalidatedDays, unassignedDays, unassignedExpenses] = await Promise.all([
-      this.prisma.timesheet.count({ where: { worksiteId, validatedAt: null } }),
+    const [unvalidated, unassignedDays, unassignedExpenses] = await Promise.all([
+      // Dates, not lines: a date of twelve workers left unvalidated is one date to validate.
+      this.prisma.timesheet.findMany({ where: { worksiteId, validatedAt: null }, distinct: ['date'], select: { date: true } }),
       // A day worked on no task: its cost goes to the « unassigned » line.
       this.prisma.timesheet.count({ where: { worksiteId, present: true, taskId: null } }),
       this.prisma.expense.count({ where: { worksiteId, cancelledAt: null, taskId: null } }),
     ]);
-    return { unvalidatedDays, unassignedDays, unassignedExpenses };
+    return { unvalidatedDays: unvalidated.length, unassignedDays, unassignedExpenses };
   }
 }

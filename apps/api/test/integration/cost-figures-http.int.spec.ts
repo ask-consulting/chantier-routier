@@ -210,6 +210,20 @@ describe('the figures of a worksite, through HTTP', () => {
     expect(figures.materials!.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: c.gravelId, label: null }]);
   });
 
+  it('counts twelve workers left unvalidated on one date as one date to validate — and twelve worker-days on no task', async () => {
+    const c = await aCompany();
+    const worksite = await h.base.worksite.findUniqueOrThrow({ where: { id: c.first.id }, select: { organizationId: true } });
+    for (let index = 0; index < 12; index += 1) {
+      const worker = await h.base.worker.create({ data: { organizationId: worksite.organizationId, name: `Ouvrier ${index}` } });
+      await h.base.timesheet.create({
+        data: { organizationId: worksite.organizationId, worksiteId: c.first.id, workerId: worker.id, date: new Date('2026-01-25T00:00:00Z'), hoursWorked: 8, present: true, payMode: 'day', rate: 50_000n },
+      });
+    }
+    const figures = (await get(c.reader, c.first.id)).json() as IWorksiteFigures;
+    // The seed's unvalidated date, and this one.
+    expect(figures.gaps).toEqual({ unvalidatedDays: 2, unassignedDays: 13, unassignedExpenses: 1 });
+  });
+
   it('answers another company’s worksite, or one out of scope, exactly as nothing', async () => {
     const mine = await aCompany();
     const theirs = await aCompany();
