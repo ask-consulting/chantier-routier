@@ -77,9 +77,24 @@ describe('scrubText', () => {
     ['call 98123456', 'call [tel]'],
     ['120 millimes and 4500 TND', '# millimes and # TND'],
     ['12 workers', '12 workers'],
+    // Eastern Arabic digits, as typed on a phone set to Arabic: masked the same.
+    ['اتصل ب ٩٨ ١٢ ٣٤ ٥٦', 'اتصل ب [tel]'],
+    ['٩٨١٢٣٤٥٦', '[tel]'],
+    ['١٢٠ دينار', '# دينار'],
+    ['۱۲۰۰ تومان', '# تومان'],
+    ['١٢ عاملا', '١٢ عاملا'],
     ['PrismaClientKnownRequestError in WorksiteRepository', 'PrismaClientKnownRequestError in WorksiteRepository'],
   ])('masks %s', (input, output) => {
     expect(scrubText(input)).toBe(output);
+  });
+
+  it('masks in a time that grows with the text at most — a long message never holds the event loop', () => {
+    for (const long of ['x'.repeat(100_000), 'a.'.repeat(50_000), 'a@'.repeat(50_000), '@'.repeat(100_000), 'a:/'.repeat(30_000), '1 '.repeat(50_000), 'x'.repeat(1_000_000)]) {
+      const started = Date.now();
+      scrubText(long);
+      scrubUrl(`https://h/${long}`);
+      expect(Date.now() - started).toBeLessThan(50);
+    }
   });
 
   it('cuts a long text', () => {

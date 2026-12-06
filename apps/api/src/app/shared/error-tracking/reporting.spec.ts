@@ -6,6 +6,7 @@ import * as Sentry from '@sentry/nestjs';
 import { IsInt } from 'class-validator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DomainException } from '../domain/domain.exception';
+import { DomainExceptionFilter } from '../presentation/domain-exception.filter';
 import { errorTrackingOptions, reportError } from './error-tracking';
 import { ReportingExceptionFilter } from './reporting-exception.filter';
 
@@ -58,7 +59,7 @@ class Routes {
 
   @Get('taken')
   taken(): never {
-    throw new Taken('taken');
+    throw new Taken('taken', [{ field: 'name', code: 'worksites.errors.nameTaken', message: 'taken' }]);
   }
 }
 
@@ -149,5 +150,66 @@ describe('error reports, end to end', () => {
     const [event] = events();
     expect(event).toMatchObject({ tags: { task: 'daily-purge' } });
     expect(leaks(event)).toEqual([]);
+  });
+});
+
+describe('the answers, unchanged by the reporting filter', () => {
+  /** The same routes behind the filter as it was (business errors only) and as it is. */
+  const build = async (filter: 'before' | 'now') => {
+    const moduleRef = await Test.createTestingModule({ imports: [TestModule] }).compile();
+    const built = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { logger: false });
+    built.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+    built.useGlobalFilters(filter === 'before' ? new DomainExceptionFilter() : new ReportingExceptionFilter(built.getHttpAdapter()));
+    await built.init();
+    await built.getHttpAdapter().getInstance().ready();
+    return built;
+  };
+  const CALLS = [
+    { method: 'GET', url: '/taken' },
+    { method: 'POST', url: '/validated', payload: { amount: 'many' } },
+    { method: 'POST', url: '/validated', payload: { amount: 1, extra: true } },
+    { method: 'POST', url: `/boom/${ID}` },
+    { method: 'POST', url: '/prisma' },
+    { method: 'GET', url: '/throttled' },
+    { method: 'GET', url: '/nowhere' },
+  ] as const;
+
+  it('gives every answer — status, type and body — byte for byte as before', async () => {
+    const before = await build('before');
+    const now = await build('now');
+    try {
+      for (const call of CALLS) {
+        const [was, is] = await Promise.all([before.inject(call), now.inject(call)]);
+        expect({ url: call.url, status: is.statusCode, type: is.headers['content-type'], body: is.body }).toEqual({
+          url: call.url,
+          status: was.statusCode,
+          type: was.headers['content-type'],
+          body: was.body,
+        });
+      }
+    } finally {
+      await before.close();
+      await now.close();
+    }
+  });
+
+  it('says them as the clients read them: 409 with its codes, 400 with the pipe’s messages, 500 with nothing of the error', async () => {
+    const now = await build('now');
+    try {
+      expect((await now.inject({ method: 'GET', url: '/taken' })).json()).toEqual({
+        message: 'taken',
+        errors: [{ field: 'name', code: 'worksites.errors.nameTaken', message: 'taken' }],
+        error: 'Conflict',
+        statusCode: 409,
+      });
+      expect((await now.inject({ method: 'POST', url: '/validated', payload: { amount: 'many' } })).json()).toEqual({
+        message: ['amount must be an integer number'],
+        error: 'Bad Request',
+        statusCode: 400,
+      });
+      expect((await now.inject({ method: 'POST', url: `/boom/${ID}` })).json()).toEqual({ statusCode: 500, message: 'Internal server error' });
+    } finally {
+      await now.close();
+    }
   });
 });

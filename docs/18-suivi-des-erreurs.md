@@ -50,9 +50,11 @@ C'est une fonction pure, sans dépendre du SDK, appelée par `beforeSend`. L'API
   - adresse e-mail → `[email]` ;
   - UUID → `[id]` ;
   - jeton (suite de 20 caractères ou plus en base64 ou hexadécimal) → `[jeton]` ;
-  - téléphone, c'est-à-dire toute suite de 6 chiffres ou plus, même séparés par espace, point, tiret ou précédés de `+` → `[tel]` ;
+  - téléphone, c'est-à-dire toute suite de 6 chiffres ou plus, même séparés par espace, point, tiret ou précédés de `+` → `[tel]`. Les chiffres de toute écriture comptent (`\p{Nd}`), arabes orientaux compris : « ٩٨ ١٢ ٣٤ ٥٦ » ;
   - toute autre suite de 3 chiffres ou plus (montants, matricules, dates) → `#` ;
   - texte coupé à 500 caractères.
+
+  **Le texte est d'abord coupé à 2 000 caractères, avant les masques**, et chaque expression est linéaire (fenêtres bornées, aucune répétition non bornée reprise à chaque position). `beforeSend` tourne dans la boucle d'événements : un message de 200 000 caractères ne doit pas geler l'API. Un test fait passer 100 000 caractères, et des formes piégées, en moins de 50 ms ; le pire cas mesuré est 3,5 ms.
 - **Erreurs Prisma**, toutes (`P2002`, `P2010`…) : on ne garde que leur code et leur modèle. Leurs messages reprennent le détail Postgres, par exemple « Key (name)=(Chantier X) ».
 
 ## Règle de code : un message d'erreur n'interpole jamais une donnée saisie

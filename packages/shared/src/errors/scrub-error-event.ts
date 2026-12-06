@@ -28,18 +28,33 @@ const DEFAULT_TAGS = ['status', 'task'];
 const CONTEXTS = ['runtime', 'os'] as const;
 const FRAME_FIELDS = ['filename', 'function', 'module', 'lineno', 'colno', 'in_app'] as const;
 
-const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
-const EMAIL = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[a-z]{2,}/gi;
+/**
+ * What is read of a text before masking it: a little more than what is kept,
+ * so a mask is not cut in half — and never the whole of a long one. The masks
+ * run in the event loop: on 200 000 characters, an unbounded one would hold
+ * the API for seconds.
+ */
+const READ_MAX = 4 * SCRUBBED_TEXT_MAX;
+
+// Every expression is linear: no unbounded run that a failed match would
+// scan again from each next position.
+const URL = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"'<>`]+/gi;
+/** A local part of 64 at most, an `@`, a domain of 253 at most: a failed try scans a bounded window. */
+const EMAIL = /[^\s@"'<>(),;:]{1,64}@[^\s@"'<>(),;:]{1,253}/g;
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 /** Twenty or more characters of base64 or hex, with a digit and a letter in them: a token, a key, a signature. */
 const TOKEN = /(?<![A-Za-z0-9+/_=-])(?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{20,}/g;
-/** Six digits or more, apart or not by a space, a dot, a dash, after a `+` or not: a phone. */
-const PHONE = /\+?\d(?:[\s.-]?\d){5,}/g;
-const DIGITS = /\d{3,}/g;
+/**
+ * Six digits or more, apart or not by a space, a dot, a dash, after a `+` or
+ * not: a phone. Digits of any script (`\p{Nd}`): « ٩٨ ١٢ ٣٤ ٥٦ » is one too.
+ */
+const PHONE = /\+?\p{Nd}(?:[\s.-]?\p{Nd}){5,}/gu;
+const DIGITS = /\p{Nd}{3,}/gu;
 
 /** A text with what may be someone's data masked, in this order, then cut. */
 export function scrubText(text: string): string {
   return text
+    .slice(0, READ_MAX)
     .replace(URL, '[url]')
     .replace(EMAIL, '[email]')
     .replace(UUID, '[id]')
@@ -55,7 +70,7 @@ const isRoute = (value: unknown): value is string => typeof value === 'string' &
 
 /** An address reduced to its path, with no query nor fragment (an invitation's token is in the `#`), its ids and numbers masked. */
 export function scrubUrl(url: string): string {
-  const path = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/)[0] ?? '';
+  const path = url.slice(0, READ_MAX).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/)[0] ?? '';
   return path
     .split('/')
     .map((segment) => (segment === '' ? '' : scrubText(decodeSafely(segment))))
