@@ -8,6 +8,7 @@ import {
   ChecklistIcon,
   CostIcon,
   ExpenseIcon,
+  JournalIcon,
   HomeIcon,
   LinearIcon,
   MaterialIcon,
@@ -43,6 +44,7 @@ export const NAV = [
   { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ },
   { href: '/purchases', key: 'purchases', Icon: PurchaseIcon, permission: Permission.PURCHASE_READ },
   { href: '/expenses', key: 'expenses', Icon: ExpenseIcon, permission: Permission.EXPENSE_READ },
+  { href: '/journal', key: 'journal', Icon: JournalIcon, permission: Permission.JOURNAL_READ },
   { href: '/contract', key: 'contract', Icon: ChecklistIcon, permission: Permission.CONTRACT_READ },
   { href: '/measurements', key: 'measurements', Icon: MeasurementIcon, permission: Permission.MEASUREMENT_READ },
   // The schedule's items along the road: the worksite and its schedule both read.
