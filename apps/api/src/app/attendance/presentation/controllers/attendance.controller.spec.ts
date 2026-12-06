@@ -1,15 +1,16 @@
 import { BadRequestException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserRole, baseGrant } from '@chantia/shared';
+import { UserRole, baseGrant, monthOf } from '@chantia/shared';
 import type { AuthenticatedUser } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
+  GetWorkerAttendanceMonthQuery,
   RecordAttendanceCommand,
   ValidateAttendanceDayCommand,
 } from '../../application/attendance.messages';
-import { ParseDayPipe } from '../dto/attendance.dto';
-import { AttendanceController } from './attendance.controller';
+import { ParseDayPipe, ParseMonthPipe } from '../dto/attendance.dto';
+import { AttendanceController, WorkerAttendanceController } from './attendance.controller';
 
 const user = (role: UserRole): AuthenticatedUser => ({
   id: 'u',
@@ -81,6 +82,48 @@ describe('ParseDayPipe', () => {
 
   it('refuses what is not a day, or a day that does not exist', () => {
     for (const value of ['20-11-2026', '2026-11-20T00:00', '2026-02-31', '2026-13-01', 'today']) {
+      expect(() => pipe.transform(value)).toThrow(BadRequestException);
+    }
+  });
+});
+
+describe('the route of a worker’s month', () => {
+  const query = vi.fn();
+  const controller = new WorkerAttendanceController({ execute: query } as unknown as QueryBus);
+  const caller = (role: UserRole, external = false): AuthenticatedUser => ({
+    id: 'u',
+    organizationId: 'org',
+    role,
+    grant: baseGrant(role, ['ws']),
+    external,
+    externalRole: null,
+    email: 'x@chantia.test',
+  });
+  const withPay = async (user: AuthenticatedUser) => {
+    query.mockReset();
+    await controller.find(user, user.external, 'ws', 'w', '2026-12');
+    return (query.mock.calls[0]?.[0] as GetWorkerAttendanceMonthQuery).withPay;
+  };
+
+  it('asks for the amounts only for who sees pay on that worksite, and never for an outside party', async () => {
+    expect(await withPay(caller(UserRole.SITE_MANAGER))).toBe(true);
+    expect(await withPay(caller(UserRole.ADMIN))).toBe(true);
+    expect(await withPay(caller(UserRole.FOREMAN))).toBe(false);
+    expect(await withPay(caller(UserRole.SITE_MANAGER, true))).toBe(false);
+  });
+});
+
+describe('ParseMonthPipe', () => {
+  const pipe = new ParseMonthPipe();
+
+  it('takes a month of the calendar, and the current month on the site’s clock when left out', () => {
+    expect(pipe.transform('2026-11')).toBe('2026-11');
+    expect(pipe.transform(undefined)).toBe(monthOf(new Date()));
+    expect(pipe.transform('')).toBe(monthOf(new Date()));
+  });
+
+  it('refuses anything else: 400, never a query', () => {
+    for (const value of ['2026-13', '2026-1', '1999-12', '2101-01', '2026-11-20', 'décembre', '2026-12; drop']) {
       expect(() => pipe.transform(value)).toThrow(BadRequestException);
     }
   });

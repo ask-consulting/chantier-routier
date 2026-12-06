@@ -1,4 +1,4 @@
-import { Locale, missingKeys } from '@chantia/shared';
+import { isPlural, Locale, missingKeys, PLURAL_FORMS, type Messages } from '@chantia/shared';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Text } from 'react-native';
@@ -34,6 +34,22 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('the phone’s messages', () => {
   // Fails the CI when a key is in one language and not the other.
+  it('give every plural all the forms its language uses — six in Arabic, one and other in French', () => {
+    const plurals = (messages: Messages, prefix = ''): [string, Record<string, string>][] =>
+      Object.entries(messages).flatMap(([key, value]) =>
+        typeof value === 'string' ? [] : isPlural(value) ? [[`${prefix}${key}`, value]] : plurals(value, `${prefix}${key}.`),
+      );
+    const arabic = plurals(ar);
+    const french = plurals(fr);
+    expect(arabic.length).toBeGreaterThan(0);
+    for (const [key, forms] of arabic) {
+      expect([key, Object.keys(forms).sort()]).toEqual([key, [...PLURAL_FORMS].sort()]);
+    }
+    for (const [key, forms] of french) {
+      expect([key, Object.keys(forms).sort()]).toEqual([key, ['one', 'other']]);
+    }
+  });
+
   it('say the same keys in French and in Arabic', () => {
     expect(missingKeys(fr, ar)).toEqual({ onlyInFirst: [], onlyInSecond: [] });
   });
@@ -139,6 +155,15 @@ describe('plurals and formats', () => {
       delete fr.test;
       delete ar.test;
     }
+  });
+
+  it('says the unread notifications with the right plural, in both languages', () => {
+    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 1 })).toBe('Notifications, 1 nouvelle');
+    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 3 })).toBe('Notifications, 3 nouvelles');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، إشعاران جديدان');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جديدة');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 11 })).toBe('الإشعارات، 11 إشعارا جديدا');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 100 })).toBe('الإشعارات، 100 إشعار جديد');
   });
 
   it('formats amounts and times in the language — Latin digits in both', () => {

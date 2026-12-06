@@ -122,21 +122,21 @@ function Screens() {
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
-          <Stack.Screen name="invitation" options={{ title: 'Invitation', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="invitation" options={{ title: t('screens.invitation'), headerBackTitle: t('screens.back') }} />
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
-          <Stack.Screen name="publish" options={{ title: 'Nouvelle publication', headerBackTitle: 'Retour' }} />
-          <Stack.Screen name="expense" options={{ title: 'Nouvelle dépense', headerBackTitle: 'Retour' }} />
-          <Stack.Screen name="delivery" options={{ title: 'Réception', headerBackTitle: 'Retour' }} />
-          <Stack.Screen name="posts/[id]" options={{ title: 'Commentaires', headerBackTitle: 'Retour' }} />
-          <Stack.Screen name="notifications" options={{ title: 'Notifications', headerBackTitle: 'Retour' }} />
-          <Stack.Screen name="team/[id]" options={{ title: 'Fiche ouvrier', headerBackTitle: 'Équipe' }} />
+          <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
           <Stack.Screen
             name="compose"
             options={{
-              title: 'Ajouter',
+              title: t('screens.add'),
               presentation: 'formSheet',
               sheetAllowedDetents: [0.6],
               sheetGrabberVisible: true,
