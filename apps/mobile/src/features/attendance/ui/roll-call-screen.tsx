@@ -1,6 +1,6 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
-import { CircleCheck, CloudOff, Lock } from 'lucide-react-native';
+import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -284,6 +284,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         const task = entry.tasks.find((candidate) => candidate.id === taskId);
         return (
           <View key={entry.workerId} style={{ gap: space.xs }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <Pressable
               accessibilityRole={editable ? 'button' : undefined}
               accessibilityLabel={`${entry.workerName}, ${state}${sending ? ', en attente d’envoi' : ''}`}
@@ -292,6 +293,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               onPress={() => tap(entry)}
               style={[
                 styles.row,
+                { flex: 1 },
                 {
                   borderColor: here === true ? colors.success : colors.border,
                   backgroundColor: here === true ? colors.successSubtle : colors.surfaceRaised,
@@ -320,6 +322,17 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
                 </AppText>
               </View>
             </Pressable>
+            {/* The worker's month: opened beside the row, so that it never records anything. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Fiche de ${entry.workerName}`}
+              hitSlop={8}
+              onPress={() => router.push({ pathname: '/team/[id]', params: { id: entry.workerId, worksite: worksite.id } })}
+              style={styles.sheet}
+            >
+              <ChevronRight size={22} color={colors.fgMuted} />
+            </Pressable>
+            </View>
             {/* Several tasks that day: the foreman says which one the day is costed on. */}
             {here === true && !locked && canRecord && entry.tasks.length > 1 ? (
               <View style={styles.choices} accessibilityLabel={`Tâche de ${entry.workerName}`}>
@@ -461,6 +474,7 @@ function CorrectionDialog({
 }
 
 const styles = StyleSheet.create({
+  sheet: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   card: { padding: space.lg, gap: space.md },
   between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
