@@ -1684,7 +1684,9 @@
     "today": "Aujourd’hui",
     "earlier": "Jours précédents",
     "later": "Jours suivants",
-    "span": "Du {from} au {to}"
+    "span": "Du {from} au {to}",
+    "todayTitle": "Journal du jour",
+    "openToday": "Ouvrir la page du jour"
   },
   "journalNote": {
     "title": "Ajouter une note",

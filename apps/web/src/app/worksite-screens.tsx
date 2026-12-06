@@ -18,7 +18,7 @@ import {
   currentPhaseIndex,
 } from '@/features/my-worksites';
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
-import { WorksiteJournal } from '@/features/journal';
+import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
@@ -70,7 +70,19 @@ function Section({ title, name, children }: { title: string; name: string; child
 }
 
 export function HomeScreen() {
-  return <CurrentWorksite>{(worksite) => <WorksiteHome worksite={worksite} />}</CurrentWorksite>;
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <div className="flex flex-col gap-5">
+          {/* Today's journal, a tap away — for one who reads this worksite's journal. */}
+          <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+            <JournalTodayCard worksiteId={worksite.id} />
+          </Can>
+          <WorksiteHome worksite={worksite} />
+        </div>
+      )}
+    </CurrentWorksite>
+  );
 }
 
 export function PlanningScreen() {

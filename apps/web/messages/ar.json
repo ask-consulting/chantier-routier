@@ -1684,7 +1684,9 @@
     "today": "اليوم",
     "earlier": "الأيام اللي قبل",
     "later": "الأيام اللي بعد",
-    "span": "من {from} إلى {to}"
+    "span": "من {from} إلى {to}",
+    "todayTitle": "كرّاس اليوم",
+    "openToday": "افتح صفحة اليوم"
   },
   "journalNote": {
     "title": "زيد ملاحظة",
