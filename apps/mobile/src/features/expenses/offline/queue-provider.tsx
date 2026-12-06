@@ -11,7 +11,7 @@ import { recordExpense, uploadReceipt } from '../api';
 import { bodyOf, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
-export type NewExpense = Omit<QueuedExpense, 'withPhoto' | 'fileId' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
+export type NewExpense = Omit<QueuedExpense, 'withPhoto' | 'fileId' | 'photoLost' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
 
 interface QueueValue {
   /** The account's expenses not yet taken by the API: waiting, or refused. */
@@ -25,6 +25,10 @@ interface QueueValue {
   discard(key: string): void;
   /** Its key named another entry at the API: sent again as a new one, under a new key, its receipt with it. */
   restart(key: string): Promise<void>;
+  /** A new photo for one whose photo was lost. */
+  retakePhoto(key: string, uri: string): Promise<void>;
+  /** Sends one whose photo was lost without it, as the person chose. */
+  sendWithoutPhoto(key: string): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -99,10 +103,23 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         }
         try {
           let fileId = next.fileId ?? null;
-          if (next.withPhoto && !fileId && hasPhoto(owner, next.key, SHELF)) {
+          if (next.withPhoto && !fileId) {
+            // Never sent without its receipt unless the person said so.
+            if (!hasPhoto(owner, next.key, SHELF)) {
+              await update(owner, next.key, (expense) => ({ ...expense, photoLost: true }));
+              continue;
+            }
             fileId = await uploadReceipt(next.worksiteId, { uri: photoUri(owner, next.key, SHELF), name: `${next.key}.jpg` }, ticket.signal);
             const sentFile = fileId;
             await update(owner, next.key, (expense) => ({ ...expense, fileId: sentFile }));
+          }
+          // The receipt took its time: the account may have been left, or the
+          // expense given up meanwhile. Neither is recorded.
+          if (current.current.accountId !== owner || !stillOpen(ticket)) {
+            break;
+          }
+          if (!current.current.expenses.some((expense) => expense.key === next.key)) {
+            continue;
           }
           await recordExpense(next.worksiteId, bodyOf(next, fileId), ticket.signal);
           forgetPhoto(owner, next.key, SHELF);
@@ -114,7 +131,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           if (!stillOpen(ticket)) {
             break;
           }
-          const outcome = outcomeOf(error);
+          const outcome = outcomeOf(error, next.attempts);
           if (outcome.kind === 'session') {
             break;
           }
@@ -174,7 +191,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     return () => listener.remove();
   }, [flush]);
   useEffect(() => {
-    const waits = expenses.filter((expense) => expense.refused === undefined && expense.attempts > 0).map((expense) => expense.nextTryAt);
+    const waits = expenses.filter((expense) => expense.refused === undefined && !expense.photoLost && expense.attempts > 0).map((expense) => expense.nextTryAt);
     if (waits.length === 0) {
       return;
     }
@@ -223,6 +240,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         await keepPhoto(owner, fresh, photoUri(owner, key, SHELF), SHELF);
       }
       const now = Date.now();
+      // Its receipt stays: refused for its key, the first send attached it to nothing.
       const { refused: _refused, ...rest } = old;
       await commit(
         owner,
@@ -233,6 +251,31 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [commit, flush],
   );
 
+  const retakePhoto = useCallback(
+    async (key: string, uri: string) => {
+      const owner = current.current.accountId;
+      if (!owner) {
+        return;
+      }
+      await keepPhoto(owner, key, uri, SHELF);
+      const now = Date.now();
+      await update(owner, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: true, attempts: 0, nextTryAt: now }));
+      void flush();
+    },
+    [flush, update],
+  );
+
+  const sendWithoutPhoto = useCallback(
+    (key: string) => {
+      const owner = current.current.accountId;
+      if (owner) {
+        const now = Date.now();
+        void update(owner, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: false, attempts: 0, nextTryAt: now })).then(() => flush());
+      }
+    },
+    [flush, update],
+  );
+
   const acknowledgeDropped = useCallback(() => {
     setDropped(0);
     if (current.current.accountId) {
@@ -241,8 +284,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   }, []);
 
   const value = useMemo<QueueValue>(
-    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart }),
-    [expenses, dropped, acknowledgeDropped, record, discard, restart],
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

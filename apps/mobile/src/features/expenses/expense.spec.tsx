@@ -20,7 +20,7 @@ import { ExpenseScreen } from './ui/expense-screen';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 let mockKeys = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${(mockKeys += 1)}` }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -111,7 +111,7 @@ async function networkBack() {
   await act(async () => goOnline());
 }
 const keptOnPhone = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
-const RECEIPT = /^file:\/\/\/caches\/chantia-photos\/u1\/expenses-key-\d+\.jpg$/;
+const RECEIPT = /^file:\/\/\/caches\/chantia-photos\/u1\/expenses-[0-9a-f-]{36}\.jpg$/;
 
 let queries: QueryClient;
 async function open(locale: string | null = null) {
@@ -198,7 +198,7 @@ describe('an expense, online', () => {
 
     expect(await screen.findByText('Dépense de 12,500 DT enregistrée : Carburant.')).toBeTruthy();
     expect(posted()).toEqual([
-      { clientId: expect.stringMatching(/^key-\d+$/), type: 'fuel', amount: 12_500, spentOn: dayOf(new Date(), 1), label: null, supplier: null, paidFrom: 'own_pocket', receiptFileId: null },
+      { clientId: expect.stringMatching(/^[0-9a-f-]{36}$/), type: 'fuel', amount: 12_500, spentOn: dayOf(new Date(), 1), label: null, supplier: null, paidFrom: 'own_pocket', receiptFileId: null },
     ]);
     await fireEvent.press(screen.getByText('Retour'));
     expect(router.back).toHaveBeenCalled();
@@ -301,10 +301,10 @@ describe('an expense, online', () => {
   });
 
   it('gives up what waited past seven days, its receipt with it, and says so until read', async () => {
-    const old: QueuedExpense = { key: 'old-1', worksiteId: 'rn7', worksiteName: 'RN7 nord', type: ExpenseType.FUEL, amount: 5_000, spentOn: '2026-11-20', label: null, supplier: null, paidFrom: ExpensePaidFrom.WORKSITE_CASH, withPhoto: true, queuedAt: Date.now() - 8 * 86_400_000, attempts: 3, nextTryAt: 0 };
+    const old: QueuedExpense = { key: '00000000-0000-4000-8000-000000000099', worksiteId: 'rn7', worksiteName: 'RN7 nord', type: ExpenseType.FUEL, amount: 5_000, spentOn: '2026-11-20', label: null, supplier: null, paidFrom: ExpensePaidFrom.WORKSITE_CASH, withPhoto: true, queuedAt: Date.now() - 8 * 86_400_000, attempts: 3, nextTryAt: 0 };
     await keepQueue('u1', [old]);
     files.set('file:///prepared.jpg', { modificationTime: Date.now() });
-    await keepPhoto('u1', 'old-1', 'file:///prepared.jpg', 'expenses');
+    await keepPhoto('u1', '00000000-0000-4000-8000-000000000099', 'file:///prepared.jpg', 'expenses');
 
     await open();
     expect(await screen.findByText(/1 dépense saisie il y a plus de 7 jours/)).toBeTruthy();
@@ -385,6 +385,88 @@ describe('an expense, online', () => {
     expect(await screen.findByText(/semble déjà enregistrée/)).toBeTruthy();
     expect(screen.queryByText('Recommencer')).toBeNull();
     expect(posted()).toHaveLength(2);
+  });
+
+  it('holds an expense whose receipt left the phone: sent only once the person retakes it, or says to send without', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
+    api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/gardée sur le téléphone/);
+    // iOS emptied its caches.
+    files.clear();
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+
+    await act(async () => goOnline());
+    expect(await screen.findByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+    expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(0);
+    await networkBack();
+    expect(posted()).toHaveLength(0);
+
+    // Retaken: sent with its new receipt.
+    picked.photos = [{ uri: 'file:///camera/nouveau.jpg', name: 'nouveau.jpg' }];
+    files.set('file:///camera/nouveau.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Reprendre la photo'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].receiptFileId).toBe('f2');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('sends a lost receipt’s expense without it only when the person says so', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/gardée sur le téléphone/);
+    files.clear();
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+    await act(async () => goOnline());
+    await fireEvent.press(await screen.findByText('Envoyer sans reçu'));
+
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].receiptFileId).toBeNull();
+    expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(0);
+  });
+
+  it('records nothing given up while its receipt was going up', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    let answer: (value: [number, object]) => void = () => undefined;
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
+    api.onPost(EXPENSES_URL).replyOnce(500, {});
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/gardée sur le téléphone/);
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+
+    await act(async () => goOnline());
+    await waitFor(() => expect(api.history.post.some((request) => request.url?.endsWith('/files'))).toBe(true));
+    // Given up while the receipt is on its way.
+    await fireEvent.press(screen.getByText('Abandonner'));
+    await act(async () => answer([201, { id: 'f1' }]));
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+
+    expect(posted()).toHaveLength(0);
+    expect(await keptOnPhone()).not.toContain('40000');
   });
 
   it('deletes the camera’s original even when it could not be prepared', async () => {

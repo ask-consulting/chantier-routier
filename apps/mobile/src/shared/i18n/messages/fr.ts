@@ -123,6 +123,9 @@ export const fr = {
     understood: 'J’ai compris',
     another: 'Saisir une autre dépense',
     restart: 'Recommencer',
+    photoLost: 'La photo du reçu a disparu du téléphone : reprenez-la, ou envoyez la dépense sans reçu.',
+    retakeLost: 'Reprendre la photo',
+    sendWithoutPhoto: 'Envoyer sans reçu',
     mine: 'Mes dernières dépenses ici',
     cancelled: 'Annulée',
     errors: {
@@ -138,6 +141,7 @@ export const fr = {
       tooMany: 'Trop de tentatives. Réessayez dans une minute.',
       network: 'Pas de réseau : la dépense n’est pas enregistrée. Réessayez quand le téléphone est connecté.',
       failed: 'La dépense n’a pas été enregistrée. Réessayez.',
+      app: 'Refusée : erreur de l’application. Abandonnez-la et saisissez-la de nouveau.',
     },
   },
   devices: {

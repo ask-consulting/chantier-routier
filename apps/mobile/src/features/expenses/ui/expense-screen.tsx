@@ -262,7 +262,8 @@ export function ExpenseScreen() {
 function Waiting() {
   const { t, locale, formatAmount } = useI18n();
   const colors = useColors();
-  const { expenses, discard, restart } = useExpenseQueue();
+  const { takePhoto } = usePhotoPicker();
+  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -277,18 +278,33 @@ function Waiting() {
             </AppText>
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount, 3)}</AppText>
           </View>
-          {expense.refused ? (
-            <View style={styles.line}>
-              <AppText variant="small" style={{ flex: 1, color: colors.danger }}>
-                {t(expense.refused)}
-              </AppText>
-              {/* The key names another entry: the same expense, sent as a new one. */}
-              {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
-              <Button onPress={() => discard(expense.key)}>{t('expense.discard')}</Button>
-            </View>
-          ) : (
-            <AppText variant="small">{t('expense.keptNote')}</AppText>
-          )}
+          <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
+            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
+          </AppText>
+          <View style={styles.line}>
+            {/* The key names another entry: the same expense, sent as a new one. */}
+            {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
+            {expense.photoLost && !expense.refused && (
+              <>
+                <Button
+                  onPress={async () => {
+                    const [taken] = await takePhoto();
+                    if (taken) {
+                      try {
+                        await retakePhoto(expense.key, (await preparePhoto(taken)).uri);
+                      } finally {
+                        discardFile(taken.uri);
+                      }
+                    }
+                  }}
+                >
+                  {t('expense.retakeLost')}
+                </Button>
+                <Button onPress={() => sendWithoutPhoto(expense.key)}>{t('expense.sendWithoutPhoto')}</Button>
+              </>
+            )}
+            <Button onPress={() => discard(expense.key)}>{t('expense.discard')}</Button>
+          </View>
         </View>
       ))}
     </Card>

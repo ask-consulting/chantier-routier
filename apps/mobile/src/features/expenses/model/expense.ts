@@ -25,6 +25,11 @@ export function dayOf(now: Date, daysBack: number, timeZone = 'Africa/Tunis'): s
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() - daysBack * 24 * 3600 * 1000));
 }
 
+/** Every refusal a row may carry: a value read from the phone is checked against it. */
+export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
+  ['network', 'failed', 'app', 'clientIdTaken', 'maybeRecorded', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'invalid'].map((key) => `expense.errors.${key}`),
+);
+
 /** What went wrong, as a message key — never the API's own words. */
 export function expenseError(error: unknown): string {
   if (error instanceof NetworkError) {
