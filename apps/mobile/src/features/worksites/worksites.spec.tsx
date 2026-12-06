@@ -316,8 +316,9 @@ describe('a worksite’s quantities, on the API', () => {
     expect(gets(FIGURES_URL)).toEqual([]);
 
     await fireEvent.press(screen.getByText('Grandeurs'));
-    expect(await screen.findByText('3 jours de pointage pas encore validés')).toBeTruthy();
-    expect(screen.getByText('1 jour travaillé sans tâche')).toBeTruthy();
+    // Days to validate: dates; days on no task: one per worker (#269).
+    expect(await screen.findByText('3 jours à valider')).toBeTruthy();
+    expect(screen.getByText('1 journée-ouvrier sans tâche')).toBeTruthy();
     expect(screen.queryByText(/dépense/)).toBeNull();
     expect(screen.queryByText('Planning')).toBeNull();
     expect(screen.queryByText('Matériaux reçus')).toBeNull();
@@ -326,7 +327,7 @@ describe('a worksite’s quantities, on the API', () => {
     goOffline();
     await act(async () => undefined);
     expect(await screen.findByText('Les grandeurs se lisent en ligne.')).toBeTruthy();
-    expect(screen.queryByText(/pas encore validés/)).toBeNull();
+    expect(screen.queryByText(/à valider/)).toBeNull();
   });
 
   it('shows the plan against its dates and the materials against the needs — compared only in one unit, never an amount', async () => {
@@ -375,8 +376,8 @@ describe('a worksite’s quantities, on the API', () => {
     api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
     await open(<WorksiteScreen id="rn7" />, FOREMAN, 'ar');
     await fireEvent.press(await screen.findByText('الكميات'));
-    expect(await screen.findByText('3 أيام تسجيل غير مصادق عليها')).toBeTruthy();
-    expect(screen.getByText('يوم عمل واحد دون مهمة')).toBeTruthy();
+    expect(await screen.findByText('3 أيام للمصادقة')).toBeTruthy();
+    expect(screen.getByText('يوم عمل عامل واحد دون مهمة')).toBeTruthy();
   });
 });
 
