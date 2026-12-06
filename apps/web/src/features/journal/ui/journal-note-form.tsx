@@ -16,7 +16,7 @@ import { useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { recordJournalEntry, uploadJournalPhoto } from '../api/journal-entry.api';
 import { journalKeys } from '../api/journal.queries';
-import { noteError, RESTART_AFTER } from '../model/note-entry';
+import { noteError, RESTART_AFTER, type NoteTask } from '../model/note-entry';
 
 /**
  * One try at taking a note: its key, its time, and each photo's file once
@@ -35,13 +35,30 @@ interface Attempt {
  * held: the API gives back the note taken under that key, never a second one.
  * A closed day takes it all the same, marked late.
  */
-export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: string; date: string; closed: boolean }) {
+export function JournalNoteForm({
+  worksiteId,
+  date,
+  closed,
+  tasks = [],
+  corrects = null,
+  onCancelCorrection,
+}: {
+  worksiteId: string;
+  date: string;
+  closed: boolean;
+  /** The worksite's tasks to take the note on; none chosen, the note is the day's. */
+  tasks?: readonly NoteTask[];
+  /** The note this one corrects: received already, so it has its id (docs/19 — online only). */
+  corrects?: IJournalEntry | null;
+  onCancelCorrection?: () => void;
+}) {
   const t = useTranslations('journalNote');
   const locale = useLocale() as Locale;
   const queryClient = useQueryClient();
   const { sessionSignal } = useSession();
   const [kind, setKind] = useState<JournalEntryKind | ''>('');
   const [text, setText] = useState('');
+  const [taskId, setTaskId] = useState('');
   const [photos, setPhotos] = useState<File[]>([]);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -93,7 +110,15 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
       const entry = await recordJournalEntry(
         worksiteId,
         date,
-        { clientId: current.clientId, kind, text, taskId: null, photoFileIds: fileIds.filter((id): id is string => id !== null), notedAt: current.notedAt },
+        {
+          clientId: current.clientId,
+          kind,
+          text,
+          taskId: taskId || null,
+          photoFileIds: fileIds.filter((id): id is string => id !== null),
+          correctsEntryId: corrects?.id ?? null,
+          notedAt: current.notedAt,
+        },
         signal,
       );
       setTaken(entry);
@@ -123,6 +148,7 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
   const another = () => {
     setKind('');
     setText('');
+    setTaskId('');
     setPhotos([]);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -136,6 +162,7 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
         <CardBody className="flex flex-col gap-3">
           <Alert tone="success">{t(taken.late ? 'takenLate' : 'taken')}</Alert>
           {taken.clockAdjusted && <p className="text-sm text-fg-muted">{t('clockAdjusted')}</p>}
+          {taken.taskDropped && <p className="text-sm text-fg-muted">{t('taskDropped')}</p>}
           <div>
             <Button variant="primary" onClick={another}>
               {t('another')}
@@ -150,7 +177,18 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
     <Card>
       <CardBody>
         <form method="post" onSubmit={submit} className="flex flex-col gap-4">
-          <h4 className="font-semibold">{t('title')}</h4>
+          <h4 className="font-semibold">{t(corrects ? 'correctTitle' : 'title')}</h4>
+          {corrects && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+              <span>{t('correcting', { name: corrects.authorLabel })}</span>
+              <q className="italic">{corrects.text.slice(0, 120)}</q>
+              {!held && onCancelCorrection && (
+                <Button variant="secondary" onClick={onCancelCorrection}>
+                  {t('cancelCorrection')}
+                </Button>
+              )}
+            </div>
+          )}
           {closed && <Alert tone="info">{t('closedDay')}</Alert>}
           {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
           {failure !== null && RESTART_AFTER.has(failure) && (
@@ -191,6 +229,24 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
               className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
             />
           </label>
+          {tasks.length > 0 && (
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('task')}
+              <select
+                value={taskId}
+                disabled={held}
+                onChange={(event) => setTaskId(event.target.value)}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="">{t('noTask')}</option>
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('photos', { max: JOURNAL_PHOTOS_MAX })}
             <input
