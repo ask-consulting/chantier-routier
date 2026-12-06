@@ -174,4 +174,33 @@ describe('the pay’s right', () => {
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     expect((await screen.findByText('1 jour sans taux')).closest('a')?.getAttribute('href')).toBe('/team/k-1');
   });
+
+  it('tells the two refusals of a closing apart — not ready, or closed by someone else meanwhile — and reads the month again', async () => {
+    for (const [code, said] of [
+      ['payroll.errors.notReady', /un jour reste à valider ou sans taux/],
+      ['payroll.errors.alreadyClosed', /clos entre-temps par quelqu’un d’autre/],
+    ] as const) {
+      rights.held = new Set(['payroll:read', 'payroll:manage']);
+      api.reset();
+      api.onGet(MONTH_URL).reply(200, month([line({})]));
+      api.onPost(`${MONTH_URL}/close`).reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'month', code, message: 'x' }] });
+      const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Clore le mois' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => expect(api.history.get.filter((request) => request.url === MONTH_URL).length).toBeGreaterThan(1));
+      view.unmount();
+    }
+  });
+
+  it('says a refusal of the pay (403) as such, on the month and on a statement — not as a failure', async () => {
+    api.onGet(MONTH_URL).reply(403, {});
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(403, {});
+    const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect(await screen.findByText(/Vous n’avez plus accès à la paie/)).toBeTruthy();
+    view.unmount();
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    expect(await screen.findByText(/Vous n’avez plus accès à la paie/)).toBeTruthy();
+    expect(screen.queryByText('La paie n’a pas pu être lue. Réessayez.')).toBeNull();
+  });
 });

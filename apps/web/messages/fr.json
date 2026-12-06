@@ -1812,7 +1812,12 @@
     "noAccess": "Accès refusé",
     "noAccessDescription": "La paie demande le droit « Voir la paie du mois et les relevés ».",
     "unassignedAdvances": "{count, plural, one {# avance saisie sans ouvrier, hors paie} other {# avances saisies sans ouvrier, hors paie}}",
-    "toExpenses": "Voir les dépenses"
+    "toExpenses": "Voir les dépenses",
+    "forbidden": "Vous n’avez plus accès à la paie : le droit « Voir la paie du mois et les relevés » vous a été retiré.",
+    "errors": {
+      "notReady": "Le mois ne peut pas encore être clos : un jour reste à valider ou sans taux. La page a été relue.",
+      "alreadyClosed": "Le mois a été clos entre-temps par quelqu’un d’autre. La page a été relue."
+    }
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",

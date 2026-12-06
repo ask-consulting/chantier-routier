@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Permission } from '@chantia/shared';
 import { Alert, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
+import { forbidden } from './payroll-month';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePayStatement } from '../api/payroll.queries';
@@ -35,7 +36,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
     return <Skeleton className="h-40" />;
   }
   if (statement.isError) {
-    return <Alert tone="danger">{t('loadError')}</Alert>;
+    return <Alert tone="danger">{t(forbidden(statement.error) ? 'forbidden' : 'loadError')}</Alert>;
   }
   const s = statement.data;
   return (
@@ -63,8 +64,8 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
           </tr>
         </THead>
         <tbody>
-          {s.lines.map((line, index) => (
-            <TRow key={index}>
+          {s.lines.map((line) => (
+            <TRow key={`${line.worksiteId}-${line.taskId ?? 'site'}-${line.payMode}-${line.rate ?? 'none'}`}>
               <TD>{line.worksiteName}</TD>
               <TD>{line.taskLabel ?? t('noTask')}</TD>
               <TD>{modes(line.payMode)}</TD>

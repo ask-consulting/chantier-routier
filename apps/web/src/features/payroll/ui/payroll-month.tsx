@@ -6,10 +6,31 @@ import { useLocale, useTranslations } from 'next-intl';
 import { monthOf, nextMonth, Permission, previousMonth, type IPayrollLine } from '@chantia/shared';
 import { Alert, Badge, Button, ButtonLink, ConfirmDialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
+import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
 import { formatHours, monthLabel } from '../model/month-label';
+
+/** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
+export const forbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
+
+/**
+ * Why a closing was refused, as a message key. The server checks again when it
+ * closes: a day left to validate or to rate since the page was read
+ * (`notReady`), or someone who closed it first (`alreadyClosed`). The month is
+ * read again either way.
+ */
+function closeRefusal(error: unknown): string {
+  const codes = error instanceof ApiError ? (error.fields ?? []).map((field) => field.code) : [];
+  if (codes.includes('payroll.errors.notReady')) {
+    return 'errors.notReady';
+  }
+  if (codes.includes('payroll.errors.alreadyClosed')) {
+    return 'errors.alreadyClosed';
+  }
+  return forbidden(error) ? 'forbidden' : 'closeFailed';
+}
 
 /** What keeps a line from being right: counted, said, and — while any is there — the month is not closed. */
 const issuesOf = (line: IPayrollLine) => line.unvalidatedDays + line.unratedDays;
@@ -65,7 +86,7 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
     return (
       <div className="flex flex-col gap-3">
         {moves}
-        <Alert tone="danger">{t('loadError')}</Alert>
+        <Alert tone="danger">{t(forbidden(payroll.error) ? 'forbidden' : 'loadError')}</Alert>
       </div>
     );
   }
@@ -99,7 +120,7 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
           </span>
         </Alert>
       )}
-      {close.isError && <Alert tone="danger">{t('closeFailed')}</Alert>}
+      {close.isError && <Alert tone="danger">{t(closeRefusal(close.error))}</Alert>}
       {lines.length === 0 ? (
         <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
       ) : (
