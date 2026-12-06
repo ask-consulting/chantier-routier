@@ -22,7 +22,7 @@ export async function readChecks(accountId: string, now: number = Date.now()): P
   if (dropped.length > 0) {
     await keepChecks(accountId, fresh, now);
   }
-  return { queue: [...fresh, ...dropped], dropped: 0 };
+  return { queue: fresh, dropped: dropped.filter((check) => check.refused === undefined).length };
 }
 
 export const keepChecks = (accountId: string, queue: readonly QueuedCheck[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
