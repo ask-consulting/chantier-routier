@@ -7,7 +7,12 @@
  */
 export const router = { push: jest.fn(), back: jest.fn(), setParams: jest.fn() };
 
-export const picked: { photos: { uri: string; name: string }[] } = { photos: [] };
+export const picked: { photos: { uri: string; name: string; width?: number; height?: number }[] } = { photos: [] };
+
+/** The image manipulator: what it was asked, and a re-encoded copy beside the original. */
+export const manipulator = {
+  manipulateAsync: jest.fn(async (uri: string) => ({ uri: `${uri}.jpeg`, width: 0, height: 0 })),
+};
 
 /** What `useLocalSearchParams` returns: a test sets the screen's parameters here. */
 export const searchParams: Record<string, string> = {};
@@ -17,6 +22,7 @@ export function resetMocks() {
   router.back.mockReset();
   router.setParams.mockReset();
   picked.photos = [];
+  manipulator.manipulateAsync.mockClear();
   for (const key of Object.keys(searchParams)) {
     delete searchParams[key];
   }
