@@ -11,6 +11,7 @@ import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/sha
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { fetchMyAccess } from '@/features/session/use-permission';
 import MenuScreen from '@/app/(tabs)/menu';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { siteDay } from '../model/attendance';
@@ -411,7 +412,9 @@ describe('leaving with taps not sent', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider onEnded={onEnded}>
           <Status />
-          <MenuScreen />
+          <I18nProvider accountLocale={null} known>
+            <MenuScreen />
+          </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
