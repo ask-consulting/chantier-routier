@@ -1709,5 +1709,48 @@
       "network": "Pas de réponse. Renvoyez : la note ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez."
     }
+  },
+  "costDashboard": {
+    "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",
+    "progressTitle": "Avancement et délais",
+    "progress": "Avancement {progress} %",
+    "plannedEnd": "fin prévue au planning : {date}",
+    "forecastEnd": "au rythme actuel : {date}",
+    "fragile": "Prévision fragile (moins de 10 % d’avancement)",
+    "worksite": "Chantier",
+    "lateDetail": "fin du planning le {date}",
+    "overconsumptionDetail": "{material} : {received} {unit} reçues pour {needed} {unit} prévues",
+    "total": "Coût à date",
+    "noBudget": "Pas de budget",
+    "ofBudget": "sur {budget} ({share} %)",
+    "committed": "Engagé, pas encore coûté : matières commandées {materials}, engins à venir {equipment}",
+    "forecastCost": "Coût prévu en fin de chantier : {amount}",
+    "marginToDate": "Marge à date : {amount}",
+    "expectedMargin": "Marge attendue : {amount}",
+    "alertDetail": "{actual} pour {budget}",
+    "gapsTitle": "Ce qui n’a pas été saisi",
+    "complete": "Compléter",
+    "posts": {
+      "labor": "Main-d’œuvre",
+      "materials": "Matières",
+      "equipment": "Engins",
+      "subcontracting": "Sous-traitance",
+      "other": "Divers"
+    },
+    "alerts": {
+      "late": "Retard",
+      "controlMissing": "Contrôle manquant",
+      "overconsumption": "Surconsommation",
+      "overrun": "Dépassement",
+      "nearOverrun": "Bientôt dépassé",
+      "drift": "Dépense plus vite que l’avancement"
+    },
+    "gaps": {
+      "unratedDays": "{count, plural, one {# jour sans taux} other {# jours sans taux}}",
+      "unvalidatedDays": "{count, plural, one {# journée de pointage non validée} other {# journées de pointage non validées}}",
+      "unpricedAssignments": "{count, plural, one {# engin sans prix} other {# engins sans prix}}",
+      "unpricedDeliveries": "{count, plural, one {# livraison sans prix} other {# livraisons sans prix}}",
+      "unassignedEntries": "{count, plural, one {# dépense ou journée sans tâche} other {# dépenses ou journées sans tâche}}"
+    }
   }
 }

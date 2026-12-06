@@ -1709,5 +1709,48 @@
       "network": "ما فماش إجابة. عاود ابعث: الملاحظة تتسجّل مرة برك.",
       "failed": "التسجيل ما نجحش. عاود ابعث."
     }
+  },
+  "costDashboard": {
+    "loadError": "ما نجمناش نقراو الأرقام هذي. عاود.",
+    "progressTitle": "التقدّم والآجال",
+    "progress": "التقدّم {progress} %",
+    "plannedEnd": "النهاية في التخطيط: {date}",
+    "forecastEnd": "بالريتم الحالي: {date}",
+    "fragile": "توقّع ضعيف (أقل من 10 % تقدّم)",
+    "worksite": "الحضيرة",
+    "lateDetail": "نهاية التخطيط في {date}",
+    "overconsumptionDetail": "{material}: {received} {unit} وصلت مقابل {needed} {unit} متوقّعة",
+    "total": "الكلفة لليوم",
+    "noBudget": "ما فماش ميزانية",
+    "ofBudget": "من {budget} ({share} %)",
+    "committed": "ملتزم بيه وما تحسبش بعد: مواد مطلوبة {materials}، آلات جاية {equipment}",
+    "forecastCost": "الكلفة المتوقّعة في آخر الحضيرة: {amount}",
+    "marginToDate": "الهامش لليوم: {amount}",
+    "expectedMargin": "الهامش المنتظر: {amount}",
+    "alertDetail": "{actual} مقابل {budget}",
+    "gapsTitle": "اللي ما تدخلش",
+    "complete": "كمّل",
+    "posts": {
+      "labor": "اليد العاملة",
+      "materials": "المواد",
+      "equipment": "الآلات",
+      "subcontracting": "المناولة",
+      "other": "متفرّقات"
+    },
+    "alerts": {
+      "late": "تأخير",
+      "controlMissing": "مراقبة ناقصة",
+      "overconsumption": "استهلاك زايد",
+      "overrun": "تجاوز",
+      "nearOverrun": "قريب من التجاوز",
+      "drift": "المصروف أسرع من التقدّم"
+    },
+    "gaps": {
+      "unratedDays": "{count, plural, one {نهار واحد بلا تعريفة} other {# أيام بلا تعريفة}}",
+      "unvalidatedDays": "{count, plural, one {نهار حضور واحد موش مصادق عليه} other {# أيام حضور موش مصادق عليها}}",
+      "unpricedAssignments": "{count, plural, one {آلة وحدة بلا سوم} other {# آلات بلا سوم}}",
+      "unpricedDeliveries": "{count, plural, one {تسليم واحد بلا سوم} other {# تسليمات بلا سوم}}",
+      "unassignedEntries": "{count, plural, one {مصروف أو نهار واحد بلا مهمة} other {# مصاريف أو أيام بلا مهمة}}"
+    }
   }
 }
