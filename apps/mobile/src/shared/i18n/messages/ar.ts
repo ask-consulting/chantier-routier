@@ -386,6 +386,7 @@ export const ar = {
         late: '{task}: متأخّر',
         controlMissing: '{task}: المراقبة لم تُجرَ',
         wholeWorksite: 'الورشة',
+        someTask: 'مهمة',
         materials: 'المواد المستلمة',
         received: 'المستلم: {quantity} {unit}',
         needed: 'حاجة المهام: {quantity} {unit}',

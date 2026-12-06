@@ -1,6 +1,7 @@
 import { FigureAlertKind, type IFigureAlert, type IMaterialFigures, type IPlanFigures, type IWorksiteFigures } from '@chantia/shared';
 import { StyleSheet, View } from 'react-native';
 import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { formatDay } from '@/features/journal/model/day';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
@@ -15,7 +16,7 @@ import { useWorksiteFigures } from '../queries';
  * leaves out, for want of its right, shows nothing.
  */
 export function Figures({ accountId, id }: { accountId: string; id: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const online = useOnline();
   const figures = useWorksiteFigures(accountId, id);
 
@@ -36,7 +37,7 @@ export function Figures({ accountId, id }: { accountId: string; id: string }) {
   const { asOf, gaps, plan, materials } = figures.data;
   return (
     <View style={{ gap: space.md }}>
-      <AppText variant="small">{t('worksites.detail.figures.asOf', { date: asOf })}</AppText>
+      <AppText variant="small">{t('worksites.detail.figures.asOf', { date: formatDay(asOf, locale) })}</AppText>
       <Gaps gaps={gaps} />
       {plan ? <Plan plan={plan} /> : null}
       {materials ? <Materials materials={materials} /> : null}
@@ -68,27 +69,25 @@ function Gaps({ gaps }: { gaps: IWorksiteFigures['gaps'] }) {
 }
 
 function Plan({ plan }: { plan: IPlanFigures }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const colors = useColors();
   const labels = new Map(plan.tasks.map((task) => [task.taskId, task.label]));
-  const about = (alert: IFigureAlert) => (alert.taskId ? (labels.get(alert.taskId) ?? null) : t('worksites.detail.figures.wholeWorksite'));
+  // A task gone from the plan read: its delay is still said, as « a task ».
+  const about = (alert: IFigureAlert) =>
+    alert.taskId ? (labels.get(alert.taskId) ?? t('worksites.detail.figures.someTask')) : t('worksites.detail.figures.wholeWorksite');
   return (
     <Card style={styles.card}>
       <AppText variant="title">{t('worksites.detail.figures.plan')}</AppText>
       <AppText>{t('worksites.detail.figures.progress', { value: plan.progress })}</AppText>
       <ProgressBar value={plan.progress} color={colors.primary} />
-      {plan.plannedEnd ? <AppText variant="muted">{t('worksites.detail.figures.plannedEnd', { date: plan.plannedEnd })}</AppText> : null}
-      {plan.forecastEnd ? <AppText variant="muted">{t('worksites.detail.figures.forecastEnd', { date: plan.forecastEnd })}</AppText> : null}
+      {plan.plannedEnd ? <AppText variant="muted">{t('worksites.detail.figures.plannedEnd', { date: formatDay(plan.plannedEnd, locale) })}</AppText> : null}
+      {plan.forecastEnd ? <AppText variant="muted">{t('worksites.detail.figures.forecastEnd', { date: formatDay(plan.forecastEnd, locale) })}</AppText> : null}
       {plan.fragile ? <AppText variant="small">{t('worksites.detail.figures.fragile')}</AppText> : null}
-      {plan.alerts.map((alert, at) => {
-        const task = about(alert);
-        // A task the plan no longer lists is not named from nothing.
-        return task === null ? null : (
-          <Badge key={`${alert.kind}-${alert.taskId ?? at}`} tone="danger">
-            {t(alert.kind === FigureAlertKind.CONTROL_MISSING ? 'worksites.detail.figures.controlMissing' : 'worksites.detail.figures.late', { task })}
-          </Badge>
-        );
-      })}
+      {plan.alerts.map((alert, at) => (
+        <Badge key={`${alert.kind}-${alert.taskId ?? 'all'}-${at}`} tone="danger">
+          {t(alert.kind === FigureAlertKind.CONTROL_MISSING ? 'worksites.detail.figures.controlMissing' : 'worksites.detail.figures.late', { task: about(alert) })}
+        </Badge>
+      ))}
     </Card>
   );
 }

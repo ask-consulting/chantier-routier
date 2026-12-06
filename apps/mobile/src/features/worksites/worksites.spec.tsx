@@ -337,12 +337,16 @@ describe('a worksite’s quantities, on the API', () => {
 
     expect(await screen.findByText('Rien ne manque.')).toBeTruthy();
     expect(screen.getByText('Avancement : 40 %')).toBeTruthy();
-    expect(screen.getByText('Fin estimée au rythme actuel : 2027-03-20')).toBeTruthy();
+    expect(screen.getByText('Au dimanche 6 décembre 2026')).toBeTruthy();
+    expect(screen.getByText('Fin prévue : lundi 1 mars 2027')).toBeTruthy();
+    expect(screen.getByText('Fin estimée au rythme actuel : samedi 20 mars 2027')).toBeTruthy();
+    expect(screen.queryByText(/^(Au|Fin).*\d{4}-\d{2}-\d{2}/)).toBeNull();
     expect(screen.getByText('Estimation fragile : l’avancement est encore faible.')).toBeTruthy();
     expect(screen.getByText('Couche de base : en retard')).toBeTruthy();
     expect(screen.getByText('Essai de plaque : contrôle pas fait')).toBeTruthy();
-    // A task gone from the plan is not named from nothing.
-    expect(screen.getAllByText(/en retard$/)).toHaveLength(1);
+    // A task gone from the plan read: its delay is still said, never hidden.
+    expect(screen.getByText('Une tâche : en retard')).toBeTruthy();
+    expect(screen.getAllByText(/en retard$/)).toHaveLength(2);
 
     expect(screen.getByText('Reçu : 42,5 t')).toBeTruthy();
     expect(screen.getAllByText('Plus reçu que nécessaire')).toHaveLength(1);

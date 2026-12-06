@@ -358,6 +358,7 @@ export const fr = {
         late: '{task} : en retard',
         controlMissing: '{task} : contrôle pas fait',
         wholeWorksite: 'Le chantier',
+        someTask: 'Une tâche',
         materials: 'Matériaux reçus',
         received: 'Reçu : {quantity} {unit}',
         needed: 'Besoin des tâches : {quantity} {unit}',
