@@ -64,3 +64,57 @@ describe('switching company (PR 2b)', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
+
+describe('signing out', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renews first an access token that ran out while the tab slept, then signs out — so that the API knows the session', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const order: string[] = [];
+    authApi.refreshSession.mockImplementation(async () => {
+      order.push('refresh');
+      return SESSION;
+    });
+    authApi.signOut.mockImplementation(async () => {
+      order.push('logout');
+    });
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+    order.length = 0;
+
+    // Six minutes later: the five-minute access token is gone.
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await act(() => session!.signOut());
+
+    expect(order).toEqual(['refresh', 'logout']);
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('signs out at once with a token still fresh — and ends signed out even when the renewal is refused', async () => {
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+    authApi.refreshSession.mockClear();
+
+    await act(() => session!.signOut());
+    expect(authApi.refreshSession).not.toHaveBeenCalled();
+    expect(authApi.signOut).toHaveBeenCalledTimes(1);
+
+    // Ran out, and the session already ended at the API: signed out all the same.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    authApi.refreshSession.mockRejectedValueOnce(new ApiError(401, 'over'));
+    await act(() => session!.signOut());
+    expect(authApi.signOut).toHaveBeenCalledTimes(2);
+    expect(assign).toHaveBeenLastCalledWith('/login');
+  });
+});
