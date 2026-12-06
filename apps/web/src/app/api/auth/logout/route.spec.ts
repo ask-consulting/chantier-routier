@@ -18,7 +18,11 @@ vi.mock('@/shared/api/session-cookie', () => ({
   },
 }));
 
-import { POST } from './route';
+import { POST as logout } from './route';
+
+/** As the app calls it: from this origin, as JSON. */
+const POST = () =>
+  logout(new Request('http://web.test/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' } }));
 
 let warn: { mock: { calls: unknown[][] }; mockRestore: () => void };
 beforeEach(() => {
