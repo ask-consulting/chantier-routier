@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IDelivery, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import type { RecordedDeliveryResult } from '../application/delivery.handlers';
 import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
 import { RecordDeliveryDto } from './delivery.dto';
 import { UuidPipe } from '@shared/validation/uuid';
@@ -44,15 +46,24 @@ export class DeliveryController {
     summary: 'Record what arrived against an order',
     description: 'Only lines of that order, each once. More than ordered is accepted and shows on the order.',
   })
+  @ApiResponse({ status: 201, description: 'Recorded' })
+  @ApiResponse({ status: 200, description: 'Already recorded under this `clientId`, with the same content: that delivery' })
   @ApiResponse({ status: 400, description: 'No line, a line of another order, or a bad quantity' })
   @ApiResponse({ status: 404, description: 'Unknown order, or another tenant’s' })
-  @ApiResponse({ status: 409, description: 'The order is cancelled' })
-  record(
+  @ApiResponse({ status: 409, description: 'The order is cancelled, or the `clientId` was used for other content' })
+  async record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
     @Param('id', UuidPipe) id: string,
     @Body() dto: RecordDeliveryDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<IDelivery> {
-    return this.commandBus.execute(new RecordDeliveryCommand(organizationId, id, userId, dto));
+    const { delivery, replayed } = await this.commandBus.execute<RecordDeliveryCommand, RecordedDeliveryResult>(
+      new RecordDeliveryCommand(organizationId, id, userId, dto),
+    );
+    if (replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return delivery;
   }
 }

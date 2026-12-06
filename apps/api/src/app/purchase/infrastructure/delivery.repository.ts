@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { IDelivery, MaterialUnit, purchaseOrderReference } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { NewDelivery } from '../domain/delivery';
+import { NewDelivery, RecordedDelivery } from '../domain/delivery';
 import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from '../domain/delivery.exceptions';
 import { DeliveryPort } from '../domain/delivery.port';
 
@@ -92,6 +92,7 @@ export class DeliveryRepository implements DeliveryPort {
             noteFileId: delivery.noteFileId,
             notes: delivery.notes,
             receivedById: delivery.receivedById,
+            clientId: delivery.clientId,
             lines: {
               create: delivery.lines.map((line) => ({
                 organizationId: delivery.organizationId,
@@ -111,6 +112,26 @@ export class DeliveryRepository implements DeliveryPort {
       }
       throw error;
     }
+  }
+
+  async findByClientId(clientId: string): Promise<{ delivery: IDelivery; recorded: RecordedDelivery } | null> {
+    // Through the tenant filter: another company's key is simply not found.
+    const row = await this.prisma.delivery.findFirst({ where: { clientId }, include: FULL });
+    if (!row) {
+      return null;
+    }
+    const delivery = toDelivery(row);
+    return {
+      delivery,
+      recorded: {
+        purchaseOrderId: row.purchaseOrderId,
+        deliveredOn: delivery.deliveredOn,
+        noteNumber: row.noteNumber,
+        noteFileId: row.noteFileId,
+        notes: row.notes,
+        lines: delivery.lines.map(({ orderLineId, quantity }) => ({ orderLineId, quantity })),
+      },
+    };
   }
 
   async noteFileOf(deliveryId: string): Promise<{ fileId: string | null; worksiteId: string } | null> {
