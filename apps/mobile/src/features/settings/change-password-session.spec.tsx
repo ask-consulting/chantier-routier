@@ -328,3 +328,40 @@ it('a switch refused while leaving says so: whoever asked stops waiting', async 
   await waitFor(() => expect(switched).toBe(false));
   await act(async () => answer([204]));
 });
+
+it('changes nothing while the company is being switched: the request would go under the next account', async () => {
+  let answer: (value: [number, object]) => void = () => undefined;
+  renewals.onPost(`${BASE}/auth/switch`).reply(() => new Promise((resolve) => (answer = resolve)));
+  api.onPost(`${BASE}/auth/change-password`).reply(204);
+  let refused = false;
+  function SwitchThenChange() {
+    const session = useSession();
+    return (
+      <Text
+        onPress={() => {
+          void session.switchAccount('acc-b').catch(() => undefined);
+          void session.signOutAfter(() => apiClient.post('/auth/change-password', {}).then(() => undefined)).catch(() => (refused = true));
+        }}
+      >
+        go
+      </Text>
+    );
+  }
+  const onStayed = jest.fn();
+  const onLeaving = jest.fn();
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider onStayed={onStayed} onLeaving={onLeaving}>
+        <SwitchThenChange />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(renewals.history.post.length).toBeGreaterThan(0));
+  await fireEvent.press(screen.getByText('go'));
+
+  await waitFor(() => expect(refused).toBe(true));
+  expect(api.history.post.filter((request) => request.url?.endsWith('/auth/change-password'))).toHaveLength(0);
+  expect(onLeaving).toHaveBeenCalledTimes(1);
+  expect(onLeaving).toHaveBeenCalledWith('switch');
+  await act(async () => answer([200, { accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 300, user: { ...ME, id: 'u1-b' } }]));
+});

@@ -1,3 +1,6 @@
+import { PasswordRule } from '@chantia/shared';
+import { ar } from '@/shared/i18n/messages/ar';
+import { fr } from '@/shared/i18n/messages/fr';
 import { Locale, type IUser } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -144,5 +147,13 @@ describe('changing the password', () => {
     setPendingWrites('attendance', 3);
     await open('password');
     expect(screen.getByText('3 saisies pas encore envoyées seront perdues. Attendez le réseau pour les envoyer.')).toBeTruthy();
+  });
+});
+
+describe('the password rules the API may name', () => {
+  it.each(Object.values(PasswordRule))('« %s » has its own words, in French and in Arabic', (rule) => {
+    const words = (messages: typeof fr | typeof ar) => (messages.settings.password.broken as Record<string, string | undefined>)[rule];
+    expect(words(fr)).toBeTruthy();
+    expect(words(ar)).toBeTruthy();
   });
 });

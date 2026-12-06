@@ -93,6 +93,8 @@ export function SessionProvider({
   const [notice, setNotice] = useState<SignOutNotice | null>(null);
   const [accountKey, setAccountKey] = useState(0);
   const [switching, setSwitching] = useState(false);
+  // The same, read at once: a call in the same frame finds it before any render.
+  const inSwitch = useRef(false);
   // Set when the session ends, cleared when a new one opens.
   const over = useRef(false);
   // The account shown, kept for what follows its end: what the phone kept for it goes with it.
@@ -197,6 +199,7 @@ export function SessionProvider({
         return false;
       }
       onLeaving?.('switch');
+      inSwitch.current = true;
       setSwitching(true);
       let me: KnownUser;
       try {
@@ -206,6 +209,7 @@ export function SessionProvider({
         if (!over.current) {
           onStayed?.();
         }
+        inSwitch.current = false;
         setSwitching(false);
         throw error;
       }
@@ -217,6 +221,7 @@ export function SessionProvider({
         await opened(me);
         return true;
       } finally {
+        inSwitch.current = false;
         setSwitching(false);
       }
     },
@@ -234,6 +239,10 @@ export function SessionProvider({
     (work: () => Promise<void>, notices?: { done: SignOutNotice; unsure: SignOutNotice }) => {
       if (outAfter.current) {
         return outAfter.current;
+      }
+      // Switching: the answer would come under the next account — with a password typed for this one.
+      if (inSwitch.current) {
+        return Promise.reject(new Error('Switching account'));
       }
       const run = async () => {
         onLeaving?.('sign-out');
