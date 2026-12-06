@@ -1,4 +1,4 @@
-import { ApiError, monthOf, previousMonth } from '@chantia/shared';
+import { ApiError, monthOf, nextMonth, previousMonth } from '@chantia/shared';
 import { ChevronLeft, ChevronRight, CloudOff } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -10,12 +10,6 @@ import { radius, space, text, type Colors } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Screen } from '@/shared/ui/kit';
 import { monthCells, monthLabel, presence, type DayState } from '../model/team';
 import { useWorkerMonth } from '../queries';
-
-function nextMonth(month: string): string {
-  const year = Number(month.slice(0, 4));
-  const index = Number(month.slice(5, 7));
-  return index === 12 ? `${year + 1}-01` : `${year}-${String(index + 1).padStart(2, '0')}`;
-}
 
 function dayStyle(colors: Colors, state: DayState) {
   switch (state) {
