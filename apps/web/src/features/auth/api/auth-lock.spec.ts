@@ -5,6 +5,7 @@ vi.mock('@/shared/api/http-client', () => ({
   authFetch: vi.fn(async () => ({})),
 }));
 
+import { authFetch } from '@/shared/api/http-client';
 import { refreshSession, signOut, switchAccount } from './auth.api';
 
 afterEach(() => {
@@ -20,6 +21,8 @@ describe('the calls that present the refresh cookie', () => {
     await switchAccount('account-2');
     await signOut();
 
+    // The sign-out carries the access token: it names the session to end.
+    expect(authFetch).toHaveBeenLastCalledWith('logout', undefined, expect.objectContaining({ withAccess: true }));
     expect(request.mock.calls.map(([name]) => name)).toEqual([
       'chantia:session-refresh-token',
       'chantia:session-refresh-token',
