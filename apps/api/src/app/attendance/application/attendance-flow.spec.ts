@@ -30,6 +30,8 @@ const port = {
   record: vi.fn(),
   validateDay: vi.fn(),
   findRateHistory: vi.fn(),
+  findWorksiteWorker: vi.fn(),
+  findWorkerDays: vi.fn(),
 };
 
 const DAY = '2026-11-20';

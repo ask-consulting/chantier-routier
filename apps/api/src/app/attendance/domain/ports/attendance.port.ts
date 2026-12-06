@@ -56,11 +56,38 @@ export interface RecordRow {
   rate: number | null;
 }
 
+/** A worker as a worksite knows them: by name, never more. */
+export interface WorksiteWorker {
+  workerId: string;
+  workerName: string;
+  qualification: string | null;
+}
+
+/** One day of a worker on a worksite, with the rate frozen on it. */
+export interface WorkerDayRow {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  present: boolean;
+  hours: number;
+  task: { id: string; label: string } | null;
+  validated: boolean;
+  payMode: PayMode | null;
+  rate: number | null;
+}
+
 /** No tenant in any signature: the Prisma layer scopes them to the caller (docs/09). */
 export interface AttendancePort {
   worksiteExists(worksiteId: string): Promise<boolean>;
   findRoster(worksiteId: string): Promise<RosterRow[]>;
   findDay(worksiteId: string, date: string): Promise<DayRow[]>;
+  /**
+   * The worker, if this worksite has ever had them: attached to it, assigned
+   * to one of its tasks, or on one of its roll calls. Any other — of the
+   * company or not — is `null`, as an unknown id is.
+   */
+  findWorksiteWorker(worksiteId: string, workerId: string): Promise<WorksiteWorker | null>;
+  /** The worker's days on this worksite from `first` to `last`, in order. */
+  findWorkerDays(worksiteId: string, workerId: string, first: string, last: string): Promise<WorkerDayRow[]>;
   /**
    * The rate history a day is paid from: the task's assignment when it is on
    * a task, else the worker's attachment to the worksite, else the worker's
