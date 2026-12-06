@@ -6,7 +6,8 @@ import { ControlResult } from '../enums/control.enums';
  * - POST /worksite-tasks/:id/control-checks   progress:record  ICreateControlCheck → 201 IControlCheck;
  *                                             200 with the same check when its clientId was already recorded
  * - GET  /worksite-tasks/:id/control-checks   plan:read        → IControlCheck[], newest first, photos with signed links
- * - GET  /worksites/:id/plan                  plan:read        → each control line carries `lastCheck`
+ * - GET  /worksites/:id/plan                  worksite:read    → each control line carries `lastCheck`,
+ *                                             a summary without link; the photos are the history's, under plan:read
  * A task out of reach, or another company's, answers 404.
  *
  * The rules of the POST, in this order:
