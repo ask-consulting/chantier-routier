@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { JournalEntryKind, JournalWeather, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import { JournalEntryKind, JournalWeather, Permission, type IJournalDay, type IJournalEntry } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
@@ -123,6 +123,8 @@ describe('a day’s page of the journal', () => {
     expect(screen.getByText('Livraisons : BL-204')).toBeTruthy();
     expect(screen.getByText('Retirée par Amel B. : Doublon')).toBeTruthy();
     expect(screen.getByText('Corrige la note de Karim T. de 09:10')).toBeTruthy();
+    // And on the note corrected: not to be read as it stands.
+    expect(screen.getByText('Corrigée par la note de 18:00 (Karim T.)')).toBeTruthy();
     expect(screen.getByText('Tardive')).toBeTruthy();
     expect(screen.getByText('Heure du téléphone corrigée par le serveur')).toBeTruthy();
     expect(screen.getByLabelText('Photo 1')).toBeTruthy();
@@ -236,5 +238,124 @@ describe('a day’s page of the journal', () => {
     expect(await screen.findByText('مسحوبة')).toBeTruthy();
     expect(screen.getByText('حادث')).toBeTruthy();
     expect(screen.getByText('3 آلات مخصّصة')).toBeTruthy();
+  });
+});
+
+describe('the weather and the withdrawals, on an open day', () => {
+  const OPEN: IJournalDay = {
+    ...DAY,
+    weather: null,
+    badWeatherDay: false,
+    badWeatherReason: null,
+    closedAt: null,
+    closedByLabel: null,
+    entries: [entry({ id: 'mine', authorId: 'u1', authorLabel: 'Amel B.', text: 'Bordures posées.' }), entry({ id: 'theirs', text: 'Note de Karim.' })],
+  };
+  const DAY_URL = /\/worksites\/rn7\/journal\/2026-12-05$/;
+  const WEATHER_URL = /\/worksites\/rn7\/journal\/2026-12-05\/weather$/;
+  const as = (permissions: Permission[]) =>
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  const WRITER = [Permission.WORKSITE_READ, Permission.JOURNAL_READ, Permission.JOURNAL_WRITE];
+  const puts = () => api.history.put.map((request) => JSON.parse(request.data));
+  const withdrawals = () => api.history.post.filter((request) => /\/withdraw$/.test(request.url ?? ''));
+
+  it('sets the day’s weather against the version read — a day lost to bad weather only with a reason that says something', async () => {
+    as(WRITER);
+    api.onGet(DAY_URL).reply(200, OPEN);
+    api.onPut(WEATHER_URL).reply(200, { ...OPEN, weather: JournalWeather.STORM, badWeatherDay: true, badWeatherReason: 'Vent trop fort pour la grue', version: 2 });
+    await open();
+    await fireEvent.press(await screen.findByText('Orage'));
+    await fireEvent.press(screen.getByText('Journée d’intempérie'));
+    // No reason, or one that says nothing: not sent.
+    await fireEvent.press(screen.getByText('Enregistrer la météo'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi la journée est perdue'), ' … ');
+    await fireEvent.press(screen.getByText('Enregistrer la météo'));
+    expect(puts()).toEqual([]);
+
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi la journée est perdue'), ' Vent trop fort pour la grue ');
+    await fireEvent.press(screen.getByText('Enregistrer la météo'));
+    expect(await screen.findByText('Météo enregistrée.')).toBeTruthy();
+    expect(puts()).toEqual([{ weather: 'storm', badWeatherDay: true, badWeatherReason: 'Vent trop fort pour la grue', version: 1 }]);
+    expect(screen.getByText(/Météo : Orage/)).toBeTruthy();
+  });
+
+  it('overwrites nothing when the weather changed meanwhile: says so, and reads the page again', async () => {
+    as(WRITER);
+    api.onGet(DAY_URL).replyOnce(200, OPEN).onGet(DAY_URL).reply(200, { ...OPEN, weather: JournalWeather.RAIN, version: 2 });
+    api.onPut(WEATHER_URL).reply(409, { message: 'changed', errors: [{ field: 'version', code: 'journal.errors.weatherChanged', message: 'changed' }] });
+    await open();
+    await fireEvent.press(await screen.findByText('Orage'));
+    await fireEvent.press(screen.getByText('Enregistrer la météo'));
+    expect(await screen.findByText('La météo a été changée entre-temps : la page est relue, vérifiez avant d’enregistrer.')).toBeTruthy();
+    expect(await screen.findByText(/Météo : Pluie/)).toBeTruthy();
+    expect(days()).toHaveLength(2);
+
+    // The next try starts from the page read again.
+    await fireEvent.press(screen.getByText('Enregistrer la météo'));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toMatchObject({ weather: 'rain', version: 2 });
+  });
+
+  it('withdraws one’s own note with a reason — not another’s without journal:close — and reads the page again', async () => {
+    as(WRITER);
+    api.onGet(DAY_URL).replyOnce(200, OPEN).onGet(DAY_URL).reply(200, { ...OPEN, entries: [{ ...OPEN.entries[0], withdrawnAt: '2026-12-05T11:00:00.000Z', withdrawnByLabel: 'Amel B.', withdrawnReason: 'Doublon' }, OPEN.entries[1]] });
+    api.onPost(/\/journal-entries\/mine\/withdraw$/).reply(200, OPEN.entries[0]);
+    await open();
+    expect(await screen.findAllByText('Retirer la note')).toHaveLength(1);
+    await fireEvent.press(screen.getByText('Retirer la note'));
+    await fireEvent.changeText(screen.getByLabelText('Motif du retrait'), '!!');
+    await fireEvent.press(screen.getByText('Retirer'));
+    expect(withdrawals()).toEqual([]);
+
+    await fireEvent.changeText(screen.getByLabelText('Motif du retrait'), ' Doublon ');
+    await fireEvent.press(screen.getByText('Retirer'));
+    expect(await screen.findByText('Note retirée : elle reste sur la page, barrée.')).toBeTruthy();
+    expect(JSON.parse(withdrawals()[0]!.data)).toEqual({ reason: 'Doublon' });
+    expect(await screen.findByText('Retirée par Amel B. : Doublon')).toBeTruthy();
+    expect(screen.queryByText('Retirer la note')).toBeNull();
+  });
+
+  it('takes « already withdrawn » as done — an answer lost, sent again', async () => {
+    as(WRITER);
+    api.onGet(DAY_URL).reply(200, OPEN);
+    api.onPost(/\/journal-entries\/mine\/withdraw$/).reply(409, { message: 'done', errors: [{ field: 'id', code: 'journal.errors.alreadyWithdrawn', message: 'done' }] });
+    await open();
+    await fireEvent.press(await screen.findByText('Retirer la note'));
+    await fireEvent.changeText(screen.getByLabelText('Motif du retrait'), 'Doublon');
+    await fireEvent.press(screen.getByText('Retirer'));
+    expect(await screen.findByText('Note retirée : elle reste sur la page, barrée.')).toBeTruthy();
+  });
+
+  it('lets one who closes days withdraw another’s note', async () => {
+    as([...WRITER, Permission.JOURNAL_CLOSE]);
+    api.onGet(DAY_URL).reply(200, OPEN);
+    await open();
+    expect(await screen.findAllByText('Retirer la note')).toHaveLength(2);
+  });
+
+  it('offers nothing to one who only reads, on a closed day, or offline', async () => {
+    as([Permission.WORKSITE_READ, Permission.JOURNAL_READ]);
+    api.onGet(DAY_URL).reply(200, OPEN);
+    await open();
+    await screen.findByText('Bordures posées.');
+    expect(screen.queryByText('Enregistrer la météo')).toBeNull();
+    expect(screen.queryByText('Retirer la note')).toBeNull();
+    await screen.unmount();
+
+    as(WRITER);
+    api.onGet(DAY_URL).reply(200, { ...OPEN, closedAt: '2026-12-05T16:30:00.000Z', closedByLabel: 'Amel B.' });
+    await open();
+    await screen.findByText('Bordures posées.');
+    expect(screen.queryByText('Enregistrer la météo')).toBeNull();
+    expect(screen.queryByText('Retirer la note')).toBeNull();
+    await screen.unmount();
+
+    api.onGet(DAY_URL).reply(200, OPEN);
+    await open();
+    expect(await screen.findByText('Enregistrer la météo')).toBeTruthy();
+    goOffline();
+    await act(async () => undefined);
+    expect(screen.queryByText('Enregistrer la météo')).toBeNull();
+    expect(screen.queryByText('Retirer la note')).toBeNull();
   });
 });

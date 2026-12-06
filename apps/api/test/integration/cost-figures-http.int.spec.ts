@@ -1,0 +1,352 @@
+import { randomUUID } from 'node:crypto';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { CqrsModule } from '@nestjs/cqrs';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
+import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
+import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
+import { COST_FINANCES_PORT } from '../../src/app/cost-report/domain/cost-finances.port';
+import { CostFinancesRepository } from '../../src/app/cost-report/infrastructure/cost-finances.repository';
+import { CostFiguresRepository } from '../../src/app/cost-report/infrastructure/cost-figures.repository';
+import { CostReportController } from '../../src/app/cost-report/presentation/cost-report.controller';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { User } from '../../src/identity/domain/entities/user.entity';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { harness } from './harness';
+
+const SECRET = 'test-only-secret-for-the-cost-figures-spec-5e1b';
+const ISSUER = 'chantia-identity';
+
+/**
+ * The figures of a worksite through HTTP (docs/20): the real guards, the real
+ * repository through the tenant filter. No amount in a real response, with
+ * every source holding money; a block only for the right that opens it.
+ */
+describe('the figures of a worksite, through HTTP', () => {
+  const h = harness();
+  let app: NestFastifyApplication;
+  const jwt = new JwtService();
+
+  beforeAll(async () => {
+    @Module({
+      imports: [
+        CqrsModule,
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        JwtModule.register({}),
+      ],
+      controllers: [CostReportController],
+      providers: [
+        { provide: TenantContext, useValue: h.tenant },
+        { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
+        { provide: COST_FIGURES_PORT, useValue: new CostFiguresRepository(h.prisma) },
+        { provide: COST_FINANCES_PORT, useValue: new CostFinancesRepository(h.prisma) },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
+        { provide: APP_FILTER, useClass: DomainExceptionFilter },
+        ...COST_REPORT_HANDLERS,
+      ],
+    })
+    class HttpModule implements NestModule {
+      configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(TenantContextMiddleware).forRoutes('*');
+      }
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await h.base.$disconnect();
+  });
+
+  /**
+   * A company whose first worksite holds money everywhere: a plan with a late
+   * line and a missed control, 42 t of gravel received at a price for 35 t
+   * needed, a day worked on no task and not validated, an expense on no task.
+   */
+  async function aCompany() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const site = () =>
+      h.base.worksite.create({
+        data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress', plannedStartDate: new Date('2026-01-01T00:00:00Z'), totalBudget: 900_000_000n },
+      });
+    const [first, second] = [await site(), await site()];
+    const userId = accounts[0]!.id;
+    const task = (label: string, over: Record<string, unknown>) =>
+      h.base.worksiteTask.create({ data: { organizationId, worksiteId: first.id, level: 'task', sortOrder: 1, label, ...over } });
+    const base = await task('Couche de base', { plannedStart: new Date('2026-01-05T00:00:00Z'), plannedEnd: new Date('2026-02-01T00:00:00Z'), progress: 40 });
+    await task('Essai de plaque', { isControl: true, plannedStart: new Date('2026-02-01T00:00:00Z'), plannedEnd: new Date('2026-02-02T00:00:00Z') });
+    const gravel = await h.base.catalogMaterial.findFirstOrThrow({ where: { unit: 't' }, select: { id: true, unit: true } });
+    await h.base.taskMaterial.create({ data: { organizationId, worksiteTaskId: base.id, catalogMaterialId: gravel.id, quantity: 35, unitPrice: 45_000n } });
+    const supplier = await h.base.supplier.create({ data: { organizationId, name: 'Carrière' } });
+    const order = await h.base.purchaseOrder.create({
+      data: {
+        organizationId,
+        worksiteId: first.id,
+        supplierId: supplier.id,
+        year: 2026,
+        number: Math.floor(Math.random() * 1_000_000_000),
+        orderedOn: new Date('2026-01-10T00:00:00Z'),
+        createdById: userId,
+        lines: { create: [{ organizationId, position: 1, catalogMaterialId: gravel.id, unit: gravel.unit, quantity: 50, unitPrice: 45_000n, lineTotal: 2_250_000n }] },
+      },
+      include: { lines: true },
+    });
+    for (const quantity of ['30', '12']) {
+      await h.base.delivery.create({
+        data: {
+          organizationId,
+          worksiteId: first.id,
+          purchaseOrderId: order.id,
+          deliveredOn: new Date('2026-01-15T00:00:00Z'),
+          receivedById: userId,
+          lines: { create: [{ organizationId, purchaseOrderLineId: order.lines[0]!.id, quantity }] },
+        },
+      });
+    }
+    const worker = await h.base.worker.create({ data: { organizationId, name: 'Ali' } });
+    await h.base.timesheet.create({
+      data: { organizationId, worksiteId: first.id, workerId: worker.id, date: new Date('2026-01-20T00:00:00Z'), hoursWorked: 8, present: true, payMode: 'day', rate: 60_000n },
+    });
+    await h.base.expense.create({
+      data: { organizationId, worksiteId: first.id, type: 'other', amount: 12_000n, date: new Date('2026-01-20T00:00:00Z'), paidFrom: 'worksite_cash', label: 'Divers', recordedById: userId } as never,
+    });
+    // What does not count as a gap: a validated day on a task, an expense on a task, a cancelled one.
+    await h.base.timesheet.create({
+      data: {
+        organizationId,
+        worksiteId: first.id,
+        workerId: worker.id,
+        taskId: base.id,
+        date: new Date('2026-01-21T00:00:00Z'),
+        hoursWorked: 8,
+        present: true,
+        payMode: 'day',
+        rate: 60_000n,
+        validatedAt: new Date('2026-01-22T00:00:00Z'),
+      },
+    });
+    const expense = (over: Record<string, unknown>) =>
+      h.base.expense.create({
+        data: { organizationId, worksiteId: first.id, type: 'other', amount: 12_000n, date: new Date('2026-01-20T00:00:00Z'), paidFrom: 'worksite_cash', label: 'Divers', recordedById: userId, ...over } as never,
+      });
+    await expense({ taskId: base.id });
+    await expense({ cancelledAt: new Date('2026-01-21T00:00:00Z'), cancelReason: 'Doublon' });
+
+    const token = (id: string, role: UserRole) =>
+      jwt.signAsync({ sub: id, org: organizationId, role, email: `${id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+    const holding = async (index: number, permissions: Permission[]) => {
+      const account = accounts[index]!;
+      const profile = await h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      await h.base.userAccess.create({
+        data: { organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: first.id }] } },
+      });
+      h.access.changed();
+      return token(account.id, UserRole.WORKER);
+    };
+    return {
+      organizationId,
+      first,
+      second,
+      token,
+      gravelId: gravel.id,
+      admin: await token(userId, UserRole.ADMIN),
+      reader: await holding(1, []),
+      planner: await holding(2, [Permission.PLAN_READ]),
+      storekeeper: await holding(3, [Permission.MATERIAL_READ]),
+      // Money, and nothing of the plan.
+      treasurer: await holding(4, [Permission.BUDGET_READ]),
+    };
+  }
+
+  const get = (token: string, worksiteId: string, read = 'figures') =>
+    app.inject({ method: 'GET', url: `/worksites/${worksiteId}/${read}`, headers: { authorization: `Bearer ${token}` } });
+
+  it('holds no amount in a full response, with money in every source', async () => {
+    const c = await aCompany();
+    const response = await get(c.admin, c.first.id);
+    expect(response.statusCode).toBe(200);
+    const figures = response.json() as IWorksiteFigures;
+    expect(figures.plan).toBeDefined();
+    expect(figures.materials).toBeDefined();
+    expect(moneyKeysIn(figures)).toEqual([]);
+    // Not a name only: no amount of the sources appears as a value either.
+    for (const amount of ['900000000', '45000', '2250000', '60000', '12000']) {
+      expect(response.body).not.toContain(amount);
+    }
+  });
+
+  it('gives each block to its right only — absent, not empty, without it', async () => {
+    const c = await aCompany();
+    const keys = async (token: string) => Object.keys((await get(token, c.first.id)).json() as object).sort();
+    expect(await keys(c.reader)).toEqual(['asOf', 'gaps', 'worksiteId']);
+    expect(await keys(c.planner)).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
+    expect(await keys(c.storekeeper)).toEqual(['asOf', 'gaps', 'materials', 'worksiteId']);
+    expect(await keys(c.admin)).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
+  });
+
+  it('says what is late, what control is missing, what is overconsumed, and what was not entered', async () => {
+    const c = await aCompany();
+    const figures = (await get(c.admin, c.first.id)).json() as IWorksiteFigures;
+    expect(figures.gaps).toEqual({ unvalidatedDays: 1, unassignedDays: 1, unassignedExpenses: 1 });
+    expect(figures.plan!.alerts.map((alert) => alert.kind).sort()).toEqual([FigureAlertKind.CONTROL_MISSING, FigureAlertKind.LATE, FigureAlertKind.LATE]);
+    expect(figures.materials!.materials).toEqual([
+      expect.objectContaining({ materialId: c.gravelId, received: 42, needed: 35, comparable: true, overconsumed: true }),
+    ]);
+    expect(figures.materials!.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: c.gravelId, label: null }]);
+  });
+
+  it('counts twelve workers left unvalidated on one date as one date to validate — and twelve worker-days on no task', async () => {
+    const c = await aCompany();
+    const worksite = await h.base.worksite.findUniqueOrThrow({ where: { id: c.first.id }, select: { organizationId: true } });
+    for (let index = 0; index < 12; index += 1) {
+      const worker = await h.base.worker.create({ data: { organizationId: worksite.organizationId, name: `Ouvrier ${index}` } });
+      await h.base.timesheet.create({
+        data: { organizationId: worksite.organizationId, worksiteId: c.first.id, workerId: worker.id, date: new Date('2026-01-25T00:00:00Z'), hoursWorked: 8, present: true, payMode: 'day', rate: 50_000n },
+      });
+    }
+    const figures = (await get(c.reader, c.first.id)).json() as IWorksiteFigures;
+    // The seed's unvalidated date, and this one.
+    expect(figures.gaps).toEqual({ unvalidatedDays: 2, unassignedDays: 13, unassignedExpenses: 1 });
+  });
+
+  it('answers another company’s worksite, or one out of scope, exactly as nothing', async () => {
+    const mine = await aCompany();
+    const theirs = await aCompany();
+    const missing = randomUUID();
+    const nothing = await get(mine.admin, missing);
+    expect(nothing.statusCode).toBe(404);
+    for (const [token, id] of [
+      [mine.admin, theirs.first.id],
+      [mine.reader, mine.second.id],
+    ] as const) {
+      const seen = await get(token, id);
+      expect(seen.statusCode).toBe(404);
+      expect(seen.body.replace(id, '<id>')).toBe(nothing.body.replace(missing, '<id>'));
+    }
+  });
+
+  describe('the finances', () => {
+    it('counts each source in its post, to date — committed apart, the cancelled expense out', async () => {
+      const c = await aCompany();
+      const response = await get(c.treasurer, c.first.id, 'finances');
+      expect(response.statusCode).toBe(200);
+      const finances = response.json() as IWorksiteFinances;
+      const post = (name: CostPost) => finances.posts.find((one) => one.post === name)!;
+      // Two days at 60 000; two expenses of 12 000 (the cancelled one out); 42 t received at 45 000.
+      expect(post(CostPost.LABOR).costToDate).toBe(120_000);
+      expect(post(CostPost.OTHER).costToDate).toBe(24_000);
+      expect(post(CostPost.MATERIALS)).toMatchObject({ costToDate: 1_890_000, committed: 8 * 45_000 });
+      expect(finances).toMatchObject({ costToDate: 2_034_000, budget: 900_000_000, variance: 900_000_000 - 2_034_000, producedValue: null, contractAmount: null });
+      expect(finances.gaps).toMatchObject({ unvalidatedDays: 1, unassignedDays: 1, unassignedExpenses: 1, unratedDays: 0 });
+    });
+
+    it('refuses one without budget:read on the worksite — 403 — and is nothing out of scope', async () => {
+      const c = await aCompany();
+      for (const token of [c.reader, c.planner, c.storekeeper]) {
+        expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+      }
+      expect((await get(c.treasurer, c.second.id, 'finances')).statusCode).toBe(404);
+      const theirs = await aCompany();
+      expect((await get(c.admin, theirs.first.id, 'finances')).statusCode).toBe(404);
+    });
+
+    it('refuses budget:read held on another worksite only: 403 on this one', async () => {
+      const c = await aCompany();
+      const { accounts } = { accounts: await h.base.user.findMany({ where: { organizationId: c.organizationId, role: UserRole.WORKER }, take: 1 }) };
+      const account = accounts[0]!;
+      const profile = (permissions: Permission[]) =>
+        h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      // Reads worksite A; holds the money of worksite B alone.
+      for (const [permissions, worksiteId] of [
+        [[Permission.WORKSITE_READ], c.first.id],
+        [[Permission.WORKSITE_READ, Permission.BUDGET_READ], c.second.id],
+      ] as const) {
+        await h.base.userAccess.create({
+          data: {
+            organizationId: c.organizationId,
+            userId: account.id,
+            profileId: (await profile([...permissions])).id,
+            allWorksites: false,
+            worksites: { create: [{ organizationId: c.organizationId, worksiteId }] },
+          },
+        });
+      }
+      h.access.changed();
+      const token = await c.token(account.id, UserRole.WORKER);
+      expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+      expect((await get(token, c.second.id, 'finances')).statusCode).toBe(200);
+    });
+
+    it('refuses an outside party whose recorded profile holds budget:read — 403', async () => {
+      const c = await aCompany();
+      const outside = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({
+            id: randomUUID(),
+            organizationId: c.organizationId,
+            email: `${randomUUID().slice(0, 8)}@ext.int.test`,
+            passwordHash: 'scrypt$test',
+            firstName: 'Maître',
+            lastName: 'Ouvrage',
+            role: UserRole.WORKER,
+            active: true,
+            joinedAt: new Date(),
+            externalRole: ExternalRole.OWNER,
+          }),
+        ),
+      );
+      const profile = await h.base.accessProfile.create({
+        data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] },
+      });
+      // Named on this worksite: an outside party is never on « every worksite ».
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+      });
+      h.access.changed();
+      const token = await c.token(outside.id, UserRole.WORKER);
+      // It reads the worksite — so the refusal is the money's, not the scope's.
+      expect((await get(token, c.first.id)).statusCode).toBe(200);
+      expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+    });
+
+    it('answers a worksite unknown, out of scope, or another company’s with the same 404', async () => {
+      const mine = await aCompany();
+      const theirs = await aCompany();
+      const missing = randomUUID();
+      const nothing = await get(mine.treasurer, missing, 'finances');
+      expect(nothing.statusCode).toBe(404);
+      for (const [token, id] of [
+        [mine.admin, theirs.first.id],
+        [mine.treasurer, mine.second.id],
+      ] as const) {
+        const seen = await get(token, id, 'finances');
+        expect(seen.statusCode).toBe(404);
+        expect(seen.body.replace(id, '<id>')).toBe(nothing.body.replace(missing, '<id>'));
+      }
+    });
+
+    it('keeps the money out of the figures for the same caller', async () => {
+      const c = await aCompany();
+      expect(moneyKeysIn((await get(c.treasurer, c.first.id)).json())).toEqual([]);
+    });
+  });
+});
