@@ -1,5 +1,6 @@
 import type { CostPost, FigureAlertKind, FinanceAlertKind } from '../enums/cost.enums';
 import type { MaterialUnit } from '../enums/material.enums';
+import type { Translations } from './equipment.interface';
 
 /**
  * The cost of a worksite (docs/20), read from two places that never share a
@@ -75,8 +76,12 @@ export interface IPlanFigures {
  * unit, each compared on its own — never converted.
  */
 export interface IMaterialFigure {
+  /** A material of the catalog, or one of the organization's own. */
   materialId: string;
-  label: string;
+  /** The catalog's labels; empty for an organization's own material, see `label`. */
+  labels: Translations;
+  /** Set for an organization's own material, `null` for one of the catalog. */
+  label: string | null;
   /** Unit of what was received (the order lines'). */
   unit: MaterialUnit;
   received: number;

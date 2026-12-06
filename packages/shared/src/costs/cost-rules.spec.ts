@@ -76,6 +76,8 @@ describe('the alerts without money', () => {
     expect(isLate({ plannedEnd: '2026-12-20', forecastEnd: '2026-12-25', progress: 40 }, '2026-12-10')).toBe(true);
     expect(isLate({ plannedEnd: '2026-12-05', forecastEnd: '2026-12-05', progress: 90 }, '2026-12-10')).toBe(true);
     expect(isLate({ plannedEnd: '2026-12-05', forecastEnd: '2026-12-05', progress: 100 }, '2026-12-10')).toBe(false);
+    // Finished after its plan: done, not late — its forecast at 100 % is only today.
+    expect(isLate({ plannedEnd: '2026-12-05', forecastEnd: '2026-12-10', progress: 100 }, '2026-12-10')).toBe(false);
     expect(isLate({ plannedEnd: null, forecastEnd: '2027-01-01', progress: 10 }, '2026-12-10')).toBe(false);
   });
 

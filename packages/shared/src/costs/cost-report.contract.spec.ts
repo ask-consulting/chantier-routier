@@ -37,7 +37,7 @@ describe('the two reads of a worksite’s cost (docs/20)', () => {
         alerts: [{ kind: FigureAlertKind.LATE, taskId: 't', materialId: null }],
       },
       materials: {
-        materials: [{ materialId: 'm', label: 'Grave', unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true }],
+        materials: [{ materialId: 'm', labels: { fr: 'Grave', ar: 'حصى' }, label: null, unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true }],
         alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm' }],
       },
     };

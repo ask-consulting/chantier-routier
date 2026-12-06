@@ -96,9 +96,9 @@ export function taskForecast(task: {
   return { forecastEnd: addDays(task.start, Math.ceil((elapsed * 100) / task.progress) - 1), forecastCost, fragile };
 }
 
-/** Late: the forecast passes the planned end, or the planned end passed short of 100 %. */
+/** Late: the forecast passes the planned end, or the planned end passed short of 100 %. Never a finished task. */
 export function isLate(task: { plannedEnd: string | null; forecastEnd: string | null; progress: number }, today: string): boolean {
-  if (task.plannedEnd === null) {
+  if (task.plannedEnd === null || task.progress >= 100) {
     return false;
   }
   return (task.forecastEnd !== null && task.forecastEnd > task.plannedEnd) || (task.plannedEnd < today && task.progress < 100);
