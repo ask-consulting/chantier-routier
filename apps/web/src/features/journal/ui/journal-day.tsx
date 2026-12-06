@@ -1,29 +1,47 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useJournalDay } from '../api/journal.queries';
 import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, Permission, type IJournalDay, type IJournalEntry } from '@chantia/shared';
-import { usePermission } from '@/features/auth';
+import { usePermission, useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { correctedBy, formatDay, siteTime } from '../model/journal-view';
+import type { TaskOption } from '@chantia/shared';
 import { JournalNoteForm } from './journal-note-form';
+import { WithdrawDialog } from './withdraw-dialog';
+import { DayWeather } from './day-weather';
 
 const KIND_TONE = { work_done: 'neutral', incident: 'danger', visit: 'info', note: 'neutral' } as const;
 
 /**
  * A day's page: its weather, what the app knows of it (attendance, machines,
  * deliveries), and the notes in the order they were taken — withdrawn ones
- * struck through with their reason, late ones marked. Read only: writing comes
- * in a next step.
+ * struck through with their reason, late ones marked. One who writes takes a
+ * note here, or corrects one; its author — or one who closes days — withdraws
+ * it, before the closing.
  */
-export function JournalDay({ worksiteId, date, onBack }: { worksiteId: string; date: string; onBack: () => void }) {
+export function JournalDay({
+  worksiteId,
+  date,
+  onBack,
+  tasks = [],
+}: {
+  worksiteId: string;
+  date: string;
+  onBack: () => void;
+  tasks?: readonly TaskOption[];
+}) {
   const t = useTranslations('journal');
   const locale = useLocale();
   const day = useJournalDay(worksiteId, date);
   // On this worksite: a right to write elsewhere does not open the form here.
   const writes = usePermission(Permission.JOURNAL_WRITE, worksiteId);
+  const closes = usePermission(Permission.JOURNAL_CLOSE, worksiteId);
+  const me = useSession().user?.id ?? null;
+  const [correcting, setCorrecting] = useState<IJournalEntry | null>(null);
+  const [withdrawing, setWithdrawing] = useState<IJournalEntry | null>(null);
   // A signed link lives a short while: a photo that no longer loads has the
   // page read again for fresh links — once while the page is open, so a link
   // that fails for another reason never has it read in a loop.
@@ -50,13 +68,51 @@ export function JournalDay({ worksiteId, date, onBack }: { worksiteId: string; d
       </div>
       {day.isPending && <Skeleton className="h-40" />}
       {day.isError && <Alert tone="danger">{t('loadError')}</Alert>}
-      {day.data && writes && <JournalNoteForm worksiteId={worksiteId} date={date} closed={day.data.closedAt !== null} />}
-      {day.data && <DayPage day={day.data} onPhotoError={refreshPhotos} />}
+      {day.data && (
+        // Keyed by the version: the weather read again after a refusal or a save starts the fields from it.
+        <DayWeather key={`${day.data.version}-${day.data.closedAt ?? ''}`} worksiteId={worksiteId} day={day.data} writes={writes} closes={closes} />
+      )}
+      {day.data && writes && (
+        <JournalNoteForm
+          // A new form for each note corrected: what was typed for another does not carry over.
+          key={correcting?.id ?? 'new'}
+          worksiteId={worksiteId}
+          date={date}
+          closed={day.data.closedAt !== null}
+          tasks={tasks}
+          corrects={correcting}
+          onCancelCorrection={() => setCorrecting(null)}
+        />
+      )}
+      {day.data && (
+        <DayPage
+          day={day.data}
+          onPhotoError={refreshPhotos}
+          // Correcting cites a note received: always online, whatever the day — closed ones included.
+          onCorrect={writes ? setCorrecting : undefined}
+          // Before the closing only; the author, or one who closes days (docs/19).
+          onWithdraw={(entry) =>
+            writes && day.data?.closedAt === null && entry.withdrawnAt === null && (entry.authorId === me || closes) ? () => setWithdrawing(entry) : undefined
+          }
+        />
+      )}
+      {withdrawing && <WithdrawDialog worksiteId={worksiteId} entry={withdrawing} onClose={() => setWithdrawing(null)} />}
     </div>
   );
 }
 
-function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => void }) {
+function DayPage({
+  day,
+  onPhotoError,
+  onCorrect,
+  onWithdraw,
+}: {
+  day: IJournalDay;
+  onPhotoError: () => void;
+  onCorrect?: (entry: IJournalEntry) => void;
+  /** What withdrawing this note does, if it may be withdrawn here. */
+  onWithdraw: (entry: IJournalEntry) => (() => void) | undefined;
+}) {
   const t = useTranslations('journal');
   const locale = useLocale() as Locale;
   const { facts } = day;
@@ -92,7 +148,15 @@ function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => 
       ) : (
         <ol className="flex flex-col gap-3">
           {day.entries.map((entry) => (
-            <Entry key={entry.id} entry={entry} corrects={correctedBy(day.entries, entry)} onPhotoError={onPhotoError} />
+            <Entry
+              key={entry.id}
+              entry={entry}
+              corrects={correctedBy(day.entries, entry)}
+              correctedBy={day.entries.filter((other) => other.correctsEntryId === entry.id)}
+              onPhotoError={onPhotoError}
+              onCorrect={onCorrect ? () => onCorrect(entry) : undefined}
+              onWithdraw={onWithdraw(entry)}
+            />
           ))}
         </ol>
       )}
@@ -100,8 +164,24 @@ function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => 
   );
 }
 
-function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; corrects: IJournalEntry | null; onPhotoError: () => void }) {
+function Entry({
+  entry,
+  corrects,
+  correctedBy: corrections = [],
+  onPhotoError,
+  onCorrect,
+  onWithdraw,
+}: {
+  entry: IJournalEntry;
+  corrects: IJournalEntry | null;
+  /** The notes that correct this one, on the same page: said on it, so a reader does not take it as it stands. */
+  correctedBy?: readonly IJournalEntry[];
+  onPhotoError: () => void;
+  onCorrect?: () => void;
+  onWithdraw?: () => void;
+}) {
   const t = useTranslations('journal');
+  const tn = useTranslations('journalNote');
   const locale = useLocale() as Locale;
   const withdrawn = entry.withdrawnAt !== null;
   return (
@@ -116,6 +196,11 @@ function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; correc
             {withdrawn && <Badge tone="neutral">{t('withdrawn')}</Badge>}
           </div>
           {corrects && <p className="text-xs text-fg-muted">{t('corrects', { time: siteTime(corrects.notedAt, locale), name: corrects.authorLabel })}</p>}
+          {corrections.map((correction) => (
+            <p key={correction.id} className="text-xs font-medium text-fg-muted">
+              {t('correctedBy', { time: siteTime(correction.notedAt, locale), name: correction.authorLabel })}
+            </p>
+          ))}
           <p className={withdrawn ? 'whitespace-pre-line text-fg-muted line-through' : 'whitespace-pre-line'}>{entry.text}</p>
           {withdrawn && (
             <p className="text-xs text-fg-muted">
@@ -134,6 +219,20 @@ function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; correc
                   <img src={photo.url} alt={t('photo', { index: index + 1 })} onError={onPhotoError} className="size-24 rounded-control object-cover" />
                 </a>
               ))}
+            </div>
+          )}
+          {(onCorrect || onWithdraw) && (
+            <div className="flex flex-wrap gap-2">
+              {onCorrect && (
+                <Button variant="secondary" onClick={onCorrect}>
+                  {tn('correct')}
+                </Button>
+              )}
+              {onWithdraw && (
+                <Button variant="secondary" onClick={onWithdraw}>
+                  {tn('withdraw')}
+                </Button>
+              )}
             </div>
           )}
         </CardBody>

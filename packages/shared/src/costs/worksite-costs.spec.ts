@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateActualCost,
+  calculatePurchasesCost,
   calculateEquipmentCost,
   calculateExpensesCost,
   calculateLaborCost,
@@ -135,5 +136,30 @@ describe('the equipment in a worksite’s cost', () => {
         hour(7.25, 3333),
       ]),
     ).toBe(48328);
+  });
+});
+
+describe('the purchases in a worksite’s cost', () => {
+  it('counts what was received, at the order’s price, each delivery line rounded once', () => {
+    // Two deliveries of 0.5 at 3: each line is 1.5, rounded to 2 — 4, not 3 for the 1 received in all.
+    expect(calculatePurchasesCost([{ quantity: 0.5, unitPrice: 3 }, { quantity: 0.5, unitPrice: 3 }])).toBe(4);
+    expect(calculatePurchasesCost([{ quantity: 2.5, unitPrice: 33_333 }])).toBe(83_333);
+    expect(calculatePurchasesCost([])).toBe(0);
+  });
+
+  it('adds them to the actual cost, against the budget', () => {
+    const result = calculateActualCost({
+      worksiteId: 'w',
+      timesheets: [],
+      expenses: [{ amount: 100 }],
+      equipment: [{ cost: 50 }],
+      purchases: [{ quantity: 10, unitPrice: 35_000 }],
+      totalBudget: 400_000,
+    });
+    expect(result).toMatchObject({ purchasesCost: 350_000, actualCost: 350_150, variance: 49_850 });
+  });
+
+  it('leaves a caller that sends no purchases where it was', () => {
+    expect(calculateActualCost({ worksiteId: 'w', timesheets: [], expenses: [{ amount: 7 }] })).toMatchObject({ purchasesCost: 0, actualCost: 7 });
   });
 });

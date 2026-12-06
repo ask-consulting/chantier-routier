@@ -11,6 +11,7 @@ import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { JournalQueueProvider } from './offline/queue-provider';
+import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
 import { DroppedNotesBanner } from './ui/dropped-banner';
 import { JournalScreen } from './ui/journal-screen';
@@ -113,6 +114,32 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('keeps nothing made of punctuation only: the API would refuse it, as the web does', async () => {
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Visite'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), '… !');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect((await readQueue('u1')).queue).toEqual([]);
+    // Not offered at all: never pressed, then refused.
+    expect(screen.queryByText('Un champ de la note n’est pas accepté. Vérifiez la saisie.')).toBeNull();
+  });
+
+  it('says the phone could not keep the note — not that the note was refused', async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    // The phone full: the prepared photo cannot be moved to the queue.
+    files.clear();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText('La note n’a pas pu être gardée sur le téléphone. Libérez de la place, puis réessayez.')).toBeTruthy();
+  });
+
   it('keeps nothing until a kind and words are given — spaces are no words', async () => {
     await open();
     await screen.findByText('Incident');
@@ -168,6 +195,87 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual(['file:///camera/a.jpg.jpeg']);
     await shown.unmount();
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('says before it is taken that a note on a day read as closed will be added as late', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+    const day = { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
+    await keepDay('u1', 'rn7', { ...day, closedAt: new Date().toISOString() });
+    await open();
+    expect(await screen.findByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
+  });
+
+  it('says nothing of the kind when the day read was not closed', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+    await keepDay('u1', 'rn7', { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
+    await open();
+    await screen.findByText('Incident');
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByText(/Journée close/)).toBeNull();
+  });
+
+  const PLAN = {
+    tasks: [
+      { id: '11111111-1111-4111-8111-111111111111', level: 'lot', label: 'Terrassement', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [
+        { id: '22222222-2222-4222-8222-222222222222', level: 'task', label: 'Déblais', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] },
+      ] },
+    ],
+  };
+  const DEBLAIS = '22222222-2222-4222-8222-222222222222';
+
+  it('names the task the note is on, as the plan names it — none chosen, the note is the day’s', async () => {
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Travaux faits'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Déblais, 80 m³.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].taskId).toBe(DEBLAIS);
+
+    // The next note starts on the day again.
+    expect(await screen.findByText('Toute la journée')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Visite'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Visite du bureau de contrôle.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1].taskId).toBeNull();
+  });
+
+  it('never sends one worksite’s task with a note on another', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/villa\/plan$/).reply(200, { tasks: [] });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await fireEvent.press(await screen.findByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Villa Gammarth'));
+    await fireEvent.press(screen.getByText('Note'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Livraison de sable.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].taskId).toBeNull();
+  });
+
+  it('says a note was kept without its task, gone from the plan meanwhile — until read', async () => {
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: true });
+    await open();
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Engin en panne.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText('1 note a été gardée sans sa tâche : la tâche n’est plus au planning du chantier.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Compris'));
+    expect(screen.queryByText(/gardée sans sa tâche/)).toBeNull();
+  });
+
+  it('takes the note on the day when the plan cannot be read — offline, no task to choose', async () => {
+    await open();
+    await screen.findByText('Incident');
+    expect(screen.queryByText('Toute la journée')).toBeNull();
   });
 
   it('says so to whoever writes the journal of no worksite', async () => {

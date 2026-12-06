@@ -70,6 +70,7 @@ export * from './planning/progress';
 export * from './planning/summary';
 export * from './planning/pay';
 export * from './planning/materials';
+export * from './planning/task-options';
 
 // The daily roll call: which task a day is costed on, and when it is locked
 export * from './attendance/attendance';
@@ -83,6 +84,9 @@ export * from './demo/demo';
 
 // Pure business computations (reusable on server & offline on mobile)
 export * from './costs/worksite-costs';
+export * from './costs/cost-rules';
+export * from './enums/cost.enums';
+export * from './interfaces/cost-report.interface';
 
 // Client naming and contact rules — the API stores what the form previews
 export * from './clients/client-rules';

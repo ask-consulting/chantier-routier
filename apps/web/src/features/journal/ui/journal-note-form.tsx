@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,6 +10,7 @@ import {
   JournalEntryKind,
   saysSomething,
   type IJournalEntry,
+  type TaskOption,
 } from '@chantia/shared';
 import { Alert, Button, Card, CardBody } from '@/shared/ui';
 import { useSession } from '@/features/auth';
@@ -35,13 +36,30 @@ interface Attempt {
  * held: the API gives back the note taken under that key, never a second one.
  * A closed day takes it all the same, marked late.
  */
-export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: string; date: string; closed: boolean }) {
+export function JournalNoteForm({
+  worksiteId,
+  date,
+  closed,
+  tasks = [],
+  corrects = null,
+  onCancelCorrection,
+}: {
+  worksiteId: string;
+  date: string;
+  closed: boolean;
+  /** The worksite's tasks to take the note on; none chosen, the note is the day's. */
+  tasks?: readonly TaskOption[];
+  /** The note this one corrects: received already, so it has its id (docs/19 — online only). */
+  corrects?: IJournalEntry | null;
+  onCancelCorrection?: () => void;
+}) {
   const t = useTranslations('journalNote');
   const locale = useLocale() as Locale;
   const queryClient = useQueryClient();
   const { sessionSignal } = useSession();
   const [kind, setKind] = useState<JournalEntryKind | ''>('');
   const [text, setText] = useState('');
+  const [taskId, setTaskId] = useState('');
   const [photos, setPhotos] = useState<File[]>([]);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -93,7 +111,15 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
       const entry = await recordJournalEntry(
         worksiteId,
         date,
-        { clientId: current.clientId, kind, text, taskId: null, photoFileIds: fileIds.filter((id): id is string => id !== null), notedAt: current.notedAt },
+        {
+          clientId: current.clientId,
+          kind,
+          text,
+          taskId: taskId || null,
+          photoFileIds: fileIds.filter((id): id is string => id !== null),
+          correctsEntryId: corrects?.id ?? null,
+          notedAt: current.notedAt,
+        },
         signal,
       );
       setTaken(entry);
@@ -123,6 +149,7 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
   const another = () => {
     setKind('');
     setText('');
+    setTaskId('');
     setPhotos([]);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -136,6 +163,7 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
         <CardBody className="flex flex-col gap-3">
           <Alert tone="success">{t(taken.late ? 'takenLate' : 'taken')}</Alert>
           {taken.clockAdjusted && <p className="text-sm text-fg-muted">{t('clockAdjusted')}</p>}
+          {taken.taskDropped && <p className="text-sm text-fg-muted">{t('taskDropped')}</p>}
           <div>
             <Button variant="primary" onClick={another}>
               {t('another')}
@@ -150,7 +178,18 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
     <Card>
       <CardBody>
         <form method="post" onSubmit={submit} className="flex flex-col gap-4">
-          <h4 className="font-semibold">{t('title')}</h4>
+          <h4 className="font-semibold">{t(corrects ? 'correctTitle' : 'title')}</h4>
+          {corrects && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+              <span>{t('correcting', { name: corrects.authorLabel })}</span>
+              <q className="italic">{corrects.text.slice(0, 120)}</q>
+              {!held && onCancelCorrection && (
+                <Button variant="secondary" onClick={onCancelCorrection}>
+                  {t('cancelCorrection')}
+                </Button>
+              )}
+            </div>
+          )}
           {closed && <Alert tone="info">{t('closedDay')}</Alert>}
           {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
           {failure !== null && RESTART_AFTER.has(failure) && (
@@ -191,6 +230,24 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
               className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
             />
           </label>
+          {tasks.length > 0 && (
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('task')}
+              <select
+                value={taskId}
+                disabled={held}
+                onChange={(event) => setTaskId(event.target.value)}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="">{t('noTask')}</option>
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('photos', { max: JOURNAL_PHOTOS_MAX })}
             <input
@@ -199,15 +256,59 @@ export function JournalNoteForm({ worksiteId, date, closed }: { worksiteId: stri
               accept="image/*"
               multiple
               disabled={held}
-              onChange={(event) => setPhotos(Array.from(event.target.files ?? []))}
+              onChange={(event) => {
+                // Added to those chosen, never in their place; past the bound, said and left out.
+                const picked = Array.from(event.target.files ?? []);
+                const room = JOURNAL_PHOTOS_MAX - photos.length;
+                setPhotos([...photos, ...picked.slice(0, Math.max(room, 0))]);
+                setFailure(picked.length > room ? 'tooManyPhotos' : null);
+                setFileField((field) => field + 1);
+              }}
               className="text-sm font-normal"
             />
           </label>
+          {photos.length > 0 && (
+            <ul className="flex flex-wrap gap-3">
+              {photos.map((photo, index) => (
+                <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
+                  <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
+                  <span className="max-w-24 truncate text-xs text-fg-muted">{photo.name}</span>
+                  {!held && (
+                    <Button variant="secondary" size="sm" onClick={() => setPhotos(photos.filter((_, at) => at !== index))}>
+                      {t('removePhoto', { index: index + 1 })}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           <Button type="submit" variant="primary" loading={pending}>
             {t(attempt ? 'retry' : 'submit')}
           </Button>
         </form>
       </CardBody>
     </Card>
+  );
+}
+
+/** A chosen photo, seen before it is sent: a link to the file in memory, let go with the thumbnail. */
+function Thumb({ file, alt }: { file: File; alt: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    // Where a link cannot be made (a test runner, an old browser): no thumbnail, the name says which.
+    let made: string;
+    try {
+      made = URL.createObjectURL(file);
+    } catch {
+      return;
+    }
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element -- a file in memory, not an asset Next can optimise
+    <img src={url} alt={alt} className="size-24 rounded-control object-cover" />
+  ) : (
+    <span role="img" aria-label={alt} className="size-24 rounded-control bg-surface-muted" />
   );
 }

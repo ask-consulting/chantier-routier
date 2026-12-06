@@ -36,6 +36,26 @@ describe('WorksiteCosts', () => {
     expect(screen.getByText(/4\s?340,00/)).toBeTruthy();
   });
 
+  it('shows what was received on order with the rest — the lines add up to the total', async () => {
+    mock.onGet('/worksites/ws-1/costs').reply(200, {
+      worksiteId: 'ws-1',
+      laborCost: 100000,
+      expensesCost: 200000,
+      equipmentCost: 300000,
+      purchasesCost: 1234000,
+      actualCost: 1834000,
+      totalBudget: null,
+      variance: null,
+      unratedDays: 0,
+      unpricedAssignments: 0,
+    });
+    renderWithProviders(<WorksiteCosts worksiteId="ws-1" />);
+
+    const label = await screen.findByText('Achats reçus');
+    expect(label.nextElementSibling?.textContent).toMatch(/1\s?234,00/);
+    expect(screen.getByText(/1\s?834,00/)).toBeTruthy();
+  });
+
   it('says how many days were worked at no rate — a count, not an amount', async () => {
     mock.onGet('/worksites/ws-1/costs').reply(200, {
       worksiteId: 'ws-1',

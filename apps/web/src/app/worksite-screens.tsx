@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Permission } from '@chantia/shared';
+import { Permission, taskOptions } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
@@ -10,7 +10,7 @@ import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { ExpenseForm, taskOptions, WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,
@@ -18,7 +18,7 @@ import {
   currentPhaseIndex,
 } from '@/features/my-worksites';
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
-import { WorksiteJournal } from '@/features/journal';
+import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
@@ -70,7 +70,19 @@ function Section({ title, name, children }: { title: string; name: string; child
 }
 
 export function HomeScreen() {
-  return <CurrentWorksite>{(worksite) => <WorksiteHome worksite={worksite} />}</CurrentWorksite>;
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <div className="flex flex-col gap-5">
+          {/* Today's journal, a tap away — for one who reads this worksite's journal. */}
+          <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+            <JournalTodayCard worksiteId={worksite.id} />
+          </Can>
+          <WorksiteHome worksite={worksite} />
+        </div>
+      )}
+    </CurrentWorksite>
+  );
 }
 
 export function PlanningScreen() {
@@ -222,6 +234,12 @@ function WorksiteExpensesFor({ worksite }: { worksite: { id: string; name: strin
   );
 }
 
+/** The journal, with the plan's tasks to take a note on — the plan not readable, notes go on the day. */
+function JournalOnPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <WorksiteJournal worksiteId={worksiteId} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
 /** The current worksite's journal: its days, and the page of one. */
 export function JournalScreen() {
   const t = useTranslations('worksiteNav');
@@ -231,7 +249,7 @@ export function JournalScreen() {
         // On this worksite: a right to read the journal of another one does not open it here.
         <Allowed permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
           <Section title={t('journal')} name={worksite.name}>
-            <WorksiteJournal worksiteId={worksite.id} />
+            <JournalOnPlan worksiteId={worksite.id} />
           </Section>
         </Allowed>
       )}

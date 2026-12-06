@@ -1,4 +1,4 @@
-import { ApiError, EXPENSE_DAYS_AHEAD_MAX, EXPENSE_ERRORS, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, EXPENSE_DAYS_AHEAD_MAX, EXPENSE_ERRORS } from '@chantia/shared';
 
 /** `YYYY-MM-DD` on the site's clock, `daysBack` days ago (negative: ahead). */
 export function siteDay(now: Date, daysBack = 0, timeZone = 'Africa/Tunis'): string {
@@ -44,16 +44,3 @@ export function entryError(error: unknown): string {
   return 'failed';
 }
 
-/** A task an expense may be booked on: its label with the lines above it, « Terrassement › Déblai ». */
-export interface TaskOption {
-  id: string;
-  label: string;
-}
-
-/** Every task of the plan, in its order, each named with its path. */
-export function taskOptions(tasks: readonly IWorksiteTask[], above: readonly string[] = []): TaskOption[] {
-  return tasks.flatMap((task) => {
-    const path = [...above, task.label];
-    return [{ id: task.id, label: path.join(' › ') }, ...taskOptions(task.children, path)];
-  });
-}

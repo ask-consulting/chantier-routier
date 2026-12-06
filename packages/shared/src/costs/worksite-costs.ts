@@ -1,5 +1,6 @@
 import { IWorksiteCosts } from '../interfaces/worksite.interface';
 import { dayCost, type PaidDay } from '../pay/rates';
+import { purchaseLineTotal } from '../purchases/purchase-rules';
 
 /** Every amount here is a whole number of the smallest unit: see `money.ts`. */
 
@@ -25,12 +26,23 @@ export interface EquipmentAssignmentCost {
   priced?: boolean;
 }
 
+/**
+ * A line of a delivery, reduced to its cost: the quantity received, at the
+ * unit price of its order line — the price agreed when the order was issued.
+ */
+export interface PurchaseCost {
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface CalculateActualCostInput {
   worksiteId: string;
   timesheets: TimesheetCost[];
   expenses: ExpenseCost[];
   /** Absent means none — callers that predate equipment keep working. */
   equipment?: EquipmentAssignmentCost[];
+  /** Every delivery line received on the worksite. Absent means none. */
+  purchases?: PurchaseCost[];
   totalBudget?: number | null;
 }
 
@@ -62,14 +74,28 @@ export function calculateEquipmentCost(assignments: EquipmentAssignmentCost[]): 
 }
 
 /**
- * Actual cost = labor cost + expenses cost + equipment cost.
+ * Purchases cost = Σ over the delivery lines of quantity received × the order
+ * line's unit price, each rounded once (`purchaseLineTotal`). What is ordered
+ * and not received yet is not a cost: it is committed, shown apart.
+ *
+ * A material bought on an order and paid as an expense too would count twice:
+ * an expense of materials is a purchase made **without** an order (docs/20,
+ * question 3). Nothing links the two today.
+ */
+export function calculatePurchasesCost(lines: PurchaseCost[]): number {
+  return lines.reduce((total, line) => total + purchaseLineTotal(line.quantity, line.unitPrice), 0);
+}
+
+/**
+ * Actual cost = labor cost + expenses cost + equipment cost + purchases cost.
  * Pure function, reused on the server (API) and on mobile (offline computation).
  */
 export function calculateActualCost(input: CalculateActualCostInput): IWorksiteCosts {
   const laborCost = calculateLaborCost(input.timesheets);
   const expensesCost = calculateExpensesCost(input.expenses);
   const equipmentCost = calculateEquipmentCost(input.equipment ?? []);
-  const actualCost = laborCost + expensesCost + equipmentCost;
+  const purchasesCost = calculatePurchasesCost(input.purchases ?? []);
+  const actualCost = laborCost + expensesCost + equipmentCost + purchasesCost;
   const totalBudget = input.totalBudget ?? null;
 
   return {
@@ -77,6 +103,7 @@ export function calculateActualCost(input: CalculateActualCostInput): IWorksiteC
     laborCost,
     expensesCost,
     equipmentCost,
+    purchasesCost,
     actualCost,
     totalBudget,
     variance: totalBudget === null ? null : totalBudget - actualCost,

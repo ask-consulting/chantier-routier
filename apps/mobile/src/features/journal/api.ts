@@ -1,4 +1,4 @@
-import { type IStoredFile, type ICreateJournalEntry, type IJournalEntry } from '@chantia/shared';
+import { type IStoredFile, type ICreateJournalEntry, type IJournalDay, type IJournalEntry, type IWorksitePlan } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 
@@ -16,4 +16,14 @@ export async function uploadJournalPhoto(worksiteId: string, photo: PreparedPhot
 /** Taken once per `clientId`: sent again after a lost answer, the same note comes back (200). */
 export async function recordJournalEntry(worksiteId: string, date: string, entry: ICreateJournalEntry, signal?: AbortSignal): Promise<IJournalEntry> {
   return (await apiClient.post<IJournalEntry>(`${site(worksiteId)}/journal/${encodeURIComponent(date)}/entries`, entry, { signal })).data;
+}
+
+/** A day's page: an empty day is an empty page, never a 404; a day to come is a 400. */
+export async function fetchJournalDay(worksiteId: string, date: string): Promise<IJournalDay> {
+  return (await apiClient.get<IJournalDay>(`${site(worksiteId)}/journal/${encodeURIComponent(date)}`)).data;
+}
+
+/** The worksite's plan — labels, dates, progress; no amount — for a note to name its task. */
+export async function fetchPlan(worksiteId: string): Promise<IWorksitePlan> {
+  return (await apiClient.get<IWorksitePlan>(`${site(worksiteId)}/plan`)).data;
 }

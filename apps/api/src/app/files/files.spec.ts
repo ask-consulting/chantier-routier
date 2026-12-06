@@ -137,6 +137,20 @@ describe('sending a file', () => {
     expect(blobs.put).not.toHaveBeenCalled();
   });
 
+  it('keeps a journal photo a photo: a PDF sent as one is refused, the same PDF as a report is kept', async () => {
+    const pdf = Buffer.from('%PDF-1.7\n%%EOF', 'latin1');
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: pdf, name: 'p.pdf', kind: 'journal_photo' }))).rejects.toBeInstanceOf(
+      UnsupportedFileException,
+    );
+    expect(blobs.put).not.toHaveBeenCalled();
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: pdf, name: 'r.pdf', kind: 'report' }))).resolves.toMatchObject({
+      contentType: 'application/pdf',
+    });
+    await expect(upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: 'p.jpg', kind: 'journal_photo' }))).resolves.toMatchObject({
+      kind: 'journal_photo',
+    });
+  });
+
   it('checks the worksite again before writing: another company’s, or a deleted one, is not found', async () => {
     files.worksiteIsLive.mockResolvedValue(false);
     await expect(
@@ -498,17 +512,23 @@ describe('FileStoreService — for the modules of business documents', () => {
     const NOW = new Date('2026-12-06T03:00:00Z');
     beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }));
     afterEach(() => vi.useRealTimers());
+    /** Unclaimed receipts, and no journal photo. */
+    const receiptsOnly = (rows: { id: string; storageKey: string }[]) =>
+      files.findUnclaimed.mockImplementation(async (kind: string) => (kind === 'expense_receipt' ? rows : []));
 
     it('removes the receipts no expense claimed for seven days — the row on condition, then its bytes', async () => {
-      files.findUnclaimed.mockResolvedValue([
+      receiptsOnly([
         { id: 'a', storageKey: `${ORG}/${WS}/a` },
         { id: 'b', storageKey: `${ORG}/${WS}/b` },
       ]);
       files.deleteIfUnclaimed.mockResolvedValue(true);
 
       await expect(service.purgeUnclaimed()).resolves.toBe(2);
-      // Its own clock, seven days back; a bounded batch.
-      expect(files.findUnclaimed).toHaveBeenCalledWith('expense_receipt', new Date(NOW.getTime() - 7 * DAY), PURGE_BATCH);
+      // Its own clock, each kind its own grace; a bounded batch.
+      expect(files.findUnclaimed.mock.calls).toEqual([
+        ['expense_receipt', new Date(NOW.getTime() - 7 * DAY), PURGE_BATCH],
+        ['journal_photo', new Date(NOW.getTime() - 8 * DAY), PURGE_BATCH],
+      ]);
       expect(files.deleteIfUnclaimed.mock.calls).toEqual([['a', 'expense_receipt'], ['b', 'expense_receipt']]);
       expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/a`], [`${ORG}/${WS}/b`]]);
       // The row before the bytes: a row never points at bytes already gone.
@@ -516,7 +536,7 @@ describe('FileStoreService — for the modules of business documents', () => {
     });
 
     it('keeps a receipt an expense claimed meanwhile — its row and its bytes', async () => {
-      files.findUnclaimed.mockResolvedValue([
+      receiptsOnly([
         { id: 'claimed', storageKey: `${ORG}/${WS}/claimed` },
         { id: 'free', storageKey: `${ORG}/${WS}/free` },
       ]);
@@ -527,7 +547,7 @@ describe('FileStoreService — for the modules of business documents', () => {
     });
 
     it('keeps a file the database refuses to remove — an expense taking it at that moment — and goes on with the others', async () => {
-      files.findUnclaimed.mockResolvedValue([
+      receiptsOnly([
         { id: 'raced', storageKey: `${ORG}/${WS}/raced` },
         { id: 'free', storageKey: `${ORG}/${WS}/free` },
       ]);
@@ -543,7 +563,7 @@ describe('FileStoreService — for the modules of business documents', () => {
     });
 
     it('goes on when the bytes cannot be deleted — the row is gone, the rest is purged', async () => {
-      files.findUnclaimed.mockResolvedValue([
+      receiptsOnly([
         { id: 'a', storageKey: `${ORG}/${WS}/a` },
         { id: 'b', storageKey: `${ORG}/${WS}/b` },
       ]);
@@ -552,6 +572,15 @@ describe('FileStoreService — for the modules of business documents', () => {
 
       await expect(service.purgeUnclaimed()).resolves.toBe(2);
       expect(blobs.delete).toHaveBeenCalledTimes(2);
+    });
+
+    it('removes the journal photos no note took for eight days — docs/19, rule 5', async () => {
+      files.findUnclaimed.mockImplementation(async (kind: string) => (kind === 'journal_photo' ? [{ id: 'p', storageKey: `${ORG}/${WS}/p` }] : []));
+      files.deleteIfUnclaimed.mockResolvedValue(true);
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(1);
+      expect(files.deleteIfUnclaimed.mock.calls).toEqual([['p', 'journal_photo']]);
+      expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/p`]]);
     });
   });
 });
