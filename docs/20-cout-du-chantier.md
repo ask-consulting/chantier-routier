@@ -1,0 +1,134 @@
+# Coût du chantier, prévisions, alertes (note d'écrans, avant contrat)
+
+> Statut : **proposition**, à relire par le back, le mobile et le tech lead. Références : `02` §3.11 et `05` L6.
+>
+> Cette note part des écrans. Pour chaque chiffre affiché, elle dit d'où il vient dans ce qui existe déjà, ce qui manque, et qui a le droit de le voir. Le back écrira ensuite la partie contrat de l'API (types, routes, refus) à partir d'elle, comme pour `19`.
+>
+> Sortie du lot (`05` L6) : « le coût d'un chantier réel correspond à ce que l'entreprise a payé, à l'écart près de ce qui n'a pas été saisi ». La note en tire une règle : chaque écran montre aussi **ce qui n'a pas été saisi**.
+
+## Principes
+
+1. **Un coût est une somme de ce qui a été saisi, au prix du moment.** Le pointage garde le taux du jour, une affectation d'engin garde son tarif, une commande garde son prix unitaire. Rien n'est recalculé aux prix d'aujourd'hui (`03` §5, et le calcul actuel `calculateActualCost`).
+2. **Les montants sont des entiers**, dans la plus petite unité de la devise (`packages/shared/src/money`). Les pourcentages sont calculés à l'affichage.
+3. **Les calculs purs vont dans `packages/shared`** (`costs/`), réutilisés par l'API et, plus tard, par le mobile.
+4. **Un trou de saisie se montre, il ne se cache pas.** Un jour sans taux, un engin sans prix ou une journée non validée sont des nombres affichés à côté du coût, jamais un coût à 0 présenté comme juste. Le calcul actuel le fait déjà pour deux cas (`unratedDays`, `unpricedAssignments`).
+5. **Calculé à la lecture** dans cette étape. Il n'y a ni table de coûts ni table d'alertes : on évite ainsi deux vérités. Si la vue direction devient lente, on mettra un cache plus tard (question 9).
+
+## Les postes de coût et leur source
+
+| Poste | Source qui existe | Règle | Ce qui manque |
+| --- | --- | --- | --- |
+| **Main-d'œuvre** | `timesheets` (présent, heures, mode de paie, taux figé), par tâche via `task_id` | `dayCost` de chaque jour, déjà dans `calculateLaborCost` | Des jours sans tâche (absents, ou plusieurs tâches et aucune choisie) : comptés au chantier, sur une ligne « non affecté ». Les jours non validés sont comptés, et leur nombre est affiché. |
+| | `expenses` de type `labor` | une main-d'œuvre payée hors pointage (journaliers) : comptée ici | — |
+| | `expenses` de type `advance` | une **avance sur salaire** est déjà dans le pointage : **exclue** du coût, sinon elle compte deux fois (question 2) | — |
+| **Matières** | `deliveries` × `purchase_order_lines.unit_price` | quantité **reçue** × prix de la ligne de commande. Ce qui est commandé et pas encore reçu est un **engagement**, affiché à part. Une commande annulée ne compte pas. | **Pas dans le coût actuel** : aujourd'hui, une matière achetée sur bon de commande ne coûte rien au chantier. C'est le premier écart à combler. Les commandes n'ont pas de tâche : les matières sont au chantier, pas à la tâche (question 4). |
+| | `expenses` de type `materials` | un achat sans bon de commande (caisse, carte) | Le risque de double compte (bon de commande **et** dépense pour le même achat) est traité à la question 3. |
+| **Engins** | `equipment_assignments.cost`, tâches via `task_equipment` | le coût figé à l'affectation (`calculateEquipmentCost`) | Aujourd'hui, toute la période réservée est comptée, jours à venir compris. Pour un « coût à date », il faut séparer le **consommé** (jours passés) de l'**engagé** (question 5). |
+| | `expenses` de type `fuel`, `rental`, `repair`, `equipment` | gasoil, location ponctuelle, réparation | En attendant L7 (gasoil par engin), ces dépenses sont au chantier, ou à la tâche si la dépense en a une. |
+| **Sous-traitance** | `expenses` de type `subcontracting` | ce qui a été payé | Le montant dû et les travaux confiés arrivent en L7. D'ici là, ce poste ne montre que les paiements. |
+| **Divers** | `expenses` de type `other` | — | — |
+
+Une **dépense annulée** ne compte pas, comme aujourd'hui. Une dépense dont la tâche a été retirée du planning va sur la ligne « non affecté ».
+
+## Ce que la note ajoute aux sources : le budget et la valeur produite
+
+- **Budget du chantier** : aujourd'hui, un seul nombre (`worksites.total_budget`), sans postes ni tâches.
+- **Budget par tâche** : **manque**. Il existe seulement les besoins en matières d'une tâche (`task_materials` : quantité × prix unitaire facultatif), soit un budget « matières » partiel. Décision provisoire à la question 1.
+- **Valeur produite** (ce que le travail fait rapporte) : **existe**. Ce sont les quantités faites (`quantity_entries`, moins les corrections) × prix unitaire du bordereau (`contract_items.unit_price`), par tâche via `task_contract_items`. Elle donne la **marge à date** (valeur produite − coût à date).
+- **Montant du marché** : Σ `contract_quantity` × `unit_price` des articles du bordereau (hors articles supprimés). Il donne la **marge attendue** (montant du marché − coût prévu en fin de chantier).
+
+## Les écrans
+
+### 1. Tableau de bord du chantier (remplace l'écran « Coûts » actuel)
+
+Sous `budget:read` sur ce chantier.
+
+- **Coût à date**, par poste (cinq cartes) et en total, contre le budget : montant, écart, et part consommée.
+- **Engagé, pas encore coûté** : commandes non reçues, et jours d'engins à venir. Ces montants sont à part, jamais additionnés au coût à date.
+- **Marge à date** et **marge attendue**, si le chantier a un bordereau. Sinon, ces deux cartes ne s'affichent pas : rien n'est affiché à 0.
+- **Prévision de fin** : la date prévue contre la date du planning, et le coût prévu contre le budget (méthode à la question 6). Une prévision bâtie sur moins de 10 % d'avancement est marquée **« fragile »**.
+- **Alertes du chantier**, les plus graves en premier (section Alertes).
+- **Ce qui n'a pas été saisi** : jours sans taux, engins sans prix, jours non validés, dépenses et jours sans tâche, livraisons sans prix. Chaque ligne mène à l'écran où le compléter.
+
+### 2. Budget contre réel par tâche
+
+Sous `budget:read` ; la saisie du budget sous `budget:manage`.
+
+- L'arbre du planning (lots, tâches), avec par ligne : budget, coût à date, écart, avancement (`progress`), coût prévu en fin de tâche.
+- Les postes se déplient par ligne. Les matières y figurent seulement par leur budget (`task_materials`), puisque leur coût réel est au chantier (question 4).
+- Une ligne **« non affecté »** reprend le coût qui n'a pas de tâche.
+- Un parent est la somme de ses enfants.
+- Le budget d'une tâche se saisit ici (question 1).
+
+### 3. Alertes
+
+Pas de « centre d'alertes » à part dans cette étape. Chaque alerte est calculée à la lecture et montrée sur le tableau de bord du chantier ; la vue direction les compte.
+
+| Alerte | Calcul | Qui la voit |
+| --- | --- | --- |
+| **Dépassement** | coût à date > budget, d'une tâche, d'un poste ou du chantier ; **pré-alerte à 90 %** | `budget:read`, route des montants |
+| **Dérive** | part du budget consommée > avancement + 10 points (on dépense plus vite qu'on n'avance) | `budget:read`, route des montants |
+| **Retard** | date de fin prévue > fin du planning ; ou tâche dont la fin du planning est passée sans être à 100 % | `plan:read` (aucun montant) |
+| **Surconsommation** | quantité reçue d'une matière sur le chantier > Σ des besoins des tâches (`task_materials`) pour cette matière | `material:read`, route des grandeurs, en quantité seulement |
+| **Contrôle manquant** | tâche de contrôle (`is_control`) dont le début du planning est passé, sans avancement | `plan:read` |
+| **Contrôle refusé** | **manque** : aucun modèle ne porte un refus de contrôle aujourd'hui (question 8) | — |
+
+Les seuils (90 %, 10 points) sont **fixes** dans cette étape, en constantes de `shared`. Les rendre paramétrables relève de `05` L6, plus tard (question 7).
+
+« Le jour même » (`02` §3.11) : comme tout est calculé à la lecture, l'alerte apparaît dès que la saisie qui la déclenche est faite. Une **notification** (email, push) demandera une tâche quotidienne et un sujet de notification. Elle viendra dans une étape suivante (question 7).
+
+### 4. Vue direction
+
+Sous `budget:read`, **chantier par chantier** : la vue ne liste que les chantiers où la personne a ce droit, et ses totaux ne portent que sur eux. On ne voit jamais un total qui inclurait un chantier hors de sa portée.
+
+- Une ligne par chantier en cours : budget, coût à date, part consommée contre avancement, marge attendue, date de fin prévue contre le planning, nombre d'alertes.
+- Tri par défaut : **les chantiers les plus à risque d'abord** (dépassement, puis dérive, puis retard).
+- En tête, les totaux des chantiers listés.
+- Une ligne mène au tableau de bord du chantier.
+
+Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans le menu principal, hors chantier (`/direction`).
+
+## Les droits : qui voit les coûts et les salaires
+
+- **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`).
+- **Deux points de lecture distincts côté API** (décision du tech lead, sur la position du mobile) :
+  - **les grandeurs physiques**, sous `worksite:read` ou `material:read` : avancement, dates prévues, retards, contrôles manquants, quantités reçues contre besoins ;
+  - **les montants**, sous `budget:read` : coûts, budgets, engagements, marges, prévision en argent, alertes financières.
+
+  **Jamais une réponse unique avec des champs masqués selon le rôle.** Sans `budget:read`, la route des montants répond 403 ; celle des grandeurs ne contient aucun montant, pour personne.
+- **Les alertes financières** (dépassement, pré-alerte, dérive, marge) ne vont **jamais**, ni à l'écran ni en notification, à qui n'a pas `budget:read` sur le chantier. Elles sont servies par la route des montants seulement.
+- **Rien en dinars dans ce qui est gardé hors réseau**, sur aucun appareil : aucun montant de ces routes n'est écrit dans le stockage du téléphone ni du navigateur.
+- **Le chef de chantier** n'a pas `budget:read` (`role-permissions.ts`) : il ne voit ni coûts ni salaires. Il voit les alertes sans argent : retard, contrôle manquant, et la surconsommation **en quantité** (« 42 t de grave reçues pour 35 t prévues »), jamais en dinars.
+- **Les salaires** : un coût de main-d'œuvre par tâche révèle la paie d'un ouvrier seul sur sa tâche. Ce n'est pas une fuite nouvelle, puisque qui a `budget:read` voit déjà les taux du pointage. Mais l'écran n'affiche **jamais le détail par ouvrier** ; le pointage reste le seul endroit où on le voit.
+- **Les intervenants extérieurs** : aucun accès aux coûts, même avec un profil qui contiendrait `budget:read` (même règle que le pointage, « always for an outside party »).
+- **Le budget** se saisit sous **`budget:manage`** sur le chantier (déjà dans le catalogue).
+
+## Questions ouvertes (décisions provisoires)
+
+1. **Budget par tâche : quelle forme ?** Provisoirement : un montant **par tâche et par poste** (5 montants au plus), facultatif. La saisie est préremplie pour les matières à partir de `task_materials`, quand le prix unitaire y est.
+   - Si au moins une tâche a un budget, le budget du chantier est la somme ; sinon, c'est `total_budget`, qui devient un budget « sans postes ».
+   - L'import du budget depuis un tableur est pour plus tard.
+2. **Les avances sur salaire** (`advance`) : provisoirement exclues du coût, car déjà payées dans le pointage. Elles restent visibles dans les dépenses.
+3. **Double compte entre une dépense `materials` et une commande** : provisoirement, on compte les deux. Le formulaire de dépense dira « achat **sans** bon de commande », et une alerte « possible double compte » signale une dépense `materials` de même montant qu'une livraison du même jour (à valider : utile, ou trop de bruit ?).
+4. **Les matières par tâche** : les commandes et les livraisons n'ont pas de tâche. Provisoirement, le coût matières reste **au chantier**. Par tâche, on montre seulement le budget matières. Affecter une livraison à une tâche (ou une sortie de stock) relève de L5b.
+5. **Engins : coût à date ou engagement ?** Provisoirement : le coût à date compte les **jours passés** de chaque affectation, au prorata de son coût figé. Les jours à venir sont « engagés ». Le prorata se fait dans `shared`, sur le calendrier, comme `equipmentCostOverPeriod`. À confirmer par le back : la tarification au mois se prête-t-elle au prorata journalier ?
+6. **Méthode de prévision** : provisoirement, **au rythme actuel**, tâche par tâche.
+   - **Date** : début réel ou du planning + temps écoulé × 100 / avancement.
+   - **Coût en fin de tâche** : coût à date / avancement × 100.
+   - Une tâche sans avancement garde son budget et sa date du planning.
+   - Le chantier prend la date la plus tardive et la somme des coûts, plus la ligne « non affecté » telle quelle.
+   - Sous 10 % d'avancement, la prévision est marquée « fragile ».
+7. **Seuils et notifications** : seuils fixes (90 %, 10 points) dans cette étape. Pas de notification : l'alerte est vue à l'écran. Seuils par entreprise et notification quotidienne à l'étape suivante.
+8. **Contrôle refusé** : aucun modèle ne le porte. Provisoirement, seule l'alerte « contrôle manquant ». Le refus suivra le modèle des contrôles (PV, réserves : `02` §3.15).
+9. **Performance de la vue direction** : calculée à la lecture, avec une requête agrégée par source pour tous les chantiers listés (pas une requête par chantier). Un cache viendra seulement si une mesure le justifie.
+10. **Le mobile** (décidé, sur la position du mobile) : **rien de financier sur le téléphone** dans cette étape. Le chef y voit des grandeurs physiques (retard, contrôle manquant, surconsommation en quantité), lues sur la route des grandeurs. Le conducteur est renvoyé au web pour les montants.
+
+## Découpage proposé
+
+1. **Note** (celle-ci), relue, puis **contrat** par le back : types (les grandeurs d'un côté, les montants de l'autre, avec leurs alertes respectives), routes, refus, et les calculs purs de `shared/costs` (postes, prorata des engins, prévision, alertes), avec leurs tests. Un test de contrat vérifie qu'aucun type de la route des grandeurs ne porte de montant.
+2. **API** :
+   - les sources qui manquent au calcul : livraisons × prix, exclusion des avances, prorata des engins ;
+   - le budget par tâche (table et routes) ;
+   - les routes de lecture : chantier, tâches, direction.
+3. **Web** : tableau de bord du chantier, puis budget contre réel par tâche, puis vue direction.
+4. **Plus tard** : seuils par entreprise, notifications, matières par tâche (L5b), gasoil et sous-traitants (L7), écran mobile.

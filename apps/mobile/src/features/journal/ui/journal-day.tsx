@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { NetworkError } from '@/shared/api/http-client';
-import { siteDay } from '@/features/attendance/model/attendance';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { dayOf } from '@/features/expenses/model/expense';
+import { dayOf } from '@/shared/lib/site-day';
 import { radius, space, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
@@ -46,12 +45,12 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
       void day.refetch();
     }
   };
-  const today = date >= siteDay();
+  const today = date >= dayOf(new Date(), 0);
   const accountId = user?.id ?? null;
   // Today's page only: the day before, read, never takes the place of the one
   // the note form reads to say the day is closed.
   useEffect(() => {
-    if (accountId && day.data && day.data.date === date && date === siteDay()) {
+    if (accountId && day.data && day.data.date === date && date === dayOf(new Date(), 0)) {
       void keepDay(accountId, worksiteId, day.data);
     }
   }, [accountId, worksiteId, date, day.data]);
@@ -82,7 +81,7 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
     const at = new Date(savedAt);
     const time = siteTime(at.toISOString(), locale);
     const on = dayOf(at, 0);
-    return on === siteDay() ? t('journal.keptAt', { time }) : t('journal.keptOn', { day: formatDay(on, locale), time });
+    return on === dayOf(new Date(), 0) ? t('journal.keptAt', { time }) : t('journal.keptOn', { day: formatDay(on, locale), time });
   };
   const closedAt = day.data?.closedAt ?? kept?.day.closedAt ?? null;
 

@@ -1680,7 +1680,14 @@
     "corrects": "تصحّح ملاحظة الساعة {time} ({name})",
     "taskDropped": "مهمة حُذفت من التخطيط",
     "clockAdjusted": "تمّ تصحيح ساعة الهاتف",
-    "photo": "صورة {index}"
+    "photo": "صورة {index}",
+    "today": "اليوم",
+    "earlier": "الأيام اللي قبل",
+    "later": "الأيام اللي بعد",
+    "span": "من {from} إلى {to}",
+    "todayTitle": "كرّاس اليوم",
+    "openToday": "افتح صفحة اليوم",
+    "correctedBy": "صلّحتها ملاحظة الساعة {time} ({name})"
   },
   "journalNote": {
     "title": "زيد ملاحظة",
@@ -1727,7 +1734,9 @@
       "alreadyWithdrawn": "الملاحظة هذي تنحّات قبل.",
       "notYours": "تنجم تنحّي كان الملاحظات متاعك.",
       "failed": "النحّان ما نجحش. عاود."
-    }
+    },
+    "chosenPhoto": "التصويرة المختارة {index}",
+    "removePhoto": "انحّي التصويرة {index}"
   },
   "journalDay": {
     "weather": "طقس النهار",

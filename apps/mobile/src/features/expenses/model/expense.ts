@@ -1,11 +1,6 @@
 import { ApiError, EXPENSE_ERRORS } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 
-/** `YYYY-MM-DD` on the site's clock, `daysBack` days ago: the expense is paid there, not where the phone thinks it is. */
-export function dayOf(now: Date, daysBack: number, timeZone = 'Africa/Tunis'): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() - daysBack * 24 * 3600 * 1000));
-}
-
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
   ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'invalid'].map((key) => `expense.errors.${key}`),

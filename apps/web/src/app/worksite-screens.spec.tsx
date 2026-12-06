@@ -2,7 +2,7 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Permission } from '@chantia/shared';
 import { renderWithProviders } from '@/test/render';
-import { ContractScreen, CostsScreen, JournalScreen, LinearScreen } from './worksite-screens';
+import { ContractScreen, CostsScreen, HomeScreen, JournalScreen, LinearScreen } from './worksite-screens';
 
 /**
  * A worksite page reached by its address without the right to it says so —
@@ -28,6 +28,7 @@ vi.mock('@/features/contract', () => ({
 }));
 vi.mock('@/features/journal', () => ({
   WorksiteJournal: () => <p>le journal</p>,
+  JournalTodayCard: () => <p>journal du jour</p>,
 }));
 vi.mock('@/features/worksites', () => ({
   WorksiteCosts: () => <p>les coûts</p>,
@@ -60,5 +61,15 @@ describe('worksite screens reached without the right', () => {
     renderWithProviders(<Screen />);
     expect(screen.getByText(content)).toBeTruthy();
     expect(screen.queryByText('Accès refusé')).toBeNull();
+  });
+
+  it('shows today’s journal on the home only to one who reads this worksite’s journal', () => {
+    held = [Permission.WORKSITE_READ];
+    const view = renderWithProviders(<HomeScreen />);
+    expect(screen.queryByText('journal du jour')).toBeNull();
+    view.unmount();
+    held = [Permission.JOURNAL_READ];
+    renderWithProviders(<HomeScreen />);
+    expect(screen.getByText('journal du jour')).toBeTruthy();
   });
 });
