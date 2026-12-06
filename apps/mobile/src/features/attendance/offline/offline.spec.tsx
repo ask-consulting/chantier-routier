@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -11,7 +12,6 @@ import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/sha
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { fetchMyAccess } from '@/features/session/use-permission';
 import MenuScreen from '@/app/(tabs)/menu';
-import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { siteDay } from '../model/attendance';

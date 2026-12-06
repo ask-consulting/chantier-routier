@@ -43,6 +43,7 @@ const twoLines: IContractImportPreview = {
   ],
   problems: [],
   pricesIgnored: false,
+  cleanedCells: 0,
 };
 
 let mock: MockAdapter;
@@ -95,6 +96,13 @@ describe('ContractImportDialog', () => {
     expect(await screen.findByText('2 articles importés.')).toBeTruthy();
     expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says how many cells were cleaned', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, cleanedCells: 2 });
+    const dialog = await openAndChoose();
+
+    expect(await within(dialog).findByText(/2 cellules nettoyées/)).toBeTruthy();
   });
 
   it('says every problem on its row and column, and confirms nothing while one is left', async () => {

@@ -11,6 +11,7 @@ export class RefreshTokenMapper {
       revokedAt: row.revokedAt,
       replacedBy: row.replacedBy,
       userAgent: row.userAgent,
+      sessionId: row.sessionId,
       createdAt: row.createdAt,
     });
   }
@@ -24,6 +25,7 @@ export class RefreshTokenMapper {
       revokedAt: token.revokedAt,
       replacedBy: token.replacedBy,
       userAgent: token.userAgent,
+      sessionId: token.sessionId,
     };
   }
 }

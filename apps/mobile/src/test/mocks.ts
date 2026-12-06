@@ -7,7 +7,7 @@ import { files } from './file-system';
  * a test checks that « Commenter » goes to the conversation. The picker is
  * replaced so a test decides what the « camera » returns.
  */
-export const router = { push: jest.fn(), back: jest.fn() };
+export const router = { push: jest.fn(), back: jest.fn(), setParams: jest.fn() };
 
 export const picked: { photos: { uri: string; name: string; width?: number; height?: number }[] } = { photos: [] };
 
@@ -25,6 +25,7 @@ export const searchParams: Record<string, string> = {};
 export function resetMocks() {
   router.push.mockReset();
   router.back.mockReset();
+  router.setParams.mockReset();
   picked.photos = [];
   manipulator.manipulateAsync.mockClear();
   files.clear();

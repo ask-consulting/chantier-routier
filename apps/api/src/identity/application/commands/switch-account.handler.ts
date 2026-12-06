@@ -33,9 +33,10 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     // This session's own token, still live: another account's, or one already
     // rotated, switches nothing.
     const session = await this.refreshTokens.findByTokenHash(this.tokenIssuer.hashToken(command.refreshToken));
-    // A token already replaced, coming back: what /auth/refresh treats as a
-    // theft, so here too — every session of the person ends, in every company.
-    if (session?.isRevoked()) {
+    // A token already replaced, coming back past the grace: what /auth/refresh
+    // treats as a theft, so here too — every session of the person ends, in
+    // every company. Revoked otherwise (or just now): refused below, nothing more.
+    if (session?.isReplayed()) {
       await revokeAllSessionsOfPerson(session.userId, this.users, this.refreshTokens);
       throw new InvalidRefreshTokenException();
     }
