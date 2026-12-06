@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CalendarDay } from './calendar-day';
-import { PlainText } from './plain-text';
+import { PlainText, saysSomething } from './plain-text';
 
 class OneLine {
   @PlainText({ max: 20, required: true })
@@ -39,6 +39,21 @@ describe('PlainText', () => {
     for (const kept of ['\n', '\r\n', '\t']) {
       expect(passes(Lines, { text: `métré${kept}contradictoire` })).toBe(true);
       expect(passes(OneLine, { text: `a${kept}b` })).toBe(false);
+    }
+  });
+});
+
+describe('a required PlainText', () => {
+  it('says something: a letter or a digit that shows, in any script', () => {
+    for (const text of ['Doublon', 'خطأ', '3', ' x ']) {
+      expect(passes(OneLine, { text })).toBe(true);
+    }
+  });
+
+  it('is never only spaces, invisible marks, fillers or punctuation', () => {
+    for (const text of ['', '   ', '\u200B', '\u3164', '\u115F\u1160', '\uFFA0', ' \u3164\u200B ', '-.!']) {
+      expect(passes(OneLine, { text })).toBe(false);
+      expect(saysSomething(text)).toBe(false);
     }
   });
 });

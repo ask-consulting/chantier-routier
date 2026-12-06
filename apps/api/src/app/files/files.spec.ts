@@ -468,7 +468,13 @@ describe('FileStoreService — for the modules of business documents', () => {
   it('checks a file was sent to a worksite as that kind', async () => {
     files.findForWorksite.mockResolvedValue({ id: 'f' });
     await expect(service.findForWorksite('f', WS, 'plan')).resolves.toEqual({ id: 'f' });
-    expect(files.findForWorksite).toHaveBeenCalledWith('f', WS, 'plan');
+    expect(files.findForWorksite).toHaveBeenCalledWith('f', WS, 'plan', undefined);
+  });
+
+  it('narrows to the account that sent it, when asked', async () => {
+    files.findForWorksite.mockResolvedValue(null);
+    await expect(service.findForWorksite('f', WS, 'expense_receipt', 'u-1')).resolves.toBeNull();
+    expect(files.findForWorksite).toHaveBeenCalledWith('f', WS, 'expense_receipt', 'u-1');
   });
 
   it('signs a link to a file of that worksite and that kind — the caller has checked its own permission', async () => {

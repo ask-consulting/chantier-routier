@@ -197,24 +197,19 @@ les relations chargées par ce biais ne sont pas filtrées par l'extension. Sans
 dans ce schéma : **tout chemin imbriqué descend d'une racine filtrée en suivant une clé
 étrangère**. À revérifier si une relation venait un jour à traverser les tenants.
 
-### Le cas `Timesheet` / `Expense`
+### `Timesheet` et `Expense` : dans le filtre, comme les autres
 
-Ces deux tables n'ont **pas** de colonne `organizationId` — décision de schéma, elles
-pendent à `worksite`. L'extension ne les filtre donc pas. Tant qu'on y accède depuis un
-chantier déjà filtré, c'est sûr.
+Ces deux tables ont longtemps dépendu de `worksite` sans porter leur entreprise. Une requête
+**racine** devait alors poser son filtre à la main. Ce n'est plus le cas : chacune porte
+`organization_id`, et le filtre automatique les couvre comme toute table métier.
 
-Mais une requête **racine** sur ces tables — « tous les pointages en retard, tous
-chantiers confondus », pour le gérant — doit porter son filtre à la main :
+- `Timesheet` : les pointages l'ont reçu avec le module de pointage.
+- `Expense` : la migration `20261215090000_expenses_recorded` le remplit depuis le chantier,
+  puis le rend `NOT NULL`. Une dépense d'une autre entreprise est introuvable, et son id répond
+  le même 404 qu'un id inconnu (`expenses-http.int.spec.ts`).
 
-```ts
-prisma.timesheet.findMany({
-  where: { present: false, worksite: { organizationId } },
-})
-```
-
-À traiter au moment du module `timesheet`. Si le `JOIN` devient coûteux, dénormaliser
-`organizationId` sur ces deux tables les fera basculer automatiquement dans le champ de
-l'extension — sans autre changement de code.
+Une table qui dépend d'une autre sans porter `organization_id` reste hors du filtre. On ne doit
+alors y accéder qu'à partir d'une ligne déjà filtrée (voir « Relations imbriquées »).
 
 ### Un compte désactivé : ce qui tient, ce qui reste
 
@@ -301,6 +296,16 @@ Viser un attachement (`measurement:sign`), c'est l'accepter au nom du client. Un
 l'entreprise ne vise donc jamais, quel que soit son profil (403). Le visa hors ligne, c'est-à-dire
 une signature donnée sur papier, est enregistré par un administrateur, avec le nom du signataire
 et le motif. Il est journalisé, et il ne s'affiche jamais comme le visa du maître d'œuvre lui-même.
+
+**Les dépenses.** `expense:read` montre toutes les dépenses du chantier, y compris les annulées,
+avec leur motif. `expense:record` seul ne montre que les siennes (`GET …/expenses/mine`). Le
+justificatif se lit avec `expense:read`, ou par la personne qui l'a envoyé. Pour tout autre
+compte, il n'existe pas (404), car il porte un montant.
+
+Sur le téléphone, **aucune donnée LUE de montant n'est gardée ; une saisie en attente, oui.** La
+saisie en attente reste dans la file d'envoi. C'est la dépense que la personne vient d'entrer
+elle-même. Elle disparaît à l'envoi, au bout de 7 jours au plus, ou avec le compte. « Mes
+dépenses » se lit en ligne seulement.
 
 ## 7. Ce que ça ne fait pas
 

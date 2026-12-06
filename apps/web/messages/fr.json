@@ -877,7 +877,8 @@
     "reasonHint": "Ce jour est validé : la correction est gardée avec votre nom, l'heure et le motif.",
     "correctedBy": "Corrigé le {when} par {who} :",
     "correctionsOf": "Corrections du pointage de {name}",
-    "removedTask": "tâche supprimée"
+    "removedTask": "tâche supprimée",
+    "month": "Mois de {name}"
   },
   "addSheet": {
     "title": "Ajouter",
@@ -1572,5 +1573,22 @@
     "error": "La liste n’a pas pu être chargée. Réessayez.",
     "actionFailed": "La déconnexion a échoué. Réessayez.",
     "tooMany": "Trop de tentatives. Réessayez dans une minute."
+  },
+  "workerMonth": {
+    "back": "Équipe",
+    "months": "Mois",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "daysPresent": "{count, plural, =0 {Aucun jour présent} one {# jour présent} other {# jours présents}}",
+    "pay": "Paie du mois :",
+    "daysByTask": "{count, plural, one {# jour payé à la tâche, hors total} other {# jours payés à la tâche, hors total}}",
+    "empty": "Aucun jour pointé ce mois-ci sur ce chantier.",
+    "days": "Jours du mois",
+    "onWorksite": "Sur le chantier",
+    "present": "Présent",
+    "absent": "Absent",
+    "validated": "Validé",
+    "notFound": "Ouvrier introuvable sur ce chantier",
+    "loadError": "Le mois n’a pas pu être chargé."
   }
 }
