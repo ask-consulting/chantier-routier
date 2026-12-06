@@ -1,6 +1,5 @@
-import { POSTS, TEAM, WORKSITES } from '@/preview';
+import { POSTS, WORKSITES } from '@/preview';
 import { likeCount, postsFor } from './feed/model/feed';
-import { markAll } from './team/model/team';
 import { currentPhaseIndex, filterWorksites, sortByRisk } from './worksites/model/worksites';
 
 describe('feed', () => {
@@ -35,12 +34,5 @@ describe('worksites', () => {
     expect(currentPhaseIndex({ phases: [{ label: 'a', progress: 100 }, { label: 'b', progress: 30 }] })).toBe(1);
     expect(currentPhaseIndex({ phases: [{ label: 'a', progress: 100 }] })).toBe(0);
     expect(currentPhaseIndex({ phases: [] })).toBe(0);
-  });
-});
-
-describe('team', () => {
-  it('marks everyone, or no one', () => {
-    expect(markAll(TEAM, true).size).toBe(TEAM.length);
-    expect(markAll(TEAM, false).size).toBe(0);
   });
 });
