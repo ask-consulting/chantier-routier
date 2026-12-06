@@ -25,3 +25,4 @@ export { LoginForm } from './ui/login-form';
 export { InvitationForm } from './ui/invitation-form';
 export { InvitationFromLink } from './ui/invitation-from-link';
 export { CompanySwitcher } from './ui/company-switcher';
+export { ChangePasswordPage } from './ui/change-password-page';
