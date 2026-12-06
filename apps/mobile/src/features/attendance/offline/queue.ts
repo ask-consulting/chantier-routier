@@ -51,6 +51,9 @@ export function fresh(queue: readonly QueuedTap[], now: number): QueuedTap[] {
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** An id as the API writes them: a UUID, of any version, as `IsUUID('all')` takes it. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const id = (value: unknown) => typeof value === 'string' && UUID.test(value);
 const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
@@ -65,12 +68,12 @@ export function isQueuedTap(value: unknown): value is QueuedTap {
   }
   const tap = value as Record<string, unknown>;
   return (
-    text(tap.worksiteId, 64) &&
-    text(tap.workerId, 64) &&
+    id(tap.worksiteId) &&
+    id(tap.workerId) &&
     typeof tap.date === 'string' &&
     DAY.test(tap.date) &&
     typeof tap.present === 'boolean' &&
-    (tap.taskId === undefined || text(tap.taskId, 64)) &&
+    (tap.taskId === undefined || id(tap.taskId)) &&
     count(tap.queuedAt) &&
     count(tap.attempts) &&
     count(tap.nextTryAt) &&

@@ -231,6 +231,9 @@ changement d'activation, d'accès ou de profil fait par l'API. Deux délais rest
 - **Un lien signé reste valable jusqu'à son expiration.** Un fichier se lit par une URL signée
   qui vit quelques minutes (`GET /files/raw`, public par construction). Un lien obtenu avant la
   désactivation fonctionne jusqu'à sa fin ; on ne peut plus en obtenir de nouveau.
+- **Seules les images sont nettoyées.** Une photo JPEG, PNG ou WebP perd à l'envoi ce que
+  l'appareil y ajoute (EXIF dont la position, XMP, commentaires, vignettes). Les PDF, XLSX et
+  CSV sont gardés tels quels : leurs métadonnées (auteur, logiciel) restent dans le fichier.
 
 ### Toujours un administrateur
 
@@ -314,6 +317,15 @@ et le motif. Il est journalisé, et il ne s'affiche jamais comme le visa du maî
   (`allAccountIdsOf`), la personne d'un compte (`personIdOfAccount`) et la personne d'une
   adresse (`personIdByEmail`). `accountChoicesOf` lit aussi hors tenant, pour la personne
   elle-même ; il rend le nom de l'entreprise et le rôle, et rien d'autre.
+  « Mes appareils » lit et termine aussi hors tenant, pour la personne elle-même et sur
+  ses seuls comptes (sous-requête « mêmes `person_id` » que le compte appelant) :
+  `liveSessionsOfPerson` rend des champs choisis (l'identifiant de session, l'entreprise,
+  les dates, et le user agent, qui ne sort de l'API que lu par la liste fermée de
+  `deviceOf`), jamais l'empreinte du jeton ; `revokeSessionOfPerson` et
+  `revokeOtherSessionsOfPerson` ne révoquent que des sessions de cette personne. La
+  session d'une autre personne répond comme une session inconnue.
+  `refresh_tokens` n'a pas d'`organization_id` : une session suit l'appareil d'une
+  entreprise à l'autre, lors d'une bascule.
   Le compteur des codes d'invitation faux (#126), `identity.invitation_code_failures`,
   porte bien `organization_id` : sa clé est (entreprise, HMAC de l'adresse invitée),
   jamais l'adresse elle-même. Les essais d'une entreprise ne pèsent donc jamais sur

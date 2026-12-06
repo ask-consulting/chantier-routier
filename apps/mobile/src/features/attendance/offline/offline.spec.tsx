@@ -28,8 +28,11 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
+/** An id as the API writes them — a UUID — read from a short name, so the tests stay readable. */
+const uuid = (name: string) => `00000000-0000-4000-8000-${[...name].map((char) => char.charCodeAt(0).toString(16).padStart(2, '0')).join('').padStart(12, '0').slice(-12)}`;
+const [W1, W2, W8, W9, WB, T1] = ['w1', 'w2', 'w8', 'w9', 'w-of-b', 't1'].map(uuid) as [string, string, string, string, string, string];
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
-const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
+const WS1 = { id: uuid('ws-1'), code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
 const FOREMAN = [Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
 const grant = (permissions: Permission[]) => ({
   accesses: [{ profileId: 'p1', profileName: 'Chef de chantier', permissions, allWorksites: false, worksiteIds: [WS1.id] }],
@@ -61,7 +64,7 @@ const clockAt = (now: Date) => jest.useFakeTimers({ now, doNotFake: [...REAL_TIM
 const tap = (over: Partial<QueuedTap> = {}): QueuedTap => ({
   worksiteId: WS1.id,
   date: '2026-12-04',
-  workerId: 'w1',
+  workerId: W1,
   present: true,
   queuedAt: 1_000,
   attempts: 0,
@@ -95,21 +98,21 @@ describe('the queue of taps', () => {
   it('sends the last state per worker and day: five taps on the same person are one', () => {
     let queue: QueuedTap[] = [];
     for (const [at, present] of [[1, true], [2, false], [3, true], [4, false], [5, true]] as const) {
-      queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: 'w1', present, queuedAt: at });
+      queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: W1, present, queuedAt: at });
     }
-    queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: 'w2', present: false, queuedAt: 6 });
+    queue = merged(queue, { worksiteId: 'ws', date: '2026-12-04', workerId: W2, present: false, queuedAt: 6 });
     expect(queue.map(({ workerId, present }) => [workerId, present])).toEqual([
-      ['w1', true],
-      ['w2', false],
+      [W1, true],
+      [W2, false],
     ]);
     // Another day of the same person is another request.
-    expect(merged(queue, { worksiteId: 'ws', date: '2026-12-05', workerId: 'w1', present: false, queuedAt: 7 })).toHaveLength(3);
+    expect(merged(queue, { worksiteId: 'ws', date: '2026-12-05', workerId: W1, present: false, queuedAt: 7 })).toHaveLength(3);
   });
 
   it('starts a new tap afresh, a refused one included', () => {
     const queue = [tap({ refused: 'non', attempts: 3, nextTryAt: 99_999 })];
-    expect(merged(queue, { worksiteId: WS1.id, date: '2026-12-04', workerId: 'w1', present: false, queuedAt: 2_000 })).toEqual([
-      { worksiteId: WS1.id, date: '2026-12-04', workerId: 'w1', present: false, queuedAt: 2_000, attempts: 0, nextTryAt: 2_000 },
+    expect(merged(queue, { worksiteId: WS1.id, date: '2026-12-04', workerId: W1, present: false, queuedAt: 2_000 })).toEqual([
+      { worksiteId: WS1.id, date: '2026-12-04', workerId: W1, present: false, queuedAt: 2_000, attempts: 0, nextTryAt: 2_000 },
     ]);
   });
 
@@ -144,18 +147,24 @@ describe('what is read back', () => {
     expect(withinAge(Number.NaN, now)).toBe(false);
     expect(withinAge('1000', now)).toBe(false);
     // A tap's age counts from when it was made.
-    expect(fresh([tap({ queuedAt: now + 60_000 }), tap({ workerId: 'w2', queuedAt: now - 1 })], now).map((queued) => queued.workerId)).toEqual(['w2']);
+    expect(fresh([tap({ queuedAt: now + 60_000 }), tap({ workerId: W2, queuedAt: now - 1 })], now).map((queued) => queued.workerId)).toEqual([W2]);
   });
 
-  it('keeps only the taps this app writes — never sends another shape', () => {
+  it('keeps only the taps this app writes — ids as UUIDs — never sends another shape', () => {
     expect(isQueuedTap(tap())).toBe(true);
-    expect(isQueuedTap(tap({ taskId: 't1', refused: 'Refusé.' }))).toBe(true);
+    expect(isQueuedTap(tap({ taskId: T1, refused: 'Refusé.' }))).toBe(true);
+    // A UUID as the API takes it: any case.
+    expect(isQueuedTap(tap({ workerId: W1.toUpperCase() }))).toBe(true);
     for (const wrong of [
       null,
       'tap',
       { ...tap(), present: 'yes' },
       { ...tap(), date: '04/12/2026' },
       { ...tap(), workerId: '' },
+      { ...tap(), workerId: 'w1' },
+      { ...tap(), worksiteId: 'ws-1' },
+      { ...tap(), workerId: `${W1}x` },
+      { ...tap(), taskId: 'bordures' },
       { ...tap(), worksiteId: 7 },
       { ...tap(), taskId: null },
       { ...tap(), queuedAt: '1000' },
@@ -169,8 +178,8 @@ describe('what is read back', () => {
 
   it('reads back the queue without what is malformed or dated to come, and a store dated to come not at all', async () => {
     const now = Date.now();
-    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: 'w8', queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: 'w9', queuedAt: now + 3_600_000 })], now);
-    expect((await readQueue(ME.id, now)).map((queued) => queued.workerId)).toEqual(['w1']);
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: W8, queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: W9, queuedAt: now + 3_600_000 })], now);
+    expect((await readQueue(ME.id, now)).map((queued) => queued.workerId)).toEqual([W1]);
 
     await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now })], now + 3_600_000);
     expect(await readQueue(ME.id, now)).toEqual([]);
@@ -217,19 +226,19 @@ describe('what the phone keeps', () => {
 
   it('keeps the least: no hours, no corrections, no figures of a worksite, no names in the rights', async () => {
     const day = dayOf('2026-12-04', [
-      entry('w1', 'Hedi Jaziri', {
+      entry(W1, 'Hedi Jaziri', {
         present: true,
         hours: 8,
-        taskId: 't1',
-        tasks: [{ id: 't1', label: 'Bordures' }],
-        corrections: [{ id: 'c', correctedById: 'u9', correctedBy: 'x@b.tn', correctedAt: 'z', reason: 'r', before: { present: false, hours: 0, taskId: null }, after: { present: true, hours: 8, taskId: 't1' } }],
+        taskId: T1,
+        tasks: [{ id: T1, label: 'Bordures' }],
+        corrections: [{ id: 'c', correctedById: 'u9', correctedBy: 'x@b.tn', correctedAt: 'z', reason: 'r', before: { present: false, hours: 0, taskId: null }, after: { present: true, hours: 8, taskId: T1 } }],
       }),
     ]);
     expect(keptDay(day)).toEqual({
       worksiteId: WS1.id,
       date: '2026-12-04',
       validatedAt: null,
-      entries: [{ workerId: 'w1', workerName: 'Hedi Jaziri', qualification: 'Manœuvre', present: true, taskId: 't1', tasks: [{ id: 't1', label: 'Bordures' }] }],
+      entries: [{ workerId: W1, workerName: 'Hedi Jaziri', qualification: 'Manœuvre', present: true, taskId: T1, tasks: [{ id: T1, label: 'Bordures' }] }],
     });
     expect(keptWorksites([WS1 as never])).toEqual([{ id: WS1.id, code: 'RN7', name: 'RN7 nord' }]);
 
@@ -267,10 +276,10 @@ function answers(date: string, entries: IAttendanceEntry[]) {
 describe('the roll call without network', () => {
   it('keeps the taps on the phone, says so, and sends the last one per person when the network comes back', async () => {
     const today = siteDay();
-    answers(today, [entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]);
+    answers(today, [entry(W1, 'Hedi Jaziri'), entry(W2, 'Sami Gharbi')]);
     api.onPut(new RegExp(`/attendance/${today}/workers/`)).reply((config) => {
       const body = JSON.parse(config.data as string) as { present: boolean };
-      return [200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: body.present, hours: 8 }), entry('w2', 'Sami Gharbi')])];
+      return [200, dayOf(today, [entry(W1, 'Hedi Jaziri', { present: body.present, hours: 8 }), entry(W2, 'Sami Gharbi')])];
     });
     await open();
     await screen.findByText('0 / 2');
@@ -289,7 +298,7 @@ describe('the roll call without network', () => {
 
     await act(async () => goOnline());
 
-    await waitFor(() => expect(puts()).toEqual([{ url: `/worksites/${WS1.id}/attendance/${today}/workers/w1`, body: { present: true } }]));
+    await waitFor(() => expect(puts()).toEqual([{ url: `/worksites/${WS1.id}/attendance/${today}/workers/${W1}`, body: { present: true } }]));
     await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
     expect(pendingWrites()).toBe(0);
     expect(await readQueue(ME.id)).toEqual([]);
@@ -299,7 +308,7 @@ describe('the roll call without network', () => {
     const today = siteDay();
     // What an earlier visit kept on the phone.
     await keepWorksites(ME.id, [WS1 as never]);
-    await keepDay(ME.id, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    await keepDay(ME.id, dayOf(today, [entry(W1, 'Hedi Jaziri', { present: true, hours: 8 })]));
     await keep(ME.id, 'access', { accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }] });
     // No network for the API this time.
     api.onGet(`${BASE}/me/access`).networkError();
@@ -315,9 +324,9 @@ describe('the roll call without network', () => {
 
   it('sends a tap made at 23:59 for its own day, even when the network comes back the next morning', async () => {
     clockAt(new Date('2026-12-04T22:59:00Z'));
-    answers('2026-12-04', [entry('w1', 'Hedi Jaziri')]);
-    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/2026-12-05`).reply(200, dayOf('2026-12-05', [entry('w1', 'Hedi Jaziri')]));
-    api.onPut(new RegExp('/workers/w1')).reply(200, dayOf('2026-12-04', [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    answers('2026-12-04', [entry(W1, 'Hedi Jaziri')]);
+    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/2026-12-05`).reply(200, dayOf('2026-12-05', [entry(W1, 'Hedi Jaziri')]));
+    api.onPut(new RegExp(`/workers/${W1}`)).reply(200, dayOf('2026-12-04', [entry(W1, 'Hedi Jaziri', { present: true, hours: 8 })]));
     await open();
     await screen.findByText(/vendredi 4 décembre/);
 
@@ -326,16 +335,16 @@ describe('the roll call without network', () => {
     jest.setSystemTime(new Date('2026-12-05T06:30:00Z'));
     await act(async () => goOnline());
 
-    await waitFor(() => expect(puts().map((call) => call.url)).toEqual([`/worksites/${WS1.id}/attendance/2026-12-04/workers/w1`]));
+    await waitFor(() => expect(puts().map((call) => call.url)).toEqual([`/worksites/${WS1.id}/attendance/2026-12-04/workers/${W1}`]));
   });
 
   it('tries again after a server error, later; says a refusal on the row and does not send it again', async () => {
     const start = new Date();
     clockAt(start);
     const today = siteDay();
-    answers(today, [entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]);
-    api.onPut(new RegExp('/workers/w1')).replyOnce(503, {}).onPut(new RegExp('/workers/w1')).reply(200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: true, hours: 8 }), entry('w2', 'Sami Gharbi')]));
-    api.onPut(new RegExp('/workers/w2')).reply(403, { message: 'This day was validated' });
+    answers(today, [entry(W1, 'Hedi Jaziri'), entry(W2, 'Sami Gharbi')]);
+    api.onPut(new RegExp(`/workers/${W1}`)).replyOnce(503, {}).onPut(new RegExp(`/workers/${W1}`)).reply(200, dayOf(today, [entry(W1, 'Hedi Jaziri', { present: true, hours: 8 }), entry(W2, 'Sami Gharbi')]));
+    api.onPut(new RegExp(`/workers/${W2}`)).reply(403, { message: 'This day was validated' });
     await open();
     await screen.findByText('0 / 2');
 
@@ -344,28 +353,28 @@ describe('the roll call without network', () => {
     expect(screen.getByLabelText('Sami Gharbi, pas encore pointé')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
-    await waitFor(() => expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(1));
+    await waitFor(() => expect(api.history.put.filter((call) => call.url?.endsWith(`/${W1}`))).toHaveLength(1));
     expect(screen.getByLabelText('Hedi Jaziri, présent, en attente d’envoi')).toBeTruthy();
 
     // Before its wait is over, the network coming back sends nothing.
     await act(async () => goOffline());
     await act(async () => goOnline());
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(1);
+    expect(api.history.put.filter((call) => call.url?.endsWith(`/${W1}`))).toHaveLength(1);
     // Five seconds later, it goes.
     jest.setSystemTime(new Date(start.getTime() + 5_100));
     await act(async () => goOffline());
     await act(async () => goOnline());
     await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
-    expect(api.history.put.filter((call) => call.url?.endsWith('/w1'))).toHaveLength(2);
+    expect(api.history.put.filter((call) => call.url?.endsWith(`/${W1}`))).toHaveLength(2);
     // The refused one was sent once, never again.
-    expect(api.history.put.filter((call) => call.url?.endsWith('/w2'))).toHaveLength(1);
+    expect(api.history.put.filter((call) => call.url?.endsWith(`/${W2}`))).toHaveLength(1);
   });
 
   it('never shows nor sends what another account left on the phone', async () => {
     const today = siteDay();
     await keep('u2', 'attendance.queue', [tap({ date: today, queuedAt: Date.now(), nextTryAt: Date.now() })]);
-    answers(today, [entry('w1', 'Hedi Jaziri')]);
+    answers(today, [entry(W1, 'Hedi Jaziri')]);
     await open();
     await screen.findByText('0 / 1');
     expect(screen.queryByText(/en attente d'envoi/)).toBeNull();
@@ -377,7 +386,7 @@ describe('the roll call without network', () => {
     const today = siteDay();
     api.onGet(`${BASE}/me/access`).reply(200, grant([...FOREMAN, Permission.TIMESHEET_CORRECT]));
     api.onGet(`${BASE}/my-worksites`).reply(200, [WS1]);
-    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/${today}`).reply(200, dayOf(today, [entry('w1', 'Hedi Jaziri', { present: false, hours: 0 })], '2026-12-05T08:00:00Z'));
+    api.onGet(`${BASE}/worksites/${WS1.id}/attendance/${today}`).reply(200, dayOf(today, [entry(W1, 'Hedi Jaziri', { present: false, hours: 0 })], '2026-12-05T08:00:00Z'));
     await open();
     await screen.findByText(/Touchez une personne pour corriger/);
 
@@ -438,7 +447,7 @@ describe('leaving the account stops the sends first', () => {
     await keep(
       ME.id,
       'attendance.queue',
-      Array.from({ length: count }, (_, index) => tap({ date: today, workerId: `w${index}`, queuedAt: now, nextTryAt: now })),
+      Array.from({ length: count }, (_, index) => tap({ date: today, workerId: uuid(`w${index}`), queuedAt: now, nextTryAt: now })),
     );
     const bearers: string[] = [];
     const sent: string[] = [];
@@ -466,7 +475,7 @@ describe('leaving the account stops the sends first', () => {
     const { sent, release } = await sending(8);
     // B has a tap of its own waiting on the phone.
     const now = Date.now();
-    await keep(B.id, 'attendance.queue', [tap({ date: siteDay(), workerId: 'w-of-b', queuedAt: now, nextTryAt: now })]);
+    await keep(B.id, 'attendance.queue', [tap({ date: siteDay(), workerId: WB, queuedAt: now, nextTryAt: now })]);
     // The switch is under way; its answer, B's token, comes later.
     let switched: () => void = () => undefined;
     renewals.onPost(`${BASE}/auth/switch`).reply(
@@ -479,9 +488,9 @@ describe('leaving the account stops the sends first', () => {
     await screen.findByText('u2');
 
     // B's own tap leaves, with B's token: the sends resumed under the new account.
-    await waitFor(() => expect(sent).toContain('w-of-b Bearer access-B'));
+    await waitFor(() => expect(sent).toContain(`${WB} Bearer access-B`));
     // None of A's ever did.
-    expect(sent.filter((call) => call.endsWith('access-B') && !call.startsWith('w-of-b'))).toEqual([]);
+    expect(sent.filter((call) => call.endsWith('access-B') && !call.startsWith(WB))).toEqual([]);
     expect(sent.filter((call) => call.endsWith('access-1')).length).toBeLessThan(8);
   });
 

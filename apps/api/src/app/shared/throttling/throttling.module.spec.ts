@@ -1,12 +1,13 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, Injectable, Post, UseGuards } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import throttlingConfig from '@config/throttling.config';
-import { SkipRateLimit } from './skip-rate-limit.decorator';
-import { ThrottlingModule } from './throttling.module';
+import { SessionsRateLimit, SkipRateLimit } from './skip-rate-limit.decorator';
+import { IDENTITY_THROTTLER, ThrottlingModule } from './throttling.module';
 
 /**
  * The wiring, end to end.
@@ -33,10 +34,30 @@ class ProbeController {
     return 'ok';
   }
 
+  /** Signed in, nothing in the body: counted per account (« Mes appareils »). */
+  @Post('mine')
+  @Throttle({ [IDENTITY_THROTTLER]: { limit: 2, ttl: minutes(1) } })
+  mine(): string {
+    return 'ok';
+  }
+
   @Post('exempt')
   @SkipRateLimit()
   exempt(@Body() _body: unknown): string {
     return 'ok';
+  }
+}
+
+/** Stands for the authentication guard: the caller named by a header, as the token would. */
+@Injectable()
+class SignedIn implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<Record<string, unknown> & { headers: Record<string, string> }>();
+    const account = request.headers['x-account'];
+    if (account) {
+      request['authUser'] = { id: account };
+    }
+    return true;
   }
 }
 
@@ -54,6 +75,7 @@ describe('ThrottlingModule', () => {
         ThrottlingModule,
       ],
       controllers: [ProbeController],
+      providers: [{ provide: APP_GUARD, useClass: SignedIn }],
     }).compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
@@ -117,6 +139,17 @@ describe('ThrottlingModule', () => {
     expect(statusCode).toBe(201);
   });
 
+  it('counts a signed-in caller by account where the body names nobody — each account on its own', async () => {
+    const as = (account: string) => app.inject({ method: 'POST', url: '/probe/mine', headers: { 'x-account': account } });
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      statuses.push((await as('account-1')).statusCode);
+    }
+    // Refused by the account's limit: three requests are still within the address's four.
+    expect(statuses).toEqual([201, 201, 429]);
+    expect((await as('account-2')).statusCode).toBe(201);
+  });
+
   it('lets an exempt route through past both limits', async () => {
     const statuses: number[] = [];
     for (let attempt = 0; attempt < IP_LIMIT + IDENTITY_LIMIT + 2; attempt += 1) {
@@ -124,5 +157,78 @@ describe('ThrottlingModule', () => {
     }
 
     expect(statuses.every((status) => status === 201)).toBe(true);
+  });
+});
+
+@Controller('auth')
+@UseGuards(ThrottlerGuard)
+class SessionsProbeController {
+  @Post('revoke')
+  @SessionsRateLimit()
+  revoke(): string {
+    return 'ok';
+  }
+
+  @Post('revoke-others')
+  @SessionsRateLimit()
+  revokeOthers(): string {
+    return 'ok';
+  }
+
+  /** Counted in the identity bucket, as /auth/switch and /auth/change-password are. */
+  @Post('switch')
+  switch(): string {
+    return 'ok';
+  }
+}
+
+describe('ending sessions: a bucket of their own (« Mes appareils »)', () => {
+  let app: NestFastifyApplication;
+
+  beforeEach(async () => {
+    // The address's limit out of the way: the account's buckets are what is looked at.
+    process.env.THROTTLE_IP_LIMIT = '100';
+    process.env.THROTTLE_IDENTITY_LIMIT = '5';
+    process.env.TRUSTED_PROXY_HOPS = '0';
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [throttlingConfig] }), ThrottlingModule],
+      controllers: [SessionsProbeController],
+      providers: [{ provide: APP_GUARD, useClass: SignedIn }],
+    }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    delete process.env.THROTTLE_IP_LIMIT;
+    delete process.env.THROTTLE_IDENTITY_LIMIT;
+    delete process.env.TRUSTED_PROXY_HOPS;
+  });
+
+  const as = (account: string, route: string) =>
+    app.inject({ method: 'POST', url: `/auth/${route}`, headers: { 'x-account': account } });
+
+  it('refuses the eleventh revocation in a minute — and the account still switches, and still ends its other sessions', async () => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      statuses.push((await as('account-1', 'revoke')).statusCode);
+    }
+    expect(statuses).toEqual([...Array(10).fill(201), 429]);
+    // Not the identity bucket: switching is untouched.
+    expect((await as('account-1', 'switch')).statusCode).toBe(201);
+    // Each route its own bucket; each account its own.
+    expect((await as('account-1', 'revoke-others')).statusCode).toBe(201);
+    expect((await as('account-2', 'revoke')).statusCode).toBe(201);
+  });
+
+  it('leaves routes not marked out of it', async () => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      statuses.push((await as('account-1', 'switch')).statusCode);
+    }
+    // The identity limit (5), not the sessions one (10).
+    expect(statuses).toEqual([...Array(5).fill(201), 429]);
   });
 });

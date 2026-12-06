@@ -1,14 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BadRequestException, PipeTransform } from '@nestjs/common';
-import {
-  IsBoolean,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { IRecordAttendance, isMonth, MAX_WORK_HOURS, monthOf } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -76,8 +69,7 @@ export class RecordAttendanceDto implements IRecordAttendance {
     example: 'Absent oublié le matin',
     description: 'Required to change a validated day; kept with the correction.',
   })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200, multiline: true })
   @IsOptional()
   reason?: string;
 }

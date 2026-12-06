@@ -19,7 +19,8 @@ import { MEASUREMENT_PORT } from '../../src/app/measurement/domain/measurement.p
 import { MeasurementRepository } from '../../src/app/measurement/infrastructure/measurement.repository';
 import { MeasurementController } from '../../src/app/measurement/presentation/measurement.controller';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
-import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
@@ -54,6 +55,7 @@ describe('the engineer’s routes, through HTTP (4b)', () => {
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: MEASUREMENT_PORT, useValue: statements },
         { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },

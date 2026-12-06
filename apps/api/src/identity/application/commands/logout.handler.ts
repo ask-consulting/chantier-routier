@@ -10,12 +10,12 @@ import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { LogoutCommand } from './logout.command';
 
 /**
- * Ends one session, or all of them.
+ * Ends one session — the whole chain of the token given — or all of them.
  *
  * Always succeeds: an unknown, expired or foreign token still leaves the caller
  * logged out, and reporting *which* it was would let anyone probe the token
- * store. The caller's access token stays technically valid until it expires —
- * clients are expected to drop it, and the window is one access-token lifetime.
+ * store. The session's access tokens end with it: the guard asks whether the
+ * session still stands.
  */
 @CommandHandler(LogoutCommand)
 export class LogoutHandler implements ICommandHandler<LogoutCommand> {
@@ -40,9 +40,11 @@ export class LogoutHandler implements ICommandHandler<LogoutCommand> {
     const stored = await this.refreshTokens.findByTokenHash(tokenHash);
 
     // Ownership is checked so one user cannot end another's session by
-    // presenting a token they somehow got hold of.
-    if (stored && !stored.isRevoked() && stored.userId === command.userId) {
-      await this.refreshTokens.save(stored.revoke());
+    // presenting a token they somehow got hold of. The whole session ends — its
+    // access tokens with it — by a conditional write: a refresh under way is
+    // ended too, and no rotation's trail (`replacedBy`) is written over.
+    if (stored && stored.userId === command.userId) {
+      await this.refreshTokens.revokeSession(stored.sessionId);
     }
   }
 }

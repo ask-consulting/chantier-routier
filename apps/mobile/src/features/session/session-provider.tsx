@@ -31,6 +31,8 @@ interface SessionValue {
    * the history of another.
    */
   accountKey: number;
+  /** The session an accepted invitation opened (PR4): the person is signed in. */
+  acceptedInvitation(user: KnownUser): Promise<void>;
   /** A switch under way: signing out waits for it to finish. */
   switching: boolean;
 }
@@ -178,7 +180,10 @@ export function SessionProvider({
       try {
         me = await switchTo(accountId);
       } catch (error) {
-        onStayed?.();
+        // Still the same account — unless the session ended meanwhile.
+        if (!over.current) {
+          onStayed?.();
+        }
         setSwitching(false);
         throw error;
       }
@@ -201,8 +206,8 @@ export function SessionProvider({
   }, [onLeaving]);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
