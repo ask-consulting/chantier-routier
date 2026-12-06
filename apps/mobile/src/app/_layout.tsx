@@ -119,6 +119,7 @@ function Screens() {
           <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
           <Stack.Screen
             name="compose"
