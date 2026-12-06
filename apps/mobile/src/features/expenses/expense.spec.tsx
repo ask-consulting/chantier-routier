@@ -11,7 +11,7 @@ import { keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { dayOf } from './model/expense';
+import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { ExpenseQueueProvider } from './offline/queue-provider';
 import type { QueuedExpense } from './offline/queue';

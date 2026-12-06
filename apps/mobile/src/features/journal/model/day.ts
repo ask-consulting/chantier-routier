@@ -1,11 +1,13 @@
 
-import { SITE_TIME_ZONE, siteDay } from '@/features/attendance/model/attendance';
+import { dayOf } from '@/shared/lib/site-day';
+
+const SITE_TIME_ZONE = 'Africa/Tunis';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A day asked by a link: a real calendar day, never one to come; else today, on the site's clock. */
 export function dayOrToday(asked: unknown, now: Date = new Date()): string {
-  const today = siteDay(now);
+  const today = dayOf(now, 0);
   if (typeof asked !== 'string' || !DAY.test(asked)) {
     return today;
   }
