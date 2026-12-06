@@ -145,6 +145,7 @@ export const fr = {
     },
   },
   journal: {
+    notKept: 'La note n’a pas pu être gardée sur le téléphone. Libérez de la place, puis réessayez.',
     title: 'Journal de chantier',
     noWorksite: 'Vous n’écrivez dans le journal d’aucun chantier.',
     kind: 'Genre de la note',

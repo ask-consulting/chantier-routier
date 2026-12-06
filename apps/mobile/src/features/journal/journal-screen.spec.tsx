@@ -113,6 +113,32 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('keeps nothing made of punctuation only: the API would refuse it, as the web does', async () => {
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Visite'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), '… !');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect((await readQueue('u1')).queue).toEqual([]);
+    // Not offered at all: never pressed, then refused.
+    expect(screen.queryByText('Un champ de la note n’est pas accepté. Vérifiez la saisie.')).toBeNull();
+  });
+
+  it('says the phone could not keep the note — not that the note was refused', async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    // The phone full: the prepared photo cannot be moved to the queue.
+    files.clear();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText('La note n’a pas pu être gardée sur le téléphone. Libérez de la place, puis réessayez.')).toBeTruthy();
+  });
+
   it('keeps nothing until a kind and words are given — spaces are no words', async () => {
     await open();
     await screen.findByText('Incident');
