@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Camera, Receipt, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
+import { Camera, NotebookPen, Receipt, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/shared/theme/use-colors';
@@ -13,11 +13,12 @@ import { AppText, Badge } from '@/shared/ui/kit';
  * is listed, marked « Bientôt » and disabled — the same promise as the web's
  * sheet, kept honest the same way.
  */
-const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typeof Camera; href?: '/team' | '/publish' | '/expense' | '/delivery' }[] = [
+const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typeof Camera; href?: '/team' | '/publish' | '/expense' | '/delivery' | '/journal' }[] = [
   { key: 'attendance', label: "Pointer l'équipe", hint: 'Qui est là ce matin', tone: 'info', Icon: UserCheck, href: '/team' },
   { key: 'photo', label: 'Photo du chantier', hint: 'Montrer où en sont les travaux', tone: 'success', Icon: Camera, href: '/publish' },
   { key: 'expense', label: 'Dépense', hint: 'Un achat, une facture', tone: 'signal', Icon: Receipt, href: '/expense' },
   { key: 'delivery', label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier', tone: 'signal', Icon: Truck, href: '/delivery' },
+  { key: 'journal', label: 'Journal de chantier', hint: 'Travaux faits, incident, visite', tone: 'info', Icon: NotebookPen, href: '/journal' },
   { key: 'problem', label: 'Signaler un problème', hint: 'Panne, retard, accident', tone: 'danger', Icon: TriangleAlert },
 ];
 
