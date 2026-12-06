@@ -1757,5 +1757,54 @@
       "invalid": "خانة موش مقبولة. ثبّت في الإدخال.",
       "failed": "التسجيل ما نجحش. عاود."
     }
+  },
+  "costDashboard": {
+    "loadError": "ما نجمناش نقراو الأرقام هذي. عاود.",
+    "progressTitle": "التقدّم والآجال",
+    "progress": "التقدّم {progress} %",
+    "plannedEnd": "النهاية في التخطيط: {date}",
+    "forecastEnd": "بالريتم الحالي: {date}",
+    "fragile": "توقّع ضعيف (أقل من 10 % تقدّم)",
+    "worksite": "الحضيرة",
+    "overconsumptionDetail": "{material}: {received} {unit} وصلت مقابل {needed} {unit} متوقّعة",
+    "total": "الكلفة لليوم",
+    "noBudget": "ما فماش ميزانية",
+    "ofBudget": "من {budget} ({share} %)",
+    "committed": "ملتزم بيه وما تحسبش بعد: {amount}",
+    "forecastCost": "الكلفة المتوقّعة في آخر الحضيرة: {amount}",
+    "marginToDate": "الهامش لليوم: {amount}",
+    "expectedMargin": "الهامش المنتظر: {amount}",
+    "alertDetail": "{actual} مقابل {budget}",
+    "gapsTitle": "اللي ما تدخلش",
+    "complete": "كمّل",
+    "posts": {
+      "labor": "اليد العاملة",
+      "materials": "المواد",
+      "equipment": "الآلات",
+      "subcontracting": "المناولة",
+      "other": "متفرّقات"
+    },
+    "alerts": {
+      "late": "تأخير",
+      "controlMissing": "مراقبة ناقصة",
+      "overconsumption": "استهلاك زايد",
+      "overrun": "تجاوز",
+      "drift": "المصروف أسرع من التقدّم",
+      "overrunWarning": "قريب من التجاوز"
+    },
+    "gaps": {
+      "unratedDays": "{count, plural, one {نهار واحد بلا تعريفة} other {# أيام بلا تعريفة}}",
+      "unvalidatedDays": "{count, plural, one {نهار حضور واحد موش مصادق عليه} other {# أيام حضور موش مصادق عليها}}",
+      "unpricedAssignments": "{count, plural, one {آلة وحدة بلا سوم} other {# آلات بلا سوم}}",
+      "unassignedDays": "{count, plural, one {نهار واحد بلا مهمة} other {# أيام بلا مهمة}}",
+      "unassignedExpenses": "{count, plural, one {مصروف واحد بلا مهمة} other {# مصاريف بلا مهمة}}"
+    },
+    "aTask": "مهمة",
+    "aMaterial": "مادة"
+  },
+  "costs": {
+    "errors": {
+      "budgetChanged": "ميزانية المهمة هذي تبدّلت في الأثناء: الصفحة تقرات من جديد، ثبّت وعاود."
+    }
   }
 }
