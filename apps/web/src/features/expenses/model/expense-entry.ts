@@ -1,26 +1,4 @@
-import { ApiError, EXPENSE_DAYS_AHEAD_MAX, EXPENSE_ERRORS, isExpenseAmount } from '@chantia/shared';
-
-/**
- * The amount typed, in whole millimes — or null. As written in Tunisia: a
- * comma or a point before at most three decimals (« 12,500 » is 12.5 TND),
- * nothing else — no thousands separator, no sign. Counted on the digits,
- * never through a float, then held to what the API takes.
- *
- * The mobile app's rule, case for case; both move to `@chantia/shared`
- * (`parseExpenseAmount`) as soon as the contract has it.
- */
-export function expenseAmountOf(input: string): number | null {
-  const match = /^(\d+)(?:[.,](\d{1,3}))?$/.exec(input.trim());
-  if (!match) {
-    return null;
-  }
-  const [, whole = '', decimals = ''] = match;
-  if (whole.length > 10) {
-    return null;
-  }
-  const millimes = Number(whole) * 1000 + Number(decimals.padEnd(3, '0'));
-  return isExpenseAmount(millimes) ? millimes : null;
-}
+import { ApiError, EXPENSE_DAYS_AHEAD_MAX, EXPENSE_ERRORS, type IWorksiteTask } from '@chantia/shared';
 
 /** `YYYY-MM-DD` on the site's clock, `daysBack` days ago (negative: ahead). */
 export function siteDay(now: Date, daysBack = 0, timeZone = 'Africa/Tunis'): string {
@@ -31,6 +9,14 @@ export function siteDay(now: Date, daysBack = 0, timeZone = 'Africa/Tunis'): str
 export function latestExpenseDay(now: Date): string {
   return siteDay(now, -EXPENSE_DAYS_AHEAD_MAX);
 }
+
+/**
+ * Refusals that say nothing was recorded, and why: the content must change, so
+ * the entry starts again under a new key (« Recommencer »). Never a lost
+ * answer — `network`, `failed`, `tooMany` — after which the expense may be
+ * there already: only the same content, under the same key, goes again.
+ */
+export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amount', 'spentOn', 'invalid', 'notYours']);
 
 /** What went wrong, as a message key under `expenseEntry.errors` — never the API's own words. */
 export function entryError(error: unknown): string {
@@ -56,4 +42,18 @@ export function entryError(error: unknown): string {
     return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' ? field : 'invalid';
   }
   return 'failed';
+}
+
+/** A task an expense may be booked on: its label with the lines above it, « Terrassement › Déblai ». */
+export interface TaskOption {
+  id: string;
+  label: string;
+}
+
+/** Every task of the plan, in its order, each named with its path. */
+export function taskOptions(tasks: readonly IWorksiteTask[], above: readonly string[] = []): TaskOption[] {
+  return tasks.flatMap((task) => {
+    const path = [...above, task.label];
+    return [{ id: task.id, label: path.join(' › ') }, ...taskOptions(task.children, path)];
+  });
 }
