@@ -1,24 +1,8 @@
 import { COMMON_PASSWORDS } from './common-passwords';
 
-/** Default floor when no configuration says otherwise. */
-export const DEFAULT_MIN_PASSWORD_LENGTH = 10;
+import { DEFAULT_MIN_PASSWORD_LENGTH, PasswordRule } from './password-rules';
 
-/**
- * The rules a password must satisfy. The value doubles as the suffix of the
- * client-facing error code (`form.errors.password.<rule>`), so the web and mobile
- * forms can translate each failure without a mapping table of their own.
- */
-export enum PasswordRule {
-  MIN_LENGTH = 'minLength',
-  UPPERCASE = 'uppercase',
-  LOWERCASE = 'lowercase',
-  DIGIT = 'digit',
-  SPECIAL = 'special',
-  /** Built on one of the 10 000 most-used passwords. */
-  COMMON = 'common',
-  /** Contains the account's own email, name, or the organisation's. */
-  CONTEXTUAL = 'contextual',
-}
+export { DEFAULT_MIN_PASSWORD_LENGTH, PasswordRule };
 
 export interface PasswordPolicyOptions {
   minLength?: number;
