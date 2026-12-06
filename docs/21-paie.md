@@ -71,7 +71,7 @@ Ouvert depuis la ligne de la paie du mois.
 
 ### 3. Les avances et l'argent avancé (#203)
 
-- **Avance** : la dépense de type `advance` gagne un champ **`workerId`** obligatoire (l'ouvrier qui la reçoit). Elle est déduite du net du mois où elle est versée. Une avance plus grande que le net laisse un **reste dû par l'ouvrier**, reporté sur le mois suivant et affiché.
+- **Avance** : la dépense de type `advance` gagne un champ **`workerId`**, obligatoire pour une nouvelle avance (l'ouvrier qui la reçoit). Les avances déjà saisies n'en ont pas : elles restent hors paie, et l'écran les signale. Elle est déduite du net du mois où elle est versée. Une avance plus grande que le net laisse un **reste dû par l'ouvrier**, reporté sur le mois suivant et affiché.
   - Côté coût du chantier, elle reste exclue (docs/20, question 2), puisque le pointage la paie déjà.
 - **Argent avancé de sa poche** (`paid_from: own_pocket`) : un **solde par personne**, ce que l'entreprise lui doit. On le règle de deux façons :
   - par la **caisse du chantier**, avec une écriture de remboursement (qui, combien, quand) ;
@@ -101,6 +101,8 @@ Dans Paramètres › Entreprise, sous `payroll:manage`.
   - Provisoirement, seul l'**admin** a `payroll:read` et `payroll:manage`.
   - Le conducteur garde `budget:read` sur ses chantiers.
 - **`payroll:manage`** : clore un mois, régler le coefficient et la journée normale.
+- **Deux permissions d'entreprise, sans portée par chantier** (relecture du back) : un profil limité à certains chantiers ne peut pas porter `payroll:read` ni `payroll:manage`. L'enregistrement d'un tel profil est refusé, avec un test.
+- **Règle de non-fuite** : la paie du mois et le relevé ne regardent **que** `payroll:read`, jamais un cumul de `budget:read`. Un test d'intégration le vérifie : une personne qui a `budget:read` sur tous les chantiers, mais pas `payroll:read`, reçoit 403.
 - **Le chef de chantier** ne voit aucun montant de paie, comme aujourd'hui.
 - **L'ouvrier** ne voit pas sa paie dans cette étape (question 6).
 - **Les intervenants extérieurs** : rien, jamais (`02` §5).
@@ -112,8 +114,10 @@ Dans Paramètres › Entreprise, sous `payroll:manage`.
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
 2. **Les heures au-delà de la journée normale** : comptées et affichées, **sans majoration** tant que l'expert n'a pas confirmé les règles applicables (seuils et taux). Le réglage existe, désactivé.
-3. **Le forfait à la tâche dans ce qui est dû** : dû en entier le jour où la tâche est **validée** (`02` §7, question 3). S'il est partagé entre plusieurs ouvriers, il est réparti **au prorata des jours pointés** sur la tâche. Une tâche jamais validée ne doit rien, et l'écran le signale.
+3. **Le forfait à la tâche dans ce qui est dû** : dû en entier le jour où la tâche est **validée** (`02` §7, question 3). S'il est partagé entre plusieurs ouvriers, il est réparti **au prorata des jours pointés** sur la tâche ; la somme des parts arrondies redonne le forfait exact (méthode du plus fort reste, dans `shared/pay`). Une tâche jamais validée ne doit rien, et l'écran le signale.
 4. **Le mois clos et les corrections** : une correction d'un jour d'un mois clos s'ajoute en régularisation sur le premier mois ouvert. Le mois clos ne change jamais.
+   - Le mois clos est une table `payroll_months` (entreprise, mois, `closed_at`, `closed_by`), avec les montants figés par ouvrier.
+   - Une régularisation se calcule par différence avec ces montants figés.
 5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
 6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
 7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.
