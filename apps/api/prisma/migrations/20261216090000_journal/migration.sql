@@ -5,7 +5,9 @@
 --
 -- A note is never edited nor deleted: withdrawn, it stays. Its key
 -- (`client_id`) is unique in its company, so a note sent twice is recorded
--- once; a photo's file is unique, so it belongs to one note only.
+-- once, and recognised by a digest of the request as sent (`request_digest`),
+-- since what is stored is brought within bounds; a photo's file is unique, so
+-- it belongs to one note only.
 --
 -- The correction a note cites, and the file a photo is: NO ACTION, checked at
 -- the end of the statement — a claimed file cannot be deleted, yet a worksite
@@ -58,6 +60,7 @@ CREATE TABLE "public"."journal_entries" (
     "withdrawn_by_label" TEXT,
     "withdrawn_reason" TEXT,
     "client_id" UUID,
+    "request_digest" TEXT,
 
     CONSTRAINT "pk_journal_entries" PRIMARY KEY ("id")
 );
@@ -79,6 +82,9 @@ CREATE INDEX "ix_journal_days_organization_id" ON "public"."journal_days"("organ
 
 -- CreateIndex
 CREATE UNIQUE INDEX "uq_journal_days_worksite_id_date" ON "public"."journal_days"("worksite_id", "date");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "uq_journal_days_id_worksite_id" ON "public"."journal_days"("id", "worksite_id");
 
 -- CreateIndex
 CREATE INDEX "ix_journal_entries_organization_id" ON "public"."journal_entries"("organization_id");
@@ -114,7 +120,7 @@ ALTER TABLE "public"."journal_days" ADD CONSTRAINT "fk_journal_days_worksites" F
 ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_worksites" FOREIGN KEY ("worksite_id") REFERENCES "public"."worksites"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_journal_days" FOREIGN KEY ("day_id") REFERENCES "public"."journal_days"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_journal_days" FOREIGN KEY ("day_id", "worksite_id") REFERENCES "public"."journal_days"("id", "worksite_id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_worksite_tasks" FOREIGN KEY ("task_id") REFERENCES "public"."worksite_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;

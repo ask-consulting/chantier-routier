@@ -63,6 +63,17 @@ describe('the journal tables', () => {
     await expect(h.base.storedFile.delete({ where: { id: file.id } })).rejects.toMatchObject({ code: 'P2003' });
   });
 
+  it('keeps a note on its day’s worksite: another worksite’s day is refused by the database itself', async () => {
+    const one = await aWorksite();
+    const other = await aWorksite();
+    const day = await one.day();
+    await expect(
+      h.base.journalEntry.create({
+        data: { organizationId: other.organizationId, worksiteId: other.worksite.id, dayId: day.id, kind: 'note', text: 'x', authorId: randomUUID(), authorLabel: 'x', notedAt: new Date() },
+      }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+  });
+
   it('keeps a note another one corrects', async () => {
     const w = await aWorksite();
     const day = await w.day();
