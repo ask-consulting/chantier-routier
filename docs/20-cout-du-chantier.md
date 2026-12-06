@@ -149,7 +149,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
   - Le cas est rare : les rôles qui ont `budget:read` (l'admin et le conducteur) ont aussi `plan:read`. Seul un profil d'entreprise sur mesure peut les séparer.
 - **Refus communs** : un chantier hors de portée, ou d'une autre entreprise, répond 404, partout.
 - **Aucun montant hors réseau** : rien de ces routes n'est gardé sur un appareil.
-- **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate` ou `value`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
+- **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate`, `value`, `pay`, `wage` ou `salary`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
 
 ### Les règles, dans `shared/costs`
 
@@ -173,7 +173,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 - **Alertes sans argent** :
   - **retard** (`isLate`) : la fin prévue dépasse la fin du planning, ou la fin du planning est passée avant 100 % ;
   - **contrôle manquant** (`isControlMissing`) : début du planning passé, avancement nul ;
-  - **surconsommation** (`overconsumption`) : comparée **dans une seule unité**, celle de la matière du catalogue. Si l'unité reçue diffère, la ligne est `comparable: false` et ne déclenche aucune alerte.
+  - **surconsommation** (`overconsumption`) : comparée **dans une seule unité**, celle de la matière du catalogue. Si l'unité reçue diffère, la ligne est `comparable: false` et ne déclenche aucune alerte. Une matière reçue dans deux unités donne **une ligne par unité** (décision provisoire) : aucune conversion, et seule la ligne dans l'unité du catalogue est comparée aux besoins.
 - **Alertes en argent** (`financeAlerts`) :
   - dépassement au-dessus du budget ;
   - pré-alerte à partir de `OVERRUN_WARNING_PERCENT` (90 %) ;

@@ -69,7 +69,11 @@ export interface IPlanFigures {
   alerts: IFigureAlert[];
 }
 
-/** A material received on the worksite against what its tasks need. */
+/**
+ * A material received on the worksite against what its tasks need. Received
+ * in two units (tonnes on one order, cubic metres on another): one line per
+ * unit, each compared on its own — never converted.
+ */
 export interface IMaterialFigure {
   materialId: string;
   label: string;

@@ -144,7 +144,7 @@ export function financeAlerts(scope: { costToDate: number; budget: number | null
 }
 
 /** The words that name money in a field: none may appear, at any depth, in the figures (docs/20). */
-export const MONEY_WORDS = ['amount', 'cost', 'price', 'budget', 'margin', 'rate', 'value'] as const;
+export const MONEY_WORDS = ['amount', 'cost', 'price', 'budget', 'margin', 'rate', 'value', 'pay', 'wage', 'salary'] as const;
 
 /** The keys of `value`, at any depth, that name money — empty for a response of figures. */
 export function moneyKeysIn(value: unknown, path = ''): string[] {

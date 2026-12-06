@@ -43,5 +43,6 @@ describe('the two reads of a worksite’s cost (docs/20)', () => {
     };
     expect(moneyKeysIn(figures)).toEqual([]);
     expect(moneyKeysIn({ posts: [{ costToDate: 1, budget: 2 }], unitPrice: 3 })).toEqual(['posts[0].costToDate', 'posts[0].budget', 'unitPrice']);
+    expect(moneyKeysIn({ monthPay: 1, dailyWage: 2, salaryNet: 3 })).toEqual(['monthPay', 'dailyWage', 'salaryNet']);
   });
 });
