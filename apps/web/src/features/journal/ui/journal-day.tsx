@@ -152,6 +152,7 @@ function DayPage({
               key={entry.id}
               entry={entry}
               corrects={correctedBy(day.entries, entry)}
+              correctedBy={day.entries.filter((other) => other.correctsEntryId === entry.id)}
               onPhotoError={onPhotoError}
               onCorrect={onCorrect ? () => onCorrect(entry) : undefined}
               onWithdraw={onWithdraw(entry)}
@@ -166,12 +167,15 @@ function DayPage({
 function Entry({
   entry,
   corrects,
+  correctedBy: corrections = [],
   onPhotoError,
   onCorrect,
   onWithdraw,
 }: {
   entry: IJournalEntry;
   corrects: IJournalEntry | null;
+  /** The notes that correct this one, on the same page: said on it, so a reader does not take it as it stands. */
+  correctedBy?: readonly IJournalEntry[];
   onPhotoError: () => void;
   onCorrect?: () => void;
   onWithdraw?: () => void;
@@ -192,6 +196,11 @@ function Entry({
             {withdrawn && <Badge tone="neutral">{t('withdrawn')}</Badge>}
           </div>
           {corrects && <p className="text-xs text-fg-muted">{t('corrects', { time: siteTime(corrects.notedAt, locale), name: corrects.authorLabel })}</p>}
+          {corrections.map((correction) => (
+            <p key={correction.id} className="text-xs font-medium text-fg-muted">
+              {t('correctedBy', { time: siteTime(correction.notedAt, locale), name: correction.authorLabel })}
+            </p>
+          ))}
           <p className={withdrawn ? 'whitespace-pre-line text-fg-muted line-through' : 'whitespace-pre-line'}>{entry.text}</p>
           {withdrawn && (
             <p className="text-xs text-fg-muted">

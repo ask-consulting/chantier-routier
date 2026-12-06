@@ -1680,7 +1680,14 @@
     "corrects": "Corrige la note de {time} ({name})",
     "taskDropped": "Tâche retirée du planning",
     "clockAdjusted": "Heure du téléphone corrigée",
-    "photo": "Photo {index}"
+    "photo": "Photo {index}",
+    "today": "Aujourd’hui",
+    "earlier": "Jours précédents",
+    "later": "Jours suivants",
+    "span": "Du {from} au {to}",
+    "todayTitle": "Journal du jour",
+    "openToday": "Ouvrir la page du jour",
+    "correctedBy": "Corrigée par la note de {time} ({name})"
   },
   "journalNote": {
     "title": "Ajouter une note",
@@ -1727,7 +1734,9 @@
       "alreadyWithdrawn": "Cette note a déjà été retirée.",
       "notYours": "Vous ne pouvez retirer que vos notes.",
       "failed": "Le retrait a échoué. Réessayez."
-    }
+    },
+    "chosenPhoto": "Photo choisie {index}",
+    "removePhoto": "Retirer la photo {index}"
   },
   "journalDay": {
     "weather": "Météo du jour",

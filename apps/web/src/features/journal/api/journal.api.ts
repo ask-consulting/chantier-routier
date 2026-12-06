@@ -3,9 +3,10 @@ import type { IJournalDay, IJournalDaySummary, IJournalWeatherUpdate } from '@ch
 
 /** The journal endpoints, and the only place they live. Plain functions; the hooks are in `journal.queries.ts`. */
 
-/** The last 31 days, empty ones included, the latest first. */
-export function fetchJournalDays(worksiteId: string): Promise<IJournalDaySummary[]> {
-  return apiFetch<IJournalDaySummary[]>(`/worksites/${encodeURIComponent(worksiteId)}/journal`);
+/** The days of a span (`JOURNAL_RANGE_MAX_DAYS` at most), empty ones included, the latest first. */
+export function fetchJournalDays(worksiteId: string, span: { from: string; to: string }): Promise<IJournalDaySummary[]> {
+  const query = new URLSearchParams(span).toString();
+  return apiFetch<IJournalDaySummary[]>(`/worksites/${encodeURIComponent(worksiteId)}/journal?${query}`);
 }
 
 /** A day's page: an empty day is an empty page, never a 404. */
