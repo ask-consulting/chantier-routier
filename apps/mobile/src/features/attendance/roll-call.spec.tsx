@@ -1,3 +1,4 @@
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -81,7 +82,9 @@ async function open(permissions: Permission[] = FOREMAN, worksites = [WS1]) {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <AttendanceQueueProvider>
-          <RollCallScreen />
+          <I18nProvider accountLocale="fr" known>
+            <RollCallScreen />
+          </I18nProvider>
         </AttendanceQueueProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -154,7 +157,10 @@ describe('the roll call, on the API', () => {
     api.onGet(new RegExp(`/worksites/${WS2.id}/attendance/`)).reply(200, { ...dayOf([entry('w1', 'Hedi Jaziri')]), worksiteId: WS2.id });
     await open(FOREMAN, [WS1, WS2]);
     expect(await screen.findByText('0 / 1')).toBeTruthy();
-    expect(api.history.get.filter((call) => call.url?.includes('/attendance/')).map((call) => call.url)).toEqual([`/worksites/${WS2.id}/attendance/${TODAY}`]);
+    const read = api.history.get.filter((call) => call.url?.includes('/attendance/')).map((call) => call.url);
+    // Today's, then the days before it for « comme hier »: all of that worksite, none of the other.
+    expect(read[0]).toBe(`/worksites/${WS2.id}/attendance/${TODAY}`);
+    expect(read.every((url) => url?.startsWith(`/worksites/${WS2.id}/`))).toBe(true);
   });
 
   it('does not open a worksite it was sent that is not the person’s', async () => {
@@ -277,7 +283,9 @@ describe('the roll call, on the API', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider>
           <AttendanceQueueProvider>
-            <RollCallScreen />
+            <I18nProvider accountLocale="fr" known>
+              <RollCallScreen />
+            </I18nProvider>
           </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>,
