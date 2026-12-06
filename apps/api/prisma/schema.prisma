@@ -1890,6 +1890,8 @@ model JournalDay {
   entries  JournalEntry[]
 
   @@unique([worksiteId, date], map: "uq_journal_days_worksite_id_date")
+  /// The target of the notes' composite key: a note's worksite is its day's.
+  @@unique([id, worksiteId], map: "uq_journal_days_id_worksite_id")
   @@index([organizationId], map: "ix_journal_days_organization_id")
   @@map("journal_days")
   @@schema("public")
@@ -1933,7 +1935,8 @@ model JournalEntry {
   requestDigest    String?          @map("request_digest")
 
   worksite    Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_entries_worksites")
-  day         JournalDay          @relation(fields: [dayId], references: [id], onDelete: Cascade, map: "fk_journal_entries_journal_days")
+  /// On the day and its worksite together: a note cannot name one worksite and sit on another's day.
+  day         JournalDay          @relation(fields: [dayId, worksiteId], references: [id, worksiteId], onDelete: Cascade, map: "fk_journal_entries_journal_days")
   task        WorksiteTask?       @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_journal_entries_worksite_tasks")
   corrects    JournalEntry?       @relation("JournalCorrections", fields: [correctsEntryId], references: [id], onDelete: NoAction, map: "fk_journal_entries_corrects")
   corrections JournalEntry[]      @relation("JournalCorrections")

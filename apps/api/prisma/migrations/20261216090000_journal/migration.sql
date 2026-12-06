@@ -84,6 +84,9 @@ CREATE INDEX "ix_journal_days_organization_id" ON "public"."journal_days"("organ
 CREATE UNIQUE INDEX "uq_journal_days_worksite_id_date" ON "public"."journal_days"("worksite_id", "date");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "uq_journal_days_id_worksite_id" ON "public"."journal_days"("id", "worksite_id");
+
+-- CreateIndex
 CREATE INDEX "ix_journal_entries_organization_id" ON "public"."journal_entries"("organization_id");
 
 -- CreateIndex
@@ -117,7 +120,7 @@ ALTER TABLE "public"."journal_days" ADD CONSTRAINT "fk_journal_days_worksites" F
 ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_worksites" FOREIGN KEY ("worksite_id") REFERENCES "public"."worksites"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_journal_days" FOREIGN KEY ("day_id") REFERENCES "public"."journal_days"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_journal_days" FOREIGN KEY ("day_id", "worksite_id") REFERENCES "public"."journal_days"("id", "worksite_id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "public"."journal_entries" ADD CONSTRAINT "fk_journal_entries_worksite_tasks" FOREIGN KEY ("task_id") REFERENCES "public"."worksite_tasks"("id") ON DELETE SET NULL ON UPDATE CASCADE;
