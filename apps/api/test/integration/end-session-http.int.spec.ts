@@ -73,6 +73,7 @@ describe('POST /auth/logout/session — signing out with the refresh token', () 
                 invitationTtl: 60,
                 blockDuration: 60,
                 trustedProxyHops: 0,
+                bffSecrets: [],
               },
             }),
           ],
