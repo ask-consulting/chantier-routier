@@ -1,0 +1,150 @@
+# Paie complète (note d'écrans, avant contrat)
+
+> Statut : **proposition**, à relire par le back, le mobile et le tech lead. Références : `02` §3.5, §5 et §7 (questions 3 et 4), et le ticket #203 (avances, et argent avancé de sa poche).
+>
+> Cette note part des écrans, sur le patron de `20`. Pour chaque chiffre affiché, elle dit d'où il vient dans ce qui existe, ce qui manque, et qui a le droit de le voir. Le back écrira ensuite la partie contrat.
+>
+> **Limite posée par `02` §7, question 4** : les règles légales (CNSS, retenue à la source, convention collective du BTP) sont « à établir avec un expert-comptable tunisien avant de construire le calcul ». Cette note **ne code aucun taux légal**. Elle prépare la place des charges, avec un **coefficient de charges paramétrable** (`02` §3.5), et liste ce que l'expert doit trancher (section « À faire confirmer »).
+
+## Principes
+
+1. **Le passé ne bouge pas** (`02` §1.3) : chaque jour garde le mode de paie et le taux figés à son enregistrement (`timesheets.pay_mode`, `rate`). Une augmentation ne réécrit rien. La paie d'un mois se calcule sur ces jours, jamais aux taux d'aujourd'hui.
+2. **Ce qui est dû n'est pas ce qui coûte.** Le **coût** (docs/20) compte un forfait à la tâche au prorata de l'avancement ; ce qui est **dû** à l'ouvrier le compte à la validation de la tâche (`02` §7, question 3, recommandation retenue).
+3. **Les calculs purs vont dans `packages/shared`** (`pay/`), comme `dayCost` et `monthPay` aujourd'hui. L'API calcule, le web et le mobile affichent. **Aucun client ne calcule une paie.**
+4. **Un mois de paie se clôt.** Une fois clos, il ne change plus : une correction de pointage arrivée ensuite passe en régularisation sur le mois suivant, avec son motif. C'est la règle des journées closes du journal (`19`).
+5. **Montants entiers**, en millimes.
+
+## Ce qui existe déjà
+
+| Élément | Où | État |
+| --- | --- | --- |
+| Mode de paie **par ouvrier et par tâche** (heure, jour, tâche) | `task_workers` (tâche), `worksite_workers` (chantier sans tâche) | en place |
+| Historique des taux, avec date d'effet, motif et auteur | `worker_rate_changes`, `rateOn` | en place |
+| Taux et mode **figés sur chaque jour pointé** | `timesheets.pay_mode`, `rate` | en place |
+| Coût d'un jour : heures × taux, ou taux journalier au prorata des heures sur `HOURS_PER_DAY` (8) ; 0 pour un jour à la tâche | `dayCost` | en place |
+| **Montant du mois d'un ouvrier sur un chantier**, et nombre de jours payés à la tâche, hors total | `monthPay`, route `GET /worksites/:id/workers/:id/attendance` (#189), écrans web (#209) et mobile (#190) | en place, sous `budget:read` sur le chantier |
+| Pointage validé, et corrections tracées avec leur motif | `timesheets.validated_at`, `timesheet_corrections` | en place |
+| Dépense `advance` (avance sur paie), et `paid_from: own_pocket` (payé de sa poche) | `expenses` | saisies, **sans effet sur la paie** (#203) |
+| Lien entre un compte et un ouvrier | `app_users.worker_id` | en place |
+
+## Ce qui manque
+
+1. **Le mois de paie d'un ouvrier, tous chantiers réunis.** Aujourd'hui, le montant n'existe que par chantier.
+2. **Les heures au-delà de la journée normale et leur majoration.** `HOURS_PER_DAY` vaut 8 pour tous, et rien ne distingue une heure supplémentaire.
+3. **Le forfait à la tâche dans ce qui est dû** : il est compté 0 par jour, et rien ne le fait apparaître à la validation de la tâche.
+4. **Les avances** (#203) : à qui elles sont versées, et leur déduction du mois.
+5. **L'argent avancé de sa poche** (#203) : ce qui reste à rendre à la personne, et comment on le lui rend.
+6. **Le relevé du mois** (le « bulletin ») et l'**export pour le comptable**.
+7. **La charge salariale** : coefficient de charges, puis les règles légales confirmées.
+8. **La paie dans le coût du chantier** : la ligne des charges, à côté de la main-d'œuvre (docs/20).
+
+## Les écrans
+
+### 1. La paie du mois (tous chantiers)
+
+Hors chantier, dans le menu principal, sous **`payroll:read`** (nouvelle permission, voir Droits).
+
+- **Une ligne par ouvrier actif** ayant travaillé dans le mois, avec :
+  - jours présents, heures, heures au-delà de la journée normale ;
+  - **brut** : jours à l'heure et au jour, plus les forfaits des tâches validées dans le mois ;
+  - **avances** déduites ;
+  - **net à payer** ;
+  - l'état : à vérifier, ou clos.
+- **Avant la clôture**, l'écran signale ce qui fausse le mois :
+  - jours non validés ;
+  - jours sans taux ;
+  - jours à la tâche sur une tâche non validée (dus plus tard).
+
+  Chaque signal mène là où le corriger.
+- **« Clore le mois »**, sous `payroll:manage` : fige les montants. Une correction de pointage arrivée ensuite apparaît en **régularisation** sur le mois suivant.
+- **Export pour le comptable** (`02` §3.5) : un fichier par mois, une ligne par ouvrier, avec les colonnes que l'expert-comptable demandera (question 7). Provisoirement : CSV.
+
+### 2. Le relevé d'un ouvrier pour le mois
+
+Ouvert depuis la ligne de la paie du mois.
+
+- **Chantier par chantier, puis tâche par tâche** : jours, heures, mode, taux figé et montant.
+- **Les forfaits validés** dans le mois.
+- **Les avances**, avec leur date et la personne qui les a versées.
+- **Le net**, et les régularisations.
+- **Imprimable.** Ce n'est **pas un bulletin de paie légal** tant que l'expert n'a pas validé son contenu : l'écran le dit (« relevé », pas « bulletin »).
+
+### 3. Les avances et l'argent avancé (#203)
+
+- **Avance** : la dépense de type `advance` gagne un champ **`workerId`** obligatoire (l'ouvrier qui la reçoit). Elle est déduite du net du mois où elle est versée. Une avance plus grande que le net laisse un **reste dû par l'ouvrier**, reporté sur le mois suivant et affiché.
+  - Côté coût du chantier, elle reste exclue (docs/20, question 2), puisque le pointage la paie déjà.
+- **Argent avancé de sa poche** (`paid_from: own_pocket`) : un **solde par personne**, ce que l'entreprise lui doit. On le règle de deux façons :
+  - par la **caisse du chantier**, avec une écriture de remboursement (qui, combien, quand) ;
+  - par la **paie**, si la personne est aussi un ouvrier (compte lié à un ouvrier, `app_users.worker_id`) : ajouté à son net.
+- **Écran « À rembourser »**, sous `expense:manage` : les soldes par personne et le bouton « Rembourser ».
+
+### 4. La paie dans le coût du chantier
+
+Elle complète le tableau de bord du chantier de docs/20, sous `budget:read`.
+
+- La ligne **main-d'œuvre** reste la somme des jours (`dayCost`), plus le forfait au **prorata de l'avancement** (question 3 de `02`).
+- Une ligne **« charges »** : main-d'œuvre × coefficient de charges de l'entreprise. Tant que le coefficient n'est pas réglé, la ligne indique « coefficient non réglé », et pas 0.
+- **Jamais de détail par ouvrier dans le coût** : le relevé et la paie du mois sont les seuls endroits qui le montrent (docs/20, Droits).
+
+### 5. Réglages de la paie
+
+Dans Paramètres › Entreprise, sous `payroll:manage`.
+
+- **Coefficient de charges** : un seul, en pour cent, sans valeur par défaut (question 5).
+- **Journée normale**, en heures (8 provisoirement), et **semaine normale**.
+- Les **majorations** des heures au-delà, désactivées tant que l'expert ne les a pas confirmées (question 2).
+
+## Les droits : qui voit les salaires
+
+- **`budget:read` sur un chantier** : les montants de **ce chantier** seulement. C'est le cas d'aujourd'hui : le montant du mois sur la fiche de l'ouvrier, et le coût de la main-d'œuvre.
+- **La paie du mois et le relevé** rassemblent **tous les chantiers** d'un ouvrier. Ils demandent une permission d'entreprise, **`payroll:read`**, et non `budget:read` sur chaque chantier. Sinon, une personne qui ne voit que deux chantiers verrait un net qui comprend les autres.
+  - Provisoirement, seul l'**admin** a `payroll:read` et `payroll:manage`.
+  - Le conducteur garde `budget:read` sur ses chantiers.
+- **`payroll:manage`** : clore un mois, régler le coefficient et la journée normale.
+- **Le chef de chantier** ne voit aucun montant de paie, comme aujourd'hui.
+- **L'ouvrier** ne voit pas sa paie dans cette étape (question 6).
+- **Les intervenants extérieurs** : rien, jamais (`02` §5).
+- **Le mobile** : rien de financier dans cette étape (même décision que docs/20) ; la fiche d'un ouvrier garde ce qu'elle montre déjà sous `budget:read`.
+- **Hors réseau** : aucun montant de paie n'est gardé sur un appareil (docs/20, Droits).
+
+## Questions ouvertes (décisions provisoires)
+
+1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
+2. **Les heures au-delà de la journée normale** : comptées et affichées, **sans majoration** tant que l'expert n'a pas confirmé les règles applicables (seuils et taux). Le réglage existe, désactivé.
+3. **Le forfait à la tâche dans ce qui est dû** : dû en entier le jour où la tâche est **validée** (`02` §7, question 3). S'il est partagé entre plusieurs ouvriers, il est réparti **au prorata des jours pointés** sur la tâche. Une tâche jamais validée ne doit rien, et l'écran le signale.
+4. **Le mois clos et les corrections** : une correction d'un jour d'un mois clos s'ajoute en régularisation sur le premier mois ouvert. Le mois clos ne change jamais.
+5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
+6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
+7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.
+8. **Une avance plus grande que le net** : reste dû par l'ouvrier, reporté sur le mois suivant et affiché. Jamais un net négatif payé.
+9. **Rembourser l'argent avancé par la paie** : seulement si la personne est un ouvrier lié à son compte. Sinon, par la caisse.
+10. **Un ouvrier sans taux** : ses jours comptent 0 et le mois ne peut pas être clos tant qu'ils restent sans taux. On peut fermer en les excluant explicitement, avec un motif.
+
+## À faire confirmer par l'expert-comptable (`02` §7, question 4)
+
+Rien de cette liste n'est codé avant sa réponse :
+
+- les cotisations CNSS (part patronale et salariale), leur assiette et leurs plafonds, pour un ouvrier du BTP, déclaré au mois ou au trimestre ;
+- le taux d'accident du travail selon l'activité (route, bâtiment, réseaux) ;
+- les autres charges patronales (formation professionnelle, logement social) et leurs exonérations éventuelles ;
+- la retenue à la source sur salaire (IRPP) et la contribution sociale de solidarité ;
+- la durée normale du travail applicable (régime de 48 h ou de 40 h), les heures supplémentaires et leurs majorations, le travail de nuit et des jours fériés ;
+- la convention collective du BTP : salaires minimaux par qualification, primes (panier, transport, outillage), congés payés ;
+- le traitement des journaliers et des saisonniers ;
+- le contenu obligatoire d'un bulletin de paie, et ce qui doit sortir pour la déclaration CNSS.
+
+## Découpage proposé
+
+1. **Note** (celle-ci), relue, puis **contrat** par le back :
+   - permissions `payroll:read` et `payroll:manage`, avec leurs libellés ;
+   - types du mois de paie et du relevé ;
+   - `workerId` sur une avance, soldes de l'argent avancé ;
+   - calculs purs de `shared/pay` : mois tous chantiers, forfait à la validation, répartition, avances, report.
+2. **API** :
+   - le mois de paie et le relevé ;
+   - la clôture et les régularisations ;
+   - les avances et les remboursements ;
+   - les réglages ;
+   - l'export CSV.
+3. **Web** : la paie du mois, le relevé, « À rembourser », les réglages, puis la ligne « charges » du coût.
+4. **Après l'expert** : les règles légales, le bulletin, la déclaration.
