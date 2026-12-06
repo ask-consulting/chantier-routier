@@ -146,6 +146,7 @@ export const fr = {
     },
   },
   journal: {
+    correctedBy: 'Corrigée par la note de {time} ({name})',
     keptOn: 'Hors réseau : page lue le {day} à {time}, sans les photos ni la météo.',
     keptAt: 'Hors réseau : page lue à {time}, sans les photos ni la météo.',
     closedLate: 'Journée close : votre note sera ajoutée comme tardive.',
