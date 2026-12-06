@@ -11,6 +11,7 @@ import type { SessionEnd } from '@/shared/api/session';
 import { forgetWorksite } from '@/features/attendance/last-worksite';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
+import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
 import { followTheNetwork } from '@/shared/api/online';
 import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
 import { forgetAccountPhotos, forgetExpiredPhotos } from '@/shared/offline/photo-store';
@@ -123,6 +124,8 @@ function Screens() {
     <>
       {/* The direction did not take after its one reload: said, never a reload loop. */}
       {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+      {/* Receptions given up past seven days: a lost proof, said on every screen until read. */}
+      {signedIn && <DroppedReceptionsBanner />}
       {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
       <Stack key={accountKey}>
         <Stack.Protected guard={!signedIn}>

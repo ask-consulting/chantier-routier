@@ -40,6 +40,7 @@ import {
   type ReceivableOrder,
 } from './model/delivery';
 import { DeliveryScreen } from './ui/delivery-screen';
+import { DroppedReceptionsBanner } from './ui/dropped-banner';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 
@@ -191,6 +192,7 @@ async function open(access: object = RECEIVER, locale: string | null = null) {
       <SessionProvider>
         <DeliveryQueueProvider>
           <I18nProvider accountLocale={locale} known>
+            <DroppedReceptionsBanner />
             <DeliveryScreen />
           </I18nProvider>
         </DeliveryQueueProvider>
@@ -562,6 +564,30 @@ describe('DeliveryScreen, on the API', () => {
     expect(await kept()).not.toContain('BC-2026-0007');
     await open();
     expect(await screen.findByText('1 réception de plus de 7 jours n’a pas pu être envoyée : elle a été retirée du téléphone.')).toBeTruthy();
+  });
+
+  it('says it on any screen, not only the reception’s — a lost proof the person must hear of', async () => {
+    const first = await open();
+    await receiveOffline();
+    await first.unmount();
+
+    later(8 * 24 * 3600 * 1000);
+    api.onGet(`${BASE}/me/access`).reply(200, RECEIVER);
+    await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <DeliveryQueueProvider>
+            <I18nProvider accountLocale={null} known>
+              <DroppedReceptionsBanner />
+            </I18nProvider>
+          </DeliveryQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/^1 réception de plus de 7 jours/)).toBeTruthy();
+    expect(screen.queryByLabelText(GRAVEL_FIELD)).toBeNull();
+    await fireEvent.press(screen.getByText('Compris'));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
   });
 
   it('says it is offline when the orders were never read, then reads them on retry', async () => {

@@ -54,7 +54,6 @@ function DeliveryOf({ accountId }: { accountId: string }) {
 
   return (
     <Screen edges={['bottom']}>
-      <Dropped />
       <Waiting />
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="muted">{t('deliveries.worksite')}</AppText>
@@ -325,23 +324,6 @@ function stateOf(reception: QueuedReception): string {
     return `deliveries.send.${reception.refused}`;
   }
   return reception.photoLost ? 'deliveries.state.photoLost' : 'deliveries.state.waiting';
-}
-
-/** Receptions given up past seven days: said once, until the person has read it. */
-function Dropped() {
-  const { t } = useI18n();
-  const { dropped, acknowledgeDropped } = useDeliveryQueue();
-  if (dropped === 0) {
-    return null;
-  }
-  return (
-    <Card style={{ padding: space.lg, gap: space.sm }}>
-      <View accessibilityRole="alert">
-        <AppText>{t('deliveries.dropped', { count: dropped })}</AppText>
-      </View>
-      <Button onPress={acknowledgeDropped}>{t('deliveries.understood')}</Button>
-    </Card>
-  );
 }
 
 /** The receptions waiting on the phone, every worksite's: each with what can be done about it. */
