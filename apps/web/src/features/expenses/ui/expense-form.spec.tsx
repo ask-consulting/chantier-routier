@@ -5,7 +5,7 @@ import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import { expenseAmountOf, siteDay } from '../model/expense-entry';
+import { expenseAmountOf, siteDay, taskOptions } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
 /** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
@@ -229,5 +229,28 @@ describe('entering an expense', () => {
     expect(after).not.toBe(before);
     expect(after.files?.length ?? 0).toBe(0);
     expect(after.disabled).toBe(false);
+  });
+
+  it('books it on a task of the worksite when one is chosen — on the general costs otherwise', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    const tasks = taskOptions([
+      { id: 't-1', level: 'lot' as never, label: 'Terrassement', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [
+        { id: 't-2', level: 'task' as never, label: 'Déblai', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] },
+      ] },
+    ]);
+    expect(tasks).toEqual([
+      { id: 't-1', label: 'Terrassement' },
+      { id: 't-2', label: 'Terrassement › Déblai' },
+    ]);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fill('12,500');
+    fireEvent.change(screen.getByLabelText('Tâche'), { target: { value: 't-2' } });
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Une autre dépense' }));
+    fill('3');
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted().map(({ body }) => body.taskId)).toEqual(['t-2', null]);
   });
 });

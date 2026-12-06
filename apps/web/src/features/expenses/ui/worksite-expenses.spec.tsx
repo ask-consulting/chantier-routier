@@ -184,6 +184,17 @@ describe('WorksiteExpenses', () => {
     expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
   });
 
+  it('shows one who only records their own expenses, from /mine — and says when there are none', async () => {
+    mock.onGet(`/worksites/${WORKSITE}/expenses/mine`).replyOnce(200, [fuel]).onGet(`/worksites/${WORKSITE}/expenses/mine`).reply(200, []);
+    const view = renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} mine />);
+    expect(await screen.findByText('Gasoil pelle')).toBeTruthy();
+    expect(mock.history.get.map((request) => request.url)).toEqual([`/worksites/${WORKSITE}/expenses/mine`]);
+    view.unmount();
+
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} mine />);
+    expect(await screen.findByText('Vous n’avez saisi aucune dépense sur ce chantier')).toBeTruthy();
+  });
+
   it('says an empty worksite as such', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, []);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
