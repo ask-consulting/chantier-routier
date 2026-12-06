@@ -8,7 +8,7 @@ import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, Permission, type IJo
 import { usePermission, useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { correctedBy, formatDay, siteTime } from '../model/journal-view';
-import type { NoteTask } from '../model/note-entry';
+import type { TaskOption } from '@chantia/shared';
 import { JournalNoteForm } from './journal-note-form';
 import { WithdrawDialog } from './withdraw-dialog';
 import { DayWeather } from './day-weather';
@@ -31,7 +31,7 @@ export function JournalDay({
   worksiteId: string;
   date: string;
   onBack: () => void;
-  tasks?: readonly NoteTask[];
+  tasks?: readonly TaskOption[];
 }) {
   const t = useTranslations('journal');
   const locale = useLocale();
