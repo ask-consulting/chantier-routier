@@ -9,7 +9,8 @@ import { varianceTone } from '../model/worksite-display';
 
 /**
  * What the worksite costs, by source, against its budget — labour, expenses,
- * and the machines assigned to it over their whole booked period.
+ * the machines assigned to it over their whole booked period, and what was
+ * received on order.
  *
  * Mounted only for a reader with `budget:read`; the API refuses anyone else.
  * Refreshed on its own when a machine is booked or moved: its query key sits
@@ -31,6 +32,8 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
     [t('laborCost'), data.laborCost],
     [t('expensesCost'), data.expensesCost],
     [t('equipmentCost'), data.equipmentCost],
+    // What was received on order, at the order's price: part of the total, so shown with it.
+    [t('purchasesCost'), data.purchasesCost],
   ];
 
   return (
