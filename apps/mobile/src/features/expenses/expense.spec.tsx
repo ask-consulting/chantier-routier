@@ -12,6 +12,7 @@ import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { dayOf } from './model/expense';
+import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { ExpenseQueueProvider } from './offline/queue-provider';
 import type { QueuedExpense } from './offline/queue';
 import { keepQueue, readQueue } from './offline/storage';
@@ -281,7 +282,6 @@ describe('an expense, online', () => {
     [403, {}, 'Vous ne pouvez pas saisir de dépense sur ce chantier.'],
     [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.'],
     [400, { message: 'x', errors: [{ field: 'spentOn', code: 'form.errors.invalid' }] }, 'La date de la dépense n’est pas acceptée.'],
-    [409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] }, 'Cette dépense semble déjà enregistrée : son reçu l’est. Vérifiez « Mes dernières dépenses ici » avant de la saisir de nouveau.'],
     [400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] }, 'La photo du reçu n’a pas été acceptée. Reprenez-la.'],
   ])('a %i is said, kept on its row, and not sent again until given up', async (status, body, words) => {
     api.onPost(EXPENSES_URL).reply(status, body);
@@ -364,27 +364,102 @@ describe('an expense, online', () => {
     expect(pendingWrites()).toBe(0);
   });
 
-  it('says it may be recorded already when, sent again, its receipt is refused as another expense’s', async () => {
+  it('sends its receipt again when the API holds that file as another expense’s: nothing was recorded under this key', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(`${BASE}/worksites/rn7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
     api
       .onPost(EXPENSES_URL)
-      .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] })
+      .replyOnce(409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] })
       .onPost(EXPENSES_URL)
-      .reply(409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] });
+      .reply(201, recorded({ hasReceipt: true }));
     await open();
     await screen.findByText('RN7 nord');
     await fill('40');
     await fireEvent.press(screen.getByText('Prendre'));
     await screen.findByText('Reçu photographié');
     await fireEvent.press(screen.getByText('Enregistrer la dépense'));
-    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
-    await fireEvent.press(await screen.findByText('Recommencer'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    // Never told it may be recorded: it is not, and it still waits to leave.
+    expect(screen.queryByText(/semble déjà enregistrée/)).toBeNull();
 
-    expect(await screen.findByText(/semble déjà enregistrée/)).toBeTruthy();
-    expect(screen.queryByText('Recommencer')).toBeNull();
-    expect(posted()).toHaveLength(2);
+    later(6_000);
+    await networkBack();
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted().map((body) => body.receiptFileId)).toEqual(['f1', 'f2']);
+    expect(posted()[1].clientId).toBe(posted()[0].clientId);
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('sends its receipt again from the phone when the API refuses the file sent — a phone days late, the file purged', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/rn7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
+    api
+      .onPost(EXPENSES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] })
+      .onPost(EXPENSES_URL)
+      .reply(201, recorded({ hasReceipt: true }));
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    // Not refused: waiting to send its receipt again.
+    expect(screen.queryByText(/La photo du reçu n’a pas été acceptée/)).toBeNull();
+
+    later(6_000);
+    await networkBack();
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted().map((body) => body.receiptFileId)).toEqual(['f1', 'f2']);
+    expect(posted()[1].clientId).toBe(posted()[0].clientId);
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('holds it for the person when the file is refused and the receipt has left the phone', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(EXPENSES_URL).replyOnce(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] });
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    files.clear();
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+
+    later(6_000);
+    await networkBack();
+    expect(await screen.findByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('says the receipt was not taken once it was sent again a few times, and sends it no more', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    let id = 0;
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => [201, { id: `f${(id += 1)}` }]);
+    api.onPost(EXPENSES_URL).reply(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] });
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    for (let sent = 1; sent < LOCAL_ERROR_TRIES; sent += 1) {
+      await waitFor(() => expect(posted()).toHaveLength(sent));
+      later(10 * 60_000 * sent);
+      await networkBack();
+    }
+    expect((await screen.findAllByText('La photo du reçu n’a pas été acceptée. Reprenez-la.')).length).toBeGreaterThan(0);
+    expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
+    await networkBack();
+    expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
   });
 
   it('holds an expense whose receipt left the phone: sent only once the person retakes it, or says to send without', async () => {

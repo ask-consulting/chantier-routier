@@ -1,0 +1,185 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Permission, type IMyWorksite } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { SessionProvider } from '@/features/session/session-provider';
+import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
+import { files } from '@/test/file-system';
+import { manipulator, picked, resetMocks } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { JournalQueueProvider } from './offline/queue-provider';
+import { readQueue } from './offline/storage';
+import { DroppedNotesBanner } from './ui/dropped-banner';
+import { JournalScreen } from './ui/journal-screen';
+
+jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
+const worksite = (id: string, name: string) => ({ id, code: id.toUpperCase(), name, client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 }) as IMyWorksite;
+/** Writes the journal of rn7; on villa, only reads the worksite. */
+const WRITER = {
+  accesses: [
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
+  ],
+};
+
+let api: MockAdapter;
+let renewals: MockAdapter;
+beforeEach(async () => {
+  resetMocks();
+  mockKeys = 0;
+  files.clear();
+  await AsyncStorage.clear();
+  goOnline();
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, ME);
+  api.onGet(`${BASE}/me/access`).reply(200, WRITER);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('rn7', 'RN7 nord')]);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  resumeWrites();
+  api.restore();
+  renewals.restore();
+});
+
+async function open(locale: string | null = null) {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <JournalQueueProvider>
+          <I18nProvider accountLocale={locale} known>
+            <DroppedNotesBanner />
+            <JournalScreen />
+          </I18nProvider>
+        </JournalQueueProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+}
+const posted = () => api.history.post.filter((request) => /\/journal\/\d{4}-\d{2}-\d{2}\/entries$/.test(request.url ?? '')).map((request) => JSON.parse(request.data as string));
+const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/files'));
+
+describe('the site journal, a note', () => {
+  it('is taken without network, with a photo, and leaves when the network is back — on the worksite it may write to', async () => {
+    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await screen.findByText('Incident');
+    // Only rn7 is writable: no worksite to choose.
+    expect(screen.queryByText('Villa Gammarth')).toBeNull();
+    await act(async () => goOffline());
+
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée au PK 12.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    // The camera's original, with its EXIF, is gone once prepared.
+    expect(files.has('file:///camera/a.jpg')).toBe(false);
+    await fireEvent.press(screen.getByText('Garder la note'));
+
+    expect(await screen.findByText('Note gardée sur le téléphone : elle part dès que le réseau le permet.')).toBeTruthy();
+    expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    expect(posted()).toHaveLength(0);
+    // The form is empty again; the photo is the queue's.
+    expect(screen.queryByLabelText('Photo 1')).toBeNull();
+
+    await act(async () => goOnline());
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toEqual(expect.objectContaining({ kind: 'incident', text: 'Canalisation touchée au PK 12.', photoFileIds: ['f1'], taskId: null }));
+    expect(uploads()).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('keeps nothing until a kind and words are given — spaces are no words', async () => {
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), '   ');
+    await fireEvent.press(screen.getByText('Visite'));
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect((await readQueue('u1')).queue).toEqual([]);
+  });
+
+  it('offers to send without its photos, or give up, a note held for a photo gone from the phone', async () => {
+    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await screen.findByText('Incident');
+    await act(async () => goOffline());
+    await fireEvent.press(screen.getByText('Travaux faits'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Couche de base, 120 m.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.findByText('1 note pas encore envoyée');
+    // iOS emptied its caches.
+    files.clear();
+
+    await act(async () => goOnline());
+    expect(await screen.findByText(/Une photo n’est plus sur le téléphone/)).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Envoyer sans les photos'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].photoFileIds).toEqual([]);
+  });
+
+  it('deletes the camera’s original even when it could not be prepared', async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    manipulator.manipulateAsync.mockRejectedValueOnce(new Error('broken'));
+    await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    expect(await screen.findByText('La photo n’a pas pu être préparée. Reprenez-la.')).toBeTruthy();
+    expect(files.has('file:///camera/a.jpg')).toBe(false);
+  });
+
+  it('leaves no photo behind when the form is left without keeping the note', async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    const shown = await open();
+    await screen.findByText('Incident');
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    expect([...files.keys()]).toEqual(['file:///camera/a.jpg.jpeg']);
+    await shown.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('says so to whoever writes the journal of no worksite', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [WRITER.accesses[1]] });
+    await open();
+    expect(await screen.findByText('Vous n’écrivez dans le journal d’aucun chantier.')).toBeTruthy();
+  });
+
+  it('speaks Arabic, the shared labels included', async () => {
+    await open('ar');
+    expect(await screen.findByText('حادث')).toBeTruthy();
+    expect(screen.getByText('حفظ الملاحظة')).toBeTruthy();
+    expect(screen.getByLabelText('نص الملاحظة')).toBeTruthy();
+  });
+});
