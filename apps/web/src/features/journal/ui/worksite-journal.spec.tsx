@@ -1,10 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { JournalEntryKind, JournalWeather, type IJournalDay, type IJournalDaySummary, type IJournalEntry } from '@chantia/shared';
 import { WorksiteJournal } from './worksite-journal';
+
+let writes = false;
+vi.mock('@/features/auth', () => ({
+  usePermission: () => writes,
+  useSession: () => ({ sessionSignal: () => new AbortController().signal }),
+}));
 
 const WORKSITE = 'w-1';
 const DAYS_URL = `/worksites/${WORKSITE}/journal`;
@@ -60,6 +66,7 @@ const page = (entries: IJournalEntry[], over: Partial<IJournalDay> = {}): IJourn
 
 let api: MockAdapter;
 beforeEach(() => {
+  writes = false;
   api = new MockAdapter(apiClient);
 });
 afterEach(() => {
@@ -144,5 +151,22 @@ describe('the worksite journal, read', () => {
     api.onGet(DAYS_URL).reply(500, {});
     renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
     expect(await screen.findByText('Le journal n’a pas pu être lu. Réessayez.')).toBeTruthy();
+  });
+
+  it('offers the note form only to one who writes on this worksite', async () => {
+    api.onGet(DAYS_URL).reply(200, [summary('2026-12-05')]);
+    api.onGet(DAY_URL).reply(200, page([]));
+    const view = renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button'));
+    await screen.findByText('Aucune note ce jour-là');
+    expect(screen.queryByText('Ajouter une note')).toBeNull();
+    view.unmount();
+
+    writes = true;
+    renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button'));
+    expect(await screen.findByText('Ajouter une note')).toBeTruthy();
+    // The day shown is closed: the note will be late, and the form says so.
+    expect(screen.getByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
   });
 });
