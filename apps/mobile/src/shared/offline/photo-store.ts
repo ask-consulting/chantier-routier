@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
-import { MAX_AGE_MS } from './device-store';
+import { isClosed, MAX_AGE_MS } from './device-store';
 
 /**
  * Photos waiting on the phone to be sent — a delivery note taken without
@@ -39,8 +39,11 @@ function photoFile(accountId: string, key: string): File {
 
 /**
  * Moves a photo just made ready into the account's own place, under the
- * reception's key: no copy of the note stays where signing out would not
- * reach it.
+ * reception's key — moved, never copied, so the prepared file does not stay
+ * behind in the caches.
+ *
+ * For an account just left (signed out, switched away) nothing is kept: a
+ * move that ends after the account was wiped is undone, its folder with it.
  */
 export async function keepPhoto(accountId: string, key: string, uri: string): Promise<void> {
   accountDirectory(accountId).create({ intermediates: true, idempotent: true });
@@ -49,6 +52,21 @@ export async function keepPhoto(accountId: string, key: string, uri: string): Pr
     target.delete();
   }
   await new File(uri).move(target);
+  if (isClosed(accountId)) {
+    forgetAccountPhotos(accountId);
+  }
+}
+
+/** Deletes a file of the caches, if it is there: a photo no one waits for. */
+export function discardFile(uri: string): void {
+  try {
+    const file = new File(uri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Nothing to do.
+  }
 }
 
 /** Whether the reception's photo is still on the phone. */
