@@ -30,6 +30,8 @@ export interface IPayrollMonth {
   closedAt: string | null;
   closedByLabel: string | null;
   lines: IPayrollLine[];
+  /** Advances of the month entered with no worker — the old ones (docs/21): out of the pay, said, and led to the expenses. */
+  unassignedAdvances: number;
 }
 
 /** One line of a statement: a worker's days on a task of a worksite, at one way and rate. */
