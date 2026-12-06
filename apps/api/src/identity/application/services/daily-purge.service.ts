@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT, RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
 
@@ -9,7 +10,8 @@ export const DAILY_PURGE_JOB = 'daily-purge';
 /**
  * Once a day, what can no longer be used is removed (#149): invitations past
  * their date, the wrong-code counts (#126) a day past their window and their
- * last reset, and the refresh tokens past theirs.
+ * last reset, the refresh tokens past theirs, and the files sent for a
+ * business row that never claimed them — a receipt without its expense.
  *
  * Idempotent and unlocked on purpose: two instances that both run it delete
  * the same rows once between them, and the second finds nothing — a lock
@@ -25,6 +27,7 @@ export class DailyPurge implements OnApplicationBootstrap {
   constructor(
     @Inject(INVITATION_REPOSITORY_PORT) private readonly invitations: InvitationRepositoryPort,
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT) private readonly refreshTokens: RefreshTokenRepositoryPort,
+    @Inject(FILE_STORE) private readonly files: Pick<FileStore, 'purgeUnclaimed'>,
   ) {}
 
   /**
@@ -41,6 +44,7 @@ export class DailyPurge implements OnApplicationBootstrap {
     // Each on its own: one failing does not keep the other from running.
     await this.purge('expired invitation(s), and the stale wrong-code counts', () => this.invitations.deleteExpired());
     await this.purge('expired refresh token(s)', () => this.refreshTokens.deleteExpired());
+    await this.purge('file(s) sent and never claimed — a receipt without its expense', () => this.files.purgeUnclaimed());
   }
 
   private async purge(what: string, work: () => Promise<number>): Promise<void> {
