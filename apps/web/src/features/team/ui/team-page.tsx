@@ -11,7 +11,7 @@ import {
   type IRecordAttendance,
 } from '@chantia/shared';
 import { Alert, Avatar, Button, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
-import { ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
@@ -192,6 +192,13 @@ export function TeamPage({ worksiteId }: TeamPageProps) {
                           {here ? t('here') : entry.present === false ? t('absent') : t('notTapped')}
                         </span>
                       </button>
+                      <Link
+                        href={`/team/${entry.workerId}/month`}
+                        aria-label={t('month', { name: entry.workerName })}
+                        className="grid w-10 shrink-0 place-items-center rounded-xl text-fg-muted hover:bg-surface-muted hover:text-fg"
+                      >
+                        <CalendarIcon className="size-5" aria-hidden />
+                      </Link>
                       <Link
                         href={`/team/${entry.workerId}`}
                         aria-label={t('profile', { name: entry.workerName })}

@@ -34,6 +34,13 @@ export function previousMonth(month: string): string {
   return index === 1 ? `${year - 1}-12` : `${year}-${String(index - 1).padStart(2, '0')}`;
 }
 
+/** The month after, `YYYY-MM`. */
+export function nextMonth(month: string): string {
+  const year = Number(month.slice(0, 4));
+  const index = Number(month.slice(5, 7));
+  return index === 12 ? `${year + 1}-01` : `${year}-${String(index + 1).padStart(2, '0')}`;
+}
+
 /**
  * What a month of days comes to, at the rates frozen on them (`dayCost`).
  * A day paid by the task counts nothing per day — its lump sum is agreed for
