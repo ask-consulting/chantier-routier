@@ -9,19 +9,18 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Chip } from '@/shared/ui/kit';
-import { recordControlCheck, uploadControlPhoto } from '../api';
-import { controlError } from '../model/progress';
+import { InvalidCheck, useControlQueue } from '../offline/control-queue-provider';
 
 /** A placeholder id, to check a draft against the route's rules before its photos are sent. */
 const DRAFT_ID = '00000000-0000-4000-8000-000000000000';
 const draftIds = (count: number) => Array.from({ length: count }, (_, at) => DRAFT_ID.slice(0, -2) + String(at).padStart(2, '0'));
 
 /**
- * A control made on the site, online: accepted or refused, with at least one
- * photo — the proof — and why, when refused. One key per check, chosen when
- * the form opens: sent again after a lost answer, the same check comes back.
+ * A control made on the site — online or not: accepted or refused, with at
+ * least one photo — the proof — and why, when refused. It goes into the
+ * phone's queue at once, and leaves when it can.
  */
-export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: string; taskId: string; onSettled: (key: string, done: boolean) => void }) {
+export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { worksiteId: string; taskId: string; taskLabel: string; onSettled: (key: string, done: boolean) => void }) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
@@ -29,10 +28,7 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [busy, setBusy] = useState(false);
-  // Drawn once, lazily: never again at each render.
-  const [key, setKey] = useState(randomUUID);
-  // Sent once: a retry reuses them, unless the API no longer has them.
-  const sent = useRef(new Map<string, string>());
+  const queue = useControlQueue();
   // Leaving the form: its prepared photos go too.
   const kept = useRef<PreparedPhoto[]>([]);
   useEffect(() => {
@@ -64,26 +60,14 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
     }
     setBusy(true);
     try {
-      const photoFileIds: string[] = [];
-      for (const photo of photos) {
-        const id = sent.current.get(photo.uri) ?? (await uploadControlPhoto(worksiteId, photo));
-        sent.current.set(photo.uri, id);
-        photoFileIds.push(id);
-      }
-      await recordControlCheck(taskId, { result, comment: words, photoFileIds, checkedAt: new Date().toISOString(), clientId: key });
-      photos.forEach((photo) => discardFile(photo.uri));
+      // One key per check, drawn when it is kept: sent again, the same check comes back.
+      await queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri));
+      // Moved to the queue: no longer this form's to discard.
+      kept.current = [];
       setPhotos([]);
-      onSettled('controls.saved', true);
+      onSettled('controls.kept', true);
     } catch (error) {
-      const refused = controlError(error);
-      if (refused === 'photos') {
-        // Nothing taken under the key: the photos go again on the next try.
-        sent.current.clear();
-      } else if (refused === 'clientIdTaken') {
-        setKey(randomUUID());
-        sent.current.clear();
-      }
-      onSettled(`controls.errors.${refused}`, false);
+      onSettled(error instanceof InvalidCheck ? 'controls.errors.invalid' : 'controls.notKept', false);
     } finally {
       setBusy(false);
     }
