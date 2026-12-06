@@ -13,6 +13,7 @@ import { NetworkError } from '@/shared/api/http-client';
 import { clockOf } from '@/features/worksites/model/worksites';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { discardFile } from '@/shared/offline/photo-store';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -297,7 +298,12 @@ function OrderForm({
             onPress={async () => {
               const [taken] = await takePhoto();
               if (taken) {
-                setPhoto(await preparePhoto(taken));
+                const prepared = await preparePhoto(taken);
+                // The photo it replaces leaves the caches: one note, one copy.
+                if (photo && photo.uri !== prepared.uri) {
+                  discardFile(photo.uri);
+                }
+                setPhoto(prepared);
               }
             }}
           >

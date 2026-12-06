@@ -9,7 +9,7 @@ import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { discardPhoto } from '@/shared/lib/discard-photo';
+import { discardFile } from '@/shared/offline/photo-store';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -78,7 +78,7 @@ export function ExpenseScreen() {
     kept.current = photo?.uri ?? null;
   }, [photo]);
   // Leaving the form: the prepared photo goes too.
-  useEffect(() => () => discardPhoto(kept.current), []);
+  useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   const millimes = expenseAmountOf(amount);
@@ -89,7 +89,7 @@ export function ExpenseScreen() {
     const worksite = worksites.find((one) => one.id === worksiteId);
     const missing = millimes === null ? 'amount' : !type ? 'type' : !worksite ? 'worksite' : null;
     if (missing || millimes === null || !type || !worksite) {
-      setError(t(`expense.errors.${missing}`));
+      setError(`expense.errors.${missing}`);
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom };
@@ -100,12 +100,16 @@ export function ExpenseScreen() {
     setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
   };
 
+  /** Another entry: a new key, no photo, any worksite. */
   const again = () => {
     setSaved(null);
+    setError(null);
     setAmount('');
     setType(null);
     setLabel('');
     setSupplier('');
+    if (photo) discardFile(photo.uri);
+    setPhoto(null);
     setClientId(randomUUID());
   };
 
@@ -195,8 +199,8 @@ export function ExpenseScreen() {
         ) : (
           <View style={styles.wrap}>
             {worksites.map((worksite) => (
-              <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
-            ))}
+                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+              ))}
           </View>
         )}
         <AppText variant="muted">{t('expense.when')}</AppText>
@@ -224,10 +228,14 @@ export function ExpenseScreen() {
             onPress={async () => {
               const [taken] = await takePhoto();
               if (taken) {
-                const prepared = await preparePhoto(taken);
-                // The camera's original carries its EXIF: gone once prepared; the photo replaced, too.
-                discardPhoto(taken.uri);
-                discardPhoto(photo?.uri);
+                let prepared: PreparedPhoto;
+                try {
+                  prepared = await preparePhoto(taken);
+                } finally {
+                  // The camera's original carries its EXIF: gone, prepared or not.
+                  discardFile(taken.uri);
+                }
+                if (photo) discardFile(photo.uri);
                 setPhoto(prepared);
               }
             }}
@@ -239,7 +247,7 @@ export function ExpenseScreen() {
 
       {error && (
         <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.dangerSubtle }]}>
-          <AppText style={{ color: colors.dangerOnSubtle }}>{error}</AppText>
+          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
         </View>
       )}
       <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()}>
@@ -254,7 +262,7 @@ export function ExpenseScreen() {
 function Waiting() {
   const { t, locale, formatAmount } = useI18n();
   const colors = useColors();
-  const { expenses, discard } = useExpenseQueue();
+  const { expenses, discard, restart } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -274,6 +282,8 @@ function Waiting() {
               <AppText variant="small" style={{ flex: 1, color: colors.danger }}>
                 {t(expense.refused)}
               </AppText>
+              {/* The key names another entry: the same expense, sent as a new one. */}
+              {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
               <Button onPress={() => discard(expense.key)}>{t('expense.discard')}</Button>
             </View>
           ) : (

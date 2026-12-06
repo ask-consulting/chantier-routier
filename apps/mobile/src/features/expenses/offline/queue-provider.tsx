@@ -1,4 +1,5 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -22,6 +23,8 @@ interface QueueValue {
   record(expense: NewExpense, photo: string | null): Promise<void>;
   /** Gives it up: the expense and its receipt leave the phone. */
   discard(key: string): void;
+  /** Its key named another entry at the API: sent again as a new one, under a new key, its receipt with it. */
+  restart(key: string): Promise<void>;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -212,6 +215,28 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [update],
   );
 
+  const restart = useCallback(
+    async (key: string) => {
+      const owner = current.current.accountId;
+      const old = current.current.expenses.find((expense) => expense.key === key);
+      if (!owner || !old) {
+        return;
+      }
+      const fresh = randomUUID();
+      if (old.withPhoto && hasPhoto(owner, key, SHELF)) {
+        await keepPhoto(owner, fresh, photoUri(owner, key, SHELF), SHELF);
+      }
+      const now = Date.now();
+      const { refused: _refused, ...rest } = old;
+      await commit(
+        owner,
+        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now } : expense)),
+      );
+      void flush();
+    },
+    [commit, flush],
+  );
+
   const acknowledgeDropped = useCallback(() => {
     setDropped(0);
     if (current.current.accountId) {
@@ -219,7 +244,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
   }, []);
 
-  const value = useMemo<QueueValue>(() => ({ expenses, dropped, acknowledgeDropped, record, discard }), [expenses, dropped, acknowledgeDropped, record, discard]);
+  const value = useMemo<QueueValue>(
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart],
+  );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

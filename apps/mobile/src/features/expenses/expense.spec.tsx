@@ -6,10 +6,10 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { pendingWrites } from '@/shared/offline/outbox';
+import { pendingWrites , resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { forgetPhotosExcept, keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
-import { picked, resetMocks, router } from '@/test/mocks';
+import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { dayOf, expenseAmountOf } from './model/expense';
 import { ExpenseQueueProvider } from './offline/queue-provider';
@@ -102,6 +102,7 @@ function later(ms: number) {
 afterEach(() => {
   clock?.mockRestore();
   clock = undefined;
+  resumeWrites();
   api.restore();
   renewals.restore();
 });
@@ -277,7 +278,7 @@ describe('an expense, online', () => {
 
   it.each([
     [403, {}, 'Vous ne pouvez pas saisir de dépense sur ce chantier.'],
-    [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez la saisie.'],
+    [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.'],
     [400, { message: 'x', errors: [{ field: 'spentOn', code: 'form.errors.invalid' }] }, 'La date de la dépense n’est pas acceptée.'],
   ])('a %i is said, kept on its row, and not sent again until given up', async (status, body, words) => {
     api.onPost(EXPENSES_URL).reply(status, body);
@@ -327,6 +328,67 @@ describe('an expense, online', () => {
     expect(isQueuedExpense({ ...good, type: 'bribe' })).toBe(false);
     expect(isQueuedExpense({ ...good, key: '../x' })).toBe(false);
     expect(isQueuedExpense({ ...good, refused: 'Texte libre' })).toBe(false);
+  });
+
+  it('sends nothing more once the account is being left: a switch while the receipt goes up', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    let answer: (value: [number, object]) => void = () => undefined;
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await waitFor(() => expect(api.history.post.some((request) => request.url?.endsWith('/files'))).toBe(true));
+
+    await act(async () => {
+      stopWrites();
+      answer([201, { id: 'f1' }]);
+    });
+    // Stopped with the account: nothing sent under the next one's token, the expense still kept.
+    expect(posted()).toHaveLength(0);
+    expect(await keptOnPhone()).toContain('40000');
+  });
+
+  it('sends a refused key again as a new expense, under a new key, its receipt with it', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api
+      .onPost(EXPENSES_URL)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] })
+      .onPost(EXPENSES_URL)
+      .reply(201, recorded({ hasReceipt: true }));
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+    await fireEvent.press(await screen.findByText('Recommencer'));
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second.clientId).not.toBe(first.clientId);
+    expect(second.receiptFileId).toBe('f1');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+    expect(pendingWrites()).toBe(0);
+  });
+
+  it('deletes the camera’s original even when it could not be prepared', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    manipulator.manipulateAsync.mockRejectedValueOnce(new Error('broken'));
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Prendre')).catch(() => undefined);
+    });
+    expect(files.has('file:///camera/recu.jpg')).toBe(false);
   });
 
   it('shows the person’s last expenses there, a cancelled one as such', async () => {

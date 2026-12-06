@@ -20,10 +20,11 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
 import { manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
-import { files } from '@/test/file-system';
+import { files , File as PhoneFile } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
-import { forgetExpired } from '@/shared/offline/device-store';
-import { pendingWrites } from '@/shared/offline/outbox';
+import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
+import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
+import { pendingWrites, resumeWrites, stopWrites, writeTicket } from '@/shared/offline/outbox';
 import { forgetAccountPhotos, forgetExpiredPhotos, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { DeliveryQueueProvider } from './offline/queue-provider';
 import { isQueuedReception, nextDue, outcomeOf, splitByAge, type QueuedReception } from './offline/queue';
@@ -298,6 +299,13 @@ describe('the delivery, counted', () => {
 });
 
 describe('a photo made ready to send', () => {
+  it('leaves nothing of the camera’s original — its position with it — once the copy is made', async () => {
+    files.set('file:///camera/IMG_1.jpg', { modificationTime: Date.now() });
+    const prepared = await preparePhoto({ uri: 'file:///camera/IMG_1.jpg', width: 1200, height: 900 });
+    expect(files.has('file:///camera/IMG_1.jpg')).toBe(false);
+    expect(files.has(prepared.uri)).toBe(true);
+  });
+
   it('re-encodes as a JPEG at 0.7, its long side brought down to 1600', async () => {
     await preparePhoto({ uri: 'file:///wide.jpg', width: 4000, height: 3000 });
     await preparePhoto({ uri: 'file:///tall.jpg', width: 3000, height: 4000 });
@@ -431,6 +439,63 @@ describe('DeliveryScreen, on the API', () => {
       expect.objectContaining({ noteFileId: 'file-1', clientId: 'key-1' }),
     ]);
     expect(screen.queryByText('1 réception à envoyer')).toBeNull();
+  });
+
+  it('keeps one copy of the note: a photo taken again replaces the one before, in the caches too', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    picked.photos = [{ uri: 'file:///camera/first.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    expect(files.has('file:///camera/first.jpg.jpeg')).toBe(true);
+
+    picked.photos = [{ uri: 'file:///camera/second.jpg', name: 'IMG_2.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Refaire'));
+    await waitFor(() => expect(files.has('file:///camera/second.jpg.jpeg')).toBe(true));
+    expect(files.has('file:///camera/first.jpg.jpeg')).toBe(false);
+  });
+
+  /** A photo upload that answers only when the test says so. */
+  function heldUpload() {
+    let answer: () => void = () => undefined;
+    api.onPost(FILES_URL).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([201, { id: 'file-1' }]);
+        }),
+    );
+    return { answer: () => answer() };
+  }
+
+  it('records nothing of a reception given up while its photo was on its way', async () => {
+    const upload = heldUpload();
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts(FILES_URL)).toHaveLength(1));
+
+    await fireEvent.press(screen.getByLabelText('Retirer la réception BC-2026-0007'));
+    await act(async () => upload.answer());
+
+    await waitFor(() => expect(screen.queryByText('1 réception à envoyer')).toBeNull());
+    expect(posts(RECORD_URL)).toHaveLength(0);
+  });
+
+  it('records nothing when the person leaves the account while the photo is on its way — a switch or a sign-out', async () => {
+    const upload = heldUpload();
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts(FILES_URL)).toHaveLength(1));
+
+    // What leaving does first, before the account changes: the writes stop.
+    await act(async () => stopWrites());
+    await act(async () => upload.answer());
+
+    expect(posts(RECORD_URL)).toHaveLength(0);
+    resumeWrites();
   });
 
   it('keeps a reception made without network on the phone — never a price — and sends it when the network is back', async () => {
@@ -689,6 +754,36 @@ describe('the reception queue', () => {
 });
 
 describe('the photos waiting on the phone', () => {
+  it('keeps nothing for an account just left — not even a photo whose move ends after it was wiped', async () => {
+    files.set('file:///tmp/late.jpg', { modificationTime: Date.now() });
+    void forgetAccount('u9');
+    await keepPhoto('u9', 'k1', 'file:///tmp/late.jpg');
+    expect(hasPhoto('u9', 'k1')).toBe(false);
+    expect(files.has('file:///tmp/late.jpg')).toBe(false);
+    reopen('u9');
+
+    // The move under way when the account is left: its folder does not come back.
+    files.set('file:///tmp/slow.jpg', { modificationTime: Date.now() });
+    let finish: () => void = () => undefined;
+    const move = jest.spyOn(PhoneFile.prototype, 'move').mockImplementation(function (this: PhoneFile, target: PhoneFile) {
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          files.set(target.uri, { modificationTime: Date.now() });
+          files.delete(this.uri);
+          resolve();
+        };
+      });
+    });
+    const keeping = keepPhoto('u9', 'k2', 'file:///tmp/slow.jpg');
+    void forgetAccount('u9');
+    forgetAccountPhotos('u9');
+    finish();
+    await keeping;
+    move.mockRestore();
+    expect(hasPhoto('u9', 'k2')).toBe(false);
+    reopen('u9');
+  });
+
   it('lives in the caches on iOS — never backed up — and in the documents on Android', async () => {
     files.set('file:///tmp/a.jpg', { modificationTime: Date.now() });
     await keepPhoto('u1', 'k1', 'file:///tmp/a.jpg');
@@ -716,5 +811,30 @@ describe('the photos waiting on the phone', () => {
     expect(hasPhoto('u2', 'k2')).toBe(true);
     forgetExpiredPhotos(Date.now() + 8 * 24 * 3600 * 1000);
     expect(hasPhoto('u2', 'k2')).toBe(false);
+  });
+});
+
+describe('when the session ends', () => {
+  afterEach(() => {
+    resumeWrites();
+  });
+
+  it('stops every send, whatever the reason — an expired session too, so nothing is tried again under the next one', () => {
+    for (const reason of ['expired', 'signed-out'] as const) {
+      resumeWrites();
+      const clearCache = jest.fn();
+      sessionEnded(reason, 'u1', clearCache);
+      expect(writeTicket()).toBeNull();
+      expect(clearCache).toHaveBeenCalled();
+    }
+  });
+
+  it('keeps the photos of an expired session for the same account, and lets them go on a sign-out or a switch', () => {
+    files.set(photoUri('u1', 'k1'), { modificationTime: Date.now() });
+    sessionEnded('expired', 'u1', () => undefined);
+    expect(hasPhoto('u1', 'k1')).toBe(true);
+    sessionSwitched('u1', () => undefined);
+    expect(hasPhoto('u1', 'k1')).toBe(false);
+    reopen('u1');
   });
 });
