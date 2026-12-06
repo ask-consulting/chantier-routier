@@ -35,9 +35,12 @@ function accountDirectory(accountId: string): Directory {
  * named by its key, an expense's receipt `expenses-<key>` — never a delivery's
  * key, which is a UUID. A queue tidying its photos only touches its shelf.
  */
-export type PhotoShelf = 'deliveries' | 'expenses';
+export type PhotoShelf = 'deliveries' | 'expenses' | 'journal';
+/** The shelves named by a prefix; the deliveries', the first, by none. */
+const PREFIXED: readonly PhotoShelf[] = ['expenses', 'journal'];
 const nameOf = (key: string, shelf: PhotoShelf) => (shelf === 'deliveries' ? key : `${shelf}-${key}`);
-const onShelf = (name: string, shelf: PhotoShelf) => (shelf === 'deliveries' ? !name.startsWith('expenses-') : name.startsWith(`${shelf}-`));
+const onShelf = (name: string, shelf: PhotoShelf) =>
+  shelf === 'deliveries' ? !PREFIXED.some((other) => name.startsWith(`${other}-`)) : name.startsWith(`${shelf}-`);
 
 function photoFile(accountId: string, key: string, shelf: PhotoShelf = 'deliveries'): File {
   if (!SAFE.test(key)) {

@@ -60,7 +60,8 @@ const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invi
  * asked before them — a dead session must not stand between a person and the
  * invitation they opened.
  */
-const NO_BEARER = /^\/auth\/(login|demo|register|accept-invitation|invitation\/)/;
+// Anchored at both ends where a route is whole: a later `/auth/login-…` is not public by chance.
+const NO_BEARER = /^\/auth\/(?:(?:login|demo|register)$|accept-invitation(?:\/existing-account)?$|invitation\/)/;
 
 /** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {

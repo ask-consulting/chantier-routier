@@ -997,7 +997,8 @@
     "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur.",
     "expenses": "Dépenses",
     "newExpense": "Nouvelle dépense",
-    "journal": "Journal de chantier"
+    "journal": "Journal de chantier",
+    "myExpenses": "Mes dépenses"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1607,7 +1608,8 @@
     "generalCosts": "Frais généraux du chantier",
     "recordedBy": "saisie par {name}",
     "cancelledBy": "par {name} : {reason}",
-    "receiptGone": "Justificatif introuvable"
+    "receiptGone": "Justificatif introuvable",
+    "emptyMineTitle": "Vous n’avez saisi aucune dépense sur ce chantier"
   },
   "expenses": {
     "errors": {
@@ -1645,7 +1647,9 @@
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez."
     },
-    "restart": "Recommencer avec une nouvelle saisie"
+    "restart": "Recommencer avec une nouvelle saisie",
+    "task": "Tâche",
+    "generalCosts": "Frais généraux du chantier"
   },
   "journal": {
     "loadError": "Le journal n’a pas pu être lu. Réessayez.",
