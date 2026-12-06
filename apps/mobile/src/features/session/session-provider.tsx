@@ -35,6 +35,8 @@ interface SessionValue {
   acceptedInvitation(user: KnownUser): Promise<void>;
   /** A switch under way: signing out waits for it to finish. */
   switching: boolean;
+  /** The account as the API answered a change of it (the language): shown, and kept for an offline start. */
+  meChanged(me: KnownUser): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -205,9 +207,18 @@ export function SessionProvider({
     await endHere();
   }, [onLeaving]);
 
+  const meChanged = useCallback(async (me: KnownUser) => {
+    // Ended meanwhile: nothing of the old account comes back.
+    if (over.current) {
+      return;
+    }
+    setUser(me);
+    await rememberUser(me);
+  }, []);
+
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
