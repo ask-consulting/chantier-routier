@@ -28,6 +28,8 @@ export function parseExpenseAmount(input: string): number | null {
     return null;
   }
   const [, whole = '', decimals = ''] = match;
+  // A very long run of digits loses precision here, but only far above the
+  // bound: rounding never brings it back under, and it is refused.
   const millimes = Number(whole) * 1000 + Number(decimals.padEnd(3, '0'));
   return isExpenseAmount(millimes) ? millimes : null;
 }
