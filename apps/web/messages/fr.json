@@ -1680,7 +1680,11 @@
     "corrects": "Corrige la note de {time} ({name})",
     "taskDropped": "Tâche retirée du planning",
     "clockAdjusted": "Heure du téléphone corrigée",
-    "photo": "Photo {index}"
+    "photo": "Photo {index}",
+    "today": "Aujourd’hui",
+    "earlier": "Jours précédents",
+    "later": "Jours suivants",
+    "span": "Du {from} au {to}"
   },
   "journalNote": {
     "title": "Ajouter une note",

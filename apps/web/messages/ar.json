@@ -1680,7 +1680,11 @@
     "corrects": "تصحّح ملاحظة الساعة {time} ({name})",
     "taskDropped": "مهمة حُذفت من التخطيط",
     "clockAdjusted": "تمّ تصحيح ساعة الهاتف",
-    "photo": "صورة {index}"
+    "photo": "صورة {index}",
+    "today": "اليوم",
+    "earlier": "الأيام اللي قبل",
+    "later": "الأيام اللي بعد",
+    "span": "من {from} إلى {to}"
   },
   "journalNote": {
     "title": "زيد ملاحظة",
