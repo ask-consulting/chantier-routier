@@ -6,11 +6,3 @@ export enum WorksiteStatus {
   SUSPENDED = 'suspended',
 }
 
-/** Category of a worksite expense. */
-export enum ExpenseType {
-  LABOR = 'labor',
-  MATERIALS = 'materials',
-  EQUIPMENT = 'equipment',
-  SUBCONTRACTING = 'subcontracting',
-  OTHER = 'other',
-}

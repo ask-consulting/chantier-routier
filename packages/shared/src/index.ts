@@ -2,6 +2,8 @@
 export * from './enums/worksite.enums';
 export * from './enums/client.enums';
 export * from './enums/purchase.enums';
+export * from './enums/expense.enums';
+export * from './enums/expense.labels';
 export * from './enums/contract.enums';
 export * from './enums/measurement.enums';
 export * from './enums/equipment.enums';
@@ -30,6 +32,8 @@ export * from './interfaces/worksite.interface';
 export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
+export * from './interfaces/expense.interface';
+export * from './expenses/expense-rules';
 export * from './interfaces/contract.interface';
 export * from './interfaces/contract-import.interface';
 export * from './interfaces/measurement.interface';
