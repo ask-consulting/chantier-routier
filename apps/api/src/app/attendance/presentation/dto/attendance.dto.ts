@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BadRequestException, PipeTransform } from '@nestjs/common';
 import { IsBoolean, IsNumber, IsOptional, Max, Min } from 'class-validator';
 import { PlainText } from '@shared/validation/plain-text';
-import { IRecordAttendance, MAX_WORK_HOURS } from '@chantia/shared';
+import { IRecordAttendance, isMonth, MAX_WORK_HOURS, monthOf } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
 /**
@@ -20,6 +20,22 @@ export class ParseDayPipe implements PipeTransform<string, string> {
     const valid = !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
     if (!valid) {
       throw new BadRequestException('date must be a day of the calendar, YYYY-MM-DD');
+    }
+    return value;
+  }
+}
+
+/**
+ * A month of the calendar, `YYYY-MM`, between 2000 and 2100 as a date is
+ * (`@CalendarDay`); left out, the current month on the site's clock.
+ */
+export class ParseMonthPipe implements PipeTransform<string | undefined, string> {
+  transform(value: string | undefined): string {
+    if (value === undefined || value === '') {
+      return monthOf(new Date());
+    }
+    if (!isMonth(value)) {
+      throw new BadRequestException('month must be a month of the calendar, YYYY-MM, between 2000 and 2100');
     }
     return value;
   }

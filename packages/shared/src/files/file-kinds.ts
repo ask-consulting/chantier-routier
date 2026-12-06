@@ -22,6 +22,8 @@ export const FILE_KINDS = {
   report: { free: true, upload: [] },
   // The supplier's delivery note: read through its delivery, sent by whoever receives.
   delivery_note: { free: false, upload: [Permission.DELIVERY_RECORD] },
+  // The receipt of an expense: read through its expense, sent by whoever records expenses.
+  expense_receipt: { free: false, upload: [Permission.EXPENSE_RECORD] },
 } as const satisfies Record<string, { free: boolean; upload: readonly Permission[] }>;
 
 export type FileKind = keyof typeof FILE_KINDS;

@@ -125,8 +125,9 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         where: { worksiteId },
         select: { present: true, hoursWorked: true, payMode: true, rate: true },
       }),
+      // A cancelled expense stays, with its reason, but costs nothing.
       this.prisma.expense.findMany({
-        where: { worksiteId },
+        where: { worksiteId, cancelledAt: null },
         select: { amount: true },
       }),
       // Tenant-scoped by the assignments' own organization. Each carries the
