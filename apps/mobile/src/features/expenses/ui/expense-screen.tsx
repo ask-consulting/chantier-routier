@@ -82,7 +82,8 @@ export function ExpenseScreen() {
   // Leaving the form: the prepared photo goes too.
   useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
-  const worksiteId = chosen ?? worksites[0]?.id ?? null;
+  // Locked after a try: the worksite shown, whatever the list does next.
+  const worksiteId = locked ?? chosen ?? worksites[0]?.id ?? null;
   const millimes = expenseAmountOf(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
