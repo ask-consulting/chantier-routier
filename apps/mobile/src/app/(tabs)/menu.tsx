@@ -1,7 +1,7 @@
-import { Bell, BrickWall, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
+import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
@@ -72,6 +72,11 @@ export default function MenuScreen() {
           <AppText variant="muted">{t('menu.theme')}</AppText>
           <AppText>{scheme === 'dark' ? t('menu.themeDark') : t('menu.themeLight')}</AppText>
         </View>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/devices')} style={styles.between}>
+          <AppText variant="muted">{t('menu.devices')}</AppText>
+          {/* Points forward in the reading direction: flipped right to left. */}
+          <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
+        </Pressable>
       </Card>
       {/* Everything of the session leaves this phone, even offline — what is not sent yet too, once the person has said so. */}
       {confirming && unsent > 0 ? (

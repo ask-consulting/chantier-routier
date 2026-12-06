@@ -1,5 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
 import { IsString, Matches, MaxLength } from 'class-validator';
+import { SOMETHING_SAID } from '@chantia/shared';
 
 /**
  * What a text shown to others may not hold: control characters, the line and
@@ -15,19 +16,6 @@ export const LINE_SEPARATORS = String.raw`\u2028\u2029`;
 const ONE_LINE = new RegExp(String.raw`^[^\p{Cc}` + TEXT_DIRECTION_MARKS + LINE_SEPARATORS + ']*$', 'u');
 /** The same, but line breaks and tabs stay: a reason or a note may run over lines. */
 const LINES = new RegExp(String.raw`^(?:[\t\n\r]|[^\p{Cc}` + TEXT_DIRECTION_MARKS + LINE_SEPARATORS + '])*$', 'u');
-
-/**
- * The fillers that are letters to Unicode yet show nothing — U+115F, U+1160,
- * U+3164, U+FFA0 (Hangul fillers). Written out, never hidden.
- */
-const BLANK_LETTERS = String.raw`\u115F\u1160\u3164\uFFA0`;
-/** One letter or digit that shows: not a space, not a zero-width mark, not a filler. */
-const SOMETHING_SAID = new RegExp(String.raw`(?![` + BLANK_LETTERS + String.raw`])[\p{L}\p{N}]`, 'u');
-
-/** Whether a text says something: at least one letter or digit that shows. */
-export function saysSomething(text: string): boolean {
-  return SOMETHING_SAID.test(text);
-}
 
 /**
  * A text typed by one person and read by others — a reason, a note, a name
