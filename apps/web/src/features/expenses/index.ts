@@ -1,3 +1,3 @@
-/** Entering an expense from the worksite. Demonstration until the API records expenses. */
-export { NewExpensePage } from './ui/new-expense-page';
+/** The expenses of a worksite: entering one, the list, cancelling one, its receipt. */
+export { ExpenseForm } from './ui/expense-form';
 export { WorksiteExpenses } from './ui/worksite-expenses';

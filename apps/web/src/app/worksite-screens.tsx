@@ -10,7 +10,7 @@ import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,
@@ -37,10 +37,19 @@ import { WorksiteCosts, WorksitePage } from '@/features/worksites';
  * page of errors. The menu already hides its entry; this is for the typed
  * address and the shared link. The API refuses anyway — this is the words.
  */
-function Allowed({ permission, children }: { permission: Permission | readonly Permission[]; children: ReactNode }) {
+function Allowed({
+  permission,
+  children,
+  worksiteId,
+}: {
+  permission: Permission | readonly Permission[];
+  children: ReactNode;
+  /** Held on this worksite — not merely on another one. */
+  worksiteId?: string;
+}) {
   const t = useTranslations('worksiteNav');
   return (
-    <Can permission={permission} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
+    <Can permission={permission} worksiteId={worksiteId} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
       {children}
     </Can>
   );
@@ -163,6 +172,23 @@ export function ContractScreen() {
 }
 
 /** The statements the company draws up, and the engineer signs (attachements). */
+/** Entering an expense of the current worksite. */
+export function NewExpenseScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to record on another one does not open the form here.
+        <Allowed permission={Permission.EXPENSE_RECORD} worksiteId={worksite.id}>
+          <Section title={t('newExpense')} name={worksite.name}>
+            <ExpenseForm worksiteId={worksite.id} worksiteName={worksite.name} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
 /** The current worksite's expenses: the list, cancelling one, its receipt. */
 export function ExpensesScreen() {
   const t = useTranslations('worksiteNav');
