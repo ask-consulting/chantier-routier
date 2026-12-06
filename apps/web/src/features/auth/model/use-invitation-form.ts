@@ -6,8 +6,6 @@ import { ApiError } from '@/shared/api/http-client';
 import { previewInvitation, requestInvitationCode } from '../api/auth.api';
 import { useSession } from './session-provider';
 
-/** The minimum the API enforces. Quoted only to fill the rule message. */
-export const MIN_PASSWORD_LENGTH = 10;
 
 /**
  * Why the activation was refused.
