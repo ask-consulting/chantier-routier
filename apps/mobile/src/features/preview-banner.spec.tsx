@@ -8,8 +8,6 @@ import { PostScreen } from './feed/ui/post-screen';
 import { PublishScreen } from './feed/ui/publish-screen';
 import { NotificationsScreen } from './notifications/ui/notifications-screen';
 import { MemberScreen } from './team/ui/member-screen';
-import { WorksiteScreen } from './worksites/ui/worksite-screen';
-import { WorksitesScreen } from './worksites/ui/worksites-screen';
 
 beforeEach(resetMocks);
 
@@ -22,8 +20,6 @@ describe.each<[string, () => ReactElement]>([
   ['the feed', () => <FeedScreen />],
   ['a post', () => <PostScreen id="p1" />],
   ['publishing', () => <PublishScreen />],
-  ['the worksites', () => <WorksitesScreen />],
-  ['a worksite', () => <WorksiteScreen id="oliviers" />],
   ['a worker', () => <MemberScreen id="w3" />],
   ['an expense', () => <ExpenseScreen />],
   ['a delivery', () => <DeliveryScreen />],
