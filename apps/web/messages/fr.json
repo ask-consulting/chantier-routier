@@ -292,7 +292,10 @@
     "signingIn": "Connexion…",
     "invalidCredentials": "Email ou mot de passe incorrect",
     "disabled": "Ce compte a été désactivé",
-    "noSignUp": "Les comptes sont créés sur invitation. Contactez votre administrateur."
+    "noSignUp": "Les comptes sont créés sur invitation. Contactez votre administrateur.",
+    "notice": {
+      "passwordChanged": "Mot de passe changé. Connectez-vous avec le nouveau."
+    }
   },
   "invitation": {
     "greeting": "Bonjour {firstName}",
@@ -1069,7 +1072,8 @@
       "profiles": "Profils et permissions",
       "organization": "Organisation",
       "externals": "Intervenants",
-      "devices": "Mes appareils"
+      "devices": "Mes appareils",
+      "password": "Mot de passe"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -1084,7 +1088,8 @@
       "profiles": "Regrouper des permissions et les donner à des personnes",
       "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA",
       "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez",
-      "devices": "Où votre compte est connecté, et les déconnecter"
+      "devices": "Où votre compte est connecté, et les déconnecter",
+      "password": "Changer votre mot de passe"
     }
   },
   "access": {
@@ -1590,5 +1595,17 @@
     "validated": "Validé",
     "notFound": "Ouvrier introuvable sur ce chantier",
     "loadError": "Le mois n’a pas pu être chargé."
+  },
+  "changePassword": {
+    "everywhere": "Changer de mot de passe déconnecte tous vos appareils, celui-ci compris. Vous vous reconnecterez avec le nouveau.",
+    "current": "Mot de passe actuel",
+    "new": "Nouveau mot de passe",
+    "confirm": "Confirmez le nouveau mot de passe",
+    "rules": "Au moins {min} caractères, avec une majuscule, une minuscule, un chiffre et un caractère spécial ; ni votre nom ni votre adresse.",
+    "submit": "Changer le mot de passe et me déconnecter partout",
+    "currentWrong": "Mot de passe actuel incorrect.",
+    "tooMany": "Trop de tentatives. Réessayez dans un quart d’heure.",
+    "mismatch": "Les deux nouveaux mots de passe ne sont pas identiques.",
+    "failed": "Le changement a échoué. Réessayez."
   }
 }

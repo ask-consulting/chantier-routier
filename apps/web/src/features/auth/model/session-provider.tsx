@@ -7,6 +7,10 @@ import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
 
+/** What the sign-in screen may say after a sign-out: a closed list. */
+export const SIGN_OUT_NOTICES = ['passwordChanged'] as const;
+export type SignOutNotice = (typeof SIGN_OUT_NOTICES)[number];
+
 interface SessionContextValue {
   user: IUser | null;
   /** False only while the first refresh is in flight, on page load. */
@@ -18,7 +22,11 @@ interface SessionContextValue {
   acceptInvitationWithExistingAccount: (token: string, code: string, email: string, password: string) => Promise<void>;
   /** This browser's session moves to another of one's accounts; the page starts again there. */
   switchAccount: (accountId: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /**
+   * Ends the session, here and at the API. `notice`: what the sign-in screen
+   * says next — a fixed word, never an address.
+   */
+  signOut: (options?: { notice?: SignOutNotice }) => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -129,7 +137,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply, refresh],
   );
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
     // The sign-out carries the session's access token, so that the API ends
     // that session: one that ran out while the tab slept is renewed first
     // (under the session lock, like any renewal). Renewed or not, the
@@ -139,7 +147,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     await authApi.signOut().catch(() => undefined);
     apply(null);
-    window.location.assign('/login');
+    window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
   }, [apply, refresh]);
 
   return (
