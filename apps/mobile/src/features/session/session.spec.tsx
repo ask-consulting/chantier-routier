@@ -9,6 +9,7 @@ import { SessionProvider, useSession, type SessionStatus } from './session-provi
 import { CompanySwitcher } from './ui/company-switcher';
 import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { ApiError } from '@chantia/shared';
 
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
@@ -196,7 +197,9 @@ describe('signing in', () => {
   async function onSignIn() {
     await render(
       <SessionProvider>
-        <SignInScreen />
+        <I18nProvider accountLocale={null} known>
+          <SignInScreen />
+        </I18nProvider>
         <Probe />
       </SessionProvider>,
     );
@@ -244,11 +247,11 @@ describe('signing in', () => {
   });
 
   it('words every failure, never with what was typed', () => {
-    expect(signInError(new ApiError(429, 'x'))).toMatch(/Trop d’essais/);
-    expect(signInError(new ApiError(404, 'x'))).toMatch(/démonstration/);
-    expect(signInError(new NetworkError(true))).toMatch(/ne répond pas/);
-    expect(signInError(new NetworkError(false))).toMatch(/Pas de connexion/);
-    expect(signInError(new Error('Mot-De-Passe-42!'))).toBe('La connexion a échoué. Réessayez.');
+    expect(signInError(new ApiError(429, 'x'))).toBe('apiErrors.tooMany');
+    expect(signInError(new ApiError(404, 'x'))).toBe('signIn.demoUnavailable');
+    expect(signInError(new NetworkError(true))).toBe('apiErrors.timeout');
+    expect(signInError(new NetworkError(false))).toBe('apiErrors.network');
+    expect(signInError(new Error('Mot-De-Passe-42!'))).toBe('signIn.failed');
   });
 });
 
