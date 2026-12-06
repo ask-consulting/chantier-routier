@@ -100,6 +100,31 @@ describe('changing one’s password', () => {
     expect(form.getAttribute('method')).toBe('post');
   });
 
+  it('back from a sleep, renews the token first — then changes the password, never meeting a 401', async () => {
+    const order: string[] = [];
+    auth.reset();
+    auth.onPost('refresh').reply(() => {
+      order.push('refresh');
+      return [200, SESSION];
+    });
+    auth.onPost('logout').reply(204);
+    api.onPost('/auth/change-password').reply(() => {
+      order.push('change-password');
+      return [204];
+    });
+    await open();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Six minutes asleep: the five-minute access token is gone, no timer fired.
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(order).toEqual(['refresh', 'refresh', 'change-password']);
+  });
+
   it('has its own words for too many tries, for a rule the API names, and for two different new passwords', async () => {
     api
       .onPost('/auth/change-password')

@@ -68,7 +68,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const tickets = useRef(0);
 
   const apply = useCallback((session: SessionResponse | null) => {
-    setAccessToken(session?.accessToken ?? null);
+    setAccessToken(session?.accessToken ?? null, session?.expiresIn);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
   }, []);

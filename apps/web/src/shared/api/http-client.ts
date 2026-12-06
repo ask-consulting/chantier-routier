@@ -21,8 +21,20 @@ let accessToken: string | null = null;
 /** Lets the client refresh once and retry, instead of bouncing the user to the login page. */
 let refreshSession: (() => Promise<string | null>) | null = null;
 
-export function setAccessToken(token: string | null): void {
+/** When the access token runs out; null when unknown or none. */
+let accessTokenExpiresAt: number | null = null;
+
+/** Renewed before a call once it has less than this left — back from a laptop's sleep, typically. */
+export const RENEW_BEFORE_MS = 60_000;
+
+export function setAccessToken(token: string | null, expiresIn?: number): void {
   accessToken = token;
+  accessTokenExpiresAt = token && expiresIn !== undefined ? Date.now() + expiresIn * 1000 : null;
+}
+
+/** An access token about to run out, or run out: the provider's timer did not fire (a sleep). */
+function accessTokenStale(): boolean {
+  return accessToken !== null && accessTokenExpiresAt !== null && accessTokenExpiresAt - Date.now() < RENEW_BEFORE_MS;
 }
 
 export function setSessionRefresher(refresher: (() => Promise<string | null>) | null): void {
@@ -59,7 +71,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
  */
 export const apiClient = axios.create({ baseURL: API_URL });
 
-apiClient.interceptors.request.use((config) => {
+apiClient.interceptors.request.use(async (config) => {
   // Axios defaults every POST/PUT/PATCH to `application/x-www-form-urlencoded`
   // when nothing else claims the header first — data or not. Fastify rejects
   // exactly that combination when there is no body, so a request with no
@@ -67,6 +79,15 @@ apiClient.interceptors.request.use((config) => {
   // adapter does in a real browser.
   if (config.data === undefined && !config.headers.has('Content-Type')) {
     config.headers.setContentType(null);
+  }
+  // Renewed first when it ran out unseen — the page woke from a sleep, the
+  // renewal timer never fired: the call goes with a live token rather than
+  // meeting a 401 (on a password change, the end of the session). The same
+  // single renewal as everywhere, under the session lock.
+  if (accessTokenStale() && refreshSession && !(await refreshSession())) {
+    // Not renewed: the session is over. The call does not go with a dead
+    // token — it is answered as the API would, a 401.
+    throw new ApiError(401, 'Session expired');
   }
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`);
