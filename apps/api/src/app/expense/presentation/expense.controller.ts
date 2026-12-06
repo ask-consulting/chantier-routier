@@ -1,0 +1,94 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { IAccessGrant, IExpense, Permission } from '@chantia/shared';
+import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import { UuidPipe } from '@shared/validation/uuid';
+import type { RecordedExpenseResult } from '../application/expense.handlers';
+import {
+  CancelExpenseCommand,
+  GetExpenseReceiptQuery,
+  GetExpensesQuery,
+  GetMyExpensesQuery,
+  RecordExpenseCommand,
+} from '../application/expense.messages';
+import { CancelExpenseDto, RecordExpenseDto } from './expense.dto';
+
+/** What is paid on a worksite. Amounts: read under `expense:read`, or one's own. */
+@ApiTags('Expenses')
+@ApiBearerAuth()
+@Controller()
+export class ExpenseController {
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {}
+
+  @Get('worksites/:worksiteId/expenses')
+  @RequirePermissions(Permission.EXPENSE_READ)
+  @ApiOperation({ summary: 'The expenses of a worksite, latest first, cancelled ones included' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  list(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IExpense[]> {
+    return this.queryBus.execute(new GetExpensesQuery(worksiteId));
+  }
+
+  @Get('worksites/:worksiteId/expenses/mine')
+  @RequirePermissions(Permission.EXPENSE_RECORD)
+  @ApiOperation({ summary: 'The expenses the caller entered on this worksite: what one who records sees of their own' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  mine(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('id') userId: string): Promise<IExpense[]> {
+    return this.queryBus.execute(new GetMyExpensesQuery(worksiteId, userId));
+  }
+
+  @Get('expenses/:id/receipt')
+  @WorksiteOf('expense')
+  @RequirePermissions(Permission.WORKSITE_READ)
+  @ApiOperation({
+    summary: 'A short-lived link to the photo of the receipt',
+    description: 'For `expense:read` on its worksite, or whoever entered it. Not readable through /files/:id.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown expense, another tenant’s, no receipt, or not the caller’s to read' })
+  receipt(
+    @Param('id', UuidPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return this.queryBus.execute(new GetExpenseReceiptQuery(id, userId, grant));
+  }
+
+  @Post('worksites/:worksiteId/expenses')
+  @RequirePermissions(Permission.EXPENSE_RECORD)
+  @ApiOperation({ summary: 'Record an expense paid on the worksite' })
+  @ApiResponse({ status: 201, description: 'Recorded' })
+  @ApiResponse({ status: 200, description: 'Already recorded under this `clientId`, with the same content: that expense' })
+  @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task or receipt' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  @ApiResponse({ status: 409, description: 'The `clientId` was used for other content' })
+  async record(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Body() dto: RecordExpenseDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<IExpense> {
+    const { expense, replayed } = await this.commandBus.execute<RecordExpenseCommand, RecordedExpenseResult>(
+      new RecordExpenseCommand(organizationId, worksiteId, userId, dto),
+    );
+    if (replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return expense;
+  }
+
+  @Post('expenses/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @WorksiteOf('expense')
+  @RequirePermissions(Permission.EXPENSE_MANAGE)
+  @ApiOperation({ summary: 'Cancel an expense, with its reason: it stays, out of the costs' })
+  @ApiResponse({ status: 404, description: 'Unknown expense, another tenant’s, or out of the caller’s scope' })
+  @ApiResponse({ status: 409, description: 'Already cancelled' })
+  cancel(@Param('id', UuidPipe) id: string, @CurrentUser('id') userId: string, @Body() dto: CancelExpenseDto): Promise<IExpense> {
+    return this.commandBus.execute(new CancelExpenseCommand(id, userId, dto.reason));
+  }
+}

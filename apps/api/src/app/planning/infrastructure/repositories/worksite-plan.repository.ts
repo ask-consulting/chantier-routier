@@ -74,19 +74,24 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<boolean> {
+  async deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses'> {
     try {
       await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
-      return true;
+      return 'deleted';
     } catch (error) {
-      // The links to the contract restrict the delete, in the database: no
-      // check-then-delete gap for a link made in between.
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2003' &&
-        String(error.meta?.field_name ?? error.meta?.constraint ?? '').includes('task_contract_items')
-      ) {
-        return false;
+      // The links to the contract, and the expenses booked on a task, restrict
+      // the delete, in the database: no check-then-delete gap for one made in
+      // between.
+      const constraint = String(
+        error instanceof Prisma.PrismaClientKnownRequestError ? (error.meta?.field_name ?? error.meta?.constraint ?? '') : '',
+      );
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        if (constraint.includes('task_contract_items')) {
+          return 'contractItems';
+        }
+        if (constraint.includes('fk_expenses_worksite_tasks')) {
+          return 'expenses';
+        }
       }
       throw error;
     }

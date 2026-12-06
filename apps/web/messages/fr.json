@@ -260,6 +260,7 @@
       "taskNotLeaf": "Les articles se lient aux tâches du dernier niveau.",
       "unknownContractItem": "Cet article n’existe pas ou plus sur ce chantier.",
       "planHasContractItems": "Des tâches de ce planning sont liées au bordereau : retirez ces liens avant de le supprimer.",
+      "planHasExpenses": "Des dépenses sont imputées à des tâches de ce planning, même annulées : il ne peut plus être supprimé.",
       "priceNeedsBudget": "Fixer un prix demande de voir le budget du chantier.",
       "rateNeedsBudget": "Le taux se fixe par qui lit le budget.",
       "rateToSet": "Indiquez le tarif : aucun à reprendre.",

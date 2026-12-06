@@ -276,8 +276,22 @@ enum ExpenseType {
   equipment
   subcontracting
   other
+  fuel
+  rental
+  advance
+  repair
 
   @@map("expense_type")
+  @@schema("public")
+}
+
+/// Where an expense's money came from. `own_pocket` is owed back to the person.
+enum ExpensePaidFrom {
+  worksite_cash
+  company
+  own_pocket
+
+  @@map("expense_paid_from")
   @@schema("public")
 }
 
@@ -408,20 +422,42 @@ model Timesheet {
   @@schema("public")
 }
 
+/// An expense of a worksite. Never edited nor deleted: cancelled, with its
+/// reason, and entered again. Cancelled ones stay out of the costs.
 model Expense {
-  id         String      @id(map: "pk_expenses") @default(uuid()) @db.Uuid
-  worksiteId String      @map("worksite_id") @db.Uuid
-  type       ExpenseType @default(other)
-  label      String
-  amount     BigInt
-  date       DateTime    @db.Date
-  supplier   String?
-  createdAt  DateTime    @default(now()) @map("created_at")
-  updatedAt  DateTime    @updatedAt @map("updated_at")
+  id             String          @id(map: "pk_expenses") @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  worksiteId     String          @map("worksite_id") @db.Uuid
+  type           ExpenseType     @default(other)
+  label          String?
+  /// In millimes.
+  amount         BigInt
+  /// The day it was paid.
+  date           DateTime        @db.Date
+  supplier       String?
+  paidFrom       ExpensePaidFrom @map("paid_from")
+  /// A task of the worksite; null: the worksite's general costs.
+  taskId         String?         @map("task_id") @db.Uuid
+  /// A photo of the receipt: a `files` row of kind `expense_receipt`.
+  receiptFileId  String?         @unique(map: "uq_expenses_receipt_file_id") @map("receipt_file_id") @db.Uuid
+  /// The entry's key, made on the phone: one expense however many times it is sent.
+  clientId       String?         @map("client_id") @db.Uuid
+  /// Soft reference to `identity.app_users.id`, like other authors. Null on the rows from before.
+  recordedById   String?         @map("recorded_by_id") @db.Uuid
+  cancelledAt    DateTime?       @map("cancelled_at")
+  cancelledById  String?         @map("cancelled_by_id") @db.Uuid
+  cancelReason   String?         @map("cancel_reason")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
+  worksite    Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
+  task        WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_expenses_worksite_tasks")
+  receiptFile StoredFile?   @relation(fields: [receiptFileId], references: [id], onDelete: Restrict, map: "fk_expenses_files")
 
+  @@unique([organizationId, clientId], map: "uq_expenses_organization_id_client_id")
+  @@index([organizationId], map: "ix_expenses_organization_id")
   @@index([worksiteId], map: "ix_expenses_worksite_id")
+  @@index([taskId], map: "ix_expenses_task_id")
   @@map("expenses")
   @@schema("public")
 }
@@ -976,6 +1012,7 @@ model WorksiteTask {
   equipment     TaskEquipment[]
   materials     TaskMaterial[]
   timesheets    Timesheet[]
+  expenses      Expense[]
   rateChanges   WorkerRateChange[]
   /// A task linked to contract items must stay a leaf: its quantities, and
   /// soon its progress, are its own. A route that adds a line under a task
@@ -1372,6 +1409,7 @@ model StoredFile {
 
   worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
   delivery Delivery?
+  expense  Expense?
 
   @@unique([storageKey], map: "uq_files_storage_key")
   @@index([organizationId], map: "ix_files_organization_id")
