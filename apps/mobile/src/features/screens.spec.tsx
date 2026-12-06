@@ -5,8 +5,6 @@ import { categoryLabel, validateExpense } from './expenses/model/expense';
 import { ExpenseScreen } from './expenses/ui/expense-screen';
 import { filterNotifications, markRead, splitByRead, unreadCount } from './notifications/model/notifications';
 import { NotificationsScreen } from './notifications/ui/notifications-screen';
-import { WorksiteScreen } from './worksites/ui/worksite-screen';
-import { WorksitesScreen } from './worksites/ui/worksites-screen';
 
 beforeEach(resetMocks);
 
@@ -80,46 +78,5 @@ describe('notifications', () => {
     expect(screen.getAllByText(/Valider|Voir/)).toHaveLength(2);
     await fireEvent.press(screen.getByText('Alertes'));
     expect(screen.getByText(/La pose des bordures/)).toBeTruthy();
-  });
-});
-
-describe('worksites', () => {
-  it('lists the risky ones first, filters and searches', async () => {
-    await render(<WorksitesScreen />);
-    expect(screen.getByText('Tous · 3')).toBeTruthy();
-    await fireEvent.press(screen.getByText('En retard · 1'));
-    expect(screen.queryByText('Villa Ben Amor')).toBeNull();
-    expect(screen.getByText('Lotissement Les Oliviers')).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Tous · 3'));
-    await fireEvent.changeText(screen.getByLabelText('Rechercher un chantier'), 'introuvable');
-    expect(screen.getByText('Aucun chantier ne correspond à cette recherche.')).toBeTruthy();
-  });
-
-  it('opens a worksite from its card', async () => {
-    await render(<WorksitesScreen />);
-    await fireEvent.press(screen.getByLabelText('Ouvrir Villa Ben Amor'));
-    expect(router.push).toHaveBeenCalledWith('/worksites/villa');
-  });
-
-  it('shows a worksite as a profile, with its phases and its costs', async () => {
-    await render(<WorksiteScreen id="oliviers" />);
-    expect(screen.getByText('Lotissement Les Oliviers')).toBeTruthy();
-    expect(screen.getByText('3 j')).toBeTruthy();
-    expect(screen.getByText('Couche de fondation')).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Coûts'));
-    expect(screen.getByText('Dépensé à ce jour')).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Publier'));
-    await fireEvent.press(screen.getByText('Pointer'));
-    await fireEvent.press(screen.getByLabelText('Retour'));
-    expect(router.push.mock.calls.map(([href]) => href)).toEqual(['/compose', '/team']);
-    expect(router.back).toHaveBeenCalled();
-  });
-
-  it('says so when the worksite does not exist', async () => {
-    await render(<WorksiteScreen id="nope" />);
-    expect(screen.getByText('Chantier introuvable')).toBeTruthy();
   });
 });

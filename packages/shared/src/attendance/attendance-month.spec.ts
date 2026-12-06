@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PayMode } from '../enums/plan.enums';
-import { isMonth, monthBounds, monthOf, monthPay, previousMonth } from './attendance-month';
+import { isMonth, monthBounds, monthOf, monthPay, nextMonth, previousMonth } from './attendance-month';
 
 describe('a month of attendance', () => {
   it('is YYYY-MM, a real month, between 2000 and 2100', () => {
@@ -36,5 +36,14 @@ describe('a month of attendance', () => {
         { present: true, hours: 8, payMode: null, rate: null },
       ]),
     ).toEqual({ total: 60_000 + 30_000 + 22_500, daysByTask: 1 });
+  });
+
+  it('steps a month forward, across the year too — the inverse of previousMonth', () => {
+    expect(nextMonth('2026-12')).toBe('2027-01');
+    expect(nextMonth('2026-01')).toBe('2026-02');
+    expect(nextMonth('2026-09')).toBe('2026-10');
+    for (const month of ['2026-01', '2026-06', '2026-12']) {
+      expect(previousMonth(nextMonth(month))).toBe(month);
+    }
   });
 });

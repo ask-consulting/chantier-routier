@@ -5,6 +5,7 @@ import {
   InvalidPlanSourceException,
   InvalidTaskDatesException,
   PlanHasContractItemsException,
+  PlanHasExpensesException,
   TaskDatesFromChildrenException,
   WorksitePeriodRequiredException,
   WorksitePlanExistsException,
@@ -168,16 +169,23 @@ describe('deleting a planning', () => {
 
   it('keeps a planning whose tasks carry contract items', async () => {
     repository.findPeriod.mockResolvedValueOnce(PERIOD);
-    repository.deleteAll.mockResolvedValueOnce(false);
+    repository.deleteAll.mockResolvedValueOnce('contractItems');
 
     await expect(remove.execute(new DeleteWorksitePlanCommand('ws-1'))).rejects.toBeInstanceOf(
       PlanHasContractItemsException,
     );
   });
 
+  it('keeps a planning whose tasks carry expenses, and says so', async () => {
+    repository.findPeriod.mockResolvedValueOnce(PERIOD);
+    repository.deleteAll.mockResolvedValueOnce('expenses');
+
+    await expect(remove.execute(new DeleteWorksitePlanCommand('ws-1'))).rejects.toBeInstanceOf(PlanHasExpensesException);
+  });
+
   it('deletes only what the caller can see', async () => {
     repository.findPeriod.mockResolvedValueOnce(PERIOD).mockResolvedValueOnce(null);
-    repository.deleteAll.mockResolvedValueOnce(true);
+    repository.deleteAll.mockResolvedValueOnce('deleted');
 
     await remove.execute(new DeleteWorksitePlanCommand('ws-1'));
     await expect(remove.execute(new DeleteWorksitePlanCommand('x'))).rejects.toBeInstanceOf(

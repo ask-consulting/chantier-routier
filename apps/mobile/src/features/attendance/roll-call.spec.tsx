@@ -5,7 +5,7 @@ import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
-import { resetMocks, router } from '@/test/mocks';
+import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { forgetWorksite, lastWorksite } from './last-worksite';
 import { attendanceError, dayLabel, readError, reasonError, siteDay } from './model/attendance';
@@ -143,6 +143,22 @@ describe('the roll call, on the API', () => {
 
   it('does not reopen on a worksite that is no longer the person’s', async () => {
     mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: ME.id, worksiteId: 'ws-gone' }));
+    await open(FOREMAN, [WS1, WS2]);
+    expect(await screen.findByText('Choisissez le chantier à pointer.')).toBeTruthy();
+    expect(api.history.get.some((call) => call.url?.includes('/attendance/'))).toBe(false);
+  });
+
+  it('opens on the worksite it was sent from, over the one kept', async () => {
+    mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: ME.id, worksiteId: WS1.id }));
+    searchParams.worksite = WS2.id;
+    api.onGet(new RegExp(`/worksites/${WS2.id}/attendance/`)).reply(200, { ...dayOf([entry('w1', 'Hedi Jaziri')]), worksiteId: WS2.id });
+    await open(FOREMAN, [WS1, WS2]);
+    expect(await screen.findByText('0 / 1')).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.includes('/attendance/')).map((call) => call.url)).toEqual([`/worksites/${WS2.id}/attendance/${TODAY}`]);
+  });
+
+  it('does not open a worksite it was sent that is not the person’s', async () => {
+    searchParams.worksite = 'ws-other';
     await open(FOREMAN, [WS1, WS2]);
     expect(await screen.findByText('Choisissez le chantier à pointer.')).toBeTruthy();
     expect(api.history.get.some((call) => call.url?.includes('/attendance/'))).toBe(false);
