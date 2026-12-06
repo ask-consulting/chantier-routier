@@ -130,6 +130,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // The refresh cookie names the session to end: nothing to renew first,
+    // however long the tab slept.
     await authApi.signOut().catch(() => undefined);
     apply(null);
     window.location.assign('/login');

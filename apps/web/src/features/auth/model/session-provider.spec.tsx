@@ -64,3 +64,28 @@ describe('switching company (PR 2b)', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
+
+describe('signing out', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('signs out without renewing anything, however long the tab slept — the cookie names the session', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+    authApi.refreshSession.mockClear();
+    authApi.signOut.mockResolvedValue(undefined);
+
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await act(() => session!.signOut());
+
+    expect(authApi.refreshSession).not.toHaveBeenCalled();
+    expect(authApi.signOut).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+});

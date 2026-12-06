@@ -7,12 +7,15 @@ import { SessionProvider, useSession } from '@/features/session/session-provider
 import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
 import { queryClient } from '@/shared/api/query-client';
-import type { SessionEnd } from '@/shared/api/session';
-import { forgetWorksite } from '@/features/attendance/last-worksite';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
+import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
 import { followTheNetwork } from '@/shared/api/online';
-import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
+import type { SessionEnd } from '@/shared/api/session';
+import { forgetExpired } from '@/shared/offline/device-store';
+import { forgetExpiredPhotos } from '@/shared/offline/photo-store';
 import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
+import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
 
@@ -23,6 +26,7 @@ void SplashScreen.preventAutoHideAsync();
 // The cache follows the network; what the phone kept more than seven days ago goes.
 followTheNetwork();
 void forgetExpired();
+forgetExpiredPhotos();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -54,9 +58,11 @@ export default function RootLayout() {
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
         <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
           <AttendanceQueueProvider>
-            <Speaking>
-              <Screens />
-            </Speaking>
+            <DeliveryQueueProvider>
+              <Speaking>
+                <Screens />
+              </Speaking>
+            </DeliveryQueueProvider>
           </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -71,29 +77,8 @@ export default function RootLayout() {
  * previous account stays one « back » away.
  */
 const clearCache = () => queryClient.clear();
-
-/**
- * What the phone kept for the account goes with it: when the person signs
- * out or moves to another company — the roll call not yet sent included,
- * after the person has said so. An expired session keeps it for the same
- * account, who signs in again.
- */
-const forgetAll = (accountId: string | null) => {
-  void forgetWorksite();
-  if (accountId) {
-    void forgetAccount(accountId);
-  }
-};
-const ended = (reason: SessionEnd, accountId: string | null) => {
-  clearCache();
-  if (reason === 'signed-out') {
-    forgetAll(accountId);
-  }
-};
-const switched = (previousAccountId: string | null) => {
-  clearCache();
-  forgetAll(previousAccountId);
-};
+const ended = (reason: SessionEnd, accountId: string | null) => sessionEnded(reason, accountId, clearCache);
+const switched = (previousAccountId: string | null) => sessionSwitched(previousAccountId, clearCache);
 
 /** The language of the account signed in — or of the phone — once the session is known. */
 function Speaking({ children }: { children: React.ReactNode }) {
@@ -117,6 +102,8 @@ function Screens() {
     <>
       {/* The direction did not take after its one reload: said, never a reload loop. */}
       {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+      {/* Receptions given up past seven days: a lost proof, said on every screen until read. */}
+      {signedIn && <DroppedReceptionsBanner />}
       {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
       <Stack key={accountKey}>
         <Stack.Protected guard={!signedIn}>
@@ -132,6 +119,9 @@ function Screens() {
           <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
           <Stack.Screen
             name="compose"

@@ -76,7 +76,7 @@ describe('MyDevicesPage', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  it('signs out here when this device is the one ended', async () => {
+  it('signs out here when this device is the one ended — by signing out, with no DELETE and no list read again', async () => {
     mock.onGet('/auth/sessions').reply(200, [here, phone]);
     mock.onDelete(`/auth/sessions/${here.id}`).reply(204);
     renderWithProviders(<MyDevicesPage />);
@@ -87,6 +87,9 @@ describe('MyDevicesPage', () => {
     fireEvent.click(confirmDialog().getByRole('button', { name: 'Déconnecter' }));
 
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(mock.history.delete).toHaveLength(0);
+    // Read once, when the page opened: never again with a session being ended.
+    expect(mock.history.get).toHaveLength(1);
   });
 
   it('signs every other device out — and says it when the limit is reached', async () => {

@@ -1,4 +1,6 @@
+import { Platform } from 'react-native';
 import appJson from '../../../app.json';
+import { photoUri } from './photo-store';
 
 // The config plugin is plain Node, run by Expo at build time.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -28,5 +30,17 @@ describe('what leaves the phone with it', () => {
     expect(plugins).toContain('./plugins/with-device-transfer-rules');
     // expo-secure-store's own rules would include its preferences: turned off.
     expect(plugins).toContainEqual(['expo-secure-store', { configureAndroidBackup: false }]);
+  });
+
+  it('nor the photos of the notes waiting to be sent: under the rules on Android, in the caches on iOS', () => {
+    // Android: the app's documents are the `file` domain, excluded above.
+    const android = jest.replaceProperty(Platform, 'OS', 'android');
+    expect(photoUri('u1', 'k1')).toMatch(/^file:\/\/\/documents\/chantia-photos\/u1\//);
+    expect(plugin.RULES_XML).toContain('<exclude domain="file" path="."/>');
+    android.restore();
+    // iOS: the documents would go to iCloud; the caches never do.
+    const ios = jest.replaceProperty(Platform, 'OS', 'ios');
+    expect(photoUri('u1', 'k1')).toMatch(/^file:\/\/\/caches\/chantia-photos\/u1\//);
+    ios.restore();
   });
 });

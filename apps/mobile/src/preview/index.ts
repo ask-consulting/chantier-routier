@@ -119,26 +119,6 @@ export const POSTS: readonly DemoPost[] = [
   },
 ];
 
-export interface DemoMember {
-  id: string;
-  name: string;
-  role: string;
-  tone: Tone;
-}
-
-export const TEAM_WORKSITE = 'Route RR 117';
-
-export const TEAM: readonly DemoMember[] = [
-  { id: 'w1', name: 'Karim Ben Salah', role: 'Chef de chantier', tone: 'info' },
-  { id: 'w2', name: 'Mohamed Trabelsi', role: 'Conducteur de niveleuse', tone: 'signal' },
-  { id: 'w3', name: 'Sami Gharbi', role: 'Maçon', tone: 'success' },
-  { id: 'w4', name: 'Hedi Jaziri', role: 'Manœuvre', tone: 'neutral' },
-  { id: 'w5', name: 'Nabil Ayari', role: 'Chauffeur poids lourd', tone: 'info' },
-  { id: 'w6', name: 'Walid Mejri', role: 'Manœuvre', tone: 'signal' },
-];
-
-export const PRESENT_THIS_MORNING: readonly string[] = ['w1', 'w2', 'w3', 'w5'];
-
 /** The person holding the phone, until there is a session. */
 export const ME: Person & { role: string } = { name: 'Karim Ben Salah', tone: 'info', role: 'Chef de chantier' };
 
@@ -196,73 +176,3 @@ export const NOTIFICATIONS: readonly DemoNotification[] = [
   { id: 'n6', kind: 'like', who: 'Mohamed Trabelsi', tone: 'signal', text: 'et 11 autres aiment ta photo de la couche de base.', minutesAgo: 4000, read: true, href: '/posts/p1' },
 ];
 
-/** What a worker's page shows beyond the roll call. Amounts in millimes. */
-export interface MemberDetails {
-  phone: string;
-  dailyRate: number;
-  advance: number;
-  /** Days of the month this person was expected and did not come. */
-  absentDays: readonly number[];
-  worksites: readonly { name: string; since: string; current: boolean }[];
-}
-
-export const MEMBER_DEFAULTS: MemberDetails = {
-  phone: '+216 20 000 000',
-  dailyRate: 60_000,
-  advance: 0,
-  absentDays: [],
-  worksites: [{ name: TEAM_WORKSITE, since: '2 sept. 2026', current: true }],
-};
-
-export const MEMBER_DETAILS: Readonly<Record<string, Partial<MemberDetails>>> = {
-  w1: { dailyRate: 95_000 },
-  w3: {
-    absentDays: [12, 20],
-    advance: 150_000,
-    worksites: [
-      { name: TEAM_WORKSITE, since: '2 sept. 2026', current: true },
-      { name: "Pont de l'oued", since: '1er mars 2026', current: false },
-    ],
-  },
-  w4: { dailyRate: 45_000, absentDays: [5, 6, 19], advance: 150_000 },
-};
-
-/**
- * Orders waiting on site, as a foreman receives them: what is coming and how
- * much, never what it cost — the API withholds prices from him too.
- */
-export interface DemoOrderLine {
-  id: string;
-  label: string;
-  unit: string;
-  ordered: number;
-  /** Already received by earlier deliveries. */
-  delivered: number;
-}
-
-export interface DemoOrder {
-  id: string;
-  reference: string;
-  supplier: string;
-  worksiteId: string;
-  expected: string;
-  lines: DemoOrderLine[];
-}
-
-export const OPEN_ORDERS: readonly DemoOrder[] = [
-  {
-    id: 'po7', reference: 'BC-2026-0007', supplier: 'Carrière Ben Arous', worksiteId: 'rr117', expected: '5 déc.',
-    lines: [
-      { id: 'po7-1', label: 'Grave concassée 0/31,5', unit: 't', ordered: 200, delivered: 120 },
-      { id: 'po7-2', label: 'Sable 0/4', unit: 'm3', ordered: 30, delivered: 0 },
-    ],
-  },
-  {
-    id: 'po9', reference: 'BC-2026-0009', supplier: 'Bitumes du Sahel', worksiteId: 'rr117', expected: '8 déc.',
-    lines: [{ id: 'po9-1', label: 'Émulsion cationique', unit: 't', ordered: 12, delivered: 0 }],
-  },
-  {
-    id: 'po11', reference: 'BC-2026-0011', supplier: 'Bordures Monastir', worksiteId: 'oliviers', expected: '7 déc.',
-    lines: [{ id: 'po11-1', label: 'Bordure T2', unit: 'm', ordered: 450, delivered: 0 }],
-  },
-];
