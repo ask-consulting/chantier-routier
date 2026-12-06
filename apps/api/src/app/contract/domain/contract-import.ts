@@ -15,6 +15,7 @@ import {
   type IContractImportPreview,
   type IContractImportProblem,
 } from '@chantia/shared';
+import { cleanImportedText } from '../../shared/validation/clean-imported-text';
 import { ContractImportFileException } from './contract-import.exceptions';
 
 /** A cell as the reader gives it. */
@@ -71,6 +72,8 @@ export function planContractImport(
   const lines: IContractImportLine[] = [];
   const problems: IContractImportProblem[] = [];
   const seen = new Set<string>();
+  // Cells whose text was cleaned — line breaks, hidden marks: said in the report.
+  let cleanedCells = 0;
   const hasPrices = columns.has('unitPrice');
 
   for (const row of rows.slice(headerIndex + 1)) {
@@ -92,7 +95,13 @@ export function planContractImport(
       if (!usable(cell, column, problem)) {
         return '';
       }
-      const value = column === 'number' ? normalizeItemNumber(cell!.text) : cell!.text.trim();
+      // The rule of every text shown to others, without refusing the file for
+      // what a spreadsheet holds: line breaks become spaces, hidden marks go.
+      const clean = cleanImportedText(cell!.text);
+      if (clean.cleaned) {
+        cleanedCells += 1;
+      }
+      const value = column === 'number' ? normalizeItemNumber(clean.text) : clean.text;
       if (value === '') {
         problem(column, 'form.errors.required');
       } else if (value.length > max) {
@@ -134,7 +143,7 @@ export function planContractImport(
   if (lines.length === 0 && problems.length === 0) {
     throw new ContractImportFileException('empty');
   }
-  return { lines, problems, pricesIgnored: hasPrices && !withPrices };
+  return { lines, problems, pricesIgnored: hasPrices && !withPrices, cleanedCells };
 }
 
 /** Whether a cell may be read at all: a formula without its result, an error value, are said so. */

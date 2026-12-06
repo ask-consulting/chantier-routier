@@ -45,8 +45,12 @@ describe('InvitationIssuer, on a resend', () => {
     const { invitations, notifications, issuer, user } = setup(true);
 
     await expect(issuer.issueFor(user, 'admin-1', { replacing: 'inv-1' })).resolves.toMatchObject({
-      invitationPath: '/invitation/clear',
+      // The token in the fragment, never in the path (#166).
+      invitationPath: '/invitation#clear',
     });
+    // And so in the mail: the browser never sends the fragment — no host, no Referer sees it.
+    const mailed = notifications.executeDetached.mock.calls.at(-1)?.[0] as { data: { invitationUrl: string } };
+    expect(mailed.data.invitationUrl).toMatch(/\/invitation#clear$/);
 
     expect(invitations.reissue).toHaveBeenCalledWith('inv-1', 'hash', expect.any(Date), expect.any(Date), 5);
     // The other links close inside `reissue`, in its transaction.

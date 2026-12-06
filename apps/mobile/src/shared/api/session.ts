@@ -200,6 +200,7 @@ export async function replaceSession(open: (refreshToken: string, bearer: string
   const held = new Promise<string | null>((resolve) => (release = resolve));
   renewing = held;
   const previous = accessToken;
+  const mine = generation;
   try {
     const stored = await storedRefreshToken();
     if (!stored || !previous) {
@@ -208,8 +209,10 @@ export async function replaceSession(open: (refreshToken: string, bearer: string
     await startSession(await open(stored, previous));
     release(accessToken);
   } catch (error) {
-    // Failed: what waited goes on with the session as it was, never without a bearer.
-    release(previous);
+    // Failed: what waited goes on with the session as it was, never without a
+    // bearer — unless the session itself ended meanwhile (the secure store
+    // refused the new token): then nothing goes on with the old one.
+    release(generation === mine ? previous : null);
     throw error;
   } finally {
     if (renewing === held) {
