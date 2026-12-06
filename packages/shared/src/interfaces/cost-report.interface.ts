@@ -41,6 +41,12 @@ export interface IFigureAlert {
   taskId: string | null;
   /** The material it is about (`overconsumption`). */
   materialId: string | null;
+  /**
+   * What it is about, to read without a lookup: the task's label; for a
+   * material, the organization's own label — null for one of the catalog,
+   * named by its `labels` in the materials block.
+   */
+  label: string | null;
 }
 
 /** A task of the plan, as the figures show it. */
@@ -127,6 +133,8 @@ export interface IFinanceAlert {
   post: CostPost | null;
   /** Null for the worksite. */
   taskId: string | null;
+  /** The task's label; null for the worksite or a post. Not an amount. */
+  label: string | null;
 }
 
 export interface IFinanceGaps extends IFigureGaps {

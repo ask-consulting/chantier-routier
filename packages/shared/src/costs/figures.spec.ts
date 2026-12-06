@@ -46,9 +46,9 @@ describe('the plan block', () => {
 
   it('raises late on the slow line and the control left behind, a missing control on it — none on the finished one', () => {
     expect(figures.alerts).toEqual([
-      { kind: FigureAlertKind.LATE, taskId: 'slow', materialId: null },
-      { kind: FigureAlertKind.LATE, taskId: 'check', materialId: null },
-      { kind: FigureAlertKind.CONTROL_MISSING, taskId: 'check', materialId: null },
+      { kind: FigureAlertKind.LATE, taskId: 'slow', materialId: null, label: 'slow' },
+      { kind: FigureAlertKind.LATE, taskId: 'check', materialId: null, label: 'check' },
+      { kind: FigureAlertKind.CONTROL_MISSING, taskId: 'check', materialId: null, label: 'check' },
     ]);
   });
 
@@ -80,7 +80,7 @@ describe('the materials block', () => {
       { materialId: 'g', labels: { fr: 'Grave' }, label: null, unit: MaterialUnit.CUBIC_METRE, received: 5, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: false, overconsumed: false },
       { materialId: 'g', labels: { fr: 'Grave' }, label: null, unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
     ]);
-    expect(figures.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'g' }]);
+    expect(figures.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'g', label: null }]);
   });
 
   it('shows a material needed and not received yet, and one received that no task needs', () => {

@@ -51,10 +51,10 @@ export function planFigures(tree: readonly IWorksiteTask[], today: string): IPla
       });
       if (line.children.length === 0) {
         if (isLate({ plannedEnd: line.plannedEnd, forecastEnd, progress: line.progress }, today)) {
-          alerts.push({ kind: FigureAlertKind.LATE, taskId: line.id, materialId: null });
+          alerts.push({ kind: FigureAlertKind.LATE, taskId: line.id, materialId: null, label: line.label });
         }
         if (isControlMissing(line, today)) {
-          alerts.push({ kind: FigureAlertKind.CONTROL_MISSING, taskId: line.id, materialId: null });
+          alerts.push({ kind: FigureAlertKind.CONTROL_MISSING, taskId: line.id, materialId: null, label: line.label });
         }
       }
       walk(line.children, line.id);
@@ -138,6 +138,6 @@ export function materialFigures(received: readonly ReceivedMaterial[], needed: r
     materials,
     alerts: materials
       .filter((line) => line.overconsumed)
-      .map((line) => ({ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: line.materialId })),
+      .map((line) => ({ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: line.materialId, label: line.label })),
   };
 }

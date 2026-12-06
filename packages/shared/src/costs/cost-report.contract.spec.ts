@@ -34,11 +34,11 @@ describe('the two reads of a worksite’s cost (docs/20)', () => {
         forecastEnd: '2027-03-20',
         fragile: false,
         tasks: [{ taskId: 't', parentId: null, label: 'Couche de base', isControl: false, progress: 40, plannedStart: '2026-11-01', plannedEnd: '2027-03-01', forecastEnd: '2027-03-20', fragile: false }],
-        alerts: [{ kind: FigureAlertKind.LATE, taskId: 't', materialId: null }],
+        alerts: [{ kind: FigureAlertKind.LATE, taskId: 't', materialId: null, label: 'Couche de base' }],
       },
       materials: {
         materials: [{ materialId: 'm', labels: { fr: 'Grave', ar: 'حصى' }, label: null, unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true }],
-        alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm' }],
+        alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm', label: null }],
       },
     };
     expect(moneyKeysIn(figures)).toEqual([]);
