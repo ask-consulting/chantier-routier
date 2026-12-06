@@ -84,6 +84,10 @@ export * from './demo/demo';
 
 // Pure business computations (reusable on server & offline on mobile)
 export * from './costs/worksite-costs';
+export * from './costs/cost-rules';
+export * from './costs/figures';
+export * from './enums/cost.enums';
+export * from './interfaces/cost-report.interface';
 
 // Client naming and contact rules — the API stores what the form previews
 export * from './clients/client-rules';

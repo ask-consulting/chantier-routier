@@ -48,7 +48,7 @@ Sous `budget:read` sur ce chantier.
 - **Marge à date** et **marge attendue**, si le chantier a un bordereau. Sinon, ces deux cartes ne s'affichent pas : rien n'est affiché à 0.
 - **Prévision de fin** : la date prévue contre la date du planning, et le coût prévu contre le budget (méthode à la question 6). Une prévision bâtie sur moins de 10 % d'avancement est marquée **« fragile »**.
 - **Alertes du chantier**, les plus graves en premier (section Alertes).
-- **Ce qui n'a pas été saisi** : jours sans taux, engins sans prix, jours non validés, dépenses et jours sans tâche, livraisons sans prix. Chaque ligne mène à l'écran où le compléter.
+- **Ce qui n'a pas été saisi** : jours sans taux, engins sans prix, jours non validés, dépenses et jours sans tâche. Chaque ligne mène à l'écran où le compléter.
 
 ### 2. Budget contre réel par tâche
 
@@ -122,6 +122,67 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 8. **Contrôle refusé** : aucun modèle ne le porte. Provisoirement, seule l'alerte « contrôle manquant ». Le refus suivra le modèle des contrôles (PV, réserves : `02` §3.15).
 9. **Performance de la vue direction** : calculée à la lecture, avec une requête agrégée par source pour tous les chantiers listés (pas une requête par chantier). Un cache viendra seulement si une mesure le justifie.
 10. **Le mobile** (décidé, sur la position du mobile) : **rien de financier sur le téléphone** dans cette étape. Le chef y voit des grandeurs physiques (retard, contrôle manquant, surconsommation en quantité), lues sur la route des grandeurs. Le conducteur est renvoyé au web pour les montants.
+
+## Contrat de l'API
+
+Écrit par le back à partir de cette note. Types : `packages/shared/src/interfaces/cost-report.interface.ts` ; énumérations : `enums/cost.enums.ts` ; règles pures : `costs/cost-rules.ts`.
+
+### Deux lectures, jamais une réponse à champs masqués
+
+| Route | Droit | Réponse |
+| --- | --- | --- |
+| `GET /worksites/:worksiteId/figures` | `worksite:read` | `IWorksiteFigures` : **aucun montant**, pour personne |
+| `GET /worksites/:worksiteId/finances` | `worksite:read` + `budget:read` | `IWorksiteFinances` |
+| `GET /worksites/:worksiteId/finances/tasks` | `worksite:read` + `budget:read` | `ITaskFinance[]`, la ligne « non affecté » comprise (`taskId: null`) |
+| `PUT /worksite-tasks/:taskId/budget` | `budget:manage` | `ITaskBudgetUpdate` → `ITaskFinance` ; 409 `budgetChanged` si la version a changé |
+| `GET /finances/worksites` | `budget:read` chantier par chantier | `IWorksiteFinanceSummary[]` : seulement les chantiers où la personne a ce droit, et rien d'autre dans les totaux |
+
+- **La route des grandeurs** : un bloc par droit. Ses blocs :
+  - `plan`, sous `plan:read` : avancement, dates prévues, retards, contrôles manquants ;
+  - `materials`, sous `material:read` : quantités reçues contre besoins, surconsommation ;
+  - `gaps`, toujours présent : jours non validés, jours et dépenses sans tâche, en nombres.
+
+  **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` ne reçoit que `gaps`.
+- **La route des montants** : sans `budget:read` sur le chantier, 403. Un intervenant extérieur reçoit 403, toujours, quel que soit son profil. Elle porte aussi les alertes financières (dépassement, pré-alerte, dérive), et nulle part ailleurs.
+- **Ce que `budget:read` montre du planning** (décision provisoire, tech lead) : sur les lignes de la route des montants et de la vue direction, la personne voit le libellé et l'avancement de chaque tâche (`ITaskFinance`), ainsi que l'avancement, la fin du planning, la fin prévue et le risque de retard d'un chantier (`IWorksiteFinanceSummary`). **Rien d'autre du planning** : ni l'arbre complet, ni les contrôles, ni les alertes du bloc `plan`, qui restent sous `plan:read`.
+  - **Pourquoi** : la dérive compare la part du budget consommée à l'avancement, et la prévision en argent se calcule sur l'avancement. Les retirer laisserait des montants sans leur sens.
+  - Le cas est rare : les rôles qui ont `budget:read` (l'admin et le conducteur) ont aussi `plan:read`. Seul un profil d'entreprise sur mesure peut les séparer.
+- **Refus communs** : un chantier hors de portée, ou d'une autre entreprise, répond 404, partout.
+- **Aucun montant hors réseau** : rien de ces routes n'est gardé sur un appareil.
+- **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate`, `value`, `pay`, `wage` ou `salary`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
+
+### Les règles, dans `shared/costs`
+
+- **Postes** (`postOfExpense`) :
+  - `labor` va à la main-d'œuvre ;
+  - `materials` aux matières ;
+  - `equipment`, `fuel`, `rental` et `repair` aux engins ;
+  - `subcontracting` à la sous-traitance ;
+  - `other` aux divers ;
+  - `advance` n'est compté **nulle part** (question 2).
+- **Engins à date** (`equipmentCostToDate`), réponse à la question 5 :
+  - le coût d'une affectation est déjà calculé **jour par jour**, même au mois (`equipmentCostOverPeriod`) ;
+  - le coût à date est donc ce même calcul jusqu'à aujourd'hui, sur la tarification figée sur l'affectation ;
+  - l'engagé est le coût stocké moins le coût à date : les deux redonnent exactement le coût stocké.
+- **Matières** : le coût vient des livraisons (#260). L'engagé (`purchasesCommitted`) est (commandé − reçu) × prix de la ligne, pour les commandes ni annulées ni soldées.
+- **Prévision** (`taskForecast`), selon la question 6 :
+  - la fin prévue est le début plus le temps écoulé × 100 / avancement ;
+  - le coût prévu est le coût à date × 100 / avancement ;
+  - sans avancement, la tâche garde sa fin du planning et son budget ;
+  - sous `FRAGILE_PROGRESS` (10 %), la prévision est « fragile ».
+- **Alertes sans argent** :
+  - **retard** (`isLate`) : la fin prévue dépasse la fin du planning, ou la fin du planning est passée avant 100 % ;
+  - **contrôle manquant** (`isControlMissing`) : début du planning passé, avancement nul ;
+  - **surconsommation** (`overconsumption`) : comparée **dans une seule unité**, celle de la matière du catalogue. Si l'unité reçue diffère, la ligne est `comparable: false` et ne déclenche aucune alerte. Une matière reçue dans deux unités donne **une ligne par unité** (décision provisoire) : aucune conversion, et seule la ligne dans l'unité du catalogue est comparée aux besoins.
+- **Alertes en argent** (`financeAlerts`) :
+  - dépassement au-dessus du budget ;
+  - pré-alerte à partir de `OVERRUN_WARNING_PERCENT` (90 %) ;
+  - dérive au-delà de l'avancement + `DRIFT_POINTS` (10). Pas de dérive sur un poste, qui n'a pas d'avancement.
+
+### Ce que le contrat change à la note
+
+- **« Livraisons sans prix »** est retiré de « ce qui n'a pas été saisi » : le prix d'une ligne de commande est obligatoire.
+- **Question 3, double compte** : on compte toujours les deux. L'alerte « même montant, même jour » n'est **pas** dans le contrat : une livraison n'a pas de total stocké, et une dépense paie souvent plusieurs livraisons. À la place, plus tard, un `purchase_order_id` facultatif sur une dépense l'exclura du coût.
 
 ## Découpage proposé
 
