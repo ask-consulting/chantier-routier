@@ -57,7 +57,7 @@ export function PayStatement({ month, workerId, onBack }: { month: string; worke
               <TD>{line.worksiteName}</TD>
               <TD>{line.taskLabel ?? t('noTask')}</TD>
               <TD>{modes(line.payMode)}</TD>
-              <TD className="text-end tabular-nums">{money(line.rate)}</TD>
+              <TD className="text-end tabular-nums">{line.rate === null ? <span className="text-danger">{t('noRate')}</span> : money(line.rate)}</TD>
               <TD className="text-end tabular-nums">{line.days}</TD>
               <TD className="text-end tabular-nums">{line.hours}</TD>
               <TD className="text-end tabular-nums">{money(line.amount)}</TD>

@@ -1804,6 +1804,7 @@
       "hour": "À l’heure",
       "day": "Au jour",
       "task": "À la tâche"
-    }
+    },
+    "noRate": "Sans taux"
   }
 }
