@@ -258,7 +258,9 @@ async function open() {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <AttendanceQueueProvider>
-          <RollCallScreen />
+          <I18nProvider accountLocale="fr" known>
+            <RollCallScreen />
+          </I18nProvider>
         </AttendanceQueueProvider>
       </SessionProvider>
     </QueryClientProvider>,

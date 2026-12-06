@@ -17,6 +17,12 @@ interface QueueValue {
   /** The account's taps not yet taken by the API — waiting, or refused. */
   taps: readonly QueuedTap[];
   tap(tap: NewTap): void;
+  /**
+   * Many at once — « comme hier »: in one write, and only for the workers
+   * this day has nothing queued for. A second call adds nothing: a double
+   * press never queues twice.
+   */
+  fillIn(taps: readonly NewTap[]): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -199,7 +205,25 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [commit, flush],
   );
 
-  const value = useMemo<QueueValue>(() => ({ taps, tap }), [taps, tap]);
+  const fillIn = useCallback(
+    (made: readonly NewTap[]) => {
+      const owner = current.current.accountId;
+      if (!owner) {
+        return;
+      }
+      const now = Date.now();
+      const next = made.reduce<QueuedTap[]>(
+        (queue, one) => (queue.some((queued) => sameTap(queued, one)) ? queue : merged(queue, { ...one, queuedAt: now })),
+        current.current.taps,
+      );
+      if (next !== current.current.taps) {
+        void commit(owner, next).then(() => flush());
+      }
+    },
+    [commit, flush],
+  );
+
+  const value = useMemo<QueueValue>(() => ({ taps, tap, fillIn }), [taps, tap, fillIn]);
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

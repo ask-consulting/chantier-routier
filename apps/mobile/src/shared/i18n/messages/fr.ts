@@ -325,4 +325,15 @@ export const fr = {
       m12: 'décembre',
     },
   },
+  likeYesterday: {
+    button: 'Comme le {day}',
+    ask: {
+      one: 'Pointer {count} présent comme le {day} ?',
+      other: 'Pointer {count} présents comme le {day} ?',
+    },
+    note: 'Seuls ceux qui ne sont pas encore pointés aujourd’hui le seront. Les absents restent à pointer.',
+    unknownDay: 'La liste du jour n’a pas pu être lue : seuls ceux du {day} qui ne sont pas déjà en attente seront pointés.',
+    yes: 'Pointer',
+    no: 'Annuler',
+  },
 };
