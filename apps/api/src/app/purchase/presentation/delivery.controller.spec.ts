@@ -5,7 +5,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import { GetDeliveryNoteHandler, RecordDeliveryHandler } from '../application/delivery.handlers';
 import { GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
-import { InvalidDeliveryException, NoDeliveryNoteException } from '../domain/delivery.exceptions';
+import { DeliveryClientIdTakenException, InvalidDeliveryException, NoDeliveryNoteException } from '../domain/delivery.exceptions';
 import { FileStore } from '@src/app/files/domain/file.ports';
 import { DeliveryPort } from '../domain/delivery.port';
 import { PurchaseOrderPort } from '../domain/purchase-order.port';
@@ -118,5 +118,51 @@ describe('DeliveryController', () => {
     const handler = DeliveryController.prototype[method];
     expect(reflector.get(PERMISSIONS_KEY, handler)).toEqual([permission]);
     expect(reflector.get(WORKSITE_OF_KEY, handler)?.resource).toBe(resource);
+  });
+});
+
+describe('a delivery sent again under its client key', () => {
+  const KEY = '7b0c3f2e-1d4a-4c8e-9f6b-2a5d8e1c4b7a';
+  const sent = { deliveredOn: '2026-12-05', noteNumber: ' BL 7 ', lines: [{ orderLineId: 'l-1', quantity: 3 }], clientId: KEY };
+  const recorded = { purchaseOrderId: 'po-1', deliveredOn: '2026-12-05', noteNumber: 'BL 7', noteFileId: null, notes: null, lines: [{ orderLineId: 'l-1', quantity: 3 }] };
+  const existing = { id: 'd-1' } as never;
+  const store = { findForWorksite: vi.fn(), signedLink: vi.fn() } as unknown as FileStore;
+  const orders = { findById: vi.fn(async () => order) } as unknown as PurchaseOrderPort;
+
+  it('gives back the one recorded, without writing again', async () => {
+    const deliveries: DeliveryPort = { record: vi.fn(), listForWorksite: vi.fn(), noteFileOf: vi.fn(), findByClientId: vi.fn(async () => ({ delivery: existing, recorded })) };
+    await expect(new RecordDeliveryHandler(orders, deliveries, store).execute(new RecordDeliveryCommand('org-1', 'po-1', 'u-1', sent))).resolves.toEqual({
+      delivery: existing,
+      replayed: true,
+    });
+    expect(deliveries.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses it with other content: 409', async () => {
+    const deliveries: DeliveryPort = { record: vi.fn(), listForWorksite: vi.fn(), noteFileOf: vi.fn(), findByClientId: vi.fn(async () => ({ delivery: existing, recorded })) };
+    await expect(
+      new RecordDeliveryHandler(orders, deliveries, store).execute(new RecordDeliveryCommand('org-1', 'po-1', 'u-1', { ...sent, lines: [{ orderLineId: 'l-1', quantity: 4 }] })),
+    ).rejects.toThrow(DeliveryClientIdTakenException);
+  });
+
+  it('finds the one another send of the same key recorded at the same instant', async () => {
+    const findByClientId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ delivery: existing, recorded });
+    const deliveries: DeliveryPort = { record: vi.fn(async () => Promise.reject(new Error('unique'))), listForWorksite: vi.fn(), noteFileOf: vi.fn(), findByClientId };
+    await expect(new RecordDeliveryHandler(orders, deliveries, store).execute(new RecordDeliveryCommand('org-1', 'po-1', 'u-1', sent))).resolves.toEqual({
+      delivery: existing,
+      replayed: true,
+    });
+  });
+
+  it('answers 200 for a delivery given back, 201 (untouched) for one recorded', async () => {
+    const reply = () => ({ status: vi.fn() });
+    const controller = (replayed: boolean) =>
+      new DeliveryController({} as never, { execute: vi.fn(async () => ({ delivery: existing, replayed })) } as never);
+    const again = reply();
+    await expect(controller(true).record('org-1', 'u-1', 'po-1', sent, again as never)).resolves.toBe(existing);
+    expect(again.status).toHaveBeenCalledWith(200);
+    const first = reply();
+    await controller(false).record('org-1', 'u-1', 'po-1', sent, first as never);
+    expect(first.status).not.toHaveBeenCalled();
   });
 });
