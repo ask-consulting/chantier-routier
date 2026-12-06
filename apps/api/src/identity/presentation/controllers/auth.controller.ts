@@ -399,7 +399,13 @@ export class AuthController {
     description: 'Every session is revoked, including the current one: sign in again after this.',
   })
   @ApiResponse({ status: 204, description: 'Password changed, sessions revoked' })
-  @ApiResponse({ status: 401, description: 'Current password does not match' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'The current password does not match (field `currentPassword`, code `form.errors.currentPasswordWrong`), ' +
+      'or the new one breaks the policy (field `password`)',
+  })
+  @ApiResponse({ status: 401, description: 'The session is over: revoked, expired, or the account is gone' })
   @ApiResponse({ status: 403, description: 'Account deactivated' })
   @ApiResponse({ status: 429, description: 'Too many attempts' })
   async changePassword(
