@@ -18,7 +18,7 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
 import { expenseKeys } from '../api/expense.queries';
-import { entryError, expenseAmountOf, latestExpenseDay, siteDay } from '../model/expense-entry';
+import { entryError, expenseAmountOf, latestExpenseDay, siteDay, type TaskOption } from '../model/expense-entry';
 
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
@@ -39,7 +39,16 @@ interface Attempt {
  * sent again, the API gives back the expense recorded, never a second one.
  * « Another expense » starts a new entry.
  */
-export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; worksiteName: string }) {
+export function ExpenseForm({
+  worksiteId,
+  worksiteName,
+  tasks = [],
+}: {
+  worksiteId: string;
+  worksiteName: string;
+  /** The worksite's tasks to book it on; none chosen, the worksite's general costs. */
+  tasks?: readonly TaskOption[];
+}) {
   const t = useTranslations('expenseEntry');
   const locale = useLocale() as Locale;
   const queryClient = useQueryClient();
@@ -50,6 +59,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
   const [label, setLabel] = useState('');
   const [supplier, setSupplier] = useState('');
   const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>(ExpensePaidFrom.WORKSITE_CASH);
+  const [taskId, setTaskId] = useState('');
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -105,6 +115,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
         label: label.trim() || null,
         supplier: supplier.trim() || null,
         paidFrom,
+        taskId: taskId || null,
         receiptFileId,
       }, signal);
       setRecorded(expense);
@@ -140,6 +151,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
     setSpentOn(siteDay(new Date()));
     setLabel('');
     setSupplier('');
+    setTaskId('');
     setReceipt(null);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -216,6 +228,24 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
           <Field label={t('spentOn')} type="date" required max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
           <Field label={t('label')} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
           <Field label={t('supplier')} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
+
+          {tasks.length > 0 && (
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('task')}
+              <select
+                value={taskId}
+                onChange={(event) => setTaskId(event.target.value)}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="">{t('generalCosts')}</option>
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1 text-sm font-medium">{t('paidFrom')}</legend>
