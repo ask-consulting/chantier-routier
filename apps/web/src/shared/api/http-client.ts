@@ -143,11 +143,16 @@ authClient.interceptors.response.use(
 );
 
 /** A call to one of Next's own auth handlers. */
-export async function authFetch<T>(path: string, body?: unknown, options: { withAccess?: boolean } = {}): Promise<T> {
+export async function authFetch<T>(
+  path: string,
+  body?: unknown,
+  options: { withAccess?: boolean; signal?: AbortSignal } = {},
+): Promise<T> {
   const response = await authClient.request<T>({
     url: path,
     method: 'POST',
     data: body,
+    signal: options.signal,
     // Always announced, unlike `apiFetch`: these are our own Next route
     // handlers, not Fastify, and they don't reject an empty JSON body.
     headers: {

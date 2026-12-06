@@ -48,9 +48,9 @@ export class FileRepository implements FileRepositoryPort {
     return (await this.prisma.storedFile.aggregate({ _sum: { size: true } }))._sum.size ?? 0;
   }
 
-  async findForWorksite(fileId: string, worksiteId: string, kind: string): Promise<IStoredFile | null> {
+  async findForWorksite(fileId: string, worksiteId: string, kind: string, uploadedById?: string): Promise<IStoredFile | null> {
     const row = await this.prisma.storedFile.findFirst({
-      where: { id: fileId, worksiteId, kind, worksite: { deletedAt: null } },
+      where: { id: fileId, worksiteId, kind, worksite: { deletedAt: null }, ...(uploadedById === undefined ? {} : { uploadedById }) },
     });
     if (!row) {
       return null;

@@ -31,6 +31,7 @@ export function MyDevicesScreen() {
   const devices = useQuery({ queryKey: MY_DEVICES_KEY, queryFn: fetchDevices });
   const [asked, setAsked] = useState<Asked>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   // After a failure too: a 404 means the device was already gone.
   const settled = () => queryClient.invalidateQueries({ queryKey: MY_DEVICES_KEY });
   const failed = (error: unknown) =>
@@ -47,7 +48,8 @@ export function MyDevicesScreen() {
     return client ?? system ?? t('devices.unknown');
   };
   // Counted from when the list was read: what it says was true then.
-  const ago = (iso: string) => relativeTime((devices.dataUpdatedAt - new Date(iso).getTime()) / 60_000);
+  // Never « in » some time: a date ahead of the phone's clock reads as now.
+  const ago = (iso: string) => relativeTime(Math.max(0, (devices.dataUpdatedAt - new Date(iso).getTime()) / 60_000));
 
   const confirm = async () => {
     const what = asked;
@@ -57,11 +59,13 @@ export function MyDevicesScreen() {
       if (what?.kind === 'others') {
         await others.mutateAsync();
       } else if (what?.kind === 'one') {
-        const current = devices.data?.find((device) => device.id === what.id)?.current ?? false;
-        await one.mutateAsync(what.id);
-        if (current) {
-          // This phone's own session, ended: signed out here, as the button said.
+        if (devices.data?.find((device) => device.id === what.id)?.current) {
+          // This phone: the ordinary sign-out, which ends the session at the
+          // API itself — what must stop stops first, everything of it leaves.
+          setSigningOut(true);
           await signOut();
+        } else {
+          await one.mutateAsync(what.id);
         }
       }
     } catch (error) {
@@ -69,7 +73,7 @@ export function MyDevicesScreen() {
     }
   };
 
-  const pending = one.isPending || others.isPending;
+  const pending = one.isPending || others.isPending || signingOut;
   const list = devices.data ?? [];
 
   const confirmation = (body: string) => (
@@ -117,7 +121,7 @@ export function MyDevicesScreen() {
                       : t('devices.confirmCurrentBody')
                      : t('devices.confirmOneBody', { device: name(device) }))
               ) : (
-                <Button variant="secondary" accessibilityLabel={t('devices.signOutNamed', { device: name(device) })} onPress={() => setAsked({ kind: 'one', id: device.id })}>
+                <Button variant="secondary" disabled={pending} accessibilityLabel={t('devices.signOutNamed', { device: name(device) })} onPress={() => setAsked({ kind: 'one', id: device.id })}>
                   {t('devices.signOutOne')}
                 </Button>
               )}
@@ -127,7 +131,7 @@ export function MyDevicesScreen() {
             asked?.kind === 'others' ? (
               <Card style={{ padding: space.md }}>{confirmation(t('devices.confirmOthersBody'))}</Card>
             ) : (
-              <Button variant="secondary" onPress={() => setAsked({ kind: 'others' })}>
+              <Button variant="secondary" disabled={pending} onPress={() => setAsked({ kind: 'others' })}>
                 {t('devices.signOutOthers')}
               </Button>
             )
