@@ -45,6 +45,13 @@ export interface ThrottlingConfig {
    * everybody else.
    */
   trustedProxyHops: number;
+  /**
+   * The secrets the web server (BFF) proves itself with when it relays a
+   * browser's address — `BFF_SHARED_SECRET`, and during a rotation
+   * `BFF_SHARED_SECRET_PREVIOUS`. Empty: no relayed address is believed, and
+   * every web call counts against the web server's own address.
+   */
+  bffSecrets: string[];
 }
 
 const ONE_MINUTE = 60;
@@ -71,5 +78,8 @@ export default registerAs(
     invitationTtl: positiveInt(process.env.THROTTLE_INVITATION_TTL, FIFTEEN_MINUTES),
     blockDuration: positiveInt(process.env.THROTTLE_BLOCK_DURATION, FIFTEEN_MINUTES),
     trustedProxyHops: nonNegativeInt(process.env.TRUSTED_PROXY_HOPS, 0),
+    bffSecrets: [process.env.BFF_SHARED_SECRET, process.env.BFF_SHARED_SECRET_PREVIOUS].filter(
+      (secret): secret is string => typeof secret === 'string' && secret.trim().length > 0,
+    ),
   }),
 );
