@@ -78,6 +78,8 @@ export * from './attendance/attendance-month';
 
 // Pay: the rate in force on a day, and what a day costs at it
 export * from './pay/rates';
+export * from './pay/payroll';
+export * from './interfaces/payroll.interface';
 
 // The public demonstration
 export * from './demo/demo';
