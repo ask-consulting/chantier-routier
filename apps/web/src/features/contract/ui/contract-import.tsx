@@ -127,6 +127,7 @@ export function ContractImportDialog({
         {fileProblem && <Alert tone="danger">{say(fileProblem)}</Alert>}
         {otherFailure && <Alert tone="danger">{t('importError')}</Alert>}
         {plan?.pricesIgnored && <Alert tone="info">{t('importPricesIgnored')}</Alert>}
+        {plan && plan.cleanedCells > 0 && <Alert tone="info">{t('importCleaned', { count: plan.cleanedCells })}</Alert>}
 
         {problems.length > 0 && (
           <>

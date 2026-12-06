@@ -231,6 +231,9 @@ changement d'activation, d'accès ou de profil fait par l'API. Deux délais rest
 - **Un lien signé reste valable jusqu'à son expiration.** Un fichier se lit par une URL signée
   qui vit quelques minutes (`GET /files/raw`, public par construction). Un lien obtenu avant la
   désactivation fonctionne jusqu'à sa fin ; on ne peut plus en obtenir de nouveau.
+- **Seules les images sont nettoyées.** Une photo JPEG, PNG ou WebP perd à l'envoi ce que
+  l'appareil y ajoute (EXIF dont la position, XMP, commentaires, vignettes). Les PDF, XLSX et
+  CSV sont gardés tels quels : leurs métadonnées (auteur, logiciel) restent dans le fichier.
 
 ### Toujours un administrateur
 

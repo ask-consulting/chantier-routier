@@ -26,6 +26,8 @@ export interface IContractImportPreview {
   problems: IContractImportProblem[];
   /** The file has prices, and they are left out: the caller does not see the worksite's. */
   pricesIgnored: boolean;
+  /** Cells of the number, label or unit whose line breaks or hidden marks were taken out. */
+  cleanedCells: number;
 }
 
 export interface IContractImportResult {
