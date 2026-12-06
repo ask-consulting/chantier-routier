@@ -1641,5 +1641,50 @@
       "failed": "L’enregistrement a échoué. Renvoyez."
     },
     "restart": "Recommencer avec une nouvelle saisie"
+  },
+  "journal": {
+    "loadError": "Le journal n’a pas pu être lu. Réessayez.",
+    "emptyTitle": "Aucun jour à afficher",
+    "emptyDescription": "Les jours du chantier apparaîtront ici.",
+    "noEntry": "Aucune note",
+    "entryCount": "{count, plural, one {# note} other {# notes}}",
+    "incidentCount": "{count, plural, one {# incident} other {# incidents}}",
+    "lateCount": "{count, plural, one {# tardive} other {# tardives}}",
+    "closed": "Journée close",
+    "closedBy": "Close par {name} à {time}",
+    "badWeatherDay": "Intempérie",
+    "back": "Tous les jours",
+    "weatherTitle": "Météo :",
+    "weatherNone": "non saisie",
+    "attendance": "Pointage :",
+    "attendanceFacts": "{present} présents, {absent} absents, {notRecorded} non pointés",
+    "attendanceValidated": "validé",
+    "attendanceOpen": "non validé",
+    "equipment": "Engins affectés :",
+    "deliveries": "Livraisons reçues :",
+    "noDelivery": "aucune",
+    "noEntryTitle": "Aucune note ce jour-là",
+    "noEntryDescription": "Les notes prises sur le chantier apparaîtront ici.",
+    "late": "Tardive (après la clôture)",
+    "withdrawn": "Retirée",
+    "withdrawnBy": "Retirée par {name} : {reason}",
+    "corrects": "Corrige la note de {time} ({name})",
+    "taskDropped": "Tâche retirée du planning",
+    "clockAdjusted": "Heure du téléphone corrigée",
+    "photo": "Photo {index}",
+    "weather": {
+      "sunny": "Ensoleillé",
+      "cloudy": "Nuageux",
+      "rain": "Pluie",
+      "storm": "Orage",
+      "wind": "Vent",
+      "heat": "Forte chaleur"
+    },
+    "kind": {
+      "work_done": "Travaux faits",
+      "incident": "Incident",
+      "visit": "Visite",
+      "note": "Note"
+    }
   }
 }
