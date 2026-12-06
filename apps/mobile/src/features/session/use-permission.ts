@@ -38,6 +38,11 @@ export async function fetchMyAccess(accountId: string): Promise<IAccessGrant> {
  * buttons are shown.
  */
 export function usePermission(permission: Permission, worksiteId?: string): boolean {
+  return useAllows()(permission, worksiteId);
+}
+
+/** The same check, for several worksites at once (a list to choose from). */
+export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
   const { user } = useSession();
   const grant = useQuery({
     queryKey: [...MY_ACCESS_KEY, user?.id],
@@ -46,5 +51,5 @@ export function usePermission(permission: Permission, worksiteId?: string): bool
     staleTime: 60_000,
     networkMode: 'always',
   });
-  return user !== null && grant.data !== undefined && grantAllows(grant.data, permission, worksiteId);
+  return (permission, worksiteId) => user !== null && grant.data !== undefined && grantAllows(grant.data, permission, worksiteId);
 }
