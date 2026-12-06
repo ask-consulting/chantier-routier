@@ -1,4 +1,13 @@
 /**
+ * How long a token just rotated may come back without being taken for a theft:
+ * two tabs renewing at the same instant present the same token, and the second
+ * is late, not a thief — a race settled in under two seconds. It gets a 401;
+ * nothing else ends. Short, since a thief who renews first goes unnoticed for
+ * as long.
+ */
+export const ROTATION_GRACE_MS = 10_000;
+
+/**
  * A single issued refresh token.
  *
  * The clear-text token never reaches this entity: only its SHA-256 hash is held
@@ -14,6 +23,12 @@ export class RefreshToken {
     /** Id of the token this one was rotated into — the family audit trail. */
     public readonly replacedBy: string | null,
     public readonly userAgent: string | null,
+    /**
+     * The session — the chain of rotations — this token belongs to: kept on a
+     * refresh and on a switch of company, new on a sign-in. The first token of
+     * a chain names it.
+     */
+    public readonly sessionId: string,
     public readonly createdAt?: Date,
   ) {}
 
@@ -25,6 +40,8 @@ export class RefreshToken {
     userAgent?: string | null;
     revokedAt?: Date | null;
     replacedBy?: string | null;
+    /** Omitted: a new session, named after this first token. */
+    sessionId?: string;
     createdAt?: Date;
   }): RefreshToken {
     return new RefreshToken(
@@ -35,6 +52,7 @@ export class RefreshToken {
       props.revokedAt ?? null,
       props.replacedBy ?? null,
       props.userAgent ?? null,
+      props.sessionId ?? props.id,
       props.createdAt,
     );
   }
@@ -45,6 +63,20 @@ export class RefreshToken {
 
   isExpired(now: Date = new Date()): boolean {
     return this.expiresAt.getTime() <= now.getTime();
+  }
+
+  /**
+   * Presented again after it was rotated into another — and not just now: the
+   * mark of a theft (one of two holders moved on). A token revoked without a
+   * successor (signed out, « Mes appareils », a new password, an account
+   * disabled) is no such mark: it is merely over.
+   */
+  isReplayed(now: Date = new Date()): boolean {
+    return (
+      this.revokedAt !== null &&
+      this.replacedBy !== null &&
+      now.getTime() - this.revokedAt.getTime() >= ROTATION_GRACE_MS
+    );
   }
 
   /** Usable exactly once, before expiry, while not revoked. */
@@ -61,6 +93,7 @@ export class RefreshToken {
       this.revokedAt ?? at,
       replacedBy ?? this.replacedBy,
       this.userAgent,
+      this.sessionId,
       this.createdAt,
     );
   }
