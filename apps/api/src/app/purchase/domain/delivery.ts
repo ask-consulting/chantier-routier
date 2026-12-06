@@ -21,6 +21,7 @@ export class NewDelivery {
     public readonly notes: string | null,
     public readonly receivedById: string,
     public readonly lines: readonly { orderLineId: string; quantity: number }[],
+    public readonly clientId: string | null,
   ) {}
 
   /** Tomorrow, `YYYY-MM-DD`, on the company's clock. */
@@ -39,6 +40,7 @@ export class NewDelivery {
     notes?: string | null;
     receivedById: string;
     lines: readonly { orderLineId: string; quantity: number }[];
+    clientId?: string | null;
     now?: Date;
   }): NewDelivery {
     const { order } = props;
@@ -77,6 +79,61 @@ export class NewDelivery {
       props.notes?.trim() || null,
       props.receivedById,
       props.lines,
+      props.clientId ?? null,
     );
   }
+}
+
+/** A delivery as a retry is compared: recorded, or asked — the note's number and notes trimmed as they are stored. */
+export interface RecordedDelivery {
+  purchaseOrderId: string;
+  deliveredOn: string;
+  noteNumber: string | null;
+  noteFileId: string | null;
+  notes: string | null;
+  lines: readonly { orderLineId: string; quantity: number }[];
+}
+
+const linesKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
+  [...lines]
+    .map((line) => `${line.orderLineId}=${line.quantity}`)
+    .sort()
+    .join(';');
+
+/**
+ * Whether a delivery sent again under the same client key says the same as
+ * the one recorded: the order, the day, the note's number and photo, the
+ * notes, and the lines in any order. Anything else is another delivery under
+ * a key already taken.
+ */
+export function sameDelivery(recorded: RecordedDelivery, asked: RecordedDelivery): boolean {
+  return (
+    recorded.purchaseOrderId === asked.purchaseOrderId &&
+    recorded.deliveredOn === asked.deliveredOn &&
+    recorded.noteNumber === asked.noteNumber &&
+    recorded.noteFileId === asked.noteFileId &&
+    recorded.notes === asked.notes &&
+    linesKey(recorded.lines) === linesKey(asked.lines)
+  );
+}
+
+/** What a request asks, in the form a recorded delivery is compared with. */
+export function askedDelivery(
+  purchaseOrderId: string,
+  data: {
+    deliveredOn: string;
+    noteNumber?: string | null;
+    noteFileId?: string | null;
+    notes?: string | null;
+    lines: readonly { orderLineId: string; quantity: number }[];
+  },
+): RecordedDelivery {
+  return {
+    purchaseOrderId,
+    deliveredOn: data.deliveredOn,
+    noteNumber: data.noteNumber?.trim() || null,
+    noteFileId: data.noteFileId ?? null,
+    notes: data.notes?.trim() || null,
+    lines: data.lines,
+  };
 }

@@ -13,7 +13,9 @@ import { GetWorkerAttendanceMonthHandler } from '../../src/app/attendance/applic
 import { ATTENDANCE_PORT } from '../../src/app/attendance/domain/ports/attendance.port';
 import { AttendanceRepository } from '../../src/app/attendance/infrastructure/repositories/attendance.repository';
 import { WorkerAttendanceController } from '../../src/app/attendance/presentation/controllers/attendance.controller';
-import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
@@ -46,6 +48,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: ATTENDANCE_PORT, useValue: new AttendanceRepository(h.prisma) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
@@ -71,7 +74,13 @@ describe('a worker’s month on a worksite, through HTTP', () => {
   });
 
   /** A staff account of the company, on the worksites given, with its role's base profile — and a token. */
-  async function staff(organizationId: string, role: UserRole, worksiteIds: string[], externalRole: ExternalRole | null = null) {
+  async function staff(
+    organizationId: string,
+    role: UserRole,
+    worksiteIds: string[],
+    externalRole: ExternalRole | null = null,
+    also: { role: UserRole; worksiteIds: string[] }[] = [],
+  ) {
     const account = await h.as(organizationId, () =>
       h.users.save(
         User.create({
@@ -92,15 +101,20 @@ describe('a worker’s month on a worksite, through HTTP', () => {
     // is handed it too, as an administrator could.
     const profile = await h.base.accessProfile.findFirstOrThrow({ where: { organizationId, baseKey: role } });
     await h.base.userAccess.deleteMany({ where: { userId: account.id } });
-    await h.base.userAccess.create({
-      data: {
-        organizationId,
-        userId: account.id,
-        profileId: profile.id,
-        allWorksites: false,
-        worksites: { create: worksiteIds.map((worksiteId) => ({ organizationId, worksiteId })) },
-      },
-    });
+    for (const access of [{ profileId: profile.id, worksiteIds }, ...(await Promise.all(also.map(async (other) => ({
+      profileId: (await h.base.accessProfile.findFirstOrThrow({ where: { organizationId, baseKey: other.role } })).id,
+      worksiteIds: other.worksiteIds,
+    }))))]) {
+      await h.base.userAccess.create({
+        data: {
+          organizationId,
+          userId: account.id,
+          profileId: access.profileId,
+          allWorksites: false,
+          worksites: { create: access.worksiteIds.map((worksiteId) => ({ organizationId, worksiteId })) },
+        },
+      });
+    }
     h.access.changed();
     const token = await jwt.signAsync(
       { sub: account.id, org: organizationId, role, email: account.email },
@@ -181,6 +195,33 @@ describe('a worker’s month on a worksite, through HTTP', () => {
     expect(read.json().pay).toEqual({ total: 60_000 + 30_000, daysByTask: 0 });
   });
 
+  it('gives no amount to who sees pay on another worksite only', async () => {
+    const c = await aCompany();
+    // Foreman here; project manager — budget:read — on the second worksite alone.
+    const both = await staff(c.organizationId, UserRole.FOREMAN, [c.first.id], null, [{ role: UserRole.SITE_MANAGER, worksiteIds: [c.second.id] }]);
+
+    const here = await get(both, monthOf(c));
+    expect(here.statusCode).toBe(200);
+    expect(here.json().days).toHaveLength(3);
+    expect(here.json()).not.toHaveProperty('pay');
+    expect(here.body).not.toMatch(/pay|60000/);
+    // On the second worksite, where the profile holds budget:read, the amounts are there.
+    const there = await get(both, `/worksites/${c.second.id}/workers/${c.karim.id}/attendance?month=2026-12`);
+    expect(there.json().pay).toEqual({ total: 50_000, daysByTask: 0 });
+  });
+
+  it('answers a deleted worker as an unknown one', async () => {
+    const c = await aCompany();
+    const manager = await staff(c.organizationId, UserRole.SITE_MANAGER, [c.first.id]);
+    const missing = randomUUID();
+    const nothing = await get(manager, `/worksites/${c.first.id}/workers/${missing}/attendance?month=2026-12`);
+    await h.base.worker.update({ where: { id: c.hedi.id }, data: { deletedAt: new Date() } });
+
+    const deleted = await get(manager, monthOf(c));
+    expect(deleted.statusCode).toBe(404);
+    expect(deleted.body.replace(c.hedi.id, '<id>')).toBe(nothing.body.replace(missing, '<id>'));
+  });
+
   it('answers a worker the worksite never had, another worksite and another company exactly as an unknown id', async () => {
     const c = await aCompany();
     const other = await aCompany();
@@ -218,7 +259,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
   it('refuses what is not a month', async () => {
     const c = await aCompany();
     const foreman = await staff(c.organizationId, UserRole.FOREMAN, [c.first.id]);
-    for (const month of ['2026-13', '1999-12', '2026-12-01', 'x']) {
+    for (const month of ['2026-13', '2026-00', '1999-12', '2101-01', '2026-12-01', 'x', '2026-12&month=2026-11']) {
       expect((await get(foreman, monthOf(c, month))).statusCode).toBe(400);
     }
   });

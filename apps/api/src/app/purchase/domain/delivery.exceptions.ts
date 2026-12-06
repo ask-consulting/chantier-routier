@@ -26,3 +26,13 @@ export class NoDeliveryNoteException extends DomainException {
     super('This delivery has no photo of its note');
   }
 }
+
+/** A client key already used for another delivery: a retry must send the same content. */
+export class DeliveryClientIdTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This client key was already used for another delivery';
+    super(message, [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message }]);
+  }
+}

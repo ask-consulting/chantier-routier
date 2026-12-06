@@ -35,10 +35,13 @@ export function toneFor(seed: string): Tone {
  * engine React Native runs on Android, does not implement it, and the feed
  * crashed on the first real phone (« undefined cannot be used as a
  * constructor ») while every test and the browser preview passed. The same
- * wording as the web, French only — Arabic will need its own table.
+ * wording as the web; Arabic has its own table, with Latin digits.
  */
-export function relativeTime(minutesAgo: number): string {
+export function relativeTime(minutesAgo: number, locale: 'fr' | 'ar' = 'fr'): string {
   const minutes = Math.max(0, Math.round(minutesAgo));
+  if (locale === 'ar') {
+    return relativeTimeAr(minutes);
+  }
   if (minutes < 1) {
     return "à l'instant";
   }
@@ -50,6 +53,21 @@ export function relativeTime(minutesAgo: number): string {
   }
   const days = Math.round(minutes / (24 * 60));
   return days === 1 ? 'hier' : `il y a ${days}\u00a0j`;
+}
+
+/** The same in Arabic — Latin digits, as on the web (`-u-nu-latn`). */
+function relativeTimeAr(minutes: number): string {
+  if (minutes < 1) {
+    return 'الآن';
+  }
+  if (minutes < 60) {
+    return `منذ ${minutes}\u00a0د`;
+  }
+  if (minutes < 24 * 60) {
+    return `منذ ${Math.round(minutes / 60)}\u00a0س`;
+  }
+  const days = Math.round(minutes / (24 * 60));
+  return days === 1 ? 'أمس' : `منذ ${days}\u00a0ي`;
 }
 
 /** A share, 0–100, rounded and capped. */
@@ -64,11 +82,13 @@ export function percent(part: number, whole: number): number {
  * the phone's engine ships, and a dinar amount is the last thing that should
  * render differently from one phone to the next.
  */
-export function formatAmount(minor: number, digits = 0): string {
+export function formatAmount(minor: number, digits = 0, locale: 'fr' | 'ar' = 'fr'): string {
   const value = fromMinorUnits(minor, DEFAULT_CURRENCY);
   const [whole, fraction] = Math.abs(value).toFixed(digits).split('.');
   const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
-  return `${value < 0 ? '-' : ''}${grouped}${fraction ? `,${fraction}` : ''}\u00a0DT`;
+  // Latin digits in both languages, as on the web; the dinar's own sign in Arabic.
+  const currency = locale === 'ar' ? 'د.ت' : 'DT';
+  return `${value < 0 ? '-' : ''}${grouped}${fraction ? `,${fraction}` : ''}\u00a0${currency}`;
 }
 
 /** « 350 », « 350,5 », « 1 250.750 » → millimes; `null` for anything not a positive amount. */
