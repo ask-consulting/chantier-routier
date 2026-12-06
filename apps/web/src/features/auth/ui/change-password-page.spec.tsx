@@ -1,15 +1,17 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, authClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { SessionProvider } from '../model/session-provider';
+import { RequireSession } from './require-session';
 import { ChangePasswordPage } from './change-password-page';
 import { LoginForm } from './login-form';
 
 const asked = { notice: null as string | null };
+const replace = vi.fn();
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace }),
   useSearchParams: () => new URLSearchParams(asked.notice === null ? '' : `notice=${asked.notice}`),
 }));
 
@@ -21,6 +23,7 @@ let auth: MockAdapter;
 beforeEach(() => {
   asked.notice = null;
   assign.mockClear();
+  replace.mockClear();
   vi.stubGlobal('location', { ...window.location, assign });
   api = new MockAdapter(apiClient);
   auth = new MockAdapter(authClient);
@@ -98,6 +101,72 @@ describe('changing one’s password', () => {
     expect(await screen.findByText('Les deux nouveaux mots de passe ne sont pas identiques.')).toBeTruthy();
     expect(api.history.post).toHaveLength(2);
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('leaving, while the API ends every session', () => {
+  /** The page behind the guard every page has: a session ended here sends to /login at once. */
+  async function openGuarded() {
+    renderWithProviders(
+      <SessionProvider>
+        <RequireSession>
+          <ChangePasswordPage />
+        </RequireSession>
+      </SessionProvider>,
+    );
+    await screen.findByLabelText('Mot de passe actuel');
+  }
+  /** Another request of the page, after the API ended the session: 401, and the renewal refused. */
+  const concurrent401 = async () => {
+    api.onGet('/me/access').reply(401, { statusCode: 401, message: 'x' });
+    // The first handler registered wins: the renewal's answer is replaced, not added.
+    auth.reset();
+    auth.onPost('refresh').reply(401, { statusCode: 401, message: 'x' });
+    auth.onPost('logout').reply(204);
+    await apiClient.get('/me/access').catch(() => undefined);
+    // Whatever the session does next is rendered, and the guard has had its say.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it('a request refused while the 204 is on its way does not end the session as expired — the sign-out says the password changed', async () => {
+    let answer: (value: [number]) => void = () => undefined;
+    api.onPost('/auth/change-password').reply(() => new Promise((resolve) => (answer = resolve)));
+    await openGuarded();
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+
+    await concurrent401();
+    expect(auth.history.post.filter((request) => request.url === 'refresh')).toHaveLength(1);
+    // Still the page: the guard did not send to /login as for an expired session.
+    expect(screen.getByLabelText('Mot de passe actuel')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+
+    answer([204]);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
+    expect(assign).toHaveBeenCalledTimes(1);
+    // The way out with its notice came first: anything the guard does after is the page leaving.
+    for (const order of replace.mock.invocationCallOrder) {
+      expect(order).toBeGreaterThan(assign.mock.invocationCallOrder[0]!);
+    }
+  });
+
+  it('with no answer at all, signs out all the same — and says the change could not be confirmed', async () => {
+    api.onPost('/auth/change-password').networkError();
+    await open();
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordUnsure'));
+  });
+
+  it('after a refusal, the session is the ordinary one again: a renewal refused later ends it as usual', async () => {
+    api.onPost('/auth/change-password').reply(401, { statusCode: 401, message: 'x' });
+    await openGuarded();
+    fill('faux', 'Nouveau-mot-2027!');
+    await screen.findByText('Mot de passe actuel incorrect.');
+
+    await concurrent401();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
   });
 });
 

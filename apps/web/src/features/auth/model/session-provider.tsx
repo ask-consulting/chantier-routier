@@ -8,7 +8,7 @@ import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
 
 /** What the sign-in screen may say after a sign-out: a closed list. */
-export const SIGN_OUT_NOTICES = ['passwordChanged'] as const;
+export const SIGN_OUT_NOTICES = ['passwordChanged', 'passwordUnsure'] as const;
 export type SignOutNotice = (typeof SIGN_OUT_NOTICES)[number];
 
 interface SessionContextValue {
@@ -27,6 +27,14 @@ interface SessionContextValue {
    * says next — a fixed word, never an address.
    */
   signOut: (options?: { notice?: SignOutNotice }) => Promise<void>;
+  /**
+   * The person is leaving — a password change ends every session at the API
+   * before it answers. From now on a renewal refused does not end the session
+   * here as « expired »: the sign-out that follows says what it was.
+   * `stay()` takes it back, after a refusal.
+   */
+  leave: () => void;
+  stay: () => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -50,6 +58,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   /** Deduplicates concurrent refreshes: five parallel 401s must renew once. */
   const inFlight = useRef<Promise<string | null> | null>(null);
+  /** Set while the person leaves: a refused renewal then changes nothing here. */
+  const leaving = useRef(false);
 
   const apply = useCallback((session: SessionResponse | null) => {
     setAccessToken(session?.accessToken ?? null, session?.expiresIn);
@@ -68,7 +78,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return session.accessToken;
       })
       .catch(() => {
-        apply(null);
+        // Leaving: the session ended at the API on purpose — kept here until
+        // the sign-out, which says why.
+        if (!leaving.current) {
+          apply(null);
+        }
         return null;
       })
       .finally(() => {
@@ -137,6 +151,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply, refresh],
   );
 
+  const leave = useCallback(() => {
+    leaving.current = true;
+  }, []);
+  const stay = useCallback(() => {
+    leaving.current = false;
+  }, []);
+
   const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
     // The sign-out carries the session's access token, so that the API ends
     // that session: one that ran out while the tab slept is renewed first
@@ -146,13 +167,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await refresh();
     }
     await authApi.signOut().catch(() => undefined);
-    apply(null);
+    // The way out first, then the session forgotten: the guard of the page
+    // must not send to /login without what the sign-in screen is to say.
     window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
+    apply(null);
   }, [apply, refresh]);
 
   return (
     <SessionContext.Provider
-      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut }}
+      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, leave, stay }}
     >
       {children}
     </SessionContext.Provider>

@@ -22,7 +22,7 @@ export function ChangePasswordPage() {
   const t = useTranslations('changePassword');
   const tNav = useTranslations('settingsNav');
   const tRules = useTranslations('form.errors.password');
-  const { signOut } = useSession();
+  const { signOut, leave, stay } = useSession();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -37,9 +37,21 @@ export function ChangePasswordPage() {
       return;
     }
     setPending(true);
+    // Leaving from now: the API ends every session before it answers, and a
+    // request of this page meeting that must not end it here as « expired ».
+    // A plain call, not a query mutation: the passwords never sit in a cache.
+    leave();
     try {
       await changePassword({ currentPassword: current, newPassword: next });
     } catch (error) {
+      if (!(error instanceof ApiError)) {
+        // No answer: the change may have gone through. Signed out all the
+        // same, and told to try the new password first.
+        await signOut({ notice: 'passwordUnsure' });
+        return;
+      }
+      // Refused: nothing changed, the session goes on.
+      stay();
       setPending(false);
       setNext('');
       setConfirmation('');

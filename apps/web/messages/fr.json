@@ -294,7 +294,8 @@
     "disabled": "Ce compte a été désactivé",
     "noSignUp": "Les comptes sont créés sur invitation. Contactez votre administrateur.",
     "notice": {
-      "passwordChanged": "Mot de passe changé. Connectez-vous avec le nouveau."
+      "passwordChanged": "Mot de passe changé. Connectez-vous avec le nouveau.",
+      "passwordUnsure": "Le changement de mot de passe n’a pas pu être confirmé. Essayez d’abord le nouveau mot de passe, puis l’ancien."
     }
   },
   "invitation": {
