@@ -55,6 +55,11 @@ const closed = new Set<string>();
 export function reopen(accountId: string): void {
   closed.delete(accountId);
 }
+
+/** Whether the account's data was just wiped, and nothing is to be written for it. */
+export function isClosed(accountId: string): boolean {
+  return closed.has(accountId);
+}
 const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
 /**

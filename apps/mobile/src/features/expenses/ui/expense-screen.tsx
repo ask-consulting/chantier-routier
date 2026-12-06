@@ -10,7 +10,7 @@ import { useAllows } from '@/features/session/use-permission';
 import { stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { discardPhoto } from '@/shared/lib/discard-photo';
+import { discardFile } from '@/shared/offline/photo-store';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -80,7 +80,7 @@ export function ExpenseScreen() {
     kept.current = photo?.uri ?? null;
   }, [photo]);
   // Leaving the form: the prepared photo goes too.
-  useEffect(() => () => discardPhoto(kept.current), []);
+  useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   const millimes = expenseAmountOf(amount);
@@ -116,7 +116,7 @@ export function ExpenseScreen() {
       }, ticket.signal);
     },
     onSuccess: (expense, target) => {
-      discardPhoto(photo?.uri);
+      if (photo) discardFile(photo.uri);
       setPhoto(null);
       uploaded.current = null;
       setSaved(expense);
@@ -144,7 +144,7 @@ export function ExpenseScreen() {
     setType(null);
     setLabel('');
     setSupplier('');
-    discardPhoto(photo?.uri);
+    if (photo) discardFile(photo.uri);
     setPhoto(null);
     uploaded.current = null;
     setLocked(null);
@@ -269,9 +269,9 @@ export function ExpenseScreen() {
                   prepared = await preparePhoto(taken);
                 } finally {
                   // The camera's original carries its EXIF: gone, prepared or not.
-                  discardPhoto(taken.uri);
+                  discardFile(taken.uri);
                 }
-                discardPhoto(photo?.uri);
+                if (photo) discardFile(photo.uri);
                 setPhoto(prepared);
               }
             }}

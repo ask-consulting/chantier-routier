@@ -122,6 +122,14 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             fileId = await uploadNotePhoto(next.worksiteId, { uri: photoUri(owner, next.key), name: `${next.key}.jpg` }, ticket.signal);
             await update(owner, next.key, (reception) => ({ ...reception, fileId }));
           }
+          // The photo took its time: the account may have been left, or the
+          // reception given up meanwhile. Neither is recorded.
+          if (current.current.accountId !== owner || !stillOpen(ticket)) {
+            break;
+          }
+          if (!current.current.receptions.some((reception) => reception.key === next.key)) {
+            continue;
+          }
           await recordDelivery(next.orderId, bodyOf({ ...next, fileId }), ticket.signal);
           forgetPhoto(owner, next.key);
           await update(owner, next.key, () => null);
