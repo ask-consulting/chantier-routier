@@ -4,20 +4,20 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can } from '@/features/auth';
+import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, taskOptions, WorksiteExpenses } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,
   WorksiteMembers,
   currentPhaseIndex,
 } from '@/features/my-worksites';
-import { WorksitePlanning } from '@/features/planning';
+import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
@@ -182,7 +182,7 @@ export function NewExpenseScreen() {
         // On this worksite: a right to record on another one does not open the form here.
         <Allowed permission={Permission.EXPENSE_RECORD} worksiteId={worksite.id}>
           <Section title={t('newExpense')} name={worksite.name}>
-            <ExpenseForm worksiteId={worksite.id} worksiteName={worksite.name} />
+            <ExpenseFormOnPlan worksiteId={worksite.id} worksiteName={worksite.name} />
           </Section>
         </Allowed>
       )}
@@ -190,19 +190,35 @@ export function NewExpenseScreen() {
   );
 }
 
-/** The current worksite's expenses: the list, cancelling one, its receipt. */
+/**
+ * The form, with the worksite's tasks to book on — read here, where the two
+ * features meet (planning and expenses do not import each other). The plan
+ * not read yet, or not readable: the form still works, on the general costs.
+ */
+function ExpenseFormOnPlan({ worksiteId, worksiteName }: { worksiteId: string; worksiteName: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <ExpenseForm worksiteId={worksiteId} worksiteName={worksiteName} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
+/**
+ * The current worksite's expenses. One who reads them sees them all — cancel,
+ * receipt; one who only records sees their own (« Mes dépenses »).
+ */
 export function ExpensesScreen() {
+  return <CurrentWorksite>{(worksite) => <WorksiteExpensesFor worksite={worksite} />}</CurrentWorksite>;
+}
+
+function WorksiteExpensesFor({ worksite }: { worksite: { id: string; name: string } }) {
   const t = useTranslations('worksiteNav');
+  const reads = usePermission(Permission.EXPENSE_READ, worksite.id);
+  const records = usePermission(Permission.EXPENSE_RECORD, worksite.id);
+  if (!reads && !records) {
+    return <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />;
+  }
   return (
-    <Allowed permission={Permission.EXPENSE_READ}>
-      <CurrentWorksite>
-        {(worksite) => (
-          <Section title={t('expenses')} name={worksite.name}>
-            <WorksiteExpenses worksiteId={worksite.id} />
-          </Section>
-        )}
-      </CurrentWorksite>
-    </Allowed>
+    <Section title={t(reads ? 'expenses' : 'myExpenses')} name={worksite.name}>
+      <WorksiteExpenses worksiteId={worksite.id} mine={!reads} />
+    </Section>
   );
 }
 

@@ -1,8 +1,20 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FileKind, IStoredFile } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
-import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, FileStore } from '../domain/file.ports';
+import {
+  BLOB_STORE,
+  BlobStore,
+  CLAIMED_FILE_KINDS,
+  ClaimedFileKind,
+  FILE_REPOSITORY,
+  FileRepositoryPort,
+  FileStore,
+  UNCLAIMED_FILE_GRACE_DAYS,
+} from '../domain/file.ports';
+
+/** At most this many per kind and per run: a backlog clears over a few days, never in one long run. */
+export const PURGE_BATCH = 500;
 
 /**
  * What other modules may ask of the files — through `FILE_STORE`, without
@@ -11,6 +23,7 @@ import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, FileStore }
  */
 @Injectable()
 export class FileStoreService implements FileStore {
+  private readonly logger = new Logger(FileStoreService.name);
   private readonly ttlSeconds: number;
 
   constructor(
@@ -34,5 +47,44 @@ export class FileStoreService implements FileStore {
       url: await this.blobs.signedUrl(record.storageKey, this.ttlSeconds, record.contentType),
       expiresAt: new Date(Date.now() + this.ttlSeconds * 1000).toISOString(),
     };
+  }
+
+  async purgeUnclaimed(): Promise<number> {
+    // The clock read here, never given: the grace cannot be shortened.
+    const before = new Date(Date.now() - UNCLAIMED_FILE_GRACE_DAYS * 86_400_000);
+    let removed = 0;
+    let kept = 0;
+    for (const kind of CLAIMED_FILE_KINDS) {
+      for (const file of await this.files.findUnclaimed(kind, before, PURGE_BATCH)) {
+        // The row first, on condition: if an expense claimed it meanwhile, its bytes stay.
+        if (!(await this.deleted(file.id, kind))) {
+          continue;
+        }
+        removed += 1;
+        try {
+          await this.blobs.delete(file.storageKey);
+        } catch {
+          kept += 1;
+        }
+      }
+    }
+    if (kept > 0) {
+      // By count only: a key names a company and a file.
+      this.logger.warn(`${kept} stored object(s) of removed files could not be deleted`);
+    }
+    return removed;
+  }
+
+  /**
+   * The row removed, or kept: claimed meanwhile, or refused by the database —
+   * an expense taking it at that very moment meets the foreign key. Kept, it
+   * is tried again tomorrow; the purge goes on with the others.
+   */
+  private async deleted(id: string, kind: ClaimedFileKind): Promise<boolean> {
+    try {
+      return await this.files.deleteIfUnclaimed(id, kind);
+    } catch {
+      return false;
+    }
   }
 }

@@ -158,6 +158,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Switching, from now: no password change starts under this account,
       // to land under the next one.
       switching.current = true;
+      // What was under way for this account stops before the switch is even
+      // asked: nothing started here may land once the next account is in
+      // place. A switch refused leaves a fresh signal, for what comes next.
+      ending.current.abort();
+      ending.current = new AbortController();
       let session: SessionResponse;
       try {
         try {
@@ -175,9 +180,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         switching.current = false;
         throw error;
       }
-      // What was under way for this account stops before the next one is in place.
-      ending.current.abort();
-      ending.current = new AbortController();
       apply(session);
       // A full load: nothing of the other company's data stays in memory.
       window.location.assign('/');
