@@ -97,6 +97,7 @@
     "laborCost": "Main-d’œuvre",
     "expensesCost": "Dépenses",
     "equipmentCost": "Matériel",
+    "purchasesCost": "Achats reçus",
     "actualCost": "Coût total",
     "openWorksite": "Ouvrir le chantier {name}",
     "noClient": "Sans client",
