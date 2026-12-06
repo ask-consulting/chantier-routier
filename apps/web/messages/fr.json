@@ -1354,6 +1354,7 @@
     "importColumn": "Colonne",
     "importProblem": "Problème",
     "importPricesIgnored": "Les prix du fichier sont ignorés : vous ne voyez pas les prix de ce chantier. Les articles seront ajoutés avec un prix à saisir.",
+    "importCleaned": "{count, plural, one {# cellule nettoyée} other {# cellules nettoyées}} : les retours à la ligne sont devenus des espaces, et les marques invisibles ont été retirées.",
     "importInvalid": "Valeur invalide.",
     "importError": "L'import a échoué. Réessayez.",
     "imported": "{count, plural, one {# article importé.} other {# articles importés.}}",

@@ -18,6 +18,24 @@ const rows = (...values: (string | number | ImportCell | null)[][]): ImportRow[]
 const HEADER = ['N°', 'Désignation', 'Unité', 'Quantité', 'P.U.'];
 
 describe('planContractImport', () => {
+  it('cleans the texts of the file rather than refusing it, and counts the cells cleaned', () => {
+    const RLM = String.fromCodePoint(0x200f);
+    const plan = planContractImport(
+      rows(HEADER, [`3.1${RLM}`, 'Grave concassée\n0/31,5', 'm3', 10, 1], ['3.2', `${RLM}طبقة أساس${RLM}`, 'm2', 5, 1], ['3.3', '  Enrobé   BB ', ' t ', 2, 1]),
+      new Set(),
+      true,
+    );
+
+    expect(plan.problems).toEqual([]);
+    expect(plan.lines.map(({ number, label, unit }) => ({ number, label, unit }))).toEqual([
+      { number: '3.1', label: 'Grave concassée 0/31,5', unit: 'm3' },
+      { number: '3.2', label: 'طبقة أساس', unit: 'm2' },
+      { number: '3.3', label: 'Enrobé BB', unit: 't' },
+    ]);
+    // The number and the label of the first row, the label of the second: spaces alone do not count.
+    expect(plan.cleanedCells).toBe(3);
+  });
+
   it('finds the header under a title, and reads each line into an item', () => {
     const plan = planContractImport(
       rows(['Bordereau des prix — lot 2'], HEADER, ['3.2.1', 'Grave concassée', 'm3', 1850, 42.5], ['3.10', 'Enrobé', 't', '1 234,5', '٤٢']),
