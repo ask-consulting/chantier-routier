@@ -3,7 +3,7 @@ import type { IJournalDay, IJournalDaySummary, IJournalWeatherUpdate } from '@ch
 
 /** The journal endpoints, and the only place they live. Plain functions; the hooks are in `journal.queries.ts`. */
 
-/** The days of a span (31 at most), empty ones included, the latest first. */
+/** The days of a span (`JOURNAL_RANGE_MAX_DAYS` at most), empty ones included, the latest first. */
 export function fetchJournalDays(worksiteId: string, span: { from: string; to: string }): Promise<IJournalDaySummary[]> {
   const query = new URLSearchParams(span).toString();
   return apiFetch<IJournalDaySummary[]>(`/worksites/${encodeURIComponent(worksiteId)}/journal?${query}`);
