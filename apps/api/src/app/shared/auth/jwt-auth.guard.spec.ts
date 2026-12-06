@@ -69,9 +69,13 @@ describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
   let standing: IAccountStanding;
   let grants: AccessGrants & { standingOf: ReturnType<typeof vi.fn> };
+  let live: Set<string>;
+  let sessions: { isLive: ReturnType<typeof vi.fn<(sessionId: string) => Promise<boolean>>> };
 
   beforeEach(() => {
     tenant = new TenantContext();
+    live = new Set(['5d1c2b8e-6a0f-4f7e-9b1a-0c2d3e4f5a6b']);
+    sessions = { isLive: vi.fn(async (sid: string) => live.has(sid)) };
     standing = { active: true, grant: GRANT, external: false, externalRole: null };
     grants = {
       // Reads the tenant it is called under, as the Prisma extension would.
@@ -86,6 +90,7 @@ describe('JwtAuthGuard', () => {
       tenant,
       grants,
       configFor({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } }),
+      sessions,
     );
   });
 
@@ -102,6 +107,33 @@ describe('JwtAuthGuard', () => {
       grant: GRANT,
       external: false, externalRole: null,
     });
+  });
+
+  it('lets a token of a live session through, and names the session', async () => {
+    const sid = '5d1c2b8e-6a0f-4f7e-9b1a-0c2d3e4f5a6b';
+    const { token } = await issuer.issueAccessToken({ ...CLAIMS, sid } as typeof CLAIMS);
+    const request = withAuthorization(`Bearer ${token}`);
+    await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
+    expect(request[AUTH_USER_KEY]?.sessionId).toBe(sid);
+    expect(sessions.isLive).toHaveBeenCalledWith(sid);
+  });
+
+  it('refuses at once a token whose session ended — with the message of any bad token', async () => {
+    const sid = '5d1c2b8e-6a0f-4f7e-9b1a-0c2d3e4f5a6b';
+    const { token } = await issuer.issueAccessToken({ ...CLAIMS, sid } as typeof CLAIMS);
+    live.clear();
+    await expect(guard.canActivate(contextFor(withAuthorization(`Bearer ${token}`)))).rejects.toThrow('Invalid or expired access token');
+    // A session id that is not a string is no session.
+    const { token: odd } = await issuer.issueAccessToken({ ...CLAIMS, sid: 42 } as unknown as typeof CLAIMS);
+    await expect(guard.canActivate(contextFor(withAuthorization(`Bearer ${odd}`)))).rejects.toThrow('Invalid or expired access token');
+  });
+
+  it('accepts a token issued before sessions were named — nobody is cut off by the deployment', async () => {
+    const { token } = await issuer.issueAccessToken(CLAIMS);
+    const request = withAuthorization(`Bearer ${token}`);
+    await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
+    expect(sessions.isLive).not.toHaveBeenCalled();
+    expect(request[AUTH_USER_KEY]).not.toHaveProperty('sessionId');
   });
 
   it('refuses a deactivated account with a 401, valid token or not — on any route, permission or none', async () => {

@@ -1,10 +1,11 @@
 import type { Transaction } from '@shared/auth';
 import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@chantia/shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Invitation } from '../domain/entities/invitation.entity';
 import { Organization } from '../domain/entities/organization.entity';
-import { RefreshToken } from '../domain/entities/refresh-token.entity';
+import { RefreshToken, ROTATION_GRACE_MS } from '../domain/entities/refresh-token.entity';
 import { User } from '../domain/entities/user.entity';
 import { InvitationRepositoryPort } from '../domain/ports/invitation-repository.port';
 import { PasswordHasherPort } from '../domain/ports/password-hasher.port';
@@ -231,6 +232,14 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     for (const [id, token] of this.rows) {
       if (token.userId === userId && !token.isRevoked()) {
         this.rows.set(id, token.revoke(null, at));
+      }
+    }
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    for (const [id, token] of this.rows) {
+      if (token.sessionId === sessionId && !token.isRevoked()) {
+        this.rows.set(id, token.revoke());
       }
     }
   }
@@ -625,9 +634,17 @@ describe('rotating a session', () => {
    * would already have moved to the replacement. We cannot know which of the
    * two callers is the thief, so both lose every session.
    */
+  /** Past the grace two tabs renewing together get. */
+  const later = () => vi.setSystemTime(Date.now() + ROTATION_GRACE_MS + 1_000);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('revokes the whole family when a retired token comes back', async () => {
     const first = await signIn();
     await h.refresh.execute(new RefreshSessionCommand(first, null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    later();
 
     await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(
       InvalidRefreshTokenException,
@@ -639,6 +656,8 @@ describe('rotating a session', () => {
   it('locks out the thief and the victim alike', async () => {
     const first = await signIn();
     const honest = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    later();
 
     await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow();
 
@@ -646,6 +665,34 @@ describe('rotating a session', () => {
     await expect(
       h.refresh.execute(new RefreshSessionCommand(honest.refreshToken, null)),
     ).rejects.toThrow(InvalidRefreshTokenException);
+  });
+
+  it('takes a token rotated just now, presented again, for a late tab — a 401, nothing else ends', async () => {
+    const first = await signIn();
+    const honest = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + ROTATION_GRACE_MS - 1_000);
+
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    await expect(h.refresh.execute(new RefreshSessionCommand(honest.refreshToken, null))).resolves.toBeDefined();
+    // Said, by ids only — never the token.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/within the grace: account user-1, session /));
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain(first);
+    warn.mockRestore();
+  });
+
+  it('takes a token ended without a successor (signed out, « Mes appareils ») for what it is — over, not stolen', async () => {
+    const kept = await signIn();
+    const ended = await signIn();
+    const stored = (await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(ended)))!;
+    await h.refreshTokens.revokeSession(stored.sessionId);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    later();
+
+    await expect(h.refresh.execute(new RefreshSessionCommand(ended, null))).rejects.toThrow(InvalidRefreshTokenException);
+    // The person's other session stands.
+    await expect(h.refresh.execute(new RefreshSessionCommand(kept, null))).resolves.toBeDefined();
   });
 
   /**
@@ -976,6 +1023,8 @@ describe('switching to another of one’s accounts (PR 2b)', () => {
   it('refuses a refresh token that is not this session’s, or already used', async () => {
     const { refreshToken } = await twoCompanies();
     await h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', refreshToken, null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + ROTATION_GRACE_MS + 1_000);
 
     // Used once already: switching again with it is a reuse — every session of A ends, as on /auth/refresh.
     await h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, null));
@@ -987,6 +1036,7 @@ describe('switching to another of one’s accounts (PR 2b)', () => {
     await expect(h.switchAccount.execute(new SwitchAccountCommand('user-1', 'user-at-b', 'forged', null))).rejects.toBeInstanceOf(
       InvalidRefreshTokenException,
     );
+    vi.useRealTimers();
   });
 });
 

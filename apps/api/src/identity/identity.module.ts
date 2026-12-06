@@ -9,6 +9,10 @@ import { ResendInvitationHandler } from './application/commands/resend-invitatio
 import { AcceptInvitationWithExistingAccountHandler } from './application/commands/accept-invitation-with-existing-account.handler';
 import { SwitchAccountHandler } from './application/commands/switch-account.handler';
 import { GetMyAccountsHandler } from './application/queries/get-my-accounts.handler';
+import { GetMySessionsHandler } from './application/queries/get-my-sessions.handler';
+import { RevokeOtherSessionsHandler, RevokeSessionHandler } from './application/commands/revoke-session.handler';
+import { SESSIONS_PORT } from './domain/ports/sessions.port';
+import { SessionsRepository } from './infrastructure/sessions/sessions.repository';
 import { CancelInvitationHandler } from './application/commands/cancel-invitation.handler';
 import { UpdatePreferencesHandler } from './application/commands/update-preferences.handler';
 import { DeleteUserHandler } from './application/commands/delete-user.handler';
@@ -60,6 +64,8 @@ import {
 
 const CommandHandlers = [
   RegisterHandler,
+  RevokeSessionHandler,
+  RevokeOtherSessionsHandler,
   LoginHandler,
   DemoLoginHandler,
   RefreshSessionHandler,
@@ -92,6 +98,7 @@ const QueryHandlers = [
   GetUserByIdHandler,
   GetInvitationHandler,
   GetMyAccountsHandler,
+  GetMySessionsHandler,
   GetInvitationsHandler,
   GetOrganizationHandler,
   GetAssistantHistoryHandler,
@@ -101,6 +108,7 @@ const Adapters = [
   { provide: USER_REPOSITORY_PORT, useClass: UserRepository },
   { provide: ORGANIZATION_REPOSITORY_PORT, useClass: OrganizationRepository },
   { provide: REFRESH_TOKEN_REPOSITORY_PORT, useClass: RefreshTokenRepository },
+  { provide: SESSIONS_PORT, useClass: SessionsRepository },
   { provide: INVITATION_REPOSITORY_PORT, useClass: InvitationRepository },
   { provide: ASSISTANT_CONSENT_REPOSITORY_PORT, useClass: AssistantConsentRepository },
   { provide: PASSWORD_HASHER_PORT, useClass: ScryptPasswordHasher },
