@@ -72,6 +72,8 @@ describe('a queued expense', () => {
     expect(outcomeOf(new ApiError(403, 'x'), 0)).toEqual({ kind: 'refused', reason: 'expense.errors.notYours' });
     // Its receipt's file refused (purged while the phone was late): sent again from the phone.
     expect(outcomeOf(new ApiError(400, 'x', [{ field: 'receiptFileId', code: 'form.errors.invalid', message: 'x' }]), 0)).toEqual({ kind: 'resendReceipt' });
+    // A receipt taken is another expense's file: answered after the key, nothing recorded under it.
+    expect(outcomeOf(new ApiError(409, 'x', [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken', message: 'x' }]), 0)).toEqual({ kind: 'resendReceipt' });
   });
 
   it('tries an error of the app itself a few times, then says it: never retried without end', () => {

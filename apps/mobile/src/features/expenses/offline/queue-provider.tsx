@@ -143,8 +143,9 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             if (outcome.kind === 'retry') {
               return later;
             }
-            // Its receipt's file refused — purged while the phone was late:
-            // sent again from the phone on the next send, a few times, not
+            // Its receipt's file refused — purged while the phone was late, or
+            // held as another expense's (409, answered after the key: nothing
+            // recorded under it): sent again from the phone on the next send, a few times, not
             // without end. Gone from the phone, the person chooses (photoLost).
             const resent = (expense.resent ?? 0) + 1;
             if (!expense.withPhoto || resent >= LOCAL_ERROR_TRIES) {

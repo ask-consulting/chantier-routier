@@ -1,4 +1,4 @@
-import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense } from '@chantia/shared';
+import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense, EXPENSE_ERRORS } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { EXPENSE_REFUSALS, expenseError } from '../model/expense';
@@ -119,7 +119,8 @@ export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'resendR
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
  * sent again later; a 401 — kept for the same account; its receipt's file
- * refused (purged while the phone was late, say) — sent again from the phone;
+ * refused (purged while the phone was late, say) or taken by another expense —
+ * sent again from the phone;
  * any other refusal — said on the row, and not sent again. An error of the app itself would fail the
  * same way each time: tried `LOCAL_ERROR_TRIES` times, then said.
  */
@@ -136,7 +137,14 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   if (error.status === 401) {
     return { kind: 'session' };
   }
-  if (error.status === 400 && (error.fields ?? []).some((field) => field.field === 'receiptFileId')) {
+  // The API answers a known key before it looks at the receipt
+  // (expense.handlers.ts): a receipt taken is another expense's file, nothing
+  // recorded under this key — sent again, like a file it no longer has.
+  const fields = error.fields ?? [];
+  if (
+    (error.status === 400 && fields.some((field) => field.field === 'receiptFileId')) ||
+    (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken))
+  ) {
     return { kind: 'resendReceipt' };
   }
   return { kind: 'refused', reason: expenseError(error) };
