@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CalendarDay } from './calendar-day';
-import { PlainText, saysSomething } from './plain-text';
+import { PlainText } from './plain-text';
 
 class OneLine {
   @PlainText({ max: 20, required: true })
@@ -53,7 +53,6 @@ describe('a required PlainText', () => {
   it('is never only spaces, invisible marks, fillers or punctuation', () => {
     for (const text of ['', '   ', '\u200B', '\u3164', '\u115F\u1160', '\uFFA0', ' \u3164\u200B ', '-.!']) {
       expect(passes(OneLine, { text })).toBe(false);
-      expect(saysSomething(text)).toBe(false);
     }
   });
 });

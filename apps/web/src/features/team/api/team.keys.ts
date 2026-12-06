@@ -5,6 +5,8 @@
 export const attendanceKeys = {
   all: ['attendance'] as const,
   day: (worksiteId: string, date: string) => [...attendanceKeys.all, worksiteId, date] as const,
+  workerMonth: (worksiteId: string, workerId: string, month: string) =>
+    [...attendanceKeys.all, worksiteId, 'worker', workerId, month] as const,
 };
 
 export const memberKeys = {
