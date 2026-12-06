@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { changePassword } from '../api/auth.api';
-import { MIN_PASSWORD_LENGTH } from '../model/use-invitation-form';
+import { CHANGE_PASSWORD_ERRORS, DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
 import { useSession } from '../model/session-provider';
 
 /** What went wrong, as message keys: the screen's own, or one password rule the API names. */
@@ -59,6 +59,12 @@ export function ChangePasswordPage() {
         await signOut({ notice: 'passwordUnsure' });
         return;
       }
+      if (error.status === 401) {
+        // Not a wrong password (that is a 400 on its field): the session itself
+        // is over. It ends here too — nothing was changed, nothing to say.
+        await signOut();
+        return;
+      }
       // Refused: nothing changed, the session goes on.
       stay(ticket);
       submitting.current = false;
@@ -77,10 +83,11 @@ export function ChangePasswordPage() {
       <h1 className="text-2xl font-semibold tracking-tight">{tNav('entry.password')}</h1>
       <Card>
         <CardBody>
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          {/* POST, should the script ever not run: the passwords never go into the address. */}
+          <form method="post" onSubmit={submit} className="flex flex-col gap-4">
             <Alert tone="signal">{t('everywhere')}</Alert>
             {failure && (
-              <Alert tone="danger">{'rule' in failure ? tRules(failure.rule, { min: MIN_PASSWORD_LENGTH }) : t(failure.key)}</Alert>
+              <Alert tone="danger">{'rule' in failure ? tRules(failure.rule, { min: DEFAULT_MIN_PASSWORD_LENGTH }) : t(failure.key)}</Alert>
             )}
             <Field
               label={t('current')}
@@ -97,7 +104,7 @@ export function ChangePasswordPage() {
               name="new-password"
               autoComplete="new-password"
               required
-              hint={t('rules', { min: MIN_PASSWORD_LENGTH })}
+              hint={t('rules', { min: DEFAULT_MIN_PASSWORD_LENGTH })}
               value={next}
               onChange={(event) => setNext(event.target.value)}
             />
@@ -124,13 +131,15 @@ function failureOf(error: unknown): Failure {
   if (!(error instanceof ApiError)) {
     return { key: 'failed' };
   }
-  if (error.status === 401) {
-    return { key: 'currentWrong' };
-  }
   if (error.status === 429) {
     return { key: 'tooMany' };
   }
+  const codes = error.fields?.map((field) => field.code) ?? [];
+  // The current password does not match: the form's error, on its field.
+  if (codes.includes(CHANGE_PASSWORD_ERRORS.currentPasswordWrong)) {
+    return { key: 'currentWrong' };
+  }
   // `form.errors.password.minLength`: the rule is the last segment.
-  const rule = error.fields?.map((field) => field.code).find((code) => code.startsWith('form.errors.password.'));
+  const rule = codes.find((code) => code.startsWith('form.errors.password.'));
   return rule ? { rule: rule.slice('form.errors.password.'.length) } : { key: 'failed' };
 }

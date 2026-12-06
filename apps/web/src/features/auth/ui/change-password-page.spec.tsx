@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHANGE_PASSWORD_ERRORS } from '@chantia/shared';
 import { apiClient, authClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { SessionProvider, useSession } from '../model/session-provider';
@@ -75,13 +76,28 @@ describe('changing one’s password', () => {
   });
 
   it('says a wrong current password as such — no renewal, no sign-out', async () => {
-    api.onPost('/auth/change-password').reply(401, { statusCode: 401, message: 'x' });
+    api.onPost('/auth/change-password').reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'currentPassword', code: CHANGE_PASSWORD_ERRORS.currentPasswordWrong, message: 'x' }] });
     await open();
     fill('faux', 'Nouveau-mot-2027!');
 
     expect(await screen.findByText('Mot de passe actuel incorrect.')).toBeTruthy();
     expect(auth.history.post.map((request) => request.url)).toEqual(['refresh']);
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('takes a 401 for what it is — the session over — and ends it here, with nothing said of a password', async () => {
+    api.onPost('/auth/change-password').reply(401, { statusCode: 401, message: 'x' });
+    await open();
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(screen.queryByText('Mot de passe actuel incorrect.')).toBeNull();
+  });
+
+  it('is sent as a POST form: should the script not run, nothing typed goes into the address', async () => {
+    await open();
+    const form = screen.getByRole('button', { name: 'Changer le mot de passe et me déconnecter partout' }).closest('form')!;
+    expect(form.getAttribute('method')).toBe('post');
   });
 
   it('has its own words for too many tries, for a rule the API names, and for two different new passwords', async () => {
@@ -161,7 +177,7 @@ describe('leaving, while the API ends every session', () => {
   });
 
   it('after a refusal, the session is the ordinary one again: a renewal refused later ends it as usual', async () => {
-    api.onPost('/auth/change-password').reply(401, { statusCode: 401, message: 'x' });
+    api.onPost('/auth/change-password').reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'currentPassword', code: CHANGE_PASSWORD_ERRORS.currentPasswordWrong, message: 'x' }] });
     await openGuarded();
     fill('faux', 'Nouveau-mot-2027!');
     await screen.findByText('Mot de passe actuel incorrect.');
