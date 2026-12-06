@@ -1,10 +1,12 @@
-import { Controller, Get, Param } from '@nestjs/common';
-import { QueryBus } from '@nestjs/cqrs';
+import { Body, Controller, Get, Param, Put } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAccessGrant, IWorksiteFigures, IWorksiteFinances, Permission } from '@chantia/shared';
-import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { IAccessGrant, ITaskFinance, IWorksiteFigures, IWorksiteFinances, Permission } from '@chantia/shared';
+import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { GetWorksiteFiguresQuery, GetWorksiteFinancesQuery } from '../application/cost-figures.handlers';
+import { GetTaskFinancesQuery, SetTaskBudgetCommand } from '../application/task-budget.handlers';
+import { TaskBudgetUpdateDto } from './cost-report.dto';
 
 /**
  * The cost of a worksite, docs/20: two reads that never share a response.
@@ -14,7 +16,10 @@ import { GetWorksiteFiguresQuery, GetWorksiteFinancesQuery } from '../applicatio
 @ApiBearerAuth()
 @Controller()
 export class CostReportController {
-  constructor(private readonly queryBus: QueryBus) {}
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {}
 
   @Get('worksites/:worksiteId/figures')
   @RequirePermissions(Permission.WORKSITE_READ)
@@ -34,5 +39,31 @@ export class CostReportController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   finances(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('external') external: boolean): Promise<IWorksiteFinances> {
     return this.queryBus.execute(new GetWorksiteFinancesQuery(worksiteId, external));
+  }
+
+  @Get('worksites/:worksiteId/finances/tasks')
+  @RequirePermissions(Permission.WORKSITE_READ, Permission.BUDGET_READ)
+  @ApiOperation({ summary: 'Budget against cost, line by line of the planning, then the unassigned line' })
+  @ApiResponse({ status: 403, description: 'Without `budget:read` on the worksite; an outside party, always' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  taskFinances(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('external') external: boolean): Promise<ITaskFinance[]> {
+    return this.queryBus.execute(new GetTaskFinancesQuery(worksiteId, external));
+  }
+
+  @Put('worksite-tasks/:taskId/budget')
+  @WorksiteOf('worksiteTask', 'taskId')
+  @RequirePermissions(Permission.BUDGET_MANAGE)
+  @ApiOperation({ summary: 'Enter a task’s budget, by post, on the version read' })
+  @ApiResponse({ status: 403, description: 'Without `budget:manage` on the task’s worksite; an outside party, always' })
+  @ApiResponse({ status: 404, description: 'Unknown task, another tenant’s, or out of the caller’s scope' })
+  @ApiResponse({ status: 409, description: '`costs.errors.budgetChanged`: changed since it was read' })
+  setBudget(
+    @Param('taskId', UuidPipe) taskId: string,
+    @Body() dto: TaskBudgetUpdateDto,
+    @CurrentUser() caller: AuthenticatedUser,
+  ): Promise<ITaskFinance> {
+    return this.commandBus.execute(
+      new SetTaskBudgetCommand(taskId, { ...dto.posts }, dto.version, { id: caller.id, organizationId: caller.organizationId, external: caller.external }),
+    );
   }
 }

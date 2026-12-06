@@ -7,12 +7,13 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
+import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
 import { COST_FINANCES_PORT } from '../../src/app/cost-report/domain/cost-finances.port';
 import { CostFinancesRepository } from '../../src/app/cost-report/infrastructure/cost-finances.repository';
+import { TASK_BUDGET_HANDLERS } from '../../src/app/cost-report/application/task-budget.handlers';
 import { CostFiguresRepository } from '../../src/app/cost-report/infrastructure/cost-figures.repository';
 import { CostReportController } from '../../src/app/cost-report/presentation/cost-report.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
@@ -56,6 +57,7 @@ describe('the figures of a worksite, through HTTP', () => {
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ...COST_REPORT_HANDLERS,
+        ...TASK_BUDGET_HANDLERS,
       ],
     })
     class HttpModule implements NestModule {
@@ -167,6 +169,7 @@ describe('the figures of a worksite, through HTTP', () => {
       second,
       token,
       gravelId: gravel.id,
+      baseTaskId: base.id,
       admin: await token(userId, UserRole.ADMIN),
       reader: await holding(1, []),
       planner: await holding(2, [Permission.PLAN_READ]),
@@ -176,6 +179,12 @@ describe('the figures of a worksite, through HTTP', () => {
     };
   }
 
+  const put = (token: string, taskId: string, payload: unknown) =>
+    app.inject({ method: 'PUT', url: `/worksite-tasks/${taskId}/budget`, headers: { authorization: `Bearer ${token}` }, payload: payload as object });
+  const budget = (over: Partial<Record<CostPost, number | null>>, version: number) => ({
+    posts: { labor: null, materials: null, equipment: null, subcontracting: null, other: null, ...over },
+    version,
+  });
   const get = (token: string, worksiteId: string, read = 'figures') =>
     app.inject({ method: 'GET', url: `/worksites/${worksiteId}/${read}`, headers: { authorization: `Bearer ${token}` } });
 
@@ -347,6 +356,65 @@ describe('the figures of a worksite, through HTTP', () => {
     it('keeps the money out of the figures for the same caller', async () => {
       const c = await aCompany();
       expect(moneyKeysIn((await get(c.treasurer, c.first.id)).json())).toEqual([]);
+    });
+  });
+
+  describe('the budget by task', () => {
+    it('enters a budget on the version read, refuses a stale one with 409, and makes the worksite’s budget their sum', async () => {
+      const c = await aCompany();
+      const first = await put(c.admin, c.baseTaskId, budget({ labor: 500_000, materials: 1_575_000 }, 0));
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toMatchObject({ taskId: c.baseTaskId, budget: 2_075_000, version: 1 });
+      // Somebody else saved meanwhile: the version read is stale.
+      const stale = await put(c.admin, c.baseTaskId, budget({ labor: 1 }, 0));
+      expect(stale.statusCode).toBe(409);
+      expect(JSON.stringify(stale.json())).toContain(COST_ERRORS.budgetChanged);
+      expect((await put(c.admin, c.baseTaskId, budget({ labor: 600_000, materials: 1_575_000 }, 1))).json()).toMatchObject({ budget: 2_175_000, version: 2 });
+      // And a stale version on an existing budget: refused, nothing written.
+      expect((await put(c.admin, c.baseTaskId, budget({ labor: 1 }, 1))).statusCode).toBe(409);
+
+      const finances = (await get(c.treasurer, c.first.id, 'finances')).json() as IWorksiteFinances;
+      // No longer the single 900 000 000: the tasks' sum, post by post.
+      expect(finances.budget).toBe(2_175_000);
+      expect(finances.posts.find((line) => line.post === CostPost.LABOR)!.budget).toBe(600_000);
+    });
+
+    it('lists the lines: the task with its own days, the unassigned line with the worksite’s materials', async () => {
+      const c = await aCompany();
+      const response = await get(c.treasurer, c.first.id, 'finances/tasks');
+      expect(response.statusCode).toBe(200);
+      const lines = response.json() as ITaskFinance[];
+      const base = lines.find((line) => line.taskId === c.baseTaskId)!;
+      expect(base.posts.find((line) => line.post === CostPost.LABOR)!.costToDate).toBe(60_000);
+      expect(base.posts.find((line) => line.post === CostPost.MATERIALS)!.costToDate).toBe(0);
+      const rest = lines.at(-1)!;
+      expect(rest).toMatchObject({ taskId: null, label: null });
+      expect(rest.posts.find((line) => line.post === CostPost.MATERIALS)!.costToDate).toBe(1_890_000);
+      const finances = (await get(c.treasurer, c.first.id, 'finances')).json() as IWorksiteFinances;
+      expect(lines.filter((line) => line.parentId === null).reduce((sum, line) => sum + line.costToDate, 0)).toBe(finances.costToDate);
+    });
+
+    it('refuses the lines without budget:read, and a budget without budget:manage — 403; another company’s task, 404', async () => {
+      const c = await aCompany();
+      expect((await get(c.planner, c.first.id, 'finances/tasks')).statusCode).toBe(403);
+      expect((await put(c.treasurer, c.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(403);
+      const theirs = await aCompany();
+      expect((await put(c.admin, theirs.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(404);
+      expect((await get(c.admin, theirs.first.id, 'finances/tasks')).statusCode).toBe(404);
+      expect(await h.base.taskBudget.count({ where: { taskId: { in: [c.baseTaskId, theirs.baseTaskId] } } })).toBe(0);
+    });
+
+    it('wants every post, each whole and not negative', async () => {
+      const c = await aCompany();
+      for (const payload of [
+        { posts: { labor: 1 }, version: 0 },
+        budget({ labor: -1 }, 0),
+        budget({ labor: 1.5 }, 0),
+        budget({ labor: 1 }, -1),
+        { ...budget({}, 0), extra: true },
+      ]) {
+        expect((await put(c.admin, c.baseTaskId, payload)).statusCode).toBe(400);
+      }
     });
   });
 });

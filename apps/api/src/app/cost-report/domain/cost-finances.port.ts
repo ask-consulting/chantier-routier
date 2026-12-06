@@ -1,9 +1,22 @@
-import type { WorksiteFinanceInputs } from '@chantia/shared';
+import type { CostPost, WorksiteFinanceInputs } from '@chantia/shared';
 
 /** The sources of a worksite's money (docs/20), scoped to the caller's company by the tenant filter. */
 export interface CostFinancesPort {
   /** Everything but the day and the progress, which the handler works out. */
   inputs(worksiteId: string): Promise<Omit<WorksiteFinanceInputs, 'today' | 'progress' | 'gaps'>>;
+  /** The worksite of a task of the caller's company, or `null`. */
+  worksiteOfTask(taskId: string): Promise<string | null>;
+  /**
+   * Writes a task's budget at `version`, the one read: 0 for a task with none
+   * yet. `changed` when it is no longer that one.
+   */
+  saveBudget(
+    organizationId: string,
+    taskId: string,
+    posts: Record<CostPost, number | null>,
+    version: number,
+    byId: string,
+  ): Promise<'done' | 'changed'>;
 }
 
 export const COST_FINANCES_PORT = Symbol('CostFinancesPort');
