@@ -4,6 +4,9 @@ import { Alert } from 'react-native';
 export interface PickedPhoto {
   uri: string;
   name: string;
+  /** In pixels, as the camera gave them: what `preparePhoto` scales from. */
+  width?: number;
+  height?: number;
 }
 
 /**
@@ -20,6 +23,8 @@ export function usePhotoPicker() {
       : result.assets.map((asset, index) => ({
           uri: asset.uri,
           name: asset.fileName ?? `photo-${Date.now()}-${index}.jpg`,
+          width: asset.width,
+          height: asset.height,
         }));
 
   const takePhoto = async (): Promise<PickedPhoto[]> => {
