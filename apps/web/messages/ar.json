@@ -997,6 +997,7 @@
     "noAccessDescription": "البروفيل متاعك ما يعطيكش الحق في الصفحة هاذي في الشانطي هذا. اطلبها من المسؤول.",
     "expenses": "المصاريف",
     "newExpense": "مصروف جديد",
+    "journal": "كرّاس الحضيرة",
     "myExpenses": "مصاريفي"
   },
   "currentWorksite": {
@@ -1649,5 +1650,36 @@
     "restart": "البدء من جديد بإدخال جديد",
     "task": "المهمة",
     "generalCosts": "المصاريف العامة للورشة"
+  },
+  "journal": {
+    "loadError": "تعذّرت قراءة كرّاس الحضيرة. أعد المحاولة.",
+    "emptyTitle": "لا توجد أيام للعرض",
+    "emptyDescription": "ستظهر أيام الورشة هنا.",
+    "noEntry": "لا ملاحظة",
+    "entryCount": "{count, plural, one {ملاحظة واحدة} two {ملاحظتان} few {# ملاحظات} many {# ملاحظة} other {# ملاحظة}}",
+    "incidentCount": "{count, plural, one {حادث واحد} two {حادثان} few {# حوادث} many {# حادثًا} other {# حادث}}",
+    "lateCount": "{count, plural, one {واحدة متأخرة} two {اثنتان متأخرتان} few {# متأخرة} many {# متأخرة} other {# متأخرة}}",
+    "closed": "يوم مغلق",
+    "closedBy": "أغلقه {name} على الساعة {time}",
+    "badWeatherDay": "سوء الأحوال الجوية",
+    "back": "كل الأيام",
+    "weatherTitle": "الطقس:",
+    "weatherNone": "غير مُدخل",
+    "attendance": "الحضور:",
+    "attendanceFacts": "{present} حاضر، {absent} غائب، {notRecorded} غير مسجّل",
+    "attendanceValidated": "مُصادق عليه",
+    "attendanceOpen": "غير مُصادق عليه",
+    "equipment": "الآلات المعيّنة:",
+    "deliveries": "التسليمات المستلمة:",
+    "noDelivery": "لا شيء",
+    "noEntryTitle": "لا ملاحظات في هذا اليوم",
+    "noEntryDescription": "ستظهر هنا الملاحظات المأخوذة في الورشة.",
+    "late": "متأخرة (بعد الإغلاق)",
+    "withdrawn": "مسحوبة",
+    "withdrawnBy": "سحبها {name}: {reason}",
+    "corrects": "تصحّح ملاحظة الساعة {time} ({name})",
+    "taskDropped": "مهمة حُذفت من التخطيط",
+    "clockAdjusted": "تمّ تصحيح ساعة الهاتف",
+    "photo": "صورة {index}"
   }
 }
