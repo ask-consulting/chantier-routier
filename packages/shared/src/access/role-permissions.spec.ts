@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
+import { EXTERNAL_PERMISSIONS } from './external-access';
+import { PERMISSION_CATALOG } from './permission-catalog';
 import {
   ROLE_PERMISSIONS,
   permissionsForRole,
@@ -85,6 +87,29 @@ describe('equipment permissions', () => {
         role === UserRole.ADMIN,
       );
     }
+  });
+});
+
+describe('journal permissions (docs/19)', () => {
+  const JOURNAL = [Permission.JOURNAL_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_CLOSE];
+  const held = (role: UserRole) => JOURNAL.filter((permission) => ROLE_PERMISSIONS[role].includes(permission));
+
+  it('lets the site manager write and close the day, the foreman write it, a worker nothing', () => {
+    expect(held(UserRole.ADMIN)).toEqual(JOURNAL);
+    expect(held(UserRole.SITE_MANAGER)).toEqual(JOURNAL);
+    expect(held(UserRole.FOREMAN)).toEqual([Permission.JOURNAL_READ, Permission.JOURNAL_WRITE]);
+    expect(held(UserRole.WORKER)).toEqual([]);
+  });
+
+  it('gives an outside party no access to the journal in this step', () => {
+    for (const permission of JOURNAL) {
+      expect(EXTERNAL_PERMISSIONS.has(permission)).toBe(false);
+    }
+  });
+
+  it('shows them on the worksite, in their own domain, from reading to closing', () => {
+    const domain = PERMISSION_CATALOG.find((entry) => entry.key === 'journal');
+    expect(domain).toEqual({ key: 'journal', scope: 'worksite', permissions: JOURNAL });
   });
 });
 

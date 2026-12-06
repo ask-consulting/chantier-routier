@@ -53,6 +53,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
     Permission.EXPENSE_MANAGE,
+    Permission.JOURNAL_READ,
+    Permission.JOURNAL_WRITE,
+    Permission.JOURNAL_CLOSE,
     Permission.BUDGET_READ,
     Permission.BUDGET_MANAGE,
     Permission.FILE_UPLOAD,
@@ -91,6 +94,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.TIMESHEET_MANAGE,
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
+    // The day's page: he writes it; closing it is the site manager's.
+    Permission.JOURNAL_READ,
+    Permission.JOURNAL_WRITE,
     Permission.FILE_UPLOAD,
   ],
 
