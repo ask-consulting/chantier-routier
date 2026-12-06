@@ -12,6 +12,7 @@ import {
   ExpenseType,
   parseExpenseAmount,
   type IExpense,
+  type TaskOption,
 } from '@chantia/shared';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useSession } from '@/features/auth';
@@ -19,7 +20,7 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
 import { expenseKeys } from '../api/expense.queries';
-import { entryError, latestExpenseDay, RESTART_AFTER, siteDay, type TaskOption } from '../model/expense-entry';
+import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/expense-entry';
 
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
