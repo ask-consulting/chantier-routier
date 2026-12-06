@@ -4,9 +4,11 @@ import { useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useJournalDay } from '../api/journal.queries';
-import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, Permission, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import { usePermission } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { correctedBy, formatDay, siteTime } from '../model/journal-view';
+import { JournalNoteForm } from './journal-note-form';
 
 const KIND_TONE = { work_done: 'neutral', incident: 'danger', visit: 'info', note: 'neutral' } as const;
 
@@ -20,6 +22,8 @@ export function JournalDay({ worksiteId, date, onBack }: { worksiteId: string; d
   const t = useTranslations('journal');
   const locale = useLocale();
   const day = useJournalDay(worksiteId, date);
+  // On this worksite: a right to write elsewhere does not open the form here.
+  const writes = usePermission(Permission.JOURNAL_WRITE, worksiteId);
   // A signed link lives a short while: a photo that no longer loads has the
   // page read again for fresh links — once while the page is open, so a link
   // that fails for another reason never has it read in a loop.
@@ -46,6 +50,7 @@ export function JournalDay({ worksiteId, date, onBack }: { worksiteId: string; d
       </div>
       {day.isPending && <Skeleton className="h-40" />}
       {day.isError && <Alert tone="danger">{t('loadError')}</Alert>}
+      {day.data && writes && <JournalNoteForm worksiteId={worksiteId} date={date} closed={day.data.closedAt !== null} />}
       {day.data && <DayPage day={day.data} onPhotoError={refreshPhotos} />}
     </div>
   );
