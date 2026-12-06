@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { IUser } from '@chantia/shared';
-import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
+import { ApiError, hasFreshAccessToken, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
@@ -44,7 +44,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const inFlight = useRef<Promise<string | null> | null>(null);
 
   const apply = useCallback((session: SessionResponse | null) => {
-    setAccessToken(session?.accessToken ?? null);
+    setAccessToken(session?.accessToken ?? null, session?.expiresIn);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
   }, []);
@@ -130,10 +130,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // The sign-out carries the session's access token, so that the API ends
+    // that session: one that ran out while the tab slept is renewed first
+    // (under the session lock, like any renewal). Renewed or not, the
+    // browser ends up signed out.
+    if (!hasFreshAccessToken()) {
+      await refresh();
+    }
     await authApi.signOut().catch(() => undefined);
     apply(null);
     window.location.assign('/login');
-  }, [apply]);
+  }, [apply, refresh]);
 
   return (
     <SessionContext.Provider
