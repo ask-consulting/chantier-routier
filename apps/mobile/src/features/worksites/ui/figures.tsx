@@ -1,6 +1,6 @@
 import { FigureAlertKind, type IFigureAlert, type IMaterialFigures, type IPlanFigures, type IWorksiteFigures } from '@chantia/shared';
 import { StyleSheet, View } from 'react-native';
-import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { formatQuantity, lineName } from '@/features/deliveries/model/delivery';
 import { formatDay } from '@/features/journal/model/day';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -72,9 +72,9 @@ function Plan({ plan }: { plan: IPlanFigures }) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const labels = new Map(plan.tasks.map((task) => [task.taskId, task.label]));
-  // A task gone from the plan read: its delay is still said, as « a task ».
+  // Named by the API; else by the plan read; a task gone from both is still said, as « a task ».
   const about = (alert: IFigureAlert) =>
-    alert.taskId ? (labels.get(alert.taskId) ?? t('worksites.detail.figures.someTask')) : t('worksites.detail.figures.wholeWorksite');
+    alert.taskId ? (alert.label ?? labels.get(alert.taskId) ?? t('worksites.detail.figures.someTask')) : t('worksites.detail.figures.wholeWorksite');
   return (
     <Card style={styles.card}>
       <AppText variant="title">{t('worksites.detail.figures.plan')}</AppText>
@@ -93,7 +93,7 @@ function Plan({ plan }: { plan: IPlanFigures }) {
 }
 
 function Materials({ materials }: { materials: IMaterialFigures }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (materials.materials.length === 0) {
     return null;
   }
@@ -104,7 +104,7 @@ function Materials({ materials }: { materials: IMaterialFigures }) {
       {materials.materials.map((material) => (
         <View key={`${material.materialId}-${material.unit}`} style={{ gap: 2 }}>
           <View style={styles.between}>
-            <AppText style={{ fontWeight: '600', flex: 1 }}>{material.label}</AppText>
+            <AppText style={{ fontWeight: '600', flex: 1 }}>{lineName(material, locale)}</AppText>
             {material.comparable && material.overconsumed ? <Badge tone="danger">{t('worksites.detail.figures.overconsumed')}</Badge> : null}
           </View>
           <AppText>{t('worksites.detail.figures.received', { quantity: formatQuantity(material.received), unit: unit(material.unit) })}</AppText>

@@ -293,18 +293,18 @@ describe('a worksite’s quantities, on the API', () => {
         { taskId: 't2', parentId: null, label: 'Essai de plaque', isControl: true, progress: 0, plannedStart: '2026-12-01', plannedEnd: null, forecastEnd: null, fragile: false },
       ],
       alerts: [
-        { kind: FigureAlertKind.LATE, taskId: 't1', materialId: null },
-        { kind: FigureAlertKind.CONTROL_MISSING, taskId: 't2', materialId: null },
-        { kind: FigureAlertKind.LATE, taskId: 'gone', materialId: null },
+        { kind: FigureAlertKind.LATE, taskId: 't1', materialId: null, label: 'Couche de base' },
+        { kind: FigureAlertKind.CONTROL_MISSING, taskId: 't2', materialId: null, label: null },
+        { kind: FigureAlertKind.LATE, taskId: 'gone', materialId: null, label: null },
       ],
     },
     materials: {
       materials: [
-        { materialId: 'm1', label: 'Grave 0/31,5', unit: MaterialUnit.TONNE, received: 42.5, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
-        { materialId: 'm2', label: 'Sable', unit: MaterialUnit.CUBIC_METRE, received: 12, needed: 20, neededUnit: MaterialUnit.TONNE, comparable: false, overconsumed: false },
-        { materialId: 'm3', label: 'Bordures', unit: MaterialUnit.PIECE, received: 80, needed: null, neededUnit: null, comparable: false, overconsumed: false },
+        { materialId: 'm1', labels: { fr: 'Grave 0/31,5', ar: 'حصى 0/31,5' }, label: null, unit: MaterialUnit.TONNE, received: 42.5, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
+        { materialId: 'm2', labels: { fr: 'Sable', ar: 'رمل' }, label: null, unit: MaterialUnit.CUBIC_METRE, received: 12, needed: 20, neededUnit: MaterialUnit.TONNE, comparable: false, overconsumed: false },
+        { materialId: 'm3', labels: {}, label: 'Bordures T2 de la société', unit: MaterialUnit.PIECE, received: 80, needed: null, neededUnit: null, comparable: false, overconsumed: false },
       ],
-      alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm1' }],
+      alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm1', label: null }],
     },
   };
 
@@ -348,6 +348,9 @@ describe('a worksite’s quantities, on the API', () => {
     expect(screen.getByText('Une tâche : en retard')).toBeTruthy();
     expect(screen.getAllByText(/en retard$/)).toHaveLength(2);
 
+    // A catalog material by its labels, an organization's own by its label.
+    expect(screen.getByText('Grave 0/31,5')).toBeTruthy();
+    expect(screen.getByText('Bordures T2 de la société')).toBeTruthy();
     expect(screen.getByText('Reçu : 42,5 t')).toBeTruthy();
     expect(screen.getAllByText('Plus reçu que nécessaire')).toHaveLength(1);
     // m³ received, t needed: said, not compared.

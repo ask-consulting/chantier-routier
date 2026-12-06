@@ -1,5 +1,6 @@
 import type { CostPost, FigureAlertKind, FinanceAlertKind } from '../enums/cost.enums';
 import type { MaterialUnit } from '../enums/material.enums';
+import type { Translations } from './equipment.interface';
 
 /**
  * The cost of a worksite (docs/20), read from two places that never share a
@@ -40,6 +41,12 @@ export interface IFigureAlert {
   taskId: string | null;
   /** The material it is about (`overconsumption`). */
   materialId: string | null;
+  /**
+   * What it is about, to read without a lookup: the task's label; for a
+   * material, the organization's own label — null for one of the catalog,
+   * named by its `labels` in the materials block.
+   */
+  label: string | null;
 }
 
 /** A task of the plan, as the figures show it. */
@@ -69,10 +76,18 @@ export interface IPlanFigures {
   alerts: IFigureAlert[];
 }
 
-/** A material received on the worksite against what its tasks need. */
+/**
+ * A material received on the worksite against what its tasks need. Received
+ * in two units (tonnes on one order, cubic metres on another): one line per
+ * unit, each compared on its own — never converted.
+ */
 export interface IMaterialFigure {
+  /** A material of the catalog, or one of the organization's own. */
   materialId: string;
-  label: string;
+  /** The catalog's labels; empty for an organization's own material, see `label`. */
+  labels: Translations;
+  /** Set for an organization's own material, `null` for one of the catalog. */
+  label: string | null;
   /** Unit of what was received (the order lines'). */
   unit: MaterialUnit;
   received: number;
@@ -118,6 +133,8 @@ export interface IFinanceAlert {
   post: CostPost | null;
   /** Null for the worksite. */
   taskId: string | null;
+  /** The task's label; null for the worksite or a post. Not an amount. */
+  label: string | null;
 }
 
 export interface IFinanceGaps extends IFigureGaps {

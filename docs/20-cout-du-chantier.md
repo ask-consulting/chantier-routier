@@ -144,9 +144,12 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 
   **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` ne reçoit que `gaps`.
 - **La route des montants** : sans `budget:read` sur le chantier, 403. Un intervenant extérieur reçoit 403, toujours, quel que soit son profil. Elle porte aussi les alertes financières (dépassement, pré-alerte, dérive), et nulle part ailleurs.
+- **Ce que `budget:read` montre du planning** (décision provisoire, tech lead) : sur les lignes de la route des montants et de la vue direction, la personne voit le libellé et l'avancement de chaque tâche (`ITaskFinance`), ainsi que l'avancement, la fin du planning, la fin prévue et le risque de retard d'un chantier (`IWorksiteFinanceSummary`). **Rien d'autre du planning** : ni l'arbre complet, ni les contrôles, ni les alertes du bloc `plan`, qui restent sous `plan:read`.
+  - **Pourquoi** : la dérive compare la part du budget consommée à l'avancement, et la prévision en argent se calcule sur l'avancement. Les retirer laisserait des montants sans leur sens.
+  - Le cas est rare : les rôles qui ont `budget:read` (l'admin et le conducteur) ont aussi `plan:read`. Seul un profil d'entreprise sur mesure peut les séparer.
 - **Refus communs** : un chantier hors de portée, ou d'une autre entreprise, répond 404, partout.
 - **Aucun montant hors réseau** : rien de ces routes n'est gardé sur un appareil.
-- **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate` ou `value`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
+- **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate`, `value`, `pay`, `wage` ou `salary`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
 
 ### Les règles, dans `shared/costs`
 
@@ -170,7 +173,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 - **Alertes sans argent** :
   - **retard** (`isLate`) : la fin prévue dépasse la fin du planning, ou la fin du planning est passée avant 100 % ;
   - **contrôle manquant** (`isControlMissing`) : début du planning passé, avancement nul ;
-  - **surconsommation** (`overconsumption`) : comparée **dans une seule unité**, celle de la matière du catalogue. Si l'unité reçue diffère, la ligne est `comparable: false` et ne déclenche aucune alerte.
+  - **surconsommation** (`overconsumption`) : comparée **dans une seule unité**, celle de la matière du catalogue. Si l'unité reçue diffère, la ligne est `comparable: false` et ne déclenche aucune alerte. Une matière reçue dans deux unités donne **une ligne par unité** (décision provisoire) : aucune conversion, et seule la ligne dans l'unité du catalogue est comparée aux besoins.
 - **Alertes en argent** (`financeAlerts`) :
   - dépassement au-dessus du budget ;
   - pré-alerte à partir de `OVERRUN_WARNING_PERCENT` (90 %) ;
