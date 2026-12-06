@@ -177,8 +177,9 @@ const JOURNAL_ERRORS = {
 ## Règles d'écriture d'une note, dans cet ordre
 
 1. **Rejeu, avant tout autre contrôle** (la leçon de la #226) :
-   - un `clientId` connu, pour le même auteur, le même chantier et le même jour, rend **200 avec la note**, sans contrôler les photos, la tâche ni les dates ;
-   - un `clientId` connu dans un autre contexte rend 409 `clientIdTaken` ;
+   - un `clientId` connu, pour **la même requête** — même auteur, même chantier, même jour de l'adresse (tel qu'envoyé, avant la règle 2), et même corps — rend **200 avec la note**, sans contrôler les photos, la tâche ni les dates ;
+   - « même corps » se juge sur une **empreinte** : SHA-256 d'une sérialisation canonique du corps tel qu'envoyé (clés triées, texte compris, photos dans l'ordre, `notedAt` tel qu'envoyé), calculée par le serveur et gardée sur la note (`request_digest`). Deux corps égaux à l'ordre des clés près ont la même empreinte. Un téléphone qui renvoie sa note la renvoie à l'identique : un `clientId` est celui d'**une** requête, jamais réutilisé pour une note modifiée ;
+   - un `clientId` connu dans un autre contexte, ou avec un autre corps, rend 409 `clientIdTaken` ;
    - une course entre deux envois du même `clientId` rend la note du premier.
 2. **Le jour** est celui de l'adresse s'il n'est pas futur. Un seul jour d'avance (le téléphone en avance juste après minuit) est ramené au jour de Tunis, avec `clockAdjusted` ; au-delà, 400 `inFuture`.
 3. **`notedAt`** est ramené dans ses bornes (dans le jour de la note, et jamais après `receivedAt`), avec `clockAdjusted`. Il n'est jamais refusé, sauf s'il n'est pas une date.

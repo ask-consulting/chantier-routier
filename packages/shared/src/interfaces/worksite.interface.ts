@@ -76,7 +76,9 @@ export interface IWorksiteCosts {
   expensesCost: number;
   /** Σ of each assigned machine's cost over its whole assigned period. */
   equipmentCost: number;
-  /** laborCost + expensesCost + equipmentCost. */
+  /** Σ of each delivery line: quantity received × its order line's unit price. */
+  purchasesCost: number;
+  /** laborCost + expensesCost + equipmentCost + purchasesCost. */
   actualCost: number;
   totalBudget: number | null;
   /** totalBudget - actualCost (positive = under budget, negative = overrun). null when no budget. */

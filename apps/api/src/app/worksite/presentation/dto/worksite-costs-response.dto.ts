@@ -9,7 +9,9 @@ export class WorksiteCostsResponseDto implements IWorksiteCosts {
     description: 'Σ each assigned machine’s daily cost over its whole period, future days included',
   })
   equipmentCost: number;
-  @ApiProperty({ description: 'laborCost + expensesCost + equipmentCost' }) actualCost: number;
+  @ApiProperty({ description: 'Σ of each delivery line: quantity received × its order line’s unit price' })
+  purchasesCost: number;
+  @ApiProperty({ description: 'laborCost + expensesCost + equipmentCost + purchasesCost' }) actualCost: number;
   @ApiProperty({ nullable: true }) totalBudget: number | null;
   @ApiProperty({ nullable: true, description: 'totalBudget - actualCost' }) variance: number | null;
   @ApiProperty({ description: 'Days worked at no rate yet: counted 0 in laborCost' }) unratedDays: number;
@@ -22,6 +24,7 @@ export class WorksiteCostsResponseDto implements IWorksiteCosts {
     dto.laborCost = costs.laborCost;
     dto.expensesCost = costs.expensesCost;
     dto.equipmentCost = costs.equipmentCost;
+    dto.purchasesCost = costs.purchasesCost;
     dto.actualCost = costs.actualCost;
     dto.totalBudget = costs.totalBudget;
     dto.variance = costs.variance;

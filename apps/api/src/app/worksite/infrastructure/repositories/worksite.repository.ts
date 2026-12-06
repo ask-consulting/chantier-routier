@@ -118,7 +118,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
   }
 
   async findCostInputs(worksiteId: string): Promise<WorksiteCostInputs> {
-    const [timesheetRows, expenseRows, assignmentRows] = await Promise.all([
+    const [timesheetRows, expenseRows, assignmentRows, deliveryRows] = await Promise.all([
       // The rate frozen on each day when it was recorded — never the worker's
       // rate of today, which would revalue every past hour after a raise.
       this.prisma.timesheet.findMany({
@@ -137,6 +137,12 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         where: { worksiteId },
         select: { cost: true, pricing: true },
       }),
+      // What was received, at the price of the order — never what was only
+      // ordered. A cancelled order has no delivery; a closed one counts what came.
+      this.prisma.deliveryLine.findMany({
+        where: { delivery: { worksiteId } },
+        select: { quantity: true, orderLine: { select: { unitPrice: true } } },
+      }),
     ]);
 
     return {
@@ -151,6 +157,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         cost: Number(a.cost),
         priced: isPriced(a.pricing as unknown as EquipmentCostInput),
       })),
+      purchases: deliveryRows.map((line) => ({ quantity: line.quantity.toNumber(), unitPrice: Number(line.orderLine.unitPrice) })),
     };
   }
 }
