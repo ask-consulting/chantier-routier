@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -49,6 +49,18 @@ export class S3BlobStore implements BlobStore {
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }
+
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }));
+      return object.Body ? Buffer.from(await object.Body.transformToByteArray()) : null;
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchKey') {
+        return null;
+      }
+      throw error;
+    }
+  }
 }
 
 /**
@@ -74,8 +86,17 @@ export class LocalBlobStore implements BlobStore {
   async put(key: string, bytes: Buffer, contentType: string): Promise<void> {
     const path = this.pathOf(key);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes);
-    await writeFile(`${path}.type`, contentType);
+    // Written aside, then renamed: a reader never sees half a file, even when it is rewritten.
+    for (const [target, content] of [[`${path}.type`, contentType], [path, bytes]] as const) {
+      const aside = `${target}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(aside, content);
+        await rename(aside, target);
+      } catch (error) {
+        await rm(aside, { force: true });
+        throw error;
+      }
+    }
   }
 
   async signedUrl(key: string, ttlSeconds: number, _contentType?: string): Promise<string> {
@@ -88,6 +109,17 @@ export class LocalBlobStore implements BlobStore {
     const path = this.pathOf(key);
     await rm(path, { force: true });
     await rm(`${path}.type`, { force: true });
+  }
+
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      return await readFile(this.pathOf(key));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** The bytes and their type, if the URL is genuine and not expired; null otherwise. */
@@ -132,6 +164,10 @@ export class NoBlobStore implements BlobStore {
 
   delete(): Promise<void> {
     return Promise.resolve();
+  }
+
+  get(): Promise<Buffer | null> {
+    return Promise.resolve(null);
   }
 }
 

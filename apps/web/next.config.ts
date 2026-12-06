@@ -6,6 +6,18 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@chantia/shared'],
 
   /**
+   * The invitation page carries a credential in its address — the token, in
+   * the fragment now (#166), in the path for links sent before. No page of it
+   * tells another site where it came from.
+   */
+  async headers() {
+    return ['/invitation', '/invitation/:path*'].map((source) => ({
+      source,
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }));
+  },
+
+  /**
    * The addresses that moved when the interface took a current worksite: the
    * company's lists went to Paramètres, and « Mes chantiers » became the
    * switcher. Bookmarks and links in old e-mails still land somewhere sensible.
