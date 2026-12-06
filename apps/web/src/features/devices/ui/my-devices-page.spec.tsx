@@ -128,11 +128,14 @@ describe('MyDevicesPage', () => {
   });
 
   it('keeps « il y a… » true while the page stays open', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'Date'] });
+    // Only the page's clock and the date are fake, and they move only when told:
+    // nothing here waits on real time. The queries' own timers stay real.
+    vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ['setInterval', 'Date'] });
     try {
       mock.onGet('/auth/sessions').reply(200, [{ ...here, lastActiveAt: new Date().toISOString() }]);
       renderWithProviders(<MyDevicesPage />);
-      await screen.findByText(/Dernière activité/);
+      // Waited for by vitest's own waitFor: its polling does not run on the faked setInterval.
+      await vi.waitFor(() => screen.getByText(/Dernière activité/));
       const before = screen.getByText(/Dernière activité/).textContent;
 
       await act(async () => {
