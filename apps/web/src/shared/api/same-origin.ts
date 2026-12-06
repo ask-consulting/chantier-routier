@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 
 /**
- * The session routes (`/api/auth/refresh`, `/switch`, `/logout`) act on the
- * refresh cookie, which the browser sends with any request to this origin —
- * a navigation or a form of another site included. They answer only to this
- * app's own calls, which come from this origin as JSON:
+ * The session routes act on the refresh cookie: `/api/auth/refresh`,
+ * `/switch` and `/logout` read it — and the browser sends it with any request
+ * to this origin, a navigation or a form of another site included —, `/login`
+ * and the invitation's acceptances set it, which another site's form could
+ * otherwise do on an account of its choosing. They answer only to this app's
+ * own calls, which come from this origin as JSON:
  *
  * - `Sec-Fetch-Site`, when the browser says it, must be `same-origin`;
  * - the body must be announced as `application/json` — what a plain form or

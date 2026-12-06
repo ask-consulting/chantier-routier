@@ -26,6 +26,9 @@ vi.mock('@/shared/api/session-cookie', () => ({
 }));
 
 import { refuseCrossSite } from '@/shared/api/same-origin';
+import { POST as acceptInvitation } from './accept-invitation/route';
+import { POST as acceptWithAccount } from './accept-invitation/existing-account/route';
+import { POST as login } from './login/route';
 import { POST as logout } from './logout/route';
 import { POST as refresh } from './refresh/route';
 import { POST as switchAccount } from './switch/route';
@@ -36,10 +39,10 @@ const call = (route: (request: Request) => Promise<Response>, headers: Record<st
     new Request('http://web.test/api/auth/x', {
       method: 'POST',
       headers: { authorization: 'Bearer a.b.c', ...headers },
-      body: JSON.stringify({ accountId: 'b' }),
+      body: JSON.stringify({ accountId: 'b', email: 'a@b.tn', password: 'x', token: 't', code: '123456', firstName: 'A', lastName: 'B' }),
     }),
   );
-const ROUTES = { logout, refresh, switch: switchAccount };
+const ROUTES = { logout, refresh, switch: switchAccount, login, 'accept-invitation': acceptInvitation, 'accept-invitation/existing-account': acceptWithAccount };
 
 beforeEach(() => {
   server.callApi.mockReset();
