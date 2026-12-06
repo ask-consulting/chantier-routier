@@ -1067,7 +1067,8 @@
       "users": "المستعملين",
       "profiles": "البروفيلات والصلاحيات",
       "organization": "المؤسسة",
-      "externals": "المتدخلين"
+      "externals": "المتدخلين",
+      "devices": "أجهزتي"
     },
     "hint": {
       "worksites": "الأوراش الكل متاع الشركة، اعملهم وأرشفهم",
@@ -1081,7 +1082,8 @@
       "users": "شكون عندو حساب، وشنوّة ينجم يعمل، وين",
       "profiles": "جمّع صلاحيات واعطيهم لأشخاص",
       "organization": "الاسم، الاسم القانوني، المعرّف الجبائي، والمساعد الذكي",
-      "externals": "المهندس، المخبر… في الأوراش اللي تستدعيهم فيها"
+      "externals": "المهندس، المخبر… في الأوراش اللي تستدعيهم فيها",
+      "devices": "أين حسابك متصل، وفصلها"
     }
   },
   "access": {
@@ -1533,5 +1535,42 @@
     "proposedHint": "المقترح حسب الإدخالات: {quantity}",
     "invalidQuantity": "كمية، بثلاثة أرقام بعد الفاصل على الأكثر (بالسالب للخصم).",
     "noteRequired": "ملاحظة (لازمة: الكمية تبعد على المقترح ولا تخصم)"
+  },
+  "devices": {
+    "title": "أجهزتي",
+    "intro": "المتصفحات والهواتف المتصل منها حسابك، في كل شركاتك. افصل ما لا تعرفه منها.",
+    "unknown": "جهاز غير معروف",
+    "onSystem": "{client} · {system}",
+    "client": {
+      "chantia": "تطبيق Chantia",
+      "edge": "Edge",
+      "firefox": "Firefox",
+      "chrome": "Chrome",
+      "safari": "Safari"
+    },
+    "system": {
+      "android": "Android",
+      "ios": "iOS",
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "current": "هذا الجهاز",
+    "since": "متصل منذ {date}",
+    "lastActive": "آخر نشاط {when}",
+    "signOutOne": "فصل",
+    "signOutOthers": "فصل كل الأجهزة الأخرى",
+    "confirmOneTitle": "فصل هذا الجهاز؟",
+    "confirmOneBody": "سيحتاج {device} إلى تسجيل الدخول من جديد. يفقد الوصول فورا.",
+    "confirmCurrentTitle": "تسجيل الخروج من هنا؟",
+    "confirmCurrentBody": "ستعود إلى شاشة تسجيل الدخول.",
+    "confirmOthersTitle": "فصل كل الأجهزة الأخرى؟",
+    "confirmOthersBody": "ستحتاج كل أجهزتك الأخرى، في كل شركاتك، إلى تسجيل الدخول من جديد. هذا الجهاز يبقى متصلا.",
+    "confirm": "فصل",
+    "cancel": "إلغاء",
+    "empty": "لا يوجد جهاز آخر متصل.",
+    "error": "تعذر تحميل القائمة. أعد المحاولة.",
+    "actionFailed": "فشل الفصل. أعد المحاولة.",
+    "tooMany": "محاولات كثيرة. أعد المحاولة بعد دقيقة."
   }
 }
