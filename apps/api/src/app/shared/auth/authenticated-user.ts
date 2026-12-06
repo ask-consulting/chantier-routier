@@ -13,6 +13,8 @@ export interface AuthenticatedUser {
   organizationId: string;
   role: UserRole;
   email: string;
+  /** The session the access token was issued in; absent from tokens older than sessions. */
+  sessionId?: string;
   /**
    * What the caller may do, and on which worksites — loaded by the permissions
    * guard on every authenticated request. Empty until then.

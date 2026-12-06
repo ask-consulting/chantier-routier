@@ -177,6 +177,71 @@ export class IdentityPrismaService {
       : db.$executeRaw`UPDATE "identity"."app_users" SET "last_used_at" = ${at} WHERE "id" = ${account.id}::uuid AND "organization_id" = ${account.organizationId}::uuid`;
   }
 
+  /**
+   * « Mes appareils »: the person's live sessions, in every company — the last
+   * token of each chain, with chosen fields only (no hash, no address). Raw
+   * SQL, which the tenant filter does not narrow: asked by the person, about
+   * themselves (docs/09, the exceptions).
+   */
+  async liveSessionsOfPerson(accountId: string): Promise<LiveSessionRow[]> {
+    return this.prisma.$queryRaw<LiveSessionRow[]>`
+      SELECT DISTINCT ON (t."session_id")
+        t."session_id"::text AS "id",
+        t."user_agent" AS "userAgent",
+        o."name" AS "organizationName",
+        t."created_at" AS "lastActiveAt",
+        (SELECT min(f."created_at") FROM "identity"."refresh_tokens" f WHERE f."session_id" = t."session_id") AS "since"
+      FROM "identity"."refresh_tokens" t
+      JOIN "identity"."app_users" u ON u."id" = t."user_id"
+      JOIN "identity"."organizations" o ON o."id" = u."organization_id"
+      WHERE t."user_id" IN (${accountsOfSamePerson(accountId)})
+        AND t."revoked_at" IS NULL AND t."expires_at" > now()
+      ORDER BY t."session_id", t."created_at" DESC`;
+  }
+
+  /**
+   * Ends one of the person's sessions — every token of its chain. False when
+   * the person has no live session by that id: someone else's and an unknown
+   * one alike. Repeated while one of its tokens still stands: a refresh that
+   * committed during the first pass made a token the pass could not see.
+   */
+  async revokeSessionOfPerson(accountId: string, sessionId: string): Promise<boolean> {
+    let revoked = 0;
+    for (let pass = 0; pass < 5; pass += 1) {
+      revoked += await this.prisma.$executeRaw`
+        UPDATE "identity"."refresh_tokens" SET "revoked_at" = now()
+        WHERE "session_id" = ${sessionId}::uuid AND "revoked_at" IS NULL AND "expires_at" > now()
+          AND "user_id" IN (${accountsOfSamePerson(accountId)})`;
+      if (!(await this.standsForPerson(accountId, Prisma.sql`"session_id" = ${sessionId}::uuid`))) {
+        return revoked > 0;
+      }
+    }
+    return revoked > 0;
+  }
+
+  /** Ends every session of the person but `keep` — never the one asking. */
+  async revokeOtherSessionsOfPerson(accountId: string, keep: string): Promise<void> {
+    for (let pass = 0; pass < 5; pass += 1) {
+      await this.prisma.$executeRaw`
+        UPDATE "identity"."refresh_tokens" SET "revoked_at" = now()
+        WHERE "session_id" <> ${keep}::uuid AND "revoked_at" IS NULL AND "expires_at" > now()
+          AND "user_id" IN (${accountsOfSamePerson(accountId)})`;
+      if (!(await this.standsForPerson(accountId, Prisma.sql`"session_id" <> ${keep}::uuid`))) {
+        return;
+      }
+    }
+  }
+
+  private async standsForPerson(accountId: string, which: Prisma.Sql): Promise<boolean> {
+    const [{ stands }] = await this.prisma.$queryRaw<{ stands: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM "identity"."refresh_tokens"
+        WHERE ${which} AND "revoked_at" IS NULL AND "expires_at" > now()
+          AND "user_id" IN (${accountsOfSamePerson(accountId)})
+      ) AS "stands"`;
+    return stands;
+  }
+
   /** The person an account belongs to, whatever company asks — an id, nothing else. */
   async personIdOfAccount(accountId: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ personId: string }[]>`SELECT "person_id"::text AS "personId" FROM "identity"."app_users" WHERE "id" = ${accountId}::uuid`;
@@ -237,4 +302,20 @@ export class IdentityPrismaService {
   transaction<T>(handler: (tx: IdentityTransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => handler(tx));
   }
+}
+
+/** A live session as « Mes appareils » reads it: chosen fields, nothing else. */
+export interface LiveSessionRow {
+  id: string;
+  userAgent: string | null;
+  organizationName: string;
+  lastActiveAt: Date;
+  since: Date;
+}
+
+/** Every account of the person the given account belongs to — the account itself included. */
+function accountsOfSamePerson(accountId: string): Prisma.Sql {
+  return Prisma.sql`SELECT mine."id" FROM "identity"."app_users" mine
+    JOIN "identity"."app_users" me ON me."person_id" = mine."person_id"
+    WHERE me."id" = ${accountId}::uuid`;
 }
