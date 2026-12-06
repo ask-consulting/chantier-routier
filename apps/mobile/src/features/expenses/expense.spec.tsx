@@ -467,6 +467,8 @@ describe('an expense, online', () => {
 
     expect(posted()).toHaveLength(0);
     expect(await keptOnPhone()).not.toContain('40000');
+    // Its receipt left the phone with it.
+    expect([...files.keys()]).toEqual([]);
   });
 
   it('deletes the camera’s original even when it could not be prepared', async () => {
