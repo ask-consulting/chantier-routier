@@ -18,7 +18,8 @@ import { siteDay } from '../model/attendance';
 import { RollCallScreen } from '../ui/roll-call-screen';
 import { merged, nextDue, outcomeOf, retryDelay, fresh, isQueuedTap, type QueuedTap } from './queue';
 import { AttendanceQueueProvider } from './queue-provider';
-import { keepDay, keepWorksites, keptDay, keptWorksites, readQueue } from './storage';
+import { DroppedTapsBanner } from '../ui/dropped-banner';
+import { acknowledgeDropped, keepDay, keepWorksites, keptDay, keptWorksites, readQueue } from './storage';
 
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
@@ -180,10 +181,10 @@ describe('what is read back', () => {
   it('reads back the queue without what is malformed or dated to come, and a store dated to come not at all', async () => {
     const now = Date.now();
     await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: W8, queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: W9, queuedAt: now + 3_600_000 })], now);
-    expect((await readQueue(ME.id, now)).map((queued) => queued.workerId)).toEqual([W1]);
+    expect((await readQueue(ME.id, now)).queue.map((queued) => queued.workerId)).toEqual([W1]);
 
     await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now })], now + 3_600_000);
-    expect(await readQueue(ME.id, now)).toEqual([]);
+    expect((await readQueue(ME.id, now)).queue).toEqual([]);
   });
 });
 
@@ -297,14 +298,14 @@ describe('the roll call without network', () => {
     expect(screen.getByText('La validation se fait en ligne : elle verrouille le jour.')).toBeTruthy();
     expect(pendingWrites()).toBe(1);
     expect(api.history.put).toHaveLength(0);
-    expect(await readQueue(ME.id)).toHaveLength(1);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
 
     await act(async () => goOnline());
 
     await waitFor(() => expect(puts()).toEqual([{ url: `/worksites/${WS1.id}/attendance/${today}/workers/${W1}`, body: { present: true } }]));
     await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
     expect(pendingWrites()).toBe(0);
-    expect(await readQueue(ME.id)).toEqual([]);
+    expect((await readQueue(ME.id)).queue).toEqual([]);
   });
 
   it('shows the list last read when the API cannot be reached, and when it was read', async () => {
@@ -509,6 +510,80 @@ describe('leaving the account stops the sends first', () => {
     await waitFor(() => expect(pendingWrites()).toBe(0));
     expect(screen.getByText('u1')).toBeTruthy();
     expect(new Set(bearers)).toEqual(new Set(['Bearer access-1']));
-    expect(await readQueue(ME.id)).toEqual([]);
+    expect((await readQueue(ME.id)).queue).toEqual([]);
+  });
+});
+
+describe('taps given up past seven days', () => {
+  const WEEK = MAX_AGE_MS;
+  const ONE = '1 pointage de plus de 7 jours n’a pas pu être envoyé : il a été retiré du téléphone. Vérifiez cette journée avec le bureau.';
+
+  it('counts what was never answered, once, and forgets the count when read — a refused tap was already said', async () => {
+    const now = 10 * WEEK;
+    const old = now - WEEK - 1;
+    await keep(
+      ME.id,
+      'attendance.queue',
+      [
+        tap({ queuedAt: old, nextTryAt: old }),
+        tap({ workerId: W2, queuedAt: old, nextTryAt: old, refused: 'Ouvrier sorti du chantier.' }),
+        tap({ workerId: W8, queuedAt: now - 1, nextTryAt: now - 1 }),
+      ],
+      now - 1,
+    );
+
+    const read = await readQueue(ME.id, now);
+    expect(read.queue.map((queued) => queued.workerId)).toEqual([W8]);
+    expect(read.dropped).toBe(1);
+    // Gone from the queue, counted once: read again, still one.
+    expect(await readQueue(ME.id, now)).toEqual({ queue: read.queue, dropped: 1 });
+
+    // The same worker's same day, tapped again and given up again: still one day to check.
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: old - 1, nextTryAt: old - 1 })], now - 1);
+    expect((await readQueue(ME.id, now)).dropped).toBe(1);
+
+    await acknowledgeDropped(ME.id);
+    expect((await readQueue(ME.id, now)).dropped).toBe(0);
+  });
+
+  it('counts the taps of a queue gone whole for age — the app not opened for a week', async () => {
+    const then = 10 * WEEK;
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: then, nextTryAt: then }), tap({ workerId: W2, queuedAt: then, nextTryAt: then })], then);
+    await forgetExpired(then + WEEK + 1);
+    expect(await readQueue(ME.id, then + WEEK + 1)).toEqual({ queue: [], dropped: 2 });
+  });
+
+  it('says it above any screen until read, then no more', async () => {
+    const now = Date.now();
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now - WEEK - 60_000, nextTryAt: now - WEEK - 60_000 })], now - 60_000);
+    api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    const shown = () =>
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <SessionProvider>
+            <AttendanceQueueProvider>
+              <I18nProvider accountLocale={null} known>
+                <DroppedTapsBanner />
+                <Text>Autre écran</Text>
+              </I18nProvider>
+            </AttendanceQueueProvider>
+          </SessionProvider>
+        </QueryClientProvider>,
+      );
+
+    const first = await shown();
+    expect(await screen.findByText(ONE)).toBeTruthy();
+    expect(api.history.put).toHaveLength(0);
+    // Not read yet: said again on the next opening.
+    await first.unmount();
+    const second = await shown();
+    await fireEvent.press(await screen.findByText('Compris'));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
+    await second.unmount();
+    await shown();
+    await screen.findByText('Autre écran');
+    // Time for the queue to be read back: a count left behind would show by then.
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
   });
 });

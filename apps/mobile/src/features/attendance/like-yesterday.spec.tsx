@@ -181,7 +181,7 @@ describe('« comme hier » on the roll call', () => {
     expect(screen.getByText('Pointer 1 présent comme le samedi 5 ?')).toBeTruthy();
     await fireEvent.press(screen.getByText('Pointer'));
 
-    await waitFor(async () => expect((await readQueue(ME.id)).map((tap) => [tap.workerId, tap.present])).toEqual([[W4, false], [W1, true]]));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue.map((tap) => [tap.workerId, tap.present])).toEqual([[W4, false], [W1, true]]));
   });
 
   it('without network, the day never read: from the phone, those not queued only — and it says so', async () => {
@@ -197,7 +197,7 @@ describe('« comme hier » on the roll call', () => {
     expect(screen.getByText('Réessayer')).toBeTruthy();
     await fireEvent.press(screen.getByText('Pointer'));
 
-    await waitFor(async () => expect((await readQueue(ME.id)).map((tap) => tap.workerId)).toEqual([W1, W3, W4]));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue.map((tap) => tap.workerId)).toEqual([W1, W3, W4]));
     expect(api.history.put).toHaveLength(0);
   });
 
@@ -215,7 +215,7 @@ describe('« comme hier » on the roll call', () => {
       void fireEvent.press(yes);
     });
 
-    await waitFor(async () => expect((await readQueue(ME.id)).map((tap) => tap.workerId)).toEqual([W1, W4]));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue.map((tap) => tap.workerId)).toEqual([W1, W4]));
     await act(async () => goOnline());
     await waitFor(() => expect(puts().map((put) => put.worker)).toEqual([W1, W4]));
   });
@@ -261,6 +261,6 @@ describe('the queue, filled in', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     await fireEvent.press(screen.getByText('go'));
 
-    await waitFor(async () => expect((await readQueue(ME.id)).map((tap) => [tap.workerId, tap.present])).toEqual([[W1, false], [W4, true]]));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue.map((tap) => [tap.workerId, tap.present])).toEqual([[W1, false], [W4, true]]));
   });
 });

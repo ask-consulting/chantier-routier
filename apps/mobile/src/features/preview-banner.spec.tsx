@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { resetMocks } from '@/test/mocks';
-import { ExpenseScreen } from './expenses/ui/expense-screen';
 import { FeedScreen } from './feed/ui/feed-screen';
 import { PostScreen } from './feed/ui/post-screen';
 import { PublishScreen } from './feed/ui/publish-screen';
@@ -18,7 +17,6 @@ describe.each<[string, () => ReactElement]>([
   ['the feed', () => <FeedScreen />],
   ['a post', () => <PostScreen id="p1" />],
   ['publishing', () => <PublishScreen />],
-  ['an expense', () => <ExpenseScreen />],
   ['the notifications', () => <NotificationsScreen />],
 ])('%s, not yet wired to the API', (_name, screenOf) => {
   it('shows « Aperçu — données fictives » at its top', async () => {
