@@ -8,7 +8,7 @@ export function dayOf(now: Date, daysBack: number, timeZone = 'Africa/Tunis'): s
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
-  ['network', 'failed', 'app', 'clientIdTaken', 'maybeRecorded', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'invalid'].map((key) => `expense.errors.${key}`),
+  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'invalid'].map((key) => `expense.errors.${key}`),
 );
 
 /** What went wrong, as a message key — never the API's own words. */
@@ -22,10 +22,6 @@ export function expenseError(error: unknown): string {
   const fields = error.fields ?? [];
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
     return 'expense.errors.clientIdTaken';
-  }
-  // Its receipt is already an expense's: that expense looks recorded already.
-  if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken)) {
-    return 'expense.errors.maybeRecorded';
   }
   if (error.status === 403 || error.status === 404) {
     return 'expense.errors.notYours';
