@@ -231,6 +231,29 @@ describe('entering an expense', () => {
     expect(after.disabled).toBe(false);
   });
 
+  it('a receipt the API cannot attach (400) frees the field and sends the new one — the entry is never stuck on it', async () => {
+    api.onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-1' }).onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-2' });
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'receiptFileId', code: 'invalid', message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/ne peut pas être joint/)).toBeTruthy();
+    const field = screen.getByLabelText('Justificatif (photo ou PDF)') as HTMLInputElement;
+    expect(field.disabled).toBe(false);
+    expect(field.files?.length ?? 0).toBe(0);
+
+    fill('12,500', photo('autre.jpg'));
+    send('Renvoyer');
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(2);
+    expect(posted().map(({ body }) => body.receiptFileId)).toEqual(['f-1', 'f-2']);
+    expect(posted()[0]!.body.clientId).toBe(posted()[1]!.body.clientId);
+  });
+
   it('books it on a task of the worksite when one is chosen — on the general costs otherwise', async () => {
     api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
     const tasks = taskOptions([

@@ -51,6 +51,31 @@ describe('switching company (PR 2b)', () => {
     expect(assign).toHaveBeenCalledWith('/');
   });
 
+  it('stops what was under way as soon as the switch is asked, before the API answers — a refusal leaves a fresh signal', async () => {
+    let answer!: (value: unknown) => void;
+    authApi.switchAccount
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { answer = () => reject(new ApiError(404, 'not yours')); }));
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+    const before = session!.sessionSignal();
+
+    let switching!: Promise<void>;
+    act(() => {
+      switching = session!.switchAccount('x');
+    });
+    // The API has not answered yet: the work of this account already stopped.
+    expect(before.aborted).toBe(true);
+
+    answer(undefined);
+    await expect(act(() => switching)).rejects.toBeInstanceOf(ApiError);
+    expect(session!.sessionSignal().aborted).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('does not retry anything but a 401, and only once', async () => {
     authApi.switchAccount.mockRejectedValue(new ApiError(404, 'not yours'));
     render(

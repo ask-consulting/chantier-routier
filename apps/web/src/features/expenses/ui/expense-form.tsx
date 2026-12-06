@@ -126,8 +126,9 @@ export function ExpenseForm({
         return;
       }
       const key = entryError(error);
-      if (key === 'receiptTaken') {
-        // That photo is another expense's: the field is freed for another one.
+      if (key === 'receiptTaken' || key === 'receiptFileId') {
+        // That photo is another expense's, or cannot be attached: the field is
+        // freed for another one, and the next send uploads it.
         setReceipt(null);
         setFileField((field) => field + 1);
         setAttempt({ ...current, receiptFileId: null });

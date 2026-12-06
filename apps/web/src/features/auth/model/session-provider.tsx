@@ -153,6 +153,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (leaving.current !== null) {
         return;
       }
+      // What was under way for this account stops before the switch is even
+      // asked: nothing started here may land once the next account is in
+      // place. A switch refused leaves a fresh signal, for what comes next.
+      ending.current.abort();
+      ending.current = new AbortController();
       let session: SessionResponse;
       try {
         session = await authApi.switchAccount(accountId);
@@ -164,9 +169,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         session = await authApi.switchAccount(accountId);
       }
-      // What was under way for this account stops before the next one is in place.
-      ending.current.abort();
-      ending.current = new AbortController();
       apply(session);
       // A full load: nothing of the other company's data stays in memory.
       window.location.assign('/');
