@@ -6,7 +6,10 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { goOnline } from '@/test/network';
+import { goOffline, goOnline } from '@/test/network';
+import { keepDay, keptOf, readDay } from './offline/kept-day';
+import { keep } from '@/shared/offline/device-store';
+import { useState } from 'react';
 import { JournalDay } from './ui/journal-day';
 
 const mockStore = new Map<string, string>();
@@ -30,9 +33,9 @@ const entry = (more: Partial<IJournalEntry>): IJournalEntry => ({
   correctsEntryId: null,
   authorId: 'u2',
   authorLabel: 'Karim T.',
-  notedAt: '2026-12-05T08:10:00Z',
+  notedAt: '2026-12-05T08:10:00.000Z',
   clockAdjusted: false,
-  receivedAt: '2026-12-05T08:10:05Z',
+  receivedAt: '2026-12-05T08:10:05.000Z',
   late: false,
   withdrawnAt: null,
   withdrawnByLabel: null,
@@ -49,10 +52,10 @@ const DAY: IJournalDay = {
   facts: { present: 12, absent: 2, notRecorded: 1, attendanceValidated: true, equipment: 3, deliveries: [{ id: 'd1', reference: 'BL-204' }] },
   entries: [
     entry({}),
-    entry({ id: 'e2', kind: JournalEntryKind.INCIDENT, text: 'Canalisation touchée.', notedAt: '2026-12-05T09:00:00Z', withdrawnAt: '2026-12-05T10:00:00Z', withdrawnByLabel: 'Amel B.', withdrawnReason: 'Doublon' }),
-    entry({ id: 'e3', text: 'Plutôt 110 m.', correctsEntryId: 'e1', late: true, clockAdjusted: true, notedAt: '2026-12-05T17:00:00Z', photos: [{ fileId: 'f1', url: 'https://files.test/f1?sig=1', expiresAt: '2026-12-05T18:00:00Z' }] }),
+    entry({ id: 'e2', kind: JournalEntryKind.INCIDENT, text: 'Canalisation touchée.', notedAt: '2026-12-05T09:00:00.000Z', withdrawnAt: '2026-12-05T10:00:00.000Z', withdrawnByLabel: 'Amel B.', withdrawnReason: 'Doublon' }),
+    entry({ id: 'e3', text: 'Plutôt 110 m.', correctsEntryId: 'e1', late: true, clockAdjusted: true, notedAt: '2026-12-05T17:00:00.000Z', photos: [{ fileId: 'f1', url: 'https://files.test/f1?sig=1', expiresAt: '2026-12-05T18:00:00.000Z' }] }),
   ],
-  closedAt: '2026-12-05T16:30:00Z',
+  closedAt: '2026-12-05T16:30:00.000Z',
   closedByLabel: 'Amel B.',
 };
 
@@ -74,6 +77,7 @@ afterEach(() => {
   renewals.restore();
 });
 
+const siteToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
 const days = () => api.history.get.filter((request) => /\/journal\/\d{4}-\d{2}-\d{2}$/.test(request.url ?? '')).map((request) => request.url);
 
 async function open(date = '2026-12-05', onDay = jest.fn(), locale: string | null = null) {
@@ -87,6 +91,23 @@ async function open(date = '2026-12-05', onDay = jest.fn(), locale: string | nul
     </QueryClientProvider>,
   );
   return onDay;
+}
+
+/** The page, walking from day to day as the route would. */
+function Walk({ from }: { from: string }) {
+  const [date, setDate] = useState(from);
+  return <JournalDay worksiteId="rn7" date={date} onDay={setDate} />;
+}
+async function walk(from: string) {
+  await render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <I18nProvider accountLocale={null} known>
+          <Walk from={from} />
+        </I18nProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
 }
 
 describe('a day’s page of the journal', () => {
@@ -129,6 +150,78 @@ describe('a day’s page of the journal', () => {
     await fireEvent.press(screen.getByText('Jour d’avant'));
     expect(onDay).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
     expect(onDay.mock.calls[0][0] < today).toBe(true);
+  });
+
+  it('keeps the page read online, and shows it offline with the time it was read — without photos nor weather', async () => {
+    const today = siteToday();
+    api.onGet(/\/worksites\/rn7\/journal\//).replyOnce(200, { ...DAY, date: today }).onGet(/\/worksites\/rn7\/journal\//).networkError();
+    await open(today);
+    await screen.findByText('Tardive');
+    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).not.toBeNull());
+    await screen.unmount();
+
+    goOffline();
+    await open(today);
+    expect(await screen.findByText(/^Hors réseau : page lue à \d\d:\d\d, sans les photos ni la météo\.$/)).toBeTruthy();
+    expect(screen.getByText('Couche de base, 120 m.')).toBeTruthy();
+    expect(screen.getByText('Journée close')).toBeTruthy();
+    expect(screen.queryByText(/Météo/)).toBeNull();
+    expect(screen.queryByLabelText('Photo 1')).toBeNull();
+    expect(screen.queryByText('La page n’a pas pu être lue. Vérifiez le réseau.')).toBeNull();
+  });
+
+  it('shows the kept page when the server is down, as without network', async () => {
+    await keepDay('u1', 'rn7', DAY);
+    api.onGet(/\/journal\/2026-12-05$/).reply(503, {});
+    await open();
+    expect(await screen.findByText(/^Hors réseau : page lue à/)).toBeTruthy();
+    expect(screen.getByText('Couche de base, 120 m.')).toBeTruthy();
+  });
+
+  it.each([403, 404])('never shows the kept page once the API refuses it (%i) — and takes it off the phone', async (status) => {
+    await keepDay('u1', 'rn7', DAY);
+    api.onGet(/\/journal\/2026-12-05$/).reply(status, {});
+    // Its removal held back: what is shown never depends on it having gone first.
+    const removed = jest.spyOn(AsyncStorage, 'removeItem').mockResolvedValue();
+    await open();
+    expect(await screen.findByText('La page n’a pas pu être lue. Vérifiez le réseau.')).toBeTruthy();
+    await waitFor(() => expect(removed).toHaveBeenCalledWith('chantia.device.u1.journal.day.rn7'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByText('Couche de base, 120 m.')).toBeNull();
+    expect(screen.queryByText(/^Hors réseau/)).toBeNull();
+    removed.mockRestore();
+  });
+
+  it('keeps today’s page only: the day before, read, never takes its place', async () => {
+    const today = siteToday();
+    await keepDay('u1', 'rn7', { ...DAY, date: today });
+    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).reply(200, { ...DAY, closedAt: null, closedByLabel: null });
+    await open('2026-12-05');
+    await screen.findByText('Tardive');
+    await new Promise((done) => setTimeout(done, 50));
+    expect((await readDay('u1', 'rn7', today))?.day.closedAt).toBe(DAY.closedAt);
+    expect(await readDay('u1', 'rn7', '2026-12-05')).toBeNull();
+  });
+
+  it('reads the page again for fresh photo links once per day shown — another day starts afresh', async () => {
+    api.onGet(/\/worksites\/rn7\/journal\/2026-12-0\d$/).reply((config) => [200, { ...DAY, date: config.url!.slice(-10) }]);
+    await walk('2026-12-05');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await waitFor(() => expect(days()).toHaveLength(2));
+    await fireEvent.press(screen.getByText('Jour d’avant'));
+    await waitFor(() => expect(days()).toHaveLength(3));
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await waitFor(() => expect(days()).toHaveLength(4));
+    expect(days().at(-1)).toMatch(/2026-12-04$/);
+  });
+
+  it('says on which day the kept page was read, when it was not today', async () => {
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(yesterday);
+    await keep('u1', 'journal.day.rn7', keptOf({ ...DAY, date }), yesterday.getTime());
+    goOffline();
+    await open(date);
+    expect(await screen.findByText(/^Hors réseau : page lue le .+ à \d\d:\d\d, sans les photos ni la météo\.$/)).toBeTruthy();
   });
 
   it('says so when the page could not be read', async () => {
