@@ -6,6 +6,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { Text } from 'react-native';
 import { ChangePasswordScreen } from './ui/change-password-screen';
+import { SignInScreen } from '@/features/session/ui/sign-in-screen';
 
 /**
  * The password changed, through the real session: the API ended every session,
@@ -241,4 +242,50 @@ it('goes to no other company while the password is being changed: the change end
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/switch'))).toHaveLength(0);
   expect(onStayed).not.toHaveBeenCalled();
   expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
+});
+
+function Notice() {
+  const { status, notice } = useSession();
+  return status === 'signed-in' ? <ChangePasswordScreen /> : notice ? <SignInScreen /> : <Text>none</Text>;
+}
+
+async function changeThenRead() {
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider>
+        <I18nProvider accountLocale="fr" known>
+          <Notice />
+        </I18nProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await fireEvent.changeText(await screen.findByLabelText('Mot de passe actuel'), 'Ancien#2026x');
+  await fireEvent.changeText(screen.getByLabelText('Nouveau mot de passe'), 'Nouveau#2026x');
+  await fireEvent.changeText(screen.getByLabelText('Confirmez le nouveau mot de passe'), 'Nouveau#2026x');
+  await fireEvent.press(screen.getByText('Changer le mot de passe'));
+}
+
+it('tells the sign-in screen the password changed — or, the answer lost, to try the new one first', async () => {
+  api.onPost(`${BASE}/auth/change-password`).replyOnce(204);
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  await changeThenRead();
+  expect(await screen.findByText('Mot de passe changé. Connectez-vous avec le nouveau.')).toBeTruthy();
+});
+
+it('says « unsure » when the answer is lost', async () => {
+  api.onPost(`${BASE}/auth/change-password`).networkError();
+  renewals.onPost(`${BASE}/auth/logout`).networkError();
+  await changeThenRead();
+  expect(await screen.findByText('Le changement n’a pas pu être confirmé. Essayez d’abord le nouveau mot de passe, puis l’ancien.')).toBeTruthy();
+});
+
+it('a switch refused while leaving says so: whoever asked stops waiting', async () => {
+  let answer: (value: [number]) => void = () => undefined;
+  api.onPost(`${BASE}/auth/change-password`).reply(() => new Promise((resolve) => (answer = resolve)));
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  let switched: boolean | undefined;
+  await probe((session) => void session.switchAccount('acc-b').then((done) => (switched = done)), jest.fn(), jest.fn());
+  await fireEvent.press(screen.getByText('go'));
+  await waitFor(() => expect(switched).toBe(false));
+  await act(async () => answer([204]));
 });

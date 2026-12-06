@@ -14,6 +14,8 @@ import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } fr
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 
 export type SessionStatus = 'loading' | 'signed-out' | 'signed-in';
+/** What the sign-in screen says after a sign-out the app made: a closed list. */
+export type SignOutNotice = 'passwordChanged' | 'passwordUnsure';
 
 interface SessionValue {
   status: SessionStatus;
@@ -21,11 +23,13 @@ interface SessionValue {
   user: KnownUser | null;
   /** Why the last session ended, when it was not the person's choice — said once on the sign-in screen. */
   ended: SessionEnd | null;
+  /** Said on the sign-in screen after a sign-out that follows work at the API (a new password). */
+  notice: SignOutNotice | null;
   signIn(email: string, password: string): Promise<void>;
   openDemo(): Promise<void>;
   signOut(): Promise<void>;
   /** Moves the session to another of the person's accounts: another company, a clean slate. */
-  switchAccount(accountId: string): Promise<void>;
+  switchAccount(accountId: string): Promise<boolean>;
   /**
    * Changes with every account the app shows — signed in, switched, signed
    * out: the navigation is keyed on it, so no screen of one company stays in
@@ -45,7 +49,7 @@ interface SessionValue {
    * stays and the error is thrown; no answer, it may have been done: signed
    * out all the same.
    */
-  signOutAfter(work: () => Promise<void>): Promise<void>;
+  signOutAfter(work: () => Promise<void>, notices?: { done: SignOutNotice; unsure: SignOutNotice }): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -86,6 +90,7 @@ export function SessionProvider({
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [user, setUser] = useState<KnownUser | null>(null);
   const [ended, setEnded] = useState<SessionEnd | null>(null);
+  const [notice, setNotice] = useState<SignOutNotice | null>(null);
   const [accountKey, setAccountKey] = useState(0);
   const [switching, setSwitching] = useState(false);
   // Set when the session ends, cleared when a new one opens.
@@ -175,6 +180,7 @@ export function SessionProvider({
     over.current = false;
     leaving.current = false;
     setEnded(null);
+    setNotice(null);
     setUser(me);
     setStatus('signed-in');
     setAccountKey((key) => key + 1);
@@ -186,8 +192,9 @@ export function SessionProvider({
   const switchAccount = useCallback(
     async (accountId: string) => {
       // Leaving already — a password being changed ends every session of the person: no company to go to.
+      // Said as « not switched », so that whoever asked stops waiting.
       if (leaving.current) {
-        return;
+        return false;
       }
       onLeaving?.('switch');
       setSwitching(true);
@@ -208,6 +215,7 @@ export function SessionProvider({
         onSwitched?.(signedIn.current);
         await forgetUser();
         await opened(me);
+        return true;
       } finally {
         setSwitching(false);
       }
@@ -223,7 +231,7 @@ export function SessionProvider({
   // One at a time: a second call while one runs gets the same outcome, never a second request.
   const outAfter = useRef<Promise<void> | null>(null);
   const signOutAfter = useCallback(
-    (work: () => Promise<void>) => {
+    (work: () => Promise<void>, notices?: { done: SignOutNotice; unsure: SignOutNotice }) => {
       if (outAfter.current) {
         return outAfter.current;
       }
@@ -233,6 +241,7 @@ export function SessionProvider({
         const who = signedIn.current;
         try {
           await work();
+          setNotice(notices?.done ?? null);
         } catch (error) {
           // Refused outright, and still this account's session: it stays.
           if (!(error instanceof NetworkError) && !over.current && signedIn.current === who) {
@@ -240,6 +249,8 @@ export function SessionProvider({
             onStayed?.();
             throw error;
           }
+          // No answer: it may have been done — signed out all the same, and told to try the new one first.
+          setNotice(error instanceof NetworkError ? (notices?.unsure ?? null) : null);
         }
         await endHere();
       };
@@ -262,8 +273,8 @@ export function SessionProvider({
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged, signOutAfter }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged, signOutAfter],
+    () => ({ status, user, ended, notice, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged, signOutAfter }),
+    [status, user, ended, notice, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged, signOutAfter],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

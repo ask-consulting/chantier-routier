@@ -127,7 +127,10 @@ describe('changing the password', () => {
 
   it.each([
     [429, {}, 'Trop de tentatives. Réessayez dans une minute.'],
-    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.common' }] }, 'Ce mot de passe ne suit pas les règles.'],
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.common' }] }, 'Ce mot de passe est trop courant. Choisissez-en un autre.'],
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.minLength' }] }, 'Le nouveau mot de passe doit faire 10 caractères au moins.'],
+    // A rule this app does not know: said in general, never in the API's words.
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.tomorrow' }] }, 'Ce mot de passe ne suit pas les règles.'],
   ])('a %i has its own words', async (status, body, words) => {
     api.onPost('/auth/change-password').reply(status, body);
     await open('password');
