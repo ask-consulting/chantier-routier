@@ -12,8 +12,13 @@ import { SettingsScreen } from './ui/settings-screen';
 const mockMe = { id: 'u1', firstName: 'Sami', lastName: 'Ben Ali', email: 'sami@example.tn', locale: Locale.FRENCH };
 const mockSignOut = jest.fn(async () => undefined);
 const mockMeChanged = jest.fn(async () => undefined);
+// As the provider's: the work first, the sign-out after it — none when it is refused.
+const mockSignOutAfter = async (work: () => Promise<void>) => {
+  await work();
+  await mockSignOut();
+};
 jest.mock('@/features/session/session-provider', () => ({
-  useSession: () => ({ user: mockMe, signOut: mockSignOut, meChanged: mockMeChanged }),
+  useSession: () => ({ user: mockMe, signOut: mockSignOut, signOutAfter: mockSignOutAfter, meChanged: mockMeChanged }),
 }));
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,

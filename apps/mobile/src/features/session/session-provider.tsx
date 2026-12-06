@@ -1,6 +1,7 @@
 import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import { NetworkError } from '@/shared/api/http-client';
 import {
   hasStoredSession,
   onSessionEnded,
@@ -37,6 +38,14 @@ interface SessionValue {
   switching: boolean;
   /** The account as the API answered a change of it (the language): shown, and kept for an offline start. */
   meChanged(me: KnownUser): Promise<void>;
+  /**
+   * Work that ends every session at the API (a new password), then the
+   * sign-out here: left first, as any sign-out — so a request refused
+   * meanwhile ends it as the person's choice. Refused outright, the account
+   * stays and the error is thrown; no answer, it may have been done: signed
+   * out all the same.
+   */
+  signOutAfter(work: () => Promise<void>): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -207,18 +216,36 @@ export function SessionProvider({
     await endHere();
   }, [onLeaving]);
 
+  const signOutAfter = useCallback(
+    async (work: () => Promise<void>) => {
+      onLeaving?.('sign-out');
+      leaving.current = true;
+      try {
+        await work();
+      } catch (error) {
+        if (!(error instanceof NetworkError) && !over.current) {
+          leaving.current = false;
+          onStayed?.();
+          throw error;
+        }
+      }
+      await endHere();
+    },
+    [onLeaving, onStayed],
+  );
+
   const meChanged = useCallback(async (me: KnownUser) => {
-    // Ended meanwhile: nothing of the old account comes back.
-    if (over.current) {
+    // Ended meanwhile, or another account since — a switch: nothing of this one comes back.
+    if (over.current || me.id !== signedIn.current) {
       return;
     }
-    setUser(me);
     await rememberUser(me);
+    setUser(me);
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged }),
-    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged],
+    () => ({ status, user, ended, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged, signOutAfter }),
+    [status, user, ended, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged, signOutAfter],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

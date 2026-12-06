@@ -1,4 +1,3 @@
-import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -12,21 +11,22 @@ import { passwordError } from '../model/password-error';
 
 /**
  * Changing the password. The API proves the current one, then revokes every
- * session of the person, this phone's included, and gives none back: so,
- * once it is done, the person is signed out here and signs in again with the
- * new one. Said before, with what is not sent yet and would be lost.
- * Nothing typed is kept: the fields are emptied, whatever the answer.
+ * session of the person, this phone's included, and gives none back: so the
+ * person is signed out here and signs in again with the new one — left before
+ * the request goes, as any sign-out (`signOutAfter`). Said before, with what is
+ * not sent yet and would be lost. Nothing typed is kept: no mutation cache,
+ * the fields emptied whatever the answer.
  */
 export function ChangePasswordScreen() {
   const { t } = useI18n();
   const colors = useColors();
-  const { signOut } = useSession();
+  const { signOutAfter } = useSession();
   const unsent = usePendingWrites();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const change = useMutation({ mutationFn: changePassword });
+  const [pending, setPending] = useState(false);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
   const submit = async () => {
@@ -35,17 +35,19 @@ export function ChangePasswordScreen() {
       setError(t('settings.password.differ'));
       return;
     }
+    const body = { currentPassword: current, newPassword: next };
+    setCurrent('');
+    setNext('');
+    setConfirmation('');
+    setPending(true);
     try {
-      await change.mutateAsync({ currentPassword: current, newPassword: next });
+      // Every session goes at the API, this one too: signed out here as well.
+      await signOutAfter(() => changePassword(body));
     } catch (failure) {
-      setCurrent('');
-      setNext('');
-      setConfirmation('');
       setError(t(passwordError(failure)));
-      return;
+    } finally {
+      setPending(false);
     }
-    // Every session is gone at the API, this one too: signed out here as well.
-    await signOut();
   };
 
   return (
@@ -95,7 +97,7 @@ export function ChangePasswordScreen() {
             </AppText>
           </View>
         )}
-        <Button variant="primary" disabled={change.isPending || !current || !next || !confirmation} onPress={() => void submit()}>
+        <Button variant="primary" disabled={pending || !current || !next || !confirmation} onPress={() => void submit()}>
           {t('settings.password.submit')}
         </Button>
       </Card>

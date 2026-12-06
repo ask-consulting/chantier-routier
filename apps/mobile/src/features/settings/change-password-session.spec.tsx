@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor , act } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { Text } from 'react-native';
 import { ChangePasswordScreen } from './ui/change-password-screen';
 
 /**
@@ -42,11 +43,11 @@ function SignedIn() {
   return status === 'signed-in' ? <ChangePasswordScreen /> : null;
 }
 
-async function change(onLeaving: jest.Mock, onEnded: jest.Mock) {
+async function change(onLeaving: jest.Mock, onEnded: jest.Mock, onStayed?: jest.Mock) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   await render(
     <QueryClientProvider client={queryClient}>
-      <SessionProvider onLeaving={onLeaving} onEnded={onEnded}>
+      <SessionProvider onLeaving={onLeaving} onEnded={onEnded} onStayed={onStayed}>
         <I18nProvider accountLocale="fr" known>
           <SignedIn />
         </I18nProvider>
@@ -78,15 +79,91 @@ it('once changed, ends the session here as a sign-out: everything of the account
 
 it('a wrong current password leaves the session as it was', async () => {
   api.onPost(`${BASE}/auth/change-password`).reply(401, {});
-  const onLeaving = jest.fn();
+  const onStayed = jest.fn();
   const onEnded = jest.fn();
 
-  await change(onLeaving, onEnded);
+  await change(jest.fn(), onEnded, onStayed);
 
   expect(await screen.findByText('Le mot de passe actuel n’est pas le bon.')).toBeTruthy();
-  expect(onLeaving).not.toHaveBeenCalled();
+  // Left before the request, given back on its refusal.
+  expect(onStayed).toHaveBeenCalledTimes(1);
   expect(onEnded).not.toHaveBeenCalled();
   // Never renewed on this 401: the answer, not the session.
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(1);
   expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+});
+
+it('leaves first: a request refused while the answer is on its way ends it as a sign-out, not as « expired »', async () => {
+  // The API revokes everything before it answers; the answer is slow.
+  let answer: (value: [number]) => void = () => undefined;
+  let revoked = false;
+  api.onPost(`${BASE}/auth/change-password`).reply(() => {
+    revoked = true;
+    return new Promise((resolve) => (answer = resolve));
+  });
+  api.onGet(`${BASE}/auth/me`).reply(() => (revoked ? [401, {}] : [200, ME]));
+  renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const calls: string[] = [];
+  const onLeaving = jest.fn((what: string) => void calls.push(`leaving:${what}`));
+  const onEnded = jest.fn((reason: string) => void calls.push(`ended:${reason}`));
+
+  await change(onLeaving, onEnded);
+  // Another request meanwhile — the roll call's queue, a screen reading — refused.
+  await act(async () => {
+    await apiClient.get('/auth/me').catch(() => undefined);
+  });
+  await act(async () => answer([204]));
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalled());
+  expect(calls[0]).toBe('leaving:sign-out');
+  expect(onEnded).toHaveBeenCalledTimes(1);
+  expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
+});
+
+it('signs out all the same when the answer is lost: the change may have been made', async () => {
+  api.onPost(`${BASE}/auth/change-password`).networkError();
+  renewals.onPost(`${BASE}/auth/logout`).networkError();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+});
+
+it('a refusal gives the account back: what was stopped goes on', async () => {
+  api.onPost(`${BASE}/auth/change-password`).reply(429, {});
+  const onStayed = jest.fn();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded, onStayed);
+
+  expect(await screen.findByText('Trop de tentatives. Réessayez dans une minute.')).toBeTruthy();
+  expect(onStayed).toHaveBeenCalledTimes(1);
+  expect(onEnded).not.toHaveBeenCalled();
+});
+
+function Language({ late }: { late: { id: string } }) {
+  const { user, meChanged } = useSession();
+  return (
+    <>
+      <Text testID="who">{user?.firstName ?? ''}</Text>
+      <Text onPress={() => void meChanged({ ...ME, ...late, firstName: 'Ancien' })}>late</Text>
+    </>
+  );
+}
+
+it('ignores a late answer about another account than the one now shown', async () => {
+  const queryClient = new QueryClient();
+  await render(
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <Language late={{ id: 'u-other' }} />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId('who').props.children).toBe('Amel'));
+  await fireEvent.press(screen.getByText('late'));
+  expect(screen.getByTestId('who').props.children).toBe('Amel');
+  expect(mockStore.get('chantia.session.me') ?? '').not.toContain('Ancien');
 });
