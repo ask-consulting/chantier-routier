@@ -1,5 +1,18 @@
 import { ExpensePaidFrom, ExpenseType } from '../enums/expense.enums';
 
+/*
+ * The routes (API):
+ * - GET  /worksites/:worksiteId/expenses          expense:read   → IExpense[] (cancelled ones included)
+ * - GET  /worksites/:worksiteId/expenses/mine     expense:record → IExpense[], the caller's own only
+ * - POST /worksites/:worksiteId/expenses          expense:record ICreateExpense → 201 IExpense;
+ *                                                 200 with the same IExpense when its clientId was already recorded
+ * - POST /expenses/:id/cancel                     expense:manage ICancelExpense → 200 IExpense
+ * - GET  /expenses/:id/receipt                    expense:read, or its author → { url, expiresAt }
+ * A receipt is first sent as a file of kind `expense_receipt` (image or PDF).
+ * Another company's expense, an unknown id and a worksite out of reach all
+ * answer the same 404.
+ */
+
 /**
  * An expense of a worksite. Never edited and never deleted: one entered by
  * mistake is cancelled, with its reason, and entered again.
@@ -47,3 +60,15 @@ export interface ICreateExpense {
 export interface ICancelExpense {
   reason: string;
 }
+
+/** The codes the expense routes answer with, in `errors[].code`. */
+export const EXPENSE_ERRORS = {
+  /** 400: a field is wrong (`field` names it). */
+  invalid: 'form.errors.invalid',
+  /** 409: this clientId already names another entry; do not take it as recorded. */
+  clientIdTaken: 'expenses.errors.clientIdTaken',
+  /** 409: already cancelled. */
+  alreadyCancelled: 'expenses.errors.alreadyCancelled',
+  /** 409 on a planning delete: expenses, even cancelled, are booked on its tasks. */
+  planHasExpenses: 'form.errors.planHasExpenses',
+} as const;

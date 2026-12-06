@@ -56,6 +56,7 @@ describe('JwtTokenIssuer', () => {
       new TenantContext(),
       { standingOf: async () => ({ active: true, grant: { accesses: [] }, external: false, externalRole: null }), grantFor: async () => ({ accesses: [] }), changed: () => undefined, setWorksiteMembers: async () => undefined },
       { getOrThrow: () => ({ accessTokenSecret: SECRET, issuer: 'chantia-identity' }) } as never,
+      { isLive: async () => true },
     );
     const request = { headers: { authorization: `Bearer ${token}` } } as Record<string, unknown>;
     const context = {

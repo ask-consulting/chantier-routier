@@ -3,6 +3,7 @@ import { ExecutionContext, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ThrottlerModule, seconds } from '@nestjs/throttler';
 import { ThrottlingConfig } from '@config/throttling.config';
+import { AUTH_USER_KEY } from '../auth/authenticated-user';
 import {
   ThrottledRequest,
   asThrottledRequest,
@@ -15,6 +16,17 @@ import {
 export const IP_THROTTLER = 'ip';
 export const IDENTITY_THROTTLER = 'identity';
 export const INVITATION_THROTTLER = 'invitation';
+/**
+ * Ending sessions (« Mes appareils »): a bucket per account AND per route, kept
+ * apart from the identity bucket — ten revocations in a minute must not block
+ * the account's switch or password change for a quarter of an hour. Applies only
+ * to the routes marked `@SessionsRateLimit()`.
+ */
+export const SESSIONS_THROTTLER = 'sessions';
+/** Marks a route for `SESSIONS_THROTTLER`. */
+export const SESSIONS_BUCKET = 'chantia:sessions-bucket';
+const SESSIONS_LIMIT = 10;
+const SESSIONS_WINDOW_SECONDS = 60;
 
 /**
  * One bucket per limiter and subject — *not* per route.
@@ -76,6 +88,19 @@ function requestOf(context: ExecutionContext): ThrottledRequest {
               getTracker: (req: Record<string, unknown>): string =>
                 resolveCredentialSubject(asThrottledRequest(req)) ?? '',
               generateKey: bucketKey,
+            },
+            {
+              name: SESSIONS_THROTTLER,
+              limit: SESSIONS_LIMIT,
+              ttl: seconds(SESSIONS_WINDOW_SECONDS),
+              // Short: a person who clicked too fast waits a minute, not fifteen.
+              blockDuration: seconds(SESSIONS_WINDOW_SECONDS),
+              skipIf: (context: ExecutionContext): boolean =>
+                Reflect.getMetadata(SESSIONS_BUCKET, context.getHandler()) !== true || !requestOf(context)[AUTH_USER_KEY],
+              getTracker: (req: Record<string, unknown>): string => `user:${asThrottledRequest(req)[AUTH_USER_KEY]?.id ?? ''}`,
+              // The route in the key: DELETE and revoke-others each their own.
+              generateKey: (context: ExecutionContext, tracker: string, throttlerName: string): string =>
+                bucketKey(context, `${context.getClass().name}.${context.getHandler().name}:${tracker}`, throttlerName),
             },
             {
               // An invitation's link, whoever holds it (#126): its preview,
