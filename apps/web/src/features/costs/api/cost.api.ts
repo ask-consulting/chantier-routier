@@ -1,4 +1,4 @@
-import type { ITaskFinance, IWorksiteFigures, IWorksiteFinances } from '@chantia/shared';
+import type { ITaskBudgetUpdate, ITaskFinance, IWorksiteFigures, IWorksiteFinances } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /** The cost routes (docs/20, contract): two reads that never share a response. */
@@ -16,4 +16,9 @@ export function fetchFinances(worksiteId: string): Promise<IWorksiteFinances> {
 /** Budget against actual, task by task — `budget:read` too. */
 export function fetchTaskFinances(worksiteId: string): Promise<ITaskFinance[]> {
   return apiFetch<ITaskFinance[]>(`/worksites/${encodeURIComponent(worksiteId)}/finances/tasks`);
+}
+
+/** A task's budget, by post, against the version read: changed since, 409 `budgetChanged`. `budget:manage`. */
+export function putTaskBudget(taskId: string, body: ITaskBudgetUpdate): Promise<ITaskFinance> {
+  return apiFetch<ITaskFinance>(`/worksite-tasks/${encodeURIComponent(taskId)}/budget`, { method: 'PUT', data: body });
 }

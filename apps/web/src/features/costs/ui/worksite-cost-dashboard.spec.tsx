@@ -1,18 +1,19 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  COST_ERRORS,
   CostPost,
   FigureAlertKind,
   FinanceAlertKind,
   MaterialUnit,
-  type ITaskFinance,
   type IWorksiteFigures,
   type IWorksiteFinances,
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
+import { useSetTaskBudget } from '../api/cost.queries';
 import { WorksiteCostDashboard } from './worksite-cost-dashboard';
 
 const FIGURES_URL = '/worksites/w-1/figures';
@@ -31,13 +32,13 @@ const FIGURES: IWorksiteFigures = {
     tasks: [
       { taskId: 't-1', parentId: null, label: 'Terrassement', isControl: false, progress: 20, plannedStart: null, plannedEnd: '2026-12-01', forecastEnd: '2026-12-20', fragile: false },
     ],
-    alerts: [{ kind: FigureAlertKind.LATE, taskId: 't-1', materialId: null }],
+    alerts: [{ kind: FigureAlertKind.LATE, taskId: 't-1', materialId: null, label: 'Terrassement' }],
   },
   materials: {
     materials: [
-      { materialId: 'm-1', label: 'Grave 0/20', unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
+      { materialId: 'm-1', labels: { fr: 'Grave 0/20', ar: 'قرافة 0/20' }, label: null, unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
     ],
-    alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm-1' }],
+    alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm-1', label: null }],
   },
 };
 
@@ -63,14 +64,11 @@ const FINANCES: IWorksiteFinances = {
   forecastCost: 230_000_000,
   fragile: true,
   alerts: [
-    { kind: FinanceAlertKind.OVERRUN_WARNING, post: CostPost.LABOR, taskId: null },
-    { kind: FinanceAlertKind.OVERRUN, post: null, taskId: 't-1' },
+    { kind: FinanceAlertKind.OVERRUN_WARNING, post: CostPost.LABOR, taskId: null, label: null },
+    { kind: FinanceAlertKind.OVERRUN, post: null, taskId: 't-1', label: 'Terrassement' },
   ],
   gaps: { unvalidatedDays: 0, unassignedDays: 2, unassignedExpenses: 0, unratedDays: 3, unpricedAssignments: 0 },
 };
-const TASKS: ITaskFinance[] = [
-  { taskId: 't-1', parentId: null, label: 'Terrassement', progress: 20, posts: [], costToDate: 0, budget: null, variance: null, forecastCost: null, version: 1 },
-];
 
 let api: MockAdapter;
 beforeEach(() => {
@@ -78,7 +76,6 @@ beforeEach(() => {
   api = new MockAdapter(apiClient);
   api.onGet(FIGURES_URL).reply(200, FIGURES);
   api.onGet(FINANCES_URL).reply(200, FINANCES);
-  api.onGet(TASKS_URL).reply(200, TASKS);
 });
 afterEach(() => {
   api.restore();
@@ -86,7 +83,7 @@ afterEach(() => {
 });
 
 describe('a worksite’s cost dashboard', () => {
-  it('asks nothing of money of one without budget:read, and shows no amount — the overconsumption in quantity', async () => {
+  it('asks nothing of money of one without budget:read, and shows no amount — the overconsumption in quantity, a catalog material by its name', async () => {
     const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
     expect(await screen.findByText(/Grave 0\/20 : 42 t reçues pour 35 t prévues/)).toBeTruthy();
     expect(screen.getByText('Prévision fragile (moins de 10 % d’avancement)')).toBeTruthy();
@@ -110,7 +107,7 @@ describe('a worksite’s cost dashboard', () => {
     expect(screen.queryByRole('listitem')).toBeNull();
   });
 
-  it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first, a task named', async () => {
+  it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first, a task named by the alert', async () => {
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
     const total = (await screen.findByText('Coût à date')).parentElement!;
     expect(within(total).getByText(/\(53 %\)/)).toBeTruthy();
@@ -118,7 +115,6 @@ describe('a worksite’s cost dashboard', () => {
     expect(within(screen.getByText('Engins').parentElement!).getByText('Pas de budget')).toBeTruthy();
     expect(screen.getByText(/^Engagé, pas encore coûté/)).toBeTruthy();
 
-    await waitFor(() => expect(screen.getAllByRole('listitem').some((item) => /^Dépassement Terrassement/.test(item.textContent ?? ''))).toBe(true));
     const money = screen.getAllByRole('listitem').map((item) => item.textContent ?? '').filter((text) => /^(Dépassement|Bientôt)/.test(text));
     expect(money).toEqual([expect.stringMatching(/^Dépassement Terrassement/), expect.stringMatching(/^Bientôt dépassé Main-d’œuvre/)]);
   });
@@ -136,5 +132,38 @@ describe('a worksite’s cost dashboard', () => {
     expect(screen.getAllByText('2 journées sans tâche')).toHaveLength(1);
     expect(screen.queryByText(/engin sans prix|engins sans prix/)).toBeNull();
     expect(screen.getAllByRole('link', { name: 'Compléter' }).map((link) => link.getAttribute('href'))).toEqual(['/team', '/team']);
+  });
+
+  it('never reads the tasks to name an alert: the alert says its name', async () => {
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    await screen.findByText('Coût à date');
+    expect(api.history.get.map((request) => request.url)).not.toContain(TASKS_URL);
+  });
+
+  it('hides the money when it is refused (403) — no failure said, the figures stay', async () => {
+    api.onGet(FINANCES_URL).reply(403, {});
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    await screen.findByText('Retard');
+    await waitFor(() => expect(api.history.get.map((request) => request.url)).toContain(FINANCES_URL));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Coût à date')).toBeNull();
+    expect(screen.queryByText('Ces chiffres n’ont pas pu être lus. Réessayez.')).toBeNull();
+  });
+});
+
+describe('a task’s budget', () => {
+  it('reads the lines again when refused as changed meanwhile (409 budgetChanged), and the money whatever the answer', async () => {
+    api.onPut('/worksite-tasks/t-1/budget').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'version', code: COST_ERRORS.budgetChanged, message: 'x' }] });
+    let mutate!: ReturnType<typeof useSetTaskBudget>['mutate'];
+    function Probe() {
+      mutate = useSetTaskBudget('w-1').mutate;
+      return null;
+    }
+    const { queryClient } = renderWithProviders(<Probe />);
+    const reread = vi.spyOn(queryClient, 'invalidateQueries');
+    const posts = { labor: 1_000, materials: null, equipment: null, subcontracting: null, other: null };
+    mutate({ taskId: 't-1', update: { posts, version: 1 } });
+    await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1', 'tasks'] }));
+    expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1'], exact: true });
   });
 });

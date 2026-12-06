@@ -1,4 +1,4 @@
-import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert } from '@chantia/shared';
+import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert, type IMaterialFigure } from '@chantia/shared';
 
 /** The part of a budget spent, in whole percent; none without a budget. */
 export function spentShare(actual: number, budget: number | null): number | null {
@@ -31,3 +31,8 @@ export const FINANCE_GAP_LINKS = {
   unratedDays: '/team',
   unpricedAssignments: '/equipment',
 } as const;
+
+/** A material's name: the organization's own label, or the catalog's in the reader's language — never blank. */
+export function materialName(material: Pick<IMaterialFigure, 'label' | 'labels'>, locale: string): string {
+  return material.label ?? material.labels[locale] ?? material.labels.fr ?? Object.values(material.labels)[0] ?? '';
+}

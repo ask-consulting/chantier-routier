@@ -11,8 +11,9 @@ import {
 import { Alert, Badge, ButtonLink, Card, CardBody, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { useFigures, useFinances, useTaskFinances } from '../api/cost.queries';
-import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, spentShare } from '../model/cost-view';
+import { ApiError } from '@/shared/api/http-client';
+import { useFigures, useFinances } from '../api/cost.queries';
+import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, materialName, spentShare } from '../model/cost-view';
 
 /**
  * A worksite's dashboard (docs/20, screen 1). The figures — progress, dates,
@@ -73,8 +74,9 @@ function FiguresPanel({ worksiteId }: { worksiteId: string }) {
 function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWorksiteFigures }) {
   const t = useTranslations('costDashboard');
   const units = useTranslations('materials.units');
-  const task = figures.plan?.tasks.find((one) => one.taskId === alert.taskId);
-  const where = task?.label ?? (alert.taskId === null ? t('worksite') : t('aTask'));
+  const locale = useLocale();
+  // The alert names what it is about; the plan is only a fallback.
+  const where = alert.label ?? figures.plan?.tasks.find((one) => one.taskId === alert.taskId)?.label ?? (alert.taskId === null ? t('worksite') : t('aTask'));
   if (alert.kind === FigureAlertKind.OVERCONSUMPTION) {
     const material = figures.materials?.materials.find((one) => one.materialId === alert.materialId);
     // In quantity only: whoever reads it, no amount is said.
@@ -82,7 +84,7 @@ function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWo
       <span>
         <Badge tone="signal">{t('alerts.overconsumption')}</Badge>{' '}
         {material
-          ? t('overconsumptionDetail', { material: material.label, received: material.received, needed: material.needed ?? 0, unit: units(material.unit) })
+          ? t('overconsumptionDetail', { material: materialName(material, locale), received: material.received, needed: material.needed ?? 0, unit: units(material.unit) })
           : t('aMaterial')}
       </span>
     );
@@ -98,17 +100,18 @@ function MoneyPanel({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('costDashboard');
   const locale = useLocale() as Locale;
   const finances = useFinances(worksiteId);
-  const namesTasks = (finances.data?.alerts ?? []).some((alert) => alert.taskId !== null);
-  const tasks = useTaskFinances(worksiteId, namesTasks);
   if (finances.isPending) {
     return <Skeleton className="h-40" />;
+  }
+  // Refused: the right was taken back since the page was opened — the money is not shown, nor said to fail.
+  if (finances.error instanceof ApiError && finances.error.status === 403) {
+    return null;
   }
   if (finances.isError) {
     return <Alert tone="danger">{t('loadError')}</Alert>;
   }
   const costs = finances.data;
   const money = (value: number | null) => formatAmount(value, locale);
-  const labelOf = (taskId: string) => tasks.data?.find((line) => line.taskId === taskId)?.label ?? t('aTask');
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -141,7 +144,7 @@ function MoneyPanel({ worksiteId }: { worksiteId: string }) {
             <ul className="flex flex-col gap-1 text-sm">
               {byGravity(costs.alerts).map((alert, index) => (
                 <li key={index}>
-                  <FinanceAlertLine alert={alert} labelOf={labelOf} />
+                  <FinanceAlertLine alert={alert} />
                 </li>
               ))}
             </ul>
@@ -166,9 +169,9 @@ function Figure({ label, actual, budget, share }: { label: string; actual: strin
   );
 }
 
-function FinanceAlertLine({ alert, labelOf }: { alert: IFinanceAlert; labelOf: (taskId: string) => string }) {
+function FinanceAlertLine({ alert }: { alert: IFinanceAlert }) {
   const t = useTranslations('costDashboard');
-  const where = alert.taskId !== null ? labelOf(alert.taskId) : alert.post !== null ? t(`posts.${alert.post}`) : t('worksite');
+  const where = alert.taskId !== null ? (alert.label ?? t('aTask')) : alert.post !== null ? t(`posts.${alert.post}`) : t('worksite');
   return (
     <span>
       <Badge tone={alert.kind === 'overrunWarning' ? 'signal' : 'danger'}>{t(`alerts.${alert.kind}`)}</Badge> {where}
