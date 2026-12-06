@@ -78,7 +78,7 @@ beforeEach(async () => {
   resetMocks();
   await AsyncStorage.clear();
   goOnline();
-  setPendingWrites(0);
+  setPendingWrites('attendance', 0);
   resumeWrites();
   api = new MockAdapter(apiClient);
   renewals = new MockAdapter(sessionClient);
@@ -416,10 +416,10 @@ describe('leaving with taps not sent', () => {
       </QueryClientProvider>,
     );
     await screen.findByText('signed-in');
-    await act(async () => setPendingWrites(2));
+    await act(async () => setPendingWrites('attendance', 2));
 
     await fireEvent.press(screen.getByText('Se déconnecter'));
-    expect(screen.getByText(/2 pointages ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
+    expect(screen.getByText(/2 enregistrements \(pointage, réception\) ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
     expect(renewals.history.post.filter((call) => call.url === '/auth/logout')).toHaveLength(0);
 
     await fireEvent.press(screen.getByText('Se déconnecter quand même'));

@@ -23,6 +23,29 @@ interface Stored<T> {
 const prefixOf = (accountId: string) => `${ROOT}${accountId}.`;
 
 /**
+ * What a caller does with a value of its own just before it goes for age —
+ * the receptions not sent, so the person is told. Registered by name.
+ */
+type OnExpiry = (accountId: string, value: unknown) => Promise<void>;
+const expiries = new Map<string, OnExpiry>();
+export function whenExpired(name: string, handler: OnExpiry): void {
+  expiries.set(name, handler);
+}
+
+async function expiring(key: string, value: unknown): Promise<void> {
+  const rest = key.slice(ROOT.length);
+  const dot = rest.indexOf('.');
+  const handler = key.startsWith(ROOT) && dot > 0 ? expiries.get(rest.slice(dot + 1)) : undefined;
+  if (handler) {
+    try {
+      await handler(rest.slice(0, dot), value);
+    } catch {
+      // Gone all the same.
+    }
+  }
+}
+
+/**
  * Accounts whose data was just wiped: a write still in flight for one of
  * them (a send answered after the sign-out) must not bring it back. Open
  * again when the account signs in.
@@ -63,6 +86,7 @@ export async function read<T>(accountId: string, name: string, now: number = Dat
     }
     const stored = JSON.parse(raw) as Stored<T>;
     if (!withinAge(stored.savedAt, now)) {
+      await expiring(keyOf(accountId, name), stored.value);
       await AsyncStorage.removeItem(keyOf(accountId, name));
       return null;
     }
@@ -100,6 +124,7 @@ export async function forgetExpired(now: number = Date.now()): Promise<void> {
       try {
         const stored = raw ? (JSON.parse(raw) as Partial<Stored<unknown>>) : null;
         if (!stored || !withinAge(stored.savedAt, now)) {
+          await expiring(key, stored?.value);
           old.push(key);
         }
       } catch {

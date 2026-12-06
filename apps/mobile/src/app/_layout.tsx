@@ -10,8 +10,10 @@ import { queryClient } from '@/shared/api/query-client';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetWorksite } from '@/features/attendance/last-worksite';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
 import { followTheNetwork } from '@/shared/api/online';
 import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
+import { forgetAccountPhotos, forgetExpiredPhotos } from '@/shared/offline/photo-store';
 import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
@@ -23,6 +25,7 @@ void SplashScreen.preventAutoHideAsync();
 // The cache follows the network; what the phone kept more than seven days ago goes.
 followTheNetwork();
 void forgetExpired();
+forgetExpiredPhotos();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -54,9 +57,11 @@ export default function RootLayout() {
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
         <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
           <AttendanceQueueProvider>
-            <Speaking>
-              <Screens />
-            </Speaking>
+            <DeliveryQueueProvider>
+              <Speaking>
+                <Screens />
+              </Speaking>
+            </DeliveryQueueProvider>
           </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -82,6 +87,7 @@ const forgetAll = (accountId: string | null) => {
   void forgetWorksite();
   if (accountId) {
     void forgetAccount(accountId);
+    forgetAccountPhotos(accountId);
   }
 };
 const ended = (reason: SessionEnd, accountId: string | null) => {

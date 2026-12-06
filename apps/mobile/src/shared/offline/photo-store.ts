@@ -1,0 +1,137 @@
+import { Directory, File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+import { MAX_AGE_MS } from './device-store';
+
+/**
+ * Photos waiting on the phone to be sent — a delivery note taken without
+ * network. Per account, out of the phone's backups, gone with the account.
+ *
+ * - Android: in the app's documents, which the system never clears; our
+ *   data-extraction rules keep the whole `file` domain out of backups and
+ *   transfers.
+ * - iOS: in the caches, which iOS never backs up — the documents would go to
+ *   iCloud, and nothing here can mark them otherwise. iOS may empty the caches
+ *   when the phone runs out of space: a photo lost so is said to the person,
+ *   never sent around (`hasPhoto`).
+ *
+ * A photo is named by its reception's key — letters, digits and hyphens only,
+ * so a name never leaves its folder — and found again by it: nothing read back
+ * from the phone's storage is ever used as a path.
+ */
+const ROOT = 'chantia-photos';
+const SAFE = /^[A-Za-z0-9-]{1,64}$/;
+
+const rootDirectory = () => new Directory(Platform.OS === 'ios' ? Paths.cache : Paths.document, ROOT);
+
+function accountDirectory(accountId: string): Directory {
+  if (!SAFE.test(accountId)) {
+    throw new Error('Not an account id');
+  }
+  return new Directory(rootDirectory(), accountId);
+}
+
+function photoFile(accountId: string, key: string): File {
+  if (!SAFE.test(key)) {
+    throw new Error('Not a reception key');
+  }
+  return new File(accountDirectory(accountId), `${key}.jpg`);
+}
+
+/**
+ * Moves a photo just made ready into the account's own place, under the
+ * reception's key: no copy of the note stays where signing out would not
+ * reach it.
+ */
+export async function keepPhoto(accountId: string, key: string, uri: string): Promise<void> {
+  accountDirectory(accountId).create({ intermediates: true, idempotent: true });
+  const target = photoFile(accountId, key);
+  if (target.exists) {
+    target.delete();
+  }
+  await new File(uri).move(target);
+}
+
+/** Whether the reception's photo is still on the phone. */
+export function hasPhoto(accountId: string, key: string): boolean {
+  try {
+    return photoFile(accountId, key).exists;
+  } catch {
+    return false;
+  }
+}
+
+/** Where the photo is, to be sent or shown. */
+export function photoUri(accountId: string, key: string): string {
+  return photoFile(accountId, key).uri;
+}
+
+export function forgetPhoto(accountId: string, key: string): void {
+  try {
+    const file = photoFile(accountId, key);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** Every photo kept for the account: on leaving it. */
+export function forgetAccountPhotos(accountId: string): void {
+  try {
+    const directory = accountDirectory(accountId);
+    if (directory.exists) {
+      directory.delete();
+    }
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/**
+ * The account's photos no reception waits for any more — the queue's own
+ * record of them lost, or past seven days. Returns the keys of those gone.
+ */
+export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>): string[] {
+  const gone: string[] = [];
+  try {
+    const directory = accountDirectory(accountId);
+    if (!directory.exists) {
+      return gone;
+    }
+    for (const entry of directory.list()) {
+      const key = entry.name.replace(/\.jpg$/, '');
+      if (!(entry instanceof File) || !keys.has(key)) {
+        entry.delete();
+        gone.push(key);
+      }
+    }
+  } catch {
+    // What could not be read stays until the account is left.
+  }
+  return gone;
+}
+
+/** At start-up: photos of any account older than seven days go, like everything kept. */
+export function forgetExpiredPhotos(now: number = Date.now()): void {
+  try {
+    const root = rootDirectory();
+    if (!root.exists) {
+      return;
+    }
+    for (const account of root.list()) {
+      if (!(account instanceof Directory)) {
+        account.delete();
+        continue;
+      }
+      for (const entry of account.list()) {
+        const at = entry instanceof File ? entry.modificationTime : undefined;
+        if (typeof at !== 'number' || at > now || now - at > MAX_AGE_MS) {
+          entry.delete();
+        }
+      }
+    }
+  } catch {
+    // Nothing to do.
+  }
+}

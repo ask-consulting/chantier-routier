@@ -26,8 +26,8 @@ export function UnsentConfirm({
   return (
     <View accessibilityRole="alert" style={{ gap: space.sm, padding: space.md, borderRadius: radius.control, backgroundColor: colors.dangerSubtle }}>
       <AppText style={{ color: colors.dangerOnSubtle }}>
-        {count} pointage{many ? 's' : ''} {many ? 'ne sont' : "n'est"} pas encore envoyé{many ? 's' : ''} : {many ? 'ils seront perdus' : 'il sera perdu'} si
-        vous {action} maintenant. Attendez le réseau pour les envoyer.
+        {count} enregistrement{many ? 's' : ''} (pointage, réception) {many ? 'ne sont' : "n'est"} pas encore envoyé{many ? 's' : ''} :{' '}
+        {many ? 'ils seront perdus' : 'il sera perdu'} si vous {action} maintenant. Attendez le réseau pour les envoyer.
       </AppText>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Button style={{ flex: 1 }} onPress={onCancel}>
