@@ -31,6 +31,9 @@ interface QueueValue {
   restart(key: string): void;
   /** Sends one held for its photos — gone from the phone, or never taken by the API — without them, as the person chose. */
   sendWithoutHeldPhotos(key: string): void;
+  /** Notes taken by the API without their task — no longer the worksite's (`taskDropped`) — not yet acknowledged. */
+  tasksDropped: number;
+  acknowledgeTasksDropped(): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -64,6 +67,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState<QueuedNote[]>([]);
   const [dropped, setDropped] = useState(0);
+  const [tasksDropped, setTasksDropped] = useState(0);
   const current = useRef<{ accountId: string | null; notes: QueuedNote[] }>({ accountId, notes: [] });
   const flushing = useRef(false);
   const again = useRef(false);
@@ -132,7 +136,11 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           if (!ready) {
             continue;
           }
-          await recordJournalEntry(ready.worksiteId, ready.date, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))), ticket.signal);
+          const taken = await recordJournalEntry(ready.worksiteId, ready.date, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))), ticket.signal);
+          // Kept, but without its task: said, so the person knows where it went.
+          if (taken.taskDropped && current.current.accountId === owner) {
+            setTasksDropped((count) => count + 1);
+          }
           for (const photo of ready.photos) {
             forgetPhoto(owner, photo.id, SHELF);
           }
@@ -295,9 +303,11 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
   }, []);
 
+  const acknowledgeTasksDropped = useCallback(() => setTasksDropped(0), []);
+
   const value = useMemo<QueueValue>(
-    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos }),
-    [notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos],
+    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped }),
+    [notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

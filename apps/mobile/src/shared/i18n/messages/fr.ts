@@ -146,6 +146,9 @@ export const fr = {
     },
   },
   journal: {
+    task: 'Tâche de la note',
+    noTask: 'Toute la journée',
+    tasksDropped: { one: '{count} note a été gardée sans sa tâche : la tâche n’est plus au planning du chantier.', other: '{count} notes ont été gardées sans leur tâche : la tâche n’est plus au planning du chantier.' },
     keptOn: 'Hors réseau : page lue le {day} à {time}, sans les photos ni la météo.',
     keptAt: 'Hors réseau : page lue à {time}, sans les photos ni la météo.',
     closedLate: 'Journée close : votre note sera ajoutée comme tardive.',
