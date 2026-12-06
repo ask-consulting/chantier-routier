@@ -4,7 +4,10 @@ import { ConfigModule } from '@nestjs/config';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import throttlingConfig from '@config/throttling.config';
 import { SessionsRateLimit, SkipRateLimit } from './skip-rate-limit.decorator';
 import { IDENTITY_THROTTLER, ThrottlingModule } from './throttling.module';
@@ -230,5 +233,123 @@ describe('ending sessions: a bucket of their own (« Mes appareils »)', () => {
     }
     // The identity limit (5), not the sessions one (10).
     expect(statuses).toEqual([...Array(5).fill(201), 429]);
+  });
+});
+
+describe('ThrottlingModule — the browser behind the web server', () => {
+  const SECRET = 'bff-secret-for-the-tests-only';
+  let app: NestFastifyApplication | undefined;
+
+  async function start(secret: string | null): Promise<NestFastifyApplication> {
+    process.env.THROTTLE_IP_LIMIT = String(IP_LIMIT);
+    process.env.THROTTLE_IDENTITY_LIMIT = String(IDENTITY_LIMIT);
+    process.env.TRUSTED_PROXY_HOPS = '0';
+    if (secret) {
+      process.env.BFF_SHARED_SECRET = secret;
+    }
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [throttlingConfig] }), ThrottlingModule],
+      controllers: [ProbeController],
+      providers: [{ provide: APP_GUARD, useClass: SignedIn }],
+    }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    return app;
+  }
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+    for (const name of ['THROTTLE_IP_LIMIT', 'THROTTLE_IDENTITY_LIMIT', 'TRUSTED_PROXY_HOPS', 'BFF_SHARED_SECRET']) {
+      delete process.env[name];
+    }
+  });
+
+  /** A call relayed by the web server — every one from the same peer — for one browser. */
+  const relayed = (server: NestFastifyApplication, browser: string, secret = SECRET, url = '/probe/other', payload: object = {}) =>
+    server.inject({ method: 'POST', url, payload, headers: { 'x-chantia-bff': secret, 'x-chantia-client-ip': browser } });
+
+  const spend = async (call: () => Promise<{ statusCode: number }>, times: number) => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < times; attempt += 1) {
+      statuses.push((await call()).statusCode);
+    }
+    return statuses;
+  };
+
+  it('counts two browsers behind the same web server apart', async () => {
+    const server = await start(SECRET);
+    expect(await spend(() => relayed(server, '198.51.100.1'), IP_LIMIT + 1)).toContain(429);
+    // The other browser, same web server: its allowance is whole.
+    expect(await spend(() => relayed(server, '198.51.100.2'), IP_LIMIT)).toEqual(Array(IP_LIMIT).fill(201));
+  });
+
+  it('believes no relayed address without the secret — a wrong one, or none configured', async () => {
+    const server = await start(SECRET);
+    const statuses = [];
+    for (let attempt = 0; attempt < IP_LIMIT + 1; attempt += 1) {
+      statuses.push((await relayed(server, `198.51.100.${attempt + 10}`, 'not-the-secret')).statusCode);
+    }
+    // Each call claimed a fresh address: all counted on the peer all the same.
+    expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('with no secret configured, a relayed address changes nothing', async () => {
+    const server = await start(null);
+    const statuses = [];
+    for (let attempt = 0; attempt < IP_LIMIT + 1; attempt += 1) {
+      statuses.push((await relayed(server, `198.51.100.${attempt + 10}`, '')).statusCode);
+    }
+    expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('leaves a direct caller — the phone — counted on its own address, as before', async () => {
+    const server = await start(SECRET);
+    await spend(() => relayed(server, '198.51.100.1'), IP_LIMIT + 1);
+    // The relayed browser spent its allowance; the phone, on the peer address, did not.
+    expect((await server.inject({ method: 'POST', url: '/probe/other', payload: {} })).statusCode).toBe(201);
+  });
+
+  it('never writes the secret anywhere — and says once when there is none', async () => {
+    const said: string[] = [];
+    const capture = (...args: unknown[]) => void said.push(args.map(String).join(' '));
+    const spies = [
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(capture),
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(capture),
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(capture),
+      vi.spyOn(console, 'log').mockImplementation(capture),
+      vi.spyOn(console, 'warn').mockImplementation(capture),
+      vi.spyOn(console, 'error').mockImplementation(capture),
+    ];
+    const server = await start(SECRET);
+    await spend(() => relayed(server, '198.51.100.1'), IP_LIMIT + 1);
+    await relayed(server, '198.51.100.1', `${SECRET}-wrong`);
+    await server.close();
+    app = undefined;
+    delete process.env.BFF_SHARED_SECRET;
+    await start(null);
+    spies.forEach((spy) => spy.mockRestore());
+
+    expect(said.join('\n')).not.toContain(SECRET);
+    expect(said.filter((line) => line.includes('BFF_SHARED_SECRET is not set'))).toHaveLength(1);
+  });
+
+  it('is never a header a browser may send: not in the CORS allowed headers', () => {
+    const main = readFileSync(join(__dirname, '../../../main.ts'), 'utf-8');
+    const allowed = /allowedHeaders:\s*\[([^\]]*)\]/.exec(main)?.[1] ?? '';
+    expect(allowed).toContain('Authorization');
+    expect(allowed.toLowerCase()).not.toContain('x-chantia');
+  });
+
+  it('still counts the email whatever address it comes from', async () => {
+    const server = await start(SECRET);
+    const body = { email: 'chef@chantia.fr', password: 'wrong' };
+    const statuses = [];
+    for (let attempt = 0; attempt < IDENTITY_LIMIT + 1; attempt += 1) {
+      statuses.push((await relayed(server, `198.51.100.${attempt + 20}`, SECRET, '/probe/login', body)).statusCode);
+    }
+    expect(statuses.slice(0, IDENTITY_LIMIT)).toEqual(Array(IDENTITY_LIMIT).fill(201));
+    expect(statuses.at(-1)).toBe(429);
   });
 });
