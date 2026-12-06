@@ -41,6 +41,25 @@ function signedInAs(role: UserRole): void {
 }
 
 describe('Can', () => {
+  it('on a worksite, shows its children only where the permission is held — not for a right held on another worksite', async () => {
+    signedInAs(UserRole.FOREMAN);
+    grant = baseGrant(UserRole.FOREMAN, ['ws-a']);
+    renderWithProviders(
+      <>
+        <Can permission={Permission.EXPENSE_RECORD} worksiteId="ws-a">
+          <span>here</span>
+        </Can>
+        <Can permission={Permission.EXPENSE_RECORD} worksiteId="ws-b" fallback={<span>not here</span>}>
+          <span>there</span>
+        </Can>
+      </>,
+    );
+
+    expect(await screen.findByText('here')).toBeTruthy();
+    expect(screen.getByText('not here')).toBeTruthy();
+    expect(screen.queryByText('there')).toBeNull();
+  });
+
   it('shows its children to a role holding the permission', () => {
     signedInAs(UserRole.SITE_MANAGER);
     renderWithProviders(<Can permission={Permission.CLIENT_MANAGE}>edit</Can>);
