@@ -9,7 +9,7 @@ import { onWritesResumed, resumeWrites, setPendingWrites, stillOpen, writeTicket
 import { recordAttendance } from '../api';
 import { useShowDay } from '../queries';
 import { merged, nextDue, outcomeOf, retryDelay, sameTap, type QueuedTap } from './queue';
-import { keepQueue, readQueue } from './storage';
+import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
 type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & { taskId?: string };
 
@@ -17,6 +17,9 @@ interface QueueValue {
   /** The account's taps not yet taken by the API — waiting, or refused. */
   taps: readonly QueuedTap[];
   tap(tap: NewTap): void;
+  /** Taps given up past seven days, not yet acknowledged. */
+  dropped: number;
+  acknowledgeDropped(): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -59,6 +62,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const online = useOnline();
   const show = useShowDay(accountId ?? '');
   const [taps, setTaps] = useState<QueuedTap[]>([]);
+  // Keyed on the account above: another account's count starts afresh at 0.
+  const [dropped, setDropped] = useState(0);
   // The queue as it is now, and whose: the sends read it between awaits.
   const current = useRef<{ accountId: string | null; taps: QueuedTap[] }>({ accountId, taps: [] });
   const flushing = useRef(false);
@@ -146,10 +151,11 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
     reopen(accountId);
     let live = true;
-    void readQueue(accountId).then((stored) => {
+    void readQueue(accountId).then(({ queue: stored, dropped: count }) => {
       if (!live || current.current.accountId !== accountId) {
         return;
       }
+      setDropped(count);
       // Taps made while the phone was being read come after what was kept.
       const made = current.current.taps.filter((queued) => !stored.some((kept) => sameTap(kept, queued)));
       void commit(accountId, [...stored, ...made]).then(() => flush());
@@ -199,7 +205,15 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [commit, flush],
   );
 
-  const value = useMemo<QueueValue>(() => ({ taps, tap }), [taps, tap]);
+  const acknowledgeDropped = useCallback(() => {
+    setDropped(0);
+    const owner = current.current.accountId;
+    if (owner) {
+      void forgetDropped(owner);
+    }
+  }, []);
+
+  const value = useMemo<QueueValue>(() => ({ taps, tap, dropped, acknowledgeDropped }), [taps, tap, dropped, acknowledgeDropped]);
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 
