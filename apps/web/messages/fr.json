@@ -1067,7 +1067,8 @@
       "users": "Utilisateurs",
       "profiles": "Profils et permissions",
       "organization": "Organisation",
-      "externals": "Intervenants"
+      "externals": "Intervenants",
+      "devices": "Mes appareils"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -1081,7 +1082,8 @@
       "users": "Qui a un compte, et ce que chacun peut faire, où",
       "profiles": "Regrouper des permissions et les donner à des personnes",
       "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA",
-      "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez"
+      "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez",
+      "devices": "Où votre compte est connecté, et les déconnecter"
     }
   },
   "access": {
@@ -1532,5 +1534,42 @@
     "proposedHint": "Proposé d'après les saisies : {quantity}",
     "invalidQuantity": "Une quantité, avec trois décimales au plus (négative pour une déduction).",
     "noteRequired": "Note (obligatoire : la quantité s'écarte de la proposition ou déduit)"
+  },
+  "devices": {
+    "title": "Mes appareils",
+    "intro": "Les navigateurs et téléphones où vous êtes connecté, dans toutes vos entreprises. Déconnectez ceux que vous ne reconnaissez pas.",
+    "unknown": "Appareil inconnu",
+    "onSystem": "{client} · {system}",
+    "client": {
+      "chantia": "Chantia mobile",
+      "edge": "Edge",
+      "firefox": "Firefox",
+      "chrome": "Chrome",
+      "safari": "Safari"
+    },
+    "system": {
+      "android": "Android",
+      "ios": "iOS",
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "current": "Cet appareil",
+    "since": "Connecté depuis le {date}",
+    "lastActive": "Dernière activité {when}",
+    "signOutOne": "Déconnecter",
+    "signOutOthers": "Déconnecter tous les autres appareils",
+    "confirmOneTitle": "Déconnecter cet appareil ?",
+    "confirmOneBody": "{device} devra se reconnecter. Il perd l’accès tout de suite.",
+    "confirmCurrentTitle": "Vous déconnecter ici ?",
+    "confirmCurrentBody": "Vous reviendrez à l’écran de connexion.",
+    "confirmOthersTitle": "Déconnecter tous les autres appareils ?",
+    "confirmOthersBody": "Tous vos autres appareils, dans toutes vos entreprises, devront se reconnecter. Celui-ci reste connecté.",
+    "confirm": "Déconnecter",
+    "cancel": "Annuler",
+    "empty": "Aucun autre appareil connecté.",
+    "error": "La liste n’a pas pu être chargée. Réessayez.",
+    "actionFailed": "La déconnexion a échoué. Réessayez.",
+    "tooMany": "Trop de tentatives. Réessayez dans une minute."
   }
 }
