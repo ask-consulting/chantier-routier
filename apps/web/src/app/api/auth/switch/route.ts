@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { refuseCrossSite } from '@/shared/api/same-origin';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
 import { WORKSITE_COOKIE } from '@/features/my-worksites';
@@ -12,6 +13,10 @@ import { WORKSITE_COOKIE } from '@/features/my-worksites';
  * the other company: it is forgotten.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const refreshToken = await readRefreshToken();
   const authorization = request.headers.get('authorization');
   if (!refreshToken || !authorization) {
