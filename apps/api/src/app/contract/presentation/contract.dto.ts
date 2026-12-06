@@ -5,16 +5,14 @@ import {
   IsArray,
   IsInt,
   IsNumber,
-  IsNotEmpty,
   IsOptional,
   IsPositive,
-  IsString,
   Matches,
   Max,
-  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   CONTRACT_ITEM_LABEL_MAX,
   CONTRACT_ITEM_NUMBER_MAX,
@@ -38,18 +36,15 @@ const QUANTITY = { maxDecimalPlaces: QUANTITY_DECIMALS, allowNaN: false, allowIn
 
 export class CreateContractItemDto implements ICreateContractItem {
   @ApiProperty({ description: 'As printed on the schedule', example: '3.2.1' })
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_NUMBER_MAX)
+  @PlainText({ max: CONTRACT_ITEM_NUMBER_MAX })
   number: string;
 
   @ApiProperty({ example: 'Couche de base en grave concassée 0/31,5' })
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_LABEL_MAX)
+  @PlainText({ max: CONTRACT_ITEM_LABEL_MAX })
   label: string;
 
   @ApiProperty({ description: 'As printed too: m3, m2, ml, t, u, ft…', example: 'm3' })
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_UNIT_MAX)
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
   unit: string;
 
   @ApiPropertyOptional({
@@ -71,20 +66,17 @@ export class CreateContractItemDto implements ICreateContractItem {
 
 export class UpdateContractItemDto implements IUpdateContractItem {
   @ApiPropertyOptional({ example: '3.2.1' })
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_NUMBER_MAX)
+  @PlainText({ max: CONTRACT_ITEM_NUMBER_MAX })
   @IsOptional()
   number?: string;
 
   @ApiPropertyOptional()
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_LABEL_MAX)
+  @PlainText({ max: CONTRACT_ITEM_LABEL_MAX })
   @IsOptional()
   label?: string;
 
   @ApiPropertyOptional({ example: 'm3' })
-  @IsString()
-  @MaxLength(CONTRACT_ITEM_UNIT_MAX)
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
   @IsOptional()
   unit?: string;
 
@@ -179,8 +171,7 @@ export class RecordQuantityDto implements IRecordQuantity {
   pkEndM?: number | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
-  @MaxLength(2000)
+  @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   note?: string | null;
 }
@@ -212,9 +203,7 @@ export class CorrectQuantityDto implements ICorrectQuantity {
   pkEndM?: number | null;
 
   @ApiProperty({ description: 'Why: kept with the correction', example: 'Saisie en double' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(500)
+  @PlainText({ max: 500, multiline: true, required: true })
   reason: string;
 }
 

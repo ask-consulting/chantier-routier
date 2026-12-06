@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { usePendingWrites } from '@/shared/offline/outbox';
+import { UnsentConfirm } from '@/shared/offline/unsent-confirm';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Card } from '@/shared/ui/kit';
@@ -25,16 +27,24 @@ export function CompanySwitcher() {
   const accounts = useQuery({ queryKey: MY_ACCOUNTS_KEY, queryFn: fetchAccounts });
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const unsent = usePendingWrites();
+  const [asking, setAsking] = useState<IAccountChoice | null>(null);
 
   const choices = accounts.data ?? [];
   if (choices.length < 2) {
     return null;
   }
 
-  const choose = async (choice: IAccountChoice) => {
+  const choose = async (choice: IAccountChoice, confirmed = false) => {
     if (choice.current || pending) {
       return;
     }
+    // What is not sent yet is lost with the company: said first.
+    if (unsent > 0 && !confirmed) {
+      setAsking(choice);
+      return;
+    }
+    setAsking(null);
     setFailed(false);
     setPending(choice.accountId);
     try {
@@ -67,6 +77,15 @@ export function CompanySwitcher() {
           {pending === choice.accountId && <AppText variant="small">{t('companies.switching')}</AppText>}
         </Pressable>
       ))}
+      {asking && unsent > 0 && (
+        <UnsentConfirm
+          count={unsent}
+          action="changez d'entreprise"
+          confirmLabel={`Passer à ${asking.organizationName}`}
+          onCancel={() => setAsking(null)}
+          onConfirm={() => void choose(asking, true)}
+        />
+      )}
       {failed && (
         <View accessibilityRole="alert">
           <AppText variant="small" style={{ color: colors.danger }}>

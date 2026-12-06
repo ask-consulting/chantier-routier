@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "tn.chantia.app"
+      "bundleIdentifier": "tn.chantia.app",
+      "infoPlist": {
+        "RCTAsyncStorageExcludeFromBackup": true
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +22,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "tn.chantia.app"
+      "package": "tn.chantia.app",
+      "allowBackup": false
     },
     "web": {
       "output": "single",
@@ -44,7 +48,13 @@
           "microphonePermission": false
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
+      "./plugins/with-device-transfer-rules",
       "expo-localization"
     ],
     "experiments": {
