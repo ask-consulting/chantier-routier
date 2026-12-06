@@ -10,6 +10,7 @@ import {
   BackIcon,
   ClientIcon,
   DeliveryIcon,
+  DevicesIcon,
   EmailIcon,
   MaterialIcon,
   OrganizationIcon,
@@ -98,7 +99,13 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
       },
     ],
   },
-  { group: 'me', entries: [{ href: '/settings/preferences', key: 'preferences', Icon: PreferencesIcon }] },
+  {
+    group: 'me',
+    entries: [
+      { href: '/settings/preferences', key: 'preferences', Icon: PreferencesIcon },
+      { href: '/settings/devices', key: 'devices', Icon: DevicesIcon },
+    ],
+  },
 ];
 
 function gated(entry: Entry, node: ReactNode) {
