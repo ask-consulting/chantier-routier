@@ -9,13 +9,16 @@ export enum ExpenseType {
   SUBCONTRACTING = 'subcontracting',
   FUEL = 'fuel',
   RENTAL = 'rental',
-  /** An advance on a worker's pay. */
+  /**
+   * An advance on a worker's pay. It names no worker yet and does not touch
+   * the pay: a plain cost of the worksite until the link to the pay (#203).
+   */
   ADVANCE = 'advance',
   REPAIR = 'repair',
   OTHER = 'other',
 }
 
-/** Where the money came from. `own_pocket`: owed back to the person — not settled here. */
+/** Where the money came from. `own_pocket`: owed back to the person — not settled here yet (#203). */
 export enum ExpensePaidFrom {
   WORKSITE_CASH = 'worksite_cash',
   COMPANY = 'company',
