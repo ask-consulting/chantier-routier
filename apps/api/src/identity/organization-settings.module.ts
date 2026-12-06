@@ -4,10 +4,12 @@ import { IdentityPrismaService } from './infrastructure/persistence/identity-pri
 import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
 import { PrismaAccountDirectory } from './infrastructure/repositories/account-directory';
 import { ACCOUNT_DIRECTORY } from '@shared/accounts/account-directory.port';
+import { SESSION_LIVENESS } from '@shared/auth/session-liveness.port';
+import { PrismaSessionLiveness } from './infrastructure/sessions/session-liveness';
 
 /**
  * What identity tells the rest of the API — about the company, and the names
- * of its accounts. Global, so a module asks through `ORGANIZATION_SETTINGS` or
+ * of its accounts, whether a session stands. Global, so a module asks through `ORGANIZATION_SETTINGS` or
  * `ACCOUNT_DIRECTORY` without importing identity.
  */
 @Global()
@@ -19,7 +21,9 @@ import { ACCOUNT_DIRECTORY } from '@shared/accounts/account-directory.port';
     AssistantConsentRepository,
     { provide: ORGANIZATION_SETTINGS, useExisting: AssistantConsentRepository },
     { provide: ACCOUNT_DIRECTORY, useClass: PrismaAccountDirectory },
+    // Asked by the guard on every request with a session: does it still stand.
+    { provide: SESSION_LIVENESS, useClass: PrismaSessionLiveness },
   ],
-  exports: [ORGANIZATION_SETTINGS, ACCOUNT_DIRECTORY],
+  exports: [ORGANIZATION_SETTINGS, ACCOUNT_DIRECTORY, SESSION_LIVENESS],
 })
 export class OrganizationSettingsModule {}

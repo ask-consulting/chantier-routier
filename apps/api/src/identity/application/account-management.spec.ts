@@ -190,6 +190,14 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     }
   }
 
+  async revokeSession(sessionId: string): Promise<void> {
+    for (const [id, token] of this.rows) {
+      if (token.sessionId === sessionId && !token.isRevoked()) {
+        this.rows.set(id, token.revoke());
+      }
+    }
+  }
+
   async deleteExpired(): Promise<number> {
     return 0;
   }

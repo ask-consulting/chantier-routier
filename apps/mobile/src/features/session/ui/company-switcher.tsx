@@ -9,6 +9,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Card } from '@/shared/ui/kit';
 import { fetchAccounts } from '../api';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useSession } from '../session-provider';
 
 export const MY_ACCOUNTS_KEY = ['me', 'accounts'] as const;
@@ -22,6 +23,7 @@ export const MY_ACCOUNTS_KEY = ['me', 'accounts'] as const;
 export function CompanySwitcher() {
   const colors = useColors();
   const { switchAccount } = useSession();
+  const { t } = useI18n();
   const accounts = useQuery({ queryKey: MY_ACCOUNTS_KEY, queryFn: fetchAccounts });
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -55,12 +57,16 @@ export function CompanySwitcher() {
 
   return (
     <Card style={{ padding: space.lg, gap: space.sm }}>
-      <AppText variant="title">Mes entreprises</AppText>
+      <AppText variant="title">{t('companies.title')}</AppText>
       {choices.map((choice) => (
         <Pressable
           key={choice.accountId}
           accessibilityRole="button"
-          accessibilityLabel={choice.current ? `${choice.organizationName}, entreprise actuelle` : `Passer à ${choice.organizationName}`}
+          accessibilityLabel={
+            choice.current
+              ? t('companies.current', { name: choice.organizationName })
+              : t('companies.switchTo', { name: choice.organizationName })
+          }
           accessibilityState={{ selected: choice.current, busy: pending === choice.accountId }}
           disabled={choice.current || pending !== null}
           onPress={() => void choose(choice)}
@@ -68,7 +74,7 @@ export function CompanySwitcher() {
         >
           <AppText style={{ flex: 1 }}>{choice.organizationName}</AppText>
           {choice.current && <Check size={18} color={colors.primary} />}
-          {pending === choice.accountId && <AppText variant="small">Passage…</AppText>}
+          {pending === choice.accountId && <AppText variant="small">{t('companies.switching')}</AppText>}
         </Pressable>
       ))}
       {asking && unsent > 0 && (
@@ -83,7 +89,7 @@ export function CompanySwitcher() {
       {failed && (
         <View accessibilityRole="alert">
           <AppText variant="small" style={{ color: colors.danger }}>
-            Le changement d’entreprise a échoué. Réessayez.
+            {t('companies.failed')}
           </AppText>
         </View>
       )}

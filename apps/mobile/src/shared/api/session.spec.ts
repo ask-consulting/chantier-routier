@@ -495,6 +495,26 @@ describe('the switch’s place among renewals (#180, second pass)', () => {
   });
 });
 
+describe('a switch whose new token the secure store refuses', () => {
+  it('ends the session, and hands nothing of the old one to what waited', async () => {
+    await signedIn();
+    let fail: () => void = () => undefined;
+    (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('keychain locked')))),
+    );
+
+    const switching = replaceSession(async () => tokens(7)).catch(() => 'failed');
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    const asked = renewSession();
+    fail();
+
+    await expect(switching).resolves.toBe('failed');
+    await expect(asked).resolves.toBeNull();
+    expect(currentAccessToken()).toBeNull();
+    expect(ended).toEqual(['expired']);
+  });
+});
+
 describe('errors', () => {
   it('keep nothing of the request: no token, no password, no code', async () => {
     const client = await signedIn();

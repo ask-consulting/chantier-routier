@@ -38,6 +38,14 @@ jobs:
       # It covers the three packages since `apps/api` and `packages/shared` got
       # their own ESLint config; `turbo run lint` used to walk the workspace and
       # find a single task, which is a green tick on almost nothing.
+      # No hidden character written literally in apps/ or packages/ — controls,
+      # separators, marks that turn text around: invisible in a review. The
+      # guard's own tests first, then the guard.
+      - name: Hidden characters
+        run: |
+          node --test scripts/check-hidden-characters.test.mjs
+          node scripts/check-hidden-characters.mjs
+
       - name: Lint
         run: pnpm lint
 
