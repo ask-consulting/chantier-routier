@@ -13,7 +13,9 @@ import { GetWorkerAttendanceMonthHandler } from '../../src/app/attendance/applic
 import { ATTENDANCE_PORT } from '../../src/app/attendance/domain/ports/attendance.port';
 import { AttendanceRepository } from '../../src/app/attendance/infrastructure/repositories/attendance.repository';
 import { WorkerAttendanceController } from '../../src/app/attendance/presentation/controllers/attendance.controller';
-import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
@@ -46,6 +48,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: ATTENDANCE_PORT, useValue: new AttendanceRepository(h.prisma) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
