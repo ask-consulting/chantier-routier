@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { refuseCrossSite } from '@/shared/api/same-origin';
 import type { IEndSessionRequest } from '@chantia/shared';
 import { ApiCallError, callApi } from '@/shared/api/api-server';
 import { clearRefreshToken, readRefreshToken } from '@/shared/api/session-cookie';
@@ -16,7 +17,12 @@ import { clearRefreshToken, readRefreshToken } from '@/shared/api/session-cookie
  * answer: a browser that has decided to sign out ends up signed out. A
  * refusal is logged here, by its status only — never a token.
  */
-export async function POST(): Promise<NextResponse> {
+export async function POST(request: Request): Promise<NextResponse> {
+  // Another site's navigation or form does not sign anyone out: the cookie stays.
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const refreshToken = await readRefreshToken();
 
   if (refreshToken) {
