@@ -39,10 +39,8 @@ export function merged(queue: readonly QueuedTap[], tap: Omit<QueuedTap, 'attemp
   return index === -1 ? [...queue, fresh] : queue.map((queued, at) => (at === index ? fresh : queued));
 }
 
-/** First wait 5 s, doubled each time, at most 5 min. */
-export function retryDelay(attempts: number): number {
-  return Math.min(5_000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
-}
+/** Shared with the receptions' queue. */
+export { retryDelay } from '@/shared/offline/retry';
 
 /** What was queued more than seven days ago is not sent: the same bound as everything kept. */
 /** A tap's age counts from when it was made, never from when the queue was last written. */

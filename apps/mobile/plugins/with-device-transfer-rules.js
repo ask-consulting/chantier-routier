@@ -7,7 +7,8 @@ const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/c
  * transfer from one phone to another. These rules say it in both: nothing of
  * the app leaves the phone — not the roll call kept offline (AsyncStorage's
  * databases, RKStorage and AsyncStorage), not the session (SecureStore's
- * preferences), not a file. expo-secure-store's own rules are turned off in
+ * preferences), not a file — the photos of the delivery notes waiting to be
+ * sent included. expo-secure-store's own rules are turned off in
  * app.json (`configureAndroidBackup: false`), so that only these apply.
  */
 const RULES = 'chantia_data_extraction_rules';

@@ -71,29 +71,22 @@ describe('signing out', () => {
     vi.useRealTimers();
   });
 
-  it('renews first an access token that ran out while the tab slept, then signs out — so that the API knows the session', async () => {
+  it('signs out without renewing anything, however long the tab slept — the cookie names the session', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const order: string[] = [];
-    authApi.refreshSession.mockImplementation(async () => {
-      order.push('refresh');
-      return SESSION;
-    });
-    authApi.signOut.mockImplementation(async () => {
-      order.push('logout');
-    });
     render(
       <SessionProvider>
         <Probe />
       </SessionProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
-    order.length = 0;
+    authApi.refreshSession.mockClear();
+    authApi.signOut.mockResolvedValue(undefined);
 
-    // Six minutes later: the five-minute access token is gone.
-    vi.setSystemTime(Date.now() + 6 * 60_000);
+    vi.setSystemTime(Date.now() + 60 * 60_000);
     await act(() => session!.signOut());
 
-    expect(order).toEqual(['refresh', 'logout']);
+    expect(authApi.refreshSession).not.toHaveBeenCalled();
+    expect(authApi.signOut).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith('/login');
   });
 
@@ -120,27 +113,5 @@ describe('signing out', () => {
     } finally {
       api.restore();
     }
-  });
-
-  it('signs out at once with a token still fresh — and ends signed out even when the renewal is refused', async () => {
-    render(
-      <SessionProvider>
-        <Probe />
-      </SessionProvider>,
-    );
-    await waitFor(() => expect(session?.loading).toBe(false));
-    authApi.refreshSession.mockClear();
-
-    await act(() => session!.signOut());
-    expect(authApi.refreshSession).not.toHaveBeenCalled();
-    expect(authApi.signOut).toHaveBeenCalledTimes(1);
-
-    // Ran out, and the session already ended at the API: signed out all the same.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 6 * 60_000);
-    authApi.refreshSession.mockRejectedValueOnce(new ApiError(401, 'over'));
-    await act(() => session!.signOut());
-    expect(authApi.signOut).toHaveBeenCalledTimes(2);
-    expect(assign).toHaveBeenLastCalledWith('/login');
   });
 });

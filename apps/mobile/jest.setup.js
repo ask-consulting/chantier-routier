@@ -20,6 +20,9 @@ jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
 }));
 
+// The phone's files, in memory: see src/test/file-system.ts.
+jest.mock('expo-file-system', () => require('./src/test/file-system'));
+
 // Lucide ships only ES modules (`.mjs`), which Jest's CommonJS runtime cannot
 // load. Icons carry no behaviour worth testing: each becomes an empty component.
 jest.mock('lucide-react-native', () =>

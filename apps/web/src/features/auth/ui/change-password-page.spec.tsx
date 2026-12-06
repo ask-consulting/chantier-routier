@@ -60,15 +60,16 @@ describe('changing one’s password', () => {
     expect(screen.getByText(/déconnecte tous vos appareils, celui-ci compris/)).toBeTruthy();
   });
 
-  it('after the 204, signs out the ordinary way — the session named — and the sign-in screen says why', async () => {
+  it('after the 204, signs out the ordinary way — and the sign-in screen says why', async () => {
     api.onPost('/auth/change-password').reply(204);
     await open();
     fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
     expect(JSON.parse(api.history.post[0]!.data)).toEqual({ currentPassword: 'Ancien-mot-2026', newPassword: 'Nouveau-mot-2027!' });
+    // The ordinary sign-out: the refresh cookie names the session, no access token goes.
     const logout = auth.history.post.find((request) => request.url === 'logout');
-    expect(logout?.headers?.Authorization).toBe('Bearer access-1');
+    expect(logout?.headers?.Authorization).toBeUndefined();
     // Change first, then the sign-out: never the other way round.
     expect(auth.history.post.map((request) => request.url)).toEqual(['refresh', 'logout']);
   });

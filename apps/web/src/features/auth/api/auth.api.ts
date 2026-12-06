@@ -73,8 +73,8 @@ export function refreshSession(): Promise<SessionResponse> {
 }
 
 export function signOut(): Promise<void> {
-  // With the access token: it names the session the API is to end.
-  return underSessionLock((signal) => authFetch<void>('logout', undefined, { signal, withAccess: true }));
+  // The refresh cookie names the session to end: no access token needed.
+  return underSessionLock((signal) => authFetch<void>('logout', undefined, { signal }));
 }
 
 /**

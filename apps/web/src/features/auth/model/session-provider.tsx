@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { IUser } from '@chantia/shared';
-import { ApiError, hasFreshAccessToken, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
+import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
@@ -68,7 +68,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const tickets = useRef(0);
 
   const apply = useCallback((session: SessionResponse | null) => {
-    setAccessToken(session?.accessToken ?? null, session?.expiresIn);
+    setAccessToken(session?.accessToken ?? null);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
   }, []);
@@ -177,19 +177,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
-    // The sign-out carries the session's access token, so that the API ends
-    // that session: one that ran out while the tab slept is renewed first
-    // (under the session lock, like any renewal). Renewed or not, the
-    // browser ends up signed out.
-    if (!hasFreshAccessToken()) {
-      await refresh();
-    }
+    // The refresh cookie names the session to end: nothing to renew first,
+    // however long the tab slept.
     await authApi.signOut().catch(() => undefined);
     // The way out first, then the session forgotten: the guard of the page
     // must not send to /login without what the sign-in screen is to say.
     window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
     apply(null);
-  }, [apply, refresh]);
+  }, [apply]);
 
   return (
     <SessionContext.Provider

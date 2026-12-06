@@ -65,15 +65,11 @@ export default function MenuScreen() {
       <Card style={{ padding: space.lg, gap: space.sm }}>
         <AppText variant="title">{t('menu.settings')}</AppText>
         <View style={styles.between}>
-          <AppText variant="muted">{t('menu.language')}</AppText>
-          <AppText>{t('menu.languageName')}</AppText>
-        </View>
-        <View style={styles.between}>
           <AppText variant="muted">{t('menu.theme')}</AppText>
           <AppText>{scheme === 'dark' ? t('menu.themeDark') : t('menu.themeLight')}</AppText>
         </View>
-        <Pressable accessibilityRole="link" onPress={() => router.push('/devices')} style={styles.between}>
-          <AppText variant="muted">{t('menu.devices')}</AppText>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/settings')} style={styles.between}>
+          <AppText variant="muted">{t('menu.settingsMe')}</AppText>
           {/* Points forward in the reading direction: flipped right to left. */}
           <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
         </Pressable>
@@ -82,8 +78,7 @@ export default function MenuScreen() {
       {confirming && unsent > 0 ? (
         <UnsentConfirm
           count={unsent}
-          action="vous déconnectez"
-          confirmLabel="Se déconnecter quand même"
+          reason="signOut"
           onCancel={() => setConfirming(false)}
           onConfirm={() => void signOut()}
         />
