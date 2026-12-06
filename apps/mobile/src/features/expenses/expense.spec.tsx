@@ -281,6 +281,8 @@ describe('an expense, online', () => {
     [403, {}, 'Vous ne pouvez pas saisir de dépense sur ce chantier.'],
     [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.'],
     [400, { message: 'x', errors: [{ field: 'spentOn', code: 'form.errors.invalid' }] }, 'La date de la dépense n’est pas acceptée.'],
+    [409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] }, 'Cette dépense semble déjà enregistrée : son reçu l’est. Vérifiez « Mes dernières dépenses ici » avant de la saisir de nouveau.'],
+    [400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] }, 'La photo du reçu n’a pas été acceptée. Reprenez-la.'],
   ])('a %i is said, kept on its row, and not sent again until given up', async (status, body, words) => {
     api.onPost(EXPENSES_URL).reply(status, body);
     await open();
@@ -370,7 +372,7 @@ describe('an expense, online', () => {
       .onPost(EXPENSES_URL)
       .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] })
       .onPost(EXPENSES_URL)
-      .reply(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] });
+      .reply(409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] });
     await open();
     await screen.findByText('RN7 nord');
     await fill('40');

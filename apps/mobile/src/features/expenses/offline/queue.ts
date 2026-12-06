@@ -30,8 +30,6 @@ export interface QueuedExpense {
   nextTryAt: number;
   /** Refused by the API: the message's key, said on the row, never sent again. */
   refused?: string;
-  /** Sent again under a new key after its first one was taken: perhaps recorded already. */
-  restarted?: true;
 }
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -69,8 +67,7 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
     count(expense.queuedAt) &&
     count(expense.attempts) &&
     count(expense.nextTryAt) &&
-    (expense.refused === undefined || (typeof expense.refused === 'string' && REFUSAL.test(expense.refused))) &&
-    (expense.restarted === undefined || expense.restarted === true)
+    (expense.refused === undefined || (typeof expense.refused === 'string' && REFUSAL.test(expense.refused)))
   );
 }
 

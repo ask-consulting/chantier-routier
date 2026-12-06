@@ -33,8 +33,7 @@ beforeEach(async () => {
 describe('a queued expense', () => {
   it('is read back only as this app writes it — never a float amount, an unknown kind, a path or a free text', () => {
     expect(isQueuedExpense(entry())).toBe(true);
-    expect(isQueuedExpense(entry({ refused: 'expense.errors.notYours', fileId: 'f-1', restarted: true }))).toBe(true);
-    expect(isQueuedExpense({ ...entry(), restarted: 'yes' })).toBe(false);
+    expect(isQueuedExpense(entry({ refused: 'expense.errors.notYours', fileId: 'f-1' }))).toBe(true);
     expect(isQueuedExpense({ ...entry(), amount: 12.5 })).toBe(false);
     expect(isQueuedExpense({ ...entry(), type: 'bribe' })).toBe(false);
     expect(isQueuedExpense({ ...entry(), key: '../x' })).toBe(false);

@@ -37,6 +37,10 @@ export function expenseError(error: unknown): string {
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
     return 'expense.errors.clientIdTaken';
   }
+  // Its receipt is already an expense's: that expense looks recorded already.
+  if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken)) {
+    return 'expense.errors.maybeRecorded';
+  }
   if (error.status === 403 || error.status === 404) {
     return 'expense.errors.notYours';
   }

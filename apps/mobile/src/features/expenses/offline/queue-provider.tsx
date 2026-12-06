@@ -32,13 +32,9 @@ const SOURCE = 'expenses';
 const SHELF = 'expenses';
 
 /**
- * The expenses, kept on the phone until the API has them — the receptions'
- * rules: every expense goes through here, online or not, one at a time in the
- * order entered; no answer or a server error, sent again after 5 s, doubled,
- * 5 min at most; a 401 keeps them for the same account; any other refusal stays
- * on the row; leaving the account stops the sends before the session changes.
- * Its key makes a second send harmless. A receipt no longer on the phone does
- * not hold the expense — the receipt is optional: it leaves without it.
+ * The expenses, kept on the phone until the API has them, on the receptions'
+ * rules (see DeliveryQueueProvider). Its key makes a second send harmless; a
+ * receipt no longer on the phone does not hold the expense: it leaves without.
  */
 export function ExpenseQueueProvider({ children }: { children: ReactNode }) {
   const { user, status } = useSession();
@@ -124,8 +120,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           }
           await update(owner, next.key, (expense) =>
             outcome.kind === 'refused'
-              ? // Sent again under a new key, its receipt refused: the receipt is one expense's — the first send went through.
-                { ...expense, refused: expense.restarted && outcome.reason === 'expense.errors.receiptFileId' ? 'expense.errors.maybeRecorded' : outcome.reason }
+              ? { ...expense, refused: outcome.reason }
               : { ...expense, attempts: expense.attempts + 1, nextTryAt: Date.now() + retryDelay(expense.attempts + 1) },
           );
           if (outcome.kind === 'retry') {
@@ -231,7 +226,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const { refused: _refused, ...rest } = old;
       await commit(
         owner,
-        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now, restarted: true } : expense)),
+        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now } : expense)),
       );
       void flush();
     },
