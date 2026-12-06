@@ -116,7 +116,7 @@ export const fr = {
     confirmOneBody: '{device} devra se reconnecter. Il perd l’accès tout de suite.',
     confirmCurrentBody: 'Vous serez déconnecté de ce téléphone.',
     confirmOthersBody: 'Tous vos autres appareils, dans toutes vos entreprises, devront se reconnecter. Ce téléphone reste connecté.',
-    confirm: 'Déconnecter',
+    confirm: 'Oui, déconnecter',
     cancel: 'Annuler',
     empty: 'Aucun autre appareil connecté.',
     error: 'La liste n’a pas pu être chargée.',

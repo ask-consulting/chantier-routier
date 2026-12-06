@@ -64,11 +64,6 @@ function tokensOf(data: unknown): SessionTokens {
 }
 
 /**
- * The client every screen uses, and the bare one the session renews with —
- * returned as `session` so that tests can answer for it too. Built from a
- * base URL so that tests give their own.
- */
-/**
  * How the app names itself to the API: « Mes appareils » shows it as
  * « Chantia mobile · Android » — read there through a closed list, so these
  * words are the ones the list knows.
@@ -78,6 +73,11 @@ export function appUserAgent(os: string = Platform.OS, version: string | undefin
   return `Chantia/${version ?? '0'} (${system})`;
 }
 
+/**
+ * The client every screen uses, and the bare one the session renews with —
+ * returned as `session` so that tests can answer for it too. Built from a
+ * base URL so that tests give their own.
+ */
 export function createApiClients(baseURL: string): { client: AxiosInstance; session: AxiosInstance } {
   const headers = { 'User-Agent': appUserAgent() };
   // The session's own calls: no token, no retry — they are the retry.

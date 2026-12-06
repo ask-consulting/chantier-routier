@@ -76,7 +76,7 @@ describe('my devices on the phone', () => {
     await fireEvent.press(await screen.findByLabelText('Déconnecter Chrome · Windows'));
     expect(screen.getByText(/Chrome · Windows devra se reconnecter/)).toBeTruthy();
     expect(api.history.delete).toHaveLength(0);
-    await fireEvent.press(screen.getByText('Déconnecter', { exact: true }));
+    await fireEvent.press(screen.getByText('Oui, déconnecter'));
 
     await waitFor(() => expect(screen.queryByText('Chrome · Windows')).toBeNull());
     expect(api.history.delete.map((request) => request.url)).toEqual([`/auth/sessions/${laptop.id}`]);
@@ -90,7 +90,7 @@ describe('my devices on the phone', () => {
 
     await fireEvent.press(await screen.findByLabelText('Déconnecter Chantia mobile · Android'));
     expect(screen.getByText('Vous serez déconnecté de ce téléphone.')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Déconnecter', { exact: true }));
+    await fireEvent.press(screen.getByText('Oui, déconnecter'));
 
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
   });
@@ -101,7 +101,7 @@ describe('my devices on the phone', () => {
     await open();
 
     await fireEvent.press(await screen.findByText('Déconnecter tous les autres appareils'));
-    await fireEvent.press(screen.getByText('Déconnecter', { exact: true }));
+    await fireEvent.press(screen.getByText('Oui, déconnecter'));
 
     expect(await screen.findByText('Trop de tentatives. Réessayez dans une minute.')).toBeTruthy();
     await waitFor(() => expect(api.history.get).toHaveLength(2));
