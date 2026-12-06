@@ -222,6 +222,12 @@ function WorksiteExpensesFor({ worksite }: { worksite: { id: string; name: strin
   );
 }
 
+/** The journal, with the plan's tasks to take a note on — the plan not readable, notes go on the day. */
+function JournalOnPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <WorksiteJournal worksiteId={worksiteId} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
 /** The current worksite's journal: its days, and the page of one. */
 export function JournalScreen() {
   const t = useTranslations('worksiteNav');
@@ -231,7 +237,7 @@ export function JournalScreen() {
         // On this worksite: a right to read the journal of another one does not open it here.
         <Allowed permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
           <Section title={t('journal')} name={worksite.name}>
-            <WorksiteJournal worksiteId={worksite.id} />
+            <JournalOnPlan worksiteId={worksite.id} />
           </Section>
         </Allowed>
       )}
