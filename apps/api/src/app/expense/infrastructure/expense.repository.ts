@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ExpensePaidFrom, ExpenseType, IExpense } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewExpense, RecordedExpense } from '../domain/expense';
-import { ExpenseClientIdTakenException, ExpenseReceiptTakenException } from '../domain/expense.exceptions';
+import { ExpenseClientIdTakenException, ExpenseReceiptTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
 /** Every read takes its task's label along. */
@@ -58,6 +58,19 @@ function clashOn(error: unknown, column: string, field: string): boolean {
   return Array.isArray(target) ? target.includes(column) || target.includes(field) : String(target).includes(column);
 }
 
+/**
+ * A foreign key that points at nothing any more: the row it names was removed
+ * between the handler's check and the insert — a receipt purged, a task
+ * deleted. Named by its constraint, however the driver reports it.
+ */
+function missing(error: unknown, constraint: string): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2003' &&
+    String(error.meta?.constraint ?? error.meta?.field_name ?? '').includes(constraint)
+  );
+}
+
 @Injectable()
 export class ExpenseRepository implements ExpensePort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
@@ -92,6 +105,13 @@ export class ExpenseRepository implements ExpensePort {
       // The key names an entry already — maybe another's, elsewhere: 409, and nothing more.
       if (clashOn(error, 'client_id', 'clientId')) {
         throw new ExpenseClientIdTakenException();
+      }
+      // Gone since it was checked: the same answer as a receipt or a task that never was.
+      if (missing(error, 'fk_expenses_files')) {
+        throw new InvalidExpenseException('receiptFileId', 'Not a receipt the caller sent to this worksite');
+      }
+      if (missing(error, 'fk_expenses_worksite_tasks')) {
+        throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
       }
       throw error;
     }
