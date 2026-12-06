@@ -217,3 +217,69 @@ describe('authFetch', () => {
     await authFetch('refresh');
   });
 });
+
+describe('apiFetch after a sleep', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renews first a token that ran out unseen — the call goes with the new one, never meets the 401', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const refresh = vi.fn(async () => {
+      setAccessToken('jeton-neuf', 300);
+      return 'jeton-neuf';
+    });
+    setAccessToken('jeton-vieux', 300);
+    setSessionRefresher(refresh);
+    apiMock.onGet('/worksites').reply(200, { ok: true });
+
+    // The laptop slept six minutes: the five-minute token is gone, no timer fired.
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await expect(apiFetch('/worksites')).resolves.toEqual({ ok: true });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(apiMock.history.get).toHaveLength(1);
+    expect(apiMock.history.get[0]!.headers?.Authorization).toBe('Bearer jeton-neuf');
+  });
+
+  it('renews nothing while the token has more than a minute left', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const refresh = vi.fn(async () => 'jeton-neuf');
+    setAccessToken('jeton-frais', 300);
+    setSessionRefresher(refresh);
+    apiMock.onGet('/worksites').reply(200, { ok: true });
+
+    vi.setSystemTime(Date.now() + 3 * 60_000);
+    await apiFetch('/worksites');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the session could not be renewed — answered as the API would, a 401', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    setAccessToken('jeton-vieux', 300);
+    setSessionRefresher(vi.fn(async () => null));
+    apiMock.onPost('/auth/change-password').reply(204);
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await expect(apiFetch('/auth/change-password', { method: 'POST', data: {} })).rejects.toMatchObject({ status: 401 });
+    expect(apiMock.history.post).toHaveLength(0);
+  });
+
+  it('asks no renewal before a public route, nor sends a token: a dead session never stands before an invitation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const refresh = vi.fn(async () => null);
+    setAccessToken('jeton-vieux', 300);
+    setSessionRefresher(refresh);
+    apiMock.onPost('/auth/invitation/preview').reply(200, { organizationName: 'Sotrapi' });
+    apiMock.onPost('/auth/invitation/code').reply(204);
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await expect(apiFetch('/auth/invitation/preview', { method: 'POST', data: { token: 't' } })).resolves.toEqual({ organizationName: 'Sotrapi' });
+    await apiFetch('/auth/invitation/code', { method: 'POST', data: { token: 't' } });
+
+    expect(refresh).not.toHaveBeenCalled();
+    for (const request of apiMock.history.post) {
+      expect(request.headers?.Authorization).toBeUndefined();
+    }
+  });
+});

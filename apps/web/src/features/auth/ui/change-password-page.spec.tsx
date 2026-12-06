@@ -100,6 +100,31 @@ describe('changing one’s password', () => {
     expect(form.getAttribute('method')).toBe('post');
   });
 
+  it('back from a sleep, renews the token first — then changes the password, never meeting a 401', async () => {
+    const order: string[] = [];
+    auth.reset();
+    auth.onPost('refresh').reply(() => {
+      order.push('refresh');
+      return [200, SESSION];
+    });
+    auth.onPost('logout').reply(204);
+    api.onPost('/auth/change-password').reply(() => {
+      order.push('change-password');
+      return [204];
+    });
+    await open();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Six minutes asleep: the five-minute access token is gone, no timer fired.
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(order).toEqual(['refresh', 'refresh', 'change-password']);
+  });
+
   it('has its own words for too many tries, for a rule the API names, and for two different new passwords', async () => {
     api
       .onPost('/auth/change-password')
@@ -231,6 +256,44 @@ describe('one change at a time', () => {
     answer([204]);
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
     expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing while the company is being switched — the request would land under the next account', async () => {
+    let switched: (value: [number, object]) => void = () => undefined;
+    auth.onPost('switch').reply(() => new Promise((resolve) => (switched = resolve)));
+    api.onPost('/auth/change-password').reply(204);
+    renderWithProviders(
+      <SessionProvider>
+        <Probe />
+        <ChangePasswordPage />
+      </SessionProvider>,
+    );
+    await screen.findByLabelText('Mot de passe actuel');
+    void probe!.switchAccount('account-b');
+    await waitFor(() => expect(auth.history.post.some((request) => request.url === 'switch')).toBe(true));
+
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.post.filter((request) => request.url === '/auth/change-password')).toHaveLength(0);
+
+    await act(async () => switched([200, { accessToken: 'b', expiresIn: 300, user: { id: 'b' }, currency: 'TND' }]));
+    expect(assign).toHaveBeenCalledWith('/');
+  });
+
+  it('a switch refused lets a password change through again', async () => {
+    auth.onPost('switch').reply(404, { statusCode: 404, message: 'x' });
+    api.onPost('/auth/change-password').reply(204);
+    renderWithProviders(
+      <SessionProvider>
+        <Probe />
+        <ChangePasswordPage />
+      </SessionProvider>,
+    );
+    await screen.findByLabelText('Mot de passe actuel');
+    await act(() => probe!.switchAccount('account-b').catch(() => undefined));
+
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
   });
 
   it('takes back only its own leave: a refusal of an old change does not lift a leave started since', async () => {
