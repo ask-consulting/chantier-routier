@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ISessionDevice } from '@chantia/shared';
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Skeleton } from '@/shared/ui';
@@ -30,6 +30,12 @@ export function MyDevicesPage() {
   const others = useSignOutOtherDevices();
   const [pending, setPending] = useState<Pending>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // « il y a 2 min » stays true while the page is open: the clock moves every half-minute.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const name = (device: ISessionDevice) => {
     const client = device.client ? t(`client.${device.client}`) : null;
@@ -39,7 +45,7 @@ export function MyDevicesPage() {
     }
     return client ?? system ?? t('unknown');
   };
-  const minutesSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 60_000;
+  const minutesSince = (iso: string) => (now - new Date(iso).getTime()) / 60_000;
   const failed = (error: unknown) =>
     setFailure(error instanceof ApiError && error.status === 429 ? t('tooMany') : t('actionFailed'));
 

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -411,7 +412,9 @@ describe('leaving with taps not sent', () => {
       <QueryClientProvider client={queries}>
         <SessionProvider onEnded={onEnded}>
           <Status />
-          <MenuScreen />
+          <I18nProvider accountLocale={null} known>
+            <MenuScreen />
+          </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
