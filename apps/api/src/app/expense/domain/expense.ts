@@ -1,5 +1,4 @@
-import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount } from '@chantia/shared';
-import { saysSomething } from '@shared/validation/plain-text';
+import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount, saysSomething } from '@chantia/shared';
 import { InvalidExpenseException } from './expense.exceptions';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
