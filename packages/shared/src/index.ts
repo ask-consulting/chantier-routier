@@ -33,6 +33,7 @@ export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
 export * from './interfaces/expense.interface';
+export * from './expenses/expense-rules';
 export * from './interfaces/contract.interface';
 export * from './interfaces/contract-import.interface';
 export * from './interfaces/measurement.interface';
