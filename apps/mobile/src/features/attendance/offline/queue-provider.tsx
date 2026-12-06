@@ -17,6 +17,12 @@ interface QueueValue {
   /** The account's taps not yet taken by the API — waiting, or refused. */
   taps: readonly QueuedTap[];
   tap(tap: NewTap): void;
+  /**
+   * Many at once — « comme hier »: in one write, and only for the workers
+   * this day has nothing queued for. A second call adds nothing: a double
+   * press never queues twice.
+   */
+  fillIn(taps: readonly NewTap[]): void;
   /** Taps given up past seven days, not yet acknowledged. */
   dropped: number;
   acknowledgeDropped(): void;
@@ -205,6 +211,24 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [commit, flush],
   );
 
+  const fillIn = useCallback(
+    (made: readonly NewTap[]) => {
+      const owner = current.current.accountId;
+      if (!owner) {
+        return;
+      }
+      const now = Date.now();
+      const next = made.reduce<QueuedTap[]>(
+        (queue, one) => (queue.some((queued) => sameTap(queued, one)) ? queue : merged(queue, { ...one, queuedAt: now })),
+        current.current.taps,
+      );
+      if (next !== current.current.taps) {
+        void commit(owner, next).then(() => flush());
+      }
+    },
+    [commit, flush],
+  );
+
   const acknowledgeDropped = useCallback(() => {
     setDropped(0);
     const owner = current.current.accountId;
@@ -213,7 +237,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
   }, []);
 
-  const value = useMemo<QueueValue>(() => ({ taps, tap, dropped, acknowledgeDropped }), [taps, tap, dropped, acknowledgeDropped]);
+  const value = useMemo<QueueValue>(() => ({ taps, tap, fillIn, dropped, acknowledgeDropped }), [taps, tap, fillIn, dropped, acknowledgeDropped]);
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

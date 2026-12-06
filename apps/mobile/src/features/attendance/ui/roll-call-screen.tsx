@@ -14,6 +14,7 @@ import { attendanceError, dayLabel, MAX_REASON, readError, reasonError, siteDay 
 import { useAttendanceQueue } from '../offline/queue-provider';
 import type { KeptDay, KeptWorksite } from '../offline/storage';
 import { useAttendanceDay, useCorrectAttendance, useMyWorksites, useValidateDay } from '../queries';
+import { LikeYesterday } from './like-yesterday';
 
 type Entry = KeptDay['entries'][number];
 
@@ -167,6 +168,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       <Card style={styles.card}>
         <AppText>{readError(day.error)}</AppText>
         <Button onPress={() => void day.refetch()}>Réessayer</Button>
+        {/* The day unknown, yesterday kept: still a gesture, said as such. */}
+        {canRecord ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={null} /> : null}
       </Card>
     );
   }
@@ -267,6 +270,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       ) : null}
 
       {roll.entries.length === 0 ? <AppText variant="muted">Personne n&apos;est prévu sur ce chantier aujourd&apos;hui.</AppText> : null}
+
+      {!locked && canRecord && roll.entries.length > 0 ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={roll} /> : null}
 
       {!locked && canRecord && roll.entries.length > 0 ? (
         <Button onPress={everybody} disabled={present === roll.entries.length}>
