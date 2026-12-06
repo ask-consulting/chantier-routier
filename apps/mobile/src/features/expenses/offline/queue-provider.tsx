@@ -124,7 +124,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           }
           await update(owner, next.key, (expense) =>
             outcome.kind === 'refused'
-              ? { ...expense, refused: outcome.reason }
+              ? // Sent again under a new key, its receipt refused: the receipt is one expense's — the first send went through.
+                { ...expense, refused: expense.restarted && outcome.reason === 'expense.errors.receiptFileId' ? 'expense.errors.maybeRecorded' : outcome.reason }
               : { ...expense, attempts: expense.attempts + 1, nextTryAt: Date.now() + retryDelay(expense.attempts + 1) },
           );
           if (outcome.kind === 'retry') {
@@ -230,7 +231,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const { refused: _refused, ...rest } = old;
       await commit(
         owner,
-        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now } : expense)),
+        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now, restarted: true } : expense)),
       );
       void flush();
     },
