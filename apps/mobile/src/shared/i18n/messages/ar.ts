@@ -127,6 +127,7 @@ export const ar = {
     sending: 'جار الإرسال…',
     saved: 'تم تسجيل مصروف بقيمة {amount}: {type}.',
     another: 'تسجيل مصروف آخر',
+    restart: 'إعادة المحاولة بمفتاح جديد',
     mine: 'آخر مصاريفي هنا',
     cancelled: 'ملغى',
     errors: {

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
+import { stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { discardPhoto } from '@/shared/lib/discard-photo';
@@ -70,8 +71,10 @@ export function ExpenseScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<IExpense | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
+  // Once a send was tried, the key may be recorded already: its worksite is fixed — another one is another entry.
+  const [locked, setLocked] = useState<string | null>(null);
   // The receipt already sent for this photo: a retry does not send it twice.
-  const uploaded = useRef<{ uri: string; id: string } | null>(null);
+  const uploaded = useRef<{ uri: string; worksiteId: string; id: string } | null>(null);
   const kept = useRef<string | null>(null);
   useEffect(() => {
     kept.current = photo?.uri ?? null;
@@ -85,12 +88,21 @@ export function ExpenseScreen() {
 
   const record = useMutation({
     mutationFn: async (target: string) => {
+      // Sent for this account only: a switch meanwhile stops it, never sends it with the next one's token.
+      const ticket = writeTicket();
+      if (!ticket) {
+        throw new Error('Writes stopped');
+      }
       let receiptFileId: string | null = null;
       if (photo) {
-        if (uploaded.current?.uri !== photo.uri) {
-          uploaded.current = { uri: photo.uri, id: await uploadReceipt(target, photo) };
+        // A file belongs to its worksite: another one chosen since, it goes up again.
+        if (uploaded.current?.uri !== photo.uri || uploaded.current.worksiteId !== target) {
+          uploaded.current = { uri: photo.uri, worksiteId: target, id: await uploadReceipt(target, photo, ticket.signal) };
         }
         receiptFileId = uploaded.current.id;
+      }
+      if (!stillOpen(ticket)) {
+        throw new Error('Writes stopped');
       }
       return recordExpense(target, {
         clientId,
@@ -101,7 +113,7 @@ export function ExpenseScreen() {
         supplier: supplier.trim() || null,
         paidFrom,
         receiptFileId,
-      });
+      }, ticket.signal);
     },
     onSuccess: (expense, target) => {
       discardPhoto(photo?.uri);
@@ -110,25 +122,32 @@ export function ExpenseScreen() {
       setSaved(expense);
       void queryClient.invalidateQueries({ queryKey: expenseKeys.mine(accountId, target) });
     },
-    onError: (failure) => setError(t(expenseError(failure))),
+    onError: (failure) => setError(expenseError(failure)),
   });
 
   const submit = () => {
     setError(null);
     const missing = millimes === null ? 'amount' : !type ? 'type' : !worksiteId ? 'worksite' : null;
     if (missing) {
-      setError(t(`expense.errors.${missing}`));
+      setError(`expense.errors.${missing}`);
       return;
     }
+    setLocked(worksiteId);
     record.mutate(worksiteId!);
   };
 
+  /** Another entry: a new key, no photo, any worksite. */
   const again = () => {
     setSaved(null);
+    setError(null);
     setAmount('');
     setType(null);
     setLabel('');
     setSupplier('');
+    discardPhoto(photo?.uri);
+    setPhoto(null);
+    uploaded.current = null;
+    setLocked(null);
     setClientId(randomUUID());
   };
 
@@ -213,9 +232,11 @@ export function ExpenseScreen() {
           <AppText>{t('expense.noWorksite')}</AppText>
         ) : (
           <View style={styles.wrap}>
-            {worksites.map((worksite) => (
-              <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
-            ))}
+            {worksites
+              .filter((worksite) => locked === null || worksite.id === locked)
+              .map((worksite) => (
+                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+              ))}
           </View>
         )}
         <AppText variant="muted">{t('expense.when')}</AppText>
@@ -243,9 +264,13 @@ export function ExpenseScreen() {
             onPress={async () => {
               const [taken] = await takePhoto();
               if (taken) {
-                const prepared = await preparePhoto(taken);
-                // The camera's original carries its EXIF: gone once prepared; the photo replaced, too.
-                discardPhoto(taken.uri);
+                let prepared: PreparedPhoto;
+                try {
+                  prepared = await preparePhoto(taken);
+                } finally {
+                  // The camera's original carries its EXIF: gone, prepared or not.
+                  discardPhoto(taken.uri);
+                }
                 discardPhoto(photo?.uri);
                 setPhoto(prepared);
               }
@@ -258,7 +283,19 @@ export function ExpenseScreen() {
 
       {error && (
         <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.dangerSubtle }]}>
-          <AppText style={{ color: colors.dangerOnSubtle }}>{error}</AppText>
+          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
+          {/* The key names another entry: a new key, and the same form sent again. */}
+          {locked && <Button onPress={again}>{t('expense.another')}</Button>}
+          {error === 'expense.errors.clientIdTaken' && (
+            <Button
+              onPress={() => {
+                setClientId(randomUUID());
+                setError(null);
+              }}
+            >
+              {t('expense.restart')}
+            </Button>
+          )}
         </View>
       )}
       <Button variant="primary" style={{ minHeight: 52 }} disabled={record.isPending} onPress={submit}>

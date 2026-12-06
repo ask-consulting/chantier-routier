@@ -109,6 +109,7 @@ export const fr = {
     sending: 'Envoi…',
     saved: 'Dépense de {amount} enregistrée : {type}.',
     another: 'Saisir une autre dépense',
+    restart: 'Recommencer',
     mine: 'Mes dernières dépenses ici',
     cancelled: 'Annulée',
     errors: {
@@ -119,7 +120,7 @@ export const fr = {
       receiptFileId: 'La photo du reçu n’a pas été acceptée. Reprenez-la.',
       invalid: 'Un champ n’est pas accepté. Vérifiez la saisie.',
       notYours: 'Vous ne pouvez pas saisir de dépense sur ce chantier.',
-      clientIdTaken: 'Cette saisie a déjà servi pour une autre dépense. Recommencez la saisie.',
+      clientIdTaken: 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.',
       tooMany: 'Trop de tentatives. Réessayez dans une minute.',
       network: 'Pas de réseau : la dépense n’est pas enregistrée. Réessayez quand le téléphone est connecté.',
       failed: 'La dépense n’a pas été enregistrée. Réessayez.',

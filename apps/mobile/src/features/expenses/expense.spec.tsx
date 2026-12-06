@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ExpensePaidFrom, ExpenseType, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { files } from '@/test/file-system';
-import { picked, resetMocks, router } from '@/test/mocks';
+import { manipulator, picked, resetMocks, router } from '@/test/mocks';
+import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { dayOf, expenseAmountOf } from './model/expense';
 import { ExpenseScreen } from './ui/expense-screen';
 
@@ -85,6 +86,7 @@ beforeEach(async () => {
   api.onGet(`${EXPENSES_URL}/mine`).reply(200, []);
 });
 afterEach(() => {
+  resumeWrites();
   api.restore();
   renewals.restore();
 });
@@ -224,7 +226,7 @@ describe('an expense, online', () => {
 
   it.each([
     [403, {}, 'Vous ne pouvez pas saisir de dépense sur ce chantier.'],
-    [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez la saisie.'],
+    [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.'],
     [400, { message: 'x', errors: [{ field: 'spentOn', code: 'form.errors.invalid' }] }, 'La date de la dépense n’est pas acceptée.'],
   ])('a %i has its own words', async (status, body, words) => {
     api.onPost(EXPENSES_URL).reply(status, body);
@@ -244,6 +246,92 @@ describe('an expense, online', () => {
     expect(await screen.findByText(/Pas de réseau : la dépense n’est pas enregistrée/)).toBeTruthy();
     const kept = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys())) + JSON.stringify([...mockStore]);
     expect(kept).not.toMatch(/12500|12,5|fuel/);
+  });
+
+  it('sends nothing more once the account is being left: a switch while the receipt goes up', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    let answer: (value: [number, object]) => void = () => undefined;
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await waitFor(() => expect(api.history.post.some((request) => request.url?.endsWith('/files'))).toBe(true));
+
+    await act(async () => {
+      stopWrites();
+      answer([201, { id: 'f1' }]);
+    });
+    // Stopped — the receipt's request cancelled with it — and said as not recorded.
+    await screen.findByText(/n’est pas enregistrée|n’a pas été enregistrée/);
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('keeps the worksite once a send was tried: another worksite is another entry, under a new key', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...RECORDER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f-rn7' });
+    api.onPost(EXPENSES_URL).networkError();
+    api.onPost(`${BASE}/worksites/villa/files`).reply(201, { id: 'f-villa' });
+    api.onPost(`${BASE}/worksites/villa/expenses`).reply(201, recorded({ worksiteId: 'villa' }));
+    await open();
+    await fireEvent.press(await screen.findByText('RN7 nord'));
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/Pas de réseau/);
+    // Perhaps recorded already: no other worksite under this key.
+    expect(screen.queryByText('Villa Gammarth')).toBeNull();
+
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+    expect(screen.queryByText('Reçu photographié')).toBeNull();
+    await fireEvent.press(screen.getByText('Villa Gammarth'));
+    await fill('40');
+    picked.photos = [{ uri: 'file:///camera/autre.jpg', name: 'autre.jpg' }];
+    files.set('file:///camera/autre.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/enregistrée : Carburant/);
+    const rn7 = posted()[0];
+    const villa = JSON.parse(api.history.post.find((request) => request.url?.endsWith('/worksites/villa/expenses'))?.data as string);
+    expect(villa.receiptFileId).toBe('f-villa');
+    expect(villa.clientId).not.toBe(rn7.clientId);
+  });
+
+  it('starts again under a new key when the key named another entry', async () => {
+    api
+      .onPost(EXPENSES_URL)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] })
+      .onPost(EXPENSES_URL)
+      .reply(201, recorded());
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await fireEvent.press(await screen.findByText('Recommencer'));
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/enregistrée : Carburant/);
+    const [first, second] = posted();
+    expect(second.clientId).not.toBe(first.clientId);
+  });
+
+  it('deletes the camera’s original even when it could not be prepared', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    manipulator.manipulateAsync.mockRejectedValueOnce(new Error('broken'));
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Prendre')).catch(() => undefined);
+    });
+    expect(files.has('file:///camera/recu.jpg')).toBe(false);
   });
 
   it('shows the person’s last expenses there, a cancelled one as such', async () => {
