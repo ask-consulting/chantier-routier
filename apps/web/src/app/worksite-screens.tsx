@@ -37,10 +37,19 @@ import { WorksiteCosts, WorksitePage } from '@/features/worksites';
  * page of errors. The menu already hides its entry; this is for the typed
  * address and the shared link. The API refuses anyway — this is the words.
  */
-function Allowed({ permission, children }: { permission: Permission | readonly Permission[]; children: ReactNode }) {
+function Allowed({
+  permission,
+  children,
+  worksiteId,
+}: {
+  permission: Permission | readonly Permission[];
+  children: ReactNode;
+  /** Held on this worksite — not merely on another one. */
+  worksiteId?: string;
+}) {
   const t = useTranslations('worksiteNav');
   return (
-    <Can permission={permission} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
+    <Can permission={permission} worksiteId={worksiteId} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
       {children}
     </Can>
   );
@@ -167,15 +176,16 @@ export function ContractScreen() {
 export function NewExpenseScreen() {
   const t = useTranslations('worksiteNav');
   return (
-    <Allowed permission={Permission.EXPENSE_RECORD}>
-      <CurrentWorksite>
-        {(worksite) => (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to record on another one does not open the form here.
+        <Allowed permission={Permission.EXPENSE_RECORD} worksiteId={worksite.id}>
           <Section title={t('newExpense')} name={worksite.name}>
             <ExpenseForm worksiteId={worksite.id} worksiteName={worksite.name} />
           </Section>
-        )}
-      </CurrentWorksite>
-    </Allowed>
+        </Allowed>
+      )}
+    </CurrentWorksite>
   );
 }
 

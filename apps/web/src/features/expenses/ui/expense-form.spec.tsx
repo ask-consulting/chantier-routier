@@ -8,6 +8,10 @@ import { renderWithProviders } from '@/test/render';
 import { expenseAmountOf, siteDay } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
+/** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
+const session = vi.hoisted(() => ({ ending: new AbortController() }));
+vi.mock('@/features/auth', () => ({ useSession: () => ({ sessionSignal: () => session.ending.signal }) }));
+
 describe('the amount, as written in Tunisia — the mobile app’s cases', () => {
   it.each([
     ['12', 12_000],
@@ -54,6 +58,7 @@ const EXPENSE = {
 let api: MockAdapter;
 let keys = 0;
 beforeEach(() => {
+  session.ending = new AbortController();
   keys = 0;
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${(keys += 1)}` as `${string}-${string}-${string}-${string}-${string}`);
   setCurrency('TND');
@@ -167,5 +172,62 @@ describe('entering an expense', () => {
     const keysSent = posted().map(({ body }) => body.clientId);
     expect(keysSent[0]).toBe(keysSent[1]);
     expect(keysSent[2]).not.toBe(keysSent[0]);
+  });
+
+  it('sends no expense when the session ends right after the photo went — a switch never carries it to the next account', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    // The switch lands in the window between the photo's answer and the expense:
+    // the photo is sent and answered, then the session ends.
+    const switchAfterPhoto = apiClient.interceptors.response.use((response) => {
+      if (response.config.url?.endsWith('/files')) {
+        session.ending.abort();
+      }
+      return response;
+    });
+    try {
+      renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+      fill('12,500', photo());
+      send();
+      await waitFor(() => expect(uploads()).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(posted()).toHaveLength(0);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      apiClient.interceptors.response.eject(switchAfterPhoto);
+    }
+  });
+
+  it('after a key already used, « start again » keeps what was typed and sends it under a new key', async () => {
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: EXPENSE_ERRORS.clientIdTaken, message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second!.body.clientId).not.toBe(first!.body.clientId);
+    expect(second!.body.amount).toBe(12_500);
+  });
+
+  it('frees the file field when its receipt was refused — the old file no longer shows', async () => {
+    api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
+    api.onPost('/worksites/w-1/expenses').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken', message: 'x' }] });
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    const before = screen.getByLabelText('Justificatif (photo ou PDF)');
+    send();
+    await screen.findByText(/déjà joint à une autre dépense/);
+    const after = screen.getByLabelText('Justificatif (photo ou PDF)') as HTMLInputElement;
+    expect(after).not.toBe(before);
+    expect(after.files?.length ?? 0).toBe(0);
+    expect(after.disabled).toBe(false);
   });
 });

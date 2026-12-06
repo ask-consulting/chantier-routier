@@ -13,6 +13,7 @@ import {
   type IExpense,
 } from '@chantia/shared';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
@@ -42,6 +43,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
   const t = useTranslations('expenseEntry');
   const locale = useLocale() as Locale;
   const queryClient = useQueryClient();
+  const { sessionSignal } = useSession();
   const [type, setType] = useState<ExpenseType | ''>('');
   const [amount, setAmount] = useState('');
   const [spentOn, setSpentOn] = useState(() => siteDay(new Date()));
@@ -49,6 +51,8 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
   const [supplier, setSupplier] = useState('');
   const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>(ExpensePaidFrom.WORKSITE_CASH);
   const [receipt, setReceipt] = useState<File | null>(null);
+  // Changed to empty the file field: a file input cannot be cleared through its value.
+  const [fileField, setFileField] = useState(0);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -81,9 +85,15 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
     setAttempt(current);
     sending.current = true;
     setPending(true);
+    // This session's: a switch or a sign-out stops what it started here.
+    const signal = sessionSignal();
     try {
       // The receipt once: a retry does not send the photo again.
-      const receiptFileId = current.receiptFileId ?? (receipt ? await uploadReceipt(current.worksiteId, receipt) : null);
+      const receiptFileId = current.receiptFileId ?? (receipt ? await uploadReceipt(current.worksiteId, receipt, signal) : null);
+      if (signal.aborted) {
+        // The session ended while the photo went: no expense under the next one.
+        return;
+      }
       if (receiptFileId !== current.receiptFileId) {
         setAttempt({ ...current, receiptFileId });
       }
@@ -96,14 +106,19 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
         supplier: supplier.trim() || null,
         paidFrom,
         receiptFileId,
-      });
+      }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
     } catch (error) {
+      if (signal.aborted) {
+        // Stopped by the session's end: nothing to say on a page about to leave.
+        return;
+      }
       const key = entryError(error);
       if (key === 'receiptTaken') {
-        // That photo is another expense's: another one is asked for.
+        // That photo is another expense's: the field is freed for another one.
         setReceipt(null);
+        setFileField((field) => field + 1);
         setAttempt({ ...current, receiptFileId: null });
       }
       setFailure(key);
@@ -113,6 +128,12 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
     }
   };
 
+  /** After a key already used for other content: the same entry, under a new key. */
+  const restart = () => {
+    setAttempt(null);
+    setFailure(null);
+  };
+
   const another = () => {
     setType('');
     setAmount('');
@@ -120,6 +141,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
     setLabel('');
     setSupplier('');
     setReceipt(null);
+    setFileField((field) => field + 1);
     setAttempt(null);
     setFailure(null);
     setRecorded(null);
@@ -155,6 +177,13 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
             {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
           </p>
           {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure === 'clientIdTaken' && (
+            <div>
+              <Button variant="secondary" onClick={restart}>
+                {t('restart')}
+              </Button>
+            </div>
+          )}
 
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('type')}
@@ -201,6 +230,7 @@ export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; 
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('receipt')}
             <input
+              key={fileField}
               type="file"
               accept="image/*,application/pdf"
               // Once sent, the photo stays that entry's: no other one to pick.

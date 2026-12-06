@@ -118,6 +118,8 @@ export interface ApiRequestConfig {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   data?: unknown;
   headers?: Record<string, string>;
+  /** Stops the call — a session ending here, say. */
+  signal?: AbortSignal;
 }
 
 /** A call to the Nest API, carrying the access token. */
@@ -127,6 +129,7 @@ export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): 
     method: config.method ?? 'GET',
     data: config.data,
     headers: config.headers,
+    signal: config.signal,
   });
   return response.data;
 }

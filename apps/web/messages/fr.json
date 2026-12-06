@@ -1621,6 +1621,7 @@
       "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez."
-    }
+    },
+    "restart": "Recommencer avec une nouvelle saisie"
   }
 }
