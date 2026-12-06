@@ -26,6 +26,20 @@ import {
   UnsupportedFileException,
 } from '../domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
+import { normalizeImage, UnreadableImageError } from '../domain/image-metadata';
+
+/** A photo is kept as `normalizeImage` leaves it; a photo whose structure does not hold is refused. */
+function kept(bytes: Buffer, type: string): Buffer {
+  try {
+    const normalized = normalizeImage(bytes, type);
+    return normalized === bytes ? bytes : Buffer.from(normalized.buffer, normalized.byteOffset, normalized.length);
+  } catch (error) {
+    if (error instanceof UnreadableImageError) {
+      throw new UnsupportedFileException();
+    }
+    throw error;
+  }
+}
 
 export class UploadFileCommand {
   constructor(
@@ -97,19 +111,20 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     if (!type) {
       throw new UnsupportedFileException();
     }
+    const bytes = kept(file.bytes, type);
     // The guard checked it already; the write must not rely on that alone.
     if (!(await this.files.worksiteIsLive(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
     // Read, then write: two uploads at the same moment can pass the quota by a
     // file each. A few megabytes over a limit meant for hundreds is acceptable.
-    if ((await this.files.usedBytes()) + file.bytes.length > this.quotaBytes) {
+    if ((await this.files.usedBytes()) + bytes.length > this.quotaBytes) {
       throw new StorageQuotaExceededException();
     }
 
     const id = randomUUID();
     const storageKey = `${caller.organizationId}/${worksiteId}/${id}`;
-    await this.blobs.put(storageKey, file.bytes, type);
+    await this.blobs.put(storageKey, bytes, type);
     try {
       return toFile(
         await this.files.create({
@@ -119,7 +134,7 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
           kind,
           storageKey,
           contentType: type,
-          size: file.bytes.length,
+          size: bytes.length,
           originalName: displayName(file.name),
           uploadedById: caller.id,
         }),

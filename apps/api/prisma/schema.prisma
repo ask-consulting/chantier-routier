@@ -1506,6 +1506,8 @@ model Delivery {
   notes           String?
   /// Soft reference to `identity.app_users.id`, like other authors.
   receivedById    String   @map("received_by_id") @db.Uuid
+  /// Chosen by the client and sent again with every retry: one delivery per key and company.
+  clientId        String?  @map("client_id") @db.Uuid
   createdAt       DateTime @default(now()) @map("created_at")
 
   worksite      Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_deliveries_worksites")
@@ -1516,6 +1518,7 @@ model Delivery {
   @@index([organizationId], map: "ix_deliveries_organization_id")
   @@index([worksiteId], map: "ix_deliveries_worksite_id")
   @@index([purchaseOrderId], map: "ix_deliveries_purchase_order_id")
+  @@unique([organizationId, clientId], map: "uq_deliveries_organization_id_client_id")
   @@map("deliveries")
   @@schema("public")
 }
