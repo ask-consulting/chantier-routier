@@ -144,4 +144,17 @@ describe('taking a note', () => {
     expect(await screen.findByText(/Écrivez la note/)).toBeTruthy();
     expect(api.history.post).toHaveLength(0);
   });
+
+  it('takes the note on the task chosen — on the day otherwise', async () => {
+    api.onPost(ENTRIES).reply(201, ENTRY);
+    renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} tasks={[{ id: 't-2', label: 'Terrassement › Déblai' }]} />);
+    fill();
+    fireEvent.change(screen.getByLabelText('Tâche'), { target: { value: 't-2' } });
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Une autre note' }));
+    fill();
+    send();
+    await screen.findByText('Note enregistrée.');
+    expect(posted().map((body) => body.taskId)).toEqual(['t-2', null]);
+  });
 });

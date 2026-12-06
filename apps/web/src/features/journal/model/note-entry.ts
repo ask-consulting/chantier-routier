@@ -33,3 +33,27 @@ export function noteError(error: unknown): string {
  * under the same key, goes again.
  */
 export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'invalid', 'inFuture', 'notYours']);
+
+/** A task to take a note on: its id and its path in the plan. */
+export interface NoteTask {
+  id: string;
+  label: string;
+}
+
+/** Why a withdrawal was refused, as a message key under `journalNote.withdrawErrors`. */
+export function withdrawError(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return 'failed';
+  }
+  const codes = (error.fields ?? []).map((field) => field.code);
+  if (codes.includes(JOURNAL_ERRORS.dayClosed)) {
+    return 'dayClosed';
+  }
+  if (codes.includes(JOURNAL_ERRORS.alreadyWithdrawn)) {
+    return 'alreadyWithdrawn';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'notYours';
+  }
+  return 'failed';
+}

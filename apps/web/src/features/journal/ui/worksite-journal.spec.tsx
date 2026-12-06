@@ -1,15 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { JOURNAL_ERRORS, Permission } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { JournalEntryKind, JournalWeather, type IJournalDay, type IJournalDaySummary, type IJournalEntry } from '@chantia/shared';
 import { WorksiteJournal } from './worksite-journal';
 
-let writes = false;
+let held = new Set<string>();
 vi.mock('@/features/auth', () => ({
-  usePermission: () => writes,
-  useSession: () => ({ sessionSignal: () => new AbortController().signal }),
+  usePermission: (permission: string) => held.has(permission),
+  useSession: () => ({ user: { id: 'u-1' }, sessionSignal: () => new AbortController().signal }),
 }));
 
 const WORKSITE = 'w-1';
@@ -66,8 +67,14 @@ const page = (entries: IJournalEntry[], over: Partial<IJournalDay> = {}): IJourn
 
 let api: MockAdapter;
 beforeEach(() => {
-  writes = false;
+  held = new Set();
   api = new MockAdapter(apiClient);
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
 });
 afterEach(() => {
   api.restore();
@@ -162,11 +169,73 @@ describe('the worksite journal, read', () => {
     expect(screen.queryByText('Ajouter une note')).toBeNull();
     view.unmount();
 
-    writes = true;
+    held = new Set([Permission.JOURNAL_WRITE]);
     renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
     fireEvent.click(await screen.findByRole('button'));
     expect(await screen.findByText('Ajouter une note')).toBeTruthy();
     // The day shown is closed: the note will be late, and the form says so.
     expect(screen.getByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
+  });
+
+  it('lets the author withdraw a note before the closing, with a reason — and one who closes days withdraw another’s', async () => {
+    const open = page([entry({ id: 'mine', authorId: 'u-1', text: 'La mienne' }), entry({ id: 'theirs', authorId: 'u-2', text: 'La sienne' })], { closedAt: null, closedByLabel: null });
+    api.onGet(DAYS_URL).reply(200, [summary('2026-12-05')]);
+    api.onGet(DAY_URL).reply(200, open);
+    api.onPost('/journal-entries/mine/withdraw').reply(200, entry({ id: 'mine' }));
+    held = new Set([Permission.JOURNAL_WRITE]);
+    const view = renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: /samedi/ }));
+    await screen.findByText('La mienne');
+    // Its own note only.
+    expect(screen.getAllByRole('button', { name: 'Retirer' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer' }));
+    const confirm = screen.getByRole('button', { name: 'Retirer la note' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Motif'), { target: { value: 'Mauvais tronçon' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ reason: 'Mauvais tronçon' });
+    // Read again: the page shows the note struck through, as the API says.
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === DAY_URL).length).toBeGreaterThan(1));
+    view.unmount();
+
+    held = new Set([Permission.JOURNAL_WRITE, Permission.JOURNAL_CLOSE]);
+    renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: /samedi/ }));
+    await screen.findByText('La sienne');
+    expect(screen.getAllByRole('button', { name: 'Retirer' })).toHaveLength(2);
+  });
+
+  it('withdraws nothing on a closed day — it is corrected by a new note, which cites it', async () => {
+    api.onGet(DAYS_URL).reply(200, [summary('2026-12-05')]);
+    api.onGet(DAY_URL).reply(200, page([entry({ id: 'n-1', authorId: 'u-1' })]));
+    api.onPost(`${DAY_URL}/entries`).reply(201, entry({ id: 'n-2', correctsEntryId: 'n-1' }));
+    held = new Set([Permission.JOURNAL_WRITE, Permission.JOURNAL_CLOSE]);
+    renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: /samedi/ }));
+    await screen.findByText('Couche de base posée sur 200 m');
+    expect(screen.queryByRole('button', { name: 'Retirer' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger' }));
+    expect(screen.getByText('Corriger une note')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Type de note'), { target: { value: JournalEntryKind.NOTE } });
+    fireEvent.change(screen.getByLabelText('Texte'), { target: { value: 'Couche de base posée sur 180 m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la note' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toMatchObject({ correctsEntryId: 'n-1', text: 'Couche de base posée sur 180 m' });
+  });
+
+  it('says a withdrawal refused because the day was closed meanwhile', async () => {
+    api.onGet(DAYS_URL).reply(200, [summary('2026-12-05')]);
+    api.onGet(DAY_URL).reply(200, page([entry({ id: 'n-1', authorId: 'u-1' })], { closedAt: null, closedByLabel: null }));
+    api.onPost('/journal-entries/n-1/withdraw').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'id', code: JOURNAL_ERRORS.dayClosed, message: 'x' }] });
+    held = new Set([Permission.JOURNAL_WRITE]);
+    renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: /samedi/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
+    fireEvent.change(screen.getByLabelText('Motif'), { target: { value: 'Erreur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la note' }));
+    expect(await screen.findByText('La journée a été close entre-temps : corrigez par une nouvelle note.')).toBeTruthy();
   });
 });
