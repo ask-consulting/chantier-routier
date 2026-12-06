@@ -1,4 +1,4 @@
-import type { IAccessGrant, IAccountChoice, IInvitationPreview, IUser, Permission } from '@chantia/shared';
+import type { IAccessGrant, IAccountChoice, IChangePassword, IInvitationPreview, IUser, Permission } from '@chantia/shared';
 import { apiFetch, authFetch } from '@/shared/api/http-client';
 import { underSessionLock } from './session-lock';
 
@@ -85,6 +85,15 @@ export function signOut(): Promise<void> {
  * password has been entered twice. It returns a first name and an organisation,
  * never an email or a role.
  */
+/**
+ * A new password: the API answers 204 and ends every session of the person —
+ * this one too. A wrong current password is a 401, never renewed
+ * (`change-password` is in the client's NEVER_RENEW).
+ */
+export async function changePassword(payload: IChangePassword): Promise<void> {
+  await apiFetch<void>('/auth/change-password', { method: 'POST', data: payload });
+}
+
 export function previewInvitation(token: string): Promise<IInvitationPreview> {
   return apiFetch<IInvitationPreview>('/auth/invitation/preview', { method: 'POST', data: { token } });
 }

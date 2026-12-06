@@ -3,11 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
 import { BrandIllustration, Logo } from '@/shared/brand';
-import {
-  MIN_PASSWORD_LENGTH,
-  useInvitationForm,
-  type InvitationError,
-} from '../model/use-invitation-form';
+import { DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
+import { useInvitationForm, type InvitationError } from '../model/use-invitation-form';
 
 /**
  * Where an invitation link lands — markup only.
@@ -197,7 +194,7 @@ function ErrorList({ errors }: { errors: InvitationError[] }) {
         {errors.map((error) => {
           const text =
             error.kind === 'passwordRule'
-              ? tRules(error.code, { min: MIN_PASSWORD_LENGTH })
+              ? tRules(error.code, { min: DEFAULT_MIN_PASSWORD_LENGTH })
               : t(error.key);
           return <li key={text}>{text}</li>;
         })}
