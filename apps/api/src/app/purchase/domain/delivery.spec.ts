@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IPurchaseOrder, PurchaseOrderStatus } from '@chantia/shared';
-import { NewDelivery } from './delivery';
+import { askedDelivery, NewDelivery, sameDelivery } from './delivery';
 import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from './delivery.exceptions';
 
 const order = {
@@ -63,5 +63,46 @@ describe('NewDelivery', () => {
       expect(error).toBeInstanceOf(InvalidDeliveryException);
       expect((error as InvalidDeliveryException).fieldErrors?.[0]?.field).toBe(field);
     }
+  });
+});
+
+describe('sameDelivery', () => {
+  const recorded = askedDelivery('po-1', {
+    deliveredOn: '2026-12-05',
+    noteNumber: 'BL 7',
+    lines: [
+      { orderLineId: 'l-1', quantity: 3 },
+      { orderLineId: 'l-2', quantity: 1.5 },
+    ],
+  });
+
+  it('takes the same content for the same, the lines in any order and the note number trimmed', () => {
+    expect(
+      sameDelivery(
+        recorded,
+        askedDelivery('po-1', {
+          deliveredOn: '2026-12-05',
+          noteNumber: ' BL 7 ',
+          noteFileId: null,
+          notes: '  ',
+          lines: [
+            { orderLineId: 'l-2', quantity: 1.5 },
+            { orderLineId: 'l-1', quantity: 3 },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['the order', { purchaseOrderId: 'po-2' }],
+    ['the day', { deliveredOn: '2026-12-04' }],
+    ['the note number', { noteNumber: 'BL 8' }],
+    ['the note photo', { noteFileId: 'f-1' }],
+    ['the notes', { notes: 'cassé' }],
+    ['a quantity', { lines: [{ orderLineId: 'l-1', quantity: 3 }, { orderLineId: 'l-2', quantity: 2 }] }],
+    ['a line less', { lines: [{ orderLineId: 'l-1', quantity: 3 }] }],
+  ])('tells another content apart: %s', (_what, change) => {
+    expect(sameDelivery(recorded, { ...recorded, ...change })).toBe(false);
   });
 });
