@@ -252,7 +252,8 @@ describe('what the expert asked of the session (#170)', () => {
 
   it('never renews on a 401 that is the answer itself — a wrong password, a dead invitation', async () => {
     const client = await signedIn();
-    for (const path of ['/auth/login', '/auth/change-password', '/auth/accept-invitation', '/auth/invitation/code']) {
+    // Not change-password since #223: a wrong current password is a 400 there.
+    for (const path of ['/auth/login', '/auth/accept-invitation', '/auth/invitation/code']) {
       api.onPost(`${BASE}${path}`).reply(401, {});
       await expect(client.post(path, { password: 'x' })).rejects.toBeInstanceOf(ApiError);
     }

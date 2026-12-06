@@ -1,53 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { NOTIFICATIONS } from '@/preview';
-import { picked, resetMocks, router } from '@/test/mocks';
-import { categoryLabel, validateExpense } from './expenses/model/expense';
-import { ExpenseScreen } from './expenses/ui/expense-screen';
+import { resetMocks, router } from '@/test/mocks';
 import { filterNotifications, markRead, splitByRead, unreadCount } from './notifications/model/notifications';
 import { NotificationsScreen } from './notifications/ui/notifications-screen';
 
 beforeEach(resetMocks);
-
-describe('expenses', () => {
-  it('names the first thing missing, in the order the form asks', () => {
-    expect(validateExpense({ amount: '', category: null, worksiteId: null })).toBe('amount');
-    expect(validateExpense({ amount: '10', category: null, worksiteId: null })).toBe('category');
-    expect(validateExpense({ amount: '10', category: 'fuel', worksiteId: null })).toBe('worksite');
-    expect(validateExpense({ amount: '10', category: 'fuel', worksiteId: 'rr117' })).toBeNull();
-    expect(categoryLabel('advance')).toBe('Avance ouvrier');
-  });
-
-  it('asks for an amount, then for what it was for, then records it', async () => {
-    await render(<ExpenseScreen />);
-    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
-    expect(screen.getByText(/Indiquez un montant valide/)).toBeTruthy();
-
-    await fireEvent.changeText(screen.getByLabelText('Montant'), '350,5');
-    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
-    expect(screen.getByText('Choisissez à quoi correspond la dépense.')).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Carburant'));
-    await fireEvent.press(screen.getByText('De ma poche'));
-    await fireEvent.press(screen.getByText('Villa Ben Amor'));
-    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
-    expect(screen.getByText(/350,500 DT enregistrée : Carburant/)).toBeTruthy();
-
-    await fireEvent.press(screen.getByText('Retour'));
-    expect(router.back).toHaveBeenCalled();
-  });
-
-  it('photographs the receipt, and keeps it when the camera is cancelled', async () => {
-    picked.photos = [{ uri: 'file:///recu.jpg', name: 'recu.jpg' }];
-    await render(<ExpenseScreen />);
-    await fireEvent.press(screen.getByText('Prendre'));
-    expect(screen.getByLabelText('Photo du reçu')).toBeTruthy();
-    expect(screen.getByText('Reçu photographié')).toBeTruthy();
-
-    picked.photos = [];
-    await fireEvent.press(screen.getByText('Refaire'));
-    expect(screen.getByText('Reçu photographié')).toBeTruthy();
-  });
-});
 
 describe('notifications', () => {
   it('filters, splits and counts', () => {

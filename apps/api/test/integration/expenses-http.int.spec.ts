@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ExpensePaidFrom, ExpenseType, Permission, UserRole, type ICreateExpense, type IExpense } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, Permission, UserRole, type ICreateExpense, type IExpense } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import {
   CancelExpenseHandler,
@@ -167,8 +167,21 @@ describe('the expenses, through HTTP', () => {
     // A receipt is one the caller sent.
     const theirs = await c.receipt(c.first.id, 'expense_receipt', c.otherRecorder.id);
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: theirs.id })).statusCode).toBe(400);
-    // A receipt is one expense's.
-    expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, receiptFileId: ticket.id })).statusCode).toBe(400);
+    // A receipt is one expense's: sent again under another key, the expense looks recorded already —
+    // its own 409, distinct from a receipt that is not one.
+    const again = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, receiptFileId: ticket.id });
+    expect(again.statusCode).toBe(409);
+    expect((again.json() as { errors: { field: string; code: string }[] }).errors).toEqual([
+      expect.objectContaining({ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken }),
+    ]);
+    const notOne = (await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: plan.id })).json() as {
+      errors: { code: string }[];
+    };
+    expect(notOne.errors.map((error) => error.code)).not.toContain(EXPENSE_ERRORS.receiptTaken);
+    // The same answer once that expense is cancelled: the receipt stays its.
+    const first = recorded.json() as IExpense;
+    expect((await call(c.admin.token, 'POST', `/expenses/${first.id}/cancel`, { reason: 'Doublon' })).statusCode).toBeLessThan(300);
+    expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 2, receiptFileId: ticket.id })).statusCode).toBe(409);
   });
 
   it('keeps another company’s expenses invisible: its id answers exactly as nothing', async () => {
