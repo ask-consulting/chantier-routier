@@ -10,6 +10,8 @@ export interface QueuedPhoto {
   fileId?: string;
   /** Left the phone before it was sent (iOS emptied its caches): the note waits for the person. */
   lost?: true;
+  /** Sent again `LOCAL_ERROR_TRIES` times, never taken by the API: the note waits for the person, as for a lost one. */
+  rejected?: true;
 }
 
 /**
@@ -40,7 +42,7 @@ export interface QueuedNote {
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set(
-  ['failed', 'app', 'photoGone', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
+  ['failed', 'app', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
 );
 /** An error of the app itself is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
@@ -52,7 +54,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const KINDS = new Set<string>(Object.values(JournalEntryKind));
 const FIELDS = new Set(['key', 'worksiteId', 'date', 'kind', 'text', 'taskId', 'photos', 'notedAt', 'queuedAt', 'attempts', 'nextTryAt', 'resent', 'refused']);
-const PHOTO_FIELDS = new Set(['id', 'fileId', 'lost']);
+const PHOTO_FIELDS = new Set(['id', 'fileId', 'lost', 'rejected']);
 const key = (value: unknown) => typeof value === 'string' && KEY.test(value);
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -63,7 +65,8 @@ function isQueuedPhoto(value: unknown): value is QueuedPhoto {
     return false;
   }
   const photo = value as Record<string, unknown>;
-  return only(photo, PHOTO_FIELDS) && key(photo.id) && (photo.fileId === undefined || id(photo.fileId)) && (photo.lost === undefined || photo.lost === true);
+  return only(photo, PHOTO_FIELDS) && key(photo.id) && (photo.fileId === undefined || id(photo.fileId)) && (photo.lost === undefined || photo.lost === true) &&
+    (photo.rejected === undefined || photo.rejected === true)
 }
 
 /** A value read from the phone, as this app writes it: anything else is left out, never sent. */
@@ -108,8 +111,11 @@ export function splitByAge(queue: readonly QueuedNote[], now: number): { fresh: 
   return { fresh, dropped };
 }
 
-/** Held for the person: a photo left the phone before it was sent. */
-export const held = (note: QueuedNote) => note.photos.some((photo) => photo.lost);
+/** A photo the note cannot go with: gone from the phone, or never taken by the API. */
+export const heldPhoto = (photo: QueuedPhoto) => photo.lost === true || photo.rejected === true;
+
+/** Held for the person: a photo left the phone, or the API would not take it. */
+export const held = (note: QueuedNote) => note.photos.some(heldPhoto);
 
 /** The next to send, in the order they were taken: none refused, none waiting, none held. */
 export const nextDue = (queue: readonly QueuedNote[], now: number) => queue.find((note) => note.refused === undefined && !held(note) && note.nextTryAt <= now);

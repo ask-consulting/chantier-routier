@@ -151,10 +151,22 @@ describe('the journal’s notes, offline', () => {
     expect(uploads()).toHaveLength(2);
   });
 
-  it('sends its photos again a few times when the API keeps losing them, then says so — never without end', async () => {
+  it('sends its photos again a few times when the API keeps losing them, then holds the note for the person — never without end', async () => {
     let id = 0;
     api.onPost(FILES_URL).reply(() => [201, { id: `f${(id += 1)}` }]);
-    api.onPost(ENTRIES_URL).reply(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] });
+    api
+      .onPost(ENTRIES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] })
+      .onPost(ENTRIES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] })
+      .onPost(ENTRIES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] })
+      .onPost(ENTRIES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] })
+      .onPost(ENTRIES_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'journal.errors.photoGone' }] })
+      .onPost(ENTRIES_URL)
+      .reply(201, taken());
     await open();
     await takeOffline('file:///prepared/a.jpg');
     await back();
@@ -167,8 +179,9 @@ describe('the journal’s notes, offline', () => {
       await act(async () => goOffline());
       await back();
     }
-    await waitFor(() => expect(q().notes[0]?.refused).toBe('journal.errors.photoGone'));
-    jest.restoreAllMocks();
+    // Not refused with « give up » as the only way out: held, as for a lost photo.
+    await waitFor(() => expect(q().notes[0]?.photos[0]?.rejected).toBe(true));
+    expect(q().notes[0]?.refused).toBeUndefined();
     expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
     expect(uploads()).toHaveLength(LOCAL_ERROR_TRIES);
     // Each time its own photo, sent anew from the phone.
@@ -176,6 +189,13 @@ describe('the journal’s notes, offline', () => {
     await act(async () => goOffline());
     await back();
     expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
+
+    // The person sends it without them: the note goes, the photo leaves the phone.
+    await act(async () => q().sendWithoutHeldPhotos(NOTE_KEY));
+    await waitFor(() => expect(posted()).toHaveLength(LOCAL_ERROR_TRIES + 1));
+    expect(posted()[LOCAL_ERROR_TRIES].photoFileIds).toEqual([]);
+    await waitFor(() => expect(q().notes).toHaveLength(0));
+    expect(shelf()).toEqual([]);
   });
 
   it('holds a note whose photo left the phone: sent without it only when the person says so', async () => {
@@ -191,7 +211,7 @@ describe('the journal’s notes, offline', () => {
     await back();
     expect(posted()).toHaveLength(0);
 
-    await act(async () => q().sendWithoutLost(NOTE_KEY));
+    await act(async () => q().sendWithoutHeldPhotos(NOTE_KEY));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].photoFileIds).toEqual(['f1']);
   });
@@ -285,5 +305,30 @@ describe('the journal’s notes, offline', () => {
     jest.restoreAllMocks();
     expect(posted()).toHaveLength(1);
     expect(q().notes[0]?.refused).toBeUndefined();
+  });
+
+  it('restarts only a note refused for its key: any other refusal stays as it is', async () => {
+    api.onPost(FILES_URL).reply(201, { id: 'f1' });
+    api.onPost(ENTRIES_URL).reply(403, {});
+    await open();
+    await takeOffline('file:///prepared/a.jpg');
+    await back();
+    await waitFor(() => expect(q().notes[0]?.refused).toBe('journal.errors.notYours'));
+
+    await act(async () => q().restart(NOTE_KEY));
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(q().notes.map((note) => [note.key, note.refused])).toEqual([[NOTE_KEY, 'journal.errors.notYours']]);
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('refuses at once a note it could not read back — nothing kept, its photo left where it was', async () => {
+    await open();
+    goOffline();
+    files.set('file:///prepared/a.jpg', { modificationTime: 0 });
+    await expect(act(() => q().record({ ...NOTE, text: '   ' }, ['file:///prepared/a.jpg']))).rejects.toThrow();
+    expect(q().notes).toEqual([]);
+    expect((await readQueue('u1')).queue).toEqual([]);
+    expect(shelf()).toEqual([]);
+    expect(files.has('file:///prepared/a.jpg')).toBe(true);
   });
 });

@@ -8,7 +8,7 @@ import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from '@/sha
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { retryDelay } from '@/shared/offline/retry';
 import { recordJournalEntry, uploadJournalPhoto } from '../api';
-import { bodyOf, held, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
+import { bodyOf, held, heldPhoto, isQueuedNote, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue, SHELF } from './storage';
 
 export type NewNote = Pick<QueuedNote, 'key' | 'worksiteId' | 'date' | 'kind' | 'text' | 'taskId' | 'notedAt'>;
@@ -19,14 +19,18 @@ interface QueueValue {
   /** Given up past seven days, not yet acknowledged. */
   dropped: number;
   acknowledgeDropped(): void;
-  /** Keeps the note and its photos (prepared, EXIF gone), then sends it as soon as it can. */
+  /**
+   * Keeps the note and its photos (prepared, EXIF gone), then sends it as soon
+   * as it can. A note this app would not read back is refused at once — thrown,
+   * nothing kept — never dropped silently later.
+   */
   record(note: NewNote, photos: readonly string[]): Promise<void>;
   /** Gives it up: the note and its photos leave the phone, nothing is sent. */
   discard(key: string): void;
-  /** Its key named another note at the API: sent again as a new one, under a new key. */
+  /** Its key named another note at the API: sent again as a new one, under a new key. Only then: nothing otherwise. */
   restart(key: string): void;
-  /** Sends one held for a lost photo without the photos lost, as the person chose. */
-  sendWithoutLost(key: string): void;
+  /** Sends one held for its photos — gone from the phone, or never taken by the API — without them, as the person chose. */
+  sendWithoutHeldPhotos(key: string): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -154,10 +158,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             }
             // A photo the API no longer has, or holds as another note's: each is sent again from the phone,
             // on the next send — its ticket, its checks — a few times, not without end.
+            // Past that, held for the person, as for a lost photo: sent without them, or given up.
             const resent = (note.resent ?? 0) + 1;
-            return resent >= LOCAL_ERROR_TRIES
-              ? { ...note, resent, refused: 'journal.errors.photoGone' }
-              : { ...later, resent, photos: later.photos.map(({ fileId: _gone, ...photo }) => photo) };
+            const photos = later.photos.map(({ fileId: _gone, ...photo }) => (resent >= LOCAL_ERROR_TRIES ? { ...photo, rejected: true as const } : photo));
+            return { ...later, resent, photos };
           });
           if (current.current.notes.find((note) => note.key === next.key)?.refused === undefined) {
             break;
@@ -224,15 +228,18 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (!owner) {
         return;
       }
-      // The photos first, moved — never copied: a note never points at a photo not there.
-      const photos: QueuedPhoto[] = [];
-      for (const uri of uris) {
-        const photo = { id: randomUUID() };
-        await keepPhoto(owner, photo.id, uri, SHELF);
-        photos.push(photo);
-      }
       const now = Date.now();
-      await commit(owner, [...current.current.notes.filter((kept) => kept.key !== note.key), { ...note, photos, queuedAt: now, attempts: 0, nextTryAt: now }]);
+      const photos: QueuedPhoto[] = uris.map(() => ({ id: randomUUID() }));
+      const queued: QueuedNote = { ...note, photos, queuedAt: now, attempts: 0, nextTryAt: now };
+      // Checked as it will be read back: refused now, said, rather than dropped unseen later.
+      if (!isQueuedNote(queued)) {
+        throw new Error('journal: a note this app cannot keep');
+      }
+      // The photos first, moved — never copied: a note never points at a photo not there.
+      for (const [at, uri] of uris.entries()) {
+        await keepPhoto(owner, photos[at]!.id, uri, SHELF);
+      }
+      await commit(owner, [...current.current.notes.filter((kept) => kept.key !== note.key), queued]);
       void flush();
     },
     [commit, flush],
@@ -255,7 +262,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const restart = useCallback(
     (key: string) => {
       const owner = current.current.accountId;
-      if (owner) {
+      // Only a key refused as another note's: any other refusal stays as it is.
+      if (owner && current.current.notes.find((note) => note.key === key)?.refused === 'journal.errors.clientIdTaken') {
         const now = Date.now();
         // Its photos stay: refused for its key, the first send attached them to nothing.
         void update(owner, key, ({ refused: _refused, ...note }) => ({ ...note, key: randomUUID(), attempts: 0, nextTryAt: now })).then(() => flush());
@@ -264,12 +272,17 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [flush, update],
   );
 
-  const sendWithoutLost = useCallback(
+  const sendWithoutHeldPhotos = useCallback(
     (key: string) => {
       const owner = current.current.accountId;
-      if (owner) {
+      const note = current.current.notes.find((one) => one.key === key);
+      if (owner && note) {
+        // Those the API would not take are still on the phone: they go from it too.
+        for (const photo of note.photos.filter(heldPhoto)) {
+          forgetPhoto(owner, photo.id, SHELF);
+        }
         const now = Date.now();
-        void update(owner, key, (note) => ({ ...note, photos: note.photos.filter((photo) => !photo.lost), attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(owner, key, (kept) => ({ ...kept, photos: kept.photos.filter((photo) => !heldPhoto(photo)), attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
     [flush, update],
@@ -283,8 +296,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   }, []);
 
   const value = useMemo<QueueValue>(
-    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutLost }),
-    [notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutLost],
+    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos }),
+    [notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

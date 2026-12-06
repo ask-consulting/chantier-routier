@@ -36,7 +36,7 @@ beforeEach(async () => {
 describe('a queued note', () => {
   it('is read back only as this app writes it', () => {
     expect(isQueuedNote(note())).toBe(true);
-    expect(isQueuedNote(note({ photos: [{ id: K(2), fileId: 'f-1' }, { id: K(3), lost: true }], resent: 2, refused: 'journal.errors.photoGone' }))).toBe(true);
+    expect(isQueuedNote(note({ photos: [{ id: K(2), fileId: 'f-1' }, { id: K(3), lost: true }], resent: 2, refused: 'journal.errors.clientIdTaken' }))).toBe(true);
     for (const bad of [
       { key: 'k-1' },
       { kind: 'gossip' },
@@ -54,6 +54,7 @@ describe('a queued note', () => {
       { taskId: '../x' },
       { photos: [{ id: '../x' }] },
       { photos: [{ id: K(2), lost: false }] },
+      { photos: [{ id: K(2), rejected: 'yes' }] },
       { photos: [{ id: K(2), uri: 'file:///x' }] },
       { photos: Array.from({ length: 7 }, (_, at) => ({ id: K(10 + at) })) },
       { refused: 'Texte libre' },
@@ -68,6 +69,7 @@ describe('a queued note', () => {
     expect(bodyOf(note(), ['f-1'])).toEqual({ clientId: K(1), kind: 'work_done', text: 'Couche de base posée, 120 m.', taskId: null, photoFileIds: ['f-1'], notedAt: '2026-12-07T08:30:00.000Z' });
     const queue = [note({ key: K(1), refused: 'journal.errors.notYours' }), note({ key: K(2), photos: [{ id: K(9), lost: true }] }), note({ key: K(3), nextTryAt: NOW + 1 }), note({ key: K(4) })];
     expect(held(queue[1]!)).toBe(true);
+    expect(held(note({ photos: [{ id: K(9), rejected: true }] }))).toBe(true);
     expect(nextDue(queue, NOW)?.key).toBe(K(4));
     expect(waiting(queue).map((one) => one.key)).toEqual([K(2), K(3), K(4)]);
   });
