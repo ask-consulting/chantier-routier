@@ -1,0 +1,149 @@
+'use client';
+
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { monthOf, nextMonth, previousMonth, type IPayrollLine } from '@chantia/shared';
+import { Alert, Badge, Button, ConfirmDialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { formatAmount, formatDate } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
+import { monthLabel } from '../model/month-label';
+
+/** What keeps a line from being right: counted, said, and — while any is there — the month is not closed. */
+const issuesOf = (line: IPayrollLine) => line.unvalidatedDays + line.unratedDays;
+
+/**
+ * The company's pay for a month (docs/21, screen 1): a line by worker, all
+ * worksites together, what is due and what is taken off. Closing freezes it;
+ * not while a day is still to validate or to rate.
+ */
+export function PayrollMonth({
+  month,
+  canClose,
+  onMonth,
+  onWorker,
+}: {
+  month: string;
+  canClose: boolean;
+  onMonth: (month: string) => void;
+  onWorker: (workerId: string) => void;
+}) {
+  const t = useTranslations('payroll');
+  const locale = useLocale() as Locale;
+  const payroll = usePayrollMonth(month);
+  const close = useClosePayrollMonth(month);
+  const [confirming, setConfirming] = useState(false);
+  const current = monthOf(new Date());
+  const money = (value: number) => formatAmount(value, locale, 3);
+
+  const moves = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="secondary" onClick={() => onMonth(previousMonth(month))}>
+        {t('previous')}
+      </Button>
+      <span className="font-semibold">{monthLabel(month, locale)}</span>
+      {month < current && (
+        <Button variant="secondary" onClick={() => onMonth(nextMonth(month))}>
+          {t('next')}
+        </Button>
+      )}
+    </div>
+  );
+
+  if (payroll.isPending) {
+    return (
+      <div className="flex flex-col gap-3">
+        {moves}
+        <Skeleton className="h-40" />
+      </div>
+    );
+  }
+  if (payroll.isError) {
+    return (
+      <div className="flex flex-col gap-3">
+        {moves}
+        <Alert tone="danger">{t('loadError')}</Alert>
+      </div>
+    );
+  }
+  const { lines, closedAt, closedByLabel } = payroll.data;
+  const blocked = lines.some((line) => issuesOf(line) > 0);
+  return (
+    <div className="flex flex-col gap-section">
+      {moves}
+      <div className="flex flex-wrap items-center gap-2">
+        {closedAt ? (
+          <Badge tone="success">{t('closed', { name: closedByLabel ?? '', date: formatDate(closedAt, locale) })}</Badge>
+        ) : (
+          <>
+            <Badge tone="neutral">{t('open')}</Badge>
+            {canClose && (
+              <Button variant="primary" disabled={blocked || lines.length === 0} onClick={() => setConfirming(true)}>
+                {t('close')}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {!closedAt && blocked && <Alert tone="info">{t('blocked')}</Alert>}
+      {close.isError && <Alert tone="danger">{t('closeFailed')}</Alert>}
+      {lines.length === 0 ? (
+        <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
+      ) : (
+        <Table>
+          <THead>
+            <tr>
+              <TH>{t('worker')}</TH>
+              <TH numeric>{t('days')}</TH>
+              <TH numeric>{t('hours')}</TH>
+              <TH numeric>{t('gross')}</TH>
+              <TH numeric>{t('advances')}</TH>
+              <TH numeric>{t('net')}</TH>
+              <TH />
+            </tr>
+          </THead>
+          <tbody>
+            {lines.map((line) => (
+              <TRow key={line.workerId}>
+                <TD>
+                  <button type="button" className="text-start font-medium underline-offset-2 hover:underline" onClick={() => onWorker(line.workerId)}>
+                    {line.workerName}
+                  </button>
+                </TD>
+                <TD className="text-end tabular-nums">{line.presentDays}</TD>
+                <TD className="text-end tabular-nums">
+                  {line.hours}
+                  {line.extraHours > 0 && <span className="text-xs text-fg-muted"> {t('extra', { hours: line.extraHours })}</span>}
+                </TD>
+                <TD className="text-end tabular-nums">{money(line.gross + line.lumpSums)}</TD>
+                <TD className="text-end tabular-nums">{money(line.advances + line.carriedOwed)}</TD>
+                <TD className="text-end font-semibold tabular-nums">
+                  {money(line.net)}
+                  {line.owedNext > 0 && <div className="text-xs font-normal text-fg-muted">{t('owedNext', { amount: money(line.owedNext) })}</div>}
+                </TD>
+                <TD>
+                  <div className="flex flex-wrap gap-1">
+                    {line.unvalidatedDays > 0 && <Badge tone="signal">{t('unvalidated', { count: line.unvalidatedDays })}</Badge>}
+                    {line.unratedDays > 0 && <Badge tone="danger">{t('unrated', { count: line.unratedDays })}</Badge>}
+                    {line.pendingLumpSumTasks > 0 && <Badge tone="info">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>}
+                    {line.regularization !== 0 && <Badge tone="neutral">{t('regularization', { amount: money(line.regularization) })}</Badge>}
+                  </div>
+                </TD>
+              </TRow>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={t('closeTitle', { month: monthLabel(month, locale) })}
+        description={t('closeDescription')}
+        confirmLabel={t('close')}
+        cancelLabel={t('keepOpen')}
+        pending={close.isPending}
+        onConfirm={() => close.mutate(undefined, { onSettled: () => setConfirming(false) })}
+        onCancel={() => setConfirming(false)}
+      />
+    </div>
+  );
+}

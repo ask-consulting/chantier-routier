@@ -1,0 +1,89 @@
+'use client';
+
+import { useLocale, useTranslations } from 'next-intl';
+import { Alert, Button, Card, CardBody, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { formatAmount, formatDate } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { usePayStatement } from '../api/payroll.queries';
+import { monthLabel } from '../model/month-label';
+
+/**
+ * A worker's month, line by line (docs/21, screen 2): worksite by worksite and
+ * task by task at the frozen rates, the lump sums of tasks validated, the
+ * advances, what is paid back, the regularizations. A statement — not a legal
+ * payslip until the accountant has said what one holds; the page says so.
+ */
+export function PayStatement({ month, workerId, onBack }: { month: string; workerId: string; onBack: () => void }) {
+  const t = useTranslations('payroll');
+  const modes = useTranslations('payroll.modes');
+  const locale = useLocale() as Locale;
+  const statement = usePayStatement(month, workerId);
+  const money = (value: number) => formatAmount(value, locale, 3);
+
+  if (statement.isPending) {
+    return <Skeleton className="h-40" />;
+  }
+  if (statement.isError) {
+    return <Alert tone="danger">{t('loadError')}</Alert>;
+  }
+  const s = statement.data;
+  return (
+    <div className="flex flex-col gap-section">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <Button variant="secondary" onClick={onBack}>
+          {t('backToMonth')}
+        </Button>
+        <Button variant="secondary" onClick={() => window.print()}>
+          {t('print')}
+        </Button>
+      </div>
+      <h3 className="text-lg font-semibold">{t('statementTitle', { name: s.workerName, month: monthLabel(s.month, locale) })}</h3>
+      <Alert tone="info">{t('notAPayslip')}</Alert>
+      <Table>
+        <THead>
+          <tr>
+            <TH>{t('worksite')}</TH>
+            <TH>{t('task')}</TH>
+            <TH>{t('mode')}</TH>
+            <TH numeric>{t('rate')}</TH>
+            <TH numeric>{t('days')}</TH>
+            <TH numeric>{t('hours')}</TH>
+            <TH numeric>{t('amount')}</TH>
+          </tr>
+        </THead>
+        <tbody>
+          {s.lines.map((line, index) => (
+            <TRow key={index}>
+              <TD>{line.worksiteName}</TD>
+              <TD>{line.taskLabel ?? t('noTask')}</TD>
+              <TD>{modes(line.payMode)}</TD>
+              <TD className="text-end tabular-nums">{money(line.rate)}</TD>
+              <TD className="text-end tabular-nums">{line.days}</TD>
+              <TD className="text-end tabular-nums">{line.hours}</TD>
+              <TD className="text-end tabular-nums">{money(line.amount)}</TD>
+            </TRow>
+          ))}
+        </tbody>
+      </Table>
+      <Card>
+        <CardBody className="flex flex-col gap-1 text-sm">
+          {s.lumpSums.map((lump) => (
+            <p key={lump.taskId}>{t('lumpSum', { task: lump.taskLabel, worksite: lump.worksiteName, date: formatDate(lump.validatedOn, locale), amount: money(lump.amount) })}</p>
+          ))}
+          {s.reimbursements.map((back) => (
+            <p key={back.expenseId}>{t('reimbursement', { date: formatDate(back.date, locale), amount: money(back.amount) })}</p>
+          ))}
+          {s.regularizations.map((reg) => (
+            <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: money(reg.amount) })}</p>
+          ))}
+          {s.advances.map((advance) => (
+            <p key={advance.expenseId}>{t('advance', { date: formatDate(advance.date, locale), amount: money(advance.amount), name: advance.givenByLabel ?? '—' })}</p>
+          ))}
+          {s.carriedOwed > 0 && <p>{t('carriedOwed', { amount: money(s.carriedOwed) })}</p>}
+          <p className="pt-2 font-semibold">{t('netLine', { amount: money(s.net) })}</p>
+          {s.owedNext > 0 && <p>{t('owedNext', { amount: money(s.owedNext) })}</p>}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
