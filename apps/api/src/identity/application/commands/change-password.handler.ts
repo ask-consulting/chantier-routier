@@ -16,6 +16,7 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import {
+  CurrentPasswordWrongException,
   InvalidCredentialsException,
   WeakPasswordException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -43,7 +44,7 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
 
     const user = await this.users.findById(userId);
     // The caller holds a valid access token, so a missing user means the account
-    // was deleted mid-session: same answer as a wrong password.
+    // was deleted mid-session: a 401, and the client ends the session.
     if (!user) {
       throw new InvalidCredentialsException();
     }
@@ -61,8 +62,9 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
 
     // Re-proving the current password is what stops a borrowed session (an
     // unlocked laptop, a stolen access token) from taking over the account.
+    // A wrong one is the form's error, on its field: the session stands.
     if (!(await this.passwordHasher.verify(data.currentPassword, user.passwordHash))) {
-      throw new InvalidCredentialsException();
+      throw new CurrentPasswordWrongException();
     }
 
     // Deactivation is not checked here: `FreshAccountGuard` on the route refuses
