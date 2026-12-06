@@ -1,0 +1,163 @@
+import { ApiError } from '@chantia/shared';
+import { NetworkError } from '@/shared/api/http-client';
+import { withinAge } from '@/shared/offline/device-store';
+import { JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '../model/contract';
+
+/** A photo of a note waiting: on the « journal » shelf under its own id, then on the worksite. */
+export interface QueuedPhoto {
+  id: string;
+  /** Sent: a retry reuses it. */
+  fileId?: string;
+  /** Left the phone before it was sent (iOS emptied its caches): the note waits for the person. */
+  lost?: true;
+}
+
+/**
+ * A note of the site journal taken on the phone, kept until the API has it —
+ * offline as well. Only what the request needs, and the person's own words:
+ * no amount, no one else's data.
+ */
+export interface QueuedNote {
+  /** Its `clientId`: sent again, the same note comes back. */
+  key: string;
+  worksiteId: string;
+  /** The site's day when it was taken: sent later, still that day's page. */
+  date: string;
+  kind: JournalEntryKind;
+  text: string;
+  taskId: string | null;
+  photos: QueuedPhoto[];
+  /** The phone's clock, ISO: the API brings it within bounds, never refuses it. */
+  notedAt: string;
+  queuedAt: number;
+  attempts: number;
+  nextTryAt: number;
+  /** Refused by the API: the message's key, said on the row, never sent again. */
+  refused?: string;
+}
+
+/** Every refusal a row may carry: a value read from the phone is checked against it. */
+export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set(
+  ['failed', 'app', 'clientIdTaken', 'maybeRecorded', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
+);
+/** An error of the app itself is tried this many times, then said. */
+export const LOCAL_ERROR_TRIES = 5;
+
+export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const KINDS = new Set<string>(Object.values(JournalEntryKind));
+const FIELDS = new Set(['key', 'worksiteId', 'date', 'kind', 'text', 'taskId', 'photos', 'notedAt', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const PHOTO_FIELDS = new Set(['id', 'fileId', 'lost']);
+const key = (value: unknown) => typeof value === 'string' && KEY.test(value);
+const id = (value: unknown) => typeof value === 'string' && ID.test(value);
+const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const only = (value: Record<string, unknown>, fields: ReadonlySet<string>) => Object.keys(value).every((field) => fields.has(field));
+
+function isQueuedPhoto(value: unknown): value is QueuedPhoto {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const photo = value as Record<string, unknown>;
+  return only(photo, PHOTO_FIELDS) && key(photo.id) && (photo.fileId === undefined || id(photo.fileId)) && (photo.lost === undefined || photo.lost === true);
+}
+
+/** A value read from the phone, as this app writes it: anything else is left out, never sent. */
+export function isQueuedNote(value: unknown): value is QueuedNote {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const note = value as Record<string, unknown>;
+  return (
+    only(note, FIELDS) &&
+    key(note.key) &&
+    id(note.worksiteId) &&
+    typeof note.date === 'string' &&
+    DAY.test(note.date) &&
+    typeof note.kind === 'string' &&
+    KINDS.has(note.kind) &&
+    typeof note.text === 'string' &&
+    note.text.trim().length > 0 &&
+    note.text.length <= JOURNAL_TEXT_MAX &&
+    (note.taskId === null || id(note.taskId)) &&
+    Array.isArray(note.photos) &&
+    note.photos.length <= JOURNAL_PHOTOS_MAX &&
+    note.photos.every(isQueuedPhoto) &&
+    typeof note.notedAt === 'string' &&
+    !Number.isNaN(Date.parse(note.notedAt)) &&
+    count(note.queuedAt) &&
+    count(note.attempts) &&
+    count(note.nextTryAt) &&
+    (note.refused === undefined || (typeof note.refused === 'string' && JOURNAL_REFUSALS.has(note.refused)))
+  );
+}
+
+/** Past seven days from when it was taken, it is not sent. */
+export function splitByAge(queue: readonly QueuedNote[], now: number): { fresh: QueuedNote[]; dropped: QueuedNote[] } {
+  const fresh: QueuedNote[] = [];
+  const dropped: QueuedNote[] = [];
+  for (const note of queue) {
+    (withinAge(note.queuedAt, now) ? fresh : dropped).push(note);
+  }
+  return { fresh, dropped };
+}
+
+/** Held for the person: a photo left the phone before it was sent. */
+export const held = (note: QueuedNote) => note.photos.some((photo) => photo.lost);
+
+/** The next to send, in the order they were taken: none refused, none waiting, none held. */
+export const nextDue = (queue: readonly QueuedNote[], now: number) => queue.find((note) => note.refused === undefined && !held(note) && note.nextTryAt <= now);
+
+/** Waiting to leave: not refused. */
+export const waiting = (queue: readonly QueuedNote[]) => queue.filter((note) => note.refused === undefined);
+
+export function bodyOf(note: QueuedNote, photoFileIds: readonly string[]): ICreateJournalEntry {
+  return { clientId: note.key, kind: note.kind, text: note.text, taskId: note.taskId, photoFileIds: [...photoFileIds], notedAt: note.notedAt };
+}
+
+/** What went wrong, as a message key — never the API's own words. */
+export function journalError(error: ApiError): string {
+  const codes = (error.fields ?? []).map((field) => field.code);
+  if (error.status === 409 && codes.includes(JOURNAL_ERRORS.clientIdTaken)) {
+    return 'journal.errors.clientIdTaken';
+  }
+  // Its photo is already a note's: that note looks taken already.
+  if (error.status === 409 && codes.includes(JOURNAL_ERRORS.photoTaken)) {
+    return 'journal.errors.maybeRecorded';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'journal.errors.notYours';
+  }
+  if (error.status === 400) {
+    return codes.includes(JOURNAL_ERRORS.inFuture) ? 'journal.errors.inFuture' : 'journal.errors.invalid';
+  }
+  return 'journal.errors.failed';
+}
+
+export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'photoGone' } | { kind: 'refused'; reason: string };
+
+/**
+ * What a failed send means: no answer, a timeout, a server error, a limit —
+ * sent again later; a 401 — kept for the same account; a photo the API no
+ * longer has — sent again from the phone; any other refusal — said on the row.
+ * An error of the app itself would fail the same way each time: tried
+ * `LOCAL_ERROR_TRIES` times, then said.
+ */
+export function outcomeOf(error: unknown, attempts: number): Outcome {
+  if (error instanceof NetworkError) {
+    return { kind: 'retry' };
+  }
+  if (!(error instanceof ApiError)) {
+    return attempts + 1 >= LOCAL_ERROR_TRIES ? { kind: 'refused', reason: 'journal.errors.app' } : { kind: 'retry' };
+  }
+  if (error.status >= 500 || error.status === 408 || error.status === 429) {
+    return { kind: 'retry' };
+  }
+  if (error.status === 401) {
+    return { kind: 'session' };
+  }
+  if (error.status === 400 && (error.fields ?? []).some((field) => field.code === JOURNAL_ERRORS.photoGone)) {
+    return { kind: 'photoGone' };
+  }
+  return { kind: 'refused', reason: journalError(error) };
+}
