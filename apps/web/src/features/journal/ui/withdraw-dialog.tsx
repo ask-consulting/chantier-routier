@@ -13,13 +13,25 @@ import { withdrawError } from '../model/note-entry';
  * Withdrawing a note, with its reason — before the day is closed. It stays on
  * the page, struck through; after the closing, one corrects it by a new note.
  * The page is read again whatever the answer: a refusal means it changed.
+ *
+ * A withdrawal has no key: sent again after an answer lost, it meets
+ * `alreadyWithdrawn` — what was asked is done, so it is a success, as it is
+ * when someone else withdrew it meanwhile; the page read again says by whom.
  */
 export function WithdrawDialog({ worksiteId, entry, onClose }: { worksiteId: string; entry: IJournalEntry; onClose: () => void }) {
   const t = useTranslations('journalNote');
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
   const withdraw = useMutation({
-    mutationFn: () => withdrawJournalEntry(entry.id, { reason: reason.trim() }),
+    mutationFn: async () => {
+      try {
+        await withdrawJournalEntry(entry.id, { reason: reason.trim() });
+      } catch (error) {
+        if (withdrawError(error) !== 'alreadyWithdrawn') {
+          throw error;
+        }
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: journalKeys.ofWorksite(worksiteId) }),
     onSuccess: onClose,
   });
