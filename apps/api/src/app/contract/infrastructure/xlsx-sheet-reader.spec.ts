@@ -119,13 +119,14 @@ describe('readFirstSheet — what it refuses', () => {
     expect(await turnsWhileReading({ now: () => 0, yieldAfterMs: 1 })).toBeLessThanOrEqual(1);
   });
 
-  it('stops at the first row past the limit — a sheet of 100 000 rows', async () => {
-    const rows = Array.from({ length: 100_000 }, (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`);
+  it('stops at the first row past the limit — a sheet five times too long', async () => {
+    const rows = Array.from({ length: 5 * SHEET_LIMITS.rows }, (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`);
     const sheet = `<worksheet><sheetData>${rows.join('')}</sheetData></worksheet>`;
 
-    expect(await refusal(() => readFirstSheet(xlsxOf([sheet])))).toBe('tooManyRows');
-    // Building and zipping the sheet is most of it: under coverage, past vitest's 5 s.
-  }, 30_000);
+    // The deadline is the reader's guard, not what is checked here: under a
+    // loaded test run, it would answer « tooSlow » first.
+    expect(await refusal(() => readFirstSheet(xlsxOf([sheet]), { ...SHEET_LIMITS, deadlineMs: 60_000 }))).toBe('tooManyRows');
+  });
 
   it('refuses a value past the twentieth column, a cell past 500 characters', async () => {
     const wide = Array.from({ length: 21 }, (_, column) => letter(column));

@@ -8,3 +8,4 @@ export * from './public.decorator';
 export * from './require-permissions.decorator';
 export * from './roles.decorator';
 export * from './roles.guard';
+export * from './session-liveness.port';
