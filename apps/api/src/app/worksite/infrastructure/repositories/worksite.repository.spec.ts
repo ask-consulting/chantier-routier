@@ -75,6 +75,9 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
         },
       ]),
     },
+    deliveryLine: {
+      findMany: vi.fn(async (..._args: unknown[]) => [{ quantity: new Prisma.Decimal('2.500'), orderLine: { unitPrice: 33_333n } }]),
+    },
   } as unknown as TenantPrismaClient;
 
   return {
@@ -200,6 +203,12 @@ describe('WorksiteRepository — cost inputs', () => {
       { cost: 1_350.5, priced: true },
       { cost: 0, priced: false },
     ]);
+    // What was received on the worksite, at its order line's price.
+    expect(prisma.deliveryLine.findMany).toHaveBeenCalledWith({
+      where: { delivery: { worksiteId: 'worksite-1' } },
+      select: { quantity: true, orderLine: { select: { unitPrice: true } } },
+    });
+    expect(inputs.purchases).toEqual([{ quantity: 2.5, unitPrice: 33_333 }]);
   });
 });
 

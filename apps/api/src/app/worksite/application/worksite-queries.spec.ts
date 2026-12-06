@@ -40,6 +40,8 @@ function repositoryWith(found: Worksite | null) {
       expenses: [{ amount: 1_000 }],
       // One machine, its stay stored at 300.
       equipment: [{ cost: 300 }],
+      // 2 t received at 150 the tonne.
+      purchases: [{ quantity: 2, unitPrice: 150 }],
     })),
   } satisfies WorksiteRepositoryPort;
 }
@@ -73,7 +75,7 @@ describe('GetWorksiteByIdHandler', () => {
 });
 
 describe('GetWorksiteCostsHandler', () => {
-  it('computes labour, expenses and equipment against the budget', async () => {
+  it('computes labour, expenses, equipment and purchases against the budget', async () => {
     const handler = new GetWorksiteCostsHandler(repositoryWith(worksite));
 
     const costs = await handler.execute(new GetWorksiteCostsQuery('worksite-1'));
@@ -83,9 +85,10 @@ describe('GetWorksiteCostsHandler', () => {
       laborCost: 160,
       expensesCost: 1_000,
       equipmentCost: 300,
-      actualCost: 1_460,
+      purchasesCost: 300,
+      actualCost: 1_760,
       totalBudget: 10_000,
-      variance: 8_540,
+      variance: 8_240,
     });
   });
 

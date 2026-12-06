@@ -52,6 +52,7 @@ const COSTS: IWorksiteCosts = {
   laborCost: 1_200_000,
   expensesCost: 300_000,
   equipmentCost: 500_000,
+  purchasesCost: 0,
   actualCost: 2_000_000,
   totalBudget: 10_000_000,
   variance: 8_000_000,
