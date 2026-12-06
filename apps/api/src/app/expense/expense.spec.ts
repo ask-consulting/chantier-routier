@@ -4,6 +4,7 @@ import { ExpensePaidFrom, ExpenseType, IAccessGrant, ICreateExpense, IExpense, P
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import { FileStore } from '@src/app/files/domain/file.ports';
+import { AccountDirectory } from '@shared/accounts/account-directory.port';
 import {
   CancelExpenseHandler,
   GetExpenseReceiptHandler,
@@ -35,7 +36,7 @@ const FUEL: ICreateExpense = {
 };
 const NOW = new Date('2026-12-06T10:00:00Z');
 const make = (data: Partial<ICreateExpense>) =>
-  NewExpense.create({ id: 'e-1', organizationId: 'org-1', worksiteId: 'ws-1', recordedById: 'u-1', data: { ...FUEL, ...data }, now: NOW });
+  NewExpense.create({ id: 'e-1', organizationId: 'org-1', worksiteId: 'ws-1', recordedBy: { id: 'u-1', label: 'Ali Ben Salah' }, data: { ...FUEL, ...data }, now: NOW });
 
 describe('an expense, as entered', () => {
   it('takes an amount above zero, in whole millimes', () => {
@@ -87,6 +88,11 @@ function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof Expen
   } as never;
 }
 
+/** Every account named after itself: `u-2` is « Prénom u-2 ». */
+const accounts = {
+  activeNames: vi.fn(async (ids: string[]) => ids.map((id) => ({ id, firstName: 'Prénom', lastName: id }))),
+} as unknown as AccountDirectory;
+
 const store = (file: { contentType: string } | null, link: { url: string; expiresAt: string } | null = null) =>
   ({
     findForWorksite: vi.fn(async (..._args: unknown[]) => file),
@@ -95,13 +101,13 @@ const store = (file: { contentType: string } | null, link: { url: string; expire
 
 describe('RecordExpenseHandler', () => {
   const record = (expenses: ExpensePort, data: ICreateExpense = FUEL, files = store({ contentType: 'image/jpeg' })) =>
-    new RecordExpenseHandler(expenses, files).execute(new RecordExpenseCommand('org-1', 'ws-1', 'u-1', data));
+    new RecordExpenseHandler(expenses, files, accounts).execute(new RecordExpenseCommand('org-1', 'ws-1', 'u-1', data));
 
   it('records on the worksite, by the caller', async () => {
     const expenses = port();
     await expect(record(expenses)).resolves.toEqual({ expense: EXPENSE, replayed: false });
     expect(expenses.record).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: 'org-1', worksiteId: 'ws-1', recordedById: 'u-1', amount: 350_500 }),
+      expect.objectContaining({ organizationId: 'org-1', worksiteId: 'ws-1', recordedById: 'u-1', recordedByLabel: 'Prénom u-1', amount: 350_500 }),
     );
   });
 
@@ -169,24 +175,24 @@ const facts = (over: Partial<ExpenseFacts> = {}): ExpenseFacts => ({
 describe('CancelExpenseHandler', () => {
   it('cancels with its reason, trimmed, by the caller', async () => {
     const expenses = port({ factsOf: vi.fn(async () => facts()) });
-    await new CancelExpenseHandler(expenses).execute(new CancelExpenseCommand('e-1', 'u-2', ' Saisie en double '));
-    expect(expenses.cancel).toHaveBeenCalledWith('e-1', 'u-2', 'Saisie en double', expect.any(Date));
+    await new CancelExpenseHandler(expenses, accounts).execute(new CancelExpenseCommand('e-1', 'u-2', ' Saisie en double '));
+    expect(expenses.cancel).toHaveBeenCalledWith('e-1', { id: 'u-2', label: 'Prénom u-2' }, 'Saisie en double', expect.any(Date));
   });
 
   it('answers 404 for an expense it cannot see', async () => {
-    await expect(new CancelExpenseHandler(port()).execute(new CancelExpenseCommand('e-x', 'u-2', 'x'))).rejects.toThrow(
+    await expect(new CancelExpenseHandler(port(), accounts).execute(new CancelExpenseCommand('e-x', 'u-2', 'x'))).rejects.toThrow(
       ResourceNotFoundException,
     );
   });
 
   it('answers 409 when already cancelled — before, or by someone else meanwhile', async () => {
     const before = port({ factsOf: vi.fn(async () => facts({ cancelledAt: new Date() })) });
-    await expect(new CancelExpenseHandler(before).execute(new CancelExpenseCommand('e-1', 'u-2', 'x'))).rejects.toThrow(
+    await expect(new CancelExpenseHandler(before, accounts).execute(new CancelExpenseCommand('e-1', 'u-2', 'x'))).rejects.toThrow(
       ExpenseAlreadyCancelledException,
     );
     expect(before.cancel).not.toHaveBeenCalled();
     const meanwhile = port({ factsOf: vi.fn(async () => facts()), cancel: vi.fn(async () => null) });
-    await expect(new CancelExpenseHandler(meanwhile).execute(new CancelExpenseCommand('e-1', 'u-2', 'x'))).rejects.toThrow(
+    await expect(new CancelExpenseHandler(meanwhile, accounts).execute(new CancelExpenseCommand('e-1', 'u-2', 'x'))).rejects.toThrow(
       ExpenseAlreadyCancelledException,
     );
   });

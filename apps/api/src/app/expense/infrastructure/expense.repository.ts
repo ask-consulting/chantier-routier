@@ -6,7 +6,10 @@ import { NewExpense, RecordedExpense } from '../domain/expense';
 import { InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
-type Row = Prisma.ExpenseGetPayload<object>;
+/** Every read takes its task's label along. */
+const WITH_TASK = { task: { select: { label: true } } } satisfies Prisma.ExpenseInclude;
+
+type Row = Prisma.ExpenseGetPayload<{ include: typeof WITH_TASK }>;
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -21,9 +24,12 @@ export function toExpense(row: Row): IExpense {
     supplier: row.supplier,
     paidFrom: row.paidFrom as ExpensePaidFrom,
     taskId: row.taskId,
+    taskLabel: row.task?.label ?? null,
     hasReceipt: row.receiptFileId !== null,
     recordedById: row.recordedById,
+    recordedByLabel: row.recordedByLabel,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
+    cancelledByLabel: row.cancelledByLabel,
     cancelReason: row.cancelReason,
     createdAt: row.createdAt.toISOString(),
   };
@@ -73,7 +79,9 @@ export class ExpenseRepository implements ExpensePort {
           receiptFileId: expense.receiptFileId,
           clientId: expense.clientId,
           recordedById: expense.recordedById,
+          recordedByLabel: expense.recordedByLabel,
         },
+        include: WITH_TASK,
       });
       return toExpense(row);
     } catch (error) {
@@ -86,7 +94,7 @@ export class ExpenseRepository implements ExpensePort {
   }
 
   async findByClientId(clientId: string): Promise<{ expense: IExpense; recorded: RecordedExpense } | null> {
-    const row = await this.prisma.expense.findFirst({ where: { clientId } });
+    const row = await this.prisma.expense.findFirst({ where: { clientId }, include: WITH_TASK });
     return row && { expense: toExpense(row), recorded: recordedOf(row) };
   }
 
@@ -104,21 +112,22 @@ export class ExpenseRepository implements ExpensePort {
   async listForWorksite(worksiteId: string, recordedById?: string): Promise<IExpense[]> {
     const rows = await this.prisma.expense.findMany({
       where: { worksiteId, ...(recordedById ? { recordedById } : {}) },
+      include: WITH_TASK,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
     return rows.map(toExpense);
   }
 
-  async cancel(expenseId: string, cancelledById: string, reason: string, at: Date): Promise<IExpense | null> {
+  async cancel(expenseId: string, cancelledBy: { id: string; label: string }, reason: string, at: Date): Promise<IExpense | null> {
     // Only one not cancelled yet: two cancellations at once, one wins.
     const { count } = await this.prisma.expense.updateMany({
       where: { id: expenseId, cancelledAt: null },
-      data: { cancelledAt: at, cancelledById, cancelReason: reason },
+      data: { cancelledAt: at, cancelledById: cancelledBy.id, cancelledByLabel: cancelledBy.label, cancelReason: reason },
     });
     if (count === 0) {
       return null;
     }
-    const row = await this.prisma.expense.findFirst({ where: { id: expenseId } });
+    const row = await this.prisma.expense.findFirst({ where: { id: expenseId }, include: WITH_TASK });
     return row && toExpense(row);
   }
 }

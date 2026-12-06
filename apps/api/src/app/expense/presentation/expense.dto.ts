@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, Matches, Min } from 'class-validator';
-import { ExpensePaidFrom, ExpenseType, ICancelExpense, ICreateExpense } from '@chantia/shared';
+import { IsEnum, IsOptional, Matches, Max, Min } from 'class-validator';
+import {
+  EXPENSE_AMOUNT_MAX,
+  EXPENSE_LABEL_MAX,
+  EXPENSE_REASON_MAX,
+  EXPENSE_SUPPLIER_MAX,
+  ExpensePaidFrom,
+  ExpenseType,
+  ICancelExpense,
+  ICreateExpense,
+} from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 import { PlainText } from '@shared/validation/plain-text';
 import { IsUuid } from '@shared/validation/uuid';
@@ -22,6 +31,7 @@ export class RecordExpenseDto implements ICreateExpense {
   @ApiProperty({ description: 'In the currency’s smallest unit (millimes)', example: 350500 })
   @IsMoney()
   @Min(1)
+  @Max(EXPENSE_AMOUNT_MAX)
   amount: number;
 
   @ApiProperty({ example: '2026-12-06', description: 'The day it was paid' })
@@ -29,12 +39,12 @@ export class RecordExpenseDto implements ICreateExpense {
   spentOn: string;
 
   @ApiPropertyOptional({ nullable: true, example: 'Gasoil pour la niveleuse' })
-  @PlainText({ max: 200 })
+  @PlainText({ max: EXPENSE_LABEL_MAX })
   @IsOptional()
   label?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: 'Station Agil Ben Arous' })
-  @PlainText({ max: 200 })
+  @PlainText({ max: EXPENSE_SUPPLIER_MAX })
   @IsOptional()
   supplier?: string | null;
 
@@ -55,6 +65,6 @@ export class RecordExpenseDto implements ICreateExpense {
 
 export class CancelExpenseDto implements ICancelExpense {
   @ApiProperty({ example: 'Saisie en double' })
-  @PlainText({ max: 500, multiline: true })
+  @PlainText({ max: EXPENSE_REASON_MAX, multiline: true })
   reason: string;
 }

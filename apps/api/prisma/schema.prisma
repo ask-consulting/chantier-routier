@@ -451,8 +451,11 @@ model Expense {
   clientId       String?         @map("client_id") @db.Uuid
   /// Soft reference to `identity.app_users.id`, like other authors. Null on the rows from before.
   recordedById   String?         @map("recorded_by_id") @db.Uuid
+  /// Their name as it read then (`namedAuthor`), frozen like every author label.
+  recordedByLabel  String?       @map("recorded_by_label")
   cancelledAt    DateTime?       @map("cancelled_at")
   cancelledById  String?         @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel String?       @map("cancelled_by_label")
   cancelReason   String?         @map("cancel_reason")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")

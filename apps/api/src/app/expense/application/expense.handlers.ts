@@ -1,7 +1,9 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
-import { grantAllows, IExpense, Permission } from '@chantia/shared';
+import { grantAllows, IExpense, IExpenseReceipt, Permission } from '@chantia/shared';
+import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
+import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { askedExpense, NewExpense, sameExpense } from '../domain/expense';
@@ -41,6 +43,7 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
   constructor(
     @Inject(EXPENSE_PORT) private readonly expenses: ExpensePort,
     @Inject(FILE_STORE) private readonly files: FileStore,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
   ) {}
 
   async execute({ organizationId, worksiteId, userId, data }: RecordExpenseCommand): Promise<RecordedExpenseResult> {
@@ -61,7 +64,8 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
         throw new InvalidExpenseException('receiptFileId', 'A receipt is a photo or a PDF');
       }
     }
-    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedById: userId, data });
+    const recordedBy = await namedAuthor(this.accounts, userId);
+    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedBy, data });
     try {
       return { expense: await this.expenses.record(expense), replayed: false };
     } catch (error) {
@@ -92,7 +96,10 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
 /** Never deleted nor edited: cancelled, with a reason that stays, and out of the costs. */
 @CommandHandler(CancelExpenseCommand)
 export class CancelExpenseHandler implements ICommandHandler<CancelExpenseCommand> {
-  constructor(@Inject(EXPENSE_PORT) private readonly expenses: ExpensePort) {}
+  constructor(
+    @Inject(EXPENSE_PORT) private readonly expenses: ExpensePort,
+    @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+  ) {}
 
   async execute({ expenseId, userId, reason }: CancelExpenseCommand): Promise<IExpense> {
     const facts = await this.expenses.factsOf(expenseId);
@@ -102,7 +109,7 @@ export class CancelExpenseHandler implements ICommandHandler<CancelExpenseComman
     if (facts.cancelledAt) {
       throw new ExpenseAlreadyCancelledException();
     }
-    const cancelled = await this.expenses.cancel(expenseId, userId, reason.trim(), new Date());
+    const cancelled = await this.expenses.cancel(expenseId, await namedAuthor(this.accounts, userId), reason.trim(), new Date());
     if (!cancelled) {
       // Cancelled by someone else between the two reads.
       throw new ExpenseAlreadyCancelledException();
@@ -140,7 +147,7 @@ export class GetExpenseReceiptHandler implements IQueryHandler<GetExpenseReceipt
     @Inject(FILE_STORE) private readonly files: FileStore,
   ) {}
 
-  async execute({ expenseId, userId, grant }: GetExpenseReceiptQuery): Promise<{ url: string; expiresAt: string }> {
+  async execute({ expenseId, userId, grant }: GetExpenseReceiptQuery): Promise<IExpenseReceipt> {
     const facts = await this.expenses.factsOf(expenseId);
     const allowed =
       facts !== null && (grantAllows(grant, Permission.EXPENSE_READ, facts.worksiteId) || facts.recordedById === userId);

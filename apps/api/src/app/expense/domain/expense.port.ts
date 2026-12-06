@@ -20,7 +20,7 @@ export interface ExpensePort {
   /** Newest first; only one person's when `recordedById` is given. */
   listForWorksite(worksiteId: string, recordedById?: string): Promise<IExpense[]>;
   /** Null when it was cancelled meanwhile. */
-  cancel(expenseId: string, cancelledById: string, reason: string, at: Date): Promise<IExpense | null>;
+  cancel(expenseId: string, cancelledBy: { id: string; label: string }, reason: string, at: Date): Promise<IExpense | null>;
 }
 
 export const EXPENSE_PORT = Symbol('ExpensePort');

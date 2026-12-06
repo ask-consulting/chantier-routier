@@ -20,10 +20,14 @@ import { EXPENSE_PORT } from '../../src/app/expense/domain/expense.port';
 import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
 import { ExpenseController } from '../../src/app/expense/presentation/expense.controller';
 import { FILE_STORE } from '../../src/app/files/domain/file.ports';
-import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
 import { atOnce, harness, ROUNDS } from './harness';
@@ -64,6 +68,8 @@ describe('the expenses, through HTTP', () => {
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: EXPENSE_PORT, useValue: repository },
         { provide: FILE_STORE, useValue: files },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
@@ -143,7 +149,7 @@ describe('the expenses, through HTTP', () => {
     const ticket = await c.receipt();
     const recorded = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: ticket.id });
     expect(recorded.statusCode).toBe(201);
-    expect(recorded.json()).toMatchObject({ worksiteId: c.first.id, amount: 350_500, hasReceipt: true, recordedById: c.recorder.id, cancelledAt: null });
+    expect(recorded.json()).toMatchObject({ worksiteId: c.first.id, amount: 350_500, hasReceipt: true, recordedById: c.recorder.id, recordedByLabel: 'Test 1', cancelledAt: null, cancelledByLabel: null });
     const row = await h.base.expense.findUniqueOrThrow({ where: { id: (recorded.json() as IExpense).id } });
     expect(row.organizationId).toBe(c.organizationId);
 
@@ -235,7 +241,7 @@ describe('the expenses, through HTTP', () => {
     expect((await call(c.recorder.token, 'POST', `/expenses/${wrong.id}/cancel`, { reason: 'doublon' })).statusCode).toBe(403);
     const cancelled = await call(c.admin.token, 'POST', `/expenses/${wrong.id}/cancel`, { reason: ' Saisie en double ' });
     expect(cancelled.statusCode).toBe(200);
-    expect(cancelled.json()).toMatchObject({ id: wrong.id, cancelReason: 'Saisie en double' });
+    expect(cancelled.json()).toMatchObject({ id: wrong.id, cancelReason: 'Saisie en double', cancelledByLabel: 'Test 0', recordedByLabel: 'Test 0' });
     expect((await call(c.admin.token, 'POST', `/expenses/${wrong.id}/cancel`, { reason: 'encore' })).statusCode).toBe(409);
 
     expect((await costs()).expenses.map((expense) => expense.amount)).toEqual([100_000]);
@@ -254,7 +260,7 @@ describe('the expenses, through HTTP', () => {
     });
     expect((await call(c.admin.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, taskId: elsewhere.id })).statusCode).toBe(400);
     const booked = (await call(c.admin.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, taskId: task.id })).json() as IExpense;
-    expect(booked.taskId).toBe(task.id);
+    expect(booked).toMatchObject({ taskId: task.id, taskLabel: 'Couche de base' });
     // Cancelled, it stays as entered — and still holds the planning.
     await call(c.admin.token, 'POST', `/expenses/${booked.id}/cancel`, { reason: 'doublon' });
 

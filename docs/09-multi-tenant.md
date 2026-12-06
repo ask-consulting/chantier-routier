@@ -197,14 +197,14 @@ les relations chargées par ce biais ne sont pas filtrées par l'extension. Sans
 dans ce schéma : **tout chemin imbriqué descend d'une racine filtrée en suivant une clé
 étrangère**. À revérifier si une relation venait un jour à traverser les tenants.
 
-### Le cas `Timesheet` / `Expense`
+### Le cas `Timesheet`
 
-Ces deux tables n'ont **pas** de colonne `organizationId` — décision de schéma, elles
-pendent à `worksite`. L'extension ne les filtre donc pas. Tant qu'on y accède depuis un
-chantier déjà filtré, c'est sûr.
+Cette table n'a **pas** de colonne `organizationId` : c'est une décision de schéma, elle
+dépend de `worksite`. L'extension ne la filtre donc pas. Un accès qui part d'un chantier
+déjà filtré reste sûr.
 
-Mais une requête **racine** sur ces tables — « tous les pointages en retard, tous
-chantiers confondus », pour le gérant — doit porter son filtre à la main :
+En revanche, une requête **racine** sur cette table doit porter son filtre à la main. Exemple :
+« tous les pointages en retard, tous chantiers confondus », pour le gérant :
 
 ```ts
 prisma.timesheet.findMany({
@@ -212,9 +212,10 @@ prisma.timesheet.findMany({
 })
 ```
 
-À traiter au moment du module `timesheet`. Si le `JOIN` devient coûteux, dénormaliser
-`organizationId` sur ces deux tables les fera basculer automatiquement dans le champ de
-l'extension — sans autre changement de code.
+`Expense` a suivi ce chemin avec le lot Dépenses. La migration `20261215090000_expenses_recorded`
+ajoute `organization_id` : elle la remplit depuis le chantier, puis la rend `NOT NULL`. La table
+entre ainsi dans le filtre automatique. Une dépense d'une autre entreprise est introuvable :
+son id répond le même 404 qu'un id inconnu (`expenses-http.int.spec.ts`).
 
 ### Un compte désactivé : ce qui tient, ce qui reste
 
@@ -301,6 +302,16 @@ Viser un attachement (`measurement:sign`), c'est l'accepter au nom du client. Un
 l'entreprise ne vise donc jamais, quel que soit son profil (403). Le visa hors ligne, c'est-à-dire
 une signature donnée sur papier, est enregistré par un administrateur, avec le nom du signataire
 et le motif. Il est journalisé, et il ne s'affiche jamais comme le visa du maître d'œuvre lui-même.
+
+**Les dépenses.** `expense:read` montre toutes les dépenses du chantier, y compris les annulées,
+avec leur motif. `expense:record` seul ne montre que les siennes (`GET …/expenses/mine`). Le
+justificatif se lit avec `expense:read`, ou par la personne qui l'a envoyé. Pour tout autre
+compte, il n'existe pas (404), car il porte un montant.
+
+Sur le téléphone, **aucune donnée LUE de montant n'est gardée ; une saisie en attente, oui.** La
+saisie en attente reste dans la file d'envoi. C'est la dépense que la personne vient d'entrer
+elle-même. Elle disparaît à l'envoi, au bout de 7 jours au plus, ou avec le compte. « Mes
+dépenses » se lit en ligne seulement.
 
 ## 7. Ce que ça ne fait pas
 

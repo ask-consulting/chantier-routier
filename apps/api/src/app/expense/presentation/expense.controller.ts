@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAccessGrant, IExpense, Permission } from '@chantia/shared';
+import { IAccessGrant, IExpense, IExpenseReceipt, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import type { RecordedExpenseResult } from '../application/expense.handlers';
@@ -53,7 +53,7 @@ export class ExpenseController {
     @Param('id', UuidPipe) id: string,
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
-  ): Promise<{ url: string; expiresAt: string }> {
+  ): Promise<IExpenseReceipt> {
     return this.queryBus.execute(new GetExpenseReceiptQuery(id, userId, grant));
   }
 

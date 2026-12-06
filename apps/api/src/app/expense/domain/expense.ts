@@ -1,4 +1,4 @@
-import { ExpensePaidFrom, ExpenseType, ICreateExpense } from '@chantia/shared';
+import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount } from '@chantia/shared';
 import { InvalidExpenseException } from './expense.exceptions';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -26,11 +26,12 @@ export class NewExpense {
     public readonly receiptFileId: string | null,
     public readonly clientId: string | null,
     public readonly recordedById: string,
+    public readonly recordedByLabel: string,
   ) {}
 
-  /** Tomorrow, `YYYY-MM-DD`, on the company's clock. */
+  /** The latest day an expense may bear (`EXPENSE_DAYS_AHEAD_MAX` after today), `YYYY-MM-DD`, on the company's clock. */
   static latestDay(now: Date, timeZone = 'Africa/Tunis'): string {
-    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() + 24 * 3600 * 1000));
+    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() + EXPENSE_DAYS_AHEAD_MAX * 24 * 3600 * 1000));
   }
 
   /** @throws InvalidExpenseException */
@@ -38,13 +39,13 @@ export class NewExpense {
     id: string;
     organizationId: string;
     worksiteId: string;
-    recordedById: string;
+    recordedBy: { id: string; label: string };
     data: ICreateExpense;
     now?: Date;
   }): NewExpense {
     const { data } = props;
-    if (!Number.isSafeInteger(data.amount) || data.amount <= 0) {
-      throw new InvalidExpenseException('amount', 'An amount above zero, in whole millimes');
+    if (!isExpenseAmount(data.amount)) {
+      throw new InvalidExpenseException('amount', 'An amount above zero, in whole millimes, within the bound');
     }
     if (!DAY.test(data.spentOn) || Number.isNaN(Date.parse(`${data.spentOn}T00:00:00Z`))) {
       throw new InvalidExpenseException('spentOn', 'Not a date');
@@ -74,7 +75,8 @@ export class NewExpense {
       data.taskId ?? null,
       data.receiptFileId ?? null,
       data.clientId ?? null,
-      props.recordedById,
+      props.recordedBy.id,
+      props.recordedBy.label,
     );
   }
 }

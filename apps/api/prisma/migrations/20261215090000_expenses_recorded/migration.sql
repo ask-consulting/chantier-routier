@@ -18,8 +18,10 @@ ALTER TABLE "public"."expenses"
   ADD COLUMN "receipt_file_id" UUID,
   ADD COLUMN "client_id" UUID,
   ADD COLUMN "recorded_by_id" UUID,
+  ADD COLUMN "recorded_by_label" TEXT,
   ADD COLUMN "cancelled_at" TIMESTAMP(3),
   ADD COLUMN "cancelled_by_id" UUID,
+  ADD COLUMN "cancelled_by_label" TEXT,
   ADD COLUMN "cancel_reason" TEXT;
 
 -- Filled for the rows already there: the company is their worksite's; who
