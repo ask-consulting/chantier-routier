@@ -3,7 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { JournalEntryKind, JournalWeather, type IJournalDay, type IJournalDaySummary, type IJournalEntry } from '../model/contract';
+import { JournalEntryKind, JournalWeather, type IJournalDay, type IJournalDaySummary, type IJournalEntry } from '@chantia/shared';
 import { WorksiteJournal } from './worksite-journal';
 
 const WORKSITE = 'w-1';

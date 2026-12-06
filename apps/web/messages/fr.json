@@ -996,7 +996,8 @@
     "noAccess": "Accès refusé",
     "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur.",
     "expenses": "Dépenses",
-    "newExpense": "Nouvelle dépense"
+    "newExpense": "Nouvelle dépense",
+    "journal": "Journal de chantier"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1675,20 +1676,6 @@
     "corrects": "Corrige la note de {time} ({name})",
     "taskDropped": "Tâche retirée du planning",
     "clockAdjusted": "Heure du téléphone corrigée",
-    "photo": "Photo {index}",
-    "weather": {
-      "sunny": "Ensoleillé",
-      "cloudy": "Nuageux",
-      "rain": "Pluie",
-      "storm": "Orage",
-      "wind": "Vent",
-      "heat": "Forte chaleur"
-    },
-    "kind": {
-      "work_done": "Travaux faits",
-      "incident": "Incident",
-      "visit": "Visite",
-      "note": "Note"
-    }
+    "photo": "Photo {index}"
   }
 }

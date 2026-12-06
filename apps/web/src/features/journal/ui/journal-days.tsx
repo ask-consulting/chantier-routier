@@ -1,6 +1,8 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { JOURNAL_WEATHER_LABELS } from '@chantia/shared';
+import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, EmptyState, Skeleton } from '@/shared/ui';
 import { useJournalDays } from '../api/journal.queries';
 import { formatDay } from '../model/journal-view';
@@ -11,7 +13,7 @@ import { formatDay } from '../model/journal-view';
  */
 export function JournalDays({ worksiteId, onOpen }: { worksiteId: string; onOpen: (date: string) => void }) {
   const t = useTranslations('journal');
-  const locale = useLocale();
+  const locale = useLocale() as Locale;
   const days = useJournalDays(worksiteId);
 
   if (days.isPending) {
@@ -33,7 +35,7 @@ export function JournalDays({ worksiteId, onOpen }: { worksiteId: string; onOpen
             className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-start hover:bg-surface-muted"
           >
             <span className="font-medium">{formatDay(day.date, locale)}</span>
-            {day.weather && <span className="text-sm text-fg-muted">{t(`weather.${day.weather}`)}</span>}
+            {day.weather && <span className="text-sm text-fg-muted">{JOURNAL_WEATHER_LABELS[day.weather][locale]}</span>}
             {day.badWeatherDay && <Badge tone="signal">{t('badWeatherDay')}</Badge>}
             <span className="ms-auto flex flex-wrap items-center gap-2 text-sm text-fg-muted">
               {day.entryCount === 0 ? t('noEntry') : t('entryCount', { count: day.entryCount })}

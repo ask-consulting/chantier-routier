@@ -18,6 +18,7 @@ import {
   currentPhaseIndex,
 } from '@/features/my-worksites';
 import { WorksitePlanning } from '@/features/planning';
+import { WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
@@ -202,6 +203,23 @@ export function ExpensesScreen() {
         )}
       </CurrentWorksite>
     </Allowed>
+  );
+}
+
+/** The current worksite's journal: its days, and the page of one. */
+export function JournalScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to read the journal of another one does not open it here.
+        <Allowed permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+          <Section title={t('journal')} name={worksite.name}>
+            <WorksiteJournal worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
   );
 }
 

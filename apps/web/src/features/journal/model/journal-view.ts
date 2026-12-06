@@ -1,4 +1,4 @@
-import type { IJournalEntry } from './contract';
+import type { IJournalEntry } from '@chantia/shared';
 
 /** A day `YYYY-MM-DD` as the reader writes dates — the day itself, whatever the browser's zone. */
 export function formatDay(day: string, locale: string): string {

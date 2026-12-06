@@ -2,7 +2,7 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Permission } from '@chantia/shared';
 import { renderWithProviders } from '@/test/render';
-import { ContractScreen, CostsScreen, LinearScreen } from './worksite-screens';
+import { ContractScreen, CostsScreen, JournalScreen, LinearScreen } from './worksite-screens';
 
 /**
  * A worksite page reached by its address without the right to it says so —
@@ -26,6 +26,9 @@ vi.mock('@/features/contract', () => ({
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
 }));
+vi.mock('@/features/journal', () => ({
+  WorksiteJournal: () => <p>le journal</p>,
+}));
 vi.mock('@/features/worksites', () => ({
   WorksiteCosts: () => <p>les coûts</p>,
   WorksitePage: () => null,
@@ -39,17 +42,19 @@ describe('worksite screens reached without the right', () => {
     ['the linear view, without worksite:read', LinearScreen, [Permission.CONTRACT_READ]],
     ['the schedule, without contract:read', ContractScreen, [Permission.WORKSITE_READ]],
     ['the costs, without budget:read', CostsScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ]],
+    ['the journal, without journal:read', JournalScreen, [Permission.WORKSITE_READ, Permission.EXPENSE_READ]],
   ] as const)('says access is refused: %s', (_case, Screen, permissions) => {
     held = [...permissions];
     renderWithProviders(<Screen />);
     expect(screen.getByText('Accès refusé')).toBeTruthy();
-    expect(screen.queryByText(/bordereau|la route|les coûts/)).toBeNull();
+    expect(screen.queryByText(/bordereau|la route|les coûts|le journal/)).toBeNull();
   });
 
   it.each([
     [LinearScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ], 'la route'],
     [ContractScreen, [Permission.CONTRACT_READ], 'bordereau'],
     [CostsScreen, [Permission.BUDGET_READ], 'les coûts'],
+    [JournalScreen, [Permission.JOURNAL_READ], 'le journal'],
   ] as const)('draws the page with the right', (Screen, permissions, content) => {
     held = [...permissions];
     renderWithProviders(<Screen />);

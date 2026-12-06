@@ -4,7 +4,8 @@ import { useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useJournalDay } from '../api/journal.queries';
-import type { IJournalDay, IJournalEntry } from '../model/contract';
+import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import type { Locale } from '@/shared/i18n/config';
 import { correctedBy, formatDay, siteTime } from '../model/journal-view';
 
 const KIND_TONE = { work_done: 'neutral', incident: 'danger', visit: 'info', note: 'neutral' } as const;
@@ -52,13 +53,14 @@ export function JournalDay({ worksiteId, date, onBack }: { worksiteId: string; d
 
 function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => void }) {
   const t = useTranslations('journal');
+  const locale = useLocale() as Locale;
   const { facts } = day;
   return (
     <>
       <Card>
         <CardBody className="flex flex-col gap-2 text-sm">
           <p>
-            <span className="font-medium">{t('weatherTitle')}</span> {day.weather ? t(`weather.${day.weather}`) : t('weatherNone')}
+            <span className="font-medium">{t('weatherTitle')}</span> {day.weather ? JOURNAL_WEATHER_LABELS[day.weather][locale] : t('weatherNone')}
             {day.badWeatherDay && (
               <>
                 {' '}
@@ -95,14 +97,14 @@ function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => 
 
 function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; corrects: IJournalEntry | null; onPhotoError: () => void }) {
   const t = useTranslations('journal');
-  const locale = useLocale();
+  const locale = useLocale() as Locale;
   const withdrawn = entry.withdrawnAt !== null;
   return (
     <li>
       <Card>
         <CardBody className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge tone={KIND_TONE[entry.kind]}>{t(`kind.${entry.kind}`)}</Badge>
+            <Badge tone={KIND_TONE[entry.kind]}>{JOURNAL_ENTRY_KIND_LABELS[entry.kind][locale]}</Badge>
             <span className="font-medium">{entry.authorLabel}</span>
             <span className="text-fg-muted tabular-nums">{siteTime(entry.notedAt, locale)}</span>
             {entry.late && <Badge tone="info">{t('late')}</Badge>}

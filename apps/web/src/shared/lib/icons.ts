@@ -29,6 +29,7 @@ export {
   ShoppingCart as PurchaseIcon,
   BrickWall as MaterialIcon,
   Receipt as ExpenseIcon,
+  NotebookPen as JournalIcon,
   Wallet as BudgetIcon,
   Building2 as OrganizationIcon,
   UserCog as AccountIcon,

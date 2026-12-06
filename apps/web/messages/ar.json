@@ -996,7 +996,8 @@
     "noAccess": "ما عندكش الحق",
     "noAccessDescription": "البروفيل متاعك ما يعطيكش الحق في الصفحة هاذي في الشانطي هذا. اطلبها من المسؤول.",
     "expenses": "المصاريف",
-    "newExpense": "مصروف جديد"
+    "newExpense": "مصروف جديد",
+    "journal": "كرّاس الحضيرة"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1675,20 +1676,6 @@
     "corrects": "تصحّح ملاحظة الساعة {time} ({name})",
     "taskDropped": "مهمة حُذفت من التخطيط",
     "clockAdjusted": "تمّ تصحيح ساعة الهاتف",
-    "photo": "صورة {index}",
-    "weather": {
-      "sunny": "مشمس",
-      "cloudy": "غائم",
-      "rain": "مطر",
-      "storm": "عاصفة",
-      "wind": "رياح",
-      "heat": "حرارة شديدة"
-    },
-    "kind": {
-      "work_done": "أشغال منجزة",
-      "incident": "حادث",
-      "visit": "زيارة",
-      "note": "ملاحظة"
-    }
+    "photo": "صورة {index}"
   }
 }

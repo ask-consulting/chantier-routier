@@ -1,5 +1,5 @@
 import { apiFetch } from '@/shared/api/http-client';
-import type { IJournalDay, IJournalDaySummary } from '../model/contract';
+import type { IJournalDay, IJournalDaySummary } from '@chantia/shared';
 
 /** The journal endpoints, and the only place they live. Plain functions; the hooks are in `journal.queries.ts`. */
 
