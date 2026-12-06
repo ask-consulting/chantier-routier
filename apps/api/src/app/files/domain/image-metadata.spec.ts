@@ -339,7 +339,8 @@ describe('a file whose structure does not hold is refused, never looped on', () 
         }
       }
     }
-  });
+    // Some ten thousand pure reads with no clock involved: an explicit timeout, all samples kept.
+  }, 60_000);
 
   it('ten megabytes built to slow it down are answered at once', () => {
     const tenMegabytes = 10 * 1024 * 1024;

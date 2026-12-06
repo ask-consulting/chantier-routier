@@ -66,9 +66,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    */
   const leaving = useRef<number | null>(null);
   const tickets = useRef(0);
+  /** A switch of company under way: no password change starts meanwhile. */
+  const switching = useRef(false);
 
   const apply = useCallback((session: SessionResponse | null) => {
-    setAccessToken(session?.accessToken ?? null);
+    setAccessToken(session?.accessToken ?? null, session?.expiresIn);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
   }, []);
@@ -143,16 +145,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (leaving.current !== null) {
         return;
       }
+      // Switching, from now: no password change starts under this account,
+      // to land under the next one.
+      switching.current = true;
       let session: SessionResponse;
       try {
-        session = await authApi.switchAccount(accountId);
-      } catch (error) {
-        // The access token ran out while the menu stayed open: renew it once,
-        // then try again — the handler's own refresh does not cover this call.
-        if (!(error instanceof ApiError && error.status === 401) || !(await refresh())) {
-          throw error;
+        try {
+          session = await authApi.switchAccount(accountId);
+        } catch (error) {
+          // The access token ran out while the menu stayed open: renew it once,
+          // then try again — the handler's own refresh does not cover this call.
+          if (!(error instanceof ApiError && error.status === 401) || !(await refresh())) {
+            throw error;
+          }
+          session = await authApi.switchAccount(accountId);
         }
-        session = await authApi.switchAccount(accountId);
+      } catch (error) {
+        // Not switched: the account stays, and with it what one may do on it.
+        switching.current = false;
+        throw error;
       }
       apply(session);
       // A full load: nothing of the other company's data stays in memory.
@@ -162,7 +173,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const leave = useCallback((): number | null => {
-    if (leaving.current !== null) {
+    // Someone leaving already, or a switch of company under way: no second departure.
+    if (leaving.current !== null || switching.current) {
       return null;
     }
     tickets.current += 1;
