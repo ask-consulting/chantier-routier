@@ -51,10 +51,11 @@ export class FileStoreService implements FileStore {
 
   async purgeUnclaimed(): Promise<number> {
     // The clock read here, never given: the grace cannot be shortened.
-    const before = new Date(Date.now() - UNCLAIMED_FILE_GRACE_DAYS * 86_400_000);
+    const now = Date.now();
     let removed = 0;
     let kept = 0;
     for (const kind of CLAIMED_FILE_KINDS) {
+      const before = new Date(now - UNCLAIMED_FILE_GRACE_DAYS[kind] * 86_400_000);
       for (const file of await this.files.findUnclaimed(kind, before, PURGE_BATCH)) {
         // The row first, on condition: if an expense claimed it meanwhile, its bytes stay.
         if (!(await this.deleted(file.id, kind))) {
