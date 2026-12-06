@@ -49,6 +49,8 @@ describe('a queued expense', () => {
     expect(isQueuedExpense({ ...entry(), note: 'x' })).toBe(false);
     expect(isQueuedExpense({ ...entry(), refused: 'expense.errors.madeUp' })).toBe(false);
     expect(isQueuedExpense({ ...entry(), photoLost: false })).toBe(false);
+    expect(isQueuedExpense({ ...entry(), resent: -1 })).toBe(false);
+    expect(isQueuedExpense(entry({ resent: 2 }))).toBe(true);
     expect(isQueuedExpense(entry({ photoLost: true, withPhoto: true }))).toBe(true);
     expect(isQueuedExpense(null)).toBe(false);
   });
@@ -68,6 +70,8 @@ describe('a queued expense', () => {
     expect(outcomeOf(new ApiError(429, 'x'), 0)).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(401, 'x'), 0)).toEqual({ kind: 'session' });
     expect(outcomeOf(new ApiError(403, 'x'), 0)).toEqual({ kind: 'refused', reason: 'expense.errors.notYours' });
+    // Its receipt's file refused (purged while the phone was late): sent again from the phone.
+    expect(outcomeOf(new ApiError(400, 'x', [{ field: 'receiptFileId', code: 'form.errors.invalid', message: 'x' }]), 0)).toEqual({ kind: 'resendReceipt' });
   });
 
   it('tries an error of the app itself a few times, then says it: never retried without end', () => {
