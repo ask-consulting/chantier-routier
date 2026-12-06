@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
@@ -37,14 +37,15 @@ import { FilesController } from './presentation/files.controller';
 
 const ORG = '0de00000-0000-4000-8000-000000000001';
 const WS = '11111111-1111-4111-8111-111111111111';
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+/** The smallest JPEG whose structure holds: start, a frame, a scan of one byte, end — kept as it is. */
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9]);
 const caller = {
   id: '22222222-2222-4222-8222-222222222222',
   organizationId: ORG,
   grant: baseGrant(UserRole.SITE_MANAGER, 'all'),
 };
 
-const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn() };
+const blobs = { available: true, put: vi.fn(), signedUrl: vi.fn(), delete: vi.fn(), get: vi.fn() };
 const files = {
   create: vi.fn(),
   findById: vi.fn(),
@@ -61,7 +62,7 @@ const record = (over = {}) => ({
   kind: 'site_photo',
   storageKey: `${ORG}/${WS}/f`,
   contentType: 'image/jpeg',
-  size: 6,
+  size: JPEG.length,
   originalName: 'bon.jpg',
   createdAt: '2026-12-05T08:00:00.000Z',
   ...over,
@@ -82,7 +83,7 @@ describe('sending a file', () => {
     const [key, bytes, type] = blobs.put.mock.calls[0]!;
     expect(key).toMatch(new RegExp(`^${ORG}/${WS}/[0-9a-f-]{36}$`));
     expect(isStorageKey(key)).toBe(true);
-    expect(bytes).toBe(JPEG);
+    expect(bytes).toEqual(JPEG);
     expect(type).toBe('image/jpeg');
     expect(file).toEqual({
       id: key.split('/')[2],
@@ -90,12 +91,32 @@ describe('sending a file', () => {
       worksiteId: WS,
       kind: 'site_photo',
       contentType: 'image/jpeg',
-      size: 6,
+      size: JPEG.length,
       originalName: 'bon de livraison.png',
       uploadedById: caller.id,
       createdAt: '2026-12-05T08:00:00.000Z',
     });
     expect(file).not.toHaveProperty('storageKey');
+  });
+
+  it('keeps a photo without what the camera wrote around it, and counts what is kept', async () => {
+    const comment = Buffer.from([0xff, 0xfe, 0x00, 0x0a, ...Buffer.from('SENTINEL')]);
+    const sent = Buffer.concat([JPEG.subarray(0, 2), comment, JPEG.subarray(2), Buffer.from('after the end')]);
+
+    const file = await upload.execute(new UploadFileCommand(caller, WS, { bytes: sent, name: 'bon.jpg', kind: 'site_photo' }));
+
+    expect(blobs.put.mock.calls[0]![1]).toEqual(JPEG);
+    expect(file.size).toBe(JPEG.length);
+    expect(files.create.mock.calls[0]![0]).toMatchObject({ size: JPEG.length });
+  });
+
+  it('refuses a photo whose structure does not hold, before writing anything', async () => {
+    const broken = Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 0x00]);
+    await expect(
+      upload.execute(new UploadFileCommand(caller, WS, { bytes: broken, name: 'bon.jpg', kind: 'site_photo' })),
+    ).rejects.toBeInstanceOf(UnsupportedFileException);
+    expect(blobs.put).not.toHaveBeenCalled();
+    expect(files.create).not.toHaveBeenCalled();
   });
 
   it('refuses nothing, too much, an iPhone photo, and anything else', async () => {
@@ -235,8 +256,25 @@ describe('the local store', () => {
     const [key, expires, signature] = ['key', 'expires', 'signature'].map((name) => url.searchParams.get(name)!);
     await expect(local.read(key, Number(expires), signature)).resolves.toEqual({ bytes: JPEG, contentType: 'image/jpeg' });
 
+    await expect(local.get(KEY)).resolves.toEqual(JPEG);
     await local.delete(KEY);
     await expect(local.read(key, Number(expires), signature)).resolves.toBeNull();
+    await expect(local.get(KEY)).resolves.toBeNull();
+    await expect(local.get('../escape')).rejects.toThrow('Not a storage key');
+  });
+
+  it('writes aside then renames: a rewrite leaves no half file and no file aside', async () => {
+    const local = await store();
+    await local.put(KEY, JPEG, 'image/jpeg');
+    await local.put(KEY, Buffer.from('second'), 'image/png');
+    await expect(local.get(KEY)).resolves.toEqual(Buffer.from('second'));
+    const folder = join(directory, ORG, WS);
+    expect((await readdir(folder)).sort()).toEqual([KEY.split('/')[2], `${KEY.split('/')[2]}.type`]);
+    // A write that fails leaves nothing aside either.
+    await rm(folder, { recursive: true });
+    await mkdir(join(folder, KEY.split('/')[2]!), { recursive: true });
+    await expect(local.put(KEY, JPEG, 'image/jpeg')).rejects.toThrow();
+    expect((await readdir(folder)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('reads nothing with a forged signature, an expired link, or a key that is not ours', async () => {
@@ -313,6 +351,21 @@ describe('choosing the store', () => {
     await expect(none.put()).rejects.toThrow();
     await expect(none.signedUrl()).rejects.toThrow();
     await expect(none.delete()).resolves.toBeUndefined();
+    await expect(none.get()).resolves.toBeNull();
+  });
+
+  it('reads an S3 object back, and says when there is none', async () => {
+    const s3 = new S3BlobStore({ endpoint: 'https://s3.test', region: 'r', bucket: 'b', accessKeyId: 'i', secretAccessKey: 's' });
+    const send = vi.fn();
+    (s3 as unknown as { client: { send: typeof send } }).client.send = send;
+    send.mockResolvedValueOnce({ Body: { transformToByteArray: async () => Uint8Array.from(JPEG) } });
+    await expect(s3.get('k')).resolves.toEqual(JPEG);
+    send.mockResolvedValueOnce({});
+    await expect(s3.get('k')).resolves.toBeNull();
+    send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    await expect(s3.get('k')).resolves.toBeNull();
+    send.mockRejectedValueOnce(new Error('network'));
+    await expect(s3.get('k')).rejects.toThrow('network');
   });
 });
 
