@@ -138,7 +138,7 @@ describe('entering an expense', () => {
     api.onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-1' }).onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-2' });
     api
       .onPost('/worksites/w-1/expenses')
-      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken', message: 'x' }] })
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken, message: 'x' }] })
       .onPost('/worksites/w-1/expenses')
       .replyOnce(201, EXPENSE);
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
@@ -219,7 +219,7 @@ describe('entering an expense', () => {
 
   it('frees the file field when its receipt was refused — the old file no longer shows', async () => {
     api.onPost('/worksites/w-1/files').reply(201, { id: 'f-1' });
-    api.onPost('/worksites/w-1/expenses').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken', message: 'x' }] });
+    api.onPost('/worksites/w-1/expenses').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken, message: 'x' }] });
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
     fill('12,500', photo());
     const before = screen.getByLabelText('Justificatif (photo ou PDF)');

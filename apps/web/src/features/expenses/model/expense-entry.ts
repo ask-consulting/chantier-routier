@@ -41,8 +41,8 @@ export function entryError(error: unknown): string {
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
     return 'clientIdTaken';
   }
-  // A receipt already attached to another expense: the 409 on its field.
-  if (error.status === 409 && fields.some((field) => field.field === 'receiptFileId')) {
+  // A receipt already attached to another expense (#226): the contract's code.
+  if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken)) {
     return 'receiptTaken';
   }
   if (error.status === 403 || error.status === 404) {
