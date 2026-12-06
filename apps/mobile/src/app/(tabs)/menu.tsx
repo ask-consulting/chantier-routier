@@ -82,8 +82,7 @@ export default function MenuScreen() {
       {confirming && unsent > 0 ? (
         <UnsentConfirm
           count={unsent}
-          action="vous déconnectez"
-          confirmLabel="Se déconnecter quand même"
+          reason="signOut"
           onCancel={() => setConfirming(false)}
           onConfirm={() => void signOut()}
         />

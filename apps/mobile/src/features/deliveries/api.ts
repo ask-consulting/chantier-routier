@@ -38,16 +38,16 @@ export async function fetchRecentDeliveries(worksiteId: string): Promise<IDelive
 }
 
 /** The photo of the supplier's note, sent to the worksite before the delivery that points at it. */
-export async function uploadNotePhoto(worksiteId: string, photo: PreparedPhoto): Promise<string> {
+export async function uploadNotePhoto(worksiteId: string, photo: PreparedPhoto, signal?: AbortSignal): Promise<string> {
   const form = new FormData();
   // The kind first: the API reads it before the file.
   form.append('kind', 'delivery_note');
   form.append('file', { uri: photo.uri, name: photo.name, type: 'image/jpeg' } as unknown as Blob);
-  return (await apiClient.post<IStoredFile>(`/worksites/${worksiteId}/files`, form)).data.id;
+  return (await apiClient.post<IStoredFile>(`/worksites/${worksiteId}/files`, form, { signal })).data.id;
 }
 
-export async function recordDelivery(orderId: string, delivery: ICreateDelivery): Promise<IDelivery> {
-  return (await apiClient.post<IDelivery>(`/purchase-orders/${orderId}/deliveries`, delivery)).data;
+export async function recordDelivery(orderId: string, delivery: ICreateDelivery, signal?: AbortSignal): Promise<IDelivery> {
+  return (await apiClient.post<IDelivery>(`/purchase-orders/${orderId}/deliveries`, delivery, { signal })).data;
 }
 
 /** A link to the note's photo that lives a few minutes: read now, never kept. */

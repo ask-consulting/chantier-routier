@@ -1,4 +1,5 @@
 import { View } from 'react-native';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Button } from '@/shared/ui/kit';
@@ -9,32 +10,30 @@ import { AppText, Button } from '@/shared/ui/kit';
  */
 export function UnsentConfirm({
   count,
-  action,
-  confirmLabel,
+  reason,
+  organizationName,
   onConfirm,
   onCancel,
 }: {
+  /** Taps of the roll call and receptions together. */
   count: number;
-  /** « vous déconnecter », « changer d'entreprise ». */
-  action: string;
-  confirmLabel: string;
+  reason: 'signOut' | 'switch';
+  /** The company moved to, for « switch ». */
+  organizationName?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const colors = useColors();
-  const many = count > 1;
+  const { t } = useI18n();
   return (
     <View accessibilityRole="alert" style={{ gap: space.sm, padding: space.md, borderRadius: radius.control, backgroundColor: colors.dangerSubtle }}>
-      <AppText style={{ color: colors.dangerOnSubtle }}>
-        {count} pointage{many ? 's' : ''} {many ? 'ne sont' : "n'est"} pas encore envoyé{many ? 's' : ''} : {many ? 'ils seront perdus' : 'il sera perdu'} si
-        vous {action} maintenant. Attendez le réseau pour les envoyer.
-      </AppText>
+      <AppText style={{ color: colors.dangerOnSubtle }}>{t(`unsent.${reason}`, { count })}</AppText>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Button style={{ flex: 1 }} onPress={onCancel}>
-          Attendre
+          {t('unsent.wait')}
         </Button>
         <Button variant="primary" style={{ flex: 1 }} onPress={onConfirm}>
-          {confirmLabel}
+          {reason === 'signOut' ? t('unsent.signOutAnyway') : t('unsent.switchAnyway', { name: organizationName ?? '' })}
         </Button>
       </View>
     </View>

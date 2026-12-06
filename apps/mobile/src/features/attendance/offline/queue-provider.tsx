@@ -70,7 +70,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
     current.current.taps = next;
     setTaps(next);
-    setPendingWrites(next.filter((queued) => queued.refused === undefined).length);
+    setPendingWrites('attendance', next.filter((queued) => queued.refused === undefined).length);
     await keepQueue(owner, next);
   }, []);
 
@@ -138,7 +138,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   useEffect(() => {
     const mine = current.current;
     mine.accountId = accountId;
-    setPendingWrites(0);
+    setPendingWrites('attendance', 0);
     // The session now belongs to this account: its writes may leave.
     resumeWrites();
     if (!accountId) {
