@@ -7,10 +7,12 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures } from '@chantia/shared';
+import { CostPost, FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
+import { COST_FINANCES_PORT } from '../../src/app/cost-report/domain/cost-finances.port';
+import { CostFinancesRepository } from '../../src/app/cost-report/infrastructure/cost-finances.repository';
 import { CostFiguresRepository } from '../../src/app/cost-report/infrastructure/cost-figures.repository';
 import { CostReportController } from '../../src/app/cost-report/presentation/cost-report.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
@@ -47,6 +49,7 @@ describe('the figures of a worksite, through HTTP', () => {
         { provide: ACCESS_GRANTS, useValue: h.access },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: COST_FIGURES_PORT, useValue: new CostFiguresRepository(h.prisma) },
+        { provide: COST_FINANCES_PORT, useValue: new CostFinancesRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -77,7 +80,7 @@ describe('the figures of a worksite, through HTTP', () => {
    * needed, a day worked on no task and not validated, an expense on no task.
    */
   async function aCompany() {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
     const site = () =>
       h.base.worksite.create({
         data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress', plannedStartDate: new Date('2026-01-01T00:00:00Z'), totalBudget: 900_000_000n },
@@ -165,11 +168,13 @@ describe('the figures of a worksite, through HTTP', () => {
       reader: await holding(1, []),
       planner: await holding(2, [Permission.PLAN_READ]),
       storekeeper: await holding(3, [Permission.MATERIAL_READ]),
+      // Money, and nothing of the plan.
+      treasurer: await holding(4, [Permission.BUDGET_READ]),
     };
   }
 
-  const get = (token: string, worksiteId: string) =>
-    app.inject({ method: 'GET', url: `/worksites/${worksiteId}/figures`, headers: { authorization: `Bearer ${token}` } });
+  const get = (token: string, worksiteId: string, read = 'figures') =>
+    app.inject({ method: 'GET', url: `/worksites/${worksiteId}/${read}`, headers: { authorization: `Bearer ${token}` } });
 
   it('holds no amount in a full response, with money in every source', async () => {
     const c = await aCompany();
@@ -219,5 +224,36 @@ describe('the figures of a worksite, through HTTP', () => {
       expect(seen.statusCode).toBe(404);
       expect(seen.body.replace(id, '<id>')).toBe(nothing.body.replace(missing, '<id>'));
     }
+  });
+
+  describe('the finances', () => {
+    it('counts each source in its post, to date — committed apart, the cancelled expense out', async () => {
+      const c = await aCompany();
+      const response = await get(c.treasurer, c.first.id, 'finances');
+      expect(response.statusCode).toBe(200);
+      const finances = response.json() as IWorksiteFinances;
+      const post = (name: CostPost) => finances.posts.find((one) => one.post === name)!;
+      // Two days at 60 000; two expenses of 12 000 (the cancelled one out); 42 t received at 45 000.
+      expect(post(CostPost.LABOR).costToDate).toBe(120_000);
+      expect(post(CostPost.OTHER).costToDate).toBe(24_000);
+      expect(post(CostPost.MATERIALS)).toMatchObject({ costToDate: 1_890_000, committed: 8 * 45_000 });
+      expect(finances).toMatchObject({ costToDate: 2_034_000, budget: 900_000_000, variance: 900_000_000 - 2_034_000, producedValue: null, contractAmount: null });
+      expect(finances.gaps).toMatchObject({ unvalidatedDays: 1, unassignedDays: 1, unassignedExpenses: 1, unratedDays: 0 });
+    });
+
+    it('refuses one without budget:read on the worksite — 403 — and is nothing out of scope', async () => {
+      const c = await aCompany();
+      for (const token of [c.reader, c.planner, c.storekeeper]) {
+        expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+      }
+      expect((await get(c.treasurer, c.second.id, 'finances')).statusCode).toBe(404);
+      const theirs = await aCompany();
+      expect((await get(c.admin, theirs.first.id, 'finances')).statusCode).toBe(404);
+    });
+
+    it('keeps the money out of the figures for the same caller', async () => {
+      const c = await aCompany();
+      expect(moneyKeysIn((await get(c.treasurer, c.first.id)).json())).toEqual([]);
+    });
   });
 });
