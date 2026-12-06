@@ -1,4 +1,5 @@
 import { saysSomething, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
+import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +15,8 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { fetchPlan } from '../api';
+import { taskOptions } from '../model/tasks';
 import { held } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
@@ -61,6 +64,18 @@ export function JournalScreen() {
       live = false;
     };
   }, [accountId, worksiteId]);
+  // The plan's tasks, read online: offline or unread, the note goes on the day.
+  const plan = useQuery({
+    queryKey: ['plan', accountId, worksiteId],
+    queryFn: () => fetchPlan(worksiteId!),
+    enabled: Boolean(accountId && worksiteId),
+    networkMode: 'online',
+    gcTime: 60_000,
+  });
+  const tasks = taskOptions(plan.data?.tasks ?? []);
+  // Chosen for one worksite: another worksite's task is never sent with this one.
+  const [task, setTask] = useState<{ worksiteId: string; id: string } | null>(null);
+  const taskId = task && task.worksiteId === worksiteId && tasks.some((one) => one.id === task.id) ? task.id : null;
   const ready = worksiteId !== null && kind !== null && saysSomething(words) && !busy;
 
   async function addPhoto() {
@@ -87,13 +102,14 @@ export function JournalScreen() {
     try {
       const now = new Date();
       await queue.record(
-        { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId: null, notedAt: now.toISOString() },
+        { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
         photos.map((photo) => photo.uri),
       );
       // Moved to the queue: no longer this form's.
       setPhotos([]);
       setWords('');
       setKind(null);
+      setTask(null);
       setSaid(t('journal.kept'));
     } catch (error) {
       // Refused as written, or the phone could not write it: not the same thing to tell.
@@ -113,6 +129,7 @@ export function JournalScreen() {
   return (
     <Screen>
       <Waiting />
+      <TasksDropped />
       {said && <AppText>{said}</AppText>}
       <View style={styles.wrap}>
         {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
@@ -123,6 +140,14 @@ export function JournalScreen() {
           <Chip key={one} on={one === kind} label={JOURNAL_ENTRY_KIND_LABELS[one][locale]} onPress={() => setKind(one)} />
         ))}
       </View>
+      {worksiteId && tasks.length > 0 && (
+        <View style={styles.wrap} accessibilityLabel={t('journal.task')}>
+          <Chip on={taskId === null} label={t('journal.noTask')} onPress={() => setTask(null)} />
+          {tasks.map((one) => (
+            <Chip key={one.id} on={one.id === taskId} label={one.label} onPress={() => setTask({ worksiteId, id: one.id })} />
+          ))}
+        </View>
+      )}
       <TextInput
         accessibilityLabel={t('journal.text')}
         placeholder={t('journal.textHint')}
@@ -155,6 +180,21 @@ export function JournalScreen() {
         <Button onPress={() => router.push({ pathname: '/journal-day', params: { worksiteId } })}>{t('journal.dayPage')}</Button>
       )}
     </Screen>
+  );
+}
+
+/** Notes the API kept without their task — no longer in the plan: said until read. */
+function TasksDropped() {
+  const { t } = useI18n();
+  const { tasksDropped, acknowledgeTasksDropped } = useJournalQueue();
+  if (tasksDropped === 0) {
+    return null;
+  }
+  return (
+    <Card style={{ padding: space.lg, gap: space.sm }}>
+      <AppText>{t('journal.tasksDropped', { count: tasksDropped })}</AppText>
+      <Button onPress={acknowledgeTasksDropped}>{t('journal.understood')}</Button>
+    </Card>
   );
 }
 

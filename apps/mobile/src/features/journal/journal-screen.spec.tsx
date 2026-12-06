@@ -214,6 +214,70 @@ describe('the site journal, a note', () => {
     expect(screen.queryByText(/Journée close/)).toBeNull();
   });
 
+  const PLAN = {
+    tasks: [
+      { id: '11111111-1111-4111-8111-111111111111', level: 'lot', label: 'Terrassement', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [
+        { id: '22222222-2222-4222-8222-222222222222', level: 'task', label: 'Déblais', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] },
+      ] },
+    ],
+  };
+  const DEBLAIS = '22222222-2222-4222-8222-222222222222';
+
+  it('names the task the note is on, as the plan names it — none chosen, the note is the day’s', async () => {
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Travaux faits'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Déblais, 80 m³.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].taskId).toBe(DEBLAIS);
+
+    // The next note starts on the day again.
+    expect(await screen.findByText('Toute la journée')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Visite'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Visite du bureau de contrôle.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1].taskId).toBeNull();
+  });
+
+  it('never sends one worksite’s task with a note on another', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/villa\/plan$/).reply(200, { tasks: [] });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await fireEvent.press(await screen.findByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Villa Gammarth'));
+    await fireEvent.press(screen.getByText('Note'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Livraison de sable.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].taskId).toBeNull();
+  });
+
+  it('says a note was kept without its task, gone from the plan meanwhile — until read', async () => {
+    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: true });
+    await open();
+    await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Engin en panne.');
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText('1 note a été gardée sans sa tâche : la tâche n’est plus au planning du chantier.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Compris'));
+    expect(screen.queryByText(/gardée sans sa tâche/)).toBeNull();
+  });
+
+  it('takes the note on the day when the plan cannot be read — offline, no task to choose', async () => {
+    await open();
+    await screen.findByText('Incident');
+    expect(screen.queryByText('Toute la journée')).toBeNull();
+  });
+
   it('says so to whoever writes the journal of no worksite', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, { accesses: [WRITER.accesses[1]] });
     await open();
