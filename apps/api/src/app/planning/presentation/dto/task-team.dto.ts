@@ -1,12 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsEnum, IsOptional, Matches, Min } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   IAssignTaskWorker,
   IAttachWorksiteWorker,
@@ -79,8 +73,7 @@ export class ChangeRateDto implements IChangeRate {
   effectiveFrom?: string;
 
   @ApiPropertyOptional({ example: 'Ancienneté', description: 'Kept in the history, shown on the worker’s file.' })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200, multiline: true })
   @IsOptional()
   reason?: string;
 }

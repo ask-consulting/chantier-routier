@@ -9,12 +9,20 @@ import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
 import { queryClient } from '@/shared/api/query-client';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetWorksite } from '@/features/attendance/last-worksite';
+import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import { followTheNetwork } from '@/shared/api/online';
+import { forgetAccount, forgetExpired } from '@/shared/offline/device-store';
+import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
 
 // The splash screen stays until the stored session is known: no blank frame,
 // and no sign-in screen flashing before a session that is in fact restored.
 void SplashScreen.preventAutoHideAsync();
+
+// The cache follows the network; what the phone kept more than seven days ago goes.
+followTheNetwork();
+void forgetExpired();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -44,10 +52,12 @@ export default function RootLayout() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <QueryClientProvider client={queryClient}>
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
-        <SessionProvider onEnded={ended} onSwitched={switched}>
-          <Speaking>
-            <Screens />
-          </Speaking>
+        <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
+          <AttendanceQueueProvider>
+            <Speaking>
+              <Screens />
+            </Speaking>
+          </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>
     </ThemeProvider>
@@ -64,18 +74,25 @@ const clearCache = () => queryClient.clear();
 
 /**
  * What the phone kept for the account goes with it: when the person signs
- * out or moves to another company. An expired session keeps it for the
- * same account, who signs in again.
+ * out or moves to another company — the roll call not yet sent included,
+ * after the person has said so. An expired session keeps it for the same
+ * account, who signs in again.
  */
-const ended = (reason: SessionEnd) => {
-  clearCache();
-  if (reason === 'signed-out') {
-    void forgetWorksite();
+const forgetAll = (accountId: string | null) => {
+  void forgetWorksite();
+  if (accountId) {
+    void forgetAccount(accountId);
   }
 };
-const switched = () => {
+const ended = (reason: SessionEnd, accountId: string | null) => {
   clearCache();
-  void forgetWorksite();
+  if (reason === 'signed-out') {
+    forgetAll(accountId);
+  }
+};
+const switched = (previousAccountId: string | null) => {
+  clearCache();
+  forgetAll(previousAccountId);
 };
 
 /** The language of the account signed in — or of the phone — once the session is known. */

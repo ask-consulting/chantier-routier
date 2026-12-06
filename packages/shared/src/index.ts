@@ -40,6 +40,8 @@ export * from './interfaces/user.interface';
 export * from './interfaces/worker.interface';
 export * from './interfaces/invitation.interface';
 export * from './interfaces/auth.interface';
+export * from './interfaces/session.interface';
+export * from './sessions/device';
 export * from './interfaces/access-request.interface';
 export * from './interfaces/access.interface';
 export * from './interfaces/file.interface';
