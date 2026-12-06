@@ -68,7 +68,7 @@ export function SettingsScreen() {
               on={choice.locale === locale}
               label={choice.name}
               onPress={() => {
-                if (!language.isPending) {
+                if (choice.locale !== locale && !language.isPending) {
                   language.mutate(choice.locale);
                 }
               }}

@@ -61,7 +61,7 @@ describe('settings, me', () => {
     await fireEvent.press(screen.getByText('العربية'));
 
     await waitFor(() => expect(mockMeChanged).toHaveBeenCalledWith(answer));
-    expect(JSON.parse(api.history.patch[0].data as string)).toEqual({ locale: 'ar' });
+    expect(JSON.parse(api.history.patch[0]?.data as string)).toEqual({ locale: 'ar' });
   });
 
   it('keeps the language when the API refuses it, and says so', async () => {
@@ -103,7 +103,7 @@ describe('changing the password', () => {
     await fill('Ancien#2026x', 'Nouveau#2026x');
 
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(api.history.post[0].data as string)).toEqual({ currentPassword: 'Ancien#2026x', newPassword: 'Nouveau#2026x' });
+    expect(JSON.parse(api.history.post[0]?.data as string)).toEqual({ currentPassword: 'Ancien#2026x', newPassword: 'Nouveau#2026x' });
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
   });
 
