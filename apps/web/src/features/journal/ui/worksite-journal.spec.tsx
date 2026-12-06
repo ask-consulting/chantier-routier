@@ -238,4 +238,28 @@ describe('the worksite journal, read', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retirer la note' }));
     expect(await screen.findByText('La journée a été close entre-temps : corrigez par une nouvelle note.')).toBeTruthy();
   });
+
+  it('takes « already withdrawn » after an answer lost as done: the box closes, no failure said, the page read again', async () => {
+    api.onGet(DAYS_URL).reply(200, [summary('2026-12-05')]);
+    api.onGet(DAY_URL).reply(200, page([entry({ id: 'n-1', authorId: 'u-1' })], { closedAt: null, closedByLabel: null }));
+    api
+      .onPost('/journal-entries/n-1/withdraw')
+      .networkErrorOnce()
+      .onPost('/journal-entries/n-1/withdraw')
+      .reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'id', code: JOURNAL_ERRORS.alreadyWithdrawn, message: 'x' }] });
+    held = new Set([Permission.JOURNAL_WRITE]);
+    renderWithProviders(<WorksiteJournal worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: /samedi/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
+    fireEvent.change(screen.getByLabelText('Motif'), { target: { value: 'Erreur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la note' }));
+    // The answer lost: said, and sent again.
+    expect(await screen.findByText('Le retrait a échoué. Réessayez.')).toBeTruthy();
+    const reads = api.history.get.filter((request) => request.url === DAY_URL).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la note' }));
+
+    await waitFor(() => expect(screen.queryByLabelText('Motif')).toBeNull());
+    expect(screen.queryByText('Cette note a déjà été retirée.')).toBeNull();
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === DAY_URL).length).toBeGreaterThan(reads));
+  });
 });
