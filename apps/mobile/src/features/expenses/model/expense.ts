@@ -1,52 +1,51 @@
-import { parseAmount } from '@/shared/lib/format';
+import { ApiError, EXPENSE_ERRORS, isExpenseAmount } from '@chantia/shared';
+import { NetworkError } from '@/shared/api/http-client';
 
-/** An expense entered from the worksite. No API yet: the form says what it would record. */
-
-export const CATEGORIES = [
-  { key: 'fuel', label: 'Carburant' },
-  { key: 'materials', label: 'Matières' },
-  { key: 'rental', label: 'Location' },
-  { key: 'advance', label: 'Avance ouvrier' },
-  { key: 'repair', label: 'Réparation' },
-  { key: 'other', label: 'Autre' },
-] as const;
-export type Category = (typeof CATEGORIES)[number]['key'];
-
-export const PAID_FROM = [
-  { key: 'worksiteCash', label: 'Caisse du chantier' },
-  { key: 'company', label: 'Compte de la société' },
-  { key: 'ownPocket', label: 'De ma poche' },
-] as const;
-export type PaidFrom = (typeof PAID_FROM)[number]['key'];
-
-export interface ExpenseDraft {
-  amount: string;
-  category: Category | null;
-  worksiteId: string | null;
+/**
+ * The amount typed, in whole millimes — or null. As written in Tunisia: a comma
+ * or a point before at most three decimals (« 12,500 » is 12.5 TND), nothing
+ * else: no thousands separator, no sign. Counted on the digits, never through a
+ * float, then held to what the API takes.
+ */
+export function expenseAmountOf(input: string): number | null {
+  const match = /^(\d+)(?:[.,](\d{1,3}))?$/.exec(input.trim());
+  if (!match) {
+    return null;
+  }
+  const [, whole = '', decimals = ''] = match;
+  if (whole.length > 10) {
+    return null;
+  }
+  const millimes = Number(whole) * 1000 + Number(decimals.padEnd(3, '0'));
+  return isExpenseAmount(millimes) ? millimes : null;
 }
 
-export type ExpenseError = 'amount' | 'category' | 'worksite';
-
-export const EXPENSE_ERRORS: Record<ExpenseError, string> = {
-  amount: 'Indiquez un montant valide, par exemple 350 ou 350,500.',
-  category: 'Choisissez à quoi correspond la dépense.',
-  worksite: 'Choisissez le chantier.',
-};
-
-/** The first thing missing, in the order the form asks for it. */
-export function validateExpense(draft: ExpenseDraft): ExpenseError | null {
-  if (parseAmount(draft.amount) === null) {
-    return 'amount';
-  }
-  if (!draft.category) {
-    return 'category';
-  }
-  if (!draft.worksiteId) {
-    return 'worksite';
-  }
-  return null;
+/** `YYYY-MM-DD` on the site's clock, `daysBack` days ago: the expense is paid there, not where the phone thinks it is. */
+export function dayOf(now: Date, daysBack: number, timeZone = 'Africa/Tunis'): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(now.getTime() - daysBack * 24 * 3600 * 1000));
 }
 
-export function categoryLabel(key: Category): string {
-  return CATEGORIES.find((category) => category.key === key)!.label;
+/** What went wrong, as a message key — never the API's own words. */
+export function expenseError(error: unknown): string {
+  if (error instanceof NetworkError) {
+    return 'expense.errors.network';
+  }
+  if (!(error instanceof ApiError)) {
+    return 'expense.errors.failed';
+  }
+  const fields = error.fields ?? [];
+  if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
+    return 'expense.errors.clientIdTaken';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'expense.errors.notYours';
+  }
+  if (error.status === 429) {
+    return 'expense.errors.tooMany';
+  }
+  if (error.status === 400) {
+    const field = fields[0]?.field;
+    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' ? `expense.errors.${field}` : 'expense.errors.invalid';
+  }
+  return 'expense.errors.failed';
 }
