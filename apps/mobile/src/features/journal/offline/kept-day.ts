@@ -1,5 +1,5 @@
 import { JOURNAL_TEXT_MAX, JournalEntryKind, saysSomething, type IJournalDay, type IJournalEntry, type IJournalFacts } from '@chantia/shared';
-import { keep, read } from '@/shared/offline/device-store';
+import { forget, keep, read } from '@/shared/offline/device-store';
 
 /**
  * A day's page as the phone keeps it for the person offline (docs/19): the
@@ -68,7 +68,9 @@ const KINDS = new Set<string>(Object.values(JournalEntryKind));
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const fieldsAre = (value: Record<string, unknown>, fields: readonly string[]) => Object.keys(value).sort().join(',') === fields.join(',');
 const count = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
-const instant = (value: unknown) => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+/** As the API writes them: ISO 8601 in UTC, to the millisecond — and a real instant. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const instant = (value: unknown) => typeof value === 'string' && INSTANT.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
 const short = (value: unknown) => typeof value === 'string' && value.length <= 500;
 const orNull = (value: unknown, check: (value: unknown) => boolean) => value === null || check(value);
 
@@ -134,4 +136,11 @@ export async function readDay(accountId: string, worksiteId: string, date: strin
   }
   const stored = await read<unknown>(accountId, nameOf(worksiteId));
   return stored && isKeptDay(stored.value) && stored.value.date === date ? { day: stored.value, savedAt: stored.savedAt } : null;
+}
+
+/** The worksite's page is no longer this account's to read (403, 404): it leaves the phone at once. */
+export async function forgetDay(accountId: string, worksiteId: string): Promise<void> {
+  if (ID.test(worksiteId)) {
+    await forget(accountId, nameOf(worksiteId));
+  }
 }

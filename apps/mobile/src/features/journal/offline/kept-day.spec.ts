@@ -20,20 +20,20 @@ const DAY: IJournalDay = {
       taskId: 't1',
       taskLabel: 'Terrassement',
       taskDropped: false,
-      photos: [{ fileId: 'f1', url: 'https://files.test/f1?sig=secret', expiresAt: '2026-12-05T18:00:00Z' }],
+      photos: [{ fileId: 'f1', url: 'https://files.test/f1?sig=secret', expiresAt: '2026-12-05T18:00:00.000Z' }],
       correctsEntryId: null,
       authorId: 'u2',
       authorLabel: 'Karim T.',
-      notedAt: '2026-12-05T08:10:00Z',
+      notedAt: '2026-12-05T08:10:00.000Z',
       clockAdjusted: false,
-      receivedAt: '2026-12-05T08:10:05Z',
+      receivedAt: '2026-12-05T08:10:05.000Z',
       late: false,
       withdrawnAt: null,
       withdrawnByLabel: null,
       withdrawnReason: null,
     },
   ],
-  closedAt: '2026-12-05T16:30:00Z',
+  closedAt: '2026-12-05T16:30:00.000Z',
   closedByLabel: 'Amel B.',
 };
 
@@ -52,7 +52,7 @@ describe('a day’s page kept on the phone', () => {
     const kept = await readDay('u1', 'rn7', '2026-12-05');
     expect(kept?.day).toEqual(keptOf(DAY));
     expect(kept?.day.entries[0]).toEqual(expect.objectContaining({ text: 'Canalisation touchée.', authorLabel: 'Karim T.', taskLabel: 'Terrassement' }));
-    expect(kept?.day.closedAt).toBe('2026-12-05T16:30:00Z');
+    expect(kept?.day.closedAt).toBe('2026-12-05T16:30:00.000Z');
   });
 
   it('is read back only as this app writes it: a photo, a field more, a made-up kind — not shown', () => {
@@ -65,6 +65,11 @@ describe('a day’s page kept on the phone', () => {
     expect(isKeptDay({ ...kept, facts: { ...kept.facts, present: -1 } })).toBe(false);
     expect(isKeptDay({ ...kept, facts: { ...kept.facts, deliveries: [{ id: 'd1', reference: 'BL', amount: 5 }] } })).toBe(false);
     expect(isKeptDay({ ...kept, date: 'hier' })).toBe(false);
+    // Instants as the API writes them, ISO in UTC to the millisecond: no other spelling, no made-up day.
+    expect(isKeptDay({ ...kept, closedAt: '2026-12-05' })).toBe(false);
+    expect(isKeptDay({ ...kept, closedAt: '2026-12-05T17:30:00+01:00' })).toBe(false);
+    expect(isKeptDay({ ...kept, closedAt: '2026-02-30T16:30:00.000Z' })).toBe(false);
+    expect(isKeptDay({ ...kept, entries: [{ ...kept.entries[0], notedAt: 'Sat Dec 05 2026' }] })).toBe(false);
   });
 
   it('is that day’s only, seven days at most, for its own account, and gone with it', async () => {

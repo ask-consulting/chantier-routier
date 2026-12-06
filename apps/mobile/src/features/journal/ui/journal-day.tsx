@@ -1,14 +1,16 @@
-import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
+import { ApiError, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
+import { NetworkError } from '@/shared/api/http-client';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { dayOf } from '@/features/expenses/model/expense';
 import { radius, space, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
-import { keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
+import { forgetDay, keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
 import { correctedBy, formatDay, nextDay, siteTime } from '../model/day';
 
 type Shown = KeptEntry & { photos?: IJournalEntry['photos'] };
@@ -36,24 +38,35 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
     gcTime: 60_000,
   });
   // A signed link lives a short while: a photo that no longer loads has the
-  // page read again for fresh links — once, never in a loop.
-  const refreshed = useRef(false);
+  // page read again for fresh links — once a day shown, never in a loop.
+  const refreshed = useRef<string | null>(null);
   const refreshPhotos = () => {
-    if (!refreshed.current) {
-      refreshed.current = true;
+    if (refreshed.current !== date) {
+      refreshed.current = date;
       void day.refetch();
     }
   };
   const today = date >= siteDay();
   const accountId = user?.id ?? null;
+  // Today's page only: the day before, read, never takes the place of the one
+  // the note form reads to say the day is closed.
   useEffect(() => {
-    if (accountId && day.data && day.data.date === date) {
+    if (accountId && day.data && day.data.date === date && date === siteDay()) {
       void keepDay(accountId, worksiteId, day.data);
     }
   }, [accountId, worksiteId, date, day.data]);
   // Offline, or the read failed: the page last read for this day, if any.
   const [read, setRead] = useState<{ of: string; found: { day: KeptDay; savedAt: number } | null } | null>(null);
-  const missing = !day.data && (day.isError || day.fetchStatus === 'paused');
+  // Shown only for want of network — no answer, the request paused, a server
+  // down. Refused (403, 404): the person may no longer read it, and it goes.
+  const error = day.error;
+  const refused = error instanceof ApiError && (error.status === 403 || error.status === 404);
+  const missing = !day.data && (day.fetchStatus === 'paused' || error instanceof NetworkError || (error instanceof ApiError && error.status >= 500));
+  useEffect(() => {
+    if (accountId && refused) {
+      void forgetDay(accountId, worksiteId);
+    }
+  }, [accountId, worksiteId, refused]);
   const page = `${accountId}/${worksiteId}/${date}`;
   const kept = read?.of === page ? read.found : null;
   useEffect(() => {
@@ -65,6 +78,12 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
       live = false;
     };
   }, [accountId, worksiteId, date, missing, page]);
+  const keptAt = (savedAt: number) => {
+    const at = new Date(savedAt);
+    const time = siteTime(at.toISOString(), locale);
+    const on = dayOf(at, 0);
+    return on === siteDay() ? t('journal.keptAt', { time }) : t('journal.keptOn', { day: formatDay(on, locale), time });
+  };
   const closedAt = day.data?.closedAt ?? kept?.day.closedAt ?? null;
 
   return (
@@ -85,10 +104,10 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
         <DayPage weather={day.data} facts={day.data.facts} entries={day.data.entries} onPhotoError={refreshPhotos} />
       ) : kept ? (
         <>
-          <AppText variant="muted">{t('journal.keptAt', { time: siteTime(new Date(kept.savedAt).toISOString(), locale) })}</AppText>
+          <AppText variant="muted">{keptAt(kept.savedAt)}</AppText>
           <DayPage weather={null} facts={kept.day.facts} entries={kept.day.entries} onPhotoError={refreshPhotos} />
         </>
-      ) : missing ? (
+      ) : missing || day.isError ? (
         <AppText variant="muted">{t('journal.loadError')}</AppText>
       ) : (
         <AppText variant="muted">{t('journal.loading')}</AppText>
