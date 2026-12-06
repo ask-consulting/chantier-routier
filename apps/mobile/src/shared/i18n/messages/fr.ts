@@ -137,6 +137,7 @@ export const fr = {
     errors: {
       failed: 'La note n’a pas été enregistrée. Réessayez.',
       app: 'Refusée : erreur de l’application. Abandonnez-la et reprenez-la.',
+      photoGone: 'Les photos de la note n’ont pas pu être reprises par le serveur. Abandonnez-la et reprenez-la avec de nouvelles photos.',
       clientIdTaken: 'Cette saisie a déjà servi pour une autre note. Recommencez pour l’envoyer comme une nouvelle.',
 
       notYours: 'Vous ne pouvez pas écrire dans le journal de ce chantier.',

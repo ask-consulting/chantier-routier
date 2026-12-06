@@ -36,7 +36,7 @@ beforeEach(async () => {
 describe('a queued note', () => {
   it('is read back only as this app writes it', () => {
     expect(isQueuedNote(note())).toBe(true);
-    expect(isQueuedNote(note({ photos: [{ id: K(2), fileId: 'f-1' }, { id: K(3), lost: true }], refused: 'journal.errors.notYours' }))).toBe(true);
+    expect(isQueuedNote(note({ photos: [{ id: K(2), fileId: 'f-1' }, { id: K(3), lost: true }], resent: 2, refused: 'journal.errors.photoGone' }))).toBe(true);
     for (const bad of [
       { key: 'k-1' },
       { kind: 'gossip' },
@@ -45,6 +45,12 @@ describe('a queued note', () => {
       { text: 'x'.repeat(2_001) },
       { date: 'hier' },
       { notedAt: 'ce matin' },
+      // Strictly as toISOString writes it: no looser date, no impossible one.
+      { notedAt: '2026-12-07 08:30' },
+      { notedAt: '2026-12-07T08:30:00Z' },
+      { notedAt: '2026-02-30T08:30:00.000Z' },
+      { notedAt: 'Mon, 07 Dec 2026 08:30:00 GMT' },
+      { resent: -1 },
       { taskId: '../x' },
       { photos: [{ id: '../x' }] },
       { photos: [{ id: K(2), lost: false }] },

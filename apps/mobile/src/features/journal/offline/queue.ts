@@ -32,13 +32,15 @@ export interface QueuedNote {
   queuedAt: number;
   attempts: number;
   nextTryAt: number;
+  /** How many times the API said it no longer had a photo: its photos sent again, `LOCAL_ERROR_TRIES` times at most. */
+  resent?: number;
   /** Refused by the API: the message's key, said on the row, never sent again. */
   refused?: string;
 }
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set(
-  ['failed', 'app', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
+  ['failed', 'app', 'photoGone', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
 );
 /** An error of the app itself is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
@@ -46,8 +48,10 @@ export const LOCAL_ERROR_TRIES = 5;
 export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** `notedAt` as `toISOString` writes it — nothing looser. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const KINDS = new Set<string>(Object.values(JournalEntryKind));
-const FIELDS = new Set(['key', 'worksiteId', 'date', 'kind', 'text', 'taskId', 'photos', 'notedAt', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'date', 'kind', 'text', 'taskId', 'photos', 'notedAt', 'queuedAt', 'attempts', 'nextTryAt', 'resent', 'refused']);
 const PHOTO_FIELDS = new Set(['id', 'fileId', 'lost']);
 const key = (value: unknown) => typeof value === 'string' && KEY.test(value);
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
@@ -84,10 +88,12 @@ export function isQueuedNote(value: unknown): value is QueuedNote {
     note.photos.length <= JOURNAL_PHOTOS_MAX &&
     note.photos.every(isQueuedPhoto) &&
     typeof note.notedAt === 'string' &&
-    !Number.isNaN(Date.parse(note.notedAt)) &&
+    INSTANT.test(note.notedAt) &&
+    new Date(note.notedAt).toISOString() === note.notedAt &&
     count(note.queuedAt) &&
     count(note.attempts) &&
     count(note.nextTryAt) &&
+    (note.resent === undefined || count(note.resent)) &&
     (note.refused === undefined || (typeof note.refused === 'string' && JOURNAL_REFUSALS.has(note.refused)))
   );
 }
