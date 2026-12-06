@@ -136,6 +136,15 @@ describe('WorksiteExpenses', () => {
     expect(screen.queryByRole('button', { name: /Annuler la dépense/ })).toBeNull();
   });
 
+  it('offers a manager to cancel only what still counts', async () => {
+    mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, cancelled]);
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
+    await screen.findByText('Gasoil pelle');
+    expect(screen.getAllByRole('button', { name: /Annuler la dépense/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Annuler la dépense « Gasoil pelle »',
+    ]);
+  });
+
   it('opens the receipt through the short-lived link the API signs, by the person’s own click', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, repair]);
     mock.onGet('/expenses/e-1/receipt').reply(200, { url: 'https://files.test/r?sig=abc', expiresAt: '2026-12-06T10:05:00Z' });
