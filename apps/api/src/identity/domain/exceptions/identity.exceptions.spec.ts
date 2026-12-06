@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AccountDisabledException,
   EmailAlreadyUsedException,
+  CurrentPasswordWrongException,
   InvalidCredentialsException,
   InvalidInvitationException,
   InvalidRefreshTokenException,
@@ -26,6 +27,8 @@ describe('identity exceptions', () => {
     ['EmailAlreadyUsed', new EmailAlreadyUsedException('a@b.c'), 'conflict'],
     ['SelfTargetedAction', new SelfTargetedActionException('deactivate'), 'conflict'],
     ['WeakPassword', new WeakPasswordException([PasswordRule.DIGIT], 12), 'invalid-input'],
+    // The form's error, not the session's: a 401 here would end the session.
+    ['CurrentPasswordWrong', new CurrentPasswordWrongException(), 'invalid-input'],
   ])('%s says %s', (_label, exception, kind) => {
     expect(exception.kind).toBe(kind);
   });
