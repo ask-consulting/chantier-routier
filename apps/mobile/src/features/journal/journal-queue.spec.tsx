@@ -1,3 +1,4 @@
+import { JournalEntryKind } from '@chantia/shared';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react-native';
@@ -9,7 +10,6 @@ import { pendingWrites, resumeWrites, stopWrites } from '@/shared/offline/outbox
 import { files } from '@/test/file-system';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { JournalEntryKind } from './model/contract';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { JournalQueueProvider, useJournalQueue, type NewNote } from './offline/queue-provider';
 import { readQueue } from './offline/storage';

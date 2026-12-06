@@ -1,7 +1,6 @@
-import type { IStoredFile } from '@chantia/shared';
+import { type IStoredFile, type ICreateJournalEntry, type IJournalEntry } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
-import type { ICreateJournalEntry, IJournalEntry } from './model/contract';
 
 const site = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}`;
 

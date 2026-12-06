@@ -1,7 +1,6 @@
-import { ApiError, saysSomething } from '@chantia/shared';
+import { ApiError, saysSomething, JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
-import { JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '../model/contract';
 
 /** A photo of a note waiting: on the « journal » shelf under its own id, then on the worksite. */
 export interface QueuedPhoto {

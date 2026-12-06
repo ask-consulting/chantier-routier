@@ -1,11 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ApiError } from '@chantia/shared';
+import { ApiError, JournalEntryKind } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { forgetPhotosExcept, keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { ar } from '@/shared/i18n/messages/ar';
 import { fr } from '@/shared/i18n/messages/fr';
-import { JournalEntryKind } from '../model/contract';
 import { bodyOf, held, isQueuedNote, JOURNAL_REFUSALS, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote } from './queue';
 import { acknowledgeDropped, keepQueue, readQueue } from './storage';
 
