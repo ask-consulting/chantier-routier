@@ -4,15 +4,12 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useOnline } from '@/shared/api/online';
-import { formatAmount } from '@/shared/lib/format';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text, type Colors } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Screen } from '@/shared/ui/kit';
 import { monthCells, monthLabel, presence, type DayState } from '../model/team';
 import { useWorkerMonth } from '../queries';
-
-const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const SAID: Record<Exclude<DayState, 'blank'>, string> = { present: 'présent', absent: 'absent', none: 'pas pointé' };
 
 function nextMonth(month: string): string {
   const year = Number(month.slice(0, 4));
@@ -42,6 +39,7 @@ function dayStyle(colors: Colors, state: DayState) {
  */
 export function MemberScreen({ workerId, worksiteId }: { workerId: string; worksiteId: string }) {
   const colors = useColors();
+  const { t, formatAmount } = useI18n();
   const online = useOnline();
   const { user } = useSession();
   const current = monthOf(new Date());
@@ -53,7 +51,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
       <Screen edges={['bottom']}>
         <Card style={{ padding: space.lg, flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
           <CloudOff size={20} color={colors.fgMuted} />
-          <AppText style={{ flex: 1 }}>La fiche se lit en ligne. Elle s’affichera au retour du réseau.</AppText>
+          <AppText style={{ flex: 1 }}>{t('member.offline')}</AppText>
         </Card>
       </Screen>
     );
@@ -61,7 +59,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
   if (read.isPending) {
     return (
       <Screen edges={['bottom']}>
-        <AppText variant="muted">Lecture de la fiche…</AppText>
+        <AppText variant="muted">{t('member.loading')}</AppText>
       </Screen>
     );
   }
@@ -69,8 +67,8 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
     const unknown = read.error instanceof ApiError && read.error.status === 404;
     return (
       <Screen edges={['bottom']}>
-        <AppText variant="title">{unknown ? 'Cet ouvrier n’est pas sur ce chantier.' : 'La fiche n’a pas pu être lue.'}</AppText>
-        {unknown ? null : <Button onPress={() => void read.refetch()}>Réessayer</Button>}
+        <AppText variant="title">{unknown ? t('member.unknown') : t('member.failed')}</AppText>
+        {unknown ? null : <Button onPress={() => void read.refetch()}>{t('member.retry')}</Button>}
       </Screen>
     );
   }
@@ -78,7 +76,8 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
   const worker = read.data;
   const cells = monthCells(month, worker.days);
   const { present, pending } = presence(worker.days);
-  const label = monthLabel(month);
+  const label = monthLabel(month, t);
+  const weekdays = t('member.weekdays').split(',');
 
   return (
     <Screen edges={['bottom']}>
@@ -93,29 +92,29 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
       <View style={styles.months}>
         <Button
           icon={<ChevronLeft size={18} color={colors.fg} />}
-          accessibilityLabel={`Mois précédent, ${monthLabel(previousMonth(month))}`}
+          accessibilityLabel={t('member.previousLabel', { month: monthLabel(previousMonth(month), t) })}
           onPress={() => setMonth(previousMonth(month))}
         >
-          Avant
+          {t('member.previous')}
         </Button>
         <AppText variant="title" style={{ flex: 1, textAlign: 'center' }}>
           {label}
         </AppText>
         <Button
           icon={<ChevronRight size={18} color={colors.fg} />}
-          accessibilityLabel={`Mois suivant, ${monthLabel(nextMonth(month))}`}
+          accessibilityLabel={t('member.nextLabel', { month: monthLabel(nextMonth(month), t) })}
           disabled={month >= current}
           onPress={() => setMonth(nextMonth(month))}
         >
-          Après
+          {t('member.next')}
         </Button>
       </View>
 
       <Card style={{ padding: space.lg, gap: space.md }}>
         <View style={styles.figure}>
-          <AppText style={{ fontSize: text.xl, fontWeight: '700' }}>{`${present} ${present > 1 ? 'jours' : 'jour'}`}</AppText>
+          <AppText style={{ fontSize: text.xl, fontWeight: '700' }}>{t('member.daysPresent', { count: present })}</AppText>
           <AppText variant="muted" style={{ flex: 1, textAlign: 'right' }}>
-            {pending > 0 ? `de présence, dont ${pending} pas encore ${pending > 1 ? 'validés' : 'validé'}` : 'de présence'}
+            {pending > 0 ? t('member.presencePending', { count: pending }) : t('member.presence')}
           </AppText>
         </View>
         {worker.pay ? (
@@ -123,12 +122,12 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
             <View style={styles.figure}>
               <AppText style={{ fontSize: text.xl, fontWeight: '700' }}>{formatAmount(worker.pay.total)}</AppText>
               <AppText variant="muted" style={{ flex: 1, textAlign: 'right' }}>
-                aux taux de chaque jour
+                {t('member.payNote')}
               </AppText>
             </View>
             {worker.pay.daysByTask > 0 ? (
               <AppText variant="small">
-                {`${worker.pay.daysByTask} ${worker.pay.daysByTask > 1 ? 'jours payés' : 'jour payé'} à la tâche, hors de ce montant.`}
+                {t('member.daysByTask', { count: worker.pay.daysByTask })}
               </AppText>
             ) : null}
           </View>
@@ -137,7 +136,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
 
       <Card style={{ padding: space.lg, gap: space.md }}>
         <View style={styles.week}>
-          {WEEKDAYS.map((day, index) => (
+          {weekdays.map((day, index) => (
             <AppText key={index} variant="small" style={styles.cellText}>
               {day}
             </AppText>
@@ -152,7 +151,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
                 accessible={cell.day !== null}
                 accessibilityLabel={
                   cell.day !== null && cell.state !== 'blank'
-                    ? `${cell.day} ${label} : ${SAID[cell.state]}${cell.pending ? ', pas encore validé' : ''}`
+                    ? t(cell.pending ? 'member.dayPending' : 'member.day', { day: cell.day, month: label, state: t(`member.said.${cell.state}`) })
                     : undefined
                 }
                 style={[styles.cell, box, cell.pending ? { borderStyle: 'dashed', borderWidth: 1, borderColor: colors.fgMuted } : null]}
@@ -168,7 +167,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
             return (
               <View key={state} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={[{ width: 12, height: 12, borderRadius: 3 }, box]} />
-                <AppText variant="small">{state === 'present' ? 'Présent' : state === 'absent' ? 'Absent' : 'Pas pointé'}</AppText>
+                <AppText variant="small">{t(`member.state.${state}`)}</AppText>
               </View>
             );
           })}

@@ -7,6 +7,9 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { translate } from '@/shared/i18n/i18n';
+import { Locale } from '@chantia/shared';
 import { monthCells, monthLabel, presence } from './model/team';
 import { MemberScreen } from './ui/member-screen';
 
@@ -60,11 +63,13 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const open = () =>
+const open = (locale: string | null = null) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
-        <MemberScreen workerId="w-1" worksiteId="ws-1" />
+        <I18nProvider accountLocale={locale} known>
+          <MemberScreen workerId="w-1" worksiteId="ws-1" />
+        </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
   );
@@ -82,7 +87,8 @@ describe('a worker’s month', () => {
     ]);
     expect(cells.filter((cell) => cell.day !== null)).toHaveLength(31);
     expect(presence(monthOf('2026-12').days)).toEqual({ present: 2, pending: 1 });
-    expect(monthLabel('2026-02')).toBe('février 2026');
+    expect(monthLabel('2026-02', (key) => translate(Locale.FRENCH, key))).toBe('février 2026');
+    expect(monthLabel('2026-12', (key) => translate(Locale.ARABIC, key))).toBe('ديسمبر 2026');
   });
 
   it('reads this month from the API, as the foreman sees it: days, and no amount', async () => {
@@ -178,5 +184,29 @@ describe('a worker’s month', () => {
     expect(await screen.findByText(/La fiche se lit en ligne\./)).toBeTruthy();
     await waitFor(() => expect(api.history.get.some((call) => call.url === '/auth/me')).toBe(true));
     expect(api.history.get.filter((call) => call.url === PATH)).toEqual([]);
+  });
+
+  it('reads in Arabic too — the month, the days in their plural forms, the pay, the legend', async () => {
+    const days = (count: number, pending: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        date: `2026-12-${String(index + 1).padStart(2, '0')}`,
+        present: true,
+        task: null,
+        validated: index >= pending,
+      }));
+    api.onGet(`${BASE}${PATH}`).reply(200, monthOf('2026-12', { days: days(3, 2), pay: { total: 90_000, daysByTask: 11 } }));
+    await open('ar');
+
+    expect(await screen.findByText('ديسمبر 2026')).toBeTruthy();
+    // 3: « few »; 2: « two »; 11: « many » — the forms Arabic counts by.
+    expect(screen.getByText('3 أيام')).toBeTruthy();
+    expect(screen.getByText('حضور، منها يومان لم يُصادق عليهما بعد')).toBeTruthy();
+    expect(screen.getByText('90 د.ت')).toBeTruthy();
+    expect(screen.getByText('11 يوما مدفوعا بالمهمة، خارج هذا المبلغ.')).toBeTruthy();
+    expect(screen.getByText('حاضر')).toBeTruthy();
+    expect(screen.getByLabelText('1 ديسمبر 2026: حاضر، لم يُصادق عليه بعد')).toBeTruthy();
+    expect(screen.getByLabelText('الشهر السابق، نوفمبر 2026')).toBeTruthy();
+    // Not a word of French left.
+    expect(screen.queryByText(/jour|présence|Présent|Avant|Après/)).toBeNull();
   });
 });

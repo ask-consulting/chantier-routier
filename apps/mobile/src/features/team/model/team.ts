@@ -11,11 +11,12 @@ export interface DayCell {
   pending: boolean;
 }
 
-const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-
-/** « décembre 2026 » for `2026-12`. */
-export function monthLabel(month: string): string {
-  return `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+/**
+ * « décembre 2026 » for `2026-12`, « ديسمبر 2026 » in Arabic: the month's name
+ * from the messages (`member.months.m12`), the year as it is.
+ */
+export function monthLabel(month: string, t: (key: string) => string): string {
+  return `${t(`member.months.m${month.slice(5, 7)}`)} ${month.slice(0, 4)}`;
 }
 
 /**
