@@ -87,7 +87,6 @@ describe('my devices on the phone', () => {
 
   it('signs out here when this phone is the one ended', async () => {
     api.onGet('/auth/sessions').reply(200, [here, laptop]);
-    api.onDelete(`/auth/sessions/${here.id}`).reply(204);
     await open();
 
     await fireEvent.press(await screen.findByLabelText('Déconnecter Chantia mobile · Android'));
@@ -95,6 +94,29 @@ describe('my devices on the phone', () => {
     await fireEvent.press(screen.getByText('Oui, déconnecter'));
 
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+    // The ordinary sign-out ends the session at the API: no revocation of its own first.
+    expect(api.history.delete).toHaveLength(0);
+  });
+
+  it('reads a date ahead of the phone as now, never as to come', async () => {
+    api.onGet('/auth/sessions').reply(200, [{ ...here, since: new Date(Date.now() + 3_600_000).toISOString() }]);
+    await open();
+    expect(await screen.findByText(/^Connecté à l'instant/)).toBeTruthy();
+  });
+
+  it('lets nothing else be signed out while one is on its way', async () => {
+    api.onGet('/auth/sessions').reply(200, [here, laptop, odd]);
+    let answer: (value: [number]) => void = () => undefined;
+    api.onDelete(`/auth/sessions/${laptop.id}`).reply(() => new Promise((resolve) => (answer = resolve)));
+    await open();
+
+    await fireEvent.press(await screen.findByLabelText('Déconnecter Chrome · Windows'));
+    await fireEvent.press(screen.getByText('Oui, déconnecter'));
+
+    await waitFor(() => expect(screen.getByLabelText('Déconnecter Appareil inconnu')).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Déconnecter tous les autres appareils' })).toBeDisabled();
+    answer([204]);
+    await waitFor(() => expect(screen.getByLabelText('Déconnecter Appareil inconnu')).toBeEnabled());
   });
 
   it('says what is not sent yet would be lost, before this phone is signed out', async () => {
