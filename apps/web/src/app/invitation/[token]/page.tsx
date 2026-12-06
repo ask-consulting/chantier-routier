@@ -1,11 +1,12 @@
-import { InvitationForm } from '@/features/auth';
+import { InvitationFromLink } from '@/features/auth';
 
 /**
- * The token is the credential, so it travels in the URL and is read here rather
- * than inside the form — a route knows its own params; a component should be
- * given them.
+ * A link sent before #166 (`/invitation/<token>`): taken over on the client —
+ * the token kept in memory, the address wiped to `/invitation` — and handled
+ * as the new form is. Such links pass through the host's logs this once, until
+ * they expire; nothing sent from now on does.
  */
 export default async function Page({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return <InvitationForm token={token} />;
+  return <InvitationFromLink fromPath={token} />;
 }

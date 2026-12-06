@@ -17,6 +17,7 @@
     "clean": "rm -rf dist",
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
     "seed:demo": "node dist/scripts/seed-demo.js",
+    "images:normalize": "node dist/scripts/normalize-stored-images.js",
     "test:int": "vitest run --config vitest.int.config.mts"
   },
   "dependencies": {
@@ -41,6 +42,7 @@
     "fflate": "0.8.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.35.0",
     "saxes": "6.0.0"
   },
   "devDependencies": {
