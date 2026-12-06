@@ -68,6 +68,9 @@ function apiUrl(path: string): URL {
   }
   const base = new URL(API_URL);
   const url = new URL(path, base);
+  // Not redundant with the test above: the URL parser reads « \ » as « / »
+  // and drops tabs and line breaks, so `/\host`, `/\t/host` and `/\n/host`
+  // pass it and would leave for another host.
   if (url.origin !== base.origin) {
     throw new Error('Not the API');
   }
@@ -75,12 +78,21 @@ function apiUrl(path: string): URL {
 }
 
 export async function callApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const given = Object.fromEntries(
-    [...new Headers(init.headers).entries()].filter(([name]) => !name.startsWith(RELAY_PREFIX)),
-  );
-  const response = await fetch(apiUrl(path), {
+  // One set of headers, names folded: a route's own Content-Type replaces the
+  // default instead of being sent beside it.
+  const sent = new Headers({ 'Content-Type': 'application/json' });
+  new Headers(init.headers).forEach((value, name) => {
+    if (!name.startsWith(RELAY_PREFIX)) {
+      sent.set(name, value);
+    }
+  });
+  for (const [name, value] of Object.entries(await relayHeaders())) {
+    sent.set(name, value);
+  }
+  const url = apiUrl(path);
+  const response = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...given, ...(await relayHeaders()) },
+    headers: sent,
     // Auth calls must never be served from a cache.
     cache: 'no-store',
     // A redirect would carry the secret to wherever it points.

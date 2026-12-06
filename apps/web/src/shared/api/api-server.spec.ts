@@ -88,10 +88,16 @@ describe('callApi, for the API’s per-address limits', () => {
   });
 
   it('calls the API’s own origin only: a path without its leading /, or another host, is refused before any request', async () => {
-    for (const path of ['auth/login', '//evil.test/auth/login', 'https://evil.test/auth/login']) {
+    for (const path of ['auth/login', '//evil.test/auth/login', 'https://evil.test/auth/login', '/\\evil.test/x', '/\t/evil.test/x', '/\n/evil.test/x']) {
       await expect(callApi(path)).rejects.toThrow();
     }
     expect(fetched).toHaveLength(0);
+  });
+
+  it('sends one Content-Type: a route’s own replaces the default, whatever its case', async () => {
+    await callApi('/auth/login', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json; charset=utf-8' } });
+
+    expect(sent().get('content-type')).toBe('application/json; charset=utf-8');
   });
 
   it('never follows a redirect — the secret stays with the API', async () => {

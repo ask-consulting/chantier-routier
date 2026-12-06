@@ -98,6 +98,14 @@ describe('the address the web server relays', () => {
     }
   });
 
+  it('changes nothing for a direct caller behind our edge: without the secret, the edge’s entry is read from the right', () => {
+    // The phone through Render: one trusted hop. It may send the relay's address header — never the secret.
+    const req = aRequest({ headers: { 'x-forwarded-for': `1.2.3.4, ${CLIENT}`, 'x-chantia-client-ip': '9.9.9.9' } });
+
+    expect(resolveClientIp(req, 1, SECRETS)).toBe(CLIENT);
+    expect(resolveClientIp(req, 1, [])).toBe(CLIENT);
+  });
+
   it('counts two browsers behind the same web server apart', () => {
     expect(resolveClientIp(relayed(CURRENT, '198.51.100.1'), 0, SECRETS)).not.toBe(resolveClientIp(relayed(CURRENT, '198.51.100.2'), 0, SECRETS));
   });
