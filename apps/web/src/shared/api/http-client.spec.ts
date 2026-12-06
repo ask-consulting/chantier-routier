@@ -282,4 +282,18 @@ describe('apiFetch after a sleep', () => {
       expect(request.headers?.Authorization).toBeUndefined();
     }
   });
+
+  it('names its public routes whole: a route that merely starts like one carries the token', async () => {
+    setAccessToken('jeton', 300);
+    for (const path of ['/auth/login-history', '/auth/demonstration', '/auth/accept-invitation-log', '/auth/invitations']) {
+      apiMock.onGet(path).reply(200, {});
+      await apiFetch(path);
+    }
+    for (const path of ['/auth/login', '/auth/accept-invitation/existing-account', '/auth/invitation/preview']) {
+      apiMock.onPost(path).reply(200, {});
+      await apiFetch(path, { method: 'POST', data: {} });
+    }
+    expect(apiMock.history.get.map((request) => request.headers?.Authorization)).toEqual(Array(4).fill('Bearer jeton'));
+    expect(apiMock.history.post.map((request) => request.headers?.Authorization)).toEqual([undefined, undefined, undefined]);
+  });
 });
