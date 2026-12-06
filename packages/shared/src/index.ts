@@ -93,3 +93,4 @@ export * from './measurement/measurement-rules';
 export * from './equipment/equipment-costs';
 export * from './equipment/assignment-rules';
 export * from './http/api-error';
+export * from './i18n/messages';

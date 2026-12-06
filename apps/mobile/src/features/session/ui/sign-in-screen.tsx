@@ -5,25 +5,26 @@ import { NetworkError } from '@/shared/api/http-client';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Screen } from '@/shared/ui/kit';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useSession } from '../session-provider';
 
-/** What went wrong, in words — never the API's own message, never what was typed. */
+/** What went wrong, as a message key — never the API's own message, never what was typed. */
 export function signInError(error: unknown): string {
   if (error instanceof NetworkError) {
-    return error.timedOut ? 'Le serveur ne répond pas. Réessayez dans un instant.' : 'Pas de connexion. Vérifiez le réseau.';
+    return error.timedOut ? 'apiErrors.timeout' : 'apiErrors.network';
   }
   if (error instanceof ApiError) {
     if (error.status === 401) {
-      return 'Adresse ou mot de passe incorrect.';
+      return 'signIn.invalidCredentials';
     }
     if (error.status === 429) {
-      return 'Trop d’essais. Réessayez dans un quart d’heure.';
+      return 'apiErrors.tooMany';
     }
     if (error.status === 404) {
-      return 'La démonstration n’est pas disponible.';
+      return 'signIn.demoUnavailable';
     }
   }
-  return 'La connexion a échoué. Réessayez.';
+  return 'signIn.failed';
 }
 
 /**
@@ -34,6 +35,7 @@ export function signInError(error: unknown): string {
 export function SignInScreen() {
   const colors = useColors();
   const session = useSession();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function SignInScreen() {
     try {
       await work();
     } catch (caught) {
-      setError(signInError(caught));
+      setError(t(signInError(caught)));
       // Whatever happened, the password is not kept on screen.
       setPassword('');
     } finally {
@@ -58,19 +60,19 @@ export function SignInScreen() {
     <Screen edges={['top', 'bottom']}>
       <View style={{ gap: space.xs, paddingVertical: space.xl }}>
         <AppText variant="display">Chantia</AppText>
-        <AppText variant="muted">Connectez-vous avec le compte de votre entreprise.</AppText>
+        <AppText variant="muted">{t('signIn.intro')}</AppText>
       </View>
       {session.ended === 'expired' && (
         <View accessibilityRole="alert">
-          <AppText variant="small">Votre session a pris fin. Reconnectez-vous.</AppText>
+          <AppText variant="small">{t('signIn.sessionEnded')}</AppText>
         </View>
       )}
       <Card style={{ padding: space.lg, gap: space.md }}>
         <TextInput
           value={email}
           onChangeText={setEmail}
-          accessibilityLabel="Adresse e-mail"
-          placeholder="Adresse e-mail"
+          accessibilityLabel={t('signIn.email')}
+          placeholder={t('signIn.email')}
           placeholderTextColor={colors.fgSubtle}
           autoCapitalize="none"
           autoCorrect={false}
@@ -82,8 +84,8 @@ export function SignInScreen() {
         <TextInput
           value={password}
           onChangeText={setPassword}
-          accessibilityLabel="Mot de passe"
-          placeholder="Mot de passe"
+          accessibilityLabel={t('signIn.password')}
+          placeholder={t('signIn.password')}
           placeholderTextColor={colors.fgSubtle}
           secureTextEntry
           autoComplete="current-password"
@@ -102,11 +104,11 @@ export function SignInScreen() {
           disabled={pending !== null || !email.trim() || !password}
           onPress={() => run('sign-in', () => session.signIn(email, password))}
         >
-          {pending === 'sign-in' ? 'Connexion…' : 'Se connecter'}
+          {pending === 'sign-in' ? t('signIn.submitting') : t('signIn.submit')}
         </Button>
       </Card>
       <Button variant="ghost" disabled={pending !== null} onPress={() => run('demo', session.openDemo)}>
-        {pending === 'demo' ? 'Ouverture…' : 'Découvrir la démonstration'}
+        {pending === 'demo' ? t('signIn.demoOpening') : t('signIn.demo')}
       </Button>
     </Screen>
   );
