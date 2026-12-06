@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ISessionDevice } from '@chantia/shared';
@@ -111,5 +111,38 @@ describe('MyDevicesPage', () => {
 
     expect(await screen.findByText('Aucun autre appareil connecté.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Déconnecter tous les autres appareils' })).toBeNull();
+  });
+
+  it('reads the list again after a failure — a device already gone disappears', async () => {
+    mock.onGet('/auth/sessions').replyOnce(200, [here, phone]).onGet('/auth/sessions').reply(200, [here]);
+    mock.onDelete(`/auth/sessions/${phone.id}`).reply(404, {});
+    renderWithProviders(<MyDevicesPage />);
+
+    const phoneCard = (await screen.findByText('Chantia mobile · Android')).closest('li')!;
+    fireEvent.click(within(phoneCard).getByRole('button', { name: 'Déconnecter' }));
+    fireEvent.click(confirmDialog().getByRole('button', { name: 'Déconnecter' }));
+
+    expect(await screen.findByText('La déconnexion a échoué. Réessayez.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Chantia mobile · Android')).toBeNull());
+    expect(mock.history.get).toHaveLength(2);
+  });
+
+  it('keeps « il y a… » true while the page stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'Date'] });
+    try {
+      mock.onGet('/auth/sessions').reply(200, [{ ...here, lastActiveAt: new Date().toISOString() }]);
+      renderWithProviders(<MyDevicesPage />);
+      await screen.findByText(/Dernière activité/);
+      const before = screen.getByText(/Dernière activité/).textContent;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+      });
+
+      expect(screen.getByText(/Dernière activité/).textContent).not.toBe(before);
+      expect(screen.getByText(/Dernière activité/).textContent).toMatch(/5\s?min/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
