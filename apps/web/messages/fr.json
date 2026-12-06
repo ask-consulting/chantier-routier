@@ -281,7 +281,8 @@
       "measurementNoteRequired": "Une ligne s'écarte de la proposition ou déduit sans note : ajoutez-en une.",
       "measurementBelowZero": "Avec cette quantité, les attachements retiendraient moins que rien de cet article.",
       "offlineSignatureAdminOnly": "Seul un administrateur de l'entreprise enregistre un visa papier.",
-      "signatureNotAllowed": "Seul le maître d'œuvre, avec son propre compte, vise un attachement."
+      "signatureNotAllowed": "Seul le maître d'œuvre, avec son propre compte, vise un attachement.",
+      "planHasExpenses": "Des dépenses, même annulées, sont imputées à ses tâches : il ne peut pas être supprimé."
     }
   },
   "login": {
@@ -1024,7 +1025,8 @@
     "measurements": "Attachements",
     "linear": "Avancement linéaire",
     "noAccess": "Accès refusé",
-    "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur."
+    "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur.",
+    "expenses": "Dépenses"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1533,5 +1535,38 @@
     "proposedHint": "Proposé d'après les saisies : {quantity}",
     "invalidQuantity": "Une quantité, avec trois décimales au plus (négative pour une déduction).",
     "noteRequired": "Note (obligatoire : la quantité s'écarte de la proposition ou déduit)"
+  },
+  "worksiteExpenses": {
+    "total": "Total, hors dépenses annulées :",
+    "spentOn": "Date",
+    "type": "Nature",
+    "label": "Libellé",
+    "paidFrom": "Payé par",
+    "amount": "Montant",
+    "cancelled": "Annulée",
+    "cancel": "Annuler",
+    "cancelNamed": "Annuler la dépense « {label} »",
+    "receipt": "Justificatif",
+    "receiptFailed": "Réessayer",
+    "openReceipt": "Ouvrir le justificatif",
+    "cancelTitle": "Annuler cette dépense ?",
+    "cancelDescription": "La dépense de {amount} du {date} restera dans la liste, barrée, et ne comptera plus. Elle ne peut pas être rétablie : saisissez-la à nouveau si besoin.",
+    "reason": "Motif",
+    "keep": "Garder",
+    "confirmCancel": "Annuler la dépense",
+    "cancelFailed": "L’annulation a échoué. Réessayez.",
+    "alreadyCancelled": "Cette dépense a déjà été annulée.",
+    "loadError": "Les dépenses n’ont pas pu être chargées.",
+    "emptyTitle": "Aucune dépense",
+    "emptyDescription": "Les dépenses saisies depuis le chantier apparaîtront ici.",
+    "generalCosts": "Frais généraux du chantier",
+    "recordedBy": "saisie par {name}",
+    "cancelledBy": "par {name} : {reason}"
+  },
+  "expenses": {
+    "errors": {
+      "clientIdTaken": "Cette saisie a déjà été enregistrée avec un autre contenu.",
+      "alreadyCancelled": "Cette dépense a déjà été annulée."
+    }
   }
 }

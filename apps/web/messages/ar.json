@@ -281,7 +281,8 @@
       "measurementNoteRequired": "فمّا سطر يبعد على المقترح ولا يخصم بلاش ملاحظة: زيد واحدة.",
       "measurementBelowZero": "بالكمية هذي، المحاضر تحسب أقل من صفر في الفصل هذا.",
       "offlineSignatureAdminOnly": "كان مسؤول الشركة يسجّل إمضاء على الورق.",
-      "signatureNotAllowed": "كان المهندس المشرف، بالحساب متاعو، يمضي على المحضر."
+      "signatureNotAllowed": "كان المهندس المشرف، بالحساب متاعو، يمضي على المحضر.",
+      "planHasExpenses": "مصاريف، حتى الملغاة، محسوبة على مهامه: لا يمكن حذفه."
     }
   },
   "login": {
@@ -1024,7 +1025,8 @@
     "measurements": "المحاضر",
     "linear": "التقدّم على الطريق",
     "noAccess": "ما عندكش الحق",
-    "noAccessDescription": "البروفيل متاعك ما يعطيكش الحق في الصفحة هاذي في الشانطي هذا. اطلبها من المسؤول."
+    "noAccessDescription": "البروفيل متاعك ما يعطيكش الحق في الصفحة هاذي في الشانطي هذا. اطلبها من المسؤول.",
+    "expenses": "المصاريف"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1533,5 +1535,38 @@
     "proposedHint": "المقترح حسب الإدخالات: {quantity}",
     "invalidQuantity": "كمية، بثلاثة أرقام بعد الفاصل على الأكثر (بالسالب للخصم).",
     "noteRequired": "ملاحظة (لازمة: الكمية تبعد على المقترح ولا تخصم)"
+  },
+  "worksiteExpenses": {
+    "total": "المجموع، دون المصاريف الملغاة:",
+    "spentOn": "التاريخ",
+    "type": "النوع",
+    "label": "البيان",
+    "paidFrom": "الدافع",
+    "amount": "المبلغ",
+    "cancelled": "ملغاة",
+    "cancel": "إلغاء",
+    "cancelNamed": "إلغاء المصروف «{label}»",
+    "receipt": "الوصل",
+    "receiptFailed": "أعد المحاولة",
+    "openReceipt": "فتح الوصل",
+    "cancelTitle": "إلغاء هذا المصروف؟",
+    "cancelDescription": "سيبقى مصروف {amount} بتاريخ {date} في القائمة، مشطوبا، ولن يُحتسب بعد الآن. لا يمكن استرجاعه: أعد إدخاله عند الحاجة.",
+    "reason": "السبب",
+    "keep": "إبقاء",
+    "confirmCancel": "إلغاء المصروف",
+    "cancelFailed": "فشل الإلغاء. أعد المحاولة.",
+    "alreadyCancelled": "أُلغي هذا المصروف من قبل.",
+    "loadError": "تعذر تحميل المصاريف.",
+    "emptyTitle": "لا توجد مصاريف",
+    "emptyDescription": "ستظهر هنا المصاريف المسجلة من الحضيرة.",
+    "generalCosts": "المصاريف العامة للحضيرة",
+    "recordedBy": "أدخلها {name}",
+    "cancelledBy": "من {name}: {reason}"
+  },
+  "expenses": {
+    "errors": {
+      "clientIdTaken": "سُجل هذا الإدخال من قبل بمحتوى آخر.",
+      "alreadyCancelled": "أُلغي هذا المصروف من قبل."
+    }
   }
 }
