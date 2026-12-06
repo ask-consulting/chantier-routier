@@ -11,6 +11,8 @@ import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-pro
 import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
+import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
+import { DroppedExpensesBanner } from '@/features/expenses/ui/dropped-banner';
 import { followTheNetwork } from '@/shared/api/online';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetExpired } from '@/shared/offline/device-store';
@@ -60,9 +62,11 @@ export default function RootLayout() {
         <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
           <AttendanceQueueProvider>
             <DeliveryQueueProvider>
-              <Speaking>
-                <Screens />
-              </Speaking>
+              <ExpenseQueueProvider>
+                <Speaking>
+                  <Screens />
+                </Speaking>
+              </ExpenseQueueProvider>
             </DeliveryQueueProvider>
           </AttendanceQueueProvider>
         </SessionProvider>
@@ -106,6 +110,7 @@ function Screens() {
       {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
       {signedIn && <DroppedTapsBanner />}
       {signedIn && <DroppedReceptionsBanner />}
+      {signedIn && <DroppedExpensesBanner />}
       {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
       <Stack key={accountKey}>
         <Stack.Protected guard={!signedIn}>

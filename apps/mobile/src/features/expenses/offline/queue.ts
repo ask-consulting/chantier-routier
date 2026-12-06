@@ -1,7 +1,7 @@
 import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
-import { expenseError } from '../model/expense';
+import { EXPENSE_REFUSALS, expenseError } from '../model/expense';
 
 /**
  * An expense entered on site, kept on the phone until the API has it: the
@@ -25,22 +25,27 @@ export interface QueuedExpense {
   withPhoto: boolean;
   /** The receipt, once on the worksite: a retry reuses it. */
   fileId?: string;
+  /** Its photo left the phone (iOS emptied its caches): held until the person retakes it or sends without. */
+  photoLost?: true;
   queuedAt: number;
   attempts: number;
   nextTryAt: number;
   /** Refused by the API: the message's key, said on the row, never sent again. */
   refused?: string;
-  /** Sent again under a new key after its first one was taken: perhaps recorded already. */
-  restarted?: true;
 }
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
+/** The key is the phone's own `randomUUID`: anything else was not written by this app. */
+export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'withPhoto', 'fileId', 'photoLost', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+/** A local error — a bug, not the network — is tried this many times, then said. */
+export const LOCAL_ERROR_TRIES = 5;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const REFUSAL = /^expense\.errors\.[A-Za-z]{1,30}$/;
 const TYPES = new Set<string>(Object.values(ExpenseType));
 const PAID_FROM = new Set<string>(Object.values(ExpensePaidFrom));
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
-const textOrNull = (value: unknown, max: number) => value === null || (typeof value === 'string' && value.length > 0 && value.length <= max);
+/** Null, or words: never empty, never only spaces. */
+const textOrNull = (value: unknown, max: number) => value === null || (typeof value === 'string' && value.trim().length > 0 && value.length <= max);
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /** A value read from the phone, as this app writes it: anything else is left out, never sent. */
@@ -50,7 +55,9 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
   }
   const expense = value as Record<string, unknown>;
   return (
-    id(expense.key) &&
+    Object.keys(expense).every((field) => FIELDS.has(field)) &&
+    typeof expense.key === 'string' &&
+    KEY.test(expense.key) &&
     id(expense.worksiteId) &&
     typeof expense.worksiteName === 'string' &&
     expense.worksiteName.length > 0 &&
@@ -66,11 +73,11 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
     PAID_FROM.has(expense.paidFrom) &&
     typeof expense.withPhoto === 'boolean' &&
     (expense.fileId === undefined || id(expense.fileId)) &&
+    (expense.photoLost === undefined || expense.photoLost === true) &&
     count(expense.queuedAt) &&
     count(expense.attempts) &&
     count(expense.nextTryAt) &&
-    (expense.refused === undefined || (typeof expense.refused === 'string' && REFUSAL.test(expense.refused))) &&
-    (expense.restarted === undefined || expense.restarted === true)
+    (expense.refused === undefined || (typeof expense.refused === 'string' && EXPENSE_REFUSALS.has(expense.refused)))
   );
 }
 
@@ -84,8 +91,9 @@ export function splitByAge(queue: readonly QueuedExpense[], now: number): { fres
   return { fresh, dropped };
 }
 
-/** The next to send, in the order they were entered: none refused, none waiting. */
-export const nextDue = (queue: readonly QueuedExpense[], now: number) => queue.find((expense) => expense.refused === undefined && expense.nextTryAt <= now);
+/** The next to send, in the order they were entered: none refused, none waiting, none whose photo is lost. */
+export const nextDue = (queue: readonly QueuedExpense[], now: number) =>
+  queue.find((expense) => expense.refused === undefined && !expense.photoLost && expense.nextTryAt <= now);
 
 /** Waiting to leave: not refused. */
 export const waiting = (queue: readonly QueuedExpense[]) => queue.filter((expense) => expense.refused === undefined);
@@ -108,11 +116,15 @@ export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
  * sent again later; a 401 — kept for the same account; any other refusal — said
- * on the row, and not sent again.
+ * on the row, and not sent again. An error of the app itself would fail the
+ * same way each time: tried `LOCAL_ERROR_TRIES` times, then said.
  */
-export function outcomeOf(error: unknown): Outcome {
-  if (error instanceof NetworkError || !(error instanceof ApiError)) {
+export function outcomeOf(error: unknown, attempts: number): Outcome {
+  if (error instanceof NetworkError) {
     return { kind: 'retry' };
+  }
+  if (!(error instanceof ApiError)) {
+    return attempts + 1 >= LOCAL_ERROR_TRIES ? { kind: 'refused', reason: 'expense.errors.app' } : { kind: 'retry' };
   }
   if (error.status >= 500 || error.status === 408 || error.status === 429) {
     return { kind: 'retry' };

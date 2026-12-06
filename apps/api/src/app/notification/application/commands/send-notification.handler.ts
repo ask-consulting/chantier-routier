@@ -11,6 +11,7 @@ import {
   UnaddressableRecipientException,
 } from '../../domain/exceptions/notification.exceptions';
 import { SendNotificationCommand } from './send-notification.command';
+import { reportError } from '@shared/error-tracking';
 
 /**
  * The use case. Look up the template, fill it, hand it to the channel.
@@ -75,6 +76,7 @@ export class SendNotificationHandler {
         `Failed to send ${command.subject} over ${command.channel} (${command.locale}): ` +
           (error instanceof Error ? error.message : String(error)),
       );
+      reportError(error, 'notification');
     });
   }
 }

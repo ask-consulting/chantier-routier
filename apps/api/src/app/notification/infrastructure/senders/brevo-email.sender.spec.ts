@@ -76,17 +76,13 @@ describe('BrevoEmailSender', () => {
     expect(payload.textContent).toBe('مرحبا أمينة،');
   });
 
-  it('fails loudly when Brevo refuses, quoting its diagnosis and not our key', async () => {
+  it('fails loudly when Brevo refuses, with its status only — never its body, which may quote the message, nor our key', async () => {
     fetchMock.mockResolvedValue(
-      respond(400, '{"code":"invalid_parameter","message":"sender not verified"}'),
+      respond(400, '{"code":"invalid_parameter","message":"recipient amel@b.tn is not valid"}'),
     );
 
-    await expect(new BrevoEmailSender(CONFIG).send(MESSAGE)).rejects.toThrow(
-      /HTTP 400.*sender not verified/s,
-    );
-    await expect(new BrevoEmailSender(CONFIG).send(MESSAGE)).rejects.not.toThrow(
-      /xkeysib-secret/,
-    );
+    await expect(new BrevoEmailSender(CONFIG).send(MESSAGE)).rejects.toThrow(/^Brevo refused the message \(HTTP 400\)$/);
+    await expect(new BrevoEmailSender(CONFIG).send(MESSAGE)).rejects.not.toThrow(/amel@b\.tn|xkeysib-secret/);
   });
 
   it('still reports the status when the error body cannot be read', async () => {

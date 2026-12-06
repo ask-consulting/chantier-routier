@@ -9,6 +9,8 @@ interface CanProps {
   children: React.ReactNode;
   /** Shown instead when the capability is missing. Nothing, by default. */
   fallback?: React.ReactNode;
+  /** Held on this worksite, not merely somewhere. */
+  worksiteId?: string;
 }
 
 /**
@@ -25,9 +27,9 @@ interface CanProps {
  * Hiding, not disabling: a disabled button invites a support call about a thing
  * the person will never be allowed to do.
  */
-export function Can({ permission, children, fallback = null }: CanProps) {
+export function Can({ permission, children, fallback = null, worksiteId }: CanProps) {
   const permissions = Array.isArray(permission) ? permission : [permission as Permission];
-  const allowed = useEveryPermission(permissions);
+  const allowed = useEveryPermission(permissions, worksiteId);
 
   return <>{allowed ? children : fallback}</>;
 }

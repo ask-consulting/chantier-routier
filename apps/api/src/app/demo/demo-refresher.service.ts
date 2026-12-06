@@ -4,6 +4,7 @@ import { DEMO_ORGANIZATION_ID } from '@chantia/shared';
 import { DemoConfig } from '@config/demo.config';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import { refreshDemo } from '../../scripts/seed/demo-seeder';
+import { describeError, reportError } from '@shared/error-tracking';
 
 /** Older than this, the demonstration is written again: dates move with the days. */
 export const DEMO_MAX_AGE_MS = 20 * 60 * 60 * 1000;
@@ -67,7 +68,8 @@ export class DemoRefresher implements OnApplicationBootstrap, OnApplicationShutd
       this.logger.log('Demonstration written again.');
     } catch (error) {
       // The demo is a convenience: its failure must never take the API down.
-      this.logger.error(`Could not refresh the demonstration: ${String(error)}`);
+      this.logger.error(`Could not refresh the demonstration: ${describeError(error)}`);
+      reportError(error, 'demo-refresh');
     }
   }
 }
