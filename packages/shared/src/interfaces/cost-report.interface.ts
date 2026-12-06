@@ -27,11 +27,14 @@ import type { Translations } from './equipment.interface';
 
 /** What was not entered, and makes the figures short — counts, never amounts. */
 export interface IFigureGaps {
-  /** Days of the roll call not validated yet. */
+  /**
+   * Dates of the roll call with a day not validated yet: a date of twelve
+   * workers left unvalidated is one date to validate — what the foreman does.
+   */
   unvalidatedDays: number;
-  /** Days worked on no task: counted to the worksite, on the « unassigned » line. */
+  /** Worker-days worked on no task — one per worker and date: counted to the worksite, on the « unassigned » line. */
   unassignedDays: number;
-  /** Expenses on no task, or on a task since removed. */
+  /** Expenses not cancelled, on no task. A task with expenses cannot be removed (`onDelete: Restrict`). */
   unassignedExpenses: number;
 }
 
