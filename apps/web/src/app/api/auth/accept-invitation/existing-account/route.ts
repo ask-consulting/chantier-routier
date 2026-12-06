@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { refuseCrossSite } from '@/shared/api/same-origin';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { setRefreshToken } from '@/shared/api/session-cookie';
 
@@ -8,6 +9,11 @@ import { setRefreshToken } from '@/shared/api/session-cookie';
  * language stays the person's own: their account elsewhere already set it.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  // Another site's form must not sign this browser in to an account of its choosing.
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const payload = (await request.json()) as { token: string; email: string; password: string };
 
   try {

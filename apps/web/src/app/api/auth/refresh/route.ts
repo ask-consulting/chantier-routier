@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { refuseCrossSite } from '@/shared/api/same-origin';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { clearRefreshToken, readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
 
@@ -13,7 +14,11 @@ import { clearRefreshToken, readRefreshToken, setRefreshToken } from '@/shared/a
  * API has rejected is only going to fail again, and keeping it would make every
  * page load carry a doomed round-trip.
  */
-export async function POST(): Promise<NextResponse> {
+export async function POST(request: Request): Promise<NextResponse> {
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const refreshToken = await readRefreshToken();
   if (!refreshToken) {
     return NextResponse.json({ message: 'Aucune session', statusCode: 401 }, { status: 401 });
