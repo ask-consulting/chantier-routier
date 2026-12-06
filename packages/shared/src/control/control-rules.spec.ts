@@ -38,7 +38,7 @@ describe('isControlCheckBody', () => {
 
   it('wants a comment that says something on a refused check', () => {
     expect(isControlCheckBody(body({ result: ControlResult.REFUSED }))).toBe(false);
-    expect(isControlCheckBody(body({ result: ControlResult.REFUSED, comment: ' ​ ' }))).toBe(false);
+    expect(isControlCheckBody(body({ result: ControlResult.REFUSED, comment: ' \u200B ' }))).toBe(false);
     expect(isControlCheckBody(body({ result: ControlResult.REFUSED, comment: 'Compactage insuffisant' }))).toBe(true);
   });
 
