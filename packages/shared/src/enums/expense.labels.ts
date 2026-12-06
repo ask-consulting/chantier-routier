@@ -16,7 +16,7 @@ export const EXPENSE_TYPE_LABELS: Record<ExpenseType, Record<Locale, string>> = 
 
 /** Where the money came from. */
 export const EXPENSE_PAID_FROM_LABELS: Record<ExpensePaidFrom, Record<Locale, string>> = {
-  [ExpensePaidFrom.WORKSITE_CASH]: { fr: 'Caisse du chantier', ar: 'صندوق الحضيرة' },
+  [ExpensePaidFrom.WORKSITE_CASH]: { fr: 'Caisse du chantier', ar: 'صندوق الورشة' },
   [ExpensePaidFrom.COMPANY]: { fr: 'L’entreprise', ar: 'الشركة' },
   [ExpensePaidFrom.OWN_POCKET]: { fr: 'De ma poche', ar: 'من جيبي' },
 };
