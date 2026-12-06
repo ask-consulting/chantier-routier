@@ -61,22 +61,12 @@ export class BrevoEmailSender implements ChannelSenderPort {
     });
 
     if (!response.ok) {
-      // The body carries Brevo's own diagnosis ("sender not verified", "daily
-      // limit reached") and is the only place it appears, so it goes into the
-      // error. It is *their* error text, never our request — the API key must
-      // not end up in a log line.
-      throw new Error(`Brevo refused the message (HTTP ${response.status}): ${await safeBody(response)}`);
+      // The status only: Brevo's body may quote the recipient or the message,
+      // and an error never carries data (`docs/18-suivi-des-erreurs.md`). Its
+      // diagnosis is read in Brevo's own logs.
+      throw new Error(`Brevo refused the message (HTTP ${response.status})`);
     }
 
     this.logger.log(`Email sent to ${message.recipient.email} via Brevo`);
-  }
-}
-
-/** A failed send must report the HTTP status even when the body is unreadable. */
-async function safeBody(response: Response): Promise<string> {
-  try {
-    return (await response.text()).slice(0, 500);
-  } catch {
-    return '<unreadable body>';
   }
 }

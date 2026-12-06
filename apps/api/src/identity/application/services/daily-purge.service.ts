@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/comm
 import { Cron } from '@nestjs/schedule';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT, RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
+import { reportError } from '@shared/error-tracking';
 
 /** The cron job's name, as the scheduler registers it. */
 export const DAILY_PURGE_JOB = 'daily-purge';
@@ -49,6 +50,7 @@ export class DailyPurge implements OnApplicationBootstrap {
     } catch (error) {
       // Tomorrow's run tries again; a failure here must not take the API down.
       this.logger.error(`Daily purge failed (${what}): ${error instanceof Error ? error.message : 'unknown error'}`);
+      reportError(error, 'daily-purge');
     }
   }
 }
