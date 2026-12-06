@@ -104,6 +104,12 @@ export interface IDelivery {
 }
 
 export interface ICreateDelivery {
+  /**
+   * Chosen by the client, once per delivery, and sent again with every retry:
+   * the same key and the same content give back the delivery already recorded
+   * (200), never a second one. The same key with other content: 409.
+   */
+  clientId?: string | null;
   /** `YYYY-MM-DD`. */
   deliveredOn: string;
   noteNumber?: string | null;
