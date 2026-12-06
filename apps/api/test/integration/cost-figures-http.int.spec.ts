@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CostPost, FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
+import { CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
@@ -19,6 +19,7 @@ import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSI
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { harness } from './harness';
@@ -161,8 +162,10 @@ describe('the figures of a worksite, through HTTP', () => {
       return token(account.id, UserRole.WORKER);
     };
     return {
+      organizationId,
       first,
       second,
+      token,
       gravelId: gravel.id,
       admin: await token(userId, UserRole.ADMIN),
       reader: await holding(1, []),
@@ -263,6 +266,82 @@ describe('the figures of a worksite, through HTTP', () => {
       expect((await get(c.treasurer, c.second.id, 'finances')).statusCode).toBe(404);
       const theirs = await aCompany();
       expect((await get(c.admin, theirs.first.id, 'finances')).statusCode).toBe(404);
+    });
+
+    it('refuses budget:read held on another worksite only: 403 on this one', async () => {
+      const c = await aCompany();
+      const { accounts } = { accounts: await h.base.user.findMany({ where: { organizationId: c.organizationId, role: UserRole.WORKER }, take: 1 }) };
+      const account = accounts[0]!;
+      const profile = (permissions: Permission[]) =>
+        h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      // Reads worksite A; holds the money of worksite B alone.
+      for (const [permissions, worksiteId] of [
+        [[Permission.WORKSITE_READ], c.first.id],
+        [[Permission.WORKSITE_READ, Permission.BUDGET_READ], c.second.id],
+      ] as const) {
+        await h.base.userAccess.create({
+          data: {
+            organizationId: c.organizationId,
+            userId: account.id,
+            profileId: (await profile([...permissions])).id,
+            allWorksites: false,
+            worksites: { create: [{ organizationId: c.organizationId, worksiteId }] },
+          },
+        });
+      }
+      h.access.changed();
+      const token = await c.token(account.id, UserRole.WORKER);
+      expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+      expect((await get(token, c.second.id, 'finances')).statusCode).toBe(200);
+    });
+
+    it('refuses an outside party whose recorded profile holds budget:read — 403', async () => {
+      const c = await aCompany();
+      const outside = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({
+            id: randomUUID(),
+            organizationId: c.organizationId,
+            email: `${randomUUID().slice(0, 8)}@ext.int.test`,
+            passwordHash: 'scrypt$test',
+            firstName: 'Maître',
+            lastName: 'Ouvrage',
+            role: UserRole.WORKER,
+            active: true,
+            joinedAt: new Date(),
+            externalRole: ExternalRole.OWNER,
+          }),
+        ),
+      );
+      const profile = await h.base.accessProfile.create({
+        data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] },
+      });
+      // Named on this worksite: an outside party is never on « every worksite ».
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+      });
+      h.access.changed();
+      const token = await c.token(outside.id, UserRole.WORKER);
+      // It reads the worksite — so the refusal is the money's, not the scope's.
+      expect((await get(token, c.first.id)).statusCode).toBe(200);
+      expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+    });
+
+    it('answers a worksite unknown, out of scope, or another company’s with the same 404', async () => {
+      const mine = await aCompany();
+      const theirs = await aCompany();
+      const missing = randomUUID();
+      const nothing = await get(mine.treasurer, missing, 'finances');
+      expect(nothing.statusCode).toBe(404);
+      for (const [token, id] of [
+        [mine.admin, theirs.first.id],
+        [mine.treasurer, mine.second.id],
+      ] as const) {
+        const seen = await get(token, id, 'finances');
+        expect(seen.statusCode).toBe(404);
+        expect(seen.body.replace(id, '<id>')).toBe(nothing.body.replace(missing, '<id>'));
+      }
     });
 
     it('keeps the money out of the figures for the same caller', async () => {
