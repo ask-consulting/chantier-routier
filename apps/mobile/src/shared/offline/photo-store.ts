@@ -30,11 +30,20 @@ function accountDirectory(accountId: string): Directory {
   return new Directory(rootDirectory(), accountId);
 }
 
-function photoFile(accountId: string, key: string): File {
+/**
+ * Each queue its own shelf, in the account's folder: a delivery's photo is
+ * named by its key, an expense's receipt `expenses-<key>` — never a delivery's
+ * key, which is a UUID. A queue tidying its photos only touches its shelf.
+ */
+export type PhotoShelf = 'deliveries' | 'expenses';
+const nameOf = (key: string, shelf: PhotoShelf) => (shelf === 'deliveries' ? key : `${shelf}-${key}`);
+const onShelf = (name: string, shelf: PhotoShelf) => (shelf === 'deliveries' ? !name.startsWith('expenses-') : name.startsWith(`${shelf}-`));
+
+function photoFile(accountId: string, key: string, shelf: PhotoShelf = 'deliveries'): File {
   if (!SAFE.test(key)) {
     throw new Error('Not a reception key');
   }
-  return new File(accountDirectory(accountId), `${key}.jpg`);
+  return new File(accountDirectory(accountId), `${nameOf(key, shelf)}.jpg`);
 }
 
 /**
@@ -42,9 +51,9 @@ function photoFile(accountId: string, key: string): File {
  * reception's key: no copy of the note stays where signing out would not
  * reach it.
  */
-export async function keepPhoto(accountId: string, key: string, uri: string): Promise<void> {
+export async function keepPhoto(accountId: string, key: string, uri: string, shelf: PhotoShelf = 'deliveries'): Promise<void> {
   accountDirectory(accountId).create({ intermediates: true, idempotent: true });
-  const target = photoFile(accountId, key);
+  const target = photoFile(accountId, key, shelf);
   if (target.exists) {
     target.delete();
   }
@@ -52,22 +61,22 @@ export async function keepPhoto(accountId: string, key: string, uri: string): Pr
 }
 
 /** Whether the reception's photo is still on the phone. */
-export function hasPhoto(accountId: string, key: string): boolean {
+export function hasPhoto(accountId: string, key: string, shelf: PhotoShelf = 'deliveries'): boolean {
   try {
-    return photoFile(accountId, key).exists;
+    return photoFile(accountId, key, shelf).exists;
   } catch {
     return false;
   }
 }
 
 /** Where the photo is, to be sent or shown. */
-export function photoUri(accountId: string, key: string): string {
-  return photoFile(accountId, key).uri;
+export function photoUri(accountId: string, key: string, shelf: PhotoShelf = 'deliveries'): string {
+  return photoFile(accountId, key, shelf).uri;
 }
 
-export function forgetPhoto(accountId: string, key: string): void {
+export function forgetPhoto(accountId: string, key: string, shelf: PhotoShelf = 'deliveries'): void {
   try {
-    const file = photoFile(accountId, key);
+    const file = photoFile(accountId, key, shelf);
     if (file.exists) {
       file.delete();
     }
@@ -92,7 +101,7 @@ export function forgetAccountPhotos(accountId: string): void {
  * The account's photos no reception waits for any more — the queue's own
  * record of them lost, or past seven days. Returns the keys of those gone.
  */
-export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>): string[] {
+export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>, shelf: PhotoShelf = 'deliveries'): string[] {
   const gone: string[] = [];
   try {
     const directory = accountDirectory(accountId);
@@ -100,7 +109,11 @@ export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>)
       return gone;
     }
     for (const entry of directory.list()) {
-      const key = entry.name.replace(/\.jpg$/, '');
+      const name = entry.name.replace(/\.jpg$/, '');
+      if (!onShelf(name, shelf)) {
+        continue;
+      }
+      const key = shelf === 'deliveries' ? name : name.slice(shelf.length + 1);
       if (!(entry instanceof File) || !keys.has(key)) {
         entry.delete();
         gone.push(key);
