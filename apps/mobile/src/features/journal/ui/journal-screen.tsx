@@ -1,5 +1,6 @@
 import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { dayOf } from '@/features/expenses/model/expense';
@@ -135,6 +136,9 @@ export function JournalScreen() {
       <Button variant="primary" onPress={() => void keep()} disabled={!ready}>
         {t('journal.submit')}
       </Button>
+      {worksiteId && allows(Permission.JOURNAL_READ, worksiteId) && (
+        <Button onPress={() => router.push({ pathname: '/journal-day', params: { worksiteId } })}>{t('journal.dayPage')}</Button>
+      )}
     </Screen>
   );
 }
