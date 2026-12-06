@@ -57,31 +57,33 @@ export class SessionIssuer {
       replacing?: RefreshToken;
     } = {},
   ): Promise<IssuedSession> {
+    // One device, one session: a refresh and a switch carry it on, a sign-in
+    // starts one — named after its first token.
+    const id = randomUUID();
+    const sessionId = (options.rotating ?? options.replacing)?.sessionId ?? id;
     const accessToken = await this.tokenIssuer.issueAccessToken({
       sub: user.id,
       org: user.organizationId,
       role: user.role,
       email: user.email,
+      sid: sessionId,
     });
 
     const refreshToken = this.tokenIssuer.issueRefreshToken();
     const next = RefreshToken.issue({
-      id: randomUUID(),
+      id,
+      sessionId,
       userId: user.id,
       tokenHash: refreshToken.tokenHash,
       expiresAt: refreshToken.expiresAt,
       userAgent: options.userAgent ?? null,
     });
-    const stored = options.replacing
-      ? await this.refreshTokens.replace(options.replacing, next)
-      : await this.refreshTokens.save(next);
-
-    // Revoked only after the replacement is persisted: if this write fails the
-    // client still holds a working token, which is far better than a client
-    // stranded with two dead ones.
-    if (options.rotating) {
-      await this.refreshTokens.save(options.rotating.revoke(stored.id));
-    }
+    // A rotation and a switch alike: the new token stored and the old one
+    // revoked together, the old one only if it still stands at that instant.
+    // A session revoked meanwhile (« Mes appareils », a sign-out) is not
+    // carried on by a refresh that was already under way.
+    const previous = options.replacing ?? options.rotating;
+    await (previous ? this.refreshTokens.replace(previous, next) : this.refreshTokens.save(next));
 
     const organization = await this.organizations.findById(user.organizationId);
 
