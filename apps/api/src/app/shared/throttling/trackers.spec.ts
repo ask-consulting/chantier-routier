@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UserRole } from '@chantia/shared';
 import { AUTH_USER_KEY } from '../auth/authenticated-user';
-import { ThrottledRequest, resolveClientIp, resolveCredentialSubject, resolveInvitationSubject } from './trackers';
+import { ThrottledRequest, normalizeAddress, resolveClientIp, resolveCredentialSubject, resolveInvitationSubject } from './trackers';
 
 /**
  * Rate limiting is only worth what its tracker is worth: bucket on a value the
@@ -65,6 +65,66 @@ describe('resolveClientIp', () => {
     const req: ThrottledRequest = { headers: {} };
 
     expect(resolveClientIp(req, 0)).toBe('unknown');
+  });
+});
+
+describe('the address the web server relays', () => {
+  const CURRENT = 'current-secret-for-the-tests-only';
+  const PREVIOUS = 'previous-secret-for-the-tests-only';
+  const SECRETS = [CURRENT, PREVIOUS];
+  const BROWSER = '198.51.100.23';
+  const relayed = (secret: unknown, address: unknown = BROWSER) =>
+    aRequest({ headers: { 'x-chantia-bff': secret, 'x-chantia-client-ip': address } as ThrottledRequest['headers'] });
+
+  it('is believed with the current secret, and with the previous one during a rotation', () => {
+    expect(resolveClientIp(relayed(CURRENT), 0, SECRETS)).toBe(BROWSER);
+    expect(resolveClientIp(relayed(PREVIOUS), 0, SECRETS)).toBe(BROWSER);
+  });
+
+  it('is ignored with a wrong secret, a longer or shorter one, an empty one, or a repeated header', () => {
+    for (const secret of ['wrong', `${CURRENT}x`, CURRENT.slice(0, -1), '', [CURRENT, CURRENT], undefined]) {
+      expect(resolveClientIp(relayed(secret), 0, SECRETS)).toBe(PEER);
+    }
+  });
+
+  it('is ignored when the API has no secret at all — the current rule stands', () => {
+    expect(resolveClientIp(relayed(CURRENT), 0, [])).toBe(PEER);
+    expect(resolveClientIp(relayed(''), 0, [])).toBe(PEER);
+  });
+
+  it('is ignored when it is no address, repeated, or too long — and the current rule stands', () => {
+    for (const address of ['not-an-ip', '999.1.1.1', '', [BROWSER, BROWSER], `${'1'.repeat(40)}.1.1.1`, '1.2.3.4, 5.6.7.8']) {
+      expect(resolveClientIp(relayed(CURRENT, address), 0, SECRETS)).toBe(PEER);
+    }
+  });
+
+  it('counts two browsers behind the same web server apart', () => {
+    expect(resolveClientIp(relayed(CURRENT, '198.51.100.1'), 0, SECRETS)).not.toBe(resolveClientIp(relayed(CURRENT, '198.51.100.2'), 0, SECRETS));
+  });
+});
+
+describe('normalizeAddress', () => {
+  it('keeps an IPv4 address, and brings an IPv4-mapped IPv6 one back to it', () => {
+    expect(normalizeAddress('203.0.113.7')).toBe('203.0.113.7');
+    expect(normalizeAddress('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(normalizeAddress('::FFFF:cb00:7107')).toBe('203.0.113.7');
+    expect(normalizeAddress('0:0:0:0:0:ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(normalizeAddress('::ffff:203.0.113.7%eth0')).toBe('203.0.113.7');
+  });
+
+  it('reduces an IPv6 address to its /64, written one way, and drops the zone', () => {
+    const one = normalizeAddress('2001:db8:aa:1::1');
+    expect(one).toBe('2001:db8:aa:1::/64');
+    expect(normalizeAddress('2001:0DB8:00aa:0001:ffff:ffff:ffff:ffff')).toBe(one);
+    expect(normalizeAddress('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(normalizeAddress('2001:db8:aa:2::1')).not.toBe(one);
+    expect(normalizeAddress('::1')).toBe('0:0:0:0::/64');
+  });
+
+  it('is null for what is no address', () => {
+    for (const raw of ['', 'localhost', '1.2.3', '2001:db8::g', '1.2.3.4/24']) {
+      expect(normalizeAddress(raw)).toBeNull();
+    }
   });
 });
 

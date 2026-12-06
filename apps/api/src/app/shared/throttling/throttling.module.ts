@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ExecutionContext, Module } from '@nestjs/common';
+import { ExecutionContext, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ThrottlerModule, seconds } from '@nestjs/throttler';
 import { ThrottlingConfig } from '@config/throttling.config';
@@ -62,6 +62,12 @@ function requestOf(context: ExecutionContext): ThrottledRequest {
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const config = configService.getOrThrow<ThrottlingConfig>('throttling');
+        if (config.bffSecrets.length === 0) {
+          // Not an error: the API stands alone in development and in tests.
+          new Logger('Throttling').warn(
+            'BFF_SHARED_SECRET is not set: calls made by the web server count against its own address',
+          );
+        }
         return {
           // Names neither the limit that was hit nor whether the account exists:
           // a 429 that answers differently per email is an enumeration oracle.
@@ -73,7 +79,7 @@ function requestOf(context: ExecutionContext): ThrottledRequest {
               ttl: seconds(config.ipTtl),
               blockDuration: seconds(config.blockDuration),
               getTracker: (req: Record<string, unknown>): string =>
-                resolveClientIp(asThrottledRequest(req), config.trustedProxyHops),
+                resolveClientIp(asThrottledRequest(req), config.trustedProxyHops, config.bffSecrets),
               generateKey: bucketKey,
             },
             {
