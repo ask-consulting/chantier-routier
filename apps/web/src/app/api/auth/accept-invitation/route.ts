@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { setRefreshToken } from '@/shared/api/session-cookie';
@@ -11,6 +12,11 @@ import { setRefreshToken } from '@/shared/api/session-cookie';
  * again.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  // Another site's form must not sign this browser in to an account of its choosing.
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const payload = (await request.json()) as { token: string; password: string };
 
   try {

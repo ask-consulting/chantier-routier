@@ -208,9 +208,9 @@ describe('authFetch', () => {
     expect(authMock.history.post).toHaveLength(1);
   });
 
-  it('sends no body when there is nothing to send', async () => {
+  it('sends an empty JSON object when there is nothing to send — a body keeps the Content-Type the session routes ask for', async () => {
     authMock.onPost('/refresh').reply((config) => {
-      expect(config.data).toBeUndefined();
+      expect(config.data).toBe('{}');
       return [200, { ok: true }];
     });
 

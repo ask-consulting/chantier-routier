@@ -88,6 +88,13 @@ export const EXPENSE_ERRORS = {
   invalid: 'form.errors.invalid',
   /** 409: this clientId already names another entry; do not take it as recorded. */
   clientIdTaken: 'expenses.errors.clientIdTaken',
+  /**
+   * 409, field `receiptFileId`: this receipt — one the caller sent, checked
+   * first — is already an expense's, cancelled ones included: the expense
+   * looks recorded already. A receipt that is not the caller's, of another
+   * worksite, or not a receipt stays a 400 `invalid`.
+   */
+  receiptTaken: 'expenses.errors.receiptTaken',
   /** 409: already cancelled. */
   alreadyCancelled: 'expenses.errors.alreadyCancelled',
   /** 409 on a planning delete: expenses, even cancelled, are booked on its tasks. */

@@ -172,7 +172,9 @@ export async function authFetch<T>(
   const response = await authClient.request<T>({
     url: path,
     method: 'POST',
-    data: body,
+    // Always a JSON body, if only `{}`: without one the browser's XHR drops
+    // the Content-Type, and the session routes answer only JSON calls.
+    data: body ?? {},
     signal: options.signal,
     // Always announced, unlike `apiFetch`: these are our own Next route
     // handlers, not Fastify, and they don't reject an empty JSON body.
