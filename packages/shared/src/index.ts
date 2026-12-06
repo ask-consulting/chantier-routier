@@ -67,6 +67,7 @@ export * from './planning/materials';
 
 // The daily roll call: which task a day is costed on, and when it is locked
 export * from './attendance/attendance';
+export * from './attendance/attendance-month';
 
 // Pay: the rate in force on a day, and what a day costs at it
 export * from './pay/rates';
@@ -96,3 +97,4 @@ export * from './measurement/measurement-rules';
 export * from './equipment/equipment-costs';
 export * from './equipment/assignment-rules';
 export * from './http/api-error';
+export * from './i18n/messages';
