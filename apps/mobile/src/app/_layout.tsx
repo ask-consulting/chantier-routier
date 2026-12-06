@@ -105,7 +105,7 @@ function Screens() {
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
-          <Stack.Screen name="invitation" options={{ title: 'Invitation', headerBackTitle: 'Retour' }} />
+          <Stack.Screen name="invitation" options={{ title: t('screens.invitation'), headerBackTitle: t('screens.back') }} />
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

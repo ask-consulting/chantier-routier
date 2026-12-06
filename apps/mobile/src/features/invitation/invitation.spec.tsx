@@ -5,8 +5,10 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { currentAccessToken } from '@/shared/api/session';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { invitationError } from './model/invitation-errors';
+import { Locale , ApiError } from '@chantia/shared';
+import { translate } from '@/shared/i18n/i18n';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { InvitationScreen } from './ui/invitation-screen';
-import { ApiError } from '@chantia/shared';
 import { resetMocks, router } from '@/test/mocks';
 
 jest.mock('expo-linking', () => ({ useURL: () => null }));
@@ -48,7 +50,9 @@ function Probe() {
 async function open(url: string = LINK) {
   await render(
     <SessionProvider>
-      <InvitationScreen url={url} />
+      <I18nProvider accountLocale={null} known>
+        <InvitationScreen url={url} />
+      </I18nProvider>
       <Probe />
     </SessionProvider>,
   );
@@ -170,11 +174,16 @@ describe('accepting an invitation on the phone (PR4)', () => {
 
   it('words each refusal, never with what was typed', () => {
     const field = (code: string) => new ApiError(401, 'Mot-De-Passe-42!', [{ field: 'code', code, message: '' }]);
-    expect(invitationError(field('invitation.errors.tooManyCodeTries'), 'new')).toMatch(/Trop d’essais/);
-    expect(invitationError(new ApiError(429, 'x'), 'new')).toMatch(/Trop de demandes/);
-    expect(invitationError(new ApiError(403, 'x'), 'existing')).toMatch(/désactivé/);
-    expect(invitationError(new ApiError(401, 'x'), 'existing')).toMatch(/Mot de passe incorrect/);
-    expect(invitationError(new ApiError(400, 'x', [{ field: 'password', code: 'form.errors.password.minLength', message: '' }]), 'new')).toMatch(/règles/);
-    expect(invitationError(new Error('Mot-De-Passe-42!'), 'new')).not.toContain('Mot-De-Passe-42!');
+    const said = (error: unknown, way: 'new' | 'existing') => translate(Locale.FRENCH, invitationError(error, way));
+    expect(said(field('invitation.errors.tooManyCodeTries'), 'new')).toMatch(/Trop d’essais/);
+    expect(said(new ApiError(429, 'x'), 'new')).toMatch(/Trop de demandes/);
+    expect(said(new ApiError(403, 'x'), 'existing')).toMatch(/désactivé/);
+    expect(said(new ApiError(401, 'x'), 'existing')).toMatch(/Mot de passe incorrect/);
+    expect(said(new ApiError(400, 'x', [{ field: 'password', code: 'form.errors.password.minLength', message: '' }]), 'new')).toMatch(/règles/);
+    expect(said(new Error('Mot-De-Passe-42!'), 'new')).not.toContain('Mot-De-Passe-42!');
+    // Each a key both languages have: never shown as the key itself.
+    for (const error of [field('invitation.errors.code'), new ApiError(410, 'x'), new Error('x')]) {
+      expect(translate(Locale.ARABIC, invitationError(error, 'new'))).not.toMatch(/^invitation\./);
+    }
   });
 });
