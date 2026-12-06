@@ -1,4 +1,10 @@
-import type { IAttendanceDay, IRateChange, IRecordAttendance, IWorker } from '@chantia/shared';
+import type {
+  IAttendanceDay,
+  IRateChange,
+  IRecordAttendance,
+  IWorker,
+  IWorkerAttendanceMonth,
+} from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -37,4 +43,11 @@ export function fetchWorker(id: string): Promise<IWorker> {
 /** Every rate the worker has had — file, worksites, tasks — latest first. */
 export function fetchRateHistory(workerId: string): Promise<IRateChange[]> {
   return apiFetch<IRateChange[]>(`/workers/${workerId}/rate-history`);
+}
+
+/** A worker's month on one worksite: the days recorded, and — to those who see pay — what they come to. */
+export function fetchWorkerMonth(worksiteId: string, workerId: string, month: string): Promise<IWorkerAttendanceMonth> {
+  return apiFetch<IWorkerAttendanceMonth>(
+    `/worksites/${encodeURIComponent(worksiteId)}/workers/${encodeURIComponent(workerId)}/attendance?month=${encodeURIComponent(month)}`,
+  );
 }
