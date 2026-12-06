@@ -32,6 +32,18 @@ describe('monthDays', () => {
     expect(month.extraHours).toBe(2 + 1);
   });
 
+  it('counts every kind of day as dates: one date on two tasks is one day, whatever is counted', () => {
+    const month = monthDays([
+      day({ taskId: 't-1', payMode: PayMode.TASK, rate: null }),
+      day({ taskId: 't-2', payMode: PayMode.TASK, rate: null }),
+      day({ date: '2026-12-02', taskId: 't-1', validated: false }),
+      day({ date: '2026-12-02', taskId: 't-2', validated: false }),
+      day({ date: '2026-12-03', taskId: 't-1', rate: null }),
+      day({ date: '2026-12-03', taskId: 't-2', rate: null }),
+    ]);
+    expect([month.presentDays, month.daysByTask, month.unvalidatedDays, month.unratedDays]).toEqual([2, 1, 1, 1]);
+  });
+
   it('counts a day by the task, paid with its task; and a day with no rate, short', () => {
     const month = monthDays([day({ payMode: PayMode.TASK, rate: null }), day({ date: '2026-12-02', rate: null })]);
     expect(month.gross).toBe(0);
@@ -69,6 +81,19 @@ describe('lumpSumShares', () => {
     for (const amount of [1, 7, 999_999, 1_234_567]) {
       const claims = Array.from({ length: 13 }, (_, at) => ({ workerId: `w${at}`, days: (at % 5) + 1 }));
       expect(lumpSumShares(amount, claims).reduce((sum, share) => sum + share.amount, 0)).toBe(amount);
+    }
+  });
+
+  it('counts in whole numbers: 1 000 over three single days, and a large amount, give exact shares to the right workers', () => {
+    expect(lumpSumShares(1_000, [{ workerId: 'a', days: 1 }, { workerId: 'b', days: 1 }, { workerId: 'c', days: 1 }])).toEqual([
+      { workerId: 'a', amount: 334 },
+      { workerId: 'b', amount: 333 },
+      { workerId: 'c', amount: 333 },
+    ]);
+    const large = lumpSumShares(987_654_321_001, [{ workerId: 'a', days: 7 }, { workerId: 'b', days: 11 }, { workerId: 'c', days: 13 }]);
+    expect(large.reduce((sum, share) => sum + share.amount, 0)).toBe(987_654_321_001);
+    for (const share of large) {
+      expect(Number.isInteger(share.amount)).toBe(true);
     }
   });
 

@@ -17,7 +17,10 @@ export interface PayrollDay extends PaidDay {
   validated: boolean;
 }
 
-/** What a month of roll call gives a worker — on validated days only; the others are counted, not paid. */
+/**
+ * What a month of roll call gives a worker — on validated days only; the
+ * others are counted, not paid. Every count of days is a count of dates.
+ */
 export interface MonthDays {
   /** Distinct dates present, validated. */
   presentDays: number;
@@ -26,11 +29,11 @@ export interface MonthDays {
   extraHours: number;
   /** By the hour and the day, at the frozen rates. A day by the task counts nothing here. */
   gross: number;
-  /** Days present by the task: their lump sum is due when the task is validated. */
+  /** Dates with a day by the task: their lump sum is due when the task is validated. */
   daysByTask: number;
-  /** Days present not validated yet: not paid until they are. */
+  /** Dates with a day present not validated yet: not paid until it is. */
   unvalidatedDays: number;
-  /** Days present, validated, at no rate: counted 0 (docs/21, question 10). */
+  /** Dates with a day validated at no rate: counted 0 (docs/21, question 10). */
   unratedDays: number;
 }
 
@@ -42,6 +45,8 @@ export interface MonthDays {
 export function monthDays(days: readonly PayrollDay[], normalDayHours: number = HOURS_PER_DAY): MonthDays {
   const present = days.filter((day) => day.present);
   const paid = present.filter((day) => day.validated);
+  // Days are dates, everywhere: two lines on one date — two tasks, two worksites — make one day.
+  const datesWhere = (lines: readonly PayrollDay[]) => new Set(lines.map((day) => day.date)).size;
   const hoursByDate = new Map<string, number>();
   for (const day of paid) {
     hoursByDate.set(day.date, (hoursByDate.get(day.date) ?? 0) + day.hours);
@@ -55,10 +60,10 @@ export function monthDays(days: readonly PayrollDay[], normalDayHours: number = 
     hours: paid.reduce((total, day) => total + day.hours, 0),
     extraHours,
     gross: paid.reduce((total, day) => total + dayCost(day), 0),
-    daysByTask: paid.filter((day) => day.payMode === PayMode.TASK).length,
-    unvalidatedDays: present.length - paid.length,
+    daysByTask: datesWhere(paid.filter((day) => day.payMode === PayMode.TASK)),
+    unvalidatedDays: datesWhere(present.filter((day) => !day.validated)),
     // A day by the task has no daily rate: its lump sum comes with the task. Any other day without one is short.
-    unratedDays: paid.filter((day) => day.payMode !== PayMode.TASK && day.rate === null).length,
+    unratedDays: datesWhere(paid.filter((day) => day.payMode !== PayMode.TASK && day.rate === null)),
   };
 }
 
@@ -73,6 +78,8 @@ export interface LumpSumClaim {
  * question 3), by the largest remainder: the shares, whole millimes, add up
  * to the lump sum exactly. Ties go to the order given — the API gives them in
  * a stable order. No day pointed on the task: nobody to pay, nothing split.
+ * Amounts and days are whole: `amount × days` stays a safe integer far past
+ * any lump sum.
  */
 export function lumpSumShares(amount: number, claims: readonly LumpSumClaim[]): { workerId: string; amount: number }[] {
   const counted = claims.filter((claim) => claim.days > 0);
@@ -80,10 +87,11 @@ export function lumpSumShares(amount: number, claims: readonly LumpSumClaim[]): 
   if (total === 0 || amount <= 0) {
     return [];
   }
-  const exact = counted.map((claim) => (amount * claim.days) / total);
-  const shares = exact.map(Math.floor);
+  // In whole numbers throughout: a float may give 0.9999…, floored to 0, and the millime would go to the wrong worker.
+  const products = counted.map((claim) => amount * claim.days);
+  const shares = products.map((product) => (product - (product % total)) / total);
   let left = amount - shares.reduce((sum, share) => sum + share, 0);
-  const byRemainder = exact.map((value, at) => ({ at, remainder: value - Math.floor(value) })).sort((a, b) => b.remainder - a.remainder || a.at - b.at);
+  const byRemainder = products.map((product, at) => ({ at, remainder: product % total })).sort((a, b) => b.remainder - a.remainder || a.at - b.at);
   for (const { at } of byRemainder) {
     if (left === 0) {
       break;
@@ -126,64 +134,4 @@ export function netPay(input: NetInput): { net: number; owedNext: number } {
  */
 export function regularization(frozenGross: number, recomputedGross: number): number {
   return recomputedGross - frozenGross;
-}
-
-/** A line of the month's pay: one worker, all worksites. `payroll:read`. */
-export interface IPayrollLine {
-  workerId: string;
-  workerName: string;
-  presentDays: number;
-  hours: number;
-  extraHours: number;
-  gross: number;
-  lumpSums: number;
-  reimbursements: number;
-  advances: number;
-  carriedOwed: number;
-  regularization: number;
-  net: number;
-  owedNext: number;
-  /** What keeps the month from being right — counts: days not validated, days at no rate, tasks by the lump sum not validated. */
-  unvalidatedDays: number;
-  unratedDays: number;
-  pendingLumpSumTasks: number;
-}
-
-/** The month's pay of the company. `payroll:read`; closing it, `payroll:manage`. */
-export interface IPayrollMonth {
-  /** `YYYY-MM`. */
-  month: string;
-  closedAt: string | null;
-  closedByLabel: string | null;
-  lines: IPayrollLine[];
-}
-
-/** One line of a statement: a worker's days on a task of a worksite, at one way and rate. */
-export interface IPayStatementLine {
-  worksiteId: string;
-  worksiteName: string;
-  taskId: string | null;
-  taskLabel: string | null;
-  payMode: PayMode;
-  rate: number;
-  days: number;
-  hours: number;
-  amount: number;
-}
-
-/** A worker's month, line by line. Not a legal payslip until the accountant has said what it holds (docs/21). */
-export interface IPayStatement {
-  workerId: string;
-  workerName: string;
-  month: string;
-  closedAt: string | null;
-  lines: IPayStatementLine[];
-  lumpSums: { taskId: string; taskLabel: string; worksiteName: string; validatedOn: string; amount: number }[];
-  advances: { expenseId: string; date: string; amount: number; givenByLabel: string | null }[];
-  reimbursements: { expenseId: string; date: string; amount: number }[];
-  regularizations: { month: string; amount: number }[];
-  carriedOwed: number;
-  gross: number;
-  net: number;
-  owedNext: number;
 }
