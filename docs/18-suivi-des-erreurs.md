@@ -23,7 +23,7 @@ L'initialisation se fait dans `src/instrument.ts`, importé en tout premier par 
 
 - **Pas de `tracesSampleRate`.** Même à 0, il monterait l'instrumentation des performances.
 - **Pas de fil d'Ariane** : `maxBreadcrumbs: 0` et `beforeBreadcrumb: () => null`.
-- `sendDefaultPii: false`, `includeLocalVariables: false`.
+- **Rien collecté à la source** : la version 11 du SDK remplace `sendDefaultPii` par `dataCollection`, qui collecte tout par défaut. On y coupe tout (utilisateur, cookies, corps, query string, variables locales, lignes de code, données des requêtes SQL), et seuls `content-type`, `user-agent` et `accept-language` restent dans les en-têtes. `includeLocalVariables: false` en plus.
 - Plus tard, pour le mobile : `attachScreenshot: false`, `attachViewHierarchy: false`, et `device.name` retiré.
 
 ## Ce qui part

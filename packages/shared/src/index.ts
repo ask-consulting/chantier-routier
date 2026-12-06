@@ -101,3 +101,4 @@ export * from './equipment/assignment-rules';
 export * from './http/api-error';
 export * from './i18n/messages';
 export * from './text/says-something';
+export * from './errors/scrub-error-event';
