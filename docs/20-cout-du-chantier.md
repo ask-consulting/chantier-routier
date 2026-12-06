@@ -140,7 +140,10 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 - **La route des grandeurs** : un bloc par droit. Ses blocs :
   - `plan`, sous `plan:read` : avancement, dates prévues, retards, contrôles manquants ;
   - `materials`, sous `material:read` : quantités reçues contre besoins, surconsommation ;
-  - `gaps`, toujours présent : jours non validés, jours et dépenses sans tâche, en nombres.
+  - `gaps`, toujours présent, en nombres (décision provisoire du tech lead) :
+    - `unvalidatedDays` compte des **dates** : une journée de douze ouvriers non validée est **un** jour à valider ;
+    - `unassignedDays` compte des **journées-ouvrier** travaillées sans tâche ;
+    - `unassignedExpenses` compte les dépenses non annulées sans tâche (une tâche qui a des dépenses ne peut pas être supprimée).
 
   **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` ne reçoit que `gaps`.
 - **La route des montants** : sans `budget:read` sur le chantier, 403. Un intervenant extérieur reçoit 403, toujours, quel que soit son profil. Elle porte aussi les alertes financières (dépassement, pré-alerte, dérive), et nulle part ailleurs.
