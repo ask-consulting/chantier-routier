@@ -14,7 +14,7 @@ import { DeliveryController } from './delivery.controller';
 const order = { id: 'po-1', worksiteId: 'ws-1', status: PurchaseOrderStatus.ORDERED, lines: [{ id: 'l-1' }] } as unknown as IPurchaseOrder;
 
 describe('RecordDeliveryHandler', () => {
-  const deliveries: DeliveryPort = { record: vi.fn(async () => ({}) as never), listForWorksite: vi.fn(), noteFileOf: vi.fn() };
+  const deliveries: DeliveryPort = { record: vi.fn(async () => ({}) as never), listForWorksite: vi.fn(), noteFileOf: vi.fn(), findByClientId: vi.fn(async () => null) };
   const files = (found: boolean) =>
     ({
       findForWorksite: vi.fn(async (..._args: unknown[]) => (found ? { id: 'f-1' } : null)),
@@ -45,6 +45,7 @@ describe('the delivery note’s photo', () => {
     record: vi.fn(async () => ({}) as never),
     listForWorksite: vi.fn(),
     noteFileOf: vi.fn(async () => note),
+    findByClientId: vi.fn(async () => null),
   });
 
   it('must be a delivery note sent to the order’s worksite', async () => {
