@@ -1,3 +1,6 @@
+import { PasswordRule } from '@chantia/shared';
+import { ar } from '@/shared/i18n/messages/ar';
+import { fr } from '@/shared/i18n/messages/fr';
 import { Locale, type IUser } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -113,7 +116,7 @@ describe('changing the password', () => {
   });
 
   it('a wrong current password is said as such, the session stays, and the fields are emptied', async () => {
-    api.onPost('/auth/change-password').reply(401, {});
+    api.onPost('/auth/change-password').reply(400, { message: 'x', errors: [{ field: 'currentPassword', code: 'form.errors.currentPasswordWrong' }] });
     await open('password');
     await fill('Mauvais#2026x', 'Nouveau#2026x');
 
@@ -121,13 +124,16 @@ describe('changing the password', () => {
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Mot de passe actuel').props.value).toBe('');
     expect(screen.getByLabelText('Nouveau mot de passe').props.value).toBe('');
-    // A 401 here is the answer, never a session to renew and retry.
+    // Refused once: never sent again on its own.
     expect(api.history.post.map((request) => request.url)).toEqual(['/auth/change-password']);
   });
 
   it.each([
     [429, {}, 'Trop de tentatives. Réessayez dans une minute.'],
-    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.common' }] }, 'Ce mot de passe ne suit pas les règles.'],
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.common' }] }, 'Ce mot de passe est trop courant. Choisissez-en un autre.'],
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.minLength' }] }, 'Le nouveau mot de passe doit faire 10 caractères au moins.'],
+    // A rule this app does not know: said in general, never in the API's words.
+    [400, { message: 'x', errors: [{ field: 'newPassword', code: 'form.errors.password.tomorrow' }] }, 'Ce mot de passe ne suit pas les règles.'],
   ])('a %i has its own words', async (status, body, words) => {
     api.onPost('/auth/change-password').reply(status, body);
     await open('password');
@@ -141,5 +147,13 @@ describe('changing the password', () => {
     setPendingWrites('attendance', 3);
     await open('password');
     expect(screen.getByText('3 saisies pas encore envoyées seront perdues. Attendez le réseau pour les envoyer.')).toBeTruthy();
+  });
+});
+
+describe('the password rules the API may name', () => {
+  it.each(Object.values(PasswordRule))('« %s » has its own words, in French and in Arabic', (rule) => {
+    const words = (messages: typeof fr | typeof ar) => (messages.settings.password.broken as Record<string, string | undefined>)[rule];
+    expect(words(fr)).toBeTruthy();
+    expect(words(ar)).toBeTruthy();
   });
 });

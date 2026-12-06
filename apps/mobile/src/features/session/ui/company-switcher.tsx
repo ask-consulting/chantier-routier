@@ -48,7 +48,10 @@ export function CompanySwitcher() {
     setFailed(false);
     setPending(choice.accountId);
     try {
-      await switchAccount(choice.accountId);
+      // Not switched — the account is being left: nothing more to wait for.
+      if (!(await switchAccount(choice.accountId))) {
+        setPending(null);
+      }
     } catch {
       setFailed(true);
       setPending(null);

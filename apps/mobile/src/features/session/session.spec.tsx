@@ -321,6 +321,36 @@ describe('my companies and the switch (PR3)', () => {
     expect(screen.queryByText('Mes entreprises')).toBeNull();
   });
 
+  it('stops waiting when the switch is refused because the account is being left', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, ACCOUNTS);
+    let answer: () => void = () => undefined;
+    function Leave() {
+      const { signOutAfter } = useSession();
+      return <Text onPress={() => void signOutAfter(() => new Promise<void>((resolve) => (answer = resolve)))}>leave</Text>;
+    }
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider>
+          <Leave />
+          <I18nProvider accountLocale={null} known>
+            <CompanySwitcher />
+          </I18nProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    const other = await screen.findByLabelText('Passer à Sfax Travaux');
+    await fireEvent.press(screen.getByText('leave'));
+    await fireEvent.press(other);
+
+    await waitFor(() => expect(screen.getByLabelText('Passer à Sfax Travaux').props.accessibilityState.busy).toBe(false));
+    expect(renewals.history.post.filter((call) => call.url?.endsWith('/auth/switch'))).toHaveLength(0);
+    renewals.onPost(`${BASE}/auth/logout`).reply(204);
+    answer();
+  });
+
   it('says a failed switch, and keeps the session as it was', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);
