@@ -1,4 +1,4 @@
-import type { IJournalEntry } from '@chantia/shared';
+
 import { SITE_TIME_ZONE, siteDay } from '@/features/attendance/model/attendance';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -34,6 +34,6 @@ export function siteTime(instant: string, locale: string): string {
 }
 
 /** The note a correction quotes, when it is on the page. */
-export function correctedBy(entries: readonly IJournalEntry[], entry: IJournalEntry): IJournalEntry | null {
+export function correctedBy<T extends { id: string; correctsEntryId: string | null }>(entries: readonly T[], entry: T): T | null {
   return entry.correctsEntryId === null ? null : (entries.find((other) => other.id === entry.correctsEntryId) ?? null);
 }

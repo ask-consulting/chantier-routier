@@ -11,6 +11,7 @@ import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { JournalQueueProvider } from './offline/queue-provider';
+import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
 import { DroppedNotesBanner } from './ui/dropped-banner';
 import { JournalScreen } from './ui/journal-screen';
@@ -168,6 +169,23 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual(['file:///camera/a.jpg.jpeg']);
     await shown.unmount();
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('says before it is taken that a note on a day read as closed will be added as late', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+    const day = { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
+    await keepDay('u1', 'rn7', { ...day, closedAt: new Date().toISOString() });
+    await open();
+    expect(await screen.findByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
+  });
+
+  it('says nothing of the kind when the day read was not closed', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+    await keepDay('u1', 'rn7', { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
+    await open();
+    await screen.findByText('Incident');
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByText(/Journée close/)).toBeNull();
   });
 
   it('says so to whoever writes the journal of no worksite', async () => {

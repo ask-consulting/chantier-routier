@@ -6,7 +6,8 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { goOnline } from '@/test/network';
+import { goOffline, goOnline } from '@/test/network';
+import { readDay } from './offline/kept-day';
 import { JournalDay } from './ui/journal-day';
 
 const mockStore = new Map<string, string>();
@@ -129,6 +130,23 @@ describe('a day’s page of the journal', () => {
     await fireEvent.press(screen.getByText('Jour d’avant'));
     expect(onDay).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
     expect(onDay.mock.calls[0][0] < today).toBe(true);
+  });
+
+  it('keeps the page read online, and shows it offline with the time it was read — without photos nor weather', async () => {
+    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).replyOnce(200, DAY).onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).networkError();
+    await open();
+    await screen.findByText('Tardive');
+    await waitFor(async () => expect(await readDay('u1', 'rn7', '2026-12-05')).not.toBeNull());
+    await screen.unmount();
+
+    goOffline();
+    await open();
+    expect(await screen.findByText(/^Hors réseau : page lue à \d\d:\d\d, sans les photos ni la météo\.$/)).toBeTruthy();
+    expect(screen.getByText('Couche de base, 120 m.')).toBeTruthy();
+    expect(screen.getByText('Journée close')).toBeTruthy();
+    expect(screen.queryByText(/Météo/)).toBeNull();
+    expect(screen.queryByLabelText('Photo 1')).toBeNull();
+    expect(screen.queryByText('La page n’a pas pu être lue. Vérifiez le réseau.')).toBeNull();
   });
 
   it('says so when the page could not be read', async () => {

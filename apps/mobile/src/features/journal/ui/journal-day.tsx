@@ -1,6 +1,6 @@
-import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { siteDay } from '@/features/attendance/model/attendance';
@@ -8,7 +8,10 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
+import { keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
 import { correctedBy, formatDay, nextDay, siteTime } from '../model/day';
+
+type Shown = KeptEntry & { photos?: IJournalEntry['photos'] };
 
 const KIND_TONE: Record<IJournalEntry['kind'], Tone> = { work_done: 'neutral', incident: 'danger', visit: 'info', note: 'neutral' };
 
@@ -17,7 +20,9 @@ export const journalDayKey = (accountId: string, worksiteId: string, date: strin
 /**
  * A day's page of the site journal, read online: its weather, what the app
  * knows of it, and the notes in the order they were taken — withdrawn ones
- * with their reason, late ones marked. Nothing of it is kept on the phone.
+ * with their reason, late ones marked. Read online, it is kept on the phone
+ * without its photos nor its weather (docs/19): offline, that page is shown,
+ * with the time it was read.
  */
 export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; date: string; onDay: (date: string) => void }) {
   const { t, locale } = useI18n();
@@ -40,6 +45,27 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
     }
   };
   const today = date >= siteDay();
+  const accountId = user?.id ?? null;
+  useEffect(() => {
+    if (accountId && day.data && day.data.date === date) {
+      void keepDay(accountId, worksiteId, day.data);
+    }
+  }, [accountId, worksiteId, date, day.data]);
+  // Offline, or the read failed: the page last read for this day, if any.
+  const [read, setRead] = useState<{ of: string; found: { day: KeptDay; savedAt: number } | null } | null>(null);
+  const missing = !day.data && (day.isError || day.fetchStatus === 'paused');
+  const page = `${accountId}/${worksiteId}/${date}`;
+  const kept = read?.of === page ? read.found : null;
+  useEffect(() => {
+    let live = true;
+    if (accountId && missing) {
+      void readDay(accountId, worksiteId, date).then((found) => live && setRead({ of: page, found }));
+    }
+    return () => {
+      live = false;
+    };
+  }, [accountId, worksiteId, date, missing, page]);
+  const closedAt = day.data?.closedAt ?? kept?.day.closedAt ?? null;
 
   return (
     <Screen>
@@ -50,30 +76,51 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
         </Button>
       </View>
       <AppText variant="title">{formatDay(date, locale)}</AppText>
-      {day.data?.closedAt && (
+      {closedAt && (
         <Badge tone="success">
-          {day.data.closedByLabel ? t('journal.closedBy', { name: day.data.closedByLabel, time: siteTime(day.data.closedAt, locale) }) : t('journal.closed')}
+          {day.data?.closedByLabel ? t('journal.closedBy', { name: day.data.closedByLabel, time: siteTime(closedAt, locale) }) : t('journal.closed')}
         </Badge>
       )}
-      {day.isPending && <AppText variant="muted">{t('journal.loading')}</AppText>}
-      {day.isError && <AppText variant="muted">{t('journal.loadError')}</AppText>}
-      {day.data && <DayPage day={day.data} onPhotoError={refreshPhotos} />}
+      {day.data ? (
+        <DayPage weather={day.data} facts={day.data.facts} entries={day.data.entries} onPhotoError={refreshPhotos} />
+      ) : kept ? (
+        <>
+          <AppText variant="muted">{t('journal.keptAt', { time: siteTime(new Date(kept.savedAt).toISOString(), locale) })}</AppText>
+          <DayPage weather={null} facts={kept.day.facts} entries={kept.day.entries} onPhotoError={refreshPhotos} />
+        </>
+      ) : missing ? (
+        <AppText variant="muted">{t('journal.loadError')}</AppText>
+      ) : (
+        <AppText variant="muted">{t('journal.loading')}</AppText>
+      )}
     </Screen>
   );
 }
 
-function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => void }) {
+/** `weather` null: a page kept on the phone, which holds none — not said as « none ». */
+function DayPage({
+  weather,
+  facts,
+  entries,
+  onPhotoError,
+}: {
+  weather: IJournalWeather | null;
+  facts: IJournalFacts;
+  entries: readonly Shown[];
+  onPhotoError: () => void;
+}) {
   const { t, locale } = useI18n();
-  const { facts } = day;
   return (
     <>
       <Card style={styles.card}>
-        <AppText>
-          {t('journal.weatherTitle')} {day.weather ? JOURNAL_WEATHER_LABELS[day.weather][locale] : t('journal.weatherNone')}
-        </AppText>
-        {day.badWeatherDay && (
+        {weather && (
           <AppText>
-            {t('journal.badWeatherDay')} {day.badWeatherReason}
+            {t('journal.weatherTitle')} {weather.weather ? JOURNAL_WEATHER_LABELS[weather.weather][locale] : t('journal.weatherNone')}
+          </AppText>
+        )}
+        {weather?.badWeatherDay && (
+          <AppText>
+            {t('journal.badWeatherDay')} {weather.badWeatherReason}
           </AppText>
         )}
         <AppText>{t('journal.attendanceFacts', { present: facts.present, absent: facts.absent, notRecorded: facts.notRecorded })}</AppText>
@@ -83,16 +130,16 @@ function DayPage({ day, onPhotoError }: { day: IJournalDay; onPhotoError: () => 
           {facts.deliveries.length === 0 ? t('journal.noDelivery') : `${t('journal.deliveries')} ${facts.deliveries.map((delivery) => delivery.reference).join(', ')}`}
         </AppText>
       </Card>
-      {day.entries.length === 0 ? (
+      {entries.length === 0 ? (
         <AppText variant="muted">{t('journal.noEntry')}</AppText>
       ) : (
-        day.entries.map((entry) => <Entry key={entry.id} entry={entry} corrects={correctedBy(day.entries, entry)} onPhotoError={onPhotoError} />)
+        entries.map((entry) => <Entry key={entry.id} entry={entry} corrects={correctedBy(entries, entry)} onPhotoError={onPhotoError} />)
       )}
     </>
   );
 }
 
-function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; corrects: IJournalEntry | null; onPhotoError: () => void }) {
+function Entry({ entry, corrects, onPhotoError }: { entry: Shown; corrects: Shown | null; onPhotoError: () => void }) {
   const { t, locale } = useI18n();
   const withdrawn = entry.withdrawnAt !== null;
   return (
@@ -115,7 +162,7 @@ function Entry({ entry, corrects, onPhotoError }: { entry: IJournalEntry; correc
       )}
       {(entry.taskLabel || entry.taskDropped) && <AppText variant="small">{entry.taskLabel ?? t('journal.taskDropped')}</AppText>}
       {entry.clockAdjusted && <AppText variant="small">{t('journal.clockAdjusted')}</AppText>}
-      {entry.photos.length > 0 && (
+      {entry.photos && entry.photos.length > 0 && (
         <View style={styles.row}>
           {entry.photos.map((photo, at) => (
             <Image key={photo.fileId} source={{ uri: photo.url }} onError={onPhotoError} style={styles.thumb} accessibilityLabel={t('journal.photo', { number: at + 1 })} />

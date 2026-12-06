@@ -147,6 +147,8 @@ export const fr = {
     },
   },
   journal: {
+    keptAt: 'Hors réseau : page lue à {time}, sans les photos ni la météo.',
+    closedLate: 'Journée close : votre note sera ajoutée comme tardive.',
     dayPage: 'Page du jour',
     dayBefore: 'Jour d’avant',
     dayAfter: 'Jour d’après',
