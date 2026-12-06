@@ -41,6 +41,7 @@ describe('a queued note', () => {
       { key: 'k-1' },
       { kind: 'gossip' },
       { text: '   ' },
+      { text: '\u200B\u3164' },
       { text: 'x'.repeat(2_001) },
       { date: 'hier' },
       { notedAt: 'ce matin' },
@@ -70,8 +71,9 @@ describe('a queued note', () => {
     expect(outcomeOf(new ApiError(503, 'x'), 0)).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(429, 'x'), 0)).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(401, 'x'), 0)).toEqual({ kind: 'session' });
-    expect(outcomeOf(new ApiError(400, 'x', fields({ field: 'photoFileIds', code: 'journal.errors.photoGone' })), 0)).toEqual({ kind: 'photoGone' });
-    expect(outcomeOf(new ApiError(409, 'x', fields({ field: 'photoFileIds', code: 'journal.errors.photoTaken' })), 0)).toEqual({ kind: 'refused', reason: 'journal.errors.maybeRecorded' });
+    expect(outcomeOf(new ApiError(400, 'x', fields({ field: 'photoFileIds', code: 'journal.errors.photoGone' })), 0)).toEqual({ kind: 'resendPhotos' });
+    // Answered after the clientId was checked (docs/19, rule 1): another note's file, never this one recorded — its photos go again.
+    expect(outcomeOf(new ApiError(409, 'x', fields({ field: 'photoFileIds', code: 'journal.errors.photoTaken' })), 0)).toEqual({ kind: 'resendPhotos' });
     expect(outcomeOf(new ApiError(409, 'x', fields({ field: 'clientId', code: 'journal.errors.clientIdTaken' })), 0)).toEqual({ kind: 'refused', reason: 'journal.errors.clientIdTaken' });
     expect(outcomeOf(new ApiError(400, 'x', fields({ field: 'date', code: 'journal.errors.inFuture' })), 0)).toEqual({ kind: 'refused', reason: 'journal.errors.inFuture' });
     expect(outcomeOf(new ApiError(403, 'x'), 0)).toEqual({ kind: 'refused', reason: 'journal.errors.notYours' });

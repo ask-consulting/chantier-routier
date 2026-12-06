@@ -138,7 +138,7 @@ export const fr = {
       failed: 'La note n’a pas été enregistrée. Réessayez.',
       app: 'Refusée : erreur de l’application. Abandonnez-la et reprenez-la.',
       clientIdTaken: 'Cette saisie a déjà servi pour une autre note. Recommencez pour l’envoyer comme une nouvelle.',
-      maybeRecorded: 'Cette note semble déjà enregistrée : sa photo l’est. Vérifiez la page du jour avant de la reprendre.',
+
       notYours: 'Vous ne pouvez pas écrire dans le journal de ce chantier.',
       inFuture: 'La date de la note est dans le futur : vérifiez l’heure du téléphone.',
       invalid: 'Un champ de la note n’est pas accepté. Vérifiez la saisie.',

@@ -1,4 +1,4 @@
-import { ApiError } from '@chantia/shared';
+import { ApiError, saysSomething } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '../model/contract';
@@ -38,7 +38,7 @@ export interface QueuedNote {
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set(
-  ['failed', 'app', 'clientIdTaken', 'maybeRecorded', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
+  ['failed', 'app', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
 );
 /** An error of the app itself is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
@@ -77,7 +77,7 @@ export function isQueuedNote(value: unknown): value is QueuedNote {
     typeof note.kind === 'string' &&
     KINDS.has(note.kind) &&
     typeof note.text === 'string' &&
-    note.text.trim().length > 0 &&
+    saysSomething(note.text) &&
     note.text.length <= JOURNAL_TEXT_MAX &&
     (note.taskId === null || id(note.taskId)) &&
     Array.isArray(note.photos) &&
@@ -121,10 +121,6 @@ export function journalError(error: ApiError): string {
   if (error.status === 409 && codes.includes(JOURNAL_ERRORS.clientIdTaken)) {
     return 'journal.errors.clientIdTaken';
   }
-  // Its photo is already a note's: that note looks taken already.
-  if (error.status === 409 && codes.includes(JOURNAL_ERRORS.photoTaken)) {
-    return 'journal.errors.maybeRecorded';
-  }
   if (error.status === 403 || error.status === 404) {
     return 'journal.errors.notYours';
   }
@@ -134,12 +130,13 @@ export function journalError(error: ApiError): string {
   return 'journal.errors.failed';
 }
 
-export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'photoGone' } | { kind: 'refused'; reason: string };
+export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'resendPhotos' } | { kind: 'refused'; reason: string };
 
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
  * sent again later; a 401 — kept for the same account; a photo the API no
- * longer has — sent again from the phone; any other refusal — said on the row.
+ * longer has, or holds as another note's — sent again from the phone; any
+ * other refusal — said on the row.
  * An error of the app itself would fail the same way each time: tried
  * `LOCAL_ERROR_TRIES` times, then said.
  */
@@ -156,8 +153,12 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   if (error.status === 401) {
     return { kind: 'session' };
   }
-  if (error.status === 400 && (error.fields ?? []).some((field) => field.code === JOURNAL_ERRORS.photoGone)) {
-    return { kind: 'photoGone' };
+  const codes = (error.fields ?? []).map((field) => field.code);
+  // A known clientId is answered 200 before the photos are looked at (docs/19,
+  // rule 1): a photo taken is another note's file, not this note recorded. Its
+  // photos go again from the phone — or wait for the person if gone from it.
+  if ((error.status === 400 && codes.includes(JOURNAL_ERRORS.photoGone)) || (error.status === 409 && codes.includes(JOURNAL_ERRORS.photoTaken))) {
+    return { kind: 'resendPhotos' };
   }
   return { kind: 'refused', reason: journalError(error) };
 }
