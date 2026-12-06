@@ -14,9 +14,9 @@ export const TENANT_FIELD = 'organizationId';
  * the next `prisma generate` — nothing to register.
  *
  * A model *without* the column is left alone. That is a schema decision, not an
- * oversight: `Expense` hangs off `worksite`, `RefreshToken` off `app_user`, and
- * `Organization` *is* the tenant. `Timesheet` used to hang off `worksite` too,
- * and gained the column once the roll call started reading it on its own.
+ * oversight: `RefreshToken` hangs off `app_user`, and `Organization` *is* the
+ * tenant. `Timesheet` and `Expense` used to hang off `worksite`, and gained the
+ * column once they were read and written on their own.
  */
 export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set(
   Prisma.dmmf.datamodel.models
