@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { underSessionLock } from './session-lock';
+import { SESSION_CALL_TIMEOUT_MS, underSessionLock } from './session-lock';
 
 /** A Web Locks stand-in: one holder at a time per name, the others queued in order. */
 function fakeLocks() {
@@ -19,6 +19,7 @@ function fakeLocks() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('underSessionLock', () => {
@@ -52,5 +53,38 @@ describe('underSessionLock', () => {
   it('runs the work as it is where the browser has no Web Locks', async () => {
     vi.stubGlobal('navigator', {});
     await expect(underSessionLock(async () => 'plain')).resolves.toBe('plain');
+  });
+
+  it('abandons a call that never answers after 15 s — and the next tab gets the lock', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks() });
+    // The fallback path, so that fake timers drive the deadline.
+    vi.stubGlobal('AbortSignal', { timeout: undefined });
+    vi.useFakeTimers();
+    const hung = underSessionLock(
+      (signal) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const next = underSessionLock(async () => 'renewed');
+    const settled = hung.catch((error: Error) => error.message);
+
+    await vi.advanceTimersByTimeAsync(SESSION_CALL_TIMEOUT_MS - 1);
+    let done = false;
+    void next.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await settled).toBe('aborted');
+    await expect(next).resolves.toBe('renewed');
+  });
+
+  it('counts the 15 s from when the lock is held, with the platform’s own timeout where there is one', async () => {
+    vi.stubGlobal('navigator', {});
+    const timeout = vi.fn(() => new AbortController().signal);
+    vi.stubGlobal('AbortSignal', { timeout });
+    await underSessionLock(async (signal) => signal);
+    expect(timeout).toHaveBeenCalledWith(15_000);
   });
 });

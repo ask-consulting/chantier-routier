@@ -17,10 +17,10 @@ export interface WorksitePlanRepositoryPort {
   /** Writes every line, unless the worksite has some. `false` when it does. */
   createIfEmpty(organizationId: string, worksiteId: string, tasks: NewTask[]): Promise<boolean>;
   /**
-   * Deletes every line — unless the contract's items are linked to some:
-   * `false` then, and nothing is deleted.
+   * Deletes every line — unless the contract's items are linked to some, or
+   * expenses are booked on some: what holds it then, and nothing is deleted.
    */
-  deleteAll(worksiteId: string): Promise<boolean>;
+  deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses'>;
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null>;
   updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void>;

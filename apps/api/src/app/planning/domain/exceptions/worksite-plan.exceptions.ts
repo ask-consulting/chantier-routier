@@ -25,6 +25,20 @@ export class PlanHasContractItemsException extends DomainException {
   }
 }
 
+/**
+ * Expenses are booked on tasks of this planning — cancelled ones too, which
+ * stay as they were entered: deleting it would leave them pointing nowhere.
+ * Such a planning is not deleted any more.
+ */
+export class PlanHasExpensesException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Expenses are booked on tasks of this planning';
+    super(message, [{ field: 'worksiteId', code: 'form.errors.planHasExpenses', message }]);
+  }
+}
+
 /** Starting over is deliberate: the planning has to be deleted first. */
 export class WorksitePlanExistsException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
 import { CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -55,6 +56,15 @@ function Chooser({ accountId }: { accountId: string }) {
   const worksites = useMyWorksites(accountId);
   const today = useSiteDay();
   const [chosen, setChosen] = useState<string | null>(null);
+  // Opened from a worksite's page (« Pointer »): that worksite — shown only if it is one of the person's.
+  const { worksite: asked } = useLocalSearchParams<{ worksite?: string }>();
+  const [askedSeen, setAskedSeen] = useState<string | undefined>(undefined);
+  if (asked !== askedSeen) {
+    setAskedSeen(asked);
+    if (asked) {
+      setChosen(asked);
+    }
+  }
 
   const list = worksites.data?.value;
   useEffect(() => {
@@ -74,6 +84,7 @@ function Chooser({ accountId }: { accountId: string }) {
       live = false;
     };
   }, [accountId, list]);
+
 
   // A worksite the person is no longer on is not shown, even if it was chosen.
   const worksite = list?.find((candidate) => candidate.id === chosen) ?? null;
