@@ -16,7 +16,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { expenseKeys, fetchMyExpenses } from '../api';
-import { dayOf } from '../model/expense';
+import { dayOf } from '@/shared/lib/site-day';
 import { useExpenseQueue } from '../offline/queue-provider';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {

@@ -36,6 +36,13 @@ interface QueueValue {
   acknowledgeTasksDropped(): void;
 }
 
+/** A note this app would not read back: refused before anything of it is kept. */
+export class InvalidNote extends Error {
+  constructor() {
+    super('journal: a note this app cannot keep');
+  }
+}
+
 const QueueContext = createContext<QueueValue | null>(null);
 
 /** One of a note's photos, changed. */
@@ -241,7 +248,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const queued: QueuedNote = { ...note, photos, queuedAt: now, attempts: 0, nextTryAt: now };
       // Checked as it will be read back: refused now, said, rather than dropped unseen later.
       if (!isQueuedNote(queued)) {
-        throw new Error('journal: a note this app cannot keep');
+        throw new InvalidNote();
       }
       // The photos first, moved — never copied: a note never points at a photo not there.
       for (const [at, uri] of uris.entries()) {

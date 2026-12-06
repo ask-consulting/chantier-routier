@@ -1,15 +1,15 @@
-import { JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
+import { saysSomething, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
-import { dayOf } from '@/features/expenses/model/expense';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { dayOf } from '@/shared/lib/site-day';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -19,7 +19,7 @@ import { fetchPlan } from '../api';
 import { taskOptions } from '../model/tasks';
 import { held } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
-import { useJournalQueue } from '../offline/queue-provider';
+import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
 
 const KINDS = [JournalEntryKind.WORK_DONE, JournalEntryKind.INCIDENT, JournalEntryKind.VISIT, JournalEntryKind.NOTE];
 
@@ -76,7 +76,7 @@ export function JournalScreen() {
   // Chosen for one worksite: another worksite's task is never sent with this one.
   const [task, setTask] = useState<{ worksiteId: string; id: string } | null>(null);
   const taskId = task && task.worksiteId === worksiteId && tasks.some((one) => one.id === task.id) ? task.id : null;
-  const ready = worksiteId !== null && kind !== null && words.trim().length > 0 && !busy;
+  const ready = worksiteId !== null && kind !== null && saysSomething(words) && !busy;
 
   async function addPhoto() {
     const [taken] = await takePhoto();
@@ -111,8 +111,9 @@ export function JournalScreen() {
       setKind(null);
       setTask(null);
       setSaid(t('journal.kept'));
-    } catch {
-      setSaid(t('journal.errors.invalid'));
+    } catch (error) {
+      // Refused as written, or the phone could not write it: not the same thing to tell.
+      setSaid(t(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept'));
     } finally {
       setBusy(false);
     }
