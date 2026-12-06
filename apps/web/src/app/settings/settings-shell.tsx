@@ -14,6 +14,7 @@ import {
   EmailIcon,
   MaterialIcon,
   OrganizationIcon,
+  PasswordIcon,
   PreferencesIcon,
   RollerIcon,
   WorkerIcon,
@@ -103,6 +104,7 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
     group: 'me',
     entries: [
       { href: '/settings/preferences', key: 'preferences', Icon: PreferencesIcon },
+      { href: '/settings/password', key: 'password', Icon: PasswordIcon },
       { href: '/settings/devices', key: 'devices', Icon: DevicesIcon },
     ],
   },

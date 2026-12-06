@@ -1,3 +1,4 @@
+import { DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -48,9 +49,9 @@ export function ChangePasswordScreen() {
     sending.current = true;
     try {
       // Every session goes at the API, this one too: signed out here as well.
-      await signOutAfter(() => changePassword(body));
+      await signOutAfter(() => changePassword(body), { done: 'passwordChanged', unsure: 'passwordUnsure' });
     } catch (failure) {
-      setError(t(passwordError(failure)));
+      setError(t(passwordError(failure), { min: DEFAULT_MIN_PASSWORD_LENGTH }));
     } finally {
       sending.current = false;
       setPending(false);
@@ -96,7 +97,7 @@ export function ChangePasswordScreen() {
           maxLength={255}
           style={field}
         />
-        <AppText variant="small">{t('settings.password.rules')}</AppText>
+        <AppText variant="small">{t('settings.password.rules', { min: DEFAULT_MIN_PASSWORD_LENGTH })}</AppText>
         {error && (
           <View accessibilityRole="alert">
             <AppText variant="small" style={{ color: colors.danger }}>

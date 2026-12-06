@@ -1,32 +1,20 @@
-import { forget, keep, read, whenExpired } from '@/shared/offline/device-store';
+import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
 import type { ReceivableOrder } from '../model/delivery';
 import { isQueuedReception, splitByAge, type QueuedReception } from './queue';
 
 const QUEUE = 'deliveries.queue';
-/** The keys of the receptions given up, until the person has read so. */
-const DROPPED = 'deliveries.dropped';
 const ordersName = (worksiteId: string) => `deliveries.orders.${worksiteId}`;
 
-const KEY = /^[A-Za-z0-9-]{1,64}$/;
-async function readDropped(accountId: string): Promise<string[]> {
-  const stored = await read<unknown>(accountId, DROPPED);
-  return Array.isArray(stored?.value) ? stored.value.filter((key): key is string => typeof key === 'string' && KEY.test(key)) : [];
-}
-
-async function addDropped(accountId: string, keys: readonly string[]): Promise<string[]> {
-  const all = [...new Set([...(await readDropped(accountId)), ...keys])];
-  if (keys.length > 0) {
-    await keep(accountId, DROPPED, all);
-  }
-  return all;
-}
+/** The keys of the receptions given up, until the person has read so. */
+const dropped = givenUpList('deliveries.dropped', /^[A-Za-z0-9-]{1,64}$/);
 
 // The whole queue gone for age — the app not opened for a week: its
 // receptions are counted as given up before it goes, so the person is told.
 whenExpired(QUEUE, async (accountId, value) => {
   const keys = Array.isArray(value) ? value.filter(isQueuedReception).map((reception) => reception.key) : [];
-  await addDropped(accountId, keys);
+  await dropped.add(accountId, keys);
 });
 
 export interface ReadQueue {
@@ -43,20 +31,19 @@ export interface ReadQueue {
 export async function readQueue(accountId: string, now: number = Date.now()): Promise<ReadQueue> {
   const stored = await read<unknown[]>(accountId, QUEUE, now);
   const valid = Array.isArray(stored?.value) ? stored.value.filter(isQueuedReception) : [];
-  const { fresh, dropped } = splitByAge(valid, now);
-  for (const reception of dropped) {
+  const { fresh, dropped: old } = splitByAge(valid, now);
+  for (const reception of old) {
     forgetPhoto(accountId, reception.key);
   }
   const orphans = forgetPhotosExcept(accountId, new Set(fresh.filter((reception) => reception.withPhoto).map((reception) => reception.key)));
-  if (dropped.length > 0) {
+  if (old.length > 0) {
     await keepQueue(accountId, fresh, now);
   }
-  const given = await addDropped(accountId, [...dropped.map((reception) => reception.key), ...orphans]);
-  return { queue: fresh, dropped: given.length };
+  return { queue: fresh, dropped: await dropped.add(accountId, [...old.map((reception) => reception.key), ...orphans]) };
 }
 
 /** The person has read that they were given up. */
-export const acknowledgeDropped = (accountId: string) => forget(accountId, DROPPED);
+export const acknowledgeDropped = (accountId: string) => dropped.acknowledge(accountId);
 
 export const keepQueue = (accountId: string, queue: readonly QueuedReception[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
 
