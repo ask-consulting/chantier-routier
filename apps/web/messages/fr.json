@@ -1600,7 +1600,8 @@
     "emptyDescription": "Les dépenses saisies depuis le chantier apparaîtront ici.",
     "generalCosts": "Frais généraux du chantier",
     "recordedBy": "saisie par {name}",
-    "cancelledBy": "par {name} : {reason}"
+    "cancelledBy": "par {name} : {reason}",
+    "receiptGone": "Justificatif introuvable"
   },
   "expenses": {
     "errors": {

@@ -1600,7 +1600,8 @@
     "emptyDescription": "ستظهر هنا المصاريف المسجلة من الحضيرة.",
     "generalCosts": "المصاريف العامة للحضيرة",
     "recordedBy": "أدخلها {name}",
-    "cancelledBy": "من {name}: {reason}"
+    "cancelledBy": "من {name}: {reason}",
+    "receiptGone": "الوصل غير موجود"
   },
   "expenses": {
     "errors": {

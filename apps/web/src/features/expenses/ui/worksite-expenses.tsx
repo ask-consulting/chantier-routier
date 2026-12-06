@@ -7,6 +7,7 @@ import {
   EXPENSE_REASON_MAX,
   EXPENSE_TYPE_LABELS,
   Permission,
+  saysSomething,
   totalOfExpenses,
   type IExpense,
 } from '@chantia/shared';
@@ -113,8 +114,13 @@ export function WorksiteExpenses({ worksiteId }: { worksiteId: string }) {
 function ReceiptLink({ id }: { id: string }) {
   const t = useTranslations('worksiteExpenses');
   const [link, setLink] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
   const [pending, setPending] = useState(false);
+
+  if (failed === 'gone') {
+    // The API's one 404: no receipt to read, whatever the reason.
+    return <span className="text-sm text-fg-muted">{t('receiptGone')}</span>;
+  }
 
   if (link) {
     return (
@@ -130,17 +136,17 @@ function ReceiptLink({ id }: { id: string }) {
       loading={pending}
       onClick={async () => {
         setPending(true);
-        setFailed(false);
+        setFailed(null);
         try {
           setLink((await fetchReceipt(id)).url);
-        } catch {
-          setFailed(true);
+        } catch (error) {
+          setFailed(error instanceof ApiError && error.status === 404 ? 'gone' : 'retry');
         } finally {
           setPending(false);
         }
       }}
     >
-      {failed ? t('receiptFailed') : t('receipt')}
+      {failed === 'retry' ? t('receiptFailed') : t('receipt')}
     </Button>
   );
 }
@@ -170,7 +176,8 @@ function CancelDialog({ worksiteId, expense, onClose }: { worksiteId: string; ex
           <Button
             variant="primary"
             loading={cancel.isPending}
-            disabled={reason.trim() === ''}
+            // The API's own rule: a letter or a digit that shows — never only spaces or marks.
+            disabled={!saysSomething(reason)}
             onClick={() => cancel.mutate({ id: expense.id, reason: reason.trim() }, { onSuccess: onClose })}
           >
             {t('confirmCancel')}

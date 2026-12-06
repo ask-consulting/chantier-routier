@@ -161,6 +161,29 @@ describe('WorksiteExpenses', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it('refuses a reason that says nothing, as the API does — spaces, invisible marks, punctuation', async () => {
+    mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel]);
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const confirm = dialog.getByRole('button', { name: 'Annuler la dépense' }) as HTMLButtonElement;
+    for (const said of ['   ', '\u200B\u3164', '...']) {
+      fireEvent.change(dialog.getByRole('textbox'), { target: { value: said } });
+      expect(confirm.disabled).toBe(true);
+    }
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'خطأ' } });
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it('says a receipt the API will not give as gone — not « try again »', async () => {
+    mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel]);
+    mock.onGet('/expenses/e-1/receipt').reply(404, { statusCode: 404, message: 'x' });
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Justificatif' }));
+    expect(await screen.findByText('Justificatif introuvable')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
+  });
+
   it('says an empty worksite as such', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, []);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
