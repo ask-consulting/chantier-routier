@@ -13,12 +13,15 @@ export interface ExpenseFacts {
 export interface ExpensePort {
   record(expense: NewExpense): Promise<IExpense>;
   /** The expense recorded under this key in the caller's company, with what it said. */
-  findByClientId(clientId: string): Promise<{ expense: IExpense; recorded: RecordedExpense } | null>;
+  /** The caller's own entry under that key, on that worksite; another's is not found. */
+  findByClientId(clientId: string, worksiteId: string, recordedById: string): Promise<{ expense: IExpense; recorded: RecordedExpense } | null>;
   factsOf(expenseId: string): Promise<ExpenseFacts | null>;
   /** A live task of that worksite. */
   taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean>;
-  /** Newest first; only one person's when `recordedById` is given. */
-  listForWorksite(worksiteId: string, recordedById?: string): Promise<IExpense[]>;
+  /** Newest first, cancelled ones included. */
+  listForWorksite(worksiteId: string): Promise<IExpense[]>;
+  /** Newest first: what that one person entered on the worksite. */
+  findMine(worksiteId: string, recordedById: string): Promise<IExpense[]>;
   /** Null when it was cancelled meanwhile. */
   cancel(expenseId: string, cancelledBy: { id: string; label: string }, reason: string, at: Date): Promise<IExpense | null>;
 }

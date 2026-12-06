@@ -6,12 +6,11 @@ import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-di
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
-import { askedExpense, NewExpense, sameExpense } from '../domain/expense';
+import { askedExpense, cancelReason, NewExpense, sameExpense } from '../domain/expense';
 import {
   ExpenseAlreadyCancelledException,
   ExpenseClientIdTakenException,
   InvalidExpenseException,
-  NoExpenseReceiptException,
 } from '../domain/expense.exceptions';
 import { EXPENSE_PORT, ExpensePort } from '../domain/expense.port';
 import {
@@ -47,18 +46,19 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
   ) {}
 
   async execute({ organizationId, worksiteId, userId, data }: RecordExpenseCommand): Promise<RecordedExpenseResult> {
-    const replay = await this.replayOf(worksiteId, data);
+    const replay = await this.replayOf(worksiteId, userId, data);
     if (replay) {
       return replay;
     }
     if (data.taskId && !(await this.expenses.taskOnWorksite(data.taskId, worksiteId))) {
       throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
     }
-    // The photo was sent to this worksite, as a receipt — not a plan, not another site's file.
+    // The photo was sent to this worksite, as a receipt, by the caller — not a plan, not
+    // another site's file, not a receipt someone else sent and has not attached yet.
     if (data.receiptFileId) {
-      const receipt = await this.files.findForWorksite(data.receiptFileId, worksiteId, 'expense_receipt');
+      const receipt = await this.files.findForWorksite(data.receiptFileId, worksiteId, 'expense_receipt', userId);
       if (!receipt) {
-        throw new InvalidExpenseException('receiptFileId', 'Not a receipt sent to this worksite');
+        throw new InvalidExpenseException('receiptFileId', 'Not a receipt the caller sent to this worksite');
       }
       if (!isReceiptType(receipt.contentType)) {
         throw new InvalidExpenseException('receiptFileId', 'A receipt is a photo or a PDF');
@@ -70,7 +70,7 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
       return { expense: await this.expenses.record(expense), replayed: false };
     } catch (error) {
       // Sent twice at once: the other request recorded it first.
-      const raced = await this.replayOf(worksiteId, data);
+      const raced = await this.replayOf(worksiteId, userId, data);
       if (raced) {
         return raced;
       }
@@ -78,11 +78,19 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     }
   }
 
-  private async replayOf(worksiteId: string, data: RecordExpenseCommand['data']): Promise<RecordedExpenseResult | null> {
+  /**
+   * Only the caller's own entry on this worksite is a replay. A key known
+   * elsewhere tells nothing here: the write meets the unique index — 409.
+   */
+  private async replayOf(
+    worksiteId: string,
+    userId: string,
+    data: RecordExpenseCommand['data'],
+  ): Promise<RecordedExpenseResult | null> {
     if (!data.clientId) {
       return null;
     }
-    const found = await this.expenses.findByClientId(data.clientId);
+    const found = await this.expenses.findByClientId(data.clientId, worksiteId, userId);
     if (!found) {
       return null;
     }
@@ -109,7 +117,8 @@ export class CancelExpenseHandler implements ICommandHandler<CancelExpenseComman
     if (facts.cancelledAt) {
       throw new ExpenseAlreadyCancelledException();
     }
-    const cancelled = await this.expenses.cancel(expenseId, await namedAuthor(this.accounts, userId), reason.trim(), new Date());
+    const said = cancelReason(reason);
+    const cancelled = await this.expenses.cancel(expenseId, await namedAuthor(this.accounts, userId), said, new Date());
     if (!cancelled) {
       // Cancelled by someone else between the two reads.
       throw new ExpenseAlreadyCancelledException();
@@ -132,7 +141,7 @@ export class GetMyExpensesHandler implements IQueryHandler<GetMyExpensesQuery> {
   constructor(@Inject(EXPENSE_PORT) private readonly expenses: ExpensePort) {}
 
   execute({ worksiteId, userId }: GetMyExpensesQuery): Promise<IExpense[]> {
-    return this.expenses.listForWorksite(worksiteId, userId);
+    return this.expenses.findMine(worksiteId, userId);
   }
 }
 
@@ -154,7 +163,8 @@ export class GetExpenseReceiptHandler implements IQueryHandler<GetExpenseReceipt
     const link =
       allowed && facts.receiptFileId ? await this.files.signedLink(facts.receiptFileId, facts.worksiteId, 'expense_receipt') : null;
     if (!link) {
-      throw new NoExpenseReceiptException();
+      // No receipt, or not the caller's to read: the same 404 as no expense at all.
+      throw new ResourceNotFoundException('Expense', expenseId);
     }
     return link;
   }

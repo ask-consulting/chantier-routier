@@ -197,25 +197,19 @@ les relations chargées par ce biais ne sont pas filtrées par l'extension. Sans
 dans ce schéma : **tout chemin imbriqué descend d'une racine filtrée en suivant une clé
 étrangère**. À revérifier si une relation venait un jour à traverser les tenants.
 
-### Le cas `Timesheet`
+### `Timesheet` et `Expense` : dans le filtre, comme les autres
 
-Cette table n'a **pas** de colonne `organizationId` : c'est une décision de schéma, elle
-dépend de `worksite`. L'extension ne la filtre donc pas. Un accès qui part d'un chantier
-déjà filtré reste sûr.
+Ces deux tables ont longtemps dépendu de `worksite` sans porter leur entreprise. Une requête
+**racine** devait alors poser son filtre à la main. Ce n'est plus le cas : chacune porte
+`organization_id`, et le filtre automatique les couvre comme toute table métier.
 
-En revanche, une requête **racine** sur cette table doit porter son filtre à la main. Exemple :
-« tous les pointages en retard, tous chantiers confondus », pour le gérant :
+- `Timesheet` : les pointages l'ont reçu avec le module de pointage.
+- `Expense` : la migration `20261215090000_expenses_recorded` le remplit depuis le chantier,
+  puis le rend `NOT NULL`. Une dépense d'une autre entreprise est introuvable, et son id répond
+  le même 404 qu'un id inconnu (`expenses-http.int.spec.ts`).
 
-```ts
-prisma.timesheet.findMany({
-  where: { present: false, worksite: { organizationId } },
-})
-```
-
-`Expense` a suivi ce chemin avec le lot Dépenses. La migration `20261215090000_expenses_recorded`
-ajoute `organization_id` : elle la remplit depuis le chantier, puis la rend `NOT NULL`. La table
-entre ainsi dans le filtre automatique. Une dépense d'une autre entreprise est introuvable :
-son id répond le même 404 qu'un id inconnu (`expenses-http.int.spec.ts`).
+Une table qui dépend d'une autre sans porter `organization_id` reste hors du filtre. On ne doit
+alors y accéder qu'à partir d'une ligne déjà filtrée (voir « Relations imbriquées »).
 
 ### Un compte désactivé : ce qui tient, ce qui reste
 

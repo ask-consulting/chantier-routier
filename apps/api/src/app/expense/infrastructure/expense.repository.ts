@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ExpensePaidFrom, ExpenseType, IExpense } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewExpense, RecordedExpense } from '../domain/expense';
-import { InvalidExpenseException } from '../domain/expense.exceptions';
+import { ExpenseClientIdTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
 /** Every read takes its task's label along. */
@@ -89,12 +89,20 @@ export class ExpenseRepository implements ExpensePort {
       if (clashOn(error, 'receipt_file_id', 'receiptFileId')) {
         throw new InvalidExpenseException('receiptFileId', 'This receipt is already another expense’s');
       }
+      // The key names an entry already — maybe another's, elsewhere: 409, and nothing more.
+      if (clashOn(error, 'client_id', 'clientId')) {
+        throw new ExpenseClientIdTakenException();
+      }
       throw error;
     }
   }
 
-  async findByClientId(clientId: string): Promise<{ expense: IExpense; recorded: RecordedExpense } | null> {
-    const row = await this.prisma.expense.findFirst({ where: { clientId }, include: WITH_TASK });
+  async findByClientId(
+    clientId: string,
+    worksiteId: string,
+    recordedById: string,
+  ): Promise<{ expense: IExpense; recorded: RecordedExpense } | null> {
+    const row = await this.prisma.expense.findFirst({ where: { clientId, worksiteId, recordedById }, include: WITH_TASK });
     return row && { expense: toExpense(row), recorded: recordedOf(row) };
   }
 
@@ -109,12 +117,16 @@ export class ExpenseRepository implements ExpensePort {
     return (await this.prisma.worksiteTask.count({ where: { id: taskId, worksiteId } })) > 0;
   }
 
-  async listForWorksite(worksiteId: string, recordedById?: string): Promise<IExpense[]> {
-    const rows = await this.prisma.expense.findMany({
-      where: { worksiteId, ...(recordedById ? { recordedById } : {}) },
-      include: WITH_TASK,
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-    });
+  async listForWorksite(worksiteId: string): Promise<IExpense[]> {
+    return this.newestFirst({ worksiteId });
+  }
+
+  async findMine(worksiteId: string, recordedById: string): Promise<IExpense[]> {
+    return this.newestFirst({ worksiteId, recordedById });
+  }
+
+  private async newestFirst(where: Prisma.ExpenseWhereInput): Promise<IExpense[]> {
+    const rows = await this.prisma.expense.findMany({ where, include: WITH_TASK, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] });
     return rows.map(toExpense);
   }
 

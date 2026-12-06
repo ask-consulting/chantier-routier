@@ -21,8 +21,8 @@ export class FileStoreService implements FileStore {
     this.ttlSeconds = config.getOrThrow<StorageConfig>('storage').urlTtlSeconds;
   }
 
-  findForWorksite(fileId: string, worksiteId: string, kind: FileKind): Promise<IStoredFile | null> {
-    return this.files.findForWorksite(fileId, worksiteId, kind);
+  findForWorksite(fileId: string, worksiteId: string, kind: FileKind, uploadedById?: string): Promise<IStoredFile | null> {
+    return this.files.findForWorksite(fileId, worksiteId, kind, uploadedById);
   }
 
   async signedLink(fileId: string, worksiteId: string, kind: FileKind): Promise<{ url: string; expiresAt: string } | null> {

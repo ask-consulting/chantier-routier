@@ -22,7 +22,6 @@ import {
   ExpenseAlreadyCancelledException,
   ExpenseClientIdTakenException,
   InvalidExpenseException,
-  NoExpenseReceiptException,
 } from './domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from './domain/expense.port';
 import { ExpenseController } from './presentation/expense.controller';
@@ -83,6 +82,7 @@ function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof Expen
     factsOf: vi.fn(async () => null),
     taskOnWorksite: vi.fn(async () => true),
     listForWorksite: vi.fn(async () => []),
+    findMine: vi.fn(async () => []),
     cancel: vi.fn(async () => EXPENSE),
     ...over,
   } as never;
@@ -103,6 +103,12 @@ describe('RecordExpenseHandler', () => {
   const record = (expenses: ExpensePort, data: ICreateExpense = FUEL, files = store({ contentType: 'image/jpeg' })) =>
     new RecordExpenseHandler(expenses, files, accounts).execute(new RecordExpenseCommand('org-1', 'ws-1', 'u-1', data));
 
+  it('takes a receipt only the caller sent', async () => {
+    const files = store({ contentType: 'image/jpeg' });
+    await record(port(), { ...FUEL, receiptFileId: 'f-1' }, files);
+    expect(files.findForWorksite).toHaveBeenCalledWith('f-1', 'ws-1', 'expense_receipt', 'u-1');
+  });
+
   it('records on the worksite, by the caller', async () => {
     const expenses = port();
     await expect(record(expenses)).resolves.toEqual({ expense: EXPENSE, replayed: false });
@@ -115,6 +121,8 @@ describe('RecordExpenseHandler', () => {
     const expenses = port({ findByClientId: vi.fn(async () => ({ expense: EXPENSE, recorded: askedExpense('ws-1', FUEL) })) });
     await expect(record(expenses, { ...FUEL, clientId: 'k-1' })).resolves.toEqual({ expense: EXPENSE, replayed: true });
     expect(expenses.record).not.toHaveBeenCalled();
+    // Looked for as the caller's own, on this worksite: a key known elsewhere says nothing.
+    expect(expenses.findByClientId).toHaveBeenCalledWith('k-1', 'ws-1', 'u-1');
   });
 
   it('refuses another entry under a key already used', async () => {
@@ -156,7 +164,7 @@ describe('RecordExpenseHandler', () => {
   it('takes as receipt only a photo or a PDF sent to this worksite as one', async () => {
     const files = store(null);
     await expect(record(port(), { ...FUEL, receiptFileId: 'a-plan' }, files)).rejects.toThrow(InvalidExpenseException);
-    expect(files.findForWorksite).toHaveBeenCalledWith('a-plan', 'ws-1', 'expense_receipt');
+    expect(files.findForWorksite).toHaveBeenCalledWith('a-plan', 'ws-1', 'expense_receipt', 'u-1');
     await expect(record(port(), { ...FUEL, receiptFileId: 'f-1' }, store({ contentType: 'text/csv' }))).rejects.toThrow(
       InvalidExpenseException,
     );
@@ -173,6 +181,16 @@ const facts = (over: Partial<ExpenseFacts> = {}): ExpenseFacts => ({
 });
 
 describe('CancelExpenseHandler', () => {
+  it('refuses a reason that says nothing — spaces, invisible marks, fillers — before anything', async () => {
+    const expenses = port({ factsOf: vi.fn(async () => facts()) });
+    for (const reason of ['', '   ', '\u200B', '\u3164', ' \u3164\u200B\uFFA0 ', '...']) {
+      await expect(new CancelExpenseHandler(expenses, accounts).execute(new CancelExpenseCommand('e-1', 'u-2', reason))).rejects.toThrow(
+        InvalidExpenseException,
+      );
+    }
+    expect(expenses.cancel).not.toHaveBeenCalled();
+  });
+
   it('cancels with its reason, trimmed, by the caller', async () => {
     const expenses = port({ factsOf: vi.fn(async () => facts()) });
     await new CancelExpenseHandler(expenses, accounts).execute(new CancelExpenseCommand('e-1', 'u-2', ' Saisie en double '));
@@ -202,7 +220,8 @@ describe('the expenses one entered', () => {
   it('are read by their author only', async () => {
     const expenses = port();
     await new GetMyExpensesHandler(expenses).execute(new GetMyExpensesQuery('ws-1', 'u-1'));
-    expect(expenses.listForWorksite).toHaveBeenCalledWith('ws-1', 'u-1');
+    expect(expenses.findMine).toHaveBeenCalledWith('ws-1', 'u-1');
+    expect(expenses.listForWorksite).not.toHaveBeenCalled();
   });
 });
 
@@ -228,14 +247,14 @@ describe('the receipt', () => {
 
   it('is not anyone else’s — nor a reader of another worksite — and looks like no receipt', async () => {
     const files = store(null, LINK);
-    await expect(read(facts({ recordedById: 'someone' }), 'u-2', reader('ws-2'), files)).rejects.toThrow(NoExpenseReceiptException);
-    await expect(read(facts({ recordedById: null }), 'u-2', nobody, files)).rejects.toThrow(NoExpenseReceiptException);
+    await expect(read(facts({ recordedById: 'someone' }), 'u-2', reader('ws-2'), files)).rejects.toThrow(ResourceNotFoundException);
+    await expect(read(facts({ recordedById: null }), 'u-2', nobody, files)).rejects.toThrow(ResourceNotFoundException);
     expect(files.signedLink).not.toHaveBeenCalled();
   });
 
   it('answers the same for no receipt, or no expense', async () => {
-    await expect(read(facts({ receiptFileId: null }), 'u-1', nobody)).rejects.toThrow(NoExpenseReceiptException);
-    await expect(read(null, 'u-1', reader('ws-1'))).rejects.toThrow(NoExpenseReceiptException);
+    await expect(read(facts({ receiptFileId: null }), 'u-1', nobody)).rejects.toThrow(ResourceNotFoundException);
+    await expect(read(null, 'u-1', reader('ws-1'))).rejects.toThrow(ResourceNotFoundException);
   });
 });
 

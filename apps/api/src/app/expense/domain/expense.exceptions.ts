@@ -27,12 +27,3 @@ export class ExpenseAlreadyCancelledException extends DomainException {
     super(message, [{ field: 'cancelledAt', code: 'expenses.errors.alreadyCancelled', message }]);
   }
 }
-
-/** No receipt, or not one the caller may read: told apart from nothing. */
-export class NoExpenseReceiptException extends DomainException {
-  readonly kind: DomainErrorKind = 'not-found';
-
-  constructor() {
-    super('This expense has no receipt');
-  }
-}

@@ -20,6 +20,7 @@ import { EXPENSE_PORT } from '../../src/app/expense/domain/expense.port';
 import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
 import { ExpenseController } from '../../src/app/expense/presentation/expense.controller';
 import { FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
@@ -47,10 +48,11 @@ describe('the expenses, through HTTP', () => {
   let app: NestFastifyApplication;
   const jwt = new JwtService();
 
-  /** Receipts: the worksite's `expense_receipt` files, read through the tenant filter; a link names its file. */
+  /** Receipts: found by the real repository, through the tenant filter; only the link is a stand-in, naming its file. */
+  const fileRows = new FileRepository(h.prisma);
   const files = {
-    findForWorksite: (fileId: string, worksiteId: string, kind: string) =>
-      h.prisma.storedFile.findFirst({ where: { id: fileId, worksiteId, kind } }),
+    findForWorksite: (fileId: string, worksiteId: string, kind: string, uploadedById?: string) =>
+      fileRows.findForWorksite(fileId, worksiteId, kind, uploadedById),
     signedLink: async (fileId: string) => ({ url: `https://files.test/${fileId}`, expiresAt: '2026-12-06T10:05:00.000Z' }),
   };
 
@@ -125,7 +127,7 @@ describe('the expenses, through HTTP', () => {
     const recorder = await holding(1, [Permission.EXPENSE_RECORD, Permission.FILE_UPLOAD]);
     const otherRecorder = await holding(2, [Permission.EXPENSE_RECORD]);
     const reader = await holding(3, [Permission.EXPENSE_READ]);
-    const receipt = (worksiteId = first.id, kind = 'expense_receipt') =>
+    const receipt = (worksiteId = first.id, kind = 'expense_receipt', uploadedById = recorder.id) =>
       h.base.storedFile.create({
         data: {
           organizationId,
@@ -135,7 +137,7 @@ describe('the expenses, through HTTP', () => {
           contentType: 'image/jpeg',
           size: 1000,
           originalName: 'ticket.jpg',
-          uploadedById: recorder.id,
+          uploadedById,
         },
       });
     return { organizationId, first, second, admin, recorder, otherRecorder, reader, receipt };
@@ -162,6 +164,9 @@ describe('the expenses, through HTTP', () => {
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: plan.id })).statusCode).toBe(400);
     const elsewhere = await c.receipt(c.second.id);
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: elsewhere.id })).statusCode).toBe(400);
+    // A receipt another account sent, not attached yet, is not the caller's to attach — nor then to read as its author.
+    const theirs = await c.receipt(c.first.id, 'expense_receipt', c.otherRecorder.id);
+    expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: theirs.id })).statusCode).toBe(400);
     // A receipt is one expense's.
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, receiptFileId: ticket.id })).statusCode).toBe(400);
   });
@@ -198,6 +203,18 @@ describe('the expenses, through HTTP', () => {
     expect(again.json()).toEqual(first.json());
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, clientId: key })).statusCode).toBe(409);
 
+    // A key known elsewhere — another's entry, or one's own on another worksite — tells nothing:
+    // the same 409, whether the content matches or not, and nothing recorded.
+    const elsewhere = [
+      await call(c.otherRecorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, clientId: key }),
+      await call(c.otherRecorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, clientId: key }),
+      await call(c.admin.token, 'POST', `/worksites/${c.second.id}/expenses`, { ...FUEL, clientId: key }),
+    ];
+    expect(elsewhere.map((answer) => answer.statusCode)).toEqual([409, 409, 409]);
+    expect(new Set(elsewhere.map((answer) => answer.body)).size).toBe(1);
+    expect(elsewhere[0]!.body).not.toContain(first.json().id);
+    expect(await h.base.expense.count({ where: { organizationId: c.organizationId, clientId: key } })).toBe(1);
+
     for (let round = 0; round < ROUNDS; round += 1) {
       const raced = randomUUID();
       const results = await atOnce([0, 1].map(() => () => call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, clientId: raced })));
@@ -230,6 +247,16 @@ describe('the expenses, through HTTP', () => {
     expect((await call(c.recorder.token, 'GET', url)).json()).toEqual({ url: `https://files.test/${ticket.id}`, expiresAt: '2026-12-06T10:05:00.000Z' });
     expect((await call(c.reader.token, 'GET', url)).statusCode).toBe(200);
     expect((await call(c.otherRecorder.token, 'GET', url)).statusCode).toBe(404);
+
+    // Not one's to read, no receipt, no expense: one and the same answer.
+    const bare = (await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, FUEL)).json() as IExpense;
+    const missing = randomUUID();
+    const bodies = [
+      (await call(c.otherRecorder.token, 'GET', url)).body.replace(recorded.id, '<id>'),
+      (await call(c.recorder.token, 'GET', `/expenses/${bare.id}/receipt`)).body.replace(bare.id, '<id>'),
+      (await call(c.recorder.token, 'GET', `/expenses/${missing}/receipt`)).body.replace(missing, '<id>'),
+    ];
+    expect(new Set(bodies).size).toBe(1);
   });
 
   it('cancels with a reason, once; the costs no longer count it', async () => {
@@ -274,5 +301,17 @@ describe('the expenses, through HTTP', () => {
     const plans = new WorksitePlanRepository(h.prisma);
     expect(await h.as(c.organizationId, () => plans.deleteAll(c.first.id))).toBe('expenses');
     expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(1);
+  });
+
+  it('holds the amount bounds in the database too, below the API', async () => {
+    const c = await aCompany();
+    const row = (amount: bigint) =>
+      h.base.expense.create({
+        data: { organizationId: c.organizationId, worksiteId: c.first.id, amount, date: new Date('2026-12-05T00:00:00Z'), paidFrom: 'company' },
+      });
+    for (const amount of [0n, -1n, 1_000_000_001n]) {
+      await expect(row(amount)).rejects.toThrow(/ck_expenses_amount/);
+    }
+    await expect(row(1_000_000_000n)).resolves.toMatchObject({ amount: 1_000_000_000n });
   });
 });

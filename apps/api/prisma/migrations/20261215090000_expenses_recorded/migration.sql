@@ -39,6 +39,22 @@ ALTER TABLE "public"."expenses" ALTER COLUMN "paid_from" SET NOT NULL;
 -- A label was required by the cost model; an entry from the phone may have none.
 ALTER TABLE "public"."expenses" ALTER COLUMN "label" DROP NOT NULL;
 
+-- An amount in whole millimes, above zero, at most 1,000,000 TND
+-- (EXPENSE_AMOUNT_MAX). Nothing wrote this table before: a row out of bounds
+-- would be an anomaly to look at, never something to change silently, so the
+-- migration stops and names how many.
+DO $$
+DECLARE
+  outside BIGINT;
+BEGIN
+  SELECT count(*) INTO outside FROM "public"."expenses" WHERE "amount" <= 0 OR "amount" > 1000000000;
+  IF outside > 0 THEN
+    RAISE EXCEPTION 'expenses: % row(s) with an amount out of (0, 1000000000] millimes; look at them before this migration', outside;
+  END IF;
+END $$;
+ALTER TABLE "public"."expenses"
+  ADD CONSTRAINT "ck_expenses_amount" CHECK ("amount" > 0 AND "amount" <= 1000000000);
+
 CREATE INDEX "ix_expenses_organization_id" ON "public"."expenses"("organization_id");
 CREATE INDEX "ix_expenses_task_id" ON "public"."expenses"("task_id");
 CREATE UNIQUE INDEX "uq_expenses_receipt_file_id" ON "public"."expenses"("receipt_file_id");

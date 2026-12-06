@@ -1,4 +1,5 @@
 import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount } from '@chantia/shared';
+import { saysSomething } from '@shared/validation/plain-text';
 import { InvalidExpenseException } from './expense.exceptions';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -122,4 +123,17 @@ export function askedExpense(worksiteId: string, data: ICreateExpense): Recorded
     taskId: data.taskId ?? null,
     receiptFileId: data.receiptFileId ?? null,
   };
+}
+
+/**
+ * The reason an expense is cancelled, as kept: trimmed, and saying something —
+ * a letter or a digit that shows. Checked here as well as by the DTO.
+ * @throws InvalidExpenseException
+ */
+export function cancelReason(reason: string): string {
+  const said = reason.trim();
+  if (!saysSomething(said)) {
+    throw new InvalidExpenseException('reason', 'A reason that says something');
+  }
+  return said;
 }
