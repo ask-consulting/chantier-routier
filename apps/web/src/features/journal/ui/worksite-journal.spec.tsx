@@ -128,6 +128,8 @@ describe('the worksite journal, read', () => {
     expect(screen.getByText('Couche de base posée sur 200 m').className).toContain('line-through');
     expect(screen.getByText('Retirée par Sami Trabelsi : Mauvais tronçon')).toBeTruthy();
     expect(screen.getByText(/Corrige la note de .*08:45.* \(Karim Benali\)/)).toBeTruthy();
+    // The note corrected says so too: no reader takes it as it stands.
+    expect(screen.getByText(/Corrigée par la note de .*10:05.* \(Karim Benali\)/)).toBeTruthy();
     expect(screen.getByText('Tâche retirée du planning')).toBeTruthy();
     expect(screen.getByText('Heure du téléphone corrigée')).toBeTruthy();
     expect(screen.getByText('Tardive (après la clôture)')).toBeTruthy();

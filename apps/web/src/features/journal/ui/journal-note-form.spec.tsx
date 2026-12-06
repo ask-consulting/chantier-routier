@@ -157,4 +157,26 @@ describe('taking a note', () => {
     await screen.findByText('Note enregistrée.');
     expect(posted().map((body) => body.taskId)).toEqual(['t-2', null]);
   });
+
+  it('adds photos to those chosen, shows them, lets one go — and keeps six at most', async () => {
+    api.onPost(FILES).replyOnce(201, { id: 'f-1' }).onPost(FILES).replyOnce(201, { id: 'f-3' });
+    api.onPost(ENTRIES).reply(201, ENTRY);
+    renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} />);
+    fill('Fuite sur la conduite', [photo('a.jpg'), photo('b.jpg')]);
+    fireEvent.change(screen.getByLabelText('Photos (6 au plus)'), { target: { files: [photo('c.jpg')] } });
+    expect(screen.getByText('c.jpg')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la photo 2' }));
+    expect(screen.queryByText('b.jpg')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Photos (6 au plus)'), { target: { files: [1, 2, 3, 4, 5].map((n) => photo(`x${n}.jpg`)) } });
+    expect(screen.getByText('6 photos au plus par note.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Retirer la photo/ })).toHaveLength(6);
+    // The five added past the bound: one of them kept, the four others let go.
+    for (let left = 4; left > 0; left -= 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Retirer la photo 3' }));
+    }
+    send();
+    await screen.findByText('Note enregistrée.');
+    expect(uploads().map((request) => (request.data as FormData).get('file') as File).map((file) => file.name)).toEqual(['a.jpg', 'c.jpg']);
+  });
 });
