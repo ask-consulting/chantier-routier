@@ -13,6 +13,7 @@ import {
   RequirePermissions,
   Roles,
   RolesGuard,
+  SESSION_LIVENESS,
   WORKSITE_LOCATOR,
 } from '@shared/auth';
 import { TenantContext } from '@shared/tenant/tenant-context';
@@ -89,6 +90,7 @@ describe('a deactivated account, through the guards', () => {
       providers: [
         TenantContext,
         { provide: ACCESS_GRANTS, useValue: access },
+        { provide: SESSION_LIVENESS, useValue: { isLive: async () => true } },
         { provide: WORKSITE_LOCATOR, useValue: { worksiteOf: async (_kind: string, id: string) => id } },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },

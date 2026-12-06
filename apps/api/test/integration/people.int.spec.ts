@@ -214,6 +214,13 @@ describe('a person with accounts in two companies', () => {
       });
     });
 
+    /** Past the grace two tabs renewing together get: the rotation dated a minute back. */
+    const aMinuteLater = (userIds: string[]) =>
+      h.base.refreshToken.updateMany({
+        where: { userId: { in: userIds }, replacedBy: { not: null } },
+        data: { revokedAt: new Date(Date.now() - 60_000) },
+      });
+
     /** Clear tokens equal to their hash, so a test can present one it read back. */
     const mintingIssuer = () => ({
       hashToken: (clear: string) => clear,
@@ -238,6 +245,7 @@ describe('a person with accounts in two companies', () => {
         switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null)),
       );
       expect((await tokens.findByTokenHash(thief.refreshToken))?.isUsable()).toBe(true);
+      await aMinuteLater([atA.id, atB]);
 
       // The victim refreshes with the token they still hold: a reuse.
       await expect(refreshing.execute(new RefreshSessionCommand(stolen.tokenHash, null))).rejects.toBeInstanceOf(
@@ -257,6 +265,7 @@ describe('a person with accounts in two companies', () => {
         switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null)),
       );
 
+      await aMinuteLater([atA.id, atB]);
       // The victim, still on A, tries to switch with the token they hold.
       await expect(
         h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, stolen.tokenHash, null))),

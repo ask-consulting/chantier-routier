@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -14,7 +15,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard, minutes } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, Public } from '@shared/auth';
-import { IP_THROTTLER, SkipRateLimit } from '@shared/throttling';
+import { IP_THROTTLER, SessionsRateLimit, SkipRateLimit } from '@shared/throttling';
 import { AcceptInvitationCommand } from '../../application/commands/accept-invitation.command';
 import { RequestInvitationCodeCommand } from '../../application/commands/request-invitation-code.command';
 import { AcceptInvitationWithExistingAccountCommand } from '../../application/commands/accept-invitation-with-existing-account.command';
@@ -26,13 +27,16 @@ import { LoginCommand } from '../../application/commands/login.command';
 import { LogoutCommand } from '../../application/commands/logout.command';
 import { SwitchAccountCommand } from '../../application/commands/switch-account.command';
 import { GetMyAccountsQuery } from '../../application/queries/get-my-accounts.query';
+import { GetMySessionsQuery } from '../../application/queries/get-my-sessions.query';
+import { RevokeOtherSessionsCommand, RevokeSessionCommand } from '../../application/commands/revoke-session.command';
+import { SessionDeviceDto } from '../dto/session-device.dto';
 import { RefreshSessionCommand } from '../../application/commands/refresh-session.command';
 import { RegisterCommand } from '../../application/commands/register.command';
 import { GetUserByIdQuery } from '../../application/queries/get-user-by-id.query';
 import { IssuedSession } from '../../application/services/session-issuer.service';
 import { User } from '../../domain/entities/user.entity';
 import { FreshAccountGuard } from '../guards/fresh-account.guard';
-import type { IAccountChoice, IInvitationPreview } from '@chantia/shared';
+import type { IAccountChoice, IInvitationPreview, ISessionDevice } from '@chantia/shared';
 import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
 import { InvitationPreviewDto } from '../dto/invitation-response.dto';
@@ -315,6 +319,45 @@ export class AuthController {
       new SwitchAccountCommand(accountId, dto.accountId, dto.refreshToken, userAgent ?? null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
+  }
+
+  @Get('sessions')
+  // A read, like /auth/me: reloading the page never blocks anything.
+  @SkipRateLimit()
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'My devices: the live sessions of the person, in every company',
+    description: 'The device is named from a closed list only; no address, no token. `current` marks this one.',
+  })
+  @ApiResponse({ status: 200, type: SessionDeviceDto, isArray: true })
+  mySessions(@CurrentUser() caller: AuthenticatedUser): Promise<ISessionDevice[]> {
+    return this.queryBus.execute<GetMySessionsQuery, ISessionDevice[]>(new GetMySessionsQuery(caller.id, caller.sessionId));
+  }
+
+  // Before `:sessionId`, which it would otherwise match.
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @SessionsRateLimit()
+  @ApiOperation({ summary: 'End every other session of the person — never this one' })
+  @ApiResponse({ status: 204, description: 'Ended' })
+  @ApiResponse({ status: 401, description: 'An access token that names no session: renew it, then ask again' })
+  async revokeOtherSessions(@CurrentUser() caller: AuthenticatedUser): Promise<void> {
+    await this.commandBus.execute(new RevokeOtherSessionsCommand(caller.id, caller.sessionId));
+  }
+
+  @Delete('sessions/:sessionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @SessionsRateLimit()
+  @ApiOperation({
+    summary: 'End one of my sessions, and its access tokens at once',
+    description: 'This one too: that is signing out. Someone else’s session and an unknown one get the same 404.',
+  })
+  @ApiResponse({ status: 204, description: 'Ended' })
+  @ApiResponse({ status: 404, description: 'Not one of your live sessions' })
+  async revokeSession(@CurrentUser('id') accountId: string, @Param('sessionId') sessionId: string): Promise<void> {
+    await this.commandBus.execute(new RevokeSessionCommand(accountId, sessionId));
   }
 
   @Post('logout')

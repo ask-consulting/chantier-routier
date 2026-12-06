@@ -1,0 +1,112 @@
+import { ApiError } from '@chantia/shared';
+import { NetworkError } from '@/shared/api/http-client';
+import { withinAge } from '@/shared/offline/device-store';
+import { attendanceError } from '../model/attendance';
+
+/**
+ * A tap of the roll call, kept on the phone until the API has it. Only what
+ * the request needs: the worksite, the day, the worker, the state.
+ *
+ * The day is the worksite's day *when the tap was made*: sent the next
+ * morning, it is still yesterday's roll call.
+ */
+export interface QueuedTap {
+  worksiteId: string;
+  date: string;
+  workerId: string;
+  present: boolean;
+  /** Left out: the API deduces the task. */
+  taskId?: string;
+  queuedAt: number;
+  attempts: number;
+  /** Not sent before this moment: the wait after a failure. */
+  nextTryAt: number;
+  /** Refused by the API, in words: shown on the row, never sent again. */
+  refused?: string;
+}
+
+export const sameTap = (a: Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId'>, b: Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId'>) =>
+  a.worksiteId === b.worksiteId && a.date === b.date && a.workerId === b.workerId;
+
+/**
+ * The last state per worker and day is what is sent: five taps on the same
+ * person offline are one request. A new tap starts afresh — no wait, no
+ * refusal — in the place of the old one.
+ */
+export function merged(queue: readonly QueuedTap[], tap: Omit<QueuedTap, 'attempts' | 'nextTryAt' | 'refused'>): QueuedTap[] {
+  const fresh: QueuedTap = { ...tap, attempts: 0, nextTryAt: tap.queuedAt };
+  const index = queue.findIndex((queued) => sameTap(queued, tap));
+  return index === -1 ? [...queue, fresh] : queue.map((queued, at) => (at === index ? fresh : queued));
+}
+
+/** First wait 5 s, doubled each time, at most 5 min. */
+export function retryDelay(attempts: number): number {
+  return Math.min(5_000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
+}
+
+/** What was queued more than seven days ago is not sent: the same bound as everything kept. */
+/** A tap's age counts from when it was made, never from when the queue was last written. */
+export function fresh(queue: readonly QueuedTap[], now: number): QueuedTap[] {
+  return queue.filter((queued) => withinAge(queued.queuedAt, now));
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** An id as the API writes them: a UUID, of any version, as `IsUUID('all')` takes it. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const id = (value: unknown) => typeof value === 'string' && UUID.test(value);
+const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
+const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/**
+ * Whether a value read from the phone is a tap as this app writes it:
+ * anything else — another version, a value written by hand — is left out,
+ * never sent.
+ */
+export function isQueuedTap(value: unknown): value is QueuedTap {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const tap = value as Record<string, unknown>;
+  return (
+    id(tap.worksiteId) &&
+    id(tap.workerId) &&
+    typeof tap.date === 'string' &&
+    DAY.test(tap.date) &&
+    typeof tap.present === 'boolean' &&
+    (tap.taskId === undefined || id(tap.taskId)) &&
+    count(tap.queuedAt) &&
+    count(tap.attempts) &&
+    count(tap.nextTryAt) &&
+    (tap.refused === undefined || text(tap.refused, 500))
+  );
+}
+
+/** The next tap to send, in the order they were made: none refused, none waiting. */
+export function nextDue(queue: readonly QueuedTap[], now: number): QueuedTap | undefined {
+  return queue.find((queued) => queued.refused === undefined && queued.nextTryAt <= now);
+}
+
+export type Outcome = { kind: 'sent' } | { kind: 'retry' } | { kind: 'session' } | { kind: 'refused'; message: string };
+
+/**
+ * What a failed send means for the tap:
+ * - no answer, a timeout, a server error, a limit: sent again later;
+ * - 401: the session is over (the client has already tried renewing) — kept
+ *   for the same account, who signs in again;
+ * - any other refusal: the API will not take it; said on the row.
+ */
+export function outcomeOf(error: unknown): Outcome {
+  if (error instanceof NetworkError) {
+    return { kind: 'retry' };
+  }
+  if (error instanceof ApiError) {
+    if (error.status >= 500 || error.status === 408 || error.status === 429) {
+      return { kind: 'retry' };
+    }
+    if (error.status === 401) {
+      return { kind: 'session' };
+    }
+    return { kind: 'refused', message: attendanceError(error) };
+  }
+  return { kind: 'retry' };
+}
