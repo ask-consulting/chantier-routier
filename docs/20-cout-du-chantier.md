@@ -66,10 +66,10 @@ Pas de « centre d'alertes » à part dans cette étape. Chaque alerte est calcu
 
 | Alerte | Calcul | Qui la voit |
 | --- | --- | --- |
-| **Dépassement** | coût à date > budget, d'une tâche, d'un poste ou du chantier ; **pré-alerte à 90 %** | `budget:read` |
-| **Dérive** | part du budget consommée > avancement + 10 points (on dépense plus vite qu'on n'avance) | `budget:read` |
+| **Dépassement** | coût à date > budget, d'une tâche, d'un poste ou du chantier ; **pré-alerte à 90 %** | `budget:read`, route des montants |
+| **Dérive** | part du budget consommée > avancement + 10 points (on dépense plus vite qu'on n'avance) | `budget:read`, route des montants |
 | **Retard** | date de fin prévue > fin du planning ; ou tâche dont la fin du planning est passée sans être à 100 % | `plan:read` (aucun montant) |
-| **Surconsommation** | quantité reçue d'une matière sur le chantier > Σ des besoins des tâches (`task_materials`) pour cette matière | `material:read` (des quantités, pas d'argent) |
+| **Surconsommation** | quantité reçue d'une matière sur le chantier > Σ des besoins des tâches (`task_materials`) pour cette matière | `material:read`, route des grandeurs, en quantité seulement |
 | **Contrôle manquant** | tâche de contrôle (`is_control`) dont le début du planning est passé, sans avancement | `plan:read` |
 | **Contrôle refusé** | **manque** : aucun modèle ne porte un refus de contrôle aujourd'hui (question 8) | — |
 
@@ -90,8 +90,15 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 
 ## Les droits : qui voit les coûts et les salaires
 
-- **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`). L'API **retire** les montants sans ce droit ; elle ne se contente pas de les cacher à l'écran.
-- **Le chef de chantier** n'a pas `budget:read` (`role-permissions.ts`) : il ne voit ni coûts ni salaires. Il voit les alertes sans argent : retard, contrôle manquant, et surconsommation en quantités.
+- **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`).
+- **Deux points de lecture distincts côté API** (décision du tech lead, sur la position du mobile) :
+  - **les grandeurs physiques**, sous `worksite:read` ou `material:read` : avancement, dates prévues, retards, contrôles manquants, quantités reçues contre besoins ;
+  - **les montants**, sous `budget:read` : coûts, budgets, engagements, marges, prévision en argent, alertes financières.
+
+  **Jamais une réponse unique avec des champs masqués selon le rôle.** Sans `budget:read`, la route des montants répond 403 ; celle des grandeurs ne contient aucun montant, pour personne.
+- **Les alertes financières** (dépassement, pré-alerte, dérive, marge) ne vont **jamais**, ni à l'écran ni en notification, à qui n'a pas `budget:read` sur le chantier. Elles sont servies par la route des montants seulement.
+- **Rien en dinars dans ce qui est gardé hors réseau**, sur aucun appareil : aucun montant de ces routes n'est écrit dans le stockage du téléphone ni du navigateur.
+- **Le chef de chantier** n'a pas `budget:read` (`role-permissions.ts`) : il ne voit ni coûts ni salaires. Il voit les alertes sans argent : retard, contrôle manquant, et la surconsommation **en quantité** (« 42 t de grave reçues pour 35 t prévues »), jamais en dinars.
 - **Les salaires** : un coût de main-d'œuvre par tâche révèle la paie d'un ouvrier seul sur sa tâche. Ce n'est pas une fuite nouvelle, puisque qui a `budget:read` voit déjà les taux du pointage. Mais l'écran n'affiche **jamais le détail par ouvrier** ; le pointage reste le seul endroit où on le voit.
 - **Les intervenants extérieurs** : aucun accès aux coûts, même avec un profil qui contiendrait `budget:read` (même règle que le pointage, « always for an outside party »).
 - **Le budget** se saisit sous **`budget:manage`** sur le chantier (déjà dans le catalogue).
@@ -114,11 +121,11 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 7. **Seuils et notifications** : seuils fixes (90 %, 10 points) dans cette étape. Pas de notification : l'alerte est vue à l'écran. Seuils par entreprise et notification quotidienne à l'étape suivante.
 8. **Contrôle refusé** : aucun modèle ne le porte. Provisoirement, seule l'alerte « contrôle manquant ». Le refus suivra le modèle des contrôles (PV, réserves : `02` §3.15).
 9. **Performance de la vue direction** : calculée à la lecture, avec une requête agrégée par source pour tous les chantiers listés (pas une requête par chantier). Un cache viendra seulement si une mesure le justifie.
-10. **Le mobile** : provisoirement, **pas d'écran de coûts sur le téléphone** dans cette étape. Les alertes sans argent (retard, contrôle manquant) pourront y apparaître ensuite, sur l'accueil du chantier.
+10. **Le mobile** (décidé, sur la position du mobile) : **rien de financier sur le téléphone** dans cette étape. Le chef y voit des grandeurs physiques (retard, contrôle manquant, surconsommation en quantité), lues sur la route des grandeurs. Le conducteur est renvoyé au web pour les montants.
 
 ## Découpage proposé
 
-1. **Note** (celle-ci), relue, puis **contrat** par le back : types (`IWorksiteCostSummary`, `ITaskCost`, `ICostAlert`, `IDirectionRow`), routes, refus, et les calculs purs de `shared/costs` (postes, prorata des engins, prévision, alertes), avec leurs tests.
+1. **Note** (celle-ci), relue, puis **contrat** par le back : types (les grandeurs d'un côté, les montants de l'autre, avec leurs alertes respectives), routes, refus, et les calculs purs de `shared/costs` (postes, prorata des engins, prévision, alertes), avec leurs tests. Un test de contrat vérifie qu'aucun type de la route des grandeurs ne porte de montant.
 2. **API** :
    - les sources qui manquent au calcul : livraisons × prix, exclusion des avances, prorata des engins ;
    - le budget par tâche (table et routes) ;
