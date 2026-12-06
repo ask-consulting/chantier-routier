@@ -47,6 +47,7 @@ export {
   Settings as SettingsIcon,
   ChartColumn as CostIcon,
   Shapes as PreferencesIcon,
+  MonitorSmartphone as DevicesIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,
