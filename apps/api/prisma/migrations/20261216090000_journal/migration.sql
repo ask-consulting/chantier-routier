@@ -5,7 +5,9 @@
 --
 -- A note is never edited nor deleted: withdrawn, it stays. Its key
 -- (`client_id`) is unique in its company, so a note sent twice is recorded
--- once; a photo's file is unique, so it belongs to one note only.
+-- once, and recognised by a digest of the request as sent (`request_digest`),
+-- since what is stored is brought within bounds; a photo's file is unique, so
+-- it belongs to one note only.
 --
 -- The correction a note cites, and the file a photo is: NO ACTION, checked at
 -- the end of the statement — a claimed file cannot be deleted, yet a worksite
@@ -58,6 +60,7 @@ CREATE TABLE "public"."journal_entries" (
     "withdrawn_by_label" TEXT,
     "withdrawn_reason" TEXT,
     "client_id" UUID,
+    "request_digest" TEXT,
 
     CONSTRAINT "pk_journal_entries" PRIMARY KEY ("id")
 );

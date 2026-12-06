@@ -1926,6 +1926,11 @@ model JournalEntry {
   withdrawnReason  String?          @map("withdrawn_reason")
   /// The note's own key, made on the phone: sent twice, recorded once.
   clientId         String?          @map("client_id") @db.Uuid
+  /// With a key: a digest of the note as it was sent — its day in the
+  /// address, its time, its task, its photos — before anything was brought
+  /// within bounds. A replay is the same request, not the same row: the day
+  /// brought back at 23:59 is no longer brought back at 00:01.
+  requestDigest    String?          @map("request_digest")
 
   worksite    Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_entries_worksites")
   day         JournalDay          @relation(fields: [dayId], references: [id], onDelete: Cascade, map: "fk_journal_entries_journal_days")
