@@ -54,6 +54,14 @@ export type { FieldError };
  */
 const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
 
+/**
+ * The API's public routes, served without a session: an invitation's preview
+ * and its code, a sign-in. They carry no access token, and no renewal is
+ * asked before them — a dead session must not stand between a person and the
+ * invitation they opened.
+ */
+const NO_BEARER = /^\/auth\/(login|demo|register|accept-invitation|invitation\/)/;
+
 /** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
@@ -84,6 +92,9 @@ apiClient.interceptors.request.use(async (config) => {
   // renewal timer never fired: the call goes with a live token rather than
   // meeting a 401 (on a password change, the end of the session). The same
   // single renewal as everywhere, under the session lock.
+  if (NO_BEARER.test(config.url ?? '')) {
+    return config;
+  }
   if (accessTokenStale() && refreshSession && !(await refreshSession())) {
     // Not renewed: the session is over. The call does not go with a dead
     // token — it is answered as the API would, a 401.

@@ -264,4 +264,22 @@ describe('apiFetch after a sleep', () => {
     await expect(apiFetch('/auth/change-password', { method: 'POST', data: {} })).rejects.toMatchObject({ status: 401 });
     expect(apiMock.history.post).toHaveLength(0);
   });
+
+  it('asks no renewal before a public route, nor sends a token: a dead session never stands before an invitation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const refresh = vi.fn(async () => null);
+    setAccessToken('jeton-vieux', 300);
+    setSessionRefresher(refresh);
+    apiMock.onPost('/auth/invitation/preview').reply(200, { organizationName: 'Sotrapi' });
+    apiMock.onPost('/auth/invitation/code').reply(204);
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await expect(apiFetch('/auth/invitation/preview', { method: 'POST', data: { token: 't' } })).resolves.toEqual({ organizationName: 'Sotrapi' });
+    await apiFetch('/auth/invitation/code', { method: 'POST', data: { token: 't' } });
+
+    expect(refresh).not.toHaveBeenCalled();
+    for (const request of apiMock.history.post) {
+      expect(request.headers?.Authorization).toBeUndefined();
+    }
+  });
 });
