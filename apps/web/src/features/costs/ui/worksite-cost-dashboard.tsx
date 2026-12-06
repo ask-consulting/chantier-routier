@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import {
   FigureAlertKind,
+  Permission,
   type IFigureAlert,
   type IFinanceAlert,
   type IWorksiteFigures,
@@ -12,6 +13,7 @@ import { Alert, Badge, ButtonLink, Card, CardBody, Skeleton } from '@/shared/ui'
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
+import { usePermission } from '@/features/auth';
 import { useFigures, useFinances } from '../api/cost.queries';
 import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, materialName, spentShare } from '../model/cost-view';
 
@@ -19,9 +21,11 @@ import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, mater
  * A worksite's dashboard (docs/20, screen 1). The figures — progress, dates,
  * delays, controls, quantities, what was not entered — for whoever reads the
  * worksite; the money, only for one with `budget:read` there: that part is
- * not mounted otherwise, so its read is never even asked.
+ * not mounted otherwise, so its read is never even asked. The right is read
+ * here, on this worksite — never handed in by whoever mounts the screen.
  */
-export function WorksiteCostDashboard({ worksiteId, seesMoney }: { worksiteId: string; seesMoney: boolean }) {
+export function WorksiteCostDashboard({ worksiteId }: { worksiteId: string }) {
+  const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   return (
     <div className="flex flex-col gap-section">
       <FiguresPanel worksiteId={worksiteId} />
@@ -83,9 +87,11 @@ function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWo
     return (
       <span>
         <Badge tone="signal">{t('alerts.overconsumption')}</Badge>{' '}
-        {material
-          ? t('overconsumptionDetail', { material: materialName(material, locale), received: material.received, needed: material.needed ?? 0, unit: units(material.unit) })
-          : t('aMaterial')}
+        {material && material.comparable && material.needed !== null
+          ? t('overconsumptionDetail', { material: materialName(material, locale), received: material.received, needed: material.needed, unit: units(material.unit) })
+          : material
+            ? materialName(material, locale)
+            : t('aMaterial')}
       </span>
     );
   }

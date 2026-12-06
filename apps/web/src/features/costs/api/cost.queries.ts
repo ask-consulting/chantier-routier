@@ -18,7 +18,8 @@ export function useFigures(worksiteId: string) {
 
 /** Kept in memory only, like every query of the web app: no amount is ever written to the browser's storage (docs/20). */
 export function useFinances(worksiteId: string) {
-  return useQuery({ queryKey: costKeys.finances(worksiteId), queryFn: () => fetchFinances(worksiteId) });
+  // A minute in memory once the screen is left, no more: amounts do not linger.
+  return useQuery({ queryKey: costKeys.finances(worksiteId), queryFn: () => fetchFinances(worksiteId), gcTime: 60_000 });
 }
 
 /** Budget against actual, task by task (docs/20, screen 2). */

@@ -14,6 +14,12 @@ import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
 import { useSetTaskBudget } from '../api/cost.queries';
+
+/** budget:read on which worksites: the screen reads the right itself, on the worksite it shows. */
+const rights = vi.hoisted(() => ({ budgetOn: new Set<string>() }));
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: string, worksiteId?: string) => permission === 'budget:read' && worksiteId !== undefined && rights.budgetOn.has(worksiteId),
+}));
 import { WorksiteCostDashboard } from './worksite-cost-dashboard';
 
 const FIGURES_URL = '/worksites/w-1/figures';
@@ -72,6 +78,7 @@ const FINANCES: IWorksiteFinances = {
 
 let api: MockAdapter;
 beforeEach(() => {
+  rights.budgetOn = new Set();
   setCurrency('TND');
   api = new MockAdapter(apiClient);
   api.onGet(FIGURES_URL).reply(200, FIGURES);
@@ -84,7 +91,7 @@ afterEach(() => {
 
 describe('a worksite’s cost dashboard', () => {
   it('asks nothing of money of one without budget:read, and shows no amount — the overconsumption in quantity, a catalog material by its name', async () => {
-    const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
+    const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     expect(await screen.findByText(/Grave 0\/20 : 42 t reçues pour 35 t prévues/)).toBeTruthy();
     expect(screen.getByText('Prévision fragile (moins de 10 % d’avancement)')).toBeTruthy();
     expect(api.history.get.map((request) => request.url)).toEqual([FIGURES_URL]);
@@ -92,7 +99,7 @@ describe('a worksite’s cost dashboard', () => {
   });
 
   it('names the task late from the plan, and puts the delay before the overconsumption', async () => {
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('Retard');
     const items = screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
     expect(items[0]).toMatch(/^Retard Terrassement/);
@@ -101,14 +108,15 @@ describe('a worksite’s cost dashboard', () => {
 
   it('shows only the blocks the response has: no plan, no progress line, no plan alert', async () => {
     api.onGet(FIGURES_URL).reply(200, { worksiteId: 'w-1', asOf: '2026-12-06', gaps: { unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 } });
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('Avancement et délais');
     expect(screen.queryByText(/Avancement \d/)).toBeNull();
     expect(screen.queryByRole('listitem')).toBeNull();
   });
 
   it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first, a task named by the alert', async () => {
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    rights.budgetOn = new Set(['w-1']);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     const total = (await screen.findByText('Coût à date')).parentElement!;
     expect(within(total).getByText(/\(53 %\)/)).toBeTruthy();
     expect(within(screen.getByText('Matières').parentElement!).getByText(/\(110 %\)/)).toBeTruthy();
@@ -120,14 +128,16 @@ describe('a worksite’s cost dashboard', () => {
   });
 
   it('says no margin when there is no schedule of items — never a margin at 0', async () => {
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    rights.budgetOn = new Set(['w-1']);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('Coût à date');
     expect(screen.queryByText(/Marge/)).toBeNull();
     expect(screen.getByText(/Coût prévu en fin de chantier/)).toBeTruthy();
   });
 
   it('lists what was not entered, only what is missing — without money with the figures, the rest with the money', async () => {
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    rights.budgetOn = new Set(['w-1']);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('3 jours sans taux');
     expect(screen.getAllByText('2 journées sans tâche')).toHaveLength(1);
     expect(screen.queryByText(/engin sans prix|engins sans prix/)).toBeNull();
@@ -135,14 +145,16 @@ describe('a worksite’s cost dashboard', () => {
   });
 
   it('never reads the tasks to name an alert: the alert says its name', async () => {
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    rights.budgetOn = new Set(['w-1']);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('Coût à date');
     expect(api.history.get.map((request) => request.url)).not.toContain(TASKS_URL);
   });
 
   it('hides the money when it is refused (403) — no failure said, the figures stay', async () => {
     api.onGet(FINANCES_URL).reply(403, {});
-    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
+    rights.budgetOn = new Set(['w-1']);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
     await screen.findByText('Retard');
     await waitFor(() => expect(api.history.get.map((request) => request.url)).toContain(FINANCES_URL));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -165,5 +177,25 @@ describe('a task’s budget', () => {
     mutate({ taskId: 't-1', update: { posts, version: 1 } });
     await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1', 'tasks'] }));
     expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1'], exact: true });
+  });
+});
+
+describe('the dashboard’s right to money', () => {
+  it('reads budget:read on the worksite it shows — a right on another one shows no money', async () => {
+    rights.budgetOn = new Set(['w-2']);
+    const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
+    await screen.findByText('Retard');
+    expect(api.history.get.map((request) => request.url)).toEqual([FIGURES_URL]);
+    expect(view.container.textContent).not.toMatch(/DT|TND/);
+  });
+
+  it('says an overconsumption by its quantities only when they compare — otherwise by the material’s name', async () => {
+    const figures = structuredClone(FIGURES);
+    figures.materials!.materials[0] = { ...figures.materials!.materials[0]!, comparable: false, neededUnit: MaterialUnit.CUBIC_METRE };
+    api.onGet(FIGURES_URL).reply(200, figures);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
+    const line = (await screen.findByText('Surconsommation')).parentElement!;
+    expect(line.textContent).toMatch(/Grave 0\/20$/);
+    expect(line.textContent).not.toMatch(/reçues/);
   });
 });
