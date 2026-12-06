@@ -64,7 +64,12 @@ export class ExpenseController {
   @ApiResponse({ status: 200, description: 'Already recorded under this `clientId`, with the same content: that expense' })
   @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task or receipt' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
-  @ApiResponse({ status: 409, description: 'The `clientId` was used for other content' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'The `clientId` was used for other content (`expenses.errors.clientIdTaken`), or the receipt is already ' +
+      'an expense’s — the expense looks recorded already (`expenses.errors.receiptTaken`, field `receiptFileId`)',
+  })
   async record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
