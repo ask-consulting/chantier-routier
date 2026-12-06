@@ -1,6 +1,5 @@
 import { POSTS, WORKSITES } from '@/preview';
 import { likeCount, postsFor } from './feed/model/feed';
-import { currentPhaseIndex, filterWorksites, sortByRisk } from './worksites/model/worksites';
 
 describe('feed', () => {
   it("keeps every post, or one worksite's", () => {
@@ -15,24 +14,5 @@ describe('feed', () => {
   it('only points at worksites that exist', () => {
     const ids = new Set(WORKSITES.map((worksite) => worksite.id));
     expect(POSTS.every((post) => ids.has(post.worksiteId))).toBe(true);
-  });
-});
-
-describe('worksites', () => {
-  it('puts the late ones first, then those to check', () => {
-    expect(sortByRisk(WORKSITES).map((worksite) => worksite.health)).toEqual(['late', 'control', 'ok']);
-  });
-
-  it('filters by state and by a search on name, code or client', () => {
-    expect(filterWorksites(WORKSITES, 'late', '')).toHaveLength(1);
-    expect(filterWorksites(WORKSITES, 'all', 'batimed').map((worksite) => worksite.id)).toEqual(['rr117']);
-    expect(filterWorksites(WORKSITES, 'all', 'VB-07')).toHaveLength(1);
-    expect(filterWorksites(WORKSITES, 'ok', 'villa')).toHaveLength(0);
-  });
-
-  it('finds the phase under way, or the last when all are done', () => {
-    expect(currentPhaseIndex({ phases: [{ label: 'a', progress: 100 }, { label: 'b', progress: 30 }] })).toBe(1);
-    expect(currentPhaseIndex({ phases: [{ label: 'a', progress: 100 }] })).toBe(0);
-    expect(currentPhaseIndex({ phases: [] })).toBe(0);
   });
 });

@@ -201,7 +201,16 @@ describe('WorksitePlanRepository', () => {
       meta: { modelName: 'WorksiteTask', constraint: 'fk_task_contract_items_worksite_tasks' },
     });
     worksiteTask.deleteMany.mockRejectedValueOnce(restricted);
-    await expect(repository.deleteAll('ws')).resolves.toBe(false);
+    await expect(repository.deleteAll('ws')).resolves.toBe('contractItems');
+
+    worksiteTask.deleteMany.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('restrict', {
+        code: 'P2003',
+        clientVersion: 'test',
+        meta: { modelName: 'WorksiteTask', constraint: 'fk_expenses_worksite_tasks' },
+      }),
+    );
+    await expect(repository.deleteAll('ws')).resolves.toBe('expenses');
 
     const other = new Prisma.PrismaClientKnownRequestError('other', {
       code: 'P2003',
@@ -213,7 +222,7 @@ describe('WorksitePlanRepository', () => {
   });
 
   it('deletes and moves by what the caller can see', async () => {
-    await expect(repository.deleteAll('ws')).resolves.toBe(true);
+    await expect(repository.deleteAll('ws')).resolves.toBe('deleted');
     await repository.updateDates('t', '2026-01-01', '2026-01-02');
     worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
     await repository.updateProgress('t', 60);

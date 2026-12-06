@@ -60,7 +60,7 @@ export function acceptInvitationWithExistingAccount(
 /** Moves this browser's session to another of one's accounts. */
 // The three calls that present the refresh cookie: one at a time, across tabs.
 export function switchAccount(accountId: string): Promise<SessionResponse> {
-  return underSessionLock(() => authFetch<SessionResponse>('switch', { accountId }, { withAccess: true }));
+  return underSessionLock((signal) => authFetch<SessionResponse>('switch', { accountId }, { withAccess: true, signal }));
 }
 
 /** The companies one may switch to: one's own usable accounts, this one marked. */
@@ -69,11 +69,11 @@ export function fetchMyAccounts(): Promise<IAccountChoice[]> {
 }
 
 export function refreshSession(): Promise<SessionResponse> {
-  return underSessionLock(() => authFetch<SessionResponse>('refresh'));
+  return underSessionLock((signal) => authFetch<SessionResponse>('refresh', undefined, { signal }));
 }
 
 export function signOut(): Promise<void> {
-  return underSessionLock(() => authFetch<void>('logout'));
+  return underSessionLock((signal) => authFetch<void>('logout', undefined, { signal }));
 }
 
 /**

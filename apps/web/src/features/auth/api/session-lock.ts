@@ -12,10 +12,28 @@
  */
 const LOCK = 'chantia:session-refresh-token';
 
-export function underSessionLock<T>(work: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  if (!locks?.request) {
-    return work();
+/**
+ * The longest a call may hold the lock: one that never answers would otherwise
+ * keep every tab from renewing. Past it the call is abandoned — it fails, as
+ * a call without network does.
+ */
+export const SESSION_CALL_TIMEOUT_MS = 15_000;
+
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
   }
-  return locks.request(LOCK, { mode: 'exclusive' }, () => work()) as Promise<T>;
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
+export function underSessionLock<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  // Counted from the moment the lock is held: waiting for another tab is not the call's time.
+  const run = () => work(timeoutSignal(SESSION_CALL_TIMEOUT_MS));
+  if (!locks?.request) {
+    return run();
+  }
+  return locks.request(LOCK, { mode: 'exclusive' }, run) as Promise<T>;
 }
