@@ -10,6 +10,7 @@ import {
   EXPENSE_TYPE_LABELS,
   ExpensePaidFrom,
   ExpenseType,
+  parseExpenseAmount,
   type IExpense,
 } from '@chantia/shared';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
@@ -18,7 +19,7 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
 import { expenseKeys } from '../api/expense.queries';
-import { entryError, expenseAmountOf, latestExpenseDay, siteDay, type TaskOption } from '../model/expense-entry';
+import { entryError, latestExpenseDay, RESTART_AFTER, siteDay, type TaskOption } from '../model/expense-entry';
 
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
@@ -70,7 +71,12 @@ export function ExpenseForm({
   // Two submits in one frame: the state is not there yet, this is.
   const sending = useRef(false);
 
-  const millimes = expenseAmountOf(amount);
+  const millimes = parseExpenseAmount(amount);
+  // From the first send, what was sent is held: an answer lost, the same key
+  // must carry the same content — changed, it would be refused as another
+  // expense's key, and « start again » would record a second one. Only
+  // « start again » and « another expense » free it.
+  const held = attempt !== null;
   const latest = latestExpenseDay(new Date());
 
   const submit = async (event: FormEvent) => {
@@ -140,7 +146,7 @@ export function ExpenseForm({
     }
   };
 
-  /** After a key already used for other content: the same entry, under a new key. */
+  /** After a refusal that says nothing was recorded: the same entry, under a new key, open to change. */
   const restart = () => {
     setAttempt(null);
     setFailure(null);
@@ -190,7 +196,7 @@ export function ExpenseForm({
             {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
           </p>
           {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
-          {failure === 'clientIdTaken' && (
+          {failure !== null && RESTART_AFTER.has(failure) && (
             <div>
               <Button variant="secondary" onClick={restart}>
                 {t('restart')}
@@ -204,6 +210,7 @@ export function ExpenseForm({
               value={type}
               onChange={(event) => setType(event.target.value as ExpenseType)}
               required
+              disabled={held}
               className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
             >
               <option value="" disabled>
@@ -222,19 +229,21 @@ export function ExpenseForm({
             inputMode="decimal"
             autoComplete="off"
             required
+            disabled={held}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
           />
-          <Field label={t('spentOn')} type="date" required max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
-          <Field label={t('label')} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
-          <Field label={t('supplier')} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
+          <Field label={t('spentOn')} type="date" required disabled={held} max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
+          <Field label={t('label')} disabled={held} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
+          <Field label={t('supplier')} disabled={held} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
 
           {tasks.length > 0 && (
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               {t('task')}
               <select
                 value={taskId}
+                disabled={held}
                 onChange={(event) => setTaskId(event.target.value)}
                 className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
               >
@@ -248,7 +257,7 @@ export function ExpenseForm({
             </label>
           )}
 
-          <fieldset className="flex flex-col gap-1.5">
+          <fieldset disabled={held} className="flex flex-col gap-1.5">
             <legend className="mb-1 text-sm font-medium">{t('paidFrom')}</legend>
             {Object.values(ExpensePaidFrom).map((value) => (
               <label key={value} className="flex items-center gap-2 text-sm">
