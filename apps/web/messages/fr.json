@@ -1728,5 +1728,24 @@
       "notYours": "Vous ne pouvez retirer que vos notes.",
       "failed": "Le retrait a échoué. Réessayez."
     }
+  },
+  "journalDay": {
+    "weather": "Météo du jour",
+    "noWeather": "Non saisie",
+    "badWeatherDay": "Journée d’intempérie (comptée pour une prolongation de délai)",
+    "reason": "Motif de l’intempérie",
+    "saveWeather": "Enregistrer la météo",
+    "close": "Clore la journée",
+    "closeTitle": "Clore cette journée ?",
+    "closeDescription": "La page sera figée : météo et notes ne changeront plus, et une note arrivée ensuite sera ajoutée comme tardive. On ne rouvre pas une journée close.",
+    "confirmClose": "Clore la journée",
+    "keepOpen": "Laisser ouverte",
+    "errors": {
+      "weatherChanged": "Quelqu’un a changé la météo entre-temps : la page a été relue, vérifiez puis recommencez.",
+      "dayClosed": "La journée a été close entre-temps : plus rien n’y change, sauf les notes tardives.",
+      "notYours": "Vous n’avez pas ce droit sur ce chantier.",
+      "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
+      "failed": "L’enregistrement a échoué. Réessayez."
+    }
   }
 }

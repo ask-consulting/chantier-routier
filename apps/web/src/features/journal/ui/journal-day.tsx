@@ -11,6 +11,7 @@ import { correctedBy, formatDay, siteTime } from '../model/journal-view';
 import type { NoteTask } from '../model/note-entry';
 import { JournalNoteForm } from './journal-note-form';
 import { WithdrawDialog } from './withdraw-dialog';
+import { DayWeather } from './day-weather';
 
 const KIND_TONE = { work_done: 'neutral', incident: 'danger', visit: 'info', note: 'neutral' } as const;
 
@@ -67,6 +68,10 @@ export function JournalDay({
       </div>
       {day.isPending && <Skeleton className="h-40" />}
       {day.isError && <Alert tone="danger">{t('loadError')}</Alert>}
+      {day.data && (
+        // Keyed by the version: the weather read again after a refusal or a save starts the fields from it.
+        <DayWeather key={`${day.data.version}-${day.data.closedAt ?? ''}`} worksiteId={worksiteId} day={day.data} writes={writes} closes={closes} />
+      )}
       {day.data && writes && (
         <JournalNoteForm
           // A new form for each note corrected: what was typed for another does not carry over.

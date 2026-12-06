@@ -57,3 +57,24 @@ export function withdrawError(error: unknown): string {
   }
   return 'failed';
 }
+
+/** Why a weather or a closing was refused, as a message key under `journalDay.errors`. */
+export function dayError(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return 'failed';
+  }
+  const codes = (error.fields ?? []).map((field) => field.code);
+  if (codes.includes(JOURNAL_ERRORS.weatherChanged)) {
+    return 'weatherChanged';
+  }
+  if (codes.includes(JOURNAL_ERRORS.dayClosed)) {
+    return 'dayClosed';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'notYours';
+  }
+  if (error.status === 400) {
+    return 'invalid';
+  }
+  return 'failed';
+}
