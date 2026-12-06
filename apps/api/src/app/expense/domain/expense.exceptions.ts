@@ -1,3 +1,4 @@
+import { EXPENSE_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 export class InvalidExpenseException extends DomainException {
@@ -15,6 +16,19 @@ export class ExpenseClientIdTakenException extends DomainException {
   constructor() {
     const message = 'This key already names another expense';
     super(message, [{ field: 'clientId', code: 'expenses.errors.clientIdTaken', message }]);
+  }
+}
+
+/**
+ * The receipt — the caller's own, checked before — is already an expense's:
+ * that expense looks recorded already. Says nothing of which expense.
+ */
+export class ExpenseReceiptTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This receipt is already an expense’s';
+    super(message, [{ field: 'receiptFileId', code: EXPENSE_ERRORS.receiptTaken, message }]);
   }
 }
 
