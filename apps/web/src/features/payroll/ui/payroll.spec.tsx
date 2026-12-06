@@ -6,6 +6,10 @@ import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
 import { PayrollMonth } from './payroll-month';
+
+/** The company permissions held: the screens read them themselves. */
+const rights = vi.hoisted(() => ({ held: new Set<string>() }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => rights.held.has(permission) }));
 import { PayStatement } from './pay-statement';
 
 const MONTH = previousMonth(monthOf(new Date()));
@@ -15,7 +19,7 @@ const line = (over: Partial<IPayrollLine>): IPayrollLine => ({
   workerId: 'k-1',
   workerName: 'Karim Benali',
   presentDays: 20,
-  hours: 168,
+  hours: 167.5,
   extraHours: 8,
   gross: 800_000,
   lumpSums: 100_000,
@@ -30,10 +34,11 @@ const line = (over: Partial<IPayrollLine>): IPayrollLine => ({
   pendingLumpSumTasks: 0,
   ...over,
 });
-const month = (lines: IPayrollLine[], over: Partial<IPayrollMonth> = {}): IPayrollMonth => ({ month: MONTH, closedAt: null, closedByLabel: null, lines, ...over });
+const month = (lines: IPayrollLine[], over: Partial<IPayrollMonth> = {}): IPayrollMonth => ({ month: MONTH, closedAt: null, closedByLabel: null, lines, unassignedAdvances: 0, ...over });
 
 let api: MockAdapter;
 beforeEach(() => {
+  rights.held = new Set(['payroll:read']);
   setCurrency('TND');
   api = new MockAdapter(apiClient);
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -51,10 +56,11 @@ afterEach(() => {
 describe('the month’s pay', () => {
   it('shows a line by worker — what is due, taken off, and paid — and what is carried', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({}), line({ workerId: 'k-2', workerName: 'Sami T.', net: 0, owedNext: 50_000, extraHours: 0 })]));
-    renderWithProviders(<PayrollMonth month={MONTH} canClose={false} onMonth={() => undefined} onWorker={() => undefined} />);
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
 
     const karim = (await screen.findByText('Karim Benali')).closest('tr')!;
     expect(within(karim).getByText(/\(\+8 h au-delà\)/)).toBeTruthy();
+    expect(within(karim).getByText(/^167,5/)).toBeTruthy();
     expect(within(karim).getByText(/900,000/)).toBeTruthy();
     expect(within(karim).getByText(/700,000/)).toBeTruthy();
     const sami = screen.getByText('Sami T.').closest('tr')!;
@@ -63,9 +69,10 @@ describe('the month’s pay', () => {
 
   it('says what keeps the month from being right, and does not close it while a day is to validate or to rate', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({ unvalidatedDays: 2, pendingLumpSumTasks: 1 })]));
-    renderWithProviders(<PayrollMonth month={MONTH} canClose onMonth={() => undefined} onWorker={() => undefined} />);
-    expect(await screen.findByText('2 jours à valider')).toBeTruthy();
-    expect(screen.getByText('1 forfait en attente')).toBeTruthy();
+    rights.held.add('payroll:manage');
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect((await screen.findByText('2 jours à valider')).closest('a')?.getAttribute('href')).toBe('/team');
+    expect(screen.getByText('1 forfait en attente').closest('a')?.getAttribute('href')).toBe('/planning');
     expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/ne peut pas être clos/)).toBeTruthy();
   });
@@ -73,7 +80,8 @@ describe('the month’s pay', () => {
   it('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
     api.onGet(MONTH_URL).replyOnce(200, month([line({})])).onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     api.onPost(`${MONTH_URL}/close`).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
-    const view = renderWithProviders(<PayrollMonth month={MONTH} canClose onMonth={() => undefined} onWorker={() => undefined} />);
+    rights.held.add('payroll:manage');
+    const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Clore le mois' }));
     expect(api.history.post).toHaveLength(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
@@ -81,8 +89,9 @@ describe('the month’s pay', () => {
     expect(api.history.post).toHaveLength(1);
     view.unmount();
 
+    rights.held = new Set(['payroll:read']);
     api.onGet(MONTH_URL).reply(200, month([line({})]));
-    renderWithProviders(<PayrollMonth month={MONTH} canClose={false} onMonth={() => undefined} onWorker={() => undefined} />);
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     await screen.findByText('Karim Benali');
     expect(screen.queryByRole('button', { name: 'Clore le mois' })).toBeNull();
   });
@@ -92,7 +101,7 @@ describe('the month’s pay', () => {
     const onWorker = vi.fn();
     api.onGet(MONTH_URL).reply(200, month([line({})]));
     api.onGet(`/payroll/${monthOf(new Date())}`).reply(200, month([]));
-    const view = renderWithProviders(<PayrollMonth month={MONTH} canClose={false} onMonth={onMonth} onWorker={onWorker} />);
+    const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={onMonth} onWorker={onWorker} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Karim Benali' }));
     expect(onWorker).toHaveBeenCalledWith('k-1');
     fireEvent.click(screen.getByRole('button', { name: 'Mois précédent' }));
@@ -101,7 +110,7 @@ describe('the month’s pay', () => {
     expect(onMonth).toHaveBeenLastCalledWith(monthOf(new Date()));
     view.unmount();
 
-    renderWithProviders(<PayrollMonth month={monthOf(new Date())} canClose={false} onMonth={onMonth} onWorker={onWorker} />);
+    renderWithProviders(<PayrollMonth month={monthOf(new Date())} onMonth={onMonth} onWorker={onWorker} />);
     await screen.findByText('Aucun ouvrier payé ce mois-ci');
     expect(screen.queryByRole('button', { name: 'Mois suivant' })).toBeNull();
   });
@@ -138,5 +147,31 @@ describe('a worker’s statement', () => {
     expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
     expect(screen.getByText(/Avance du .*versée par Sami T\./)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy());
+  });
+});
+
+describe('the pay’s right', () => {
+  it('asks nothing of the pay of one with budget:read everywhere but no payroll:read — the mirror of the API', async () => {
+    rights.held = new Set(['budget:read', 'worksite:read']);
+    const month = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect(screen.getByText('Accès refusé')).toBeTruthy();
+    month.unmount();
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    expect(screen.getByText('Accès refusé')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((request) => request.url?.startsWith('/payroll'))).toEqual([]);
+  });
+
+  it('says the advances entered with no worker, out of the pay, and leads to the expenses', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({})], { unassignedAdvances: 2 }));
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect(await screen.findByText('2 avances saisies sans ouvrier, hors paie')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Voir les dépenses' }).getAttribute('href')).toBe('/expenses');
+  });
+
+  it('leads a day at no rate to the worker’s page', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({ unratedDays: 1 })]));
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect((await screen.findByText('1 jour sans taux')).closest('a')?.getAttribute('href')).toBe('/team/k-1');
   });
 });

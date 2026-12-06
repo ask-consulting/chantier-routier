@@ -1,11 +1,13 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Alert, Button, Card, CardBody, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Permission } from '@chantia/shared';
+import { Alert, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePayStatement } from '../api/payroll.queries';
-import { monthLabel } from '../model/month-label';
+import { formatHours, monthLabel } from '../model/month-label';
 
 /**
  * A worker's month, line by line (docs/21, screen 2): worksite by worksite and
@@ -13,7 +15,16 @@ import { monthLabel } from '../model/month-label';
  * advances, what is paid back, the regularizations. A statement — not a legal
  * payslip until the accountant has said what one holds; the page says so.
  */
-export function PayStatement({ month, workerId, onBack }: { month: string; workerId: string; onBack: () => void }) {
+export function PayStatement(props: { month: string; workerId: string; onBack: () => void }) {
+  const t = useTranslations('payroll');
+  // A company permission, read here: no statement is asked without it.
+  if (!usePermission(Permission.PAYROLL_READ)) {
+    return <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />;
+  }
+  return <Statement {...props} />;
+}
+
+function Statement({ month, workerId, onBack }: { month: string; workerId: string; onBack: () => void }) {
   const t = useTranslations('payroll');
   const modes = useTranslations('payroll.modes');
   const locale = useLocale() as Locale;
@@ -59,7 +70,7 @@ export function PayStatement({ month, workerId, onBack }: { month: string; worke
               <TD>{modes(line.payMode)}</TD>
               <TD className="text-end tabular-nums">{line.rate === null ? <span className="text-danger">{t('noRate')}</span> : money(line.rate)}</TD>
               <TD className="text-end tabular-nums">{line.days}</TD>
-              <TD className="text-end tabular-nums">{line.hours}</TD>
+              <TD className="text-end tabular-nums">{formatHours(line.hours, locale)}</TD>
               <TD className="text-end tabular-nums">{money(line.amount)}</TD>
             </TRow>
           ))}

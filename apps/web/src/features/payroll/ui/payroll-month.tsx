@@ -1,13 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { monthOf, nextMonth, previousMonth, type IPayrollLine } from '@chantia/shared';
-import { Alert, Badge, Button, ConfirmDialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { monthOf, nextMonth, Permission, previousMonth, type IPayrollLine } from '@chantia/shared';
+import { Alert, Badge, Button, ButtonLink, ConfirmDialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
-import { monthLabel } from '../model/month-label';
+import { formatHours, monthLabel } from '../model/month-label';
 
 /** What keeps a line from being right: counted, said, and — while any is there — the month is not closed. */
 const issuesOf = (line: IPayrollLine) => line.unvalidatedDays + line.unratedDays;
@@ -17,18 +19,19 @@ const issuesOf = (line: IPayrollLine) => line.unvalidatedDays + line.unratedDays
  * worksites together, what is due and what is taken off. Closing freezes it;
  * not while a day is still to validate or to rate.
  */
-export function PayrollMonth({
-  month,
-  canClose,
-  onMonth,
-  onWorker,
-}: {
-  month: string;
-  canClose: boolean;
-  onMonth: (month: string) => void;
-  onWorker: (workerId: string) => void;
-}) {
+export function PayrollMonth(props: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
   const t = useTranslations('payroll');
+  // A company permission, read here: `budget:read` on every worksite does not open it (docs/21).
+  const reads = usePermission(Permission.PAYROLL_READ);
+  if (!reads) {
+    return <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />;
+  }
+  return <Month {...props} />;
+}
+
+function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
+  const t = useTranslations('payroll');
+  const canClose = usePermission(Permission.PAYROLL_MANAGE);
   const locale = useLocale() as Locale;
   const payroll = usePayrollMonth(month);
   const close = useClosePayrollMonth(month);
@@ -66,7 +69,7 @@ export function PayrollMonth({
       </div>
     );
   }
-  const { lines, closedAt, closedByLabel } = payroll.data;
+  const { lines, closedAt, closedByLabel, unassignedAdvances } = payroll.data;
   const blocked = lines.some((line) => issuesOf(line) > 0);
   return (
     <div className="flex flex-col gap-section">
@@ -86,6 +89,16 @@ export function PayrollMonth({
         )}
       </div>
       {!closedAt && blocked && <Alert tone="info">{t('blocked')}</Alert>}
+      {unassignedAdvances > 0 && (
+        <Alert tone="info">
+          <span className="flex flex-wrap items-center gap-2">
+            {t('unassignedAdvances', { count: unassignedAdvances })}
+            <ButtonLink href="/expenses" variant="ghost" size="sm">
+              {t('toExpenses')}
+            </ButtonLink>
+          </span>
+        </Alert>
+      )}
       {close.isError && <Alert tone="danger">{t('closeFailed')}</Alert>}
       {lines.length === 0 ? (
         <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
@@ -112,8 +125,8 @@ export function PayrollMonth({
                 </TD>
                 <TD className="text-end tabular-nums">{line.presentDays}</TD>
                 <TD className="text-end tabular-nums">
-                  {line.hours}
-                  {line.extraHours > 0 && <span className="text-xs text-fg-muted"> {t('extra', { hours: line.extraHours })}</span>}
+                  {formatHours(line.hours, locale)}
+                  {line.extraHours > 0 && <span className="text-xs text-fg-muted"> {t('extra', { hours: formatHours(line.extraHours, locale) })}</span>}
                 </TD>
                 <TD className="text-end tabular-nums">{money(line.gross + line.lumpSums)}</TD>
                 <TD className="text-end tabular-nums">{money(line.advances + line.carriedOwed)}</TD>
@@ -123,9 +136,22 @@ export function PayrollMonth({
                 </TD>
                 <TD>
                   <div className="flex flex-wrap gap-1">
-                    {line.unvalidatedDays > 0 && <Badge tone="signal">{t('unvalidated', { count: line.unvalidatedDays })}</Badge>}
-                    {line.unratedDays > 0 && <Badge tone="danger">{t('unrated', { count: line.unratedDays })}</Badge>}
-                    {line.pendingLumpSumTasks > 0 && <Badge tone="info">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>}
+                    {/* Each leads where it is put right (docs/21): the roll call, the rates, the plan. */}
+                    {line.unvalidatedDays > 0 && (
+                      <Link href="/team">
+                        <Badge tone="signal">{t('unvalidated', { count: line.unvalidatedDays })}</Badge>
+                      </Link>
+                    )}
+                    {line.unratedDays > 0 && (
+                      <Link href={`/team/${encodeURIComponent(line.workerId)}`}>
+                        <Badge tone="danger">{t('unrated', { count: line.unratedDays })}</Badge>
+                      </Link>
+                    )}
+                    {line.pendingLumpSumTasks > 0 && (
+                      <Link href="/planning">
+                        <Badge tone="info">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>
+                      </Link>
+                    )}
                     {line.regularization !== 0 && <Badge tone="neutral">{t('regularization', { amount: money(line.regularization) })}</Badge>}
                   </div>
                 </TD>

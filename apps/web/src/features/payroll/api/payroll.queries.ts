@@ -11,11 +11,12 @@ export const payrollKeys = {
 
 /** In memory only, like every query of the web app: no pay is ever written to the browser's storage (docs/21). */
 export function usePayrollMonth(month: string) {
-  return useQuery({ queryKey: payrollKeys.month(month), queryFn: () => fetchPayrollMonth(month) });
+  // A minute in memory once the screen is left, no more: pay does not linger.
+  return useQuery({ queryKey: payrollKeys.month(month), queryFn: () => fetchPayrollMonth(month), gcTime: 60_000 });
 }
 
 export function usePayStatement(month: string, workerId: string) {
-  return useQuery({ queryKey: payrollKeys.statement(month, workerId), queryFn: () => fetchPayStatement(month, workerId) });
+  return useQuery({ queryKey: payrollKeys.statement(month, workerId), queryFn: () => fetchPayStatement(month, workerId), gcTime: 60_000 });
 }
 
 /** Read again whatever the answer: a refusal means the month changed. */

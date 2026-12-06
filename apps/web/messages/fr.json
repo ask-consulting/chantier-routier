@@ -1808,6 +1808,10 @@
       "day": "Au jour",
       "task": "À la tâche"
     },
-    "noRate": "Sans taux"
+    "noRate": "Sans taux",
+    "noAccess": "Accès refusé",
+    "noAccessDescription": "La paie demande le droit « Voir la paie du mois et les relevés ».",
+    "unassignedAdvances": "{count, plural, one {# avance saisie sans ouvrier, hors paie} other {# avances saisies sans ouvrier, hors paie}}",
+    "toExpenses": "Voir les dépenses"
   }
 }
