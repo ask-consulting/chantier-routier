@@ -26,7 +26,9 @@ export interface LikeYesterdayTap {
  * they are the differences.
  *
  * Today unknown (offline, the day never read): only those not already in
- * the queue — whether they are still expected cannot be told.
+ * the queue — whether they are still expected cannot be told — and without
+ * a task: yesterday's may no longer be theirs, and a task refused would
+ * refuse the whole row. The API takes their task then.
  */
 export function likeYesterday(source: KeptDay, today: KeptDay | null, queued: ReadonlySet<string>): LikeYesterdayTap[] {
   const expected = today ? new Map(today.entries.map((entry) => [entry.workerId, entry])) : null;
@@ -35,7 +37,7 @@ export function likeYesterday(source: KeptDay, today: KeptDay | null, queued: Re
       return [];
     }
     if (!expected) {
-      return [entry.taskId ? { workerId: entry.workerId, taskId: entry.taskId } : { workerId: entry.workerId }];
+      return [{ workerId: entry.workerId }];
     }
     const now = expected.get(entry.workerId);
     if (!now || now.present !== null) {

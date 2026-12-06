@@ -122,11 +122,8 @@ describe('« comme hier », the source day', () => {
     );
     expect(likeYesterday(keptDay(SATURDAY_DAY), today, new Set())).toEqual([{ workerId: W1 }]);
     expect(likeYesterday(keptDay(SATURDAY_DAY), today, new Set([W1]))).toEqual([]);
-    // Today unknown: whoever is not queued, as they were.
-    expect(likeYesterday(keptDay(SATURDAY_DAY), null, new Set([W4]))).toEqual([
-      { workerId: W1, taskId: T1 },
-      { workerId: W3, taskId: T2 },
-    ]);
+    // Today unknown: whoever is not queued — without a task, which may no longer be theirs.
+    expect(likeYesterday(keptDay(SATURDAY_DAY), null, new Set([W4]))).toEqual([{ workerId: W1 }, { workerId: W3 }]);
   });
 });
 
@@ -145,6 +142,29 @@ describe('« comme hier » on the roll call', () => {
     await waitFor(() => expect(puts()).toEqual([{ worker: W1, body: { present: true, taskId: T1 } }]));
     // Nothing left to fill: the button is gone.
     await waitFor(() => expect(screen.queryByText('Comme le samedi 5')).toBeNull());
+  });
+
+  it('taps without a task a worker whose task of the day before is no longer theirs: the API takes it, the row is not refused', async () => {
+    api.onGet(dayUrl(MONDAY)).reply(200, dayOf(MONDAY, [entry(W1, 'Hedi Jaziri', { tasks: [{ id: T2, label: 'Bordures' }] }), entry(W4, 'Karim Trabelsi')]));
+    await open();
+    await fireEvent.press(await screen.findByText('Comme le samedi 5'));
+    await fireEvent.press(screen.getByText('Pointer'));
+
+    await waitFor(() =>
+      expect(puts()).toEqual([
+        { worker: W1, body: { present: true } },
+        { worker: W4, body: { present: true, taskId: T2 } },
+      ]),
+    );
+  });
+
+  it('offers nothing on a day already validated', async () => {
+    api.onGet(dayUrl(MONDAY)).reply(200, { ...dayOf(MONDAY, [entry(W1, 'Hedi Jaziri'), entry(W4, 'Karim Trabelsi')]), validatedAt: '2026-12-07T17:00:00Z', validatedBy: 'u1' });
+    await open();
+    expect(await screen.findByText(/Pointage validé/)).toBeTruthy();
+    expect(screen.queryByText('Comme le samedi 5')).toBeNull();
+    // Nor reads the days before: nothing to fill on a locked day.
+    expect(api.history.get.some((call) => call.url?.endsWith(`/attendance/${SATURDAY}`))).toBe(false);
   });
 
   it('never overwrites a tap waiting in the queue', async () => {
