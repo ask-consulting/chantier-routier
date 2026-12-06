@@ -55,16 +55,19 @@ export function MyDevicesPage() {
     }
     setFailure(null);
     try {
+      if (pending.kind === 'one' && pending.device.current) {
+        // This browser's own session: a sign-out, the ordinary way — it ends
+        // the session at the API and here. Never a DELETE first: the list
+        // would be read again with a token just revoked, and the session end
+        // as « expired » before the sign-out could say what it was.
+        setPending(null);
+        await signOut();
+        return;
+      }
       if (pending.kind === 'others') {
         await others.mutateAsync();
       } else {
         await one.mutateAsync(pending.device.id);
-        if (pending.device.current) {
-          // This browser's own session, ended: signed out here, as the button said.
-          setPending(null);
-          await signOut();
-          return;
-        }
       }
       setPending(null);
     } catch (error) {

@@ -113,8 +113,9 @@ async function networkBack() {
 const keptOnPhone = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 const RECEIPT = /^file:\/\/\/caches\/chantia-photos\/u1\/expenses-key-\d+\.jpg$/;
 
+let queries: QueryClient;
 async function open(locale: string | null = null) {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
