@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ExpensePaidFrom, ExpenseType, IExpense } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewExpense, RecordedExpense } from '../domain/expense';
-import { ExpenseClientIdTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
+import { ExpenseClientIdTakenException, ExpenseReceiptTakenException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
 /** Every read takes its task's label along. */
@@ -87,7 +87,7 @@ export class ExpenseRepository implements ExpensePort {
     } catch (error) {
       // A receipt is one expense's.
       if (clashOn(error, 'receipt_file_id', 'receiptFileId')) {
-        throw new InvalidExpenseException('receiptFileId', 'This receipt is already another expense’s');
+        throw new ExpenseReceiptTakenException();
       }
       // The key names an entry already — maybe another's, elsewhere: 409, and nothing more.
       if (clashOn(error, 'client_id', 'clientId')) {

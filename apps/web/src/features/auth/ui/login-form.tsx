@@ -1,9 +1,11 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { BrandIllustration, Logo } from '@/shared/brand';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useLoginForm } from '../model/use-login-form';
+import { SIGN_OUT_NOTICES, type SignOutNotice } from '../model/session-provider';
 
 /**
  * The sign-in screen — markup only.
@@ -18,6 +20,9 @@ import { useLoginForm } from '../model/use-login-form';
 export function LoginForm() {
   const t = useTranslations('login');
   const { email, setEmail, password, setPassword, error, pending, submit } = useLoginForm();
+  // Said after a sign-out the app made: only a word of the closed list is read.
+  const asked = useSearchParams().get('notice');
+  const notice = (SIGN_OUT_NOTICES as readonly string[]).includes(asked ?? '') ? (asked as SignOutNotice) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-6 py-8">
@@ -29,6 +34,7 @@ export function LoginForm() {
           <form onSubmit={submit} className="flex flex-col gap-4">
             <h1 className="text-lg font-semibold tracking-tight">{t('title')}</h1>
 
+            {notice && !error && <Alert tone="success">{t(`notice.${notice}`)}</Alert>}
             {error && <Alert tone="danger">{t(error)}</Alert>}
 
             <Field
