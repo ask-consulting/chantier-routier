@@ -144,6 +144,9 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 
   **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` ne reçoit que `gaps`.
 - **La route des montants** : sans `budget:read` sur le chantier, 403. Un intervenant extérieur reçoit 403, toujours, quel que soit son profil. Elle porte aussi les alertes financières (dépassement, pré-alerte, dérive), et nulle part ailleurs.
+- **Ce que `budget:read` montre du planning** (décision provisoire, tech lead) : sur les lignes de la route des montants et de la vue direction, la personne voit le libellé et l'avancement de chaque tâche (`ITaskFinance`), ainsi que l'avancement, la fin du planning, la fin prévue et le risque de retard d'un chantier (`IWorksiteFinanceSummary`). **Rien d'autre du planning** : ni l'arbre complet, ni les contrôles, ni les alertes du bloc `plan`, qui restent sous `plan:read`.
+  - **Pourquoi** : la dérive compare la part du budget consommée à l'avancement, et la prévision en argent se calcule sur l'avancement. Les retirer laisserait des montants sans leur sens.
+  - Le cas est rare : les rôles qui ont `budget:read` (l'admin et le conducteur) ont aussi `plan:read`. Seul un profil d'entreprise sur mesure peut les séparer.
 - **Refus communs** : un chantier hors de portée, ou d'une autre entreprise, répond 404, partout.
 - **Aucun montant hors réseau** : rien de ces routes n'est gardé sur un appareil.
 - **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate` ou `value`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).
