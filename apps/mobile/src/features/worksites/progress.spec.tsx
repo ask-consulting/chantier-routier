@@ -109,26 +109,27 @@ describe('the progress of a worksite’s tasks', () => {
 
   it('marks a task done, and can go back on a change before it is sent', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
-    api.onPatch(progressOf('plaque')).reply(204);
+    api.onPatch(progressOf('base')).reply(204);
     await open(<ProgressScreen worksiteId="rn7" />);
-    await screen.findByText('Chaussée › Essai de plaque');
-    await fireEvent.press(screen.getAllByText('−10 %')[0]!);
+    await screen.findByText('Chaussée › Couche de base');
+    await fireEvent.press(screen.getByText('−10 %'));
     expect(screen.getByText('Enregistrer 30 %')).toBeTruthy();
     await fireEvent.press(screen.getByText('Annuler'));
     expect(screen.queryByText(/^Enregistrer/)).toBeNull();
 
-    await fireEvent.press(screen.getAllByText('Terminée')[1]!);
+    await fireEvent.press(screen.getByText('Terminée'));
     await fireEvent.press(screen.getByText('Enregistrer 100 %'));
-    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('plaque'), body: { progress: 100 } }]));
+    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100 } }]));
   });
 
-  it('never offers to enter a line whose progress comes from its quantities', async () => {
+  it('never offers to enter a line whose progress comes from its quantities, nor a control — its result sets it', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     await open(<ProgressScreen worksiteId="rn7" />);
     await screen.findByText('Chaussée › Enrobés');
+    expect(screen.getByText('L’avancement d’un contrôle suit son résultat : il ne se saisit pas ici.')).toBeTruthy();
+    // One line only to enter: the base course.
+    expect(screen.getAllByText('+10 %')).toHaveLength(1);
     expect(screen.getByText('Avancement calculé à partir des quantités du métré : il ne se saisit pas ici.')).toBeTruthy();
-    // Two lines entered by hand, two sets of buttons.
-    expect(screen.getAllByText('+10 %')).toHaveLength(2);
   });
 
   it('says a refusal in its own words, and starts again from the plan read again', async () => {

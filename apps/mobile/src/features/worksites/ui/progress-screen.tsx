@@ -117,6 +117,9 @@ function Line({ worksiteId, line, onSettled }: { worksiteId: string; line: Progr
       <ProgressBar value={value} color={value >= 100 ? colors.success : colors.primary} />
       {line.fromQuantities ? (
         <AppText variant="small">{t('progress.fromQuantities')}</AppText>
+      ) : line.isControl ? (
+        // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
+        <AppText variant="small">{t('progress.fromCheck')}</AppText>
       ) : (
         <View style={styles.row}>
           <Button onPress={() => setValue(stepped(value, -STEP))} disabled={busy || value === 0}>
