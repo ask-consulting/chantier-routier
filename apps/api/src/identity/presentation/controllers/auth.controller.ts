@@ -24,6 +24,7 @@ import { UpdatePreferencesCommand } from '../../application/commands/update-pref
 import { GetInvitationQuery } from '../../application/queries/get-invitation.query';
 import { DemoLoginCommand } from '../../application/commands/demo-login.command';
 import { LoginCommand } from '../../application/commands/login.command';
+import { EndSessionCommand } from '../../application/commands/end-session.command';
 import { LogoutCommand } from '../../application/commands/logout.command';
 import { SwitchAccountCommand } from '../../application/commands/switch-account.command';
 import { GetMyAccountsQuery } from '../../application/queries/get-my-accounts.query';
@@ -44,6 +45,7 @@ import { InvitationTokenDto } from '../dto/invitation-token.dto';
 import { UpdatePreferencesDto } from '../dto/update-preferences.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { LoginDto } from '../dto/login.dto';
+import { EndSessionDto } from '../dto/end-session.dto';
 import { LogoutDto } from '../dto/logout.dto';
 import { AccountChoiceDto, SwitchAccountDto } from '../dto/switch-account.dto';
 import { RefreshSessionDto } from '../dto/refresh-session.dto';
@@ -358,6 +360,21 @@ export class AuthController {
   @ApiResponse({ status: 404, description: 'Not one of your live sessions' })
   async revokeSession(@CurrentUser('id') accountId: string, @Param('sessionId') sessionId: string): Promise<void> {
     await this.commandBus.execute(new RevokeSessionCommand(accountId, sessionId));
+  }
+
+  @Public()
+  @Post('logout/session')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'End the session of a refresh token',
+    description:
+      'Public: the refresh token is the credential, as for a renewal, so signing out needs no valid access ' +
+      'token. Always 204, the same for every token — known, unknown or already ended.',
+  })
+  @ApiResponse({ status: 204, description: 'The session of this token, if any, is ended' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async endSession(@Body() dto: EndSessionDto): Promise<void> {
+    await this.commandBus.execute(new EndSessionCommand(dto.refreshToken));
   }
 
   @Post('logout')

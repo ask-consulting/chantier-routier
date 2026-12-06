@@ -91,8 +91,9 @@ afterEach(() => {
   renewals.restore();
 });
 
+let queries: QueryClient;
 async function open(locale: string | null = null) {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
@@ -303,6 +304,26 @@ describe('an expense, online', () => {
     const villa = JSON.parse(api.history.post.find((request) => request.url?.endsWith('/worksites/villa/expenses'))?.data as string);
     expect(villa.receiptFileId).toBe('f-villa');
     expect(villa.clientId).not.toBe(rn7.clientId);
+  });
+
+  it('sends to the worksite shown after a try, even when the list comes back in another order', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...RECORDER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('rn7', 'RN7 nord'), worksite('villa', 'Villa Gammarth')]);
+    api.onPost(EXPENSES_URL).networkErrorOnce();
+    api.onPost(`${BASE}/worksites/villa/expenses`).reply(201, recorded({ worksiteId: 'villa' }));
+    await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/Pas de réseau/);
+
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('rn7', 'RN7 nord')]);
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await act(async () => queries.invalidateQueries());
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/enregistrée : Carburant/);
+    expect(posted()).toHaveLength(2);
+    expect(api.history.post.some((request) => request.url?.endsWith('/worksites/villa/expenses'))).toBe(false);
   });
 
   it('starts again under a new key when the key named another entry', async () => {

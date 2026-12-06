@@ -73,7 +73,8 @@ export function refreshSession(): Promise<SessionResponse> {
 }
 
 export function signOut(): Promise<void> {
-  return underSessionLock((signal) => authFetch<void>('logout', undefined, { signal }));
+  // With the access token: it names the session the API is to end.
+  return underSessionLock((signal) => authFetch<void>('logout', undefined, { signal, withAccess: true }));
 }
 
 /**

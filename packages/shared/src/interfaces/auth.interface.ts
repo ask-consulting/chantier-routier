@@ -20,6 +20,16 @@ export interface IRefreshRequest {
   refreshToken: string;
 }
 
+/**
+ * `POST /auth/logout/session` — ends the session of this refresh token, with
+ * no access token needed. Always 204, whatever the token: known, unknown,
+ * already ended. `POST /auth/logout` (signed in) keeps ending all of them when
+ * it is sent no token.
+ */
+export interface IEndSessionRequest {
+  refreshToken: string;
+}
+
 export interface IAuthTokens {
   /** Short-lived JWT carrying the tenant + role claims. */
   accessToken: string;
