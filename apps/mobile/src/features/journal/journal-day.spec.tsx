@@ -123,6 +123,8 @@ describe('a day’s page of the journal', () => {
     expect(screen.getByText('Livraisons : BL-204')).toBeTruthy();
     expect(screen.getByText('Retirée par Amel B. : Doublon')).toBeTruthy();
     expect(screen.getByText('Corrige la note de Karim T. de 09:10')).toBeTruthy();
+    // And on the note corrected: not to be read as it stands.
+    expect(screen.getByText('Corrigée par la note de 18:00 (Karim T.)')).toBeTruthy();
     expect(screen.getByText('Tardive')).toBeTruthy();
     expect(screen.getByText('Heure du téléphone corrigée par le serveur')).toBeTruthy();
     expect(screen.getByLabelText('Photo 1')).toBeTruthy();

@@ -151,13 +151,22 @@ function DayPage({
       {entries.length === 0 ? (
         <AppText variant="muted">{t('journal.noEntry')}</AppText>
       ) : (
-        entries.map((entry) => <Entry key={entry.id} entry={entry} corrects={correctedBy(entries, entry)} onPhotoError={onPhotoError} />)
+        entries.map((entry) => (
+          <Entry
+            key={entry.id}
+            entry={entry}
+            corrects={correctedBy(entries, entry)}
+            correctedIn={entries.filter((other) => other.correctsEntryId === entry.id)}
+            onPhotoError={onPhotoError}
+          />
+        ))
       )}
     </>
   );
 }
 
-function Entry({ entry, corrects, onPhotoError }: { entry: Shown; corrects: Shown | null; onPhotoError: () => void }) {
+/** `correctedIn`: the notes on the page that correct this one — said on it, so it is not read as it stands. */
+function Entry({ entry, corrects, correctedIn, onPhotoError }: { entry: Shown; corrects: Shown | null; correctedIn: readonly Shown[]; onPhotoError: () => void }) {
   const { t, locale } = useI18n();
   const withdrawn = entry.withdrawnAt !== null;
   return (
@@ -170,6 +179,11 @@ function Entry({ entry, corrects, onPhotoError }: { entry: Shown; corrects: Show
         {withdrawn && <Badge>{t('journal.withdrawn')}</Badge>}
       </View>
       {corrects && <AppText variant="small">{t('journal.corrects', { time: siteTime(corrects.notedAt, locale), name: corrects.authorLabel })}</AppText>}
+      {correctedIn.map((correction) => (
+        <AppText key={correction.id} variant="small">
+          {t('journal.correctedBy', { time: siteTime(correction.notedAt, locale), name: correction.authorLabel })}
+        </AppText>
+      ))}
       <AppText variant={withdrawn ? 'muted' : undefined} style={withdrawn ? styles.struck : undefined}>
         {entry.text}
       </AppText>
