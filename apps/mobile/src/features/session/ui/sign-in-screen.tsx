@@ -62,6 +62,11 @@ export function SignInScreen() {
         <AppText variant="display">Chantia</AppText>
         <AppText variant="muted">{t('signIn.intro')}</AppText>
       </View>
+      {session.notice && (
+        <View accessibilityRole="alert" accessibilityLiveRegion="polite">
+          <AppText variant="small">{t(`signIn.notice.${session.notice}`)}</AppText>
+        </View>
+      )}
       {session.ended === 'expired' && (
         <View accessibilityRole="alert">
           <AppText variant="small">{t('signIn.sessionEnded')}</AppText>

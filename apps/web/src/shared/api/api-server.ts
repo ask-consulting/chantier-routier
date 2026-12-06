@@ -1,3 +1,5 @@
+import 'server-only';
+import { headers } from 'next/headers';
 import type { IAuthSession } from '@chantia/shared';
 
 /**
@@ -28,12 +30,73 @@ export class ApiCallError extends Error {
   }
 }
 
+/**
+ * Sent with every call, for the API's per-address limits: the shared secret
+ * that proves the call comes from this server, and the browser's address. Set
+ * here, after anything a caller passed, and never taken from a caller: a route
+ * cannot change them, nor forward the browser's own `x-chantia-*` headers.
+ */
+const RELAY_PREFIX = 'x-chantia-';
+
+/**
+ * The browser's address, as Vercel's edge wrote it — `x-real-ip`, which Vercel
+ * overwrites whatever the browser sent. Only on Vercel: elsewhere nothing
+ * vouches for that header, and no address is sent at all.
+ */
+async function browserAddress(): Promise<string | null> {
+  if (process.env.VERCEL !== '1') {
+    return null;
+  }
+  try {
+    return (await headers()).get('x-real-ip');
+  } catch {
+    // Outside a request (a build step): no browser to speak of.
+    return null;
+  }
+}
+
+async function relayHeaders(): Promise<Record<string, string>> {
+  const secret = process.env.BFF_SHARED_SECRET;
+  const address = secret ? await browserAddress() : null;
+  return secret && address ? { 'x-chantia-bff': secret, 'x-chantia-client-ip': address } : {};
+}
+
+/** The API's own origin, and a path on it: nothing else is ever called. */
+function apiUrl(path: string): URL {
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    throw new Error('An API path starts with a single /');
+  }
+  const base = new URL(API_URL);
+  const url = new URL(path, base);
+  // Not redundant with the test above: the URL parser reads « \ » as « / »
+  // and drops tabs and line breaks, so `/\host`, `/\t/host` and `/\n/host`
+  // pass it and would leave for another host.
+  if (url.origin !== base.origin) {
+    throw new Error('Not the API');
+  }
+  return url;
+}
+
 export async function callApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  // One set of headers, names folded: a route's own Content-Type replaces the
+  // default instead of being sent beside it.
+  const sent = new Headers({ 'Content-Type': 'application/json' });
+  new Headers(init.headers).forEach((value, name) => {
+    if (!name.startsWith(RELAY_PREFIX)) {
+      sent.set(name, value);
+    }
+  });
+  for (const [name, value] of Object.entries(await relayHeaders())) {
+    sent.set(name, value);
+  }
+  const url = apiUrl(path);
+  const response = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init.headers },
+    headers: sent,
     // Auth calls must never be served from a cache.
     cache: 'no-store',
+    // A redirect would carry the secret to wherever it points.
+    redirect: 'error',
   });
 
   const body = (await response.json().catch(() => ({}))) as unknown;

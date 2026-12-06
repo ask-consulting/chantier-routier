@@ -48,6 +48,7 @@ export {
   ChartColumn as CostIcon,
   Shapes as PreferencesIcon,
   MonitorSmartphone as DevicesIcon,
+  KeyRound as PasswordIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,

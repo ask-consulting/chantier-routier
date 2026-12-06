@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { configure } from '@testing-library/react';
 
 /**
@@ -9,3 +10,7 @@ import { configure } from '@testing-library/react';
  * seconds later; nothing that passes now would pass by chance.
  */
 configure({ asyncUtilTimeout: 5_000 });
+
+// `server-only` refuses to load outside React's server build; the tests run the
+// server modules in Node, where that guard has nothing to guard.
+vi.mock('server-only', () => ({}));
