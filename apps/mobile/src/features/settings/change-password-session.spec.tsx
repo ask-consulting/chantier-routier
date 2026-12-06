@@ -6,6 +6,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { Text } from 'react-native';
 import { ChangePasswordScreen } from './ui/change-password-screen';
+import { SignInScreen } from '@/features/session/ui/sign-in-screen';
 
 /**
  * The password changed, through the real session: the API ended every session,
@@ -78,7 +79,7 @@ it('once changed, ends the session here as a sign-out: everything of the account
 });
 
 it('a wrong current password leaves the session as it was', async () => {
-  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  api.onPost(`${BASE}/auth/change-password`).reply(400, { message: 'x', errors: [{ field: 'currentPassword', code: 'form.errors.currentPasswordWrong' }] });
   const onStayed = jest.fn();
   const onEnded = jest.fn();
 
@@ -88,9 +89,48 @@ it('a wrong current password leaves the session as it was', async () => {
   // Left before the request, given back on its refusal.
   expect(onStayed).toHaveBeenCalledTimes(1);
   expect(onEnded).not.toHaveBeenCalled();
-  // Never renewed on this 401: the answer, not the session.
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(1);
   expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+});
+
+it('a 401 is the session, not the password: renewed and sent again, then — renewal refused — the session ends, nothing kept', async () => {
+  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onStayed = jest.fn();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded, onStayed);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(onStayed).not.toHaveBeenCalled();
+  expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(2);
+  expect(screen.queryByText('Le mot de passe actuel n’est pas le bon.')).toBeNull();
+});
+
+it('a 401 again after a renewal: the session is over at the API, ended here — the account never given back', async () => {
+  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onStayed = jest.fn();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded, onStayed);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(onStayed).not.toHaveBeenCalled();
+});
+
+it('a 401 on an access gone stale: renewed, the change sent again, and it goes through', async () => {
+  api.onPost(`${BASE}/auth/change-password`).replyOnce(401, {}).onPost(`${BASE}/auth/change-password`).reply(204);
+  renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(api.history.post.filter((request) => request.url?.endsWith('/auth/change-password'))).toHaveLength(2);
 });
 
 it('leaves first: a request refused while the answer is on its way ends it as a sign-out, not as « expired »', async () => {
@@ -241,4 +281,87 @@ it('goes to no other company while the password is being changed: the change end
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/switch'))).toHaveLength(0);
   expect(onStayed).not.toHaveBeenCalled();
   expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
+});
+
+function Notice() {
+  const { status, notice } = useSession();
+  return status === 'signed-in' ? <ChangePasswordScreen /> : notice ? <SignInScreen /> : <Text>none</Text>;
+}
+
+async function changeThenRead() {
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider>
+        <I18nProvider accountLocale="fr" known>
+          <Notice />
+        </I18nProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await fireEvent.changeText(await screen.findByLabelText('Mot de passe actuel'), 'Ancien#2026x');
+  await fireEvent.changeText(screen.getByLabelText('Nouveau mot de passe'), 'Nouveau#2026x');
+  await fireEvent.changeText(screen.getByLabelText('Confirmez le nouveau mot de passe'), 'Nouveau#2026x');
+  await fireEvent.press(screen.getByText('Changer le mot de passe'));
+}
+
+it('tells the sign-in screen the password changed — or, the answer lost, to try the new one first', async () => {
+  api.onPost(`${BASE}/auth/change-password`).replyOnce(204);
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  await changeThenRead();
+  expect(await screen.findByText('Mot de passe changé. Connectez-vous avec le nouveau.')).toBeTruthy();
+});
+
+it('says « unsure » when the answer is lost', async () => {
+  api.onPost(`${BASE}/auth/change-password`).networkError();
+  renewals.onPost(`${BASE}/auth/logout`).networkError();
+  await changeThenRead();
+  expect(await screen.findByText('Le changement n’a pas pu être confirmé. Essayez d’abord le nouveau mot de passe, puis l’ancien.')).toBeTruthy();
+});
+
+it('a switch refused while leaving says so: whoever asked stops waiting', async () => {
+  let answer: (value: [number]) => void = () => undefined;
+  api.onPost(`${BASE}/auth/change-password`).reply(() => new Promise((resolve) => (answer = resolve)));
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  let switched: boolean | undefined;
+  await probe((session) => void session.switchAccount('acc-b').then((done) => (switched = done)), jest.fn(), jest.fn());
+  await fireEvent.press(screen.getByText('go'));
+  await waitFor(() => expect(switched).toBe(false));
+  await act(async () => answer([204]));
+});
+
+it('changes nothing while the company is being switched: the request would go under the next account', async () => {
+  let answer: (value: [number, object]) => void = () => undefined;
+  renewals.onPost(`${BASE}/auth/switch`).reply(() => new Promise((resolve) => (answer = resolve)));
+  api.onPost(`${BASE}/auth/change-password`).reply(204);
+  let refused = false;
+  function SwitchThenChange() {
+    const session = useSession();
+    return (
+      <Text
+        onPress={() => {
+          void session.switchAccount('acc-b').catch(() => undefined);
+          void session.signOutAfter(() => apiClient.post('/auth/change-password', {}).then(() => undefined)).catch(() => (refused = true));
+        }}
+      >
+        go
+      </Text>
+    );
+  }
+  const onStayed = jest.fn();
+  const onLeaving = jest.fn();
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider onStayed={onStayed} onLeaving={onLeaving}>
+        <SwitchThenChange />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(renewals.history.post.length).toBeGreaterThan(0));
+  await fireEvent.press(screen.getByText('go'));
+
+  await waitFor(() => expect(refused).toBe(true));
+  expect(api.history.post.filter((request) => request.url?.endsWith('/auth/change-password'))).toHaveLength(0);
+  expect(onLeaving).toHaveBeenCalledTimes(1);
+  expect(onLeaving).toHaveBeenCalledWith('switch');
+  await act(async () => answer([200, { accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 300, user: { ...ME, id: 'u1-b' } }]));
 });

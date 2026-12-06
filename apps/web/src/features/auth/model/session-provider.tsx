@@ -7,6 +7,10 @@ import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
 
+/** What the sign-in screen may say after a sign-out: a closed list. */
+export const SIGN_OUT_NOTICES = ['passwordChanged', 'passwordUnsure'] as const;
+export type SignOutNotice = (typeof SIGN_OUT_NOTICES)[number];
+
 interface SessionContextValue {
   user: IUser | null;
   /** False only while the first refresh is in flight, on page load. */
@@ -18,7 +22,21 @@ interface SessionContextValue {
   acceptInvitationWithExistingAccount: (token: string, code: string, email: string, password: string) => Promise<void>;
   /** This browser's session moves to another of one's accounts; the page starts again there. */
   switchAccount: (accountId: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /**
+   * Ends the session, here and at the API. `notice`: what the sign-in screen
+   * says next — a fixed word, never an address.
+   */
+  signOut: (options?: { notice?: SignOutNotice }) => Promise<void>;
+  /**
+   * The person is leaving — a password change ends every session at the API
+   * before it answers. From now on a renewal refused does not end the session
+   * here as « expired »: the sign-out that follows says what it was.
+   * Returns a ticket, or null when someone is leaving already (a second
+   * click): the caller then does nothing. `stay(ticket)` takes back that
+   * leave only, after a refusal.
+   */
+  leave: () => number | null;
+  stay: (ticket: number) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -42,6 +60,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   /** Deduplicates concurrent refreshes: five parallel 401s must renew once. */
   const inFlight = useRef<Promise<string | null> | null>(null);
+  /**
+   * The ticket of the leave under way, or null. While set, a refused renewal
+   * changes nothing here, and no switch of company starts.
+   */
+  const leaving = useRef<number | null>(null);
+  const tickets = useRef(0);
 
   const apply = useCallback((session: SessionResponse | null) => {
     setAccessToken(session?.accessToken ?? null);
@@ -60,7 +84,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return session.accessToken;
       })
       .catch(() => {
-        apply(null);
+        // Leaving: the session ended at the API on purpose — kept here until
+        // the sign-out, which says why.
+        if (leaving.current === null) {
+          apply(null);
+        }
         return null;
       })
       .finally(() => {
@@ -111,6 +139,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const switchAccount = useCallback(
     async (accountId: string) => {
+      // Leaving: every session is being ended at the API — no new one opens now.
+      if (leaving.current !== null) {
+        return;
+      }
       let session: SessionResponse;
       try {
         session = await authApi.switchAccount(accountId);
@@ -129,17 +161,34 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply, refresh],
   );
 
-  const signOut = useCallback(async () => {
+  const leave = useCallback((): number | null => {
+    if (leaving.current !== null) {
+      return null;
+    }
+    tickets.current += 1;
+    leaving.current = tickets.current;
+    return leaving.current;
+  }, []);
+  const stay = useCallback((ticket: number) => {
+    // That leave only: never one started since, nor none.
+    if (leaving.current === ticket) {
+      leaving.current = null;
+    }
+  }, []);
+
+  const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
     // The refresh cookie names the session to end: nothing to renew first,
     // however long the tab slept.
     await authApi.signOut().catch(() => undefined);
+    // The way out first, then the session forgotten: the guard of the page
+    // must not send to /login without what the sign-in screen is to say.
+    window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
     apply(null);
-    window.location.assign('/login');
   }, [apply]);
 
   return (
     <SessionContext.Provider
-      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut }}
+      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, leave, stay }}
     >
       {children}
     </SessionContext.Provider>
