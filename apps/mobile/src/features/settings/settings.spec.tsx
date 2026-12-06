@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   api.restore();
-  setPendingWrites(0);
+  setPendingWrites('attendance', 0);
 });
 
 async function open(what: 'settings' | 'password') {
@@ -138,7 +138,7 @@ describe('changing the password', () => {
   });
 
   it('says what is not sent yet would be lost', async () => {
-    setPendingWrites(3);
+    setPendingWrites('attendance', 3);
     await open('password');
     expect(screen.getByText('3 saisies pas encore envoyées seront perdues. Attendez le réseau pour les envoyer.')).toBeTruthy();
   });
