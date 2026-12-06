@@ -1766,12 +1766,11 @@
     "forecastEnd": "au rythme actuel : {date}",
     "fragile": "Prévision fragile (moins de 10 % d’avancement)",
     "worksite": "Chantier",
-    "lateDetail": "fin du planning le {date}",
     "overconsumptionDetail": "{material} : {received} {unit} reçues pour {needed} {unit} prévues",
     "total": "Coût à date",
     "noBudget": "Pas de budget",
     "ofBudget": "sur {budget} ({share} %)",
-    "committed": "Engagé, pas encore coûté : matières commandées {materials}, engins à venir {equipment}",
+    "committed": "Engagé, pas encore coûté : {amount}",
     "forecastCost": "Coût prévu en fin de chantier : {amount}",
     "marginToDate": "Marge à date : {amount}",
     "expectedMargin": "Marge attendue : {amount}",
@@ -1790,15 +1789,22 @@
       "controlMissing": "Contrôle manquant",
       "overconsumption": "Surconsommation",
       "overrun": "Dépassement",
-      "nearOverrun": "Bientôt dépassé",
-      "drift": "Dépense plus vite que l’avancement"
+      "drift": "Dépense plus vite que l’avancement",
+      "overrunWarning": "Bientôt dépassé"
     },
     "gaps": {
       "unratedDays": "{count, plural, one {# jour sans taux} other {# jours sans taux}}",
       "unvalidatedDays": "{count, plural, one {# journée de pointage non validée} other {# journées de pointage non validées}}",
       "unpricedAssignments": "{count, plural, one {# engin sans prix} other {# engins sans prix}}",
-      "unpricedDeliveries": "{count, plural, one {# livraison sans prix} other {# livraisons sans prix}}",
-      "unassignedEntries": "{count, plural, one {# dépense ou journée sans tâche} other {# dépenses ou journées sans tâche}}"
+      "unassignedDays": "{count, plural, one {# journée sans tâche} other {# journées sans tâche}}",
+      "unassignedExpenses": "{count, plural, one {# dépense sans tâche} other {# dépenses sans tâche}}"
+    },
+    "aTask": "Une tâche",
+    "aMaterial": "Une matière"
+  },
+  "costs": {
+    "errors": {
+      "budgetChanged": "Le budget de cette tâche a changé entre-temps : la page a été relue, vérifiez puis recommencez."
     }
   }
 }

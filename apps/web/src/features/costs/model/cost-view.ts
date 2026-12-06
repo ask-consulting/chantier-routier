@@ -1,28 +1,33 @@
-import type { AmountAlert, QuantityAlert } from './contract';
+import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert } from '@chantia/shared';
 
 /** The part of a budget spent, in whole percent; none without a budget. */
 export function spentShare(actual: number, budget: number | null): number | null {
   return budget === null || budget <= 0 ? null : Math.round((actual / budget) * 100);
 }
 
-const AMOUNT_RANK: Record<AmountAlert['kind'], number> = { overrun: 0, drift: 1, nearOverrun: 2 };
-const SCOPE_RANK: Record<AmountAlert['scope'], number> = { worksite: 0, post: 1, task: 2 };
-const QUANTITY_RANK: Record<QuantityAlert['kind'], number> = { late: 0, controlMissing: 1, overconsumption: 2 };
+const FINANCE_RANK: Record<FinanceAlertKind, number> = { [FinanceAlertKind.OVERRUN]: 0, [FinanceAlertKind.DRIFT]: 1, [FinanceAlertKind.OVERRUN_WARNING]: 2 };
+/** The whole before a post before a task. */
+const scopeRank = (alert: IFinanceAlert) => (alert.taskId !== null ? 2 : alert.post !== null ? 1 : 0);
+const FIGURE_RANK: Record<FigureAlertKind, number> = { [FigureAlertKind.LATE]: 0, [FigureAlertKind.CONTROL_MISSING]: 1, [FigureAlertKind.OVERCONSUMPTION]: 2 };
 
-/** The gravest first: an overrun before a drift before a near one; the worksite before a post before a task. */
-export function byGravity(alerts: readonly AmountAlert[]): AmountAlert[] {
-  return [...alerts].sort((a, b) => AMOUNT_RANK[a.kind] - AMOUNT_RANK[b.kind] || SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope]);
+/** The gravest first: an overrun before a drift before a warning; the worksite before a post before a task. */
+export function byGravity(alerts: readonly IFinanceAlert[]): IFinanceAlert[] {
+  return [...alerts].sort((a, b) => FINANCE_RANK[a.kind] - FINANCE_RANK[b.kind] || scopeRank(a) - scopeRank(b));
 }
 
-export function quantitiesByGravity(alerts: readonly QuantityAlert[]): QuantityAlert[] {
-  return [...alerts].sort((a, b) => QUANTITY_RANK[a.kind] - QUANTITY_RANK[b.kind]);
+export function figuresByGravity(alerts: readonly IFigureAlert[]): IFigureAlert[] {
+  return [...alerts].sort((a, b) => FIGURE_RANK[a.kind] - FIGURE_RANK[b.kind]);
 }
 
-/** The gaps to show, each with where it is completed — none at 0. */
-export const GAP_LINKS = {
-  unratedDays: '/team',
+/** What was not entered, without money: shown to whoever reads the worksite, each leading where to complete it. */
+export const FIGURE_GAP_LINKS = {
   unvalidatedDays: '/team',
+  unassignedDays: '/team',
+  unassignedExpenses: '/expenses',
+} as const;
+
+/** What was not entered and leaves an amount short: shown with the money only. */
+export const FINANCE_GAP_LINKS = {
+  unratedDays: '/team',
   unpricedAssignments: '/equipment',
-  unpricedDeliveries: '/purchases',
-  unassignedEntries: '/expenses',
 } as const;

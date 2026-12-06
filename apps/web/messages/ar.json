@@ -1766,12 +1766,11 @@
     "forecastEnd": "بالريتم الحالي: {date}",
     "fragile": "توقّع ضعيف (أقل من 10 % تقدّم)",
     "worksite": "الحضيرة",
-    "lateDetail": "نهاية التخطيط في {date}",
     "overconsumptionDetail": "{material}: {received} {unit} وصلت مقابل {needed} {unit} متوقّعة",
     "total": "الكلفة لليوم",
     "noBudget": "ما فماش ميزانية",
     "ofBudget": "من {budget} ({share} %)",
-    "committed": "ملتزم بيه وما تحسبش بعد: مواد مطلوبة {materials}، آلات جاية {equipment}",
+    "committed": "ملتزم بيه وما تحسبش بعد: {amount}",
     "forecastCost": "الكلفة المتوقّعة في آخر الحضيرة: {amount}",
     "marginToDate": "الهامش لليوم: {amount}",
     "expectedMargin": "الهامش المنتظر: {amount}",
@@ -1790,15 +1789,22 @@
       "controlMissing": "مراقبة ناقصة",
       "overconsumption": "استهلاك زايد",
       "overrun": "تجاوز",
-      "nearOverrun": "قريب من التجاوز",
-      "drift": "المصروف أسرع من التقدّم"
+      "drift": "المصروف أسرع من التقدّم",
+      "overrunWarning": "قريب من التجاوز"
     },
     "gaps": {
       "unratedDays": "{count, plural, one {نهار واحد بلا تعريفة} other {# أيام بلا تعريفة}}",
       "unvalidatedDays": "{count, plural, one {نهار حضور واحد موش مصادق عليه} other {# أيام حضور موش مصادق عليها}}",
       "unpricedAssignments": "{count, plural, one {آلة وحدة بلا سوم} other {# آلات بلا سوم}}",
-      "unpricedDeliveries": "{count, plural, one {تسليم واحد بلا سوم} other {# تسليمات بلا سوم}}",
-      "unassignedEntries": "{count, plural, one {مصروف أو نهار واحد بلا مهمة} other {# مصاريف أو أيام بلا مهمة}}"
+      "unassignedDays": "{count, plural, one {نهار واحد بلا مهمة} other {# أيام بلا مهمة}}",
+      "unassignedExpenses": "{count, plural, one {مصروف واحد بلا مهمة} other {# مصاريف بلا مهمة}}"
+    },
+    "aTask": "مهمة",
+    "aMaterial": "مادة"
+  },
+  "costs": {
+    "errors": {
+      "budgetChanged": "ميزانية المهمة هذي تبدّلت في الأثناء: الصفحة تقرات من جديد، ثبّت وعاود."
     }
   }
 }

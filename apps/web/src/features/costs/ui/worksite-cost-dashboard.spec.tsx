@@ -1,55 +1,84 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  CostPost,
+  FigureAlertKind,
+  FinanceAlertKind,
+  MaterialUnit,
+  type ITaskFinance,
+  type IWorksiteFigures,
+  type IWorksiteFinances,
+} from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import type { IWorksiteCostSummary, IWorksiteProgressSummary } from '../model/contract';
 import { WorksiteCostDashboard } from './worksite-cost-dashboard';
 
-const PROGRESS_URL = '/worksites/w-1/progress-summary';
-const COST_URL = '/worksites/w-1/cost-summary';
+const FIGURES_URL = '/worksites/w-1/figures';
+const FINANCES_URL = '/worksites/w-1/finances';
+const TASKS_URL = '/worksites/w-1/finances/tasks';
 
-const PROGRESS: IWorksiteProgressSummary = {
+const FIGURES: IWorksiteFigures = {
   worksiteId: 'w-1',
-  progress: 6,
-  plannedEndDate: '2027-03-31',
-  forecastEndDate: '2027-05-15',
-  fragile: true,
-  alerts: [
-    { kind: 'overconsumption', materialLabel: 'Grave 0/20', unit: 't', received: 42, needed: 35 },
-    { kind: 'late', taskLabel: 'Terrassement', plannedEnd: '2026-12-01', forecastEnd: '2026-12-20' },
-  ],
+  asOf: '2026-12-06',
+  gaps: { unvalidatedDays: 0, unassignedDays: 2, unassignedExpenses: 0 },
+  plan: {
+    progress: 6,
+    plannedEnd: '2027-03-31',
+    forecastEnd: '2027-05-15',
+    fragile: true,
+    tasks: [
+      { taskId: 't-1', parentId: null, label: 'Terrassement', isControl: false, progress: 20, plannedStart: null, plannedEnd: '2026-12-01', forecastEnd: '2026-12-20', fragile: false },
+    ],
+    alerts: [{ kind: FigureAlertKind.LATE, taskId: 't-1', materialId: null }],
+  },
+  materials: {
+    materials: [
+      { materialId: 'm-1', label: 'Grave 0/20', unit: MaterialUnit.TONNE, received: 42, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
+    ],
+    alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm-1' }],
+  },
 };
 
-const COSTS: IWorksiteCostSummary = {
+const post = (name: CostPost, costToDate: number, budget: number | null, committed = 0) => ({ post: name, costToDate, committed, budget });
+const FINANCES: IWorksiteFinances = {
   worksiteId: 'w-1',
-  posts: {
-    labor: { actual: 30_000_000, budget: 40_000_000 },
-    materials: { actual: 55_000_000, budget: 50_000_000 },
-    equipment: { actual: 20_000_000, budget: null },
-    subcontracting: { actual: 0, budget: null },
-    other: { actual: 1_000_000, budget: null },
-  },
-  actualCost: 106_000_000,
+  asOf: '2026-12-06',
+  posts: [
+    post(CostPost.LABOR, 30_000_000, 40_000_000),
+    post(CostPost.MATERIALS, 55_000_000, 50_000_000, 12_000_000),
+    post(CostPost.EQUIPMENT, 20_000_000, null, 8_000_000),
+    post(CostPost.SUBCONTRACTING, 0, null),
+    post(CostPost.OTHER, 1_000_000, null),
+  ],
+  costToDate: 106_000_000,
+  committed: 20_000_000,
   budget: 200_000_000,
-  committed: { materials: 12_000_000, equipment: 8_000_000 },
+  variance: 94_000_000,
+  producedValue: null,
+  contractAmount: null,
   marginToDate: null,
   expectedMargin: null,
   forecastCost: 230_000_000,
+  fragile: true,
   alerts: [
-    { kind: 'nearOverrun', scope: 'post', post: 'labor', taskLabel: null, actual: 36_000_000, budget: 40_000_000 },
-    { kind: 'overrun', scope: 'post', post: 'materials', taskLabel: null, actual: 55_000_000, budget: 50_000_000 },
+    { kind: FinanceAlertKind.OVERRUN_WARNING, post: CostPost.LABOR, taskId: null },
+    { kind: FinanceAlertKind.OVERRUN, post: null, taskId: 't-1' },
   ],
-  gaps: { unratedDays: 3, unpricedAssignments: 0, unvalidatedDays: 0, unassignedEntries: 2, unpricedDeliveries: 0 },
+  gaps: { unvalidatedDays: 0, unassignedDays: 2, unassignedExpenses: 0, unratedDays: 3, unpricedAssignments: 0 },
 };
+const TASKS: ITaskFinance[] = [
+  { taskId: 't-1', parentId: null, label: 'Terrassement', progress: 20, posts: [], costToDate: 0, budget: null, variance: null, forecastCost: null, version: 1 },
+];
 
 let api: MockAdapter;
 beforeEach(() => {
   setCurrency('TND');
   api = new MockAdapter(apiClient);
-  api.onGet(PROGRESS_URL).reply(200, PROGRESS);
-  api.onGet(COST_URL).reply(200, COSTS);
+  api.onGet(FIGURES_URL).reply(200, FIGURES);
+  api.onGet(FINANCES_URL).reply(200, FINANCES);
+  api.onGet(TASKS_URL).reply(200, TASKS);
 });
 afterEach(() => {
   api.restore();
@@ -61,19 +90,27 @@ describe('a worksite’s cost dashboard', () => {
     const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
     expect(await screen.findByText(/Grave 0\/20 : 42 t reçues pour 35 t prévues/)).toBeTruthy();
     expect(screen.getByText('Prévision fragile (moins de 10 % d’avancement)')).toBeTruthy();
-    expect(api.history.get.map((request) => request.url)).toEqual([PROGRESS_URL]);
+    expect(api.history.get.map((request) => request.url)).toEqual([FIGURES_URL]);
     expect(view.container.textContent).not.toMatch(/DT|TND/);
   });
 
-  it('puts the delay before the overconsumption', async () => {
+  it('names the task late from the plan, and puts the delay before the overconsumption', async () => {
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
     await screen.findByText('Retard');
     const items = screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
-    expect(items[0]).toMatch(/^Retard/);
+    expect(items[0]).toMatch(/^Retard Terrassement/);
     expect(items[1]).toMatch(/^Surconsommation/);
   });
 
-  it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first', async () => {
+  it('shows only the blocks the response has: no plan, no progress line, no plan alert', async () => {
+    api.onGet(FIGURES_URL).reply(200, { worksiteId: 'w-1', asOf: '2026-12-06', gaps: { unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 } });
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney={false} />);
+    await screen.findByText('Avancement et délais');
+    expect(screen.queryByText(/Avancement \d/)).toBeNull();
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first, a task named', async () => {
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
     const total = (await screen.findByText('Coût à date')).parentElement!;
     expect(within(total).getByText(/\(53 %\)/)).toBeTruthy();
@@ -81,9 +118,9 @@ describe('a worksite’s cost dashboard', () => {
     expect(within(screen.getByText('Engins').parentElement!).getByText('Pas de budget')).toBeTruthy();
     expect(screen.getByText(/^Engagé, pas encore coûté/)).toBeTruthy();
 
-    const money = screen.getAllByRole('listitem').map((item) => item.textContent ?? '').filter((text) => /Dépassement|Bientôt/.test(text));
-    expect(money[0]).toMatch(/^Dépassement Matières/);
-    expect(money[1]).toMatch(/^Bientôt dépassé Main-d’œuvre/);
+    await waitFor(() => expect(screen.getAllByRole('listitem').some((item) => /^Dépassement Terrassement/.test(item.textContent ?? ''))).toBe(true));
+    const money = screen.getAllByRole('listitem').map((item) => item.textContent ?? '').filter((text) => /^(Dépassement|Bientôt)/.test(text));
+    expect(money).toEqual([expect.stringMatching(/^Dépassement Terrassement/), expect.stringMatching(/^Bientôt dépassé Main-d’œuvre/)]);
   });
 
   it('says no margin when there is no schedule of items — never a margin at 0', async () => {
@@ -93,12 +130,11 @@ describe('a worksite’s cost dashboard', () => {
     expect(screen.getByText(/Coût prévu en fin de chantier/)).toBeTruthy();
   });
 
-  it('lists what was not entered, only what is missing, each leading where to complete it', async () => {
+  it('lists what was not entered, only what is missing — without money with the figures, the rest with the money', async () => {
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" seesMoney />);
-    await screen.findByText('Ce qui n’a pas été saisi');
-    expect(screen.getByText('3 jours sans taux')).toBeTruthy();
-    expect(screen.getByText('2 dépenses ou journées sans tâche')).toBeTruthy();
+    await screen.findByText('3 jours sans taux');
+    expect(screen.getAllByText('2 journées sans tâche')).toHaveLength(1);
     expect(screen.queryByText(/engin sans prix|engins sans prix/)).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Compléter' }).map((link) => link.getAttribute('href'))).toEqual(['/team', '/expenses']);
+    expect(screen.getAllByRole('link', { name: 'Compléter' }).map((link) => link.getAttribute('href'))).toEqual(['/team', '/team']);
   });
 });

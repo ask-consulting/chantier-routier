@@ -1,14 +1,19 @@
+import type { ITaskFinance, IWorksiteFigures, IWorksiteFinances } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
-import type { IWorksiteCostSummary, IWorksiteProgressSummary } from '../model/contract';
 
-/** PROVISIONAL routes (docs/20): the back names them in the contract. */
+/** The cost routes (docs/20, contract): two reads that never share a response. */
 
-/** The physical read — no amount, for whoever reads the worksite. */
-export function fetchProgressSummary(worksiteId: string): Promise<IWorksiteProgressSummary> {
-  return apiFetch<IWorksiteProgressSummary>(`/worksites/${encodeURIComponent(worksiteId)}/progress-summary`);
+/** No amount, for whoever reads the worksite; `plan` and `materials` only with their rights. */
+export function fetchFigures(worksiteId: string): Promise<IWorksiteFigures> {
+  return apiFetch<IWorksiteFigures>(`/worksites/${encodeURIComponent(worksiteId)}/figures`);
 }
 
-/** The money read — `budget:read` on the worksite; asked only by one who has it. */
-export function fetchCostSummary(worksiteId: string): Promise<IWorksiteCostSummary> {
-  return apiFetch<IWorksiteCostSummary>(`/worksites/${encodeURIComponent(worksiteId)}/cost-summary`);
+/** `budget:read` on the worksite — asked only by one who holds it. */
+export function fetchFinances(worksiteId: string): Promise<IWorksiteFinances> {
+  return apiFetch<IWorksiteFinances>(`/worksites/${encodeURIComponent(worksiteId)}/finances`);
+}
+
+/** Budget against actual, task by task — `budget:read` too. */
+export function fetchTaskFinances(worksiteId: string): Promise<ITaskFinance[]> {
+  return apiFetch<ITaskFinance[]>(`/worksites/${encodeURIComponent(worksiteId)}/finances/tasks`);
 }

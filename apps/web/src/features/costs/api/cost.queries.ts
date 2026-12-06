@@ -1,19 +1,25 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { fetchCostSummary, fetchProgressSummary } from './cost.api';
+import { fetchFigures, fetchFinances, fetchTaskFinances } from './cost.api';
 
 export const costKeys = {
   all: ['costs'] as const,
-  progress: (worksiteId: string) => [...costKeys.all, 'progress', worksiteId] as const,
-  money: (worksiteId: string) => [...costKeys.all, 'money', worksiteId] as const,
+  figures: (worksiteId: string) => [...costKeys.all, 'figures', worksiteId] as const,
+  finances: (worksiteId: string) => [...costKeys.all, 'finances', worksiteId] as const,
+  taskFinances: (worksiteId: string) => [...costKeys.all, 'finances', worksiteId, 'tasks'] as const,
 };
 
-export function useProgressSummary(worksiteId: string) {
-  return useQuery({ queryKey: costKeys.progress(worksiteId), queryFn: () => fetchProgressSummary(worksiteId) });
+export function useFigures(worksiteId: string) {
+  return useQuery({ queryKey: costKeys.figures(worksiteId), queryFn: () => fetchFigures(worksiteId) });
 }
 
 /** Kept in memory only, like every query of the web app: no amount is ever written to the browser's storage (docs/20). */
-export function useCostSummary(worksiteId: string) {
-  return useQuery({ queryKey: costKeys.money(worksiteId), queryFn: () => fetchCostSummary(worksiteId) });
+export function useFinances(worksiteId: string) {
+  return useQuery({ queryKey: costKeys.finances(worksiteId), queryFn: () => fetchFinances(worksiteId) });
+}
+
+/** Read only when an alert names a task: the finances carry its id, not its label. */
+export function useTaskFinances(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: costKeys.taskFinances(worksiteId), queryFn: () => fetchTaskFinances(worksiteId), enabled });
 }
