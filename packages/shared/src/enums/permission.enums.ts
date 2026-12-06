@@ -107,6 +107,13 @@ export enum Permission {
   EXPENSE_RECORD = 'expense:record',
   EXPENSE_MANAGE = 'expense:manage',
 
+  /** The site journal (docs/19): read its pages. */
+  JOURNAL_READ = 'journal:read',
+  /** Weather, notes, photos; withdraw one's own note. */
+  JOURNAL_WRITE = 'journal:write',
+  /** Close a day; withdraw another's note before the closing. */
+  JOURNAL_CLOSE = 'journal:close',
+
   /**
    * Money: budgets, actual costs, variance. Split out from `worksite:read`
    * on purpose — field staff need the worksite without seeing its margin.

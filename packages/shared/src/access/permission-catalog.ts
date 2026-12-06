@@ -38,6 +38,7 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
     scope: 'worksite',
     permissions: [Permission.EXPENSE_READ, Permission.EXPENSE_RECORD, Permission.EXPENSE_MANAGE],
   },
+  { key: 'journal', scope: 'worksite', permissions: [Permission.JOURNAL_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_CLOSE] },
   { key: 'purchases', scope: 'worksite', permissions: [Permission.PURCHASE_READ, Permission.PURCHASE_ORDER, Permission.DELIVERY_RECORD] },
   { key: 'contract', scope: 'worksite', permissions: [
       Permission.CONTRACT_READ,

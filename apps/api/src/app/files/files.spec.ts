@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, Permission, MAX_FILE_BYTES, UserRole } from '@chantia/shared';
 import { storageConfigFrom } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -18,7 +18,7 @@ import {
   StorageUnavailableException,
   UnsupportedFileException,
 } from './domain/file.exceptions';
-import { FileStoreService } from './application/file-store.service';
+import { FileStoreService, PURGE_BATCH } from './application/file-store.service';
 import { dispositionFor } from './domain/file.ports';
 import { blobStoreFor, isStorageKey, LocalBlobStore, NoBlobStore, S3BlobStore } from './infrastructure/blob-stores';
 import { FileRepository } from './infrastructure/file.repository';
@@ -52,6 +52,8 @@ const files = {
   findForWorksite: vi.fn(),
   worksiteIsLive: vi.fn(),
   usedBytes: vi.fn(),
+  findUnclaimed: vi.fn(),
+  deleteIfUnclaimed: vi.fn(),
 };
 const QUOTA = 1000;
 const storage = { getOrThrow: () => ({ urlTtlSeconds: 600, quotaBytes: QUOTA }) } as unknown as ConfigService;
@@ -490,5 +492,66 @@ describe('FileStoreService — for the modules of business documents', () => {
 
     files.findById.mockResolvedValue(null);
     await expect(service.signedLink('gone', WS, 'delivery_note')).resolves.toBeNull();
+  });
+  describe('the files sent and never claimed (daily purge)', () => {
+    const DAY = 86_400_000;
+    const NOW = new Date('2026-12-06T03:00:00Z');
+    beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }));
+    afterEach(() => vi.useRealTimers());
+
+    it('removes the receipts no expense claimed for seven days — the row on condition, then its bytes', async () => {
+      files.findUnclaimed.mockResolvedValue([
+        { id: 'a', storageKey: `${ORG}/${WS}/a` },
+        { id: 'b', storageKey: `${ORG}/${WS}/b` },
+      ]);
+      files.deleteIfUnclaimed.mockResolvedValue(true);
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(2);
+      // Its own clock, seven days back; a bounded batch.
+      expect(files.findUnclaimed).toHaveBeenCalledWith('expense_receipt', new Date(NOW.getTime() - 7 * DAY), PURGE_BATCH);
+      expect(files.deleteIfUnclaimed.mock.calls).toEqual([['a', 'expense_receipt'], ['b', 'expense_receipt']]);
+      expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/a`], [`${ORG}/${WS}/b`]]);
+      // The row before the bytes: a row never points at bytes already gone.
+      expect(files.deleteIfUnclaimed.mock.invocationCallOrder[0]).toBeLessThan(blobs.delete.mock.invocationCallOrder[0]!);
+    });
+
+    it('keeps a receipt an expense claimed meanwhile — its row and its bytes', async () => {
+      files.findUnclaimed.mockResolvedValue([
+        { id: 'claimed', storageKey: `${ORG}/${WS}/claimed` },
+        { id: 'free', storageKey: `${ORG}/${WS}/free` },
+      ]);
+      files.deleteIfUnclaimed.mockImplementation(async (id: string) => id === 'free');
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(1);
+      expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/free`]]);
+    });
+
+    it('keeps a file the database refuses to remove — an expense taking it at that moment — and goes on with the others', async () => {
+      files.findUnclaimed.mockResolvedValue([
+        { id: 'raced', storageKey: `${ORG}/${WS}/raced` },
+        { id: 'free', storageKey: `${ORG}/${WS}/free` },
+      ]);
+      files.deleteIfUnclaimed.mockImplementation(async (id: string) => {
+        if (id === 'raced') {
+          throw new Error('violates foreign key constraint');
+        }
+        return true;
+      });
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(1);
+      expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/free`]]);
+    });
+
+    it('goes on when the bytes cannot be deleted — the row is gone, the rest is purged', async () => {
+      files.findUnclaimed.mockResolvedValue([
+        { id: 'a', storageKey: `${ORG}/${WS}/a` },
+        { id: 'b', storageKey: `${ORG}/${WS}/b` },
+      ]);
+      files.deleteIfUnclaimed.mockResolvedValue(true);
+      blobs.delete.mockRejectedValueOnce(new Error('bucket unavailable'));
+
+      await expect(service.purgeUnclaimed()).resolves.toBe(2);
+      expect(blobs.delete).toHaveBeenCalledTimes(2);
+    });
   });
 });

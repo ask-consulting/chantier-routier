@@ -39,7 +39,30 @@ export interface FileRepositoryPort {
   worksiteIsLive(worksiteId: string): Promise<boolean>;
   /** What the caller's company keeps, in bytes. */
   usedBytes(): Promise<number>;
+  /**
+   * Files of a kind a business row must claim, sent before `before` and still
+   * claimed by none — oldest first, `limit` at most. Across every company: for
+   * the daily purge, which runs outside any request.
+   */
+  findUnclaimed(kind: ClaimedFileKind, before: Date, limit: number): Promise<{ id: string; storageKey: string }[]>;
+  /** Removes the row only if nothing claimed it meanwhile: true when it is gone. */
+  deleteIfUnclaimed(id: string, kind: ClaimedFileKind): Promise<boolean>;
 }
+
+/**
+ * The kinds sent first, then claimed by the business row that needs them — a
+ * receipt by its expense. Unclaimed after `UNCLAIMED_FILE_GRACE_DAYS`, they are
+ * removed: nobody can reach them, and they still take a company's space.
+ */
+export const CLAIMED_FILE_KINDS = ['expense_receipt'] as const satisfies readonly FileKind[];
+export type ClaimedFileKind = (typeof CLAIMED_FILE_KINDS)[number];
+
+/**
+ * A week: the phone keeps an expense waiting for the network seven days at
+ * most, and sends its receipt after the expense was written — so a receipt is
+ * never removed while its expense may still arrive.
+ */
+export const UNCLAIMED_FILE_GRACE_DAYS = 7;
 
 /** Shown in the page — a photo, a PDF — or downloaded: a spreadsheet is never rendered. */
 export function dispositionFor(contentType: string): 'inline' | 'attachment' {
@@ -66,4 +89,9 @@ export interface FileStore {
    * wrong file does not become a way to read it.
    */
   signedLink(fileId: string, worksiteId: string, kind: FileKind): Promise<{ url: string; expiresAt: string } | null>;
+  /**
+   * For the daily purge: removes the files a business row should have claimed
+   * and none did, past their grace — row and bytes. The number removed.
+   */
+  purgeUnclaimed(): Promise<number>;
 }

@@ -25,10 +25,10 @@ import { byLatest } from '../model/expense-list';
  * entered by mistake is cancelled with its reason — never edited, never
  * deleted: it stays in the list, struck through, and counts for nothing.
  */
-export function WorksiteExpenses({ worksiteId }: { worksiteId: string }) {
+export function WorksiteExpenses({ worksiteId, mine = false }: { worksiteId: string; /** Only the caller's own: for one who records without reading the rest. */ mine?: boolean }) {
   const t = useTranslations('worksiteExpenses');
   const locale = useLocale() as Locale;
-  const expenses = useExpenses(worksiteId);
+  const expenses = useExpenses(worksiteId, mine);
   const canManage = usePermission(Permission.EXPENSE_MANAGE, worksiteId);
   const [cancelling, setCancelling] = useState<IExpense | null>(null);
 
@@ -39,7 +39,7 @@ export function WorksiteExpenses({ worksiteId }: { worksiteId: string }) {
     return <Alert tone="danger">{t('loadError')}</Alert>;
   }
   if (expenses.data.length === 0) {
-    return <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />;
+    return <EmptyState title={t(mine ? 'emptyMineTitle' : 'emptyTitle')} description={t('emptyDescription')} />;
   }
 
   const list = byLatest(expenses.data);

@@ -996,7 +996,9 @@
     "noAccess": "Accès refusé",
     "noAccessDescription": "Votre profil ne donne pas accès à cette page sur ce chantier. Demandez-le à votre administrateur.",
     "expenses": "Dépenses",
-    "newExpense": "Nouvelle dépense"
+    "newExpense": "Nouvelle dépense",
+    "journal": "Journal de chantier",
+    "myExpenses": "Mes dépenses"
   },
   "currentWorksite": {
     "label": "Chantier",
@@ -1107,6 +1109,7 @@
       "planning": "Planning",
       "attendance": "Pointage",
       "expenses": "Dépenses",
+      "journal": "Journal de chantier",
       "purchases": "Achats",
       "budget": "Budget et coûts",
       "workers": "Ouvriers et paie",
@@ -1133,6 +1136,9 @@
       "expense_read": "Voir les dépenses",
       "expense_record": "Saisir une dépense",
       "expense_manage": "Gérer les dépenses",
+      "journal_read": "Voir le journal de chantier",
+      "journal_write": "Écrire dans le journal (météo, notes, photos)",
+      "journal_close": "Clore une journée du journal",
       "budget_read": "Voir le budget et les coûts",
       "budget_manage": "Gérer le budget",
       "worker_read": "Voir les ouvriers",
@@ -1602,7 +1608,8 @@
     "generalCosts": "Frais généraux du chantier",
     "recordedBy": "saisie par {name}",
     "cancelledBy": "par {name} : {reason}",
-    "receiptGone": "Justificatif introuvable"
+    "receiptGone": "Justificatif introuvable",
+    "emptyMineTitle": "Vous n’avez saisi aucune dépense sur ce chantier"
   },
   "expenses": {
     "errors": {
@@ -1640,6 +1647,39 @@
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez."
     },
-    "restart": "Recommencer avec une nouvelle saisie"
+    "restart": "Recommencer avec une nouvelle saisie",
+    "task": "Tâche",
+    "generalCosts": "Frais généraux du chantier"
+  },
+  "journal": {
+    "loadError": "Le journal n’a pas pu être lu. Réessayez.",
+    "emptyTitle": "Aucun jour à afficher",
+    "emptyDescription": "Les jours du chantier apparaîtront ici.",
+    "noEntry": "Aucune note",
+    "entryCount": "{count, plural, one {# note} other {# notes}}",
+    "incidentCount": "{count, plural, one {# incident} other {# incidents}}",
+    "lateCount": "{count, plural, one {# tardive} other {# tardives}}",
+    "closed": "Journée close",
+    "closedBy": "Close par {name} à {time}",
+    "badWeatherDay": "Intempérie",
+    "back": "Tous les jours",
+    "weatherTitle": "Météo :",
+    "weatherNone": "non saisie",
+    "attendance": "Pointage :",
+    "attendanceFacts": "{present} présents, {absent} absents, {notRecorded} non pointés",
+    "attendanceValidated": "validé",
+    "attendanceOpen": "non validé",
+    "equipment": "Engins affectés :",
+    "deliveries": "Livraisons reçues :",
+    "noDelivery": "aucune",
+    "noEntryTitle": "Aucune note ce jour-là",
+    "noEntryDescription": "Les notes prises sur le chantier apparaîtront ici.",
+    "late": "Tardive (après la clôture)",
+    "withdrawn": "Retirée",
+    "withdrawnBy": "Retirée par {name} : {reason}",
+    "corrects": "Corrige la note de {time} ({name})",
+    "taskDropped": "Tâche retirée du planning",
+    "clockAdjusted": "Heure du téléphone corrigée",
+    "photo": "Photo {index}"
   }
 }

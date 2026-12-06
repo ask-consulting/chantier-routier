@@ -1,5 +1,5 @@
-import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, Permission, type IExpense } from '@chantia/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission } from '@chantia/shared';
+import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
-import { stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -16,8 +15,9 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
-import { expenseKeys, fetchMyExpenses, recordExpense, uploadReceipt } from '../api';
-import { dayOf, expenseAmountOf, expenseError } from '../model/expense';
+import { expenseKeys, fetchMyExpenses } from '../api';
+import { dayOf } from '../model/expense';
+import { useExpenseQueue } from '../offline/queue-provider';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {
   [ExpenseType.FUEL]: Fuel,
@@ -45,10 +45,12 @@ const TYPES = [
 const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, ExpensePaidFrom.OWN_POCKET];
 
 /**
- * An expense, online: the amount, big, then what for, where, who paid — and
- * the receipt as a photo. One key for the whole entry: sent again after a lost
- * answer, it is recorded once. Nothing of it stays on the phone: the photo's
- * files go once prepared, replaced or sent; the amount lives in the form only.
+ * An expense: the amount, big, then what for, where, who paid — and the
+ * receipt as a photo. Entered, it goes to the queue: sent at once with
+ * network, kept on the phone without, seven days at most — the person's own
+ * entry, the one amount the phone may hold. One key per entry: sent twice, it
+ * is recorded once. The camera's original goes once prepared; the prepared
+ * photo moves to the queue, or goes when replaced or left behind.
  */
 export function ExpenseScreen() {
   const colors = useColors();
@@ -56,7 +58,7 @@ export function ExpenseScreen() {
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const allows = useAllows();
-  const queryClient = useQueryClient();
+  const queue = useExpenseQueue();
   const { takePhoto } = usePhotoPicker();
   const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.EXPENSE_RECORD, worksite.id));
 
@@ -69,12 +71,8 @@ export function ExpenseScreen() {
   const [supplier, setSupplier] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<IExpense | null>(null);
+  const [saved, setSaved] = useState<{ key: string; amount: number; type: ExpenseType; worksiteId: string } | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
-  // Once a send was tried, the key may be recorded already: its worksite is fixed — another one is another entry.
-  const [locked, setLocked] = useState<string | null>(null);
-  // The receipt already sent for this photo: a retry does not send it twice.
-  const uploaded = useRef<{ uri: string; worksiteId: string; id: string } | null>(null);
   const kept = useRef<string | null>(null);
   useEffect(() => {
     kept.current = photo?.uri ?? null;
@@ -82,59 +80,24 @@ export function ExpenseScreen() {
   // Leaving the form: the prepared photo goes too.
   useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
-  // Locked after a try: the worksite shown, whatever the list does next.
-  const worksiteId = locked ?? chosen ?? worksites[0]?.id ?? null;
-  const millimes = expenseAmountOf(amount);
+  const worksiteId = chosen ?? worksites[0]?.id ?? null;
+  const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
-  const record = useMutation({
-    mutationFn: async (target: string) => {
-      // Sent for this account only: a switch meanwhile stops it, never sends it with the next one's token.
-      const ticket = writeTicket();
-      if (!ticket) {
-        throw new Error('Writes stopped');
-      }
-      let receiptFileId: string | null = null;
-      if (photo) {
-        // A file belongs to its worksite: another one chosen since, it goes up again.
-        if (uploaded.current?.uri !== photo.uri || uploaded.current.worksiteId !== target) {
-          uploaded.current = { uri: photo.uri, worksiteId: target, id: await uploadReceipt(target, photo, ticket.signal) };
-        }
-        receiptFileId = uploaded.current.id;
-      }
-      if (!stillOpen(ticket)) {
-        throw new Error('Writes stopped');
-      }
-      return recordExpense(target, {
-        clientId,
-        type: type!,
-        amount: millimes!,
-        spentOn: dayOf(new Date(), daysBack),
-        label: label.trim() || null,
-        supplier: supplier.trim() || null,
-        paidFrom,
-        receiptFileId,
-      }, ticket.signal);
-    },
-    onSuccess: (expense, target) => {
-      if (photo) discardFile(photo.uri);
-      setPhoto(null);
-      uploaded.current = null;
-      setSaved(expense);
-      void queryClient.invalidateQueries({ queryKey: expenseKeys.mine(accountId, target) });
-    },
-    onError: (failure) => setError(expenseError(failure)),
-  });
-
-  const submit = () => {
+  const submit = async () => {
     setError(null);
-    const missing = millimes === null ? 'amount' : !type ? 'type' : !worksiteId ? 'worksite' : null;
-    if (missing) {
+    const worksite = worksites.find((one) => one.id === worksiteId);
+    const missing = millimes === null ? 'amount' : !type ? 'type' : !worksite ? 'worksite' : null;
+    if (missing || millimes === null || !type || !worksite) {
       setError(`expense.errors.${missing}`);
       return;
     }
-    setLocked(worksiteId);
-    record.mutate(worksiteId!);
+    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom };
+    await queue.record(entry, photo?.uri ?? null);
+    // Moved to the queue: no longer this form's to discard.
+    kept.current = null;
+    setPhoto(null);
+    setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
   };
 
   /** Another entry: a new key, no photo, any worksite. */
@@ -147,20 +110,21 @@ export function ExpenseScreen() {
     setSupplier('');
     if (photo) discardFile(photo.uri);
     setPhoto(null);
-    uploaded.current = null;
-    setLocked(null);
     setClientId(randomUUID());
   };
 
   if (saved) {
+    const queued = queue.expenses.find((expense) => expense.key === saved.key);
+    const state = !queued ? 'sent' : queued.refused ? 'refused' : 'kept';
     return (
       <Screen edges={['bottom']}>
         <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
           <CircleCheck size={20} color={colors.successOnSubtle} />
           <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
-            {t('expense.saved', { amount: formatAmount(saved.amount, 3), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
+            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount, 3), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
           </AppText>
         </View>
+        {queued?.refused && <AppText style={{ color: colors.danger }}>{t(queued.refused)}</AppText>}
         <Button onPress={again}>{t('expense.another')}</Button>
         <Button variant="primary" onPress={() => router.back()}>
           {t('screens.back')}
@@ -172,6 +136,7 @@ export function ExpenseScreen() {
 
   return (
     <Screen edges={['bottom']}>
+      <Waiting />
       <Card style={{ padding: space.xl, alignItems: 'center', gap: 4 }}>
         <AppText variant="muted">{t('expense.amount')}</AppText>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.sm, maxWidth: '100%' }}>
@@ -233,9 +198,7 @@ export function ExpenseScreen() {
           <AppText>{t('expense.noWorksite')}</AppText>
         ) : (
           <View style={styles.wrap}>
-            {worksites
-              .filter((worksite) => locked === null || worksite.id === locked)
-              .map((worksite) => (
+            {worksites.map((worksite) => (
                 <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
               ))}
           </View>
@@ -285,25 +248,66 @@ export function ExpenseScreen() {
       {error && (
         <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.dangerSubtle }]}>
           <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
-          {/* The key names another entry: a new key, and the same form sent again. */}
-          {locked && <Button onPress={again}>{t('expense.another')}</Button>}
-          {error === 'expense.errors.clientIdTaken' && (
-            <Button
-              onPress={() => {
-                setClientId(randomUUID());
-                setError(null);
-              }}
-            >
-              {t('expense.restart')}
-            </Button>
-          )}
         </View>
       )}
-      <Button variant="primary" style={{ minHeight: 52 }} disabled={record.isPending} onPress={submit}>
-        {record.isPending ? t('expense.sending') : t('expense.submit')}
+      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()}>
+        {t('expense.submit')}
       </Button>
       {worksiteId && <MyExpenses accountId={accountId} worksiteId={worksiteId} />}
     </Screen>
+  );
+}
+
+/** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
+function Waiting() {
+  const { t, locale, formatAmount } = useI18n();
+  const colors = useColors();
+  const { takePhoto } = usePhotoPicker();
+  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
+  if (expenses.length === 0) {
+    return null;
+  }
+  return (
+    <Card style={{ padding: space.lg, gap: space.sm }}>
+      <AppText variant="title">{t('expense.waiting', { count: expenses.length })}</AppText>
+      {expenses.map((expense) => (
+        <View key={expense.key} style={{ gap: 4 }}>
+          <View style={styles.line}>
+            <AppText style={{ flex: 1 }}>
+              {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.worksiteName}
+            </AppText>
+            <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount, 3)}</AppText>
+          </View>
+          <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
+            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
+          </AppText>
+          <View style={styles.line}>
+            {/* The key names another entry: the same expense, sent as a new one. */}
+            {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
+            {expense.photoLost && !expense.refused && (
+              <>
+                <Button
+                  onPress={async () => {
+                    const [taken] = await takePhoto();
+                    if (taken) {
+                      try {
+                        await retakePhoto(expense.key, (await preparePhoto(taken)).uri);
+                      } finally {
+                        discardFile(taken.uri);
+                      }
+                    }
+                  }}
+                >
+                  {t('expense.retakeLost')}
+                </Button>
+                <Button onPress={() => sendWithoutPhoto(expense.key)}>{t('expense.sendWithoutPhoto')}</Button>
+              </>
+            )}
+            <Button onPress={() => discard(expense.key)}>{t('expense.discard')}</Button>
+          </View>
+        </View>
+      ))}
+    </Card>
   );
 }
 
