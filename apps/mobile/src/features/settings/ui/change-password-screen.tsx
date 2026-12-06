@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -27,9 +27,14 @@ export function ChangePasswordScreen() {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // Two presses in one frame: the state is not there yet, this is.
+  const sending = useRef(false);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
   const submit = async () => {
+    if (sending.current) {
+      return;
+    }
     setError(null);
     if (next !== confirmation) {
       setError(t('settings.password.differ'));
@@ -40,12 +45,14 @@ export function ChangePasswordScreen() {
     setNext('');
     setConfirmation('');
     setPending(true);
+    sending.current = true;
     try {
       // Every session goes at the API, this one too: signed out here as well.
       await signOutAfter(() => changePassword(body));
     } catch (failure) {
       setError(t(passwordError(failure)));
     } finally {
+      sending.current = false;
       setPending(false);
     }
   };

@@ -167,3 +167,78 @@ it('ignores a late answer about another account than the one now shown', async (
   expect(screen.getByTestId('who').props.children).toBe('Amel');
   expect(mockStore.get('chantia.session.me') ?? '').not.toContain('Ancien');
 });
+
+/** The provider alone, as a screen would call it — without the screen's own guard. */
+function Twice({ then }: { then?: (session: ReturnType<typeof useSession>) => void }) {
+  const session = useSession();
+  const post = () => apiClient.post('/auth/change-password', {}).then(() => undefined);
+  return (
+    <Text
+      onPress={() => {
+        void session.signOutAfter(post).catch(() => undefined);
+        if (then) {
+          then(session);
+        } else {
+          void session.signOutAfter(post).catch(() => undefined);
+        }
+      }}
+    >
+      go
+    </Text>
+  );
+}
+
+async function probe(then: ((session: ReturnType<typeof useSession>) => void) | undefined, onEnded: jest.Mock, onStayed: jest.Mock) {
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider onEnded={onEnded} onStayed={onStayed}>
+        <Twice then={then} />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(renewals.history.post.length).toBeGreaterThan(0));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+it('sends one change for two presses: a second request, refused, would give back a revoked account', async () => {
+  let answer: (value: [number]) => void = () => undefined;
+  api
+    .onPost(`${BASE}/auth/change-password`)
+    .replyOnce(() => new Promise((resolve) => (answer = resolve)))
+    .onPost(`${BASE}/auth/change-password`)
+    .reply(401, {});
+  renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onEnded = jest.fn();
+  const onStayed = jest.fn();
+  await probe(undefined, onEnded, onStayed);
+
+  await fireEvent.press(screen.getByText('go'));
+  await act(async () => answer([204]));
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalled());
+  expect(api.history.post.filter((request) => request.url?.endsWith('/auth/change-password'))).toHaveLength(1);
+  expect(onStayed).not.toHaveBeenCalled();
+  expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
+});
+
+it('goes to no other company while the password is being changed: the change ends those sessions too', async () => {
+  let answer: (value: [number]) => void = () => undefined;
+  api.onPost(`${BASE}/auth/change-password`).reply(() => new Promise((resolve) => (answer = resolve)));
+  renewals.onPost(`${BASE}/auth/switch`).reply(200, { accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 300, user: { ...ME, id: 'u1-b' } });
+  renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onEnded = jest.fn();
+  const onStayed = jest.fn();
+  await probe((session) => void session.switchAccount('acc-b').catch(() => undefined), onEnded, onStayed);
+
+  await fireEvent.press(screen.getByText('go'));
+  await act(async () => answer([204]));
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalled());
+  expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/switch'))).toHaveLength(0);
+  expect(onStayed).not.toHaveBeenCalled();
+  expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
+});

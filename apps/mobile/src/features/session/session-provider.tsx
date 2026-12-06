@@ -185,6 +185,10 @@ export function SessionProvider({
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
   const switchAccount = useCallback(
     async (accountId: string) => {
+      // Leaving already — a password being changed ends every session of the person: no company to go to.
+      if (leaving.current) {
+        return;
+      }
       onLeaving?.('switch');
       setSwitching(true);
       let me: KnownUser;
@@ -216,20 +220,34 @@ export function SessionProvider({
     await endHere();
   }, [onLeaving]);
 
+  // One at a time: a second call while one runs gets the same outcome, never a second request.
+  const outAfter = useRef<Promise<void> | null>(null);
   const signOutAfter = useCallback(
-    async (work: () => Promise<void>) => {
-      onLeaving?.('sign-out');
-      leaving.current = true;
-      try {
-        await work();
-      } catch (error) {
-        if (!(error instanceof NetworkError) && !over.current) {
-          leaving.current = false;
-          onStayed?.();
-          throw error;
-        }
+    (work: () => Promise<void>) => {
+      if (outAfter.current) {
+        return outAfter.current;
       }
-      await endHere();
+      const run = async () => {
+        onLeaving?.('sign-out');
+        leaving.current = true;
+        const who = signedIn.current;
+        try {
+          await work();
+        } catch (error) {
+          // Refused outright, and still this account's session: it stays.
+          if (!(error instanceof NetworkError) && !over.current && signedIn.current === who) {
+            leaving.current = false;
+            onStayed?.();
+            throw error;
+          }
+        }
+        await endHere();
+      };
+      const running = run().finally(() => {
+        outAfter.current = null;
+      });
+      outAfter.current = running;
+      return running;
     },
     [onLeaving, onStayed],
   );
