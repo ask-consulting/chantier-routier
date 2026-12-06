@@ -9,6 +9,7 @@ import { SessionProvider, useSession, type SessionStatus } from './session-provi
 import { CompanySwitcher } from './ui/company-switcher';
 import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { ApiError } from '@chantia/shared';
 
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
@@ -91,7 +92,7 @@ describe('the session on this phone', () => {
     await expect(apiClient.get('/worksites')).rejects.toBeInstanceOf(ApiError);
 
     await waitFor(() => expect(probe()).toBe('signed-out||expired'));
-    expect(ended).toHaveBeenCalledWith('expired');
+    expect(ended).toHaveBeenCalledWith('expired', 'u1');
     expect(mockStore.size).toBe(0);
   });
 });
@@ -121,7 +122,7 @@ describe('one end per session', () => {
 
     await waitFor(() => expect(probe()).toBe('signed-out||expired'));
     expect(ended).toHaveBeenCalledTimes(1);
-    expect(ended).toHaveBeenCalledWith('expired');
+    expect(ended).toHaveBeenCalledWith('expired', 'u1');
   });
 });
 
@@ -196,7 +197,9 @@ describe('signing in', () => {
   async function onSignIn() {
     await render(
       <SessionProvider>
-        <SignInScreen />
+        <I18nProvider accountLocale={null} known>
+          <SignInScreen />
+        </I18nProvider>
         <Probe />
       </SessionProvider>,
     );
@@ -244,11 +247,11 @@ describe('signing in', () => {
   });
 
   it('words every failure, never with what was typed', () => {
-    expect(signInError(new ApiError(429, 'x'))).toMatch(/Trop d’essais/);
-    expect(signInError(new ApiError(404, 'x'))).toMatch(/démonstration/);
-    expect(signInError(new NetworkError(true))).toMatch(/ne répond pas/);
-    expect(signInError(new NetworkError(false))).toMatch(/Pas de connexion/);
-    expect(signInError(new Error('Mot-De-Passe-42!'))).toBe('La connexion a échoué. Réessayez.');
+    expect(signInError(new ApiError(429, 'x'))).toBe('apiErrors.tooMany');
+    expect(signInError(new ApiError(404, 'x'))).toBe('signIn.demoUnavailable');
+    expect(signInError(new NetworkError(true))).toBe('apiErrors.timeout');
+    expect(signInError(new NetworkError(false))).toBe('apiErrors.network');
+    expect(signInError(new Error('Mot-De-Passe-42!'))).toBe('signIn.failed');
   });
 });
 
@@ -398,6 +401,79 @@ describe('my companies and the switch (PR3)', () => {
     await waitFor(() => expect(screen.getByTestId('switching').props.children).toBe('true'));
     answer();
     await waitFor(() => expect(screen.getByTestId('switching').props.children).toBe('false'));
+  });
+
+  async function signedInLeaving(events: string[]) {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    api.onGet(`${BASE}/auth/accounts`).reply(200, ACCOUNTS);
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={(what) => events.push(`leaving:${what}`)} onStayed={() => events.push('stayed')}>
+          <Probe />
+          <CompanySwitcher />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+  }
+
+  it('says the account is being left before the switch is asked of the API', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => {
+      events.push('POST /auth/switch');
+      return [200, opened(5)];
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+
+    await waitFor(() => expect(currentAccessToken()).toBe('access-5'));
+    expect(events).toEqual(['leaving:switch', 'POST /auth/switch']);
+  });
+
+  it('says the account stays when the switch fails', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => {
+      events.push('POST /auth/switch');
+      return [503, {}];
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+
+    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
+    expect(events).toEqual(['leaving:switch', 'POST /auth/switch', 'stayed']);
+  });
+
+  it('says the account is being left before signing out', async () => {
+    const events: string[] = [];
+    function SignOut() {
+      const { signOut } = useSession();
+      return <Text onPress={() => void signOut()}>Sortir</Text>;
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    renewals.onPost(`${BASE}/auth/logout`).reply(() => {
+      events.push('POST /auth/logout');
+      return [204];
+    });
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={(what) => events.push(`leaving:${what}`)} onStayed={() => events.push('stayed')}>
+          <Probe />
+          <SignOut />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+
+    await fireEvent.press(screen.getByText('Sortir'));
+
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout']);
   });
 
   it('empties the cache when the session ends', async () => {

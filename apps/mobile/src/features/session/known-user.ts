@@ -6,15 +6,16 @@ import * as SecureStore from 'expo-secure-store';
  * a worksite often is. Only what the screens show of the person: no token,
  * no right. In the secure store all the same, and gone with the session.
  */
-export type KnownUser = Pick<IUser, 'id' | 'firstName' | 'lastName' | 'email'>;
+export type KnownUser = Pick<IUser, 'id' | 'firstName' | 'lastName' | 'email'> & Partial<Pick<IUser, 'locale'>>;
 
 const KEY = 'chantia.session.me';
 const STORE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
 export async function rememberUser(user: KnownUser): Promise<void> {
-  const { id, firstName, lastName, email } = user;
+  const { id, firstName, lastName, email, locale } = user;
   try {
-    await SecureStore.setItemAsync(KEY, JSON.stringify({ id, firstName, lastName, email }), STORE);
+    // The language too: a phone that starts offline speaks the account's.
+    await SecureStore.setItemAsync(KEY, JSON.stringify({ id, firstName, lastName, email, locale }), STORE);
   } catch {
     // Not kept: offline, the next start shows no name — nothing worse.
   }

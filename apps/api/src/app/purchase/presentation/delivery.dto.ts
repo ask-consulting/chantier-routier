@@ -30,6 +30,15 @@ export class DeliveryLineDto {
 }
 
 export class RecordDeliveryDto implements ICreateDelivery {
+  @ApiPropertyOptional({
+    nullable: true,
+    format: 'uuid',
+    description: 'Chosen by the client, sent again with every retry: the same key and content give back the delivery recorded (200); other content, 409',
+  })
+  @IsUuid()
+  @IsOptional()
+  clientId?: string | null;
+
   @ApiProperty({ example: '2026-12-05' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   deliveredOn: string;
