@@ -36,7 +36,7 @@ export interface QueuedExpense {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** The key is the phone's own `randomUUID`: anything else was not written by this app. */
-const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'withPhoto', 'fileId', 'photoLost', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
 /** A local error — a bug, not the network — is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;

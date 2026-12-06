@@ -90,6 +90,9 @@ describe('the queue on the phone', () => {
     expect(read.dropped).toBe(1);
     expect([...files.keys()]).toEqual([`file:///caches/chantia-photos/u1/expenses-${K(9)}.jpg`]);
     expect((await readQueue('u1', NOW)).dropped).toBe(1);
+    // The same expense given up again (read back from an older copy): still one. A refused one was said on its row: not counted.
+    await keepQueue('u1', [entry({ key: K(8), queuedAt: NOW - 9 * DAY }), entry({ key: K(7), queuedAt: NOW - 9 * DAY, refused: 'expense.errors.notYours' })], NOW);
+    expect((await readQueue('u1', NOW)).dropped).toBe(1);
 
     await acknowledgeDropped('u1');
     expect((await readQueue('u1', NOW)).dropped).toBe(0);
