@@ -6,6 +6,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { queryClient } from '@/shared/api/query-client';
+import type { SessionEnd } from '@/shared/api/session';
+import { forgetWorksite } from '@/features/attendance/last-worksite';
 import { dark, light } from '@/shared/theme/tokens';
 
 // The splash screen stays until the stored session is known: no blank frame,
@@ -40,7 +42,7 @@ export default function RootLayout() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <QueryClientProvider client={queryClient}>
         {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
-        <SessionProvider onEnded={clearCache} onSwitched={clearCache}>
+        <SessionProvider onEnded={ended} onSwitched={switched}>
           <Screens />
         </SessionProvider>
       </QueryClientProvider>
@@ -56,6 +58,22 @@ export default function RootLayout() {
  */
 const clearCache = () => queryClient.clear();
 
+/**
+ * What the phone kept for the account goes with it: when the person signs
+ * out or moves to another company. An expired session keeps it for the
+ * same account, who signs in again.
+ */
+const ended = (reason: SessionEnd) => {
+  clearCache();
+  if (reason === 'signed-out') {
+    void forgetWorksite();
+  }
+};
+const switched = () => {
+  clearCache();
+  void forgetWorksite();
+};
+
 function Screens() {
   const { status, accountKey } = useSession();
   useSplashUntilKnown(status);
@@ -68,6 +86,8 @@ function Screens() {
     <Stack key={accountKey}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
+        <Stack.Screen name="invitation" options={{ title: 'Invitation', headerBackTitle: 'Retour' }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
