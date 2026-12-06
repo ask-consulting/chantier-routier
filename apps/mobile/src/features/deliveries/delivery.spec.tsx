@@ -318,6 +318,9 @@ describe('a photo made ready to send', () => {
   });
 });
 
+/** A price, in any form — never a time: « 18:45 » is not 45 DT. */
+const NO_PRICE = /DT|(?<![:\d])45(?![:\d])|9 000/;
+
 describe('DeliveryScreen, on the API', () => {
   it('opens on the worksite last worked on, with its orders — never a price, never a cancelled order', async () => {
     await open();
@@ -326,7 +329,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(screen.queryByText(/Ancien fournisseur/)).toBeNull();
     expect(screen.getByText('Commandé 200 t · déjà reçu 120 t')).toBeTruthy();
     expect(screen.getByText('Attendue le 2026-12-05')).toBeTruthy();
-    expect(screen.queryByText(/DT|45|9 000/)).toBeNull();
+    expect(screen.queryByText(NO_PRICE)).toBeNull();
     // Nor held in memory: the prices the API gives a budget reader are dropped on arrival.
     const held = JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data));
     expect(held).toContain('BC-2026-0007');
@@ -521,7 +524,10 @@ describe('DeliveryScreen, on the API', () => {
   });
 
   it('counts a reception without network from the orders read last, and says when', async () => {
+    // Read at 18:45 in Tunis: the time said must not pass for a price.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-07T17:45:00Z'));
     const first = await open();
+    clock.mockRestore();
     await screen.findByLabelText(GRAVEL_FIELD);
     await first.unmount();
 
@@ -530,7 +536,7 @@ describe('DeliveryScreen, on the API', () => {
     await open();
     expect(await screen.findByText(/^Hors réseau : commandes lues à \d\d:\d\d$/)).toBeTruthy();
     expect(screen.getByLabelText(GRAVEL_FIELD)).toBeTruthy();
-    expect(screen.queryByText(/DT|45|9 000/)).toBeNull();
+    expect(screen.queryByText(NO_PRICE)).toBeNull();
   });
 
   it('holds a reception whose photo left the phone: sent only with a new photo', async () => {

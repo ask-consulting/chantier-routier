@@ -80,8 +80,12 @@ class Budget {
   private readonly until: number;
   private first: ContractImportFileException | null = null;
 
-  constructor(private readonly limits: SheetLimits) {
-    this.until = Date.now() + limits.deadlineMs;
+  /** `now` is the read's clock — the machine's, but a test's own when it gives one. */
+  constructor(
+    private readonly limits: SheetLimits,
+    private readonly now: () => number,
+  ) {
+    this.until = now() + limits.deadlineMs;
   }
 
   refuse(problem: Problem): never {
@@ -109,7 +113,7 @@ class Budget {
   }
 
   checkTime(): void {
-    if (Date.now() > this.until) {
+    if (this.now() > this.until) {
       this.refuse('tooSlow');
     }
   }
@@ -286,7 +290,7 @@ export async function readFirstSheet(
   if (bytes.length < 4 || ZIP_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
     return refuse('notXlsx');
   }
-  const budget = new Budget(limits);
+  const budget = new Budget(limits, pace.now);
   const sheetPath = await firstSheetPath(bytes, budget, pace);
 
   const shared: (string | typeof TOO_LONG)[] = [];
