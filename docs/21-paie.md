@@ -104,7 +104,8 @@ Dans Paramètres › Entreprise, sous `payroll:manage`.
 - **Le chef de chantier** ne voit aucun montant de paie, comme aujourd'hui.
 - **L'ouvrier** ne voit pas sa paie dans cette étape (question 6).
 - **Les intervenants extérieurs** : rien, jamais (`02` §5).
-- **Le mobile** : rien de financier dans cette étape (même décision que docs/20) ; la fiche d'un ouvrier garde ce qu'elle montre déjà sous `budget:read`.
+- **Le mobile** : rien de financier dans cette étape (même décision que docs/20), avec **une exception, déjà en place** : la fiche de l'ouvrier (#190) montre le montant du mois sur un chantier, seulement sous `budget:read` sur ce chantier. Ce montant est **lu en ligne seulement, jamais gardé** sur le téléphone.
+- **L'exception historique au principe de docs/20** (« jamais une réponse unique avec des champs masqués selon le rôle ») : la route du mois d'un ouvrier (`GET /worksites/:id/workers/:id/attendance`, #189) renvoie `pay` ou non selon le droit (`withPay`, dans `attendance.controller`). Elle reste telle quelle, mais **aucune nouvelle route ne la prend pour modèle** : la paie du mois et le relevé ont leurs propres routes, sous `payroll:read`.
 - **Hors réseau** : aucun montant de paie n'est gardé sur un appareil (docs/20, Droits).
 
 ## Questions ouvertes (décisions provisoires)
