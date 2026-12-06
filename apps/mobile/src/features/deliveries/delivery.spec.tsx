@@ -524,17 +524,23 @@ describe('DeliveryScreen, on the API', () => {
   });
 
   it('counts a reception without network from the orders read last, and says when', async () => {
-    // Read at 18:45 in Tunis: the time said must not pass for a price.
-    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-07T17:45:00Z'));
+    // Read at a minute 45 — the time said must not pass for a price — and in
+    // the past: a reading dated to come is not one the phone takes back. The
+    // clock stays there until the orders are shown, hence kept: the reading is
+    // dated then, whatever the load.
+    const HOUR = 3_600_000;
+    const at45 = Math.floor((Date.now() - 45 * 60_000) / HOUR) * HOUR + 45 * 60_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(at45);
     const first = await open();
-    clock.mockRestore();
     await screen.findByLabelText(GRAVEL_FIELD);
+    clock.mockRestore();
     await first.unmount();
 
     goOffline();
     api.onGet(ORDERS_URL).networkError();
     await open();
-    expect(await screen.findByText(/^Hors réseau : commandes lues à \d\d:\d\d$/)).toBeTruthy();
+    // Tunis is a whole number of hours from UTC: the minute is the same.
+    expect(await screen.findByText(/^Hors réseau : commandes lues à \d\d:45$/)).toBeTruthy();
     expect(screen.getByLabelText(GRAVEL_FIELD)).toBeTruthy();
     expect(screen.queryByText(NO_PRICE)).toBeNull();
   });

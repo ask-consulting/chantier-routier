@@ -18,6 +18,7 @@ import {
   currentPhaseIndex,
 } from '@/features/my-worksites';
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
+import { WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
@@ -218,6 +219,29 @@ function WorksiteExpensesFor({ worksite }: { worksite: { id: string; name: strin
     <Section title={t(reads ? 'expenses' : 'myExpenses')} name={worksite.name}>
       <WorksiteExpenses worksiteId={worksite.id} mine={!reads} />
     </Section>
+  );
+}
+
+/** The journal, with the plan's tasks to take a note on — the plan not readable, notes go on the day. */
+function JournalOnPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <WorksiteJournal worksiteId={worksiteId} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
+/** The current worksite's journal: its days, and the page of one. */
+export function JournalScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to read the journal of another one does not open it here.
+        <Allowed permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+          <Section title={t('journal')} name={worksite.name}>
+            <JournalOnPlan worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
   );
 }
 

@@ -1,4 +1,4 @@
-import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense } from '@chantia/shared';
+import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense, EXPENSE_ERRORS } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { EXPENSE_REFUSALS, expenseError } from '../model/expense';
@@ -27,6 +27,8 @@ export interface QueuedExpense {
   fileId?: string;
   /** Its photo left the phone (iOS emptied its caches): held until the person retakes it or sends without. */
   photoLost?: true;
+  /** How many times the API refused its receipt's file (purged, say): sent again from the phone, `LOCAL_ERROR_TRIES` times at most. */
+  resent?: number;
   queuedAt: number;
   attempts: number;
   nextTryAt: number;
@@ -37,7 +39,7 @@ export interface QueuedExpense {
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** The key is the phone's own `randomUUID`: anything else was not written by this app. */
 export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'withPhoto', 'fileId', 'photoLost', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'withPhoto', 'fileId', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
 /** A local error — a bug, not the network — is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,6 +76,7 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
     typeof expense.withPhoto === 'boolean' &&
     (expense.fileId === undefined || id(expense.fileId)) &&
     (expense.photoLost === undefined || expense.photoLost === true) &&
+    (expense.resent === undefined || count(expense.resent)) &&
     count(expense.queuedAt) &&
     count(expense.attempts) &&
     count(expense.nextTryAt) &&
@@ -111,12 +114,14 @@ export function bodyOf(expense: QueuedExpense, receiptFileId: string | null): IC
   };
 }
 
-export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused'; reason: string };
+export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'resendReceipt' } | { kind: 'refused'; reason: string };
 
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
- * sent again later; a 401 — kept for the same account; any other refusal — said
- * on the row, and not sent again. An error of the app itself would fail the
+ * sent again later; a 401 — kept for the same account; its receipt's file
+ * refused (purged while the phone was late, say) or taken by another expense —
+ * sent again from the phone;
+ * any other refusal — said on the row, and not sent again. An error of the app itself would fail the
  * same way each time: tried `LOCAL_ERROR_TRIES` times, then said.
  */
 export function outcomeOf(error: unknown, attempts: number): Outcome {
@@ -131,6 +136,16 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   }
   if (error.status === 401) {
     return { kind: 'session' };
+  }
+  // The API answers a known key before it looks at the receipt
+  // (expense.handlers.ts): a receipt taken is another expense's file, nothing
+  // recorded under this key — sent again, like a file it no longer has.
+  const fields = error.fields ?? [];
+  if (
+    (error.status === 400 && fields.some((field) => field.field === 'receiptFileId')) ||
+    (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken))
+  ) {
+    return { kind: 'resendReceipt' };
   }
   return { kind: 'refused', reason: expenseError(error) };
 }

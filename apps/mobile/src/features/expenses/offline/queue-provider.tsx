@@ -8,10 +8,10 @@ import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from '@/sha
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { retryDelay } from '@/shared/offline/retry';
 import { recordExpense, uploadReceipt } from '../api';
-import { bodyOf, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
+import { bodyOf, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
-export type NewExpense = Omit<QueuedExpense, 'withPhoto' | 'fileId' | 'photoLost' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
+export type NewExpense = Omit<QueuedExpense, 'withPhoto' | 'fileId' | 'photoLost' | 'resent' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
 
 interface QueueValue {
   /** The account's expenses not yet taken by the API: waiting, or refused. */
@@ -135,12 +135,26 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           if (outcome.kind === 'session') {
             break;
           }
-          await update(owner, next.key, (expense) =>
-            outcome.kind === 'refused'
-              ? { ...expense, refused: outcome.reason }
-              : { ...expense, attempts: expense.attempts + 1, nextTryAt: Date.now() + retryDelay(expense.attempts + 1) },
-          );
-          if (outcome.kind === 'retry') {
+          await update(owner, next.key, (expense) => {
+            if (outcome.kind === 'refused') {
+              return { ...expense, refused: outcome.reason };
+            }
+            const later = { ...expense, attempts: expense.attempts + 1, nextTryAt: Date.now() + retryDelay(expense.attempts + 1) };
+            if (outcome.kind === 'retry') {
+              return later;
+            }
+            // Its receipt's file refused — purged while the phone was late, or
+            // held as another expense's (409, answered after the key: nothing
+            // recorded under it): sent again from the phone on the next send, a few times, not
+            // without end. Gone from the phone, the person chooses (photoLost).
+            const resent = (expense.resent ?? 0) + 1;
+            if (!expense.withPhoto || resent >= LOCAL_ERROR_TRIES) {
+              return { ...expense, resent, refused: 'expense.errors.receiptFileId' };
+            }
+            const { fileId: _refused, ...rest } = later;
+            return { ...rest, resent };
+          });
+          if (current.current.expenses.find((expense) => expense.key === next.key)?.refused === undefined) {
             break;
           }
         }
