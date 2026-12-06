@@ -18,7 +18,7 @@ import {
 } from '@/features/my-worksites';
 import { WorksitePlanning } from '@/features/planning';
 import { PurchaseOrders } from '@/features/purchases';
-import { TeamPage } from '@/features/team';
+import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksiteCosts, WorksitePage } from '@/features/worksites';
 
 /**
@@ -81,6 +81,15 @@ export function PlanningScreen() {
 
 export function TeamScreen() {
   return <CurrentWorksite>{(worksite) => <TeamPage worksiteId={worksite.id} />}</CurrentWorksite>;
+}
+
+/** A worker's month on the current worksite: read with the roll call's permission. */
+export function WorkerMonthScreen({ workerId }: { workerId: string }) {
+  return (
+    <Allowed permission={Permission.TIMESHEET_READ}>
+      <CurrentWorksite>{(worksite) => <WorkerMonth worksiteId={worksite.id} workerId={workerId} />}</CurrentWorksite>
+    </Allowed>
+  );
 }
 
 export function EquipmentScreen() {

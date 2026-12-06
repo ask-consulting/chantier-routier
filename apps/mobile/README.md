@@ -10,8 +10,9 @@ téléphone. Expo (SDK 58) et Expo Router, en TypeScript.
 | Connexion, démonstration, bascule d'entreprise | Fil, publication, commentaires |
 | Invitation (`chantia://invitation#<jeton>`) | Notifications |
 | Pointage du jour, en ligne et hors réseau | Dépense (en cours) |
-| Chantiers : liste et fiche, coûts en ligne seulement | Réception (en cours) |
-| Mon compte : profil, langue, mot de passe | Fiche ouvrier (en cours) |
+| Chantiers : liste et fiche, coûts en ligne seulement | Fiche ouvrier (en cours) |
+| Réception des livraisons, commandes sans prix | |
+| Mon compte : profil, langue, mot de passe | |
 | Mes appareils | |
 
 Quand un écran passe à l'API, il quitte `src/preview/` ; le jour où ce dossier

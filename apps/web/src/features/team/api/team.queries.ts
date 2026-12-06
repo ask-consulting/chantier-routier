@@ -6,6 +6,7 @@ import {
   fetchAttendanceDay,
   fetchRateHistory,
   fetchWorker,
+  fetchWorkerMonth,
   recordAttendance,
   validateAttendanceDay,
 } from './team.api';
@@ -16,6 +17,15 @@ import { attendanceKeys, memberKeys } from './team.keys';
  * rather than refetching: the screen shows what the server kept — the
  * deduced task, the lock — the moment the answer arrives.
  */
+
+/** A worker's month; asked only for a month that is one (`isMonth`). */
+export function useWorkerMonth(worksiteId: string, workerId: string, month: string | null) {
+  return useQuery({
+    queryKey: attendanceKeys.workerMonth(worksiteId, workerId, month ?? ''),
+    queryFn: () => fetchWorkerMonth(worksiteId, workerId, month!),
+    enabled: month !== null,
+  });
+}
 
 export function useAttendanceDay(worksiteId: string | null, date: string) {
   return useQuery({
