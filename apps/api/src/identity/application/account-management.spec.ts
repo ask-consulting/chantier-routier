@@ -1,11 +1,12 @@
 import { ConfigService } from '@nestjs/config';
-import { UserRole } from '@chantia/shared';
+import { CHANGE_PASSWORD_ERRORS, UserRole } from '@chantia/shared';
 import { AccessSync, Transaction } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RefreshToken } from '../domain/entities/refresh-token.entity';
 import { User } from '../domain/entities/user.entity';
 import {
+  CurrentPasswordWrongException,
   InvalidCredentialsException,
   SelfTargetedActionException,
   WeakPasswordException,
@@ -320,23 +321,30 @@ describe('changing your own password', () => {
     expect(h.refreshTokens.live('user-9')).toHaveLength(1);
   });
 
-  it('asks for the current password, so a borrowed session cannot take the account', async () => {
+  it('asks for the current password, so a borrowed session cannot take the account — a wrong one is the form’s error, on its field', async () => {
     anAccount(h);
     aSession(h, 'laptop');
 
-    await expect(
-      h.changePassword.execute(
+    const refused = await h.changePassword
+      .execute(
         new ChangePasswordCommand('user-1', {
           currentPassword: 'not-the-password',
           newPassword: NEW_PASSWORD,
         }),
-      ),
-    ).rejects.toThrow(InvalidCredentialsException);
+      )
+      .catch((error: unknown) => error);
+
+    // A 400 on `currentPassword`, never a 401: the session stands, and the client keeps it.
+    expect(refused).toBeInstanceOf(CurrentPasswordWrongException);
+    expect((refused as CurrentPasswordWrongException).kind).toBe('invalid-input');
+    expect((refused as CurrentPasswordWrongException).fieldErrors).toEqual([
+      expect.objectContaining({ field: 'currentPassword', code: CHANGE_PASSWORD_ERRORS.currentPasswordWrong }),
+    ]);
     expect(h.users.rows.get('user-1')?.passwordHash).toBe(`hashed:${PASSWORD}`);
     expect(h.refreshTokens.live('user-1')).toHaveLength(1);
   });
 
-  it('answers an account deleted mid-session like a wrong password', async () => {
+  it('answers an account deleted mid-session by ending the session — a 401, not the form’s error', async () => {
     await expect(
       h.changePassword.execute(
         new ChangePasswordCommand('ghost', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),

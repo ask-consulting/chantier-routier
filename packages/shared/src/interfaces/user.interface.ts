@@ -80,3 +80,17 @@ export interface IChangePassword {
   currentPassword: string;
   newPassword: string;
 }
+
+/**
+ * `POST /auth/change-password` refusals that are the form's, not the session's.
+ *
+ * A wrong current password is a **400** on the field `currentPassword` with
+ * this code — never a 401: a 401 on this route means the session itself is
+ * over (revoked, expired, the account gone), and the client ends it. A new
+ * password the policy refuses is a 400 on `password`, one
+ * `form.errors.password.<rule>` per rule broken.
+ */
+export const CHANGE_PASSWORD_ERRORS = {
+  /** 400, field `currentPassword`: the current password does not match. */
+  currentPasswordWrong: 'form.errors.currentPasswordWrong',
+} as const;
