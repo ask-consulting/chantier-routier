@@ -1,14 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllows, IAttendanceDay, Permission } from '@chantia/shared';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { grantAllows, IAttendanceDay, IWorkerAttendanceMonth, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
+  GetWorkerAttendanceMonthQuery,
   RecordAttendanceCommand,
   ValidateAttendanceDayCommand,
 } from '../../application/attendance.messages';
-import { ParseDayPipe, RecordAttendanceDto } from '../dto/attendance.dto';
+import { ParseDayPipe, ParseMonthPipe, RecordAttendanceDto } from '../dto/attendance.dto';
 import { UuidPipe } from '@shared/validation/uuid';
 
 /**
@@ -93,5 +94,42 @@ export class AttendanceController {
       ),
     );
     return this.day(user, worksiteId, date);
+  }
+}
+
+/**
+ * One worker's month on a worksite: what the foreman compares with the pay.
+ * Read with `timesheet:read` on that worksite; the amounts only with
+ * `budget:read` there — the permission rates are already shown under — and
+ * never to an outside party.
+ */
+@ApiTags('Attendance')
+@ApiBearerAuth()
+@Controller('worksites/:worksiteId/workers/:workerId/attendance')
+export class WorkerAttendanceController {
+  constructor(private readonly queryBus: QueryBus) {}
+
+  @Get()
+  @RequirePermissions(Permission.TIMESHEET_READ)
+  @ApiOperation({
+    summary: 'A worker’s days on the worksite over one month, and what they come to',
+    description:
+      '`month` is `YYYY-MM`, the current month on the site’s clock when left out. `pay` is absent without ' +
+      '`budget:read` on the worksite, and always for an outside party.',
+  })
+  @ApiQuery({ name: 'month', required: false, example: '2026-12' })
+  @ApiResponse({ status: 400, description: 'Not a month, or outside 2000-2100' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite or not the caller’s; a worker this worksite never had' })
+  async find(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentUser('external') external: boolean,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('workerId', UuidPipe) workerId: string,
+    @Query('month', ParseMonthPipe) month: string,
+  ): Promise<IWorkerAttendanceMonth> {
+    const withPay = !external && grantAllows(user.grant, Permission.BUDGET_READ, worksiteId);
+    return this.queryBus.execute<GetWorkerAttendanceMonthQuery, IWorkerAttendanceMonth>(
+      new GetWorkerAttendanceMonthQuery({ id: user.id, grant: user.grant }, worksiteId, workerId, month, withPay),
+    );
   }
 }

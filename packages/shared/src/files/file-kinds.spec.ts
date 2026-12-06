@@ -4,7 +4,7 @@ import { FILE_KINDS, isFileKind, isFreeFileKind, uploadPermissionsOf } from './f
 
 describe('file kinds', () => {
   it('knows the kinds, and nothing else — not even what an object inherits', () => {
-    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note']);
+    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt']);
     expect(isFileKind('plan')).toBe(true);
     expect(isFileKind('contract')).toBe(false);
     expect(isFileKind('toString')).toBe(false);
@@ -18,6 +18,11 @@ describe('file kinds', () => {
 
   it('asks to record deliveries to send a delivery note', () => {
     expect(uploadPermissionsOf('delivery_note')).toEqual([Permission.DELIVERY_RECORD]);
+  });
+
+  it('asks to record expenses to send a receipt, read only through its expense', () => {
+    expect(uploadPermissionsOf('expense_receipt')).toEqual([Permission.EXPENSE_RECORD]);
+    expect(isFreeFileKind('expense_receipt')).toBe(false);
   });
 
   it('serves the free kinds directly — not a delivery note, read through its delivery — and nothing unknown', () => {

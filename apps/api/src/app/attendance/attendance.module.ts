@@ -4,12 +4,12 @@ import { PrismaModule } from '@shared/prisma/prisma.module';
 import { ATTENDANCE_HANDLERS } from './application/attendance.handlers';
 import { ATTENDANCE_PORT } from './domain/ports/attendance.port';
 import { AttendanceRepository } from './infrastructure/repositories/attendance.repository';
-import { AttendanceController } from './presentation/controllers/attendance.controller';
+import { AttendanceController, WorkerAttendanceController } from './presentation/controllers/attendance.controller';
 
 /** The daily roll call: who was on the worksite, how long, on which task. */
 @Module({
   imports: [CqrsModule, PrismaModule],
-  controllers: [AttendanceController],
+  controllers: [AttendanceController, WorkerAttendanceController],
   providers: [...ATTENDANCE_HANDLERS, { provide: ATTENDANCE_PORT, useClass: AttendanceRepository }],
 })
 export class AttendanceModule {}
