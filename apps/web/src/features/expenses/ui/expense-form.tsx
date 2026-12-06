@@ -1,0 +1,220 @@
+'use client';
+
+import { useRef, useState, type FormEvent } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  EXPENSE_LABEL_MAX,
+  EXPENSE_PAID_FROM_LABELS,
+  EXPENSE_SUPPLIER_MAX,
+  EXPENSE_TYPE_LABELS,
+  ExpensePaidFrom,
+  ExpenseType,
+  type IExpense,
+} from '@chantia/shared';
+import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { formatAmount } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
+import { expenseKeys } from '../api/expense.queries';
+import { entryError, expenseAmountOf, latestExpenseDay, siteDay } from '../model/expense-entry';
+
+/**
+ * One try at recording an expense: its key, the worksite it is for, and the
+ * receipt once sent. Fixed at the first send — a retry after an answer lost
+ * goes under the same key, to the same worksite, with the same receipt.
+ */
+interface Attempt {
+  clientId: string;
+  worksiteId: string;
+  worksiteName: string;
+  receiptFileId: string | null;
+}
+
+/**
+ * Entering an expense of a worksite, on the API. The amount is read as written
+ * in Tunisia (« 12,500 »), and what is understood is shown before anything is
+ * sent. From the first send, the entry is held to its key and its worksite:
+ * sent again, the API gives back the expense recorded, never a second one.
+ * « Another expense » starts a new entry.
+ */
+export function ExpenseForm({ worksiteId, worksiteName }: { worksiteId: string; worksiteName: string }) {
+  const t = useTranslations('expenseEntry');
+  const locale = useLocale() as Locale;
+  const queryClient = useQueryClient();
+  const [type, setType] = useState<ExpenseType | ''>('');
+  const [amount, setAmount] = useState('');
+  const [spentOn, setSpentOn] = useState(() => siteDay(new Date()));
+  const [label, setLabel] = useState('');
+  const [supplier, setSupplier] = useState('');
+  const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>(ExpensePaidFrom.WORKSITE_CASH);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [recorded, setRecorded] = useState<IExpense | null>(null);
+  // Two submits in one frame: the state is not there yet, this is.
+  const sending = useRef(false);
+
+  const millimes = expenseAmountOf(amount);
+  const latest = latestExpenseDay(new Date());
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending.current) {
+      return;
+    }
+    setFailure(null);
+    if (!type) {
+      setFailure('type');
+      return;
+    }
+    if (millimes === null) {
+      setFailure('amount');
+      return;
+    }
+    if (!spentOn || spentOn > latest) {
+      setFailure('spentOn');
+      return;
+    }
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null };
+    setAttempt(current);
+    sending.current = true;
+    setPending(true);
+    try {
+      // The receipt once: a retry does not send the photo again.
+      const receiptFileId = current.receiptFileId ?? (receipt ? await uploadReceipt(current.worksiteId, receipt) : null);
+      if (receiptFileId !== current.receiptFileId) {
+        setAttempt({ ...current, receiptFileId });
+      }
+      const expense = await recordExpense(current.worksiteId, {
+        clientId: current.clientId,
+        type,
+        amount: millimes,
+        spentOn,
+        label: label.trim() || null,
+        supplier: supplier.trim() || null,
+        paidFrom,
+        receiptFileId,
+      });
+      setRecorded(expense);
+      await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
+    } catch (error) {
+      const key = entryError(error);
+      if (key === 'receiptTaken') {
+        // That photo is another expense's: another one is asked for.
+        setReceipt(null);
+        setAttempt({ ...current, receiptFileId: null });
+      }
+      setFailure(key);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  };
+
+  const another = () => {
+    setType('');
+    setAmount('');
+    setSpentOn(siteDay(new Date()));
+    setLabel('');
+    setSupplier('');
+    setReceipt(null);
+    setAttempt(null);
+    setFailure(null);
+    setRecorded(null);
+  };
+
+  if (recorded) {
+    return (
+      <Card>
+        <CardBody className="flex flex-col gap-3">
+          <Alert tone="success">
+            {t('recorded', {
+              amount: formatAmount(recorded.amount, locale, 3),
+              type: EXPENSE_TYPE_LABELS[recorded.type][locale],
+              worksite: attempt?.worksiteName ?? worksiteName,
+            })}
+          </Alert>
+          <div>
+            <Button variant="primary" onClick={another}>
+              {t('another')}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardBody>
+        <form method="post" onSubmit={submit} className="flex flex-col gap-4">
+          {/* Held to the worksite of the first send: the same key never goes to another. */}
+          <p className="text-sm text-fg-muted">
+            {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
+          </p>
+          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t('type')}
+            <select
+              value={type}
+              onChange={(event) => setType(event.target.value as ExpenseType)}
+              required
+              className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+            >
+              <option value="" disabled>
+                {t('chooseType')}
+              </option>
+              {Object.values(ExpenseType).map((value) => (
+                <option key={value} value={value}>
+                  {EXPENSE_TYPE_LABELS[value][locale]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <Field
+            label={t('amount')}
+            inputMode="decimal"
+            autoComplete="off"
+            required
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
+          />
+          <Field label={t('spentOn')} type="date" required max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
+          <Field label={t('label')} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
+          <Field label={t('supplier')} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
+
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1 text-sm font-medium">{t('paidFrom')}</legend>
+            {Object.values(ExpensePaidFrom).map((value) => (
+              <label key={value} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="paidFrom" value={value} checked={paidFrom === value} onChange={() => setPaidFrom(value)} />
+                {EXPENSE_PAID_FROM_LABELS[value][locale]}
+              </label>
+            ))}
+          </fieldset>
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t('receipt')}
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              // Once sent, the photo stays that entry's: no other one to pick.
+              disabled={attempt?.receiptFileId != null}
+              onChange={(event) => setReceipt(event.target.files?.[0] ?? null)}
+              className="text-sm font-normal"
+            />
+          </label>
+
+          <Button type="submit" variant="primary" loading={pending}>
+            {t(attempt ? 'retry' : 'submit')}
+          </Button>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}

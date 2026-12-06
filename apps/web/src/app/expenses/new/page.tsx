@@ -1,11 +1,11 @@
 import { RequireSession } from '@/features/auth';
-import { NewExpensePage } from '@/features/expenses';
+import { NewExpenseScreen } from '../../worksite-screens';
 
-/** Entering an expense. */
+/** Entering an expense of the current worksite. */
 export default function NewExpense() {
   return (
     <RequireSession>
-      <NewExpensePage />
+      <NewExpenseScreen />
     </RequireSession>
   );
 }

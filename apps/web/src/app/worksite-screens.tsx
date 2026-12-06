@@ -10,7 +10,7 @@ import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,
@@ -163,6 +163,22 @@ export function ContractScreen() {
 }
 
 /** The statements the company draws up, and the engineer signs (attachements). */
+/** Entering an expense of the current worksite. */
+export function NewExpenseScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Allowed permission={Permission.EXPENSE_RECORD}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('newExpense')} name={worksite.name}>
+            <ExpenseForm worksiteId={worksite.id} worksiteName={worksite.name} />
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
+  );
+}
+
 /** The current worksite's expenses: the list, cancelling one, its receipt. */
 export function ExpensesScreen() {
   const t = useTranslations('worksiteNav');
