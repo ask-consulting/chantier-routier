@@ -37,8 +37,14 @@ touchent plus le même dossier, et un lot avance sur les trois couches en même 
 une petite PR, et l'annonce aux deux autres. Le front et le mobile codent dessus en parallèle,
 en simulant l'API dans leurs tests ; leur PR fusionne après celle de l'API.
 
-Les traductions communes (`SHARED_MESSAGES`) restent dans `shared` : le front ou le mobile y
-ajoute ses clés, en l'annonçant.
+Dans `shared`, le dev back possède le contrat et les fonctions pures qui l'accompagnent
+(validation, calculs). Les traductions communes (`SHARED_MESSAGES`) n'appartiennent à personne
+seul : chacun y ajoute ses clés, en l'annonçant. **Un changement du contrat s'annonce toujours**
+aux deux autres, jamais en silence, même s'il est rétrocompatible.
+
+**Passage d'un partage à l'autre** : une PR déjà ouverte reste à son auteur jusqu'à sa fusion ;
+une branche commencée et non ouverte se passe au nouveau propriétaire, poussée telle quelle,
+avec son état (tests rouges compris).
 
 Chacun travaille dans **son propre worktree**. Le dossier principal du dépôt appartient à une
 seule session ; aucune autre n'y change de branche.
@@ -55,7 +61,8 @@ son horodatage vient après celles déjà fusionnées.
    changement. Pas de note pour un correctif.
 2. Le dev ouvre une PR **vers `develop`**, de 400 lignes au plus hors tests, une fonctionnalité
    visible par PR, et envoie le numéro aux autres devs et au tech lead.
-3. **Relecture croisée** par un autre dev, celui dont la couche consomme la PR quand c'est possible : diff complet, tests relancés dans un worktree neuf
+3. **Relecture croisée** par un autre dev, celui dont la couche consomme la PR quand c'est
+   possible : diff complet, tests relancés dans un worktree neuf
    (`npx prisma generate` dans `apps/api` d'abord, et compter les **fichiers** de test, pas
    seulement les tests), puis `gh pr review <n> --comment`, terminé par « OK pour fusion » ou
    par la liste des points bloquants.
