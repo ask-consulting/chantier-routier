@@ -7,7 +7,7 @@ import { ExpensePaidFrom, ExpenseType } from '../enums/expense.enums';
  * - POST /worksites/:worksiteId/expenses          expense:record ICreateExpense → 201 IExpense;
  *                                                 200 with the same IExpense when its clientId was already recorded
  * - POST /expenses/:id/cancel                     expense:manage ICancelExpense → 200 IExpense
- * - GET  /expenses/:id/receipt                    expense:read, or its author → { url, expiresAt }
+ * - GET  /expenses/:id/receipt                    expense:read, or its author → IExpenseReceipt
  * A receipt is first sent as a file of kind `expense_receipt` (image or PDF).
  * Another company's expense, an unknown id and a worksite out of reach all
  * answer the same 404.
@@ -21,7 +21,7 @@ export interface IExpense {
   id: string;
   worksiteId: string;
   type: ExpenseType;
-  /** In the currency's smallest unit (millimes). */
+  /** Whole millimes (1 TND = 1000), a safe integer above zero: never a float. */
   amount: number;
   /** `YYYY-MM-DD`: the day it was paid. */
   spentOn: string;
@@ -30,11 +30,17 @@ export interface IExpense {
   paidFrom: ExpensePaidFrom;
   /** A task of the worksite; null: the worksite's general costs. */
   taskId: string | null;
+  /** That task's label, as it reads now; null with taskId null. */
+  taskLabel: string | null;
   /** A photo of the receipt, read through `GET /expenses/:id/receipt`. */
   hasReceipt: boolean;
   /** Who entered it; null for the rows from before it was recorded. */
   recordedById: string | null;
+  /** Their name as it read when they entered it (`namedAuthor`); null with recordedById null. */
+  recordedByLabel: string | null;
   cancelledAt: string | null;
+  /** Who cancelled it, named as then; null while it counts. */
+  cancelledByLabel: string | null;
   cancelReason: string | null;
   createdAt: string;
 }
@@ -46,10 +52,17 @@ export interface ICreateExpense {
    */
   clientId?: string | null;
   type: ExpenseType;
+  /**
+   * Whole millimes, above zero: 12,500 TND is `12500000`. Never a float — a
+   * decimal amount is refused (400 `form.errors.invalid`, field `amount`).
+   * Check it with `isExpenseAmount` before sending; at most `EXPENSE_AMOUNT_MAX`.
+   */
   amount: number;
-  /** `YYYY-MM-DD`. */
+  /** `YYYY-MM-DD`, at most `EXPENSE_DAYS_AHEAD_MAX` days after today on Tunis time. */
   spentOn: string;
+  /** At most `EXPENSE_LABEL_MAX`. */
   label?: string | null;
+  /** At most `EXPENSE_SUPPLIER_MAX`. */
   supplier?: string | null;
   paidFrom: ExpensePaidFrom;
   taskId?: string | null;
@@ -58,7 +71,15 @@ export interface ICreateExpense {
 }
 
 export interface ICancelExpense {
+  /** Required, at most `EXPENSE_REASON_MAX`. */
   reason: string;
+}
+
+/** A short-lived link to the receipt's file. */
+export interface IExpenseReceipt {
+  url: string;
+  /** ISO time: ask again after it. */
+  expiresAt: string;
 }
 
 /** The codes the expense routes answer with, in `errors[].code`. */
@@ -72,3 +93,4 @@ export const EXPENSE_ERRORS = {
   /** 409 on a planning delete: expenses, even cancelled, are booked on its tasks. */
   planHasExpenses: 'form.errors.planHasExpenses',
 } as const;
+
