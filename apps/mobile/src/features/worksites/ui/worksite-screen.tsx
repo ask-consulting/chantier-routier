@@ -15,9 +15,10 @@ import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Badge, Button, Card, Cover, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
 import { clockOf, HEALTH_TONE } from '../model/worksites';
+import { Figures } from './figures';
 import { useWorksite, useWorksiteCosts } from '../queries';
 
-type Tab = 'phases' | 'next' | 'costs';
+type Tab = 'phases' | 'next' | 'figures' | 'costs';
 
 /**
  * A worksite as a profile: the band, its round face overlapping it, who it is
@@ -64,7 +65,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
   const tab: Tab = chosen === 'costs' && !seesCosts ? 'phases' : chosen;
-  const tabs: Tab[] = seesCosts ? ['phases', 'next', 'costs'] : ['phases', 'next'];
+  const tabs: Tab[] = seesCosts ? ['phases', 'next', 'figures', 'costs'] : ['phases', 'next', 'figures'];
 
   const tone = toneFor(worksite.id);
   const stats = [
@@ -163,7 +164,15 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
       </Card>
 
       <View style={{ paddingHorizontal: space.md }}>
-        {tab === 'phases' ? <Phases worksite={worksite} /> : tab === 'next' ? <NextSteps worksite={worksite} /> : <Costs accountId={accountId} id={worksite.id} />}
+        {tab === 'phases' ? (
+          <Phases worksite={worksite} />
+        ) : tab === 'next' ? (
+          <NextSteps worksite={worksite} />
+        ) : tab === 'figures' ? (
+          <Figures accountId={accountId} id={worksite.id} />
+        ) : (
+          <Costs accountId={accountId} id={worksite.id} />
+        )}
       </View>
     </Screen>
   );
