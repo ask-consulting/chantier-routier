@@ -1,5 +1,6 @@
 import { saysSomething, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -14,6 +15,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { held } from '../offline/queue';
+import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
 
 const KINDS = [JournalEntryKind.WORK_DONE, JournalEntryKind.INCIDENT, JournalEntryKind.VISIT, JournalEntryKind.NOTE];
@@ -47,6 +49,18 @@ export function JournalScreen() {
   useEffect(() => () => kept.current.forEach((photo) => discardFile(photo.uri)), []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
+  // Today's page, as last read: closed, a note taken now is added as late — said before it is taken.
+  const [closed, setClosed] = useState<string | null>(null);
+  const accountId = user?.id ?? null;
+  useEffect(() => {
+    let live = true;
+    if (accountId && worksiteId) {
+      void readDay(accountId, worksiteId, dayOf(new Date(), 0)).then((kept) => live && setClosed(kept?.day.closedAt ? worksiteId : null));
+    }
+    return () => {
+      live = false;
+    };
+  }, [accountId, worksiteId]);
   const ready = worksiteId !== null && kind !== null && saysSomething(words) && !busy;
 
   async function addPhoto() {
@@ -103,6 +117,7 @@ export function JournalScreen() {
       <View style={styles.wrap}>
         {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
       </View>
+      {closed !== null && closed === worksiteId && <AppText>{t('journal.closedLate')}</AppText>}
       <View style={styles.wrap} accessibilityLabel={t('journal.kind')}>
         {KINDS.map((one) => (
           <Chip key={one} on={one === kind} label={JOURNAL_ENTRY_KIND_LABELS[one][locale]} onPress={() => setKind(one)} />
@@ -136,6 +151,9 @@ export function JournalScreen() {
       <Button variant="primary" onPress={() => void keep()} disabled={!ready}>
         {t('journal.submit')}
       </Button>
+      {worksiteId && allows(Permission.JOURNAL_READ, worksiteId) && (
+        <Button onPress={() => router.push({ pathname: '/journal-day', params: { worksiteId } })}>{t('journal.dayPage')}</Button>
+      )}
     </Screen>
   );
 }

@@ -342,6 +342,8 @@ model Worksite {
   files                StoredFile[]
   workers              WorksiteWorker[]
   rateChanges          WorkerRateChange[]
+  journalDays          JournalDay[]
+  journalEntries       JournalEntry[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -1023,6 +1025,7 @@ model WorksiteTask {
   materials     TaskMaterial[]
   timesheets    Timesheet[]
   expenses      Expense[]
+  journalEntries JournalEntry[]
   rateChanges   WorkerRateChange[]
   /// A task linked to contract items must stay a leaf: its quantities, and
   /// soon its progress, are its own. A route that adds a line under a task
@@ -1418,8 +1421,9 @@ model StoredFile {
   createdAt      DateTime @default(now()) @map("created_at")
 
   worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
-  delivery Delivery?
-  expense  Expense?
+  delivery     Delivery?
+  expense      Expense?
+  journalPhoto JournalEntryPhoto?
 
   @@unique([storageKey], map: "uq_files_storage_key")
   @@index([organizationId], map: "ix_files_organization_id")
@@ -1834,4 +1838,137 @@ model InvitationCodeFailure {
   @@id([organizationId, addressKey], map: "pk_invitation_code_failures")
   @@map("invitation_code_failures")
   @@schema("identity")
+}
+
+/// The weather of a day of the site journal (docs/19).
+enum JournalWeather {
+  sunny
+  cloudy
+  rain
+  storm
+  wind
+  heat
+
+  @@map("journal_weather")
+  @@schema("public")
+}
+
+/// What a note of the site journal is about.
+enum JournalEntryKind {
+  work_done
+  incident
+  visit
+  note
+
+  @@map("journal_entry_kind")
+  @@schema("public")
+}
+
+/// One day of a worksite's journal: its weather and its closing. Written at
+/// the first weather, note or closing of that day — a day without one has no
+/// row, and reads as an empty page. The facts of the day are never stored:
+/// they are worked out at each read.
+model JournalDay {
+  id               String          @id(map: "pk_journal_days") @default(uuid()) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  worksiteId       String          @map("worksite_id") @db.Uuid
+  /// The day, on Tunis's clock.
+  date             DateTime        @db.Date
+  weather          JournalWeather?
+  badWeatherDay    Boolean         @default(false) @map("bad_weather_day")
+  badWeatherReason String?         @map("bad_weather_reason")
+  /// 0 while the weather was never set; one more at each change — the
+  /// condition of the next update (409 `weatherChanged`).
+  version          Int             @default(0)
+  closedAt         DateTime?       @map("closed_at")
+  closedById       String?         @map("closed_by_id") @db.Uuid
+  closedByLabel    String?         @map("closed_by_label")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  worksite Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_days_worksites")
+  entries  JournalEntry[]
+
+  @@unique([worksiteId, date], map: "uq_journal_days_worksite_id_date")
+  /// The target of the notes' composite key: a note's worksite is its day's.
+  @@unique([id, worksiteId], map: "uq_journal_days_id_worksite_id")
+  @@index([organizationId], map: "ix_journal_days_organization_id")
+  @@map("journal_days")
+  @@schema("public")
+}
+
+/// A note of a day. Never edited, never deleted: withdrawn, with its reason,
+/// and still shown; corrected by another note that cites it.
+model JournalEntry {
+  id               String           @id(map: "pk_journal_entries") @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  worksiteId       String           @map("worksite_id") @db.Uuid
+  dayId            String           @map("day_id") @db.Uuid
+  kind             JournalEntryKind
+  text             String
+  /// Null when none was sent, when the one sent was not the worksite's
+  /// (`taskDropped`), or when it was removed from the plan since.
+  taskId           String?          @map("task_id") @db.Uuid
+  taskDropped      Boolean          @default(false) @map("task_dropped")
+  correctsEntryId  String?          @map("corrects_entry_id") @db.Uuid
+  /// The author's account: not a foreign key, like an expense's — the name
+  /// as it read then is kept beside it.
+  authorId         String           @map("author_id") @db.Uuid
+  authorLabel      String           @map("author_label")
+  /// The phone's time, brought within bounds.
+  notedAt          DateTime         @map("noted_at")
+  clockAdjusted    Boolean          @default(false) @map("clock_adjusted")
+  /// The server's time: it alone is authoritative.
+  receivedAt       DateTime         @default(now()) @map("received_at")
+  /// Received after the day was closed.
+  late             Boolean          @default(false)
+  withdrawnAt      DateTime?        @map("withdrawn_at")
+  withdrawnById    String?          @map("withdrawn_by_id") @db.Uuid
+  withdrawnByLabel String?          @map("withdrawn_by_label")
+  withdrawnReason  String?          @map("withdrawn_reason")
+  /// The note's own key, made on the phone: sent twice, recorded once.
+  clientId         String?          @map("client_id") @db.Uuid
+  /// With a key: a digest of the note as it was sent — its day in the
+  /// address, its time, its task, its photos — before anything was brought
+  /// within bounds. A replay is the same request, not the same row: the day
+  /// brought back at 23:59 is no longer brought back at 00:01.
+  requestDigest    String?          @map("request_digest")
+
+  worksite    Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_entries_worksites")
+  /// On the day and its worksite together: a note cannot name one worksite and sit on another's day.
+  day         JournalDay          @relation(fields: [dayId, worksiteId], references: [id, worksiteId], onDelete: Cascade, map: "fk_journal_entries_journal_days")
+  task        WorksiteTask?       @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_journal_entries_worksite_tasks")
+  corrects    JournalEntry?       @relation("JournalCorrections", fields: [correctsEntryId], references: [id], onDelete: NoAction, map: "fk_journal_entries_corrects")
+  corrections JournalEntry[]      @relation("JournalCorrections")
+  photos      JournalEntryPhoto[]
+
+  @@unique([organizationId, clientId], map: "uq_journal_entries_organization_id_client_id")
+  @@index([organizationId], map: "ix_journal_entries_organization_id")
+  @@index([worksiteId], map: "ix_journal_entries_worksite_id")
+  @@index([dayId], map: "ix_journal_entries_day_id")
+  @@index([taskId], map: "ix_journal_entries_task_id")
+  @@index([correctsEntryId], map: "ix_journal_entries_corrects_entry_id")
+  @@map("journal_entries")
+  @@schema("public")
+}
+
+/// A photo of a note: a file sent beforehand as `journal_photo`, taken by one
+/// note only — the unique file is what makes a second note's claim a 409.
+model JournalEntryPhoto {
+  id             String   @id(map: "pk_journal_entry_photos") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  entryId        String   @map("entry_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  /// Its place among the note's photos, from 0.
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade, map: "fk_journal_entry_photos_journal_entries")
+  file  StoredFile   @relation(fields: [fileId], references: [id], onDelete: NoAction, map: "fk_journal_entry_photos_files")
+
+  @@unique([fileId], map: "uq_journal_entry_photos_file_id")
+  @@unique([entryId, position], map: "uq_journal_entry_photos_entry_id_position")
+  @@index([organizationId], map: "ix_journal_entry_photos_organization_id")
+  @@map("journal_entry_photos")
+  @@schema("public")
 }

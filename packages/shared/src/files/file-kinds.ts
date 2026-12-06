@@ -24,6 +24,8 @@ export const FILE_KINDS = {
   delivery_note: { free: false, upload: [Permission.DELIVERY_RECORD] },
   // The receipt of an expense: read through its expense, sent by whoever records expenses.
   expense_receipt: { free: false, upload: [Permission.EXPENSE_RECORD] },
+  // A photo of a note of the site journal: read through its day's page, sent by whoever writes the journal.
+  journal_photo: { free: false, upload: [Permission.JOURNAL_WRITE] },
 } as const satisfies Record<string, { free: boolean; upload: readonly Permission[] }>;
 
 export type FileKind = keyof typeof FILE_KINDS;
@@ -40,4 +42,12 @@ export function uploadPermissionsOf(kind: FileKind): readonly Permission[] {
 /** Read through `GET /files/:id`: belongs to no business document. */
 export function isFreeFileKind(kind: string): boolean {
   return isFileKind(kind) && FILE_KINDS[kind].free;
+}
+
+/** Kinds that are photos and nothing else: a PDF or a spreadsheet sent as one is refused (415). */
+const IMAGE_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['journal_photo']);
+
+/** Whether a file of that type may be kept as that kind. */
+export function fileKindAccepts(kind: FileKind, contentType: string): boolean {
+  return !IMAGE_ONLY_FILE_KINDS.has(kind) || contentType.startsWith('image/');
 }

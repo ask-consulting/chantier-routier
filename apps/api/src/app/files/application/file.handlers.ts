@@ -11,8 +11,7 @@ import {
   IStoredFileLink,
   MAX_FILE_BYTES,
   sniffFileType,
-  uploadPermissionsOf,
-} from '@chantia/shared';
+  uploadPermissionsOf, fileKindAccepts } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
@@ -108,7 +107,8 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     if (type === 'image/heic') {
       throw new HeicNotSupportedException();
     }
-    if (!type) {
+    // A kind that takes photos only refuses the rest, whatever its name says.
+    if (!type || !fileKindAccepts(kind, type)) {
       throw new UnsupportedFileException();
     }
     const bytes = kept(file.bytes, type);
