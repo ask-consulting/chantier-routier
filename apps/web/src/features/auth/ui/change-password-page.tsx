@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
@@ -28,19 +28,28 @@ export function ChangePasswordPage() {
   const [confirmation, setConfirmation] = useState('');
   const [failure, setFailure] = useState<Failure | null>(null);
   const [pending, setPending] = useState(false);
+  /** Set at once on a submit: a second one in the same frame finds it before any render. */
+  const submitting = useRef(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submitting.current) {
+      return;
+    }
     setFailure(null);
     if (next !== confirmation) {
       setFailure({ key: 'mismatch' });
       return;
     }
-    setPending(true);
     // Leaving from now: the API ends every session before it answers, and a
     // request of this page meeting that must not end it here as « expired ».
     // A plain call, not a query mutation: the passwords never sit in a cache.
-    leave();
+    const ticket = leave();
+    if (ticket === null) {
+      return;
+    }
+    submitting.current = true;
+    setPending(true);
     try {
       await changePassword({ currentPassword: current, newPassword: next });
     } catch (error) {
@@ -51,7 +60,8 @@ export function ChangePasswordPage() {
         return;
       }
       // Refused: nothing changed, the session goes on.
-      stay();
+      stay(ticket);
+      submitting.current = false;
       setPending(false);
       setNext('');
       setConfirmation('');

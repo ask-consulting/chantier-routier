@@ -31,10 +31,12 @@ interface SessionContextValue {
    * The person is leaving — a password change ends every session at the API
    * before it answers. From now on a renewal refused does not end the session
    * here as « expired »: the sign-out that follows says what it was.
-   * `stay()` takes it back, after a refusal.
+   * Returns a ticket, or null when someone is leaving already (a second
+   * click): the caller then does nothing. `stay(ticket)` takes back that
+   * leave only, after a refusal.
    */
-  leave: () => void;
-  stay: () => void;
+  leave: () => number | null;
+  stay: (ticket: number) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -58,8 +60,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   /** Deduplicates concurrent refreshes: five parallel 401s must renew once. */
   const inFlight = useRef<Promise<string | null> | null>(null);
-  /** Set while the person leaves: a refused renewal then changes nothing here. */
-  const leaving = useRef(false);
+  /**
+   * The ticket of the leave under way, or null. While set, a refused renewal
+   * changes nothing here, and no switch of company starts.
+   */
+  const leaving = useRef<number | null>(null);
+  const tickets = useRef(0);
 
   const apply = useCallback((session: SessionResponse | null) => {
     setAccessToken(session?.accessToken ?? null, session?.expiresIn);
@@ -80,7 +86,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         // Leaving: the session ended at the API on purpose — kept here until
         // the sign-out, which says why.
-        if (!leaving.current) {
+        if (leaving.current === null) {
           apply(null);
         }
         return null;
@@ -133,6 +139,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const switchAccount = useCallback(
     async (accountId: string) => {
+      // Leaving: every session is being ended at the API — no new one opens now.
+      if (leaving.current !== null) {
+        return;
+      }
       let session: SessionResponse;
       try {
         session = await authApi.switchAccount(accountId);
@@ -151,11 +161,19 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply, refresh],
   );
 
-  const leave = useCallback(() => {
-    leaving.current = true;
+  const leave = useCallback((): number | null => {
+    if (leaving.current !== null) {
+      return null;
+    }
+    tickets.current += 1;
+    leaving.current = tickets.current;
+    return leaving.current;
   }, []);
-  const stay = useCallback(() => {
-    leaving.current = false;
+  const stay = useCallback((ticket: number) => {
+    // That leave only: never one started since, nor none.
+    if (leaving.current === ticket) {
+      leaving.current = null;
+    }
   }, []);
 
   const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {

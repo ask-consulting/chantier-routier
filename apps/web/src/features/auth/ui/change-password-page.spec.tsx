@@ -3,7 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, authClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { SessionProvider } from '../model/session-provider';
+import { SessionProvider, useSession } from '../model/session-provider';
 import { RequireSession } from './require-session';
 import { ChangePasswordPage } from './change-password-page';
 import { LoginForm } from './login-form';
@@ -167,6 +167,71 @@ describe('leaving, while the API ends every session', () => {
 
     await concurrent401();
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+  });
+});
+
+describe('one change at a time', () => {
+  let probe: ReturnType<typeof useSession> | null = null;
+  function Probe() {
+    probe = useSession();
+    return null;
+  }
+
+  it('sends one change for two submits in the same instant — never a second one meeting a revoked session', async () => {
+    let answer: (value: [number]) => void = () => undefined;
+    api.onPost('/auth/change-password').reply(() => new Promise((resolve) => (answer = resolve)));
+    await open();
+    fireEvent.change(screen.getByLabelText('Mot de passe actuel'), { target: { value: 'Ancien-mot-2026' } });
+    fireEvent.change(screen.getByLabelText('Nouveau mot de passe'), { target: { value: 'Nouveau-mot-2027!' } });
+    fireEvent.change(screen.getByLabelText('Confirmez le nouveau mot de passe'), { target: { value: 'Nouveau-mot-2027!' } });
+    const form = screen.getByRole('button', { name: 'Changer le mot de passe et me déconnecter partout' }).closest('form')!;
+    // Two submits before any render.
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    answer([204]);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
+    expect(api.history.post).toHaveLength(1);
+  });
+
+  it('opens no other company while leaving — and the change still ends as a sign-out', async () => {
+    let answer: (value: [number]) => void = () => undefined;
+    api.onPost('/auth/change-password').reply(() => new Promise((resolve) => (answer = resolve)));
+    renderWithProviders(
+      <SessionProvider>
+        <Probe />
+        <ChangePasswordPage />
+      </SessionProvider>,
+    );
+    await screen.findByLabelText('Mot de passe actuel');
+    fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+
+    await act(() => probe!.switchAccount('account-b'));
+    expect(auth.history.post.some((request) => request.url === 'switch')).toBe(false);
+
+    answer([204]);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordChanged'));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes back only its own leave: a refusal of an old change does not lift a leave started since', async () => {
+    renderWithProviders(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe).not.toBeNull());
+    const first = probe!.leave()!;
+    expect(probe!.leave()).toBeNull();
+    probe!.stay(first);
+    const second = probe!.leave()!;
+    probe!.stay(first);
+    // The second leave stands: a switch still opens nothing.
+    await act(() => probe!.switchAccount('account-b'));
+    expect(auth.history.post.some((request) => request.url === 'switch')).toBe(false);
+    probe!.stay(second);
   });
 });
 
