@@ -164,7 +164,7 @@ describe('the expenses, through HTTP', () => {
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: plan.id })).statusCode).toBe(400);
     const elsewhere = await c.receipt(c.second.id);
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: elsewhere.id })).statusCode).toBe(400);
-    // A receipt another account sent, not attached yet, is not the caller's to attach — nor then to read as its author.
+    // A receipt is one the caller sent.
     const theirs = await c.receipt(c.first.id, 'expense_receipt', c.otherRecorder.id);
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, receiptFileId: theirs.id })).statusCode).toBe(400);
     // A receipt is one expense's.
@@ -203,8 +203,7 @@ describe('the expenses, through HTTP', () => {
     expect(again.json()).toEqual(first.json());
     expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, clientId: key })).statusCode).toBe(409);
 
-    // A key known elsewhere — another's entry, or one's own on another worksite — tells nothing:
-    // the same 409, whether the content matches or not, and nothing recorded.
+    // A key already taken: the same 409, and nothing recorded.
     const elsewhere = [
       await call(c.otherRecorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, clientId: key }),
       await call(c.otherRecorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, amount: 1, clientId: key }),

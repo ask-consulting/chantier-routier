@@ -54,7 +54,7 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
       throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
     }
     // The photo was sent to this worksite, as a receipt, by the caller — not a plan, not
-    // another site's file, not a receipt someone else sent and has not attached yet.
+    // another site's file, not someone else's upload.
     if (data.receiptFileId) {
       const receipt = await this.files.findForWorksite(data.receiptFileId, worksiteId, 'expense_receipt', userId);
       if (!receipt) {
@@ -79,8 +79,8 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
   }
 
   /**
-   * Only the caller's own entry on this worksite is a replay. A key known
-   * elsewhere tells nothing here: the write meets the unique index — 409.
+   * Only the caller's own entry on this worksite is a replay; any other use of
+   * the key meets the unique index — 409.
    */
   private async replayOf(
     worksiteId: string,
