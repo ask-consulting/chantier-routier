@@ -82,23 +82,31 @@ export function validateDelivery(order: Pick<ReceivableOrder, 'lines'> | null, q
   return typed.every((value) => parseQuantity(value) !== null) ? null : 'quantity';
 }
 
-/** What is sent: the lines typed, the note's number and photo when there are. */
+/**
+ * What is sent: the lines typed, the note's number and photo when there are,
+ * and the reception's own key — the same on every retry, so that a delivery
+ * the API recorded without the phone hearing it is never recorded twice.
+ */
 export function deliveryOf(
   order: Pick<ReceivableOrder, 'lines'>,
   quantities: Record<string, string>,
   deliveredOn: string,
   noteNumber: string,
   noteFileId: string | null,
+  clientId: string,
 ): ICreateDelivery {
   const lines = order.lines.flatMap((line) => {
     const quantity = parseQuantity(quantities[line.id] ?? '');
     return quantity === null ? [] : [{ orderLineId: line.id, quantity }];
   });
   const number = noteNumber.trim();
-  return { deliveredOn, lines, ...(number ? { noteNumber: number } : {}), ...(noteFileId ? { noteFileId } : {}) };
+  return { clientId, deliveredOn, lines, ...(number ? { noteNumber: number } : {}), ...(noteFileId ? { noteFileId } : {}) };
 }
 
-export type SendFailure = 'offline' | 'cancelled' | 'gone' | 'refused' | 'failed';
+export type SendFailure = 'offline' | 'cancelled' | 'taken' | 'gone' | 'refused' | 'failed';
+
+/** The API's word for a key already used by a delivery with other content. */
+export const CLIENT_ID_TAKEN = 'purchases.errors.clientIdTaken';
 
 /** Why recording failed, in a word the screen says. */
 export function sendFailure(error: unknown): SendFailure {
@@ -107,7 +115,7 @@ export function sendFailure(error: unknown): SendFailure {
   }
   if (error instanceof ApiError) {
     if (error.status === 409) {
-      return 'cancelled';
+      return error.fields?.some((field) => field.code === CLIENT_ID_TAKEN) ? 'taken' : 'cancelled';
     }
     if (error.status === 404) {
       return 'gone';

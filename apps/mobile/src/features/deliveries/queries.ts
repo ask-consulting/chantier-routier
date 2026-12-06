@@ -41,6 +41,8 @@ export interface Reception {
   deliveredOn: string;
   noteNumber: string;
   photo: PreparedPhoto | null;
+  /** Chosen once per reception, sent with every try. */
+  clientId: string;
 }
 
 /**
@@ -53,7 +55,7 @@ export function useRecordDelivery(accountId: string, worksiteId: string) {
   // The photo sent and its file, until the delivery that points at it is recorded.
   const sent = useRef<{ uri: string; fileId: string } | null>(null);
   return useMutation({
-    mutationFn: async ({ order, quantities, deliveredOn, noteNumber, photo }: Reception): Promise<IDelivery> => {
+    mutationFn: async ({ order, quantities, deliveredOn, noteNumber, photo, clientId }: Reception): Promise<IDelivery> => {
       let fileId: string | null = null;
       if (photo) {
         if (sent.current?.uri === photo.uri) {
@@ -63,7 +65,7 @@ export function useRecordDelivery(accountId: string, worksiteId: string) {
           sent.current = { uri: photo.uri, fileId };
         }
       }
-      const delivery = await recordDelivery(order.id, deliveryOf(order, quantities, deliveredOn, noteNumber, fileId));
+      const delivery = await recordDelivery(order.id, deliveryOf(order, quantities, deliveredOn, noteNumber, fileId, clientId));
       sent.current = null;
       return delivery;
     },

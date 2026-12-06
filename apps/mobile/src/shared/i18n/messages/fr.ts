@@ -100,6 +100,7 @@ export const fr = {
     send: {
       offline: 'Pas de réseau : rien n’est enregistré. Réessayez une fois en ligne.',
       cancelled: 'Cette commande a été annulée entre-temps.',
+      taken: 'Cette réception est déjà enregistrée, avec un autre contenu. Voyez les dernières réceptions.',
       gone: 'Cette commande n’existe plus.',
       refused: 'La livraison a été refusée. Vérifiez les quantités.',
       failed: 'L’enregistrement a échoué. Réessayez.',

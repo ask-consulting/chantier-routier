@@ -1,4 +1,5 @@
 import { Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
+import { randomUUID } from 'expo-crypto';
 import { Image as RemoteImage } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
@@ -147,13 +148,15 @@ function OrderForm({
   const [noteNumber, setNoteNumber] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
   const [error, setError] = useState<DeliveryError | null>(null);
+  // This reception's key: every try of it carries the same one.
+  const [clientId] = useState(() => randomUUID());
 
   const unit = (value: string) => t(`deliveries.unit.${value}`);
   const submit = () => {
     const problem = validateDelivery(order, quantities);
     setError(problem);
     if (problem === null) {
-      record.mutate({ order, quantities, deliveredOn: siteDay(), noteNumber, photo });
+      record.mutate({ order, quantities, deliveredOn: siteDay(), noteNumber, photo, clientId });
     }
   };
 

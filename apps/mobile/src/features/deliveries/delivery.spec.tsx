@@ -37,6 +37,10 @@ import { DeliveryScreen } from './ui/delivery-screen';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 
+// Each reception's key, in the order they are made: key-1, key-2…
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${(mockKeys += 1)}` }));
+
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -139,6 +143,7 @@ let client: QueryClient;
 let renewals: MockAdapter;
 beforeEach(async () => {
   resetMocks();
+  mockKeys = 0;
   await AsyncStorage.clear();
   goOnline();
   api = new MockAdapter(apiClient);
@@ -223,18 +228,24 @@ describe('the delivery, counted', () => {
 
   it('sends only the lines typed, the note’s number trimmed, the photo’s file when there is one', () => {
     const gravel = receivable[0]!;
-    expect(deliveryOf(gravel, { l1: '40,5', l2: '' }, '2026-12-05', '  BL 7 ', 'f1')).toEqual({
+    expect(deliveryOf(gravel, { l1: '40,5', l2: '' }, '2026-12-05', '  BL 7 ', 'f1', 'k1')).toEqual({
+      clientId: 'k1',
       deliveredOn: '2026-12-05',
       lines: [{ orderLineId: 'l1', quantity: 40.5 }],
       noteNumber: 'BL 7',
       noteFileId: 'f1',
     });
-    expect(deliveryOf(gravel, { l2: '3' }, '2026-12-05', ' ', null)).toEqual({ deliveredOn: '2026-12-05', lines: [{ orderLineId: 'l2', quantity: 3 }] });
+    expect(deliveryOf(gravel, { l2: '3' }, '2026-12-05', ' ', null, 'k2')).toEqual({
+      clientId: 'k2',
+      deliveredOn: '2026-12-05',
+      lines: [{ orderLineId: 'l2', quantity: 3 }],
+    });
   });
 
   it('says why a recording failed', () => {
     expect(sendFailure(new NetworkError(false))).toBe('offline');
     expect(sendFailure(new ApiError(409, 'cancelled'))).toBe('cancelled');
+    expect(sendFailure(new ApiError(409, 'taken', [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'taken' }]))).toBe('taken');
     expect(sendFailure(new ApiError(404, 'gone'))).toBe('gone');
     expect(sendFailure(new ApiError(400, 'bad'))).toBe('refused');
     expect(sendFailure(new ApiError(500, 'boom'))).toBe('failed');
@@ -331,6 +342,7 @@ describe('DeliveryScreen, on the API', () => {
     ]);
     appended.mockRestore();
     expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual({
+      clientId: 'key-1',
       deliveredOn: siteDay(),
       lines: [
         { orderLineId: 'l1', quantity: 80 },
@@ -359,7 +371,11 @@ describe('DeliveryScreen, on the API', () => {
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
     expect(posts(FILES_URL)).toHaveLength(1);
-    expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string).noteFileId)).toEqual(['file-1', 'file-1']);
+    // The same reception twice: the same photo, the same key — the API records it once.
+    expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string))).toEqual([
+      expect.objectContaining({ noteFileId: 'file-1', clientId: 'key-1' }),
+      expect.objectContaining({ noteFileId: 'file-1', clientId: 'key-1' }),
+    ]);
   });
 
   it('sends a retaken photo anew', async () => {
@@ -388,6 +404,14 @@ describe('DeliveryScreen, on the API', () => {
     await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     expect(await screen.findByText('Pas de réseau : rien n’est enregistré. Réessayez une fois en ligne.')).toBeTruthy();
+  });
+
+  it('says when the reception was already recorded with other content', async () => {
+    api.onPost(RECORD_URL).reply(409, { message: 'taken', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'taken' }] });
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    expect(await screen.findByText('Cette réception est déjà enregistrée, avec un autre contenu. Voyez les dernières réceptions.')).toBeTruthy();
   });
 
   it('says when the order was cancelled meanwhile', async () => {
@@ -441,5 +465,10 @@ describe('DeliveryScreen, on the API', () => {
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     await fireEvent.press(await screen.findByText('Une autre réception'));
     expect((await screen.findByLabelText(GRAVEL_FIELD)).props.value).toBe('');
+    // Another reception, another key.
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '10');
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    await screen.findByText('Une autre réception');
+    expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string).clientId)).toEqual(['key-1', 'key-2']);
   });
 });
