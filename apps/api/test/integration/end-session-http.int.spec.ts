@@ -143,8 +143,10 @@ describe('POST /auth/logout/session — signing out with the refresh token', () 
     expect((await refresh(kept.tokenHash)).statusCode).toBe(200);
   });
 
-  it('ends the session whole: a token already rotated ends the chain it belongs to', async () => {
+  it('ends the session whole: a token already rotated ends the chain it belongs to — and that chain only', async () => {
     const account = (await h.company([{ role: UserRole.FOREMAN }])).accounts[0]!;
+    // The same person on another device: a witness that must outlive the other chain.
+    const witness = await signedIn(account.id);
     const first = await signedIn(account.id);
     const renewed = await refresh(first.tokenHash);
     expect(renewed.statusCode).toBe(200);
@@ -154,6 +156,9 @@ describe('POST /auth/logout/session — signing out with the refresh token', () 
 
     expect(await liveness.isLive(first.sessionId)).toBe(false);
     expect((await refresh(current)).statusCode).toBe(401);
+    // The rotated token presented again ended its own chain, not the person's others.
+    expect(await liveness.isLive(witness.sessionId)).toBe(true);
+    expect((await refresh(witness.tokenHash)).statusCode).toBe(200);
   });
 
   it('answers the same for every token — known, unknown, already ended — and changes nothing else', async () => {

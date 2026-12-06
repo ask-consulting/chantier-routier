@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
-import { type ReadPace, readFirstSheet, SHEET_LIMITS, XlsxSheetReader } from './xlsx-sheet-reader';
+import { type ReadPace, readFirstSheet, SHEET_LIMITS, type SheetLimits, XlsxSheetReader } from './xlsx-sheet-reader';
+
+/**
+ * Reads with a deadline no loaded test run reaches: what a test checks is the
+ * limit it names, never how fast the machine is. The deadline has its own
+ * test, on a clock of its own.
+ */
+const ROOMY: SheetLimits = { ...SHEET_LIMITS, deadlineMs: 10 * 60_000 };
+const read = (bytes: Uint8Array, limits: SheetLimits = ROOMY, pace?: ReadPace) => readFirstSheet(bytes, limits, pace);
 
 /** The problem a file is refused for, or null when it is read. */
 async function refusal(read: () => Promise<unknown>): Promise<string | null> {
@@ -19,11 +27,11 @@ async function refusal(read: () => Promise<unknown>): Promise<string | null> {
 }
 
 const texts = async (bytes: Uint8Array) =>
-  (await readFirstSheet(bytes)).map((row) => Array.from(row.cells, (cell) => cell?.text ?? ''));
+  (await read(bytes)).map((row) => Array.from(row.cells, (cell) => cell?.text ?? ''));
 
 describe('readFirstSheet — what it reads', () => {
   it('reads inline text, numbers as stored, and leaves empty rows out', async () => {
-    const rows = await readFirstSheet(xlsx([['N°', 'Désignation'], [], ['3.2.1', 1234.5]]));
+    const rows = await read(xlsx([['N°', 'Désignation'], [], ['3.2.1', 1234.5]]));
 
     expect(rows.map((row) => row.row)).toEqual([1, 3]);
     expect(rows[1]?.cells[0]).toEqual({ text: '3.2.1', kind: 'text' });
@@ -42,7 +50,7 @@ describe('readFirstSheet — what it reads', () => {
   });
 
   it('takes a formula’s cached value, and never computes one', async () => {
-    const [row] = await readFirstSheet(xlsx([[{ formula: 'B2*C2', cached: 42 }, { formula: 'SUM(A1:A9)' }]]));
+    const [row] = await read(xlsx([[{ formula: 'B2*C2', cached: 42 }, { formula: 'SUM(A1:A9)' }]]));
 
     expect(row?.cells[0]).toEqual({ text: '42', kind: 'number' });
     expect(row?.cells[1]).toEqual({ text: '', kind: 'text', formulaWithoutValue: true });
@@ -63,15 +71,15 @@ describe('readFirstSheet — what it reads', () => {
 
 describe('readFirstSheet — what it refuses', () => {
   it('refuses anything that is not a zip, whatever its name', async () => {
-    expect(await refusal(() => readFirstSheet(strToU8('N°;Désignation\n3.2.1;Grave')))).toBe('notXlsx');
+    expect(await refusal(() => read(strToU8('N°;Désignation\n3.2.1;Grave')))).toBe('notXlsx');
     // An old .xls: a compound file, not a zip.
-    expect(await refusal(() => readFirstSheet(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])))).toBe(
+    expect(await refusal(() => read(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])))).toBe(
       'notXlsx',
     );
   });
 
   it('refuses a zip that is no workbook', async () => {
-    expect(await refusal(() => readFirstSheet(zipSync({ 'a.txt': strToU8('hello') })))).toBe('unreadable');
+    expect(await refusal(() => read(zipSync({ 'a.txt': strToU8('hello') })))).toBe('unreadable');
   });
 
   it('stops a zip that inflates past the budget — a few hundred kilobytes for 40 MB', async () => {
@@ -81,9 +89,8 @@ describe('readFirstSheet — what it refuses', () => {
     const bytes = xlsxOf([bomb]);
 
     expect(bytes.length).toBeLessThan(CONTRACT_FILE_BYTES);
-    const started = Date.now();
-    expect(await refusal(() => readFirstSheet(bytes))).toBe('tooLarge');
-    expect(Date.now() - started).toBeLessThan(SHEET_LIMITS.deadlineMs);
+    // Stopped by what it inflated, not by the clock: the deadline is out of reach here.
+    expect(await refusal(() => read(bytes))).toBe('tooLarge');
   }, 30_000);
 
   it('lets the server’s other work run while it reads — counted in turns and slices, not in milliseconds', async () => {
@@ -105,9 +112,9 @@ describe('readFirstSheet — what it refuses', () => {
         }
       };
       setImmediate(other);
-      const read = await readFirstSheet(bytes, SHEET_LIMITS, pace);
+      const rows = await read(bytes, ROOMY, pace);
       reading = false;
-      expect(read).toHaveLength(200);
+      expect(rows).toHaveLength(200);
       return others;
     };
 
@@ -123,15 +130,13 @@ describe('readFirstSheet — what it refuses', () => {
     const rows = Array.from({ length: 5 * SHEET_LIMITS.rows }, (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`);
     const sheet = `<worksheet><sheetData>${rows.join('')}</sheetData></worksheet>`;
 
-    // The deadline is the reader's guard, not what is checked here: under a
-    // loaded test run, it would answer « tooSlow » first.
-    expect(await refusal(() => readFirstSheet(xlsxOf([sheet]), { ...SHEET_LIMITS, deadlineMs: 60_000 }))).toBe('tooManyRows');
+    expect(await refusal(() => read(xlsxOf([sheet])))).toBe('tooManyRows');
   });
 
   it('refuses a value past the twentieth column, a cell past 500 characters', async () => {
     const wide = Array.from({ length: 21 }, (_, column) => letter(column));
-    expect(await refusal(() => readFirstSheet(xlsx([wide])))).toBe('tooManyColumns');
-    expect(await refusal(() => readFirstSheet(xlsx([['x'.repeat(501)]])))).toBe('cellTooLong');
+    expect(await refusal(() => read(xlsx([wide])))).toBe('tooManyColumns');
+    expect(await refusal(() => read(xlsx([['x'.repeat(501)]])))).toBe('cellTooLong');
   });
 
   it('refuses a far column, or a reference that is not one, at once — whatever the cell holds', async () => {
@@ -147,16 +152,16 @@ describe('readFirstSheet — what it refuses', () => {
     ];
     for (const [cell, problem] of cases) {
       const started = Date.now();
-      expect(await refusal(() => readFirstSheet(xlsxOf([sheetOf(cell)])))).toBe(problem);
+      expect(await refusal(() => read(xlsxOf([sheetOf(cell)])))).toBe(problem);
       // On the header row too: the first row is where the plan looks.
-      expect(await refusal(() => readFirstSheet(xlsxOf([sheetXml([[{ raw: cell.replace('2"', '1"') }]])])))).toBe(problem);
+      expect(await refusal(() => read(xlsxOf([sheetXml([[{ raw: cell.replace('2"', '1"') }]])])))).toBe(problem);
       expect(Date.now() - started).toBeLessThan(100);
     }
   });
 
   it('ignores an empty cell past the columns read, as some writers leave them', async () => {
     const sheet = sheetXml([[{ raw: '<c r="A1"><v>7</v></c><c r="ZZ1" s="3"/>' }]]);
-    const [row] = await readFirstSheet(xlsxOf([sheet]));
+    const [row] = await read(xlsxOf([sheet]));
     expect(row?.cells.length).toBe(1);
   });
 
@@ -166,7 +171,7 @@ describe('readFirstSheet — what it refuses', () => {
     const used = sheetXml([[{ raw: '<c r="A1" t="s"><v>0</v></c>' }]]);
 
     expect(await texts(xlsxOf([unused], shared))).toEqual([['ok']]);
-    expect(await refusal(() => readFirstSheet(xlsxOf([used], shared)))).toBe('cellTooLong');
+    expect(await refusal(() => read(xlsxOf([used], shared)))).toBe('cellTooLong');
   });
 
   it('refuses a document type: no entity is ever expanded', async () => {
@@ -174,11 +179,16 @@ describe('readFirstSheet — what it refuses', () => {
       '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]>' +
       '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>&lol2;</t></is></c></row></sheetData></worksheet>';
 
-    expect(await refusal(() => readFirstSheet(xlsxOf([laughs])))).toBe('unreadable');
+    expect(await refusal(() => read(xlsxOf([laughs])))).toBe('unreadable');
   });
 
-  it('gives up past its deadline', async () => {
-    expect(await refusal(() => readFirstSheet(xlsx([['x']]), { ...SHEET_LIMITS, deadlineMs: -1 }))).toBe('tooSlow');
+  it('gives up past its deadline — on the read’s own clock, whatever the machine', async () => {
+    // A clock that moves a second each time it is read: past two seconds within the read.
+    let now = 0;
+    const slow: ReadPace = { now: () => (now += 1_000), yieldAfterMs: 60_000 };
+    expect(await refusal(() => read(xlsx([['x']]), SHEET_LIMITS, slow))).toBe('tooSlow');
+    // The same file, on a clock that stands still: read.
+    expect(await refusal(() => read(xlsx([['x']]), SHEET_LIMITS, { now: () => 0, yieldAfterMs: 60_000 }))).toBeNull();
   });
 });
 
