@@ -65,6 +65,6 @@ export class RecordExpenseDto implements ICreateExpense {
 
 export class CancelExpenseDto implements ICancelExpense {
   @ApiProperty({ example: 'Saisie en double' })
-  @PlainText({ max: EXPENSE_REASON_MAX, multiline: true })
+  @PlainText({ max: EXPENSE_REASON_MAX, multiline: true, required: true })
   reason: string;
 }

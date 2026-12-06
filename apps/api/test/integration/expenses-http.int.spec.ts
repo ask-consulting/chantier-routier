@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -87,6 +87,8 @@ describe('the expenses, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    // As main.ts: the DTOs refuse what they do not take.
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
@@ -239,6 +241,11 @@ describe('the expenses, through HTTP', () => {
 
     // Recording is not managing.
     expect((await call(c.recorder.token, 'POST', `/expenses/${wrong.id}/cancel`, { reason: 'doublon' })).statusCode).toBe(403);
+    // A reason is said, not blank: nothing cancelled.
+    for (const payload of [{ reason: '   ' }, { reason: '' }, {}]) {
+      expect((await call(c.admin.token, 'POST', `/expenses/${wrong.id}/cancel`, payload)).statusCode).toBe(400);
+    }
+    expect(await h.base.expense.findUniqueOrThrow({ where: { id: wrong.id } })).toMatchObject({ cancelledAt: null });
     const cancelled = await call(c.admin.token, 'POST', `/expenses/${wrong.id}/cancel`, { reason: ' Saisie en double ' });
     expect(cancelled.statusCode).toBe(200);
     expect(cancelled.json()).toMatchObject({ id: wrong.id, cancelReason: 'Saisie en double', cancelledByLabel: 'Test 0', recordedByLabel: 'Test 0' });
