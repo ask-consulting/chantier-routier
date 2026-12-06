@@ -67,7 +67,12 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.quantityEntry.deleteMany({ where: inDemo }),
     prisma.taskContractItem.deleteMany({ where: inDemo }),
     prisma.contractItem.deleteMany({ where: inDemo }),
-    // Cascades to their timesheets, expenses, task assignments and crews.
+    // The notes, and with them their photos, before the worksite: a photo
+    // holds its file, and the worksite's cascade reaches the files first — the
+    // journal's tables are younger. One statement: a correction and the note
+    // it cites go together.
+    prisma.journalEntry.deleteMany({ where: inDemo }),
+    // Cascades to their timesheets, journal days, files, task assignments and crews.
     prisma.worksite.deleteMany({ where: inDemo }),
     // Cascades to their contacts.
     prisma.client.deleteMany({ where: inDemo }),
