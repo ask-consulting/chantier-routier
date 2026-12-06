@@ -246,6 +246,20 @@ export function ProgressBar({ value, color, track }: { value: number; color: str
   );
 }
 
+/** A short notice at the top of the app — something the person must do, said once. */
+export function Notice({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  return (
+    <View
+      accessibilityRole="alert"
+      testID="notice"
+      style={{ backgroundColor: colors.signalSubtle, borderColor: colors.signal, borderWidth: 1, padding: space.sm }}
+    >
+      <Text style={{ color: colors.signalOnSubtle, fontSize: text.sm, fontWeight: '600' }}>{children}</Text>
+    </View>
+  );
+}
+
 /** The words of the preview banner: the same on every screen, so that nobody reads past it. */
 export const PREVIEW_TITLE = 'Aperçu — données fictives';
 

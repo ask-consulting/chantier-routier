@@ -54,7 +54,8 @@
           "configureAndroidBackup": false
         }
       ],
-      "./plugins/with-device-transfer-rules"
+      "./plugins/with-device-transfer-rules",
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true,
