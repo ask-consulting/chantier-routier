@@ -1,7 +1,7 @@
 import type { IMyWorksite } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
-import { fetchWorksite, fetchWorksiteCosts, fetchWorksites, worksiteKeys } from './api';
+import { fetchWorksite, fetchWorksiteCosts, fetchWorksiteFigures, fetchWorksites, worksiteKeys } from './api';
 import { kept, keepWorksite, keepWorksiteList, readWorksite, readWorksiteList } from './storage';
 
 export function useWorksites(accountId: string) {
@@ -31,6 +31,16 @@ export function useWorksiteCosts(accountId: string, id: string) {
   return useQuery({
     queryKey: worksiteKeys.costs(accountId, id),
     queryFn: () => fetchWorksiteCosts(id),
+    networkMode: 'online',
+    gcTime: 60_000,
+  });
+}
+
+/** The quantities, like the costs: online only, a minute in memory, never on the phone. */
+export function useWorksiteFigures(accountId: string, id: string) {
+  return useQuery({
+    queryKey: worksiteKeys.figures(accountId, id),
+    queryFn: () => fetchWorksiteFigures(id),
     networkMode: 'online',
     gcTime: 60_000,
   });
