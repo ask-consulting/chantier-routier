@@ -1,4 +1,4 @@
-import { ApiError, PasswordRule } from '@chantia/shared';
+import { ApiError, CHANGE_PASSWORD_ERRORS, PasswordRule } from '@chantia/shared';
 
 const RULES = new Set<string>(Object.values(PasswordRule));
 const RULE_CODE = 'form.errors.password.';
@@ -15,11 +15,11 @@ export function passwordError(error: unknown): string {
   if (error.status === 429) {
     return 'settings.password.errors.tooMany';
   }
-  // The route never renews on a 401: here it is the answer, « not your password ».
-  if (error.status === 401) {
-    return 'settings.password.errors.current';
-  }
+  // A 401 never comes here: the session is over, and `signOutAfter` ends it.
   if (error.status === 400) {
+    if ((error.fields ?? []).some((field) => field.code === CHANGE_PASSWORD_ERRORS.currentPasswordWrong)) {
+      return 'settings.password.errors.current';
+    }
     // The rule the API names, in our words — one of the shared list only.
     const rule = (error.fields ?? []).map((field) => field.code).find((code) => code.startsWith(RULE_CODE))?.slice(RULE_CODE.length);
     return rule && RULES.has(rule) ? `settings.password.broken.${rule}` : 'settings.password.errors.weak';

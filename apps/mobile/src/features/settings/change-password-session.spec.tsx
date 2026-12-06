@@ -79,7 +79,7 @@ it('once changed, ends the session here as a sign-out: everything of the account
 });
 
 it('a wrong current password leaves the session as it was', async () => {
-  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  api.onPost(`${BASE}/auth/change-password`).reply(400, { message: 'x', errors: [{ field: 'currentPassword', code: 'form.errors.currentPasswordWrong' }] });
   const onStayed = jest.fn();
   const onEnded = jest.fn();
 
@@ -89,9 +89,48 @@ it('a wrong current password leaves the session as it was', async () => {
   // Left before the request, given back on its refusal.
   expect(onStayed).toHaveBeenCalledTimes(1);
   expect(onEnded).not.toHaveBeenCalled();
-  // Never renewed on this 401: the answer, not the session.
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(1);
   expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+});
+
+it('a 401 is the session, not the password: renewed and sent again, then — renewal refused — the session ends, nothing kept', async () => {
+  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onStayed = jest.fn();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded, onStayed);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(onStayed).not.toHaveBeenCalled();
+  expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(2);
+  expect(screen.queryByText('Le mot de passe actuel n’est pas le bon.')).toBeNull();
+});
+
+it('a 401 again after a renewal: the session is over at the API, ended here — the account never given back', async () => {
+  api.onPost(`${BASE}/auth/change-password`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onStayed = jest.fn();
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded, onStayed);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(onStayed).not.toHaveBeenCalled();
+});
+
+it('a 401 on an access gone stale: renewed, the change sent again, and it goes through', async () => {
+  api.onPost(`${BASE}/auth/change-password`).replyOnce(401, {}).onPost(`${BASE}/auth/change-password`).reply(204);
+  renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
+  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  const onEnded = jest.fn();
+
+  await change(jest.fn(), onEnded);
+
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
+  expect(api.history.post.filter((request) => request.url?.endsWith('/auth/change-password'))).toHaveLength(2);
 });
 
 it('leaves first: a request refused while the answer is on its way ends it as a sign-out, not as « expired »', async () => {

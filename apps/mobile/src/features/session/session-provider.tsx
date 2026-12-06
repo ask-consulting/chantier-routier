@@ -243,8 +243,10 @@ export function SessionProvider({
           await work();
           setNotice(notices?.done ?? null);
         } catch (error) {
-          // Refused outright, and still this account's session: it stays.
-          if (!(error instanceof NetworkError) && !over.current && signedIn.current === who) {
+          // Refused outright, and still this account's session: it stays. A 401 is not a refusal:
+          // the session is over at the API — ended here too.
+          const sessionOver = error instanceof ApiError && error.status === 401;
+          if (!(error instanceof NetworkError) && !sessionOver && !over.current && signedIn.current === who) {
             leaving.current = false;
             onStayed?.();
             throw error;

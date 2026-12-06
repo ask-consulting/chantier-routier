@@ -113,7 +113,7 @@ describe('changing the password', () => {
   });
 
   it('a wrong current password is said as such, the session stays, and the fields are emptied', async () => {
-    api.onPost('/auth/change-password').reply(401, {});
+    api.onPost('/auth/change-password').reply(400, { message: 'x', errors: [{ field: 'currentPassword', code: 'form.errors.currentPasswordWrong' }] });
     await open('password');
     await fill('Mauvais#2026x', 'Nouveau#2026x');
 
@@ -121,7 +121,7 @@ describe('changing the password', () => {
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Mot de passe actuel').props.value).toBe('');
     expect(screen.getByLabelText('Nouveau mot de passe').props.value).toBe('');
-    // A 401 here is the answer, never a session to renew and retry.
+    // Refused once: never sent again on its own.
     expect(api.history.post.map((request) => request.url)).toEqual(['/auth/change-password']);
   });
 
