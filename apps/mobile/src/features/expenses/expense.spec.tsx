@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ExpensePaidFrom, ExpenseType, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -11,7 +11,7 @@ import { keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { dayOf, expenseAmountOf } from './model/expense';
+import { dayOf } from './model/expense';
 import { ExpenseQueueProvider } from './offline/queue-provider';
 import type { QueuedExpense } from './offline/queue';
 import { keepQueue, readQueue } from './offline/storage';
@@ -138,7 +138,7 @@ async function fill(amount: string) {
 
 const posted = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/expenses')).map((request) => JSON.parse(request.data as string));
 
-describe('the amount, as written in Tunisia', () => {
+describe('the amount, as written in Tunisia (the shared rule the screen reads with)', () => {
   it.each([
     ['12', 12_000],
     ['12,5', 12_500],
@@ -147,11 +147,11 @@ describe('the amount, as written in Tunisia', () => {
     ['0,250', 250],
     [' 350 ', 350_000],
   ])('reads %s as %i millimes', (input, millimes) => {
-    expect(expenseAmountOf(input)).toBe(millimes);
+    expect(parseExpenseAmount(input)).toBe(millimes);
   });
 
   it.each(['1 234', '1.234,5', '12,5001', '0', '0,000', '-5', '12,', ',5', 'abc', '', '1000001'])('refuses « %s »', (input) => {
-    expect(expenseAmountOf(input)).toBeNull();
+    expect(parseExpenseAmount(input)).toBeNull();
   });
 
   it('counts the day on the site’s clock, not the phone’s', () => {

@@ -1,4 +1,4 @@
-import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, Permission } from '@chantia/shared';
+import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
@@ -16,7 +16,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { expenseKeys, fetchMyExpenses } from '../api';
-import { dayOf, expenseAmountOf } from '../model/expense';
+import { dayOf } from '../model/expense';
 import { useExpenseQueue } from '../offline/queue-provider';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {
@@ -81,7 +81,7 @@ export function ExpenseScreen() {
   useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
-  const millimes = expenseAmountOf(amount);
+  const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
   const submit = async () => {
