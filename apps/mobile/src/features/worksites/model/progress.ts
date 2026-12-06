@@ -1,0 +1,40 @@
+import { ApiError, TASK_PATH_SEPARATOR, type IWorksiteTask } from '@chantia/shared';
+
+/** A lowest line of the plan, as the progress screen shows it: named with those above it. */
+export interface ProgressLine {
+  id: string;
+  label: string;
+  progress: number;
+  isControl: boolean;
+  /** Its progress comes from the quantities recorded: shown, never entered by hand. */
+  fromQuantities: boolean;
+}
+
+/** The plan's lowest lines, in its order: only they take a progress entered by hand. */
+export function progressLines(tasks: readonly IWorksiteTask[], above: readonly string[] = []): ProgressLine[] {
+  return tasks.flatMap((task) => {
+    const path = [...above, task.label];
+    if (task.children.length > 0) {
+      return progressLines(task.children, path);
+    }
+    return [{ id: task.id, label: path.join(TASK_PATH_SEPARATOR), progress: task.progress, isControl: task.isControl, fromQuantities: task.progressFromQuantities === true }];
+  });
+}
+
+/** A step of the screen's buttons, kept within 0–100. */
+export const stepped = (value: number, step: number) => Math.min(100, Math.max(0, value + step));
+
+/** Why a progress was refused, as a key under `progress.errors` — never the API's own words. */
+export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'notYours' | 'failed' {
+  if (!(error instanceof ApiError)) {
+    return 'failed';
+  }
+  const codes = (error.fields ?? []).map((field) => field.code);
+  if (codes.includes('form.errors.progressFromQuantities')) {
+    return 'fromQuantities';
+  }
+  if (codes.includes('form.errors.taskProgressFromChildren')) {
+    return 'fromChildren';
+  }
+  return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
+}
