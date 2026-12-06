@@ -48,6 +48,22 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
     });
   }
 
+  async revokeSession(sessionId: string): Promise<void> {
+    for (let pass = 0; pass < 5; pass += 1) {
+      await this.prisma.refreshToken.updateMany({
+        where: { sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      const standing = await this.prisma.refreshToken.findFirst({
+        where: { sessionId, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!standing) {
+        return;
+      }
+    }
+  }
+
   async deleteExpired(): Promise<number> {
     // The clock read here, never given: the cut-off cannot be moved forward.
     const before = new Date();

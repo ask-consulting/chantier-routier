@@ -148,7 +148,9 @@ export class InvitationIssuer {
       );
     }
 
-    const invitationPath = `${INVITATION_PATH}/${token.token}`;
+    // The token in the fragment (#166): the browser never sends it, so no
+    // host, proxy or Referer header ever sees it. The page reads it itself.
+    const invitationPath = `${INVITATION_PATH}#${token.token}`;
 
     // Detached on purpose: the account exists whether or not the mail leaves,
     // and a resend that fails must say so in the log rather than roll anything

@@ -45,6 +45,12 @@ export interface IAccessTokenClaims {
   org: string;
   role: UserRole;
   email: string;
+  /**
+   * The session (chain of refresh tokens) this token was issued in: an opaque
+   * id. Revoked, the session's access tokens stop at once. Absent from tokens
+   * issued before it existed — they run out on their own.
+   */
+  sid?: string;
 }
 
 /**

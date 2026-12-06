@@ -7,14 +7,12 @@ import {
   IsEnum,
   IsIn,
   IsInt,
-  IsNotEmpty,
   IsOptional,
-  IsString,
   Max,
-  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import {
   ICreateOrganizationPlan,
   IPlanNodeInput,
@@ -34,9 +32,7 @@ const MAX_CHILDREN = 200;
  */
 export class PlanSubtaskDto implements IPlanNodeInput {
   @ApiProperty({ example: 'Contrôle du ferraillage avant coulage' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(MAX_LABEL)
+  @PlainText({ max: MAX_LABEL, required: true })
   label!: string;
 
   @ApiPropertyOptional({
@@ -103,9 +99,7 @@ export class CreateOrganizationPlanDto implements ICreateOrganizationPlan {
   @ApiPropertyOptional({
     description: 'Required when no reference plan is copied',
   })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(MAX_NAME)
+  @PlainText({ max: MAX_NAME, required: true })
   @IsOptional()
   name?: string;
 
@@ -125,9 +119,7 @@ export class CreateOrganizationPlanDto implements ICreateOrganizationPlan {
 
 export class UpdateOrganizationPlanDto implements IUpdateOrganizationPlan {
   @ApiPropertyOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(MAX_NAME)
+  @PlainText({ max: MAX_NAME, required: true })
   @IsOptional()
   name?: string;
 
