@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, type IAccessGrant, moneyKeysIn, Permission, UserRole } from '@chantia/shared';
-import { GetWorksiteFiguresHandler, GetWorksiteFiguresQuery } from './cost-figures.handlers';
+import { OutsidePartyMoneyException } from '../domain/cost-report.exceptions';
+import { GetWorksiteFiguresHandler, GetWorksiteFiguresQuery, GetWorksiteFinancesHandler, GetWorksiteFinancesQuery } from './cost-figures.handlers';
 
 const WS = 'ws-1';
 const port = {
@@ -38,5 +39,14 @@ describe('the figures of a worksite', () => {
     expect(figures).toHaveProperty('plan');
     expect(figures).toHaveProperty('materials');
     expect(moneyKeysIn(figures)).toEqual([]);
+  });
+});
+
+describe('the finances of a worksite', () => {
+  it('gives no money to an outside party, whatever its profile — before reading anything', async () => {
+    const finances = { inputs: vi.fn() };
+    const money = new GetWorksiteFinancesHandler(port, finances);
+    await expect(money.execute(new GetWorksiteFinancesQuery(WS, true))).rejects.toBeInstanceOf(OutsidePartyMoneyException);
+    expect(finances.inputs).not.toHaveBeenCalled();
   });
 });

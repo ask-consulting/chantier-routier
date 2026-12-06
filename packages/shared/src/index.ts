@@ -88,6 +88,7 @@ export * from './demo/demo';
 export * from './costs/worksite-costs';
 export * from './costs/cost-rules';
 export * from './costs/figures';
+export * from './costs/finances';
 export * from './enums/cost.enums';
 export * from './interfaces/cost-report.interface';
 
