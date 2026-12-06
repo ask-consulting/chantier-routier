@@ -996,7 +996,8 @@
     "noAccess": "ما عندكش الحق",
     "noAccessDescription": "البروفيل متاعك ما يعطيكش الحق في الصفحة هاذي في الشانطي هذا. اطلبها من المسؤول.",
     "expenses": "المصاريف",
-    "newExpense": "مصروف جديد"
+    "newExpense": "مصروف جديد",
+    "myExpenses": "مصاريفي"
   },
   "currentWorksite": {
     "label": "الورش",
@@ -1602,7 +1603,8 @@
     "generalCosts": "المصاريف العامة للحضيرة",
     "recordedBy": "أدخلها {name}",
     "cancelledBy": "من {name}: {reason}",
-    "receiptGone": "الوصل غير موجود"
+    "receiptGone": "الوصل غير موجود",
+    "emptyMineTitle": "لم تدخل أي مصروف في هذه الورشة"
   },
   "expenses": {
     "errors": {
@@ -1640,6 +1642,8 @@
       "network": "لا رد. أعد الإرسال: لن يُسجّل المصروف إلا مرة واحدة.",
       "failed": "فشل التسجيل. أعد الإرسال."
     },
-    "restart": "البدء من جديد بإدخال جديد"
+    "restart": "البدء من جديد بإدخال جديد",
+    "task": "المهمة",
+    "generalCosts": "المصاريف العامة للورشة"
   }
 }

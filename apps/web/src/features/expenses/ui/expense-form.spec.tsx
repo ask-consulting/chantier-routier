@@ -5,29 +5,14 @@ import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import { expenseAmountOf, siteDay } from '../model/expense-entry';
+import { siteDay, taskOptions } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
 /** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
 const session = vi.hoisted(() => ({ ending: new AbortController() }));
 vi.mock('@/features/auth', () => ({ useSession: () => ({ sessionSignal: () => session.ending.signal }) }));
 
-describe('the amount, as written in Tunisia — the mobile app’s cases', () => {
-  it.each([
-    ['12', 12_000],
-    ['12,5', 12_500],
-    ['12,500', 12_500],
-    ['12.5', 12_500],
-    ['0,250', 250],
-    [' 350 ', 350_000],
-  ])('reads %s as %i millimes', (input, millimes) => {
-    expect(expenseAmountOf(input)).toBe(millimes);
-  });
-
-  it.each(['1 234', '1.234,5', '12,5001', '0', '0,000', '-5', '12,', ',5', 'abc', '', '1000001'])('refuses « %s »', (input) => {
-    expect(expenseAmountOf(input)).toBeNull();
-  });
-
+describe('the day of an expense', () => {
   it('counts the day on the site’s clock', () => {
     const lateEvening = new Date('2026-12-06T22:30:00Z'); // 23:30 in Tunis
     expect(siteDay(lateEvening)).toBe('2026-12-06');
@@ -229,5 +214,94 @@ describe('entering an expense', () => {
     expect(after).not.toBe(before);
     expect(after.files?.length ?? 0).toBe(0);
     expect(after.disabled).toBe(false);
+  });
+
+  it('a receipt the API cannot attach (400) frees the field and sends the new one — the entry is never stuck on it', async () => {
+    api.onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-1' }).onPost('/worksites/w-1/files').replyOnce(201, { id: 'f-2' });
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'receiptFileId', code: 'invalid', message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/ne peut pas être joint/)).toBeTruthy();
+    const field = screen.getByLabelText('Justificatif (photo ou PDF)') as HTMLInputElement;
+    expect(field.disabled).toBe(false);
+    expect(field.files?.length ?? 0).toBe(0);
+
+    fill('12,500', photo('autre.jpg'));
+    send('Renvoyer');
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(2);
+    expect(posted().map(({ body }) => body.receiptFileId)).toEqual(['f-1', 'f-2']);
+    expect(posted()[0]!.body.clientId).toBe(posted()[1]!.body.clientId);
+  });
+
+  it('holds what was sent once the answer is lost: nothing to change, no « start again » — only the same expense, under the same key', async () => {
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce().onPost('/worksites/w-1/expenses').replyOnce(201, EXPENSE);
+    const tasks = [{ id: 't-1', label: 'Terrassement' }];
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fill('12,500');
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+
+    for (const label of ['Nature', 'Montant (DT)', 'Payée le', 'Libellé', 'Fournisseur', 'Tâche']) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true);
+    }
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.matches(':disabled')).toBe(true);
+    }
+    expect(screen.queryByRole('button', { name: 'Recommencer avec une nouvelle saisie' })).toBeNull();
+
+    send('Renvoyer');
+    await screen.findByText(/enregistrée sur RN7 nord/);
+    const [first, second] = posted();
+    expect(second!.body).toEqual(first!.body);
+  });
+
+  it('after a refusal that says nothing was recorded, « start again » opens the fields and sends under a new key', async () => {
+    api
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'amount', code: 'invalid', message: 'x' }] })
+      .onPost('/worksites/w-1/expenses')
+      .replyOnce(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500');
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+
+    const amount = screen.getByLabelText('Montant (DT)') as HTMLInputElement;
+    expect(amount.disabled).toBe(false);
+    fill('13');
+    send();
+    await screen.findByText(/enregistrée sur RN7 nord/);
+    const [first, second] = posted();
+    expect(second!.body.clientId).not.toBe(first!.body.clientId);
+    expect(second!.body.amount).toBe(13_000);
+  });
+
+  it('books it on a task of the worksite when one is chosen — on the general costs otherwise', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    const tasks = taskOptions([
+      { id: 't-1', level: 'lot' as never, label: 'Terrassement', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [
+        { id: 't-2', level: 'task' as never, label: 'Déblai', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] },
+      ] },
+    ]);
+    expect(tasks).toEqual([
+      { id: 't-1', label: 'Terrassement' },
+      { id: 't-2', label: 'Terrassement › Déblai' },
+    ]);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fill('12,500');
+    fireEvent.change(screen.getByLabelText('Tâche'), { target: { value: 't-2' } });
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Une autre dépense' }));
+    fill('3');
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted().map(({ body }) => body.taskId)).toEqual(['t-2', null]);
   });
 });

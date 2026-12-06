@@ -3,9 +3,9 @@ import { apiFetch } from '@/shared/api/http-client';
 
 /** The expense endpoints, and the only place they live. Plain functions; the hooks are in `expense.queries.ts`. */
 
-/** A worksite's expenses, cancelled ones included. */
-export function fetchExpenses(worksiteId: string): Promise<IExpense[]> {
-  return apiFetch<IExpense[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses`);
+/** A worksite's expenses, cancelled ones included — or only the caller's own (`mine`), for one who records without reading the rest. */
+export function fetchExpenses(worksiteId: string, mine = false): Promise<IExpense[]> {
+  return apiFetch<IExpense[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses${mine ? '/mine' : ''}`);
 }
 
 /** Cancelled, with its reason: an expense is never edited nor deleted. */
