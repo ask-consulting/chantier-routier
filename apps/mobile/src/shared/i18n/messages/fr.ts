@@ -137,7 +137,6 @@ export const fr = {
       invalid: 'Un champ n’est pas accepté. Vérifiez la saisie.',
       notYours: 'Vous ne pouvez pas saisir de dépense sur ce chantier.',
       clientIdTaken: 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.',
-      maybeRecorded: 'Cette dépense semble déjà enregistrée : son reçu l’est. Vérifiez « Mes dernières dépenses ici » avant de la saisir de nouveau.',
       tooMany: 'Trop de tentatives. Réessayez dans une minute.',
       network: 'Pas de réseau : la dépense n’est pas enregistrée. Réessayez quand le téléphone est connecté.',
       failed: 'La dépense n’a pas été enregistrée. Réessayez.',
