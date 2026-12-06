@@ -1,7 +1,8 @@
-import { Permission } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, ControlResult, Permission } from '@chantia/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
@@ -11,6 +12,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
 import { fetchWorksitePlan, recordTaskProgress, worksiteKeys } from '../api';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
+import { ControlForm } from './control-form';
 
 const STEP = 10;
 
@@ -79,14 +81,15 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}`} line={line} onSettled={settled} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}`} worksiteId={worksiteId} line={line} onSettled={settled} />
       ))}
     </Screen>
   );
 }
 
-function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string) => void }) {
+function Line({ worksiteId, line, onSettled }: { worksiteId: string; line: ProgressLine; onSettled: (key: string) => void }) {
   const { t } = useI18n();
+  const [checking, setChecking] = useState(false);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
   const [busy, setBusy] = useState(false);
@@ -127,6 +130,22 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
           </Button>
         </View>
       )}
+      {line.isControl && <LastCheck line={line} />}
+      {line.isControl &&
+        (checking ? (
+          <ControlForm
+            worksiteId={worksiteId}
+            taskId={line.id}
+            onSettled={(key, done) => {
+              if (done) {
+                setChecking(false);
+              }
+              onSettled(key);
+            }}
+          />
+        ) : (
+          <Button onPress={() => setChecking(true)}>{t('controls.check')}</Button>
+        ))}
       {changed && (
         <View style={styles.row}>
           <Button variant="primary" onPress={() => void save()} disabled={busy}>
@@ -138,6 +157,31 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
         </View>
       )}
     </Card>
+  );
+}
+
+/** The latest check of a control line, as the plan gives it: none yet, or who found what, when. */
+function LastCheck({ line }: { line: ProgressLine }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const check = line.lastCheck;
+  if (!check) {
+    return <AppText variant="small">{t('controls.none')}</AppText>;
+  }
+  const refused = check.result === ControlResult.REFUSED;
+  return (
+    <View style={{ gap: 2 }}>
+      <AppText style={refused ? { color: colors.danger, fontWeight: '600' } : { fontWeight: '600' }}>
+        {t('controls.last', {
+          result: CONTROL_RESULT_LABELS[check.result][locale],
+          day: formatDay(check.checkedAt.slice(0, 10), locale),
+          time: siteTime(check.checkedAt, locale),
+          name: check.checkedByLabel,
+        })}
+      </AppText>
+      {check.comment ? <AppText variant="small">{check.comment}</AppText> : null}
+      <AppText variant="small">{t('controls.photos', { count: check.photoCount })}</AppText>
+    </View>
   );
 }
 

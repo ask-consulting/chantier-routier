@@ -1,17 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { resetMocks, router } from '@/test/mocks';
+import { files } from '@/test/file-system';
+import { picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { progressLines, stepped } from './model/progress';
 import { ProgressScreen } from './ui/progress-screen';
 import { WorksiteScreen } from './ui/worksite-screen';
 
+jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -183,5 +187,128 @@ describe('the progress rules', () => {
     ]);
     expect(stepped(95, 10)).toBe(100);
     expect(stepped(5, -10)).toBe(0);
+  });
+});
+
+describe('a control, checked on the site', () => {
+  const CONTROL_PLAN: IWorksitePlan = {
+    tasks: [
+      task('plaque', 'Essai de plaque', { isControl: true, lastCheck: null }),
+      task('compactage', 'Contrôle de compactage', {
+        isControl: true,
+        lastCheck: { result: ControlResult.REFUSED, checkedAt: '2026-12-05T09:30:00.000Z', checkedByLabel: 'Karim T.', comment: 'Densité insuffisante au PK 12.', photoCount: 2, clockAdjusted: false },
+      }),
+    ],
+  };
+  const CHECK_URL = /\/worksite-tasks\/plaque\/control-checks$/;
+  const FILES_URL = /\/worksites\/rn7\/files$/;
+  const checks = () => api.history.post.filter((call) => CHECK_URL.test(call.url ?? '')).map((call) => JSON.parse(call.data));
+  const uploads = () => api.history.post.filter((call) => FILES_URL.test(call.url ?? ''));
+  const photo = async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByLabelText('Photo 1');
+  };
+  const begin = async () => {
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('Valider le contrôle'))[0]!);
+  };
+  beforeEach(() => {
+    mockKeys = 0;
+    files.clear();
+  });
+
+  it('shows the latest check of each control line, or that none was made', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await open(<ProgressScreen worksiteId="rn7" />);
+    expect(await screen.findByText('Pas encore contrôlé.')).toBeTruthy();
+    expect(screen.getByText('Refusé le samedi 5 décembre 2026 à 10:30 par Karim T.')).toBeTruthy();
+    expect(screen.getByText('Densité insuffisante au PK 12.')).toBeTruthy();
+    expect(screen.getByText('2 photos')).toBeTruthy();
+  });
+
+  it('records a check with its photo — never without one — and reads the plan again', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    expect(screen.getByText('Au moins une photo : c’est la preuve du contrôle.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(checks()).toEqual([]);
+
+    await photo();
+    // The camera's original, with its EXIF, is gone once prepared.
+    expect(files.has('file:///camera/a.jpg')).toBe(false);
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Contrôle enregistré.')).toBeTruthy();
+    expect(checks()).toEqual([
+      { result: 'accepted', comment: null, photoFileIds: ['11111111-1111-4111-8111-111111111111'], checkedAt: expect.stringMatching(/Z$/), clientId: '00000000-0000-4000-8000-000000000001' },
+    ]);
+    expect((uploads()[0]!.data as FormData).get('kind')).toBe('control_photo');
+    await waitFor(() => expect(plans()).toHaveLength(2));
+    // Sent: the prepared photo leaves the phone too.
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('refuses only with a reason that says something', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Refusé'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await fireEvent.changeText(screen.getByLabelText('Commentaire'), ' … ');
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(checks()).toEqual([]);
+
+    await fireEvent.changeText(screen.getByLabelText('Commentaire'), ' Joint fissuré. ');
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    expect(checks()[0]).toMatchObject({ result: 'refused', comment: 'Joint fissuré.' });
+  });
+
+  it('sends the same check under the same key after a lost answer, its photo not sent twice', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).networkErrorOnce().onPost(CHECK_URL).reply(200, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Pas de réponse : réessayez une fois en ligne. Le contrôle ne sera pas enregistré deux fois.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Contrôle enregistré.')).toBeTruthy();
+    expect(checks().map((check) => check.clientId)).toEqual(['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001']);
+    expect(uploads()).toHaveLength(1);
+  });
+
+  it('sends the photos again when the API no longer has them, and starts under a new key when its key was taken', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api
+      .onPost(CHECK_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'controls.errors.photoGone', message: 'x' }] })
+      .onPost(CHECK_URL)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'controls.errors.clientIdTaken', message: 'x' }] })
+      .onPost(CHECK_URL)
+      .reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/Les photos n’ont pas été prises par le serveur/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/Ce contrôle a été refusé tel quel/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Contrôle enregistré.')).toBeTruthy();
+    expect(uploads()).toHaveLength(3);
+    expect(checks().map((check) => check.clientId)).toEqual([
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+    ]);
   });
 });
