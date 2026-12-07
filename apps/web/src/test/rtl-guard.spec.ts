@@ -21,13 +21,19 @@ const PHYSICAL_CLASSES = [
   /^border-[lr](-|$)/,
   /^rounded-([lr]|[tb][lr])(-|$)/,
   /^(text|float|clear)-(left|right)$/,
+  /^(origin|bg|object)-(.+-)?(left|right)$/,
+  // A row turned by hand: a flex row already starts at the start, in either direction.
+  /^flex-row-reverse$/,
 ];
 
 /** A side named in a style object: `marginLeft`, `left: 0`, `textAlign: 'right'`. */
 const PHYSICAL_STYLES = [
   /\b(margin|padding|border)(Left|Right)\w*\s*:/,
-  /[{,]\s*(left|right)\s*:/,
+  /\bborder(Top|Bottom)(Left|Right)Radius\s*:/,
+  // Wherever it stands: a style object written over several lines has it alone on its line.
+  /\b(left|right)\s*:/,
   /textAlign\s*:\s*['"](left|right)['"]/,
+  /flexDirection\s*:\s*['"]row-reverse['"]/,
 ];
 
 /** A line naming a side on purpose, with why. Each must still match a line. */
@@ -35,6 +41,7 @@ const TIMELINE = 'A position on a line that runs left to right in every language
 const ALLOWED: { file: string; line: RegExp; why: string }[] = [
   { file: 'features/planning/ui/gantt-chart.tsx', line: /style=\{\{ left: percent\(tick\.left\) \}\}/, why: TIMELINE },
   { file: 'features/planning/ui/gantt-chart.tsx', line: /style=\{\{ left: percent\(now\) \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/gantt-chart.tsx', line: /^\s*left: percent\(barPosition\(task\.plannedStart, task\.plannedEnd, window\)\.left\),$/, why: TIMELINE },
   { file: 'features/contract/ui/linear-view.tsx', line: /return \{ left: `\$\{left\}%`, width/, why: TIMELINE },
   { file: 'features/my-worksites/ui/worksite-home.tsx', line: /style=\{\{ left: `\$\{bar\.left\}%`/, why: TIMELINE },
 ];
@@ -96,6 +103,12 @@ describe('right to left, on the web (the guard)', () => {
       'style={{ paddingLeft: `${depth}rem` }}',
       'style={{ left: 0 }}',
       "style={{ textAlign: 'left' }}",
+      // A style object over several lines: the side alone on its line.
+      '                        right: 0,',
+      "style={{ borderTopLeftRadius: 4 }}",
+      "style={{ flexDirection: 'row-reverse' }}",
+      'className="origin-top-right bg-left object-right"',
+      'className="flex flex-row-reverse"',
     ]) {
       expect(namesSide(side), side).toBe(true);
     }
@@ -106,6 +119,8 @@ describe('right to left, on the web (the guard)', () => {
       '// the amount stays left-to-right',
       "{ href: '/planning', key: 'planning' }",
       "className='bg-primary text-primary-on-subtle'",
+      'className="flex-row origin-center bg-cover object-contain"',
+      "t('planned', { left })",
     ]) {
       expect(namesSide(logical), logical).toBe(false);
     }
