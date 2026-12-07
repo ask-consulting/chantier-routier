@@ -7,6 +7,7 @@ import {
   InvalidPlanSourceException,
   InvalidTaskDatesException,
   PlanOfCompletedWorksiteException,
+  TaskHasRecordsException,
   TaskInUseException,
   TaskTooDeepException,
   PlanHasContractItemsException,
@@ -19,6 +20,7 @@ import { NewTask, SourceNode } from '../domain/plan-tree';
 import {
   AddWorksiteTaskHandler,
   DeleteWorksitePlanHandler,
+  DeleteWorksiteTaskHandler,
   GetWorksitePlanHandler,
   InitializeWorksitePlanHandler,
   UpdateWorksiteTaskHandler,
@@ -26,6 +28,7 @@ import {
 import {
   AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
+  DeleteWorksiteTaskCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
   UpdateWorksiteTaskCommand,
@@ -287,5 +290,24 @@ describe('adding a line, and changing one', () => {
     await expect(changing({ label: 'Déblai' })).resolves.toBeUndefined();
     repository.updateTask.mockResolvedValueOnce('completed');
     await expect(changing({ label: 'Déblai' })).rejects.toBeInstanceOf(PlanOfCompletedWorksiteException);
+  });
+});
+
+describe('deleting a line', () => {
+  const remove = new DeleteWorksiteTaskHandler(repository);
+  const deleting = () => remove.execute(new DeleteWorksiteTaskCommand('t-1'));
+
+  it('deletes, or says why not', async () => {
+    repository.deleteLine.mockResolvedValueOnce('deleted');
+    await expect(deleting()).resolves.toBeUndefined();
+    const cases: [string, unknown][] = [
+      ['unknown', ResourceNotFoundException],
+      ['completed', PlanOfCompletedWorksiteException],
+      ['records', TaskHasRecordsException],
+    ];
+    for (const [outcome, exception] of cases) {
+      repository.deleteLine.mockResolvedValueOnce(outcome);
+      await expect(deleting()).rejects.toBeInstanceOf(exception);
+    }
   });
 });
