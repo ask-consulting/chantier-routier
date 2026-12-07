@@ -15,8 +15,10 @@ import { TaskTeam } from './task-team';
 let granted = new Set<Permission>();
 /** Whether what is granted holds on every worksite, or on this one only. */
 let everywhere = true;
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) => granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
   // What is granted, on every worksite.
   useAccessGrant: () => ({
     accesses: [{ permissions: [...granted], allWorksites: everywhere, worksiteIds: everywhere ? [] : [ID] }],
@@ -87,6 +89,7 @@ const team = {
 
 let mock: MockAdapter;
 beforeEach(() => {
+  onlyOn = null;
   everywhere = true;
   granted = new Set([
     Permission.WORKSITE_MANAGE,
@@ -128,6 +131,16 @@ describe('TaskTeam', () => {
     expect(screen.getByText(/52,000/)).toBeTruthy();
     expect(screen.getByText('Bétonnière')).toBeTruthy();
     expect(screen.getByText('Coulage')).toBeTruthy();
+  });
+
+  it('keeps the actions from one who manages another worksite only', async () => {
+    onlyOn = 'another-worksite';
+    mock.onGet(`/worksites/${ID}/task-team`).reply(200, team);
+    renderWithProviders(<TaskTeam worksite={worksite} />);
+
+    expect(await screen.findByText(/^Karim/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Affecter à/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Retirer/ })).toBeNull();
   });
 
   it('keeps the pay from whoever cannot read budgets, and the actions from who cannot manage', async () => {

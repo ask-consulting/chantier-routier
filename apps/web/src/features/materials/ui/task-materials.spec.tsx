@@ -12,8 +12,10 @@ import { renderWithProviders } from '@/test/render';
 import { TaskMaterials } from './task-materials';
 
 let granted = new Set<Permission>();
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) => granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
   Can: ({ children }: { children: unknown }) => children,
 }));
 
@@ -98,6 +100,7 @@ const needs = [
 
 let mock: MockAdapter;
 beforeEach(() => {
+  onlyOn = null;
   granted = new Set([Permission.WORKSITE_MANAGE, Permission.BUDGET_READ]);
   mock = new MockAdapter(apiClient);
   mock.onGet(`/worksites/${ID}/plan`).reply(200, plan);
@@ -134,6 +137,20 @@ describe('TaskMaterials', () => {
     expect(await screen.findByText(/Ciment · 120 sac · 2\s220/)).toBeTruthy();
     expect(screen.getByText('Sable de oued · 2,5 t')).toBeTruthy();
     expect(screen.getByText('Matières prévues sur la phase :')).toBeTruthy();
+  });
+
+  it('keeps prices and actions from whoever sees or changes them on another worksite only', async () => {
+    onlyOn = 'another-worksite';
+    mock.onGet(`/worksites/${ID}/task-materials`).reply(
+      200,
+      needs.map(({ unitPrice: _p, plannedCost: _c, ...need }) => need),
+    );
+    renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
+
+    expect(await screen.findByText('Ciment · 120 sac')).toBeTruthy();
+    expect(screen.queryByText('Matières prévues sur la phase :')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Prévoir/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Retirer/ })).toBeNull();
   });
 
   it('keeps prices and actions from whoever may not see or change them', async () => {
