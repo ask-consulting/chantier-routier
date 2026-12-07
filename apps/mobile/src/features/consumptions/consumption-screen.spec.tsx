@@ -7,6 +7,7 @@ import {
   Permission,
   PlanNodeLevel,
   type IMaterialCategory,
+  type IMaterialConsumption,
   type IOwnMaterial,
   type ITaskMaterial,
   type IWorksitePlan,
@@ -25,7 +26,7 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import type { QueuedConsumption } from './offline/queue';
 import { ConsumptionQueueProvider } from './offline/queue-provider';
-import { keepQueue, readChoices } from './offline/storage';
+import { keepQueue, readChoices, readQueue } from './offline/storage';
 import { ConsumptionScreen } from './ui/consumption-screen';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -117,7 +118,7 @@ async function open(ui: React.ReactElement = <ConsumptionScreen worksiteId="rn7"
     </QueryClientProvider>,
   );
 }
-const posts = () => api.history.post.filter((call) => call.url?.includes('/material-consumptions')).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
+const posts = () => api.history.post.filter((call) => call.url?.endsWith('/worksites/rn7/material-consumptions')).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
 async function enter(quantity: string) {
   await fireEvent.press(await screen.findByText('Grave'));
@@ -228,6 +229,93 @@ describe('a refusal', () => {
     await open(undefined, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
     expect(await screen.findByText('Vous ne pouvez pas saisir les matériaux de ce chantier.')).toBeTruthy();
     expect(screen.queryByText('Enregistrer')).toBeNull();
+    await screen.unmount();
+  });
+});
+
+
+describe('past midnight', () => {
+  // Only the clock is moved: the queue's own timers run as they do.
+  const clockOnly = () =>
+    jest.useFakeTimers({
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+  afterEach(() => jest.useRealTimers());
+
+  it('sends no day the API no longer takes: the screen opened before midnight says so', async () => {
+    clockOnly();
+    jest.setSystemTime(new Date('2026-12-07T22:58:00Z')); // 23:58 in Tunis
+    await open();
+    await fireEvent.press(await screen.findByText('Grave'));
+    await fireEvent.press(screen.getByText(formatDay('2026-11-30', 'fr')));
+    await fireEvent.changeText(screen.getByLabelText('Quantité consommée de Grave, en t'), '3');
+    jest.setSystemTime(new Date('2026-12-07T23:05:00Z')); // 00:05, the 8th
+    await fireEvent.press(screen.getByText('Enregistrer'));
+    expect(screen.getByText('Ce jour n’est plus proposé : choisissez-en un autre.')).toBeTruthy();
+    expect(screen.queryByText(formatDay('2026-11-30', 'fr'))).toBeNull();
+    expect(await readQueue('u1')).toEqual({ queue: [], dropped: 0 });
+    await screen.unmount();
+  });
+});
+
+describe('the lines of the last days', () => {
+  const LINE: IMaterialConsumption = {
+    id: 'l1',
+    clientId: '00000000-0000-4000-8000-0000000000a1',
+    taskId: 'base',
+    materialId: 'grave',
+    labels: { fr: 'Grave', ar: 'قرافة' },
+    label: null,
+    unit: MaterialUnit.TONNE,
+    quantity: 12.5,
+    usedOn: siteDay(),
+    recordedByLabel: 'Hedi J.',
+    recordedAt: '2026-12-07T09:00:00Z',
+    cancelledAt: null,
+    cancelledByLabel: null,
+    replacedById: null,
+  };
+  const OLD: IMaterialConsumption = { ...LINE, id: 'l0', quantity: 15, cancelledAt: '2026-12-07T09:00:00Z', cancelledByLabel: 'Hedi J.', replacedById: 'l1' };
+  const CANCEL_URL = `${BASE}/material-consumptions/l1/cancel`;
+  const REPLACE_URL = `${BASE}/material-consumptions/l1/replace`;
+  const named = (quantity: string) => `${String.fromCharCode(0x2068)}Grave${String.fromCharCode(0x2069)} : ${LTR(`${quantity} t`)}, ${formatDay(siteDay(), 'fr')}`;
+  beforeEach(() => api.onGet(RECORD_URL).reply(200, [LINE, OLD]));
+
+  it('lists them read online, a corrected one struck through with no button', async () => {
+    await open();
+    expect(await screen.findByText('Saisies des 8 derniers jours')).toBeTruthy();
+    expect(screen.getByText('Corrigée')).toBeTruthy();
+    expect(screen.getByLabelText(`Corriger : ${named('12,5')}`)).toBeTruthy();
+    expect(screen.queryByLabelText(`Corriger : ${named('15')}`)).toBeNull();
+    expect(api.history.get.find((call) => call.url?.endsWith('/material-consumptions'))?.params).toEqual({ from: daysOffered(siteDay()).at(-1), to: siteDay(), taskId: 'base' });
+    await screen.unmount();
+  });
+
+  it('cancels after a yes, in one write — and an answer « already cancelled » is done', async () => {
+    api.onPost(CANCEL_URL).reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'id', code: CONSUMPTION_ERRORS.alreadyCancelled, message: 'x' }] });
+    await open();
+    await fireEvent.press(await screen.findByLabelText(`Annuler la saisie : ${named('12,5')}`));
+    expect(screen.getByText('Annuler cette saisie ?')).toBeTruthy();
+    await fireEvent.press(screen.getAllByLabelText(`Annuler la saisie : ${named('12,5')}`)[0]!);
+    await waitFor(() => expect(api.history.post.filter((call) => call.url?.endsWith('/l1/cancel'))).toHaveLength(1));
+    await waitFor(async () => expect((await readQueue('u1')).queue).toEqual([]));
+    expect(screen.queryByText(/déjà été corrigée ou annulée/)).toBeNull();
+    expect(posts()).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('corrects in one replace: the entry filled with the line, the new body under a new key — and « already cancelled » is then a refusal', async () => {
+    api.onPost(REPLACE_URL).reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'id', code: CONSUMPTION_ERRORS.alreadyCancelled, message: 'x' }] });
+    await open();
+    await fireEvent.press(await screen.findByLabelText(`Corriger : ${named('12,5')}`));
+    expect(screen.getByText(`Correction de : ${named('12,5')}`)).toBeTruthy();
+    await fireEvent.changeText(screen.getByDisplayValue('12,5'), '4');
+    await fireEvent.press(screen.getByText('Enregistrer la correction'));
+    await waitFor(() => expect(api.history.post.filter((call) => call.url?.endsWith('/l1/replace'))).toHaveLength(1));
+    const body = JSON.parse(api.history.post.find((call) => call.url?.endsWith('/l1/replace'))!.data as string) as Record<string, unknown>;
+    expect(body).toEqual({ clientId: expect.not.stringMatching(LINE.clientId), taskId: 'base', materialId: 'grave', quantity: 4, usedOn: siteDay() });
+    expect(posts()).toHaveLength(0);
+    expect(await screen.findByText('Cette saisie a déjà été corrigée ou annulée.')).toBeTruthy();
     await screen.unmount();
   });
 });

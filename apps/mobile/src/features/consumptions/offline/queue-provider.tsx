@@ -4,7 +4,7 @@ import { formatQuantity } from '@/features/deliveries/model/delivery';
 import { useSession } from '@/features/session/session-provider';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
-import { recordConsumption } from '../api';
+import { cancelConsumption, recordConsumption, replaceConsumption } from '../api';
 import { bodyOf, nextDue, outcomeOf, waiting, type QueuedConsumption } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
@@ -43,7 +43,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     describe: (entry): PendingDescription => ({
       queuedAt: entry.queuedAt,
       worksiteId: entry.worksiteId,
-      what: 'pending.what.consumption',
+      what: entry.cancels ? 'pending.what.consumptionCancel' : entry.replaces ? 'pending.what.consumptionReplace' : 'pending.what.consumption',
       detail: { key: 'pending.detail.consumption', values: { material: entry.materialName, quantity: formatQuantity(entry.quantity), unit: entry.unit, task: entry.taskLabel, day: entry.usedOn } },
       ...(entry.refused === undefined ? {} : { refusal: `consumptions.errors.${entry.refused}` }),
     }),
@@ -55,14 +55,25 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     waiting,
     timed: (entry) => entry.refused === undefined && entry.attempts > 0,
     send: async (entry, { signal }) => {
-      await recordConsumption(entry.worksiteId, bodyOf(entry), signal);
+      if (entry.cancels) {
+        await cancelConsumption(entry.cancels, signal);
+      } else if (entry.replaces) {
+        await replaceConsumption(entry.replaces, bodyOf(entry), signal);
+      } else {
+        await recordConsumption(entry.worksiteId, bodyOf(entry), signal);
+      }
       return 'sent';
     },
     afterSent: (owner) => void queryClient.invalidateQueries({ queryKey: ['consumptions', owner] }),
-    failed: (_entry, error) => {
-      const outcome = outcomeOf(error);
+    failed: (failing, error) => {
+      const outcome = outcomeOf(error, failing);
       if (outcome.kind === 'session') {
         return outcome;
+      }
+      if (outcome.kind === 'done') {
+        // Off the phone, as sent; the lines read again.
+        void queryClient.invalidateQueries({ queryKey: ['consumptions', accountId] });
+        return { kind: 'change', change: () => null };
       }
       return { kind: 'change', change: (entry) => (outcome.kind === 'refused' ? { ...entry, refused: outcome.reason } : tryLater(entry)) };
     },
