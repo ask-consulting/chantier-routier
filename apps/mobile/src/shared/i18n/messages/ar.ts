@@ -55,11 +55,12 @@ export const ar = {
   pending: {
     none: 'لا شيء في الانتظار: كل ما أُدخل على هذا الهاتف قد أُرسل.',
     someWorksite: 'ورشة',
-    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة يومية', check: 'مراقبة', tap: 'تسجيل حضور' },
+    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة يومية', check: 'مراقبة', tap: 'تسجيل حضور', consumption: 'استهلاك' },
     detail: {
       expense: '{type}، {day}',
       expenseLabelled: '{type} «{label}»، {day}',
       quantity: '{task}: {quantity} {unit}، {day}',
+      consumption: '{material}، {quantity} {unit}، {task}، {day}',
       reception: { zero: 'طلبية {order}، {supplier}', one: 'طلبية {order}، {supplier}: سطر واحد', two: 'طلبية {order}، {supplier}: سطران', few: 'طلبية {order}، {supplier}: {count} أسطر', many: 'طلبية {order}، {supplier}: {count} سطرا', other: 'طلبية {order}، {supplier}: {count} سطر' },
       noteBare: '{kind}، {day}',
       note: { zero: '{kind}، {day}', one: '{kind}، {day} — صورة واحدة', two: '{kind}، {day} — صورتان', few: '{kind}، {day} — {count} صور', many: '{kind}، {day} — {count} صورة', other: '{kind}، {day} — {count} صورة' },
@@ -272,6 +273,19 @@ export const ar = {
       failed: 'لا ردّ: أعد المحاولة عند الاتصال. لن تُحفظ المراقبة مرتين.',
     },
   },
+  consumptions: {
+    errors: {
+      notYours: 'هذه المهمة لم تعد موجودة، أو لم يعد لديك حق الوصول إليها.',
+      taskHasChildren: 'هذا السطر أصبحت تحته أسطر: سجّل على أحدها.',
+      worksiteCompleted: 'هذه الورشة انتهت: لم تعد تقبل التسجيل.',
+      materialUnknown: 'هذه المادة لم تعد موجودة، أو تمت أرشفتها.',
+      usedOnOutOfRange: 'هذا اليوم خارج الفترة المسموح بها: اليوم أو الأيام السبعة الماضية.',
+      alreadyCancelled: 'هذا التسجيل صُحّح أو أُلغي من قبل.',
+      clientIdTaken: 'تسجيل آخر يحمل هذا المفتاح: لم يُسجَّل هذا.',
+      invalid: 'رُفض هذا التسجيل.',
+    },
+  },
+  units: { t: 'طن', m3: 'م³', m2: 'م²', m: 'م', kg: 'كغ', l: 'ل', bag: 'أكياس', piece: 'قطع' },
   quantities: {
     enter: 'إدخال كمية',
     notAllowed: 'لا يمكنك إدخال كميات هذه الورشة.',
