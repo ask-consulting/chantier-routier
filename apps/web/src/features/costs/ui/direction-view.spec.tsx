@@ -57,6 +57,23 @@ describe('the direction’s view', () => {
     expect(within(total).getByText(/45\s?000/)).toBeTruthy();
     expect(within(screen.getByText('Villa').closest('tr')!).getByText('Pas de budget')).toBeTruthy();
     expect(within(screen.getByText('RN7 nord').closest('tr')!).getByText('40 % du budget')).toBeTruthy();
+    // A missing budget or margin is not a 0: each total says what it holds.
+    expect(within(total).getAllByText('sur 1 chantier sur 2')).toHaveLength(2);
+  });
+
+  it('says nothing more of a total every worksite holds', async () => {
+    api.onGet(URL).reply(200, [row({}), row({ worksiteId: 'w-2', name: 'Villa', budget: 20_000_000, expectedMargin: 1_000_000 })]);
+    renderWithProviders(<DirectionView />);
+    const total = (await screen.findByText('Total')).closest('tr')!;
+    expect(within(total).getByText(/120\s?000/)).toBeTruthy();
+    expect(within(total).queryByText(/^sur /)).toBeNull();
+  });
+
+  it('shows no total of a column no worksite holds — a dash, never 0', async () => {
+    api.onGet(URL).reply(200, [row({ expectedMargin: null })]);
+    renderWithProviders(<DirectionView />);
+    const total = (await screen.findByText('Total')).closest('tr')!;
+    expect(within(total).getByText('—')).toBeTruthy();
   });
 
   it('says a forecast end past the planned one, and leads to the worksite', async () => {

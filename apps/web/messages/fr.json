@@ -1892,6 +1892,7 @@
       "overrun": "Dépassement",
       "drift": "Dépense plus vite que l’avancement",
       "late": "Retard"
-    }
+    },
+    "totalOn": "sur {counted, plural, one {# chantier} other {# chantiers}} sur {of}"
   }
 }

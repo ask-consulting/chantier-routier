@@ -6,7 +6,7 @@ import { Alert, Badge, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useDirection } from '../api/cost.queries';
-import { byRisk, spentShare } from '../model/cost-view';
+import { byRisk, spentShare, partialTotal } from '../model/cost-view';
 
 /**
  * The direction's view (docs/20, screen 4): the worksites in progress where
@@ -31,9 +31,19 @@ export function DirectionView() {
   if (rows.length === 0) {
     return <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />;
   }
-  const budget = rows.reduce((sum, row) => sum + (row.budget ?? 0), 0);
+  const budget = partialTotal(rows.map((row) => row.budget));
   const costToDate = rows.reduce((sum, row) => sum + row.costToDate, 0);
-  const margin = rows.some((row) => row.expectedMargin !== null) ? rows.reduce((sum, row) => sum + (row.expectedMargin ?? 0), 0) : null;
+  const margin = partialTotal(rows.map((row) => row.expectedMargin));
+  /** A total, said for what it holds: « on N worksites of M » when some have none. */
+  const total = (part: ReturnType<typeof partialTotal>) =>
+    part.sum === null ? (
+      '—'
+    ) : (
+      <>
+        {money(part.sum)}
+        {part.counted < part.of && <div className="text-xs font-normal text-fg-muted">{t('totalOn', { counted: part.counted, of: part.of })}</div>}
+      </>
+    );
   return (
     <div className="flex flex-col gap-section">
       <p className="text-sm text-fg-muted">{t('scope', { count: rows.length })}</p>
@@ -85,10 +95,10 @@ export function DirectionView() {
           })}
           <TRow>
             <TD className="font-semibold">{t('total')}</TD>
-            <TD className="text-end font-semibold tabular-nums">{money(budget)}</TD>
+            <TD className="text-end font-semibold tabular-nums">{total(budget)}</TD>
             <TD className="text-end font-semibold tabular-nums">{money(costToDate)}</TD>
             <TD />
-            <TD className="text-end font-semibold tabular-nums">{margin === null ? '—' : money(margin)}</TD>
+            <TD className="text-end font-semibold tabular-nums">{total(margin)}</TD>
             <TD />
             <TD />
           </TRow>
