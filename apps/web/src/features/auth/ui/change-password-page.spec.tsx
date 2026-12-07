@@ -333,6 +333,7 @@ describe('the sign-in screen after a sign-out', () => {
       </SessionProvider>,
     );
     await screen.findByRole('heading');
-    expect(screen.queryByRole('status')).toBeNull();
+    // Nothing said: the application's confirmation region, empty, is the only one there.
+    expect(screen.queryAllByRole('status').map((region) => region.textContent).join('')).toBe('');
   });
 });

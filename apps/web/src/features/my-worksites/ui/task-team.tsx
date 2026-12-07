@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   defaultTaskRate,
@@ -22,7 +22,7 @@ import {
   Field,
   Select,
   Skeleton,
-  Toast,
+  useToast,
 } from '@/shared/ui';
 import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
@@ -122,17 +122,19 @@ function AssignDialog({
       changes.attachWorker.mutate(data, done);
     }
   };
-  const addMachine = () =>
-    task &&
+  const addMachine = () => {
+    if (!task) {
+      return;
+    }
+    // Named as it was chosen: the list may refresh before the answer comes.
+    const machine = bookings.data?.find((booking) => booking.id === bookingId)?.equipment.designation ?? '';
     changes.linkEquipment.mutate(
       { taskId: task.id, bookingId },
       {
-        onSuccess: () => {
-          const machine = bookings.data?.find((booking) => booking.id === bookingId)?.equipment.designation ?? '';
-          onDone(t('assignedToTask', { name: isolate(machine), task: isolate(task.label) }));
-        },
+        onSuccess: () => onDone(t('machineOnTask', { name: isolate(machine), task: isolate(task.label) })),
       },
     );
+  };
 
   return (
     <Dialog
@@ -423,9 +425,7 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
   const [phaseIndex, setPhaseIndex] = useState(() => currentPhaseIndex(worksite));
   // A task, or the worksite itself: which the dialog puts someone on.
   const [assigning, setAssigning] = useState<IWorksiteTask | 'worksite' | null>(null);
-  /** What was just done, said once the window has closed. */
-  const [notice, setNotice] = useState<string | null>(null);
-  const clearNotice = useCallback(() => setNotice(null), []);
+  const toast = useToast();
 
   if (plan.isPending || team.isPending) {
     return <Skeleton className="h-40 w-full" />;
@@ -441,11 +441,10 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
       onClose={() => setAssigning(null)}
       onDone={(message) => {
         setAssigning(null);
-        setNotice(message);
+        toast(message);
       }}
     />
   );
-  const toast = notice && <Toast message={notice} onDone={clearNotice} />;
   if (phases.length === 0) {
     return (
       <div className="flex flex-col gap-section">
@@ -456,7 +455,6 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
           action={<ButtonLink href="/planning">{t('openPlanning')}</ButtonLink>}
         />
         {dialog}
-        {toast}
       </div>
     );
   }
@@ -497,7 +495,6 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
         </ul>
       )}
       {dialog}
-      {toast}
     </div>
   );
 }

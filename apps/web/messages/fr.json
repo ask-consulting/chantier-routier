@@ -775,8 +775,9 @@
     "removeTaskDescription": "{name} ne sera plus affecté à « {label} ». Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sur cette tâche sera à revoir.",
     "removeCrewDescription": "{name} ne sera plus sur ce chantier hors tâche. Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sera à revoir.",
     "removeConfirm": "Retirer",
-    "attachedToWorksite": "{name} rattaché au chantier",
-    "assignedToTask": "{name} affecté à {task}"
+    "attachedToWorksite": "{name} est maintenant sur le chantier",
+    "assignedToTask": "{name} est maintenant sur {task}",
+    "machineOnTask": "Engin {name} ajouté à {task}"
   },
   "materials": {
     "title": "Matières",

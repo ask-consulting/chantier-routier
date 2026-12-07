@@ -177,6 +177,9 @@ describe('TaskTeam', () => {
     expect(
       (within(dialog).getByLabelText(/Tarif journalier/) as HTMLInputElement).placeholder,
     ).toBe('52');
+    // Where it will be said: there already, empty.
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
     fireEvent.click(within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }));
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
@@ -185,7 +188,7 @@ describe('TaskTeam', () => {
       payMode: 'day',
     });
     // Done: the window closes, and says what was done — the name kept whole in any language.
-    expect((await screen.findByRole('status')).textContent).toBe('\u2068Slim\u2069 affecté à \u2068Fondations\u2069');
+    await waitFor(() => expect(region.textContent).toBe('\u2068Slim\u2069 est maintenant sur \u2068Fondations\u2069'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -270,7 +273,7 @@ describe('TaskTeam', () => {
     expect(await within(dialog).findByText('Déjà affecté à cette tâche.')).toBeTruthy();
     // Refused: the window stays open, nothing said as done.
     expect(screen.getByRole('dialog')).toBe(dialog);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('puts a booked machine on a subtask, and takes people and machines off', async () => {
@@ -289,7 +292,7 @@ describe('TaskTeam', () => {
     expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({
       equipmentAssignmentId: 'b2',
     });
-    expect((await screen.findByRole('status')).textContent).toBe('\u2068Niveleuse N-02\u2069 affecté à \u2068Coulage\u2069');
+    expect((await screen.findByRole('status')).textContent).toBe('Engin \u2068Niveleuse N-02\u2069 ajouté à \u2068Coulage\u2069');
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // A worker: asked first, saying what stays — cancelled, nothing goes.
@@ -365,7 +368,7 @@ describe('TaskTeam', () => {
       await waitFor(() => expect(mock.history.post).toHaveLength(1));
       expect(mock.history.post[0]?.url).toBe(`/worksites/${ID}/workers`);
       expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ workerId: 'w2', payMode: 'hour' });
-      expect((await screen.findByRole('status')).textContent).toBe('\u2068Slim\u2069 rattaché au chantier');
+      expect((await screen.findByRole('status')).textContent).toBe('\u2068Slim\u2069 est maintenant sur le chantier');
       expect(screen.queryByRole('dialog', { name: 'Au chantier, sans tâche' })).toBeNull();
     });
 
