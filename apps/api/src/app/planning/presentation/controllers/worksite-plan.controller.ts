@@ -96,7 +96,8 @@ export class WorksiteTaskController {
   @ApiOperation({
     summary: 'Enter the progress of a lowest line, on one of the caller’s worksites',
   })
-  @ApiResponse({ status: 400, description: 'A line that takes its progress from others' })
+  @ApiResponse({ status: 400, description: 'A line that takes its progress from others, from its quantities, or a control line (`controlByCheck`)' })
+  @ApiResponse({ status: 409, description: '`previousProgress` is no longer the line’s (`progressChanged`)' })
   @ApiResponse({ status: 404, description: 'Unknown line, or not on the caller’s worksites' })
   async updateProgress(
     @CurrentUser() caller: AuthenticatedUser,
@@ -104,7 +105,7 @@ export class WorksiteTaskController {
     @Body() dto: UpdateTaskProgressDto,
   ): Promise<void> {
     await this.commandBus.execute(
-      new UpdateTaskProgressCommand({ id: caller.id, grant: caller.grant }, id, dto.progress),
+      new UpdateTaskProgressCommand({ id: caller.id, grant: caller.grant }, id, dto.progress, dto.previousProgress),
     );
   }
 }

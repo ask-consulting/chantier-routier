@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { digestOf } from '@shared/digest/request-digest';
 import { JOURNAL_RANGE_MAX_DAYS } from '@chantia/shared';
 
 /**
@@ -71,19 +71,7 @@ export function journalDays(from: string | undefined, to: string | undefined, no
   return days;
 }
 
-/** JSON with every object's keys sorted, at every depth: the same value, the same text. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(',')}]`;
-  }
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
+export { canonicalJson } from '@shared/digest/request-digest';
 
 /** What a note's request said, as sent — before anything is brought within bounds. */
 export interface SentNote {
@@ -104,5 +92,5 @@ export interface SentNote {
  * the order of its keys.
  */
 export function requestDigest(note: SentNote): string {
-  return createHash('sha256').update(canonicalJson(note)).digest('hex');
+  return digestOf(note);
 }

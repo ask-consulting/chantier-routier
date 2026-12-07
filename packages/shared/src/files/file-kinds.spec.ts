@@ -4,7 +4,7 @@ import { FILE_KINDS, fileKindAccepts, isFileKind, isFreeFileKind, uploadPermissi
 
 describe('file kinds', () => {
   it('knows the kinds, and nothing else — not even what an object inherits', () => {
-    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo']);
+    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo', 'control_photo']);
     expect(isFileKind('plan')).toBe(true);
     expect(isFileKind('contract')).toBe(false);
     expect(isFileKind('toString')).toBe(false);
@@ -37,5 +37,10 @@ describe('file kinds', () => {
     expect(fileKindAccepts('expense_receipt', 'application/pdf')).toBe(true);
     expect(isFreeFileKind('journal_photo')).toBe(false);
     expect(uploadPermissionsOf('journal_photo')).toEqual([Permission.JOURNAL_WRITE]);
+    // A control's photo: a photo only, read through its check, sent by whoever records progress.
+    expect(fileKindAccepts('control_photo', 'image/png')).toBe(true);
+    expect(fileKindAccepts('control_photo', 'application/pdf')).toBe(false);
+    expect(isFreeFileKind('control_photo')).toBe(false);
+    expect(uploadPermissionsOf('control_photo')).toEqual([Permission.PROGRESS_RECORD]);
   });
 });

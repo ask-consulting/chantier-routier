@@ -56,6 +56,13 @@ export class UpdateTaskProgressDto implements IUpdateTaskProgress {
   @Min(0)
   @Max(100)
   progress: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 100, description: 'The value read: no longer the line’s, 409 `progressChanged`' })
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  @IsOptional()
+  previousProgress?: number;
 }
 
 export class WorksiteMemberDto {

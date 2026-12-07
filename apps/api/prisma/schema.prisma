@@ -1032,7 +1032,12 @@ model WorksiteTask {
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
   /// contract/task-leaf.sentinel.spec.ts.
   contractItems TaskContractItem[]
+  budget        TaskBudget?
+  controlChecks ControlCheck[]
 
+  /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
+  @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_worksite_tasks_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
   @@index([parentId], map: "ix_worksite_tasks_parent_id")
@@ -1424,8 +1429,11 @@ model StoredFile {
   delivery     Delivery?
   expense      Expense?
   journalPhoto JournalEntryPhoto?
+  controlPhoto ControlCheckPhoto?
 
   @@unique([storageKey], map: "uq_files_storage_key")
+  /// The target of a control photo's composite key: a photo is a file of its check's company.
+  @@unique([id, organizationId], map: "uq_files_id_organization_id")
   @@index([organizationId], map: "ix_files_organization_id")
   @@index([worksiteId], map: "ix_files_worksite_id")
   @@map("files")
@@ -1970,5 +1978,101 @@ model JournalEntryPhoto {
   @@unique([entryId, position], map: "uq_journal_entry_photos_entry_id_position")
   @@index([organizationId], map: "ix_journal_entry_photos_organization_id")
   @@map("journal_entry_photos")
+  @@schema("public")
+}
+
+/// A task's budget, by cost post (docs/20, question 1): five amounts in
+/// millimes, each optional. A row from the first entry; none reads as no budget.
+/// `version` starts at 1 and goes up at each change — the condition of the next
+/// one (409 `budgetChanged`). With one budget at least, the worksite's budget is
+/// the sum of its tasks'.
+model TaskBudget {
+  taskId         String   @id(map: "pk_task_budgets") @map("task_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  labor          BigInt?
+  materials      BigInt?
+  equipment      BigInt?
+  subcontracting BigInt?
+  other          BigInt?
+  version        Int
+  updatedById    String   @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  /// On the task and its company together: a budget cannot name one company and sit on another's task.
+  task WorksiteTask @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_task_budgets_worksite_tasks")
+
+  /// One budget per task — the key a one-to-one on the composite needs.
+  @@unique([taskId, organizationId], map: "uq_task_budgets_task_id_organization_id")
+  @@index([organizationId], map: "ix_task_budgets_organization_id")
+  @@map("task_budgets")
+  @@schema("public")
+}
+
+/// What a control on the site found (docs/02 §3.7).
+enum ControlResult {
+  accepted
+  refused
+
+  @@map("control_result")
+  @@schema("public")
+}
+
+/// A control of a task, made on the site with photos. Never changed: a new
+/// one is added, the latest holds — accepted, the task went to 100 %; refused,
+/// back to 0 %, unless its progress comes from the quantities. Removed with
+/// its task.
+model ControlCheck {
+  id             String        @id(map: "pk_control_checks") @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  worksiteId     String        @map("worksite_id") @db.Uuid
+  taskId         String        @map("task_id") @db.Uuid
+  result         ControlResult
+  /// Required when refused, saying something.
+  comment        String?
+  /// The author's account: not a foreign key, like a note's — the name as it read then is kept beside it.
+  checkedById    String        @map("checked_by_id") @db.Uuid
+  checkedByLabel String        @map("checked_by_label")
+  /// The phone's time, brought within bounds.
+  checkedAt      DateTime      @map("checked_at")
+  clockAdjusted  Boolean       @default(false) @map("clock_adjusted")
+  /// The server's time: it alone is authoritative, and orders the checks.
+  receivedAt     DateTime      @default(now()) @map("received_at")
+  /// The check's own key, made on the phone: sent twice, recorded once.
+  clientId       String        @map("client_id") @db.Uuid
+  /// A digest of the check as it was sent, before anything was brought within bounds.
+  requestDigest  String        @map("request_digest")
+
+  /// On the task, its company and its worksite together: none can differ from the task's.
+  task   WorksiteTask        @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_control_checks_worksite_tasks")
+  photos ControlCheckPhoto[]
+
+  @@unique([organizationId, clientId], map: "uq_control_checks_organization_id_client_id")
+  /// The target of the photos' composite key.
+  @@unique([id, organizationId], map: "uq_control_checks_id_organization_id")
+  @@index([organizationId], map: "ix_control_checks_organization_id")
+  @@index([taskId, receivedAt], map: "ix_control_checks_task_id_received_at")
+  @@map("control_checks")
+  @@schema("public")
+}
+
+/// A photo of a check: a file sent beforehand as `control_photo`, taken by one check only.
+model ControlCheckPhoto {
+  id             String   @id(map: "pk_control_check_photos") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  checkId        String   @map("check_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  /// Its place among the check's photos, from 0.
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  check ControlCheck @relation(fields: [checkId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
+  file  StoredFile   @relation(fields: [fileId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_control_check_photos_files")
+
+  @@unique([fileId], map: "uq_control_check_photos_file_id")
+  /// The key a one-to-one on the composite needs.
+  @@unique([fileId, organizationId], map: "uq_control_check_photos_file_id_organization_id")
+  @@unique([checkId, position], map: "uq_control_check_photos_check_id_position")
+  @@index([organizationId], map: "ix_control_check_photos_organization_id")
+  @@map("control_check_photos")
   @@schema("public")
 }

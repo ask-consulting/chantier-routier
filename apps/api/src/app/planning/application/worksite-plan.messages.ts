@@ -34,6 +34,8 @@ export class UpdateTaskProgressCommand {
     public readonly caller: Caller,
     public readonly id: string,
     public readonly progress: number,
+    /** The value read: changed meanwhile, 409 `progressChanged`. */
+    public readonly previousProgress?: number,
   ) {}
 }
 
