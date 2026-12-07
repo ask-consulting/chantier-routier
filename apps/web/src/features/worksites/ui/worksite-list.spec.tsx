@@ -21,10 +21,13 @@ import { WorksiteList } from './worksite-table';
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
+/** Set: the rights are held on that worksite only. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
   Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
     granted.has(permission) ? children : null,
   usePermission: (permission: Permission) => granted.has(permission),
+  useAllows: () => (permission: Permission, worksiteId?: string) => granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
   // Granted means granted on every worksite, here.
   usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
@@ -83,6 +86,7 @@ function statusFilter(): HTMLElement {
 }
 
 beforeEach(() => {
+  onlyOn = null;
   granted = new Set(Object.values(Permission));
   mock = new MockAdapter(apiClient);
   mockReply(200, listBody([rn7, rocade]));
@@ -115,6 +119,14 @@ describe('WorksiteList', () => {
     expect(screen.queryByRole('button', { name: /Modifier/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Supprimer/ })).toBeNull();
     expect(screen.queryByText('Budget')).toBeNull();
+  });
+
+  it('gives each row the actions and the budget of the rights held on its worksite', () => {
+    onlyOn = rocade.id;
+    renderWithProviders(<WorksiteList worksites={[rn7, rocade]} onEdit={() => {}} />);
+
+    expect(screen.queryAllByRole('button', { name: /Modifier Réfection RN7/ })).toEqual([]);
+    expect(screen.getAllByRole('button', { name: /Modifier Rocade nord/ }).length).toBeGreaterThan(0);
   });
 
   it('calls onEdit with the row that was clicked', () => {

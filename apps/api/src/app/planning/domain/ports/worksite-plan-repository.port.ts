@@ -22,12 +22,16 @@ export interface WorksitePlanRepositoryPort {
    */
   deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses'>;
   /** `null` when the line does not exist for the caller. */
-  findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null>;
+  findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean } | null>;
   updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void>;
   /**
    * Writes an entered progress, unless the line is linked to contract items —
    * checked in the same statement: `false` then, its progress being its
    * quantities'.
    */
-  updateProgress(id: string, progress: number): Promise<boolean>;
+  /**
+   * Sets a lowest line's progress — on `previous`, the value read, when given.
+   * `fromQuantities`: its progress comes from its quantities; `changed`: it is no longer `previous`.
+   */
+  updateProgress(id: string, progress: number, previous?: number): Promise<'done' | 'fromQuantities' | 'changed'>;
 }
