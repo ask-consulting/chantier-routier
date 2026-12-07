@@ -1,5 +1,6 @@
 import { REIMBURSEMENT_ERRORS } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { ALL_READY } from '@/shared/config/readiness';
 
 /**
  * « À rembourser » (docs/21 §3, step E): its routes come with E1. Until it is
@@ -11,7 +12,7 @@ export const REIMBURSEMENTS_READY = true as boolean;
  * Paying back through the pay (step E2): recorded by the API already, but the
  * pay statement shows it only with E2. Until then, only « de la main à la main ».
  */
-export const REIMBURSE_VIA_PAYROLL_READY = false as boolean;
+export const REIMBURSE_VIA_PAYROLL_READY: boolean = ALL_READY || false;
 
 /** A name in a sentence: isolated, so a Latin name keeps its place in an Arabic one. */
 export const isolate = (name: string) => `\u2068${name}\u2069`;

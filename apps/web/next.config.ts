@@ -1,7 +1,23 @@
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
+import { isSmokeBuild, READINESS_REQUEST, SMOKE_DIST_DIR, toSmokeReadiness } from './src/shared/config/smoke-build';
+
+/** The smoke job's build only (`scripts/smoke-pages.mjs`): never on Vercel. */
+const smoke = isSmokeBuild(process.env);
 
 const nextConfig: NextConfig = {
+  ...(smoke
+    ? {
+        distDir: SMOKE_DIST_DIR,
+        // Next writes its own types into the tsconfig it reads: a copy, so the committed one is left alone.
+        typescript: { tsconfigPath: 'tsconfig.smoke.json' },
+        // Every `*_READY` open, decided here at build time: nothing read when the site runs.
+        webpack(config, { webpack }) {
+          config.plugins.push(new webpack.NormalModuleReplacementPlugin(READINESS_REQUEST, toSmokeReadiness));
+          return config;
+        },
+      }
+    : {}),
   // Transpile the shared workspace package (types, enums, business calcs).
   transpilePackages: ['@chantia/shared'],
 

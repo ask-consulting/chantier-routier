@@ -1,10 +1,11 @@
 import { CONSUMPTION_PERIOD_MAX_DAYS, TASK_PATH_SEPARATOR, translated, type IMaterialConsumption, type IWorksiteTask, type MaterialUnit } from '@chantia/shared';
+import { ALL_READY } from '@/shared/config/readiness';
 
 /**
  * What a site used, read on the web (docs/25): its routes come with the back's
  * PR 1 (#371). Until they are served on dev, the card is not shown.
  */
-export const CONSUMPTION_READY = false as boolean;
+export const CONSUMPTION_READY: boolean = ALL_READY || false;
 
 /** `YYYY-MM-DD` moved by whole days, on the calendar alone. */
 export function addDays(day: string, days: number): string {

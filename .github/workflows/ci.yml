@@ -58,6 +58,19 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Every page rendered once on the server, every `*_READY` open: what
+      # vitest cannot see (a function passed from a server page to a client
+      # component, #370). A second build of the web, into its own folder, that
+      # swaps the readiness module at build time — never on Vercel. It starts
+      # from the first build's cache: about a minute. No API here: the script's
+      # stand-in fails the run if a page asks it anything from the server.
+      - name: Smoke — every page rendered on the server
+        run: |
+          mkdir -p apps/web/.next-smoke && cp -r apps/web/.next/cache apps/web/.next-smoke/cache
+          cp apps/web/tsconfig.json apps/web/tsconfig.smoke.json
+          CHANTIA_SMOKE_BUILD=1 NEXT_PUBLIC_API_URL=http://127.0.0.1:4599 pnpm --filter @chantia/web build
+          node scripts/smoke-pages.mjs
+
   # The real repositories against a real Postgres, thrown away with the job:
   # races the unit suite can only simulate (docs/09 §6), every migration applied
   # from an empty database, and no drift between them and schema.prisma.

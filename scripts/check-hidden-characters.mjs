@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.sql', '.prisma', '.yml', '.json'];
 // Dependencies and build output — `out` is a static export (apps/site), ignored by git as the others.
-const SKIPPED = new Set(['node_modules', 'dist', '.next', 'out', '.turbo', '.expo', 'coverage']);
+const SKIPPED = new Set(['node_modules', 'dist', '.next', '.next-smoke', 'out', '.turbo', '.expo', 'coverage']);
 const TRANSLATION_MARKS = new Set([0x200e, 0x200f, 0x061c]);
 
 /** Whether a file holds translations: a JSON file in a `messages` folder. */
