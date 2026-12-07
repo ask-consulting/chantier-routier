@@ -1,15 +1,18 @@
 import { Reflector } from '@nestjs/core';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { describe, expect, it, vi } from 'vitest';
 import { IPurchaseOrder, Permission, PurchaseOrderStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
-import { GetDeliveryNoteHandler, RecordDeliveryHandler } from '../application/delivery.handlers';
-import { GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
+import { GetDeliveriesHandler, GetDeliveryNoteHandler, RecordDeliveryHandler } from '../application/delivery.handlers';
+import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
 import { DeliveryClientIdTakenException, InvalidDeliveryException, NoDeliveryNoteException } from '../domain/delivery.exceptions';
 import { FileStore } from '@src/app/files/domain/file.ports';
 import { DeliveryPort } from '../domain/delivery.port';
 import { PurchaseOrderPort } from '../domain/purchase-order.port';
 import { DeliveryController } from './delivery.controller';
+import { DeliveriesQueryDto } from './delivery.dto';
 
 const order = { id: 'po-1', worksiteId: 'ws-1', status: PurchaseOrderStatus.ORDERED, lines: [{ id: 'l-1' }] } as unknown as IPurchaseOrder;
 
@@ -164,5 +167,25 @@ describe('a delivery sent again under its client key', () => {
     const first = reply();
     await controller(false).record('org-1', 'u-1', 'po-1', sent, first as never);
     expect(first.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('the deliveries of a worksite, one order’s when named', () => {
+  it('hands the order on to the list, and nothing when none is named', async () => {
+    const listForWorksite = vi.fn(async () => []);
+    const handler = new GetDeliveriesHandler({ record: vi.fn(), listForWorksite, noteFileOf: vi.fn(), findByClientId: vi.fn() } as DeliveryPort);
+    await handler.execute(new GetDeliveriesQuery('ws-1', 'po-1'));
+    expect(listForWorksite).toHaveBeenLastCalledWith('ws-1', 'po-1');
+    await handler.execute(new GetDeliveriesQuery('ws-1'));
+    expect(listForWorksite).toHaveBeenLastCalledWith('ws-1', undefined);
+  });
+
+  it('takes a UUID, lower-cased, or nothing — and refuses anything else', async () => {
+    const read = (query: object) => plainToInstance(DeliveriesQueryDto, query);
+    expect(await validate(read({}))).toEqual([]);
+    const upper = read({ purchaseOrderId: 'A1B2C3D4-0000-4000-8000-000000000001' });
+    expect(await validate(upper)).toEqual([]);
+    expect(upper.purchaseOrderId).toBe('a1b2c3d4-0000-4000-8000-000000000001');
+    expect(await validate(read({ purchaseOrderId: 'po-1' }))).toHaveLength(1);
   });
 });

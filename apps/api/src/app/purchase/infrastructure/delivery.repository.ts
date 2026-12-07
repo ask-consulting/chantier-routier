@@ -142,9 +142,9 @@ export class DeliveryRepository implements DeliveryPort {
     return row && { fileId: row.noteFileId, worksiteId: row.worksiteId };
   }
 
-  async listForWorksite(worksiteId: string): Promise<IDelivery[]> {
+  async listForWorksite(worksiteId: string, purchaseOrderId?: string): Promise<IDelivery[]> {
     const rows = await this.prisma.delivery.findMany({
-      where: { worksiteId },
+      where: { worksiteId, ...(purchaseOrderId ? { purchaseOrderId } : {}) },
       include: FULL,
       orderBy: [{ deliveredOn: 'desc' }, { createdAt: 'desc' }],
     });

@@ -9,7 +9,8 @@ export interface DeliveryPort {
   /** The note's photo, if the delivery has one. */
   noteFileOf(deliveryId: string): Promise<{ fileId: string | null; worksiteId: string } | null>;
   /** Newest first. */
-  listForWorksite(worksiteId: string): Promise<IDelivery[]>;
+  /** Latest first; one order's only when named — still within the worksite. */
+  listForWorksite(worksiteId: string, purchaseOrderId?: string): Promise<IDelivery[]>;
 }
 
 export const DELIVERY_PORT = Symbol('DeliveryPort');
