@@ -52,11 +52,16 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
   }
   return (
     <div className="flex flex-col gap-section">
-      <div className="sm:max-w-md">
+      <div className="sm:max-w-3xl">
         <Select
           label={t('task')}
+          // By phase, as the planning reads; the label is what is left of the path, so it fits.
           // Isolated: a Latin label in an Arabic page must not carry the « % » away.
-          options={leaves.map((leaf) => ({ value: leaf.task.id, label: `\u2068${leaf.path}\u2069 · ${leaf.task.progress} %` }))}
+          options={leaves.map((leaf) => ({
+            value: leaf.task.id,
+            group: leaf.phase,
+            label: `\u2068${leaf.within}\u2069 · ${leaf.task.progress} %`,
+          }))}
           value={chosen.task.id}
           onChange={(event) => setTaskId(event.target.value)}
         />

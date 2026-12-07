@@ -8,12 +8,19 @@ export function formatQuantity(value: number, locale: Locale): string {
 }
 
 /** The lines quantities are recorded on: the lowest ones, each with where it sits. */
-export function leafTasks(tasks: readonly IWorksiteTask[], path: readonly string[] = []): { task: IWorksiteTask; path: string }[] {
-  return tasks.flatMap((task) =>
-    task.children.length === 0
-      ? [{ task, path: [...path, task.label].join(' › ') }]
-      : leafTasks(task.children, [...path, task.label]),
-  );
+export function leafTasks(
+  tasks: readonly IWorksiteTask[],
+  path: readonly string[] = [],
+): { task: IWorksiteTask; path: string; phase: string; within: string }[] {
+  return tasks.flatMap((task) => {
+    const here = [...path, task.label];
+    if (task.children.length > 0) {
+      return leafTasks(task.children, here);
+    }
+    // Its phase heads the list it is chosen from; the rest says which one it is.
+    const [phase = task.label, ...rest] = here;
+    return [{ task, path: here.join(' › '), phase, within: rest.length > 0 ? rest.join(' › ') : task.label }];
+  });
 }
 
 /**

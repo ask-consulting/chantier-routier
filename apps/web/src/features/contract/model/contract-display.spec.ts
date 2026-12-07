@@ -20,6 +20,16 @@ describe('contract display', () => {
     ]);
   });
 
+  it('gives each its phase, to list it under, and the rest of its path to name it by (#315)', () => {
+    const lines = leafTasks([node('p', [node('t', [node('s')]), node('alone')]), node('bare')]);
+    expect(lines.map((line) => [line.phase, line.within])).toEqual([
+      ['P', 'T › S'],
+      ['P', 'ALONE'],
+      // A phase with nothing under it is its own line.
+      ['BARE', 'BARE'],
+    ]);
+  });
+
   it('says why, when the API said so in words this screen knows', () => {
     const refused = new ApiError(409, 'x', [{ field: 'f', code: 'form.errors.shareMeasured', message: 'x' }]);
     expect(refusal(refused, () => true)).toBe('shareMeasured');
