@@ -70,6 +70,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       }
       // The photos took their time: the account may have been left, or the check given up meanwhile.
       const ready = find(next.key);
+      // Kept though the cancelled signal stops the send too: a second fence, should that one ever go.
       if (!open()) {
         return 'stop';
       }

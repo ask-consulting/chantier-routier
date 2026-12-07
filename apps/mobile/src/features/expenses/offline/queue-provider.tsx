@@ -71,6 +71,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       }
       // The receipt took its time: the account may have been left, or the
       // expense given up meanwhile. Neither is recorded.
+      // Kept though the cancelled signal stops the send too: a second fence, should that one ever go.
       if (!open()) {
         return 'stop';
       }
