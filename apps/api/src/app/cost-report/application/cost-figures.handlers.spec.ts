@@ -85,4 +85,11 @@ describe('the direction view', () => {
     expect(await new GetFinanceSummariesHandler(port, finances).execute(new GetFinanceSummariesQuery(holding([]), false))).toEqual([]);
     expect(finances.worksitesInProgress).toHaveBeenCalledTimes(1);
   });
+
+  it('skips a worksite gone between the list and its sources, rather than failing', async () => {
+    const finances = money();
+    finances.inputsOf.mockImplementation(async () => new Map([['a', { worksiteId: 'a', totalBudget: 1_000, timesheets: [], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [] }]]));
+    const lines = await new GetFinanceSummariesHandler(port, finances).execute(new GetFinanceSummariesQuery(baseGrant(UserRole.ADMIN, 'all'), false));
+    expect(lines.map((line) => line.worksiteId)).toEqual(['a']);
+  });
 });

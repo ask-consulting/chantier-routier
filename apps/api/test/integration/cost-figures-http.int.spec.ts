@@ -340,6 +340,8 @@ describe('the figures of a worksite, through HTTP', () => {
       // It reads the worksite — so the refusal is the money's, not the scope's.
       expect((await get(token, c.first.id)).statusCode).toBe(200);
       expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
+      // The direction view too: no list, not even an empty one.
+      expect((await app.inject({ method: 'GET', url: '/finances/worksites', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(403);
     });
 
     it('answers a worksite unknown, out of scope, or another company’s with the same 404', async () => {

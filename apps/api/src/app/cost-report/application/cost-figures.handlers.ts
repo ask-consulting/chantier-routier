@@ -119,10 +119,14 @@ export class GetFinanceSummariesHandler implements IQueryHandler<GetFinanceSumma
     const ids = worksites.map((worksite) => worksite.id);
     const today = siteToday(new Date());
     const [inputs, trees] = await Promise.all([this.finances.inputsOf(ids), this.figures.planTrees(ids)]);
-    return worksites.map((worksite) => {
+    // A worksite gone between the two reads has no line: skipped, never a 500.
+    return worksites.flatMap((worksite) => {
+      const sources = inputs.get(worksite.id);
+      if (!sources) {
+        return [];
+      }
       const plan = planFigures(trees.get(worksite.id) ?? [], today);
-      const money = worksiteFinances({ ...inputs.get(worksite.id)!, today, progress: plan.progress, gaps: NO_GAPS });
-      return financeSummary(worksite, money, plan);
+      return [financeSummary(worksite, worksiteFinances({ ...sources, today, progress: plan.progress, gaps: NO_GAPS }), plan)];
     });
   }
 }
