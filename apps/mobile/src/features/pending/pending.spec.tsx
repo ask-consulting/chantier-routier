@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { AccessibilityInfo } from 'react-native';
+import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import type { QueuedTap } from '@/features/attendance/offline/queue';
+import { keepDay, keepQueue as keepTaps } from '@/features/attendance/offline/storage';
 import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
 import type { QueuedExpense } from '@/features/expenses/offline/queue';
 import { keepQueue, readQueue } from '@/features/expenses/offline/storage';
@@ -105,13 +108,15 @@ async function open(locale: string | null = null) {
   return render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
-        <ExpenseQueueProvider>
-          <ControlQueueProvider>
-            <I18nProvider accountLocale={locale} known>
-              <PendingScreen />
-            </I18nProvider>
-          </ControlQueueProvider>
-        </ExpenseQueueProvider>
+        <AttendanceQueueProvider>
+          <ExpenseQueueProvider>
+            <ControlQueueProvider>
+              <I18nProvider accountLocale={locale} known>
+                <PendingScreen />
+              </I18nProvider>
+            </ControlQueueProvider>
+          </ExpenseQueueProvider>
+        </AttendanceQueueProvider>
       </SessionProvider>
     </QueryClientProvider>,
   );
@@ -194,4 +199,61 @@ describe('« Envois en attente » (docs/23)', () => {
     expect(screen.getByText(/^رفض: /)).toBeTruthy();
     expect(screen.getByRole('button', { name: /^تخلَّ عنه: مصروف/ })).toBeTruthy();
   });
+
+  describe('the roll call’s taps (PR 3)', () => {
+    // The roll call's ids are UUIDs (isQueuedTap): its own worksite, named like the other.
+    const SITE = K(20);
+    beforeEach(() => api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('rn7', 'RN7 nord'), worksite(SITE, 'RN7 nord')]));
+    const tap = (more: Partial<QueuedTap> = {}): QueuedTap => ({
+      worksiteId: SITE,
+      date: '2026-12-06',
+      workerId: K(21),
+      present: false,
+      queuedAt: Date.now() - 90_000,
+      attempts: 0,
+      nextTryAt: Date.now(),
+      ...more,
+    });
+    const day = {
+      worksiteId: SITE,
+      date: '2026-12-06',
+      validatedAt: null,
+      validatedBy: null,
+      entries: [{ workerId: K(21), workerName: 'Zied Hammami', qualification: null, present: null, hours: null, taskId: null, tasks: [], corrections: [] }],
+    };
+
+    it('names the worker from the day kept, says a refusal, and gives up only a refused tap — after the person confirms', async () => {
+      await keepDay('u1', day);
+      await keepTaps('u1', [tap({ refused: 'Ce pointage n’est pas modifiable depuis votre compte.' }), tap({ workerId: K(22), attempts: 1, nextTryAt: Date.now() + 60_000 })]);
+      await open();
+
+      expect(await screen.findByText(/Zied Hammami. : absent, dimanche 6 décembre 2026/)).toBeTruthy();
+      expect(screen.getByText(/^Un ouvrier : absent/)).toBeTruthy();
+      expect(screen.getByText('Refus : Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
+      // Still on its way: corrected by tapping again on the roll call, never given up here.
+      expect(screen.getAllByRole('button', { name: /^Abandonner : Pointage/ })).toHaveLength(1);
+
+      await fireEvent.press(screen.getByRole('button', { name: /^Abandonner : Pointage, Zied/ }));
+      await fireEvent.press(screen.getByRole('button', { name: /^Abandonner : Pointage, Zied/ }));
+      await waitFor(() => expect(screen.queryByText(/Zied Hammami/)).toBeNull());
+      expect(screen.getByText(/^Un ouvrier : absent/)).toBeTruthy();
+    });
+
+    it('sends one waiting on its timer now, online only', async () => {
+      api.onPut(new RegExp(`/workers/${K(21)}$`)).reply(200, day);
+      await keepTaps('u1', [tap({ attempts: 1, nextTryAt: Date.now() + 60_000 })]);
+      await open();
+      expect(await screen.findByText(/^Nouvel essai à /)).toBeTruthy();
+      await act(async () => goOffline());
+      await waitFor(() => expect(screen.queryByText('Réessayer maintenant')).toBeNull());
+      expect(screen.getByText('En attente du réseau')).toBeTruthy();
+      await act(async () => goOnline());
+
+      await fireEvent.press(await screen.findByRole('button', { name: /^Réessayer maintenant : Pointage/ }));
+      await waitFor(() => expect(api.history.put).toHaveLength(1));
+      expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ present: false });
+    });
+
+  });
 });
+

@@ -46,7 +46,10 @@ export const fr = {
       note: { one: '{kind}, {day} — {count} photo', other: '{kind}, {day} — {count} photos' },
       noteBare: '{kind}, {day}',
       check: '{task} : {result}',
+      tap: '{worker} : {presence}, {day}',
+      tapSomeone: 'Un ouvrier : {presence}, {day}',
     },
+    presence: { present: 'présent', absent: 'absent' },
     state: {
       waiting: 'En attente du réseau',
       later: 'Nouvel essai à {time}',
