@@ -262,6 +262,23 @@ describe('the quantities of the day, on the phone', () => {
     await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
   });
 
+  it('recorded, its answer lost: sent again under its key, given back (200), off the phone — counted once', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    // As the API does (#306): recorded on the first send, the answer never arrives; the same key and body again, 200 and the same entry.
+    api.onPost(recordUrl('s1')).timeoutOnce().onPost(recordUrl('s1')).reply(200, entry({ id: 'q-first' }));
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await screen.findByText('1 quantité pas encore envoyée')).toBeTruthy();
+    await later();
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]).toEqual(posts()[0]);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+    await later();
+    expect(posts()).toHaveLength(2);
+  });
+
   it('says a key taken by something else, and never sends it again under a new one', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     api.onPost(recordUrl('s1')).reply(409, { message: 'x', errors: [{ field: 'clientId', code: QUANTITY_ERRORS.clientIdTaken, message: 'x' }] });
