@@ -71,7 +71,7 @@ Une ligne de contrôle reste donc à 0 ou 100 d'après son dernier contrôle. La
 
 ## La reprise de l'existant (migration)
 
-- **Une tâche du bas sans quantités et à 100 %** devient « faite » : un évènement `done` daté de son `completed_at`, avec `by_id` nul et `by_label` = « Reprise ».
+- **Une tâche du bas sans quantités et à 100 %** devient « faite » : un évènement `done` daté de son `completed_at`, avec `by_id` et `by_label` nuls. Le contrat expose alors `byLabel: null` (et `doneByLabel: null` avec un `doneAt`), et c'est le client qui l'écrit « Reprise » dans la langue de la personne : jamais un mot en français venu de l'API (relecture du front sur la #396).
 - **Une tâche du bas sans quantités, à 0 %** : rien à faire. Elle est simplement « à faire ».
 - **Une tâche du bas sans quantités, entre 1 et 99 %** garde sa valeur **en lecture seule**. Une colonne `worksite_tasks.requalify boolean NOT NULL DEFAULT false` la marque « à requalifier ». La marque s'efface quand on la rattache à des quantités ou qu'on la coche.
 - **Une tâche mesurable** : rien ne change.

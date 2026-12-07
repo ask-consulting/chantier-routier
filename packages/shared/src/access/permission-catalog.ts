@@ -20,7 +20,7 @@ export interface IPermissionDomain {
 
 export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
   { key: 'worksite', scope: 'worksite', permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE] },
-  { key: 'planning', scope: 'worksite', permissions: [Permission.PROGRESS_RECORD, Permission.CONSUMPTION_RECORD] },
+  { key: 'planning', scope: 'worksite', permissions: [Permission.PROGRESS_RECORD, Permission.PROGRESS_REOPEN, Permission.CONSUMPTION_RECORD] },
   // The company's library of reference plans: one for all its worksites.
   { key: 'planLibrary', scope: 'company', permissions: [Permission.PLAN_READ, Permission.PLAN_MANAGE] },
   {
