@@ -834,6 +834,17 @@ describe('the reception queue', () => {
     expect(sent).toEqual(['a', 'b', 'c']);
   });
 
+  it('a date more than seven days ahead — the clock set back years, a battery run flat — is brought back to now, never thrown away', () => {
+    const now = 10 * 24 * 3600 * 1000;
+    const ahead = now + 3 * 365 * 24 * 3600 * 1000;
+    const { fresh, dropped } = splitByAge([reception({ key: 'far', queuedAt: ahead, nextTryAt: ahead })], now);
+    expect(dropped).toEqual([]);
+    expect(fresh).toEqual([expect.objectContaining({ key: 'far', queuedAt: now, nextTryAt: now })]);
+    expect(nextDue(fresh, now)?.key).toBe('far');
+    // Its seven days count from now: past them, it goes like any other.
+    expect(splitByAge(fresh, now + 7 * 24 * 3600 * 1000 + 1).dropped.map((gone) => gone.key)).toEqual(['far']);
+  });
+
   it('a wait read longer than any wait can be — the clock set back an hour — is over at once', () => {
     expect(nextDue([reception({ key: 'b', attempts: 3, nextTryAt: 3_600_000 + 20_000 })], 20_000)?.key).toBe('b');
   });
