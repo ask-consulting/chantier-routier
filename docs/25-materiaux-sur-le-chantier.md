@@ -1,6 +1,6 @@
 # 25 — Matériaux sur le chantier : la consommation par tâche
 
-Note de conception, **sans code**. Relue par le back pour le contrat, validée par le tech lead avant toute PR. Rédigée le 7 décembre 2026.
+Note de conception, **sans code**. Relue par le back pour le contrat. **Validée par le tech lead le 7 décembre 2026**, ses décisions en §9. Le code mobile attend le contrat du back ; sa migration passe après les clés composites et E1.
 
 ## 1. Le besoin
 
@@ -17,7 +17,7 @@ Il manque **ce qui est consommé, et sur quelle tâche**. Le chef de chantier le
 
 Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **une matière**, **une quantité** dans l'unité de la matière, et **un jour** (jour de Tunis).
 
-- **La matière** vient du catalogue commun ou de celles de l'entreprise (`materialId`). Le téléphone propose d'abord celles **prévues sur la tâche** (`task_materials`), puis les autres matières du catalogue, sous `material:read`.
+- **La matière** vient du catalogue commun ou de celles de l'entreprise (`materialId`). Le téléphone propose d'abord celles **prévues sur la tâche** (`task_materials`), puis les autres, sous `material:read`. Une matière **non prévue** sur la tâche est acceptée si elle est du catalogue commun, ou à l'entreprise et **non archivée** (tech lead).
 - **L'unité** est toujours celle de la matière, et n'est jamais saisie. Il n'y a pas de conversion, comme pour la surconsommation (docs/20 §183).
 - **La quantité** est un nombre strictement positif, avec trois décimales au plus. La borne haute est à fixer par le back (`CONSUMPTION_QUANTITY_MAX`, dans `shared`).
 - **Le jour** est aujourd'hui, ou l'un des 7 jours passés au plus, comme la durée de vie d'une saisie hors réseau. Jamais un jour à venir.
@@ -25,7 +25,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 
 ## 3. Qui peut saisir : un droit nouveau, `consumption:record`
 
-**Proposition** : un droit **par chantier**, `consumption:record`, donné par défaut au **chef de chantier** (`UserRole.FOREMAN`) et au conducteur de travaux, comme `quantity:record`.
+**Décidé** (tech lead) : un droit **par chantier**, `consumption:record`, donné par défaut au **chef de chantier** (`UserRole.FOREMAN`), au **conducteur de travaux** et à l'**admin**.
 
 - **Pourquoi un droit à part** :
   - `delivery:record` dit ce qui **entre** sur le chantier (un magasinier peut l'avoir), alors que la consommation dit ce qui **part dans l'ouvrage** ;
@@ -35,7 +35,6 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 - **Lire** les consommations d'un chantier : `worksite:read`, puisque ce sont des grandeurs physiques, comme l'avancement (docs/20).
 - **Zone commune** : le droit s'ajoute à `Permission`, au catalogue des droits (`permission-catalog.ts`, avec son libellé fr et ar) et aux rôles. Le back porte ce changement ; le front est prévenu, puisque l'écran des profils le liste.
 
-*Question au tech lead* : un droit nouveau, ou `quantity:record` élargi ? Je recommande le droit nouveau, pour la raison ci-dessus.
 
 ## 4. Le contrat proposé (à confirmer par le back)
 
@@ -44,6 +43,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 | `POST /worksites/:id/material-consumptions` | `consumption:record` sur le chantier | Enregistre une consommation. **Idempotente par `clientId`** (UUID du téléphone) : un renvoi après une coupure ne double rien et rend la même ligne. |
 | `GET /worksites/:id/material-consumptions?from=&to=` | `worksite:read` | Les consommations du chantier sur une période (31 jours au plus), les plus récentes d'abord, annulées comprises et marquées comme telles. |
 | `POST /material-consumptions/:id/cancel` | `consumption:record` sur le chantier | Annule une consommation (§5). |
+| `POST /material-consumptions/:id/replace` | `consumption:record` sur le chantier | Corrige : annule l'ancienne et crée la nouvelle **dans une seule transaction**, liées par `replacedById`. Corps : `IRecordConsumption`, idempotent par son `clientId`. |
 
 ```ts
 // packages/shared — à écrire par le back
@@ -79,17 +79,17 @@ interface IMaterialConsumption {
 | `notYours` (403/404) | Chantier ou tâche hors de portée. Même texte que les autres files : « Cette tâche n'existe plus, ou vous n'y avez plus accès. » |
 | `taskHasChildren` (409) | La ligne est devenue parent (comme #332). |
 | `worksiteCompleted` (409) | Chantier terminé. |
-| `materialUnknown` (400) | Matière retirée ou inconnue. |
+| `materialUnknown` (400) | Matière inconnue, ou matière de l'entreprise archivée. |
 | `usedOnOutOfRange` (400) | Jour à venir, ou plus de 7 jours en arrière. |
 | `quantityInvalid` (400) | Hors bornes. |
-| `alreadyCancelled` (409) | Annulation d'une ligne déjà annulée. Pour le téléphone, c'est réussi : rien à refaire. |
+| `alreadyCancelled` (409) | Annulation ou correction d'une ligne déjà annulée ou remplacée. Pour une annulation, le téléphone la tient pour réussie ; pour une correction, c'est un refus en mots (« Cette saisie a déjà été corrigée ou annulée »). |
 
 ## 5. Corriger, annuler
 
 **Rien ne se modifie, tout se trace**, comme les dépenses (« même annulées », docs/22) :
 
-- **Annuler** : `cancelledAt` et `cancelledBy` sont posés, et la ligne reste visible, barrée, dans la liste. Elle sort des totaux. Pas de motif obligatoire au MVP.
-- **Corriger** (mauvaise quantité, mauvaise tâche) : annuler, puis saisir la bonne ligne. Le téléphone le fait **d'un geste** : « Corriger » rouvre la saisie pré-remplie. À l'envoi, il annule l'ancienne et crée la nouvelle, deux écritures dans la même file, dans cet ordre. Le back pourra lier les deux (`replacedById`) si le geste passe par une route unique `POST /material-consumptions/:id/replace` (*question au back* : une route ou deux ?).
+- **Annuler** : `cancelledAt` et `cancelledBy` sont posés : **qui annule et quand** reste tracé (tech lead). La ligne reste visible, barrée, dans la liste, et sort des totaux. Pas de motif obligatoire.
+- **Corriger** (mauvaise quantité, mauvaise tâche) : **une seule route, `replace`, atomique** (tech lead). « Corriger » rouvre la saisie pré-remplie ; l'envoi est **une seule écriture** dans la file. L'ancienne ligne n'est jamais annulée sans que la nouvelle existe, ni l'inverse. Les deux sont liées par `replacedById`.
 - **Qui** : toute personne qui a `consumption:record` sur le chantier, pas seulement l'auteur. Un chef remplacé doit pouvoir corriger son prédécesseur.
 - **Jusqu'à quand** : 7 jours après `usedOn`, comme la saisie. Au-delà, la correction se fait sur le web par qui a `budget:read` (plus tard, hors de cette note).
 - **Un chantier terminé** : plus rien ne s'annule (`worksiteCompleted`).
@@ -119,19 +119,20 @@ Une fois les consommations écrites, le bloc `materials` des grandeurs (docs/20)
 
 ## 8. Découpage proposé
 
-1. **Back, PR 1** : `shared`, avec le droit, `IRecordConsumption`, `IMaterialConsumption` et `CONSUMPTION_ERRORS` ; la migration ; les trois routes ; l'idempotence ; le blocage de la suppression d'une ligne (`taskHasRecords`). Relue par le mobile.
+1. **Back, PR 1**, après les clés composites et E1 : `shared`, avec le droit, `IRecordConsumption`, `IMaterialConsumption` et `CONSUMPTION_ERRORS` ; la migration ; les quatre routes ; l'idempotence ; le blocage de la suppression d'une ligne (`taskHasRecords`). Relue par le mobile.
 2. **Mobile, PR 2** : la file hors réseau, la saisie et la liste du jour, derrière `CONSUMPTION_READY` tant que la PR 1 n'est pas sur dev.
    - Tests :
      - pas de prix gardé (contrôle négatif) ;
      - l'idempotence d'un renvoi ;
      - chaque refus en mots ;
-     - « Corriger », c'est annuler puis créer, dans l'ordre ;
+     - « Corriger » est une seule écriture (`replace`), et un renvoi ne crée rien de plus ;
      - fr et ar.
 3. **Web, plus tard** : la lecture par tâche et la correction au-delà de 7 jours.
 
-## 9. Questions ouvertes (décision provisoire en gras)
+## 9. Décisions (tech lead, 7 décembre 2026)
 
-1. Un droit nouveau ou `quantity:record` élargi ? **Un droit nouveau, `consumption:record`.**
-2. Pour corriger, une route `replace` ou annuler puis créer ? **Annuler puis créer, deux écritures dans la file ; la route `replace` est au choix du back.**
-3. Une matière non prévue sur la tâche : acceptée ? **Oui. C'est justement ce qu'on veut voir (un oubli du planning, ou une perte).**
-4. Un motif d'annulation obligatoire ? **Non, au MVP.**
+1. **Un droit nouveau, `consumption:record`**, donné au chef, au conducteur et à l'admin.
+2. **Corriger = une seule route `replace`, atomique**, plutôt que deux écritures dans la file.
+3. **Une matière non prévue sur la tâche est acceptée** si elle est du catalogue commun, ou à l'entreprise et non archivée. C'est justement ce qu'on veut voir : un oubli du planning, ou une perte.
+4. **Pas de motif d'annulation obligatoire**, mais une trace de qui annule et quand.
+5. **Ordre** : le code mobile attend le contrat du back ; la migration passe après les clés composites et E1.
