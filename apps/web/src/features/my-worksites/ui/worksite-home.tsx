@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ControlResult, Permission, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
@@ -292,6 +292,16 @@ export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
   const [tab, setTab] = useState<Tab>(() =>
     typeof window !== 'undefined' && window.location.hash === '#tasks' ? 'tasks' : 'overview',
   );
+  // A `/#tasks` link followed while already here changes only the hash: no new page, the same state.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === '#tasks') {
+        setTab('tasks');
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const next = worksite.nextSteps[0];
   // The same tone as its card in « Mes chantiers »: one worksite, one colour.

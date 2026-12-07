@@ -208,6 +208,26 @@ describe('TaskTeam', () => {
     expect(mock.history.get.some((request) => request.url === '/payroll/rates')).toBe(false);
   });
 
+  it('lets one with no rate field try — the API decides, and its « rateToSet » is said', async () => {
+    granted.delete(Permission.BUDGET_READ);
+    granted.delete(Permission.PAYROLL_READ);
+    mock.onPost('/worksite-tasks/t/workers').reply(400, { message: 'x', errors: [{ field: 'rate', code: 'form.errors.rateToSet', message: 'x' }] });
+    renderWithProviders(<TaskTeam worksite={worksite} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Affecter à Fondations' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'Slim' });
+    fireEvent.change(within(dialog).getByLabelText('Ouvrier'), { target: { value: 'w2' } });
+
+    expect(within(dialog).queryByLabelText(/Tarif journalier/)).toBeNull();
+    const add = within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+
+    // Not « Indiquez le tarif »: there is no field to type it in.
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Le tarif se fixe par qui lit le budget de ce chantier.');
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ workerId: 'w2', payMode: 'day' });
+  });
+
   it('wants an amount for a lump sum, in millimes once sent', async () => {
     mock.onPost('/worksite-tasks/t/workers').reply(201, {});
     renderWithProviders(<TaskTeam worksite={worksite} />);
