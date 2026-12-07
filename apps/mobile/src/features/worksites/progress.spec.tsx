@@ -320,7 +320,8 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect(checks()).toHaveLength(1));
     await later();
     await waitFor(() => expect(checks()).toHaveLength(2));
-    expect(checks()[1].clientId).toBe(checks()[0].clientId);
+    // The very same check — its time, its words, its key: never another body under the same key.
+    expect(checks()[1]).toEqual(checks()[0]);
     expect(uploads()).toHaveLength(1);
     await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
   });
