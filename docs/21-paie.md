@@ -152,6 +152,55 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
 - **Première étape (lecture seule)** : avances et remboursements d'un ouvrier, report et régularisations valent 0, et `closedAt` vaut `null`, tant que les étapes suivantes ne les apportent pas (ouvrier sur une avance, mois clos). Les forfaits sont payés depuis la deuxième étape (question 3). `pendingLumpSumTasks` compte les tâches au forfait pointées dans le mois et pas encore à 100 %, ainsi que celles qui sont validées mais dont le montant n'est pas connu.
 - Les calculs et la table `payroll_months` arrivent avec l'API du mois.
 
+## Étape E : remboursements (décisions du tech lead, 7 décembre 2026)
+
+Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`. Il précise §3 (« Argent avancé de sa poche ») et la question 9.
+
+**À qui l'entreprise doit de l'argent.**
+- Une dépense `own_pocket` non annulée est due à **celui qui l'a saisie** (`recorded_by_id`) : celui qui saisit la dépense est celui qui l'a payée.
+- Les anciennes dépenses `own_pocket` sans auteur ne sont dues à personne de connu. L'écran les compte à part (`unattributed`), comme les avances d'avant l'étape C.
+- **Solde d'une personne** = ses dépenses `own_pocket` non annulées − ses remboursements non annulés. Il peut devenir négatif si une dépense est annulée après son remboursement : on l'affiche tel quel, sans rien faire d'automatique.
+- Une personne supprimée, ou dont le compte a été désactivé, garde son solde et reste remboursable à la main (`hand`).
+
+**Portée : toute l'entreprise.**
+- Lire demande `payroll:read` sur toute l'entreprise. Rembourser ou annuler demande `payroll:manage` **et** `payroll:read` sur toute l'entreprise, comme la clôture.
+- Il n'y a pas de vue par chantier sous `expense:manage` dans E. Une vue filtrée par chantier pourra venir après.
+- La lecture de son propre solde par l'intéressé (un chef qui veut savoir ce qu'on lui doit) n'est pas dans E. C'est une évolution prévue, pour le mobile.
+
+**Les routes.**
+- `GET /reimbursements/balances` donne les soldes de tous ceux qui ont une dépense `own_pocket`, plus `unattributed`.
+- `GET /reimbursements/balances/:userId` donne le détail d'une personne :
+  - ses dépenses, avec le nom du chantier (`worksiteName`) ;
+  - ses remboursements, annulés compris ;
+  - `since`, la date de la plus ancienne dépense pas encore remboursée.
+- `POST /reimbursements` enregistre un remboursement :
+  - `{ userId, amount, paidOn, via, clientId }` ;
+  - un montant partiel est permis ;
+  - **`via: 'hand' | 'payroll'`**. `hand` vaut pour un règlement en espèces comme pour un virement.
+- `POST /reimbursements/:id/cancel` annule un remboursement, avec un motif obligatoire. **Un remboursement ne se modifie jamais** : il s'annule, puis se ressaisit.
+
+**Les règles.**
+- **Le montant** est un entier strictement positif en millimes, plafonné comme celui des dépenses (`EXPENSE_AMOUNT_MAX`).
+- **La date** `paidOn` n'est jamais dans le futur, à l'heure de Tunis : sinon 400 `paidOnInFuture`.
+- **`userId`** : une personne inconnue, d'une autre entreprise, ou sans dépense `own_pocket` reçoit la **même** réponse, 400 `invalid`. Elle ne dit jamais si la personne existe.
+- **L'idempotence** passe par `clientId`, avec l'empreinte de la requête, comme pour les dépenses. La même clé avec un autre corps donne 409 `clientIdTaken`.
+- **Sous le verrou consultatif de l'entreprise**, le même que la clôture de la paie, se font :
+  - le remboursement : 409 `overOwed` au-delà du dû, si bien que deux remboursements simultanés ne dépassent jamais le dû ensemble ;
+  - l'annulation : 409 `alreadyCancelled` pour un remboursement déjà annulé.
+  Une clôture et un remboursement passent ainsi l'un après l'autre.
+- **`via: 'payroll'`** :
+  - il faut que le compte soit lié à un ouvrier (`app_users.worker_id`), sinon 400 `notAWorker` ;
+  - il faut que le mois de `paidOn` soit encore ouvert, sinon 409 `monthClosed`. Il en va de même pour annuler un remboursement `payroll` d'un mois clos.
+
+**Dans la paie (E2).**
+- Les remboursements `via: 'payroll'` non annulés d'un ouvrier, datés du mois (`paidOn`), alimentent `reimbursements` sur sa ligne. Ils lui donnent une ligne même sans jour, et sont figés à la clôture.
+- Le relevé les liste en `{ id, paidOn, amount }`. Cette forme remplace `{ expenseId, date, amount }`, qui supposait qu'un remboursement était une dépense.
+- **Le filet de D2** : la base recalculée d'un mois clos relit ses remboursements **depuis la table**, et non plus tels qu'ils ont été figés. Si un remboursement passait malgré les refus ci-dessus, il retomberait ainsi en régularisation au lieu de se perdre. Cette règle remplace « tels qu'ils ont été figés, jusqu'à l'étape E » (étape D2).
+
+**Limite connue.** Un remboursement `hand` n'écrit rien dans la caisse du chantier : c'est un règlement tracé, qui sera relié à la caisse plus tard.
+
+**Découpage.** Ce contrat d'abord, puis E1 (la table `expense_reimbursements`, sa migration, les soldes, le remboursement et l'annulation), puis E2 (la paie, le relevé, le filet de D2). La migration de E1 vient après celle des clés composites. La sécurité relit E1 et E2.
+
 ## Questions ouvertes (décisions provisoires)
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
@@ -188,7 +237,7 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
      - **Par différence avec tout ce qui est figé.** Pour chaque ouvrier et chaque mois clos M : `régularisation = base recalculée aujourd'hui(M) − base figée(M) − régularisations de M déjà figées dans les mois clos suivants`. Rien ne se perd, rien ne compte deux fois : une correction arrivée pendant une clôture, ou un jour validé entre la lecture et le verrou, retombe d'elle-même sur le mois suivant.
      - **La base d'un mois** est ce qui lui appartient : brut + forfaits + remboursements − avances. Jamais le report (`carriedOwed`) ni la régularisation, qui en sont dérivés : les compter paierait deux fois la même différence.
      - **Les forfaits restent hors de la régularisation.** Ceux d'un mois clos comptent tels qu'ils ont été figés, des deux côtés. Un forfait dû dans un mois clos mais figé dans aucun (le cas de bord d'une clôture) se paie dans le premier mois ouvert **comme forfait**, à sa date, et se fige dans `payroll_month_lump_sums` à sa clôture : l'unicité (entreprise, ouvrier, tâche) garantit en base qu'il ne se paie qu'une fois.
-     - **Les remboursements** d'un mois clos comptent tels qu'ils ont été figés, jusqu'à l'étape E.
+     - **Les remboursements** d'un mois clos comptent tels qu'ils ont été figés jusqu'à l'étape E, qui les relira depuis leur table (« Étape E », plus bas).
      - **Seulement sur le premier mois ouvert**, celui qui suit le dernier mois clos : les mois ouverts plus loin n'en ont pas, puisqu'on clôt dans l'ordre. Un ouvrier qui n'a qu'une régularisation a sa ligne, même supprimé depuis. Elle peut être négative : ce qui dépasse le net devient un reste dû, jamais un net négatif payé.
      - **Figée avec son mois** : la ligne garde le total (`regularization`) et `payroll_month_regularizations` le détail par mois d'origine, sous le même déclencheur que le reste du mois clos (purge de la démonstration seule). Le relevé les nomme par mois d'origine (`regularizations`).
      - **Calculée avant le verrou**, comme le reste du mois : un mois clos entre-temps donne 409 `notReady`, et rien n'est écrit.

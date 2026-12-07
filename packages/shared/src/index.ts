@@ -84,6 +84,7 @@ export * from './attendance/attendance-month';
 export * from './pay/rates';
 export * from './pay/payroll';
 export * from './interfaces/payroll.interface';
+export * from './interfaces/reimbursement.interface';
 
 // The public demonstration
 export * from './demo/demo';
