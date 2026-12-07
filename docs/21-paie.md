@@ -22,7 +22,7 @@
 | Historique des taux, avec date d'effet, motif et auteur | `worker_rate_changes`, `rateOn` | en place |
 | Taux et mode **figés sur chaque jour pointé** | `timesheets.pay_mode`, `rate` | en place |
 | Coût d'un jour : heures × taux, ou taux journalier au prorata des heures sur `HOURS_PER_DAY` (8) ; 0 pour un jour à la tâche | `dayCost` | en place |
-| **Montant du mois d'un ouvrier sur un chantier**, et nombre de jours payés à la tâche, hors total | `monthPay`, route `GET /worksites/:id/workers/:id/attendance` (#189), écrans web (#209) et mobile (#190) | en place, sous `budget:read` sur le chantier |
+| **Montant du mois d'un ouvrier sur un chantier**, et nombre de jours payés à la tâche, hors total | `monthPay`, route `GET /worksites/:id/workers/:id/attendance` (#189), écrans web (#209) et mobile (#190) | en place, sous `payroll:read` sur toute l'entreprise (`budget:read` seul ne le montre plus) ; chaque jour porte ses heures et ses heures au-delà de la journée normale |
 | Pointage validé, et corrections tracées avec leur motif | `timesheets.validated_at`, `timesheet_corrections` | en place |
 | Dépense `advance` (avance sur paie), et `paid_from: own_pocket` (payé de sa poche) | `expenses` | saisies, **sans effet sur la paie** (#203) |
 | Lien entre un compte et un ouvrier | `app_users.worker_id` | en place |

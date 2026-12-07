@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ExternalRole, PayMode, UserRole } from '@chantia/shared';
+import { ExternalRole, PayMode, Permission, UserRole } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorkerAttendanceMonthHandler } from '../../src/app/attendance/application/attendance.handlers';
 import { ATTENDANCE_PORT } from '../../src/app/attendance/domain/ports/attendance.port';
@@ -123,6 +123,23 @@ describe('a worker’s month on a worksite, through HTTP', () => {
     return token;
   }
 
+  /** Adds to a staff account a profile of the permissions given: on the whole company, or on the worksites given. */
+  async function plus(organizationId: string, token: string, permissions: Permission[], worksiteIds: 'all' | string[]) {
+    const userId = (jwt.decode(token) as { sub: string }).sub;
+    const profile = await h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+    await h.base.userAccess.create({
+      data: {
+        organizationId,
+        userId,
+        profileId: profile.id,
+        allWorksites: worksiteIds === 'all',
+        worksites: { create: (worksiteIds === 'all' ? [] : worksiteIds).map((worksiteId) => ({ organizationId, worksiteId })) },
+      },
+    });
+    h.access.changed();
+    return token;
+  }
+
   /** A company: two worksites; Hedi on the first, paid by the day; Karim only ever on the second. */
   async function aCompany() {
     const { organizationId } = await h.company([{ role: UserRole.ADMIN }]);
@@ -171,43 +188,75 @@ describe('a worker’s month on a worksite, through HTTP', () => {
       workerName: 'Hedi Jaziri',
       qualification: 'Manœuvre',
       worksiteId: c.first.id,
+      // Put on the worksite today, first pointed there on 30 November: the earlier.
+      onWorksiteFrom: '2026-11-30',
       month: '2026-12',
       days: [
-        { date: '2026-12-01', present: true, task: { id: c.task.id, label: 'Couche de base' }, validated: true },
-        { date: '2026-12-02', present: false, task: null, validated: true },
-        { date: '2026-12-03', present: true, task: null, validated: false },
+        { date: '2026-12-01', present: true, task: { id: c.task.id, label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
+        { date: '2026-12-02', present: false, task: null, validated: true, hours: 0, extraHours: 0 },
+        { date: '2026-12-03', present: true, task: null, validated: false, hours: 4, extraHours: 0 },
       ],
     });
     expect(read.body).not.toMatch(/pay|rate|60000/);
 
     // The month before, on its own.
     expect((await get(foreman, monthOf(c, '2026-11'))).json().days).toEqual([
-      { date: '2026-11-30', present: true, task: null, validated: true },
+      { date: '2026-11-30', present: true, task: null, validated: true, hours: 8, extraHours: 0 },
     ]);
   });
 
-  it('gives the amounts, computed at the frozen rates, to who sees pay on the worksite', async () => {
+  it('dates the first day on the worksite: the day put on it or on one of its tasks, on the site’s clock, if never pointed', async () => {
     const c = await aCompany();
-    const manager = await staff(c.organizationId, UserRole.SITE_MANAGER, [c.first.id]);
+    const foreman = await staff(c.organizationId, UserRole.FOREMAN, [c.first.id]);
+    const worker = (name: string) => h.base.worker.create({ data: { organizationId: c.organizationId, name, qualification: null } });
+    const [put, tasked] = [await worker('Sami Trabelsi'), await worker('Nabil Gharbi')];
+    // 23:30 in UTC on the 3rd is already the 4th in Tunis.
+    await h.base.worksiteWorker.create({
+      data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: put.id, payMode: PayMode.DAY, rate: 50_000n, createdAt: new Date('2026-12-03T23:30:00Z') },
+    });
+    await h.base.taskWorker.create({
+      data: { organizationId: c.organizationId, worksiteTaskId: c.task.id, workerId: tasked.id, payMode: PayMode.DAY, rate: 50_000n, createdAt: new Date('2026-12-05T08:00:00Z') },
+    });
 
-    const read = await get(manager, monthOf(c));
+    const putOn = await get(foreman, `/worksites/${c.first.id}/workers/${put.id}/attendance?month=2026-12`);
+    expect(putOn.json()).toMatchObject({ onWorksiteFrom: '2026-12-04', days: [] });
+    const onTask = await get(foreman, `/worksites/${c.first.id}/workers/${tasked.id}/attendance?month=2026-12`);
+    expect(onTask.statusCode).toBe(200);
+    expect(onTask.json().onWorksiteFrom).toBe('2026-12-05');
+    // Karim, put on the second worksite today, was pointed there on 1 December: the earlier.
+    const elsewhere = await get(await staff(c.organizationId, UserRole.FOREMAN, [c.second.id]), `/worksites/${c.second.id}/workers/${c.karim.id}/attendance?month=2026-12`);
+    expect(elsewhere.json().onWorksiteFrom).toBe('2026-12-01');
+  });
+
+  it('gives the amounts, computed at the frozen rates, to who reads the pay of the whole company', async () => {
+    const c = await aCompany();
+    const office = await plus(c.organizationId, await staff(c.organizationId, UserRole.FOREMAN, [c.first.id]), [Permission.PAYROLL_READ], 'all');
+
+    const read = await get(office, monthOf(c));
     expect(read.statusCode).toBe(200);
     expect(read.json().pay).toEqual({ total: 60_000 + 30_000, daysByTask: 0 });
   });
 
-  it('gives no amount to who sees pay on another worksite only', async () => {
+  it('gives no amount for the worksite’s budget alone: the pay is the payroll’s right', async () => {
     const c = await aCompany();
-    // Foreman here; project manager — budget:read — on the second worksite alone.
-    const both = await staff(c.organizationId, UserRole.FOREMAN, [c.first.id], null, [{ role: UserRole.SITE_MANAGER, worksiteIds: [c.second.id] }]);
+    // The site manager's profile holds budget:read here, and not payroll:read.
+    const manager = await staff(c.organizationId, UserRole.SITE_MANAGER, [c.first.id]);
 
-    const here = await get(both, monthOf(c));
-    expect(here.statusCode).toBe(200);
-    expect(here.json().days).toHaveLength(3);
-    expect(here.json()).not.toHaveProperty('pay');
-    expect(here.body).not.toMatch(/pay|60000/);
-    // On the second worksite, where the profile holds budget:read, the amounts are there.
-    const there = await get(both, `/worksites/${c.second.id}/workers/${c.karim.id}/attendance?month=2026-12`);
-    expect(there.json().pay).toEqual({ total: 50_000, daysByTask: 0 });
+    const read = await get(manager, monthOf(c));
+    expect(read.statusCode).toBe(200);
+    expect(read.json().days).toHaveLength(3);
+    expect(read.json()).not.toHaveProperty('pay');
+    expect(read.body).not.toMatch(/pay|60000/);
+  });
+
+  it('gives no amount for the payroll’s right held on some worksites only, even this one', async () => {
+    const c = await aCompany();
+    // A grant drops a company privilege held on a list (COMPANY_PRIVILEGES): the route sees no pay right at all.
+    const both = await plus(c.organizationId, await staff(c.organizationId, UserRole.FOREMAN, [c.first.id]), [Permission.PAYROLL_READ], [c.first.id, c.second.id]);
+
+    const read = await get(both, monthOf(c));
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).not.toHaveProperty('pay');
   });
 
   it('answers a deleted worker as an unknown one', async () => {

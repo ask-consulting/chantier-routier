@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DatedRate, IAttendanceCorrection, isoDay, PayMode, RateChangeScope } from '@chantia/shared';
+import { DatedRate, IAttendanceCorrection, isoDay, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
 import { toDatedRates } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
@@ -162,9 +162,24 @@ export class AttendanceRepository implements AttendancePort {
           { timesheets: { some: { worksiteId } } },
         ],
       },
-      select: { id: true, name: true, qualification: true },
+      select: {
+        id: true,
+        name: true,
+        qualification: true,
+        worksiteWorkers: { where: { worksiteId }, select: { createdAt: true } },
+        taskWorkers: { where: { task: { worksiteId } }, select: { createdAt: true }, orderBy: { createdAt: 'asc' }, take: 1 },
+        timesheets: { where: { worksiteId }, select: { date: true }, orderBy: { date: 'asc' }, take: 1 },
+      },
     });
-    return worker ? { workerId: worker.id, workerName: worker.name, qualification: worker.qualification } : null;
+    if (!worker) {
+      return null;
+    }
+    // No arrival date is kept: the earliest of the day put on the worksite or on one of its tasks (on its clock) and the first day pointed there.
+    const known = [
+      ...[...worker.worksiteWorkers, ...worker.taskWorkers].map((link) => siteToday(link.createdAt)),
+      ...worker.timesheets.map((row) => isoDay(row.date)),
+    ].sort();
+    return { workerId: worker.id, workerName: worker.name, qualification: worker.qualification, onWorksiteFrom: known[0] ?? null };
   }
 
   async findWorkerDays(worksiteId: string, workerId: string, first: string, last: string): Promise<WorkerDayRow[]> {
