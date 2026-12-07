@@ -27,12 +27,13 @@ export class GetPayrollMonthHandler implements IQueryHandler<GetPayrollMonthQuer
 
   async execute({ month, now }: GetPayrollMonthQuery): Promise<IPayrollMonth> {
     const { first, last } = boundsOf(month, now);
-    const [days, lumps, unassignedAdvances] = await Promise.all([
+    const [days, lumps, given, unassignedAdvances] = await Promise.all([
       this.payroll.presentDays(first, last),
       this.payroll.lumpSumsDue(first, last),
+      this.payroll.advancesGiven(first, last),
       this.payroll.unassignedAdvances(first, last),
     ]);
-    return { month, closedAt: null, closedByLabel: null, lines: payrollLines(days, lumps), unassignedAdvances };
+    return { month, closedAt: null, closedByLabel: null, lines: payrollLines(days, lumps, given), unassignedAdvances };
   }
 }
 
@@ -44,15 +45,19 @@ export class GetPayStatementQuery {
   ) {}
 }
 
-/** A worker's month, line by line (docs/21). 404 for a worker with no day nor lump sum in it, or of another company. */
+/** A worker's month, line by line (docs/21). 404 for a worker with no day, lump sum nor advance in it, or of another company. */
 @QueryHandler(GetPayStatementQuery)
 export class GetPayStatementHandler implements IQueryHandler<GetPayStatementQuery> {
   constructor(@Inject(PAYROLL_PORT) private readonly payroll: PayrollPort) {}
 
   async execute({ month, workerId, now }: GetPayStatementQuery): Promise<IPayStatement> {
     const { first, last } = boundsOf(month, now);
-    const [days, lumps] = await Promise.all([this.payroll.presentDays(first, last, workerId), this.payroll.lumpSumsDue(first, last, workerId)]);
-    const [line] = payrollLines(days, lumps);
+    const [days, lumps, given] = await Promise.all([
+      this.payroll.presentDays(first, last, workerId),
+      this.payroll.lumpSumsDue(first, last, workerId),
+      this.payroll.advancesGiven(first, last, workerId),
+    ]);
+    const [line] = payrollLines(days, lumps, given);
     if (!line) {
       throw new NoPayStatementException();
     }
@@ -63,7 +68,7 @@ export class GetPayStatementHandler implements IQueryHandler<GetPayStatementQuer
       closedAt: null,
       lines: statementLines(days),
       lumpSums: statementLumpSums(lumps),
-      advances: [],
+      advances: given.map(({ expenseId, date, amount, givenByLabel }) => ({ expenseId, date, amount, givenByLabel })),
       reimbursements: [],
       regularizations: [],
       carriedOwed: line.carriedOwed,

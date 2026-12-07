@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
-import { grantAllows, IExpense, IExpenseReceipt, Permission } from '@chantia/shared';
+import { grantAllows, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -13,10 +13,12 @@ import {
   InvalidExpenseException,
 } from '../domain/expense.exceptions';
 import { EXPENSE_PORT, ExpensePort } from '../domain/expense.port';
+import { WORKER_REFUSED } from '../domain/expense';
 import {
   CancelExpenseCommand,
   GetExpenseReceiptQuery,
   GetExpensesQuery,
+  GetExpenseWorkersQuery,
   GetMyExpensesQuery,
   RecordExpenseCommand,
 } from './expense.messages';
@@ -50,6 +52,10 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     if (replay) {
       return replay;
     }
+    // The body's own rules first, then what the database holds: no answer about
+    // one row may depend on another — the worker last of all.
+    const recordedBy = await namedAuthor(this.accounts, userId);
+    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedBy, data });
     if (data.taskId && !(await this.expenses.taskOnWorksite(data.taskId, worksiteId))) {
       throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
     }
@@ -64,8 +70,11 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
         throw new InvalidExpenseException('receiptFileId', 'A receipt is a photo or a PDF');
       }
     }
-    const recordedBy = await namedAuthor(this.accounts, userId);
-    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedBy, data });
+    // Only one ever on this worksite: any other id — another company's, one never here,
+    // none at all — the same refusal, so that it tells nothing of who exists.
+    if (expense.workerId && !(await this.expenses.workerOnWorksite(expense.workerId, worksiteId))) {
+      throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+    }
     try {
       return { expense: await this.expenses.record(expense), replayed: false };
     } catch (error) {
@@ -133,6 +142,16 @@ export class GetExpensesHandler implements IQueryHandler<GetExpensesQuery> {
 
   execute({ worksiteId }: GetExpensesQuery): Promise<IExpense[]> {
     return this.expenses.listForWorksite(worksiteId);
+  }
+}
+
+/** The picker of an advance: names only — who records an expense does not read the workers' files. */
+@QueryHandler(GetExpenseWorkersQuery)
+export class GetExpenseWorkersHandler implements IQueryHandler<GetExpenseWorkersQuery> {
+  constructor(@Inject(EXPENSE_PORT) private readonly expenses: ExpensePort) {}
+
+  execute({ worksiteId }: GetExpenseWorkersQuery): Promise<IExpenseWorker[]> {
+    return this.expenses.teamOf(worksiteId);
   }
 }
 

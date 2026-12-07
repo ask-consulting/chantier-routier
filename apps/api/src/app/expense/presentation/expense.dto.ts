@@ -61,6 +61,15 @@ export class RecordExpenseDto implements ICreateExpense {
   @IsUuid()
   @IsOptional()
   receiptFileId?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    format: 'uuid',
+    description: 'On an advance only: the worker who receives it, one ever on this worksite (`GET …/expenses/workers`)',
+  })
+  @IsUuid()
+  @IsOptional()
+  workerId?: string | null;
 }
 
 export class CancelExpenseDto implements ICancelExpense {

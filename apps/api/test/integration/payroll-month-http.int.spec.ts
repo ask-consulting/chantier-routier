@@ -182,6 +182,34 @@ describe('the month’s pay, through HTTP', () => {
     expect(statement.lumpSums.map((lump) => [lump.taskLabel, lump.amount])).toEqual([['Bordures', 300_000]]);
   });
 
+  it('takes each worker’s advances of the month off their net — cancelled ones, other months and those with no worker apart', async () => {
+    const c = await aCompany();
+    const nour = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Nour' } });
+    await c.day('2026-11-03');
+    const advance = (workerId: string | null, date: string, amount: bigint, extra: object = {}) =>
+      h.base.expense.create({
+        data: { organizationId: c.organizationId, worksiteId: c.site.id, type: 'advance', amount, date: new Date(`${date}T00:00:00Z`), paidFrom: 'worksite_cash', workerId, recordedByLabel: 'Karim', ...extra },
+      });
+    await advance(c.worker.id, '2026-11-01', 10_000n);
+    await advance(c.worker.id, '2026-11-30', 50_000n);
+    await advance(c.worker.id, '2026-11-15', 99_000n, { cancelledAt: new Date() });
+    await advance(c.worker.id, '2026-12-01', 77_000n);
+    await advance(c.worker.id, '2026-10-31', 66_000n);
+    await advance(nour.id, '2026-11-10', 25_000n);
+    await advance(null, '2026-11-12', 30_000n);
+
+    const month = (await get(c.pay, '/payroll/2026-11')).json() as IPayrollMonth;
+    expect(month.unassignedAdvances).toBe(30_000);
+    expect(month.lines.map(({ workerName, gross, advances, net, owedNext }) => ({ workerName, gross, advances, net, owedNext }))).toEqual([
+      // Given an advance, no day in the month: a line all the same.
+      { workerName: 'Nour', gross: 0, advances: 25_000, net: 0, owedNext: 25_000 },
+      // 1 and 30 November, as days of the calendar; neither the cancelled one nor those of October and December.
+      { workerName: 'Zied', gross: 40_000, advances: 60_000, net: 0, owedNext: 20_000 },
+    ]);
+    const statement = (await get(c.pay, `/payroll/2026-11/workers/${nour.id}`)).json() as IPayStatement;
+    expect(statement.advances).toEqual([{ expenseId: expect.any(String), date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim' }]);
+  });
+
   it('refuses a month malformed or not begun: 400 invalidMonth', async () => {
     const c = await aCompany();
     for (const month of ['2026-13', '2999-01']) {
