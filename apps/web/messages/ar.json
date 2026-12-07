@@ -563,7 +563,13 @@
     "priceToSet": "السوم للتعمير",
     "moneyLaterHint": "الماكينة تتسجّل كيف شريتها والسوم للتعمير: اللي يتصرّف في الميزانية يكمّل طريقة الشراء والأسوام.",
     "alreadyAssigned": "الماكينة هاذي مخصّصة لـ{worksite} من {from} حتى {to}. اختار أيّامات أخرين ولا بدّل التخصيص هذاكا.",
-    "alreadyAssignedElsewhere": "الماكينة هاذي مخصّصة لحضيرة أخرى من {from} حتى {to}. اختار أيّامات أخرين."
+    "alreadyAssignedElsewhere": "الماكينة هاذي مخصّصة لحضيرة أخرى من {from} حتى {to}. اختار أيّامات أخرين.",
+    "assignmentPages": "صفحات التعيينات",
+    "previousPage": "اللي قبل",
+    "nextPage": "اللي بعد",
+    "pageOf": "صفحة {page} من {pages}",
+    "notFound": "الماكينة هاذي ما عادش موجودة ولا موش من الأسطول متاعك.",
+    "machineLoadError": "ما نجّمناش نقراو الماكينة. عاود جرّب."
   },
   "acquisitionMethod": {
     "cash_purchase": "شراء نقدي",

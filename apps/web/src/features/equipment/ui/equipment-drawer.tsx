@@ -7,7 +7,7 @@ import type {
   IEquipment,
   IEquipmentCategory,
 } from '@chantia/shared';
-import { Alert, Button, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, Card, CardBody, Drawer, Field, Select, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useEquipmentCatalog } from '../api/equipment.queries';
@@ -70,11 +70,14 @@ function EquipmentForm({
   equipment,
   onClose,
   catalog,
+  inline = false,
 }: {
   open: boolean;
   equipment: IEquipment | null;
   onClose: () => void;
   catalog: readonly IEquipmentCategory[];
+  /** On the machine's page: in a card, and it stays after saving. */
+  inline?: boolean;
 }) {
   const t = useTranslations('equipment');
   const tMethod = useTranslations('acquisitionMethod');
@@ -100,14 +103,7 @@ function EquipmentForm({
 
   const money = { type: 'number', inputMode: 'decimal' as const, min: '0', step: '0.001' };
 
-  return (
-    <Drawer
-      open={open}
-      title={form.isEditing ? t('editTitle') : t('createTitle')}
-      closeLabel={t('close')}
-      onClose={close}
-      busy={form.pending}
-      footer={
+  const footer = (
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={form.pending}>
             {t('cancel')}
@@ -122,13 +118,14 @@ function EquipmentForm({
             {t('save')}
           </Button>
         </div>
-      }
-    >
+  );
+  const body = (
       <form
         id="equipment-form"
         onSubmit={(event) => {
           void form.submit(event).then((succeeded) => {
-            if (succeeded) {
+            // On the page, the saved values stay in the boxes: nothing to close.
+            if (succeeded && !inline) {
               close();
             }
           });
@@ -343,6 +340,42 @@ function EquipmentForm({
           <Field label={t('notes')} maxLength={2000} {...bound('notes')} />
         </fieldset>
       </form>
+  );
+
+  if (inline) {
+    return (
+      <Card>
+        <CardBody className="flex flex-col gap-section">
+          {body}
+          {footer}
+        </CardBody>
+      </Card>
+    );
+  }
+  return (
+    <Drawer
+      open={open}
+      title={form.isEditing ? t('editTitle') : t('createTitle')}
+      closeLabel={t('close')}
+      onClose={close}
+      busy={form.pending}
+      footer={footer}
+    >
+      {body}
     </Drawer>
   );
+}
+
+/** A machine's form on its page: it waits for the catalog, as the drawer does. */
+export function EquipmentEditor({ equipment }: { equipment: IEquipment }) {
+  const t = useTranslations('equipment');
+  const catalog = useEquipmentCatalog();
+  if (catalog.isError) {
+    return <Alert tone="danger">{t('catalogError')}</Alert>;
+  }
+  if (!catalog.data) {
+    return <Skeleton className="h-64" />;
+  }
+  // Remounted on each new version, so the boxes start from what was saved.
+  return <EquipmentForm key={equipment.updatedAt ?? equipment.id} open equipment={equipment} onClose={() => {}} catalog={catalog.data} inline />;
 }

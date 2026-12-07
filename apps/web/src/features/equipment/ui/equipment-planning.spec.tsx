@@ -10,7 +10,7 @@ import {
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { AssignmentsDrawer, type WorksitePickerProps } from './assignments-drawer';
+import { EquipmentPlanning, type WorksitePickerProps } from './equipment-planning';
 
 /**
  * One machine's planning.
@@ -109,7 +109,7 @@ function change(label: string, value: string): void {
 
 function open(equipment: IEquipment = roller) {
   return renderWithProviders(
-    <AssignmentsDrawer equipment={equipment} onClose={() => {}} WorksitePicker={StubWorksitePicker} />,
+    <EquipmentPlanning equipment={equipment} WorksitePicker={StubWorksitePicker} />,
   );
 }
 
@@ -139,7 +139,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('AssignmentsDrawer, the planning', () => {
+describe('EquipmentPlanning, the planning', () => {
   it('lists where the machine is booked, with the days and the cost', async () => {
     open();
 
@@ -171,7 +171,7 @@ describe('AssignmentsDrawer, the planning', () => {
   });
 });
 
-describe('AssignmentsDrawer, booking', () => {
+describe('EquipmentPlanning, booking', () => {
   it('books the machine and previews what it will cost the worksite', async () => {
     open();
     await screen.findByText('RN1 · Réfection RN1');
@@ -271,7 +271,7 @@ describe('AssignmentsDrawer, booking', () => {
   });
 });
 
-describe('AssignmentsDrawer, moving and cancelling', () => {
+describe('EquipmentPlanning, moving and cancelling', () => {
   it('moves an assignment through PATCH, prefilled, priced at its own agreed rate', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: /Modifier l’affectation à RN1/ }));
@@ -299,15 +299,22 @@ describe('AssignmentsDrawer, moving and cancelling', () => {
     });
   });
 
-  it('stays closed, and asks for nothing, without a machine', () => {
-    renderWithProviders(<AssignmentsDrawer equipment={null} onClose={() => {}} />);
-
-    expect([...document.querySelectorAll('dialog')].every((dialog) => !dialog.open)).toBe(true);
-    expect(mock.history.get).toHaveLength(0);
+  it('reads the planning a page at a time, and goes to the next', async () => {
+    mock.reset();
+    mock.onGet(/\/equipment-assignments/).reply((config) => {
+      const page = Number(new URL(String(config.url), 'http://x').searchParams.get('page'));
+      return [200, { items: [], total: 45, page, limit: 20 }];
+    });
+    open();
+    expect(await screen.findByText('Page 1 sur 3')).toBeTruthy();
+    expect(String(mock.history.get[0]?.url)).toMatch(/page=1&limit=20/);
+    fireEvent.click(screen.getByRole('button', { name: 'Suivantes' }));
+    expect(await screen.findByText('Page 2 sur 3')).toBeTruthy();
+    expect(String(mock.history.get.at(-1)?.url)).toMatch(/page=2&limit=20/);
   });
 });
 
-describe('AssignmentsDrawer, what already happened', () => {
+describe('EquipmentPlanning, what already happened', () => {
   /** A site manager: may book, may not rewrite history. */
   function asSiteManager(): void {
     granted = new Set(
