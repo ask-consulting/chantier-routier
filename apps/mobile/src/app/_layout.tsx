@@ -11,6 +11,7 @@ import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-pro
 import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
 import { JournalQueueProvider } from '@/features/journal/offline/queue-provider';
+import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
 import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
 import { DroppedNotesBanner } from '@/features/journal/ui/dropped-banner';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
@@ -67,11 +68,13 @@ export default function RootLayout() {
             <DeliveryQueueProvider>
               <ExpenseQueueProvider>
                 <JournalQueueProvider>
-                  <ControlQueueProvider>
-                    <Speaking>
-                      <Screens />
-                    </Speaking>
-                  </ControlQueueProvider>
+                  <QuantityQueueProvider>
+                    <ControlQueueProvider>
+                      <Speaking>
+                        <Screens />
+                      </Speaking>
+                    </ControlQueueProvider>
+                  </QuantityQueueProvider>
                 </JournalQueueProvider>
               </ExpenseQueueProvider>
             </DeliveryQueueProvider>
