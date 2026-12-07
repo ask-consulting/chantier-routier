@@ -402,7 +402,7 @@ describe('the figures of a worksite, through HTTP', () => {
 
     it('refuses the lines without budget:read, and a budget without budget:manage — 403; another company’s task, 404', async () => {
       const c = await aCompany();
-      expect((await get(c.planner, c.first.id, 'finances/tasks')).statusCode).toBe(403);
+      expect((await get(c.reader, c.first.id, 'finances/tasks')).statusCode).toBe(403);
       expect((await put(c.treasurer, c.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(403);
       const theirs = await aCompany();
       expect((await put(c.admin, theirs.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(404);
