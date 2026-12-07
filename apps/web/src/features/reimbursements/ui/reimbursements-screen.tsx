@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IReimbursement } from '@chantia/shared';
+import { ApiError } from '@/shared/api/http-client';
 import { Alert, Badge, Button, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useBalance, useBalances } from '../api/reimbursements.queries';
-import { isolate } from '../model/reimbursements';
+import { isolate, REIMBURSE_VIA_PAYROLL_READY } from '../model/reimbursements';
 import { CancelDialog } from './cancel-dialog';
 import { RecordDialog } from './record-dialog';
 
@@ -134,7 +135,12 @@ function Person({ userId, onBack }: { userId: string; onBack: () => void }) {
     return (
       <div className="flex flex-col gap-3">
         {back}
-        <Alert tone="danger">{t('loadError')}</Alert>
+        {/* One answer for never owed, unknown or of another company: nothing to pay back here. */}
+        {detail.error instanceof ApiError && detail.error.status === 404 ? (
+          <Alert tone="info">{t('personGone')}</Alert>
+        ) : (
+          <Alert tone="danger">{t('loadError')}</Alert>
+        )}
       </div>
     );
   }
@@ -154,31 +160,35 @@ function Person({ userId, onBack }: { userId: string; onBack: () => void }) {
         {t('owedLine')} <Owed value={person.owed} />
         {person.since && <span className="text-fg-muted"> — {t('owedSince', { date: formatDate(person.since, locale) })}</span>}
       </p>
-      {!person.workerId && <p className="text-sm text-fg-muted">{t('notAWorkerHint')}</p>}
+      {REIMBURSE_VIA_PAYROLL_READY && !person.workerId && <p className="text-sm text-fg-muted">{t('notAWorkerHint')}</p>}
       <section className="flex flex-col gap-2" aria-labelledby="own-pocket">
         <h4 id="own-pocket" className="font-semibold">
           {t('expenses')}
         </h4>
-        <Table>
-          <THead>
-            <tr>
-              <TH>{t('spentOn')}</TH>
-              <TH>{t('worksite')}</TH>
-              <TH>{t('label')}</TH>
-              <TH className="text-end">{t('amount')}</TH>
-            </tr>
-          </THead>
-          <tbody>
-            {person.expenses.map((expense) => (
-              <TRow key={expense.id}>
-                <TD>{formatDate(expense.spentOn, locale)}</TD>
-                <TD>{expense.worksiteName ?? '—'}</TD>
-                <TD>{expense.label ?? '—'}</TD>
-                <TD className="text-end tabular-nums">{formatAmount(expense.amount, locale, 3)}</TD>
-              </TRow>
-            ))}
-          </tbody>
-        </Table>
+        {person.expenses.length === 0 ? (
+          <p className="text-sm text-fg-muted">{t('noExpenses')}</p>
+        ) : (
+          <Table>
+            <THead>
+              <tr>
+                <TH>{t('spentOn')}</TH>
+                <TH>{t('worksite')}</TH>
+                <TH>{t('label')}</TH>
+                <TH className="text-end">{t('amount')}</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {person.expenses.map((expense) => (
+                <TRow key={expense.id}>
+                  <TD>{formatDate(expense.spentOn, locale)}</TD>
+                  <TD>{expense.worksiteName ?? '—'}</TD>
+                  <TD>{expense.label ?? '—'}</TD>
+                  <TD className="text-end tabular-nums">{formatAmount(expense.amount, locale, 3)}</TD>
+                </TRow>
+              ))}
+            </tbody>
+          </Table>
+        )}
       </section>
       <section className="flex flex-col gap-2" aria-labelledby="paid-back">
         <h4 id="paid-back" className="font-semibold">

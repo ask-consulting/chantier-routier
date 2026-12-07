@@ -213,6 +213,13 @@ describe('the queue', () => {
     expect(outcomeOf(new NetworkError(false))).toEqual({ kind: 'retry' });
   });
 
+  it('takes « already cancelled » as done for a cancel only — a replace finding its line gone is refused', () => {
+    const already = new ApiError(409, 'x', [{ field: 'id', code: CONSUMPTION_ERRORS.alreadyCancelled, message: 'x' }]);
+    expect(outcomeOf(already, { cancels: 'l1' })).toEqual({ kind: 'done' });
+    expect(outcomeOf(already, {})).toEqual({ kind: 'refused', reason: 'alreadyCancelled' });
+    expect(outcomeOf(new ApiError(400, 'x', [{ field: 'id', code: CONSUMPTION_ERRORS.usedOnOutOfRange, message: 'x' }]), { cancels: 'l1' })).toEqual({ kind: 'refused', reason: 'usedOnOutOfRange' });
+  });
+
   it('reads back only what this app writes: a refusal as a known key, no field more', async () => {
     const kept: QueuedConsumption = { ...fresh(KEY), queuedAt: Date.now(), attempts: 0, nextTryAt: Date.now() };
     expect(isQueuedConsumption(kept)).toBe(true);
@@ -220,6 +227,10 @@ describe('the queue', () => {
     expect(isQueuedConsumption({ ...kept, refused: 'Cette matière n’existe plus.' })).toBe(false);
     expect(isQueuedConsumption({ ...kept, unitPrice: 42_000 })).toBe(false);
     expect(isQueuedConsumption({ ...kept, quantity: 0 })).toBe(false);
+    expect(isQueuedConsumption({ ...kept, cancels: 'l1' })).toBe(true);
+    expect(isQueuedConsumption({ ...kept, replaces: 'l1' })).toBe(true);
+    expect(isQueuedConsumption({ ...kept, cancels: 'l1', replaces: 'l2' })).toBe(false);
+    expect(isQueuedConsumption({ ...kept, cancels: '../l1' })).toBe(false);
     await keepQueue('u1', [kept, { ...kept, key: '00000000-0000-4000-8000-000000000002', unitPrice: 1 } as never]);
     expect((await left()).map((entry) => entry.key)).toEqual([KEY]);
   });

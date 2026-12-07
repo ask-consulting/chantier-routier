@@ -55,6 +55,8 @@ export class SessionIssuer {
        * transaction as the new one is stored — never two live, never none.
        */
       replacing?: RefreshToken;
+      /** `rotating` is replaced on behalf of another token presented within the grace. */
+      inGrace?: boolean;
     } = {},
   ): Promise<IssuedSession> {
     // One device, one session: a refresh and a switch carry it on, a sign-in
@@ -83,7 +85,8 @@ export class SessionIssuer {
     // A session revoked meanwhile (« Mes appareils », a sign-out) is not
     // carried on by a refresh that was already under way.
     const previous = options.replacing ?? options.rotating;
-    await (previous ? this.refreshTokens.replace(previous, next) : this.refreshTokens.save(next));
+    // Written every time, `false` but for a renewal within the grace: never left to a default.
+    await (previous ? this.refreshTokens.replace(previous, next, options.rotating !== undefined && options.inGrace === true) : this.refreshTokens.save(next));
 
     const organization = await this.organizations.findById(user.organizationId);
 

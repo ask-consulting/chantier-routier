@@ -53,6 +53,12 @@ afterEach(() => {
 });
 const posted = () => mock.history.post.filter((request) => request.url === ADD_URL).map((request) => JSON.parse(request.data as string));
 
+
+/** The editor's own notice — the application's confirmations are said in another region. */
+function goneNotice(): HTMLElement {
+  return screen.getAllByRole('status').find((region) => region.getAttribute('tabindex') === '-1')!;
+}
+
 describe('editing the planning (docs/22)', () => {
   it('offers neither « Modifier » nor « Partir de zéro » before the API serves them', async () => {
     flags.ready = false;
@@ -235,7 +241,7 @@ describe('editing the planning (docs/22)', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Said outside the dialog that closed.
-    expect(screen.getByRole('status').textContent).toBe("Cette ligne n'existe plus : le planning a été relu.");
+    expect(goneNotice().textContent).toBe("Cette ligne n'existe plus : le planning a été relu.");
     await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
   });
 
@@ -249,10 +255,10 @@ describe('editing the planning (docs/22)', () => {
     const field = screen.getByLabelText(/Nouveau nom de/);
     fireEvent.change(field, { target: { value: 'X' } });
     fireEvent.submit(field.closest('form')!);
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Cette ligne n'existe plus : le planning a été relu."));
+    await waitFor(() => expect(goneNotice().textContent).toBe("Cette ligne n'existe plus : le planning a été relu."));
     expect(screen.queryByLabelText(/Nouveau nom de/)).toBeNull();
     // The focus on what says it, not on the row the planning read again may take away.
-    expect(document.activeElement).toBe(screen.getByRole('status'));
+    expect(document.activeElement).toBe(goneNotice());
     await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
   });
 
@@ -261,7 +267,7 @@ describe('editing the planning (docs/22)', () => {
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
     // The live region is there, empty, before anything is said in it.
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(goneNotice().textContent).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Renommer Déblai' }));
     fireEvent.keyDown(screen.getByLabelText(/Nouveau nom de/), { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Renommer Déblai' })));

@@ -1,8 +1,8 @@
-import { Permission } from '@chantia/shared';
+import { Permission, type IMaterialConsumption } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
-import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { AppState, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatQuantity } from '@/features/deliveries/model/delivery';
 import { formatDay, siteTime } from '@/features/journal/model/day';
@@ -14,7 +14,7 @@ import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
-import { consumptionKeys, fetchChoices } from '../api';
+import { consumptionKeys, fetchChoices, fetchLines } from '../api';
 import { daysOffered, materialName, quantityOf, type MaterialChoice } from '../model/consumption';
 import { useConsumptionQueue } from '../offline/queue-provider';
 import { keepChoices, readChoices } from '../offline/storage';
@@ -36,6 +36,7 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
   const accountId = user?.id ?? '';
   const online = useOnline();
   const records = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
+  const [correcting, setCorrecting] = useState<IMaterialConsumption | null>(null);
   const choices = useQuery({
     queryKey: consumptionKeys.choices(accountId, worksiteId, taskId),
     queryFn: (): Promise<Read<MaterialChoice[]>> =>
@@ -83,8 +84,9 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
       {list.length === 0 ? (
         <AppText variant="muted">{t('consumptions.noMaterial')}</AppText>
       ) : (
-        <Entry worksiteId={worksiteId} taskId={taskId} taskLabel={taskLabel} choices={list} />
+        <Entry key={correcting?.id ?? 'new'} worksiteId={worksiteId} taskId={taskId} taskLabel={taskLabel} choices={list} correcting={correcting} onDone={() => setCorrecting(null)} />
       )}
+      {online && <Lines worksiteId={worksiteId} taskId={taskId} taskLabel={taskLabel} onCorrect={setCorrecting} />}
     </Screen>
   );
 }
@@ -94,15 +96,35 @@ function KeptOn({ at }: { at: number }) {
   return <AppText variant="muted">{t('consumptions.keptOn', { day: formatDay(siteDay(new Date(at)), locale), time: siteTime(new Date(at).toISOString(), locale) })}</AppText>;
 }
 
-function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string; taskId: string; taskLabel: string; choices: readonly MaterialChoice[] }) {
+/** The site's day, read again when the app comes back to the front: a screen left open past midnight offers the right days. */
+function useSiteToday(): [string, (day: string) => void] {
+  const [today, setToday] = useState(siteDay);
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => state === 'active' && setToday(siteDay()));
+    return () => listener.remove();
+  }, []);
+  return [today, setToday];
+}
+
+interface EntryProps {
+  worksiteId: string;
+  taskId: string;
+  taskLabel: string;
+  choices: readonly MaterialChoice[];
+  /** A line read, corrected here: the entry opens filled with it, and is sent as one `replace`. */
+  correcting: IMaterialConsumption | null;
+  onDone(): void;
+}
+
+function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: EntryProps) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const queue = useConsumptionQueue();
-  // The site's days as the screen opened: what a chip means does not change under the finger.
-  const [days] = useState(() => daysOffered(siteDay()));
-  const [usedOn, setUsedOn] = useState(days[0]!);
-  const [materialId, setMaterialId] = useState<string | null>(choices.length === 1 ? choices[0]!.materialId : null);
-  const [typed, setTyped] = useState('');
+  const [today, setToday] = useSiteToday();
+  const days = useMemo(() => daysOffered(today), [today]);
+  const [usedOn, setUsedOn] = useState(correcting?.usedOn ?? today);
+  const [materialId, setMaterialId] = useState<string | null>(correcting?.materialId ?? (choices.length === 1 ? choices[0]!.materialId : null));
+  const [typed, setTyped] = useState(correcting ? formatQuantity(correcting.quantity) : '');
   const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = choices.find((choice) => choice.materialId === materialId);
@@ -114,12 +136,35 @@ function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string;
       setSaid({ key: chosen ? 'consumptions.problems.quantity' : 'consumptions.problems.material', error: true });
       return;
     }
+    // Past midnight since the days were offered: a day gone is not sent to be refused.
+    const now = siteDay();
+    if (now !== today) {
+      setToday(now);
+    }
+    if (!daysOffered(now).includes(usedOn)) {
+      setSaid({ key: 'consumptions.problems.day', error: true });
+      return;
+    }
     setBusy(true);
     try {
       // Its key made now, once: however many times it leaves, the API records it once.
-      await queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, materialId: chosen.materialId, materialName: materialName(chosen, locale), unit: chosen.unit, quantity, usedOn });
+      await queue.record({
+        key: randomUUID(),
+        worksiteId,
+        taskId,
+        taskLabel,
+        materialId: chosen.materialId,
+        materialName: materialName(chosen, locale),
+        unit: chosen.unit,
+        quantity,
+        usedOn,
+        ...(correcting ? { replaces: correcting.id } : {}),
+      });
       setTyped('');
       setSaid({ key: 'consumptions.kept', error: false });
+      if (correcting) {
+        onDone();
+      }
     } finally {
       setBusy(false);
     }
@@ -127,6 +172,12 @@ function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string;
 
   return (
     <Card style={styles.card}>
+      {correcting && (
+        <>
+          <AppText variant="title">{t('consumptions.correcting', { line: lineOf(correcting, t, locale) })}</AppText>
+          <Button onPress={onDone}>{t('consumptions.stopCorrecting')}</Button>
+        </>
+      )}
       <AppText variant="muted">{t('consumptions.material')}</AppText>
       <View style={styles.row}>
         {choices.map((choice) => (
@@ -137,7 +188,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string;
       <AppText variant="muted">{t('consumptions.day')}</AppText>
       <View style={styles.row}>
         {days.map((day, index) => (
-          <Chip key={day} on={day === usedOn} label={index === 0 ? t('consumptions.today') : index === 1 ? t('consumptions.yesterday') : formatDay(day, locale)} onPress={() => setUsedOn(day)} />
+          <Chip key={day} on={day === usedOn} label={index === 0 ? t('consumptions.today') : index === 1 ? t('consumptions.yesterday') : formatDay(day, locale)} onPress={() => (setUsedOn(day), setSaid(null))} />
         ))}
       </View>
       {/* The API counts its seven days from when the entry arrives: the oldest one, kept offline past midnight, may come back refused. */}
@@ -160,7 +211,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string;
         </View>
       )}
       <Button variant="primary" onPress={() => void send()} disabled={busy}>
-        {t('consumptions.record')}
+        {t(correcting ? 'consumptions.recordCorrection' : 'consumptions.record')}
       </Button>
     </Card>
   );
@@ -186,13 +237,92 @@ function Waiting({ taskId }: { taskId: string }) {
       {here.length > 0 && <AppText variant="title">{t('consumptions.waiting', { count: here.length })}</AppText>}
       {here.map((entry) => (
         <View key={entry.key} style={{ gap: 4 }}>
-          <AppText>{t('consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, t(`units.${entry.unit}`)), day: formatDay(entry.usedOn, locale) })}</AppText>
+          <AppText>{t(entry.cancels ? 'consumptions.cancelLine' : entry.replaces ? 'consumptions.replaceLine' : 'consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, t(`units.${entry.unit}`)), day: formatDay(entry.usedOn, locale) })}</AppText>
           <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>
             {t(entry.refused ? `consumptions.errors.${entry.refused}` : 'consumptions.notYetSent')}
           </AppText>
           {entry.refused && <Button onPress={() => discard(entry.key)}>{t('consumptions.discard')}</Button>}
         </View>
       ))}
+    </Card>
+  );
+}
+
+type T = (key: string, values?: Record<string, string | number>) => string;
+
+/** A line as said in a sentence: its material, its quantity with its unit, its day. */
+function lineOf(line: IMaterialConsumption, t: T, locale: 'fr' | 'ar'): string {
+  return t('consumptions.line', { material: isolated(materialName(line, locale)), amount: amountOf(line.quantity, t(`units.${line.unit}`)), day: formatDay(line.usedOn, locale) });
+}
+
+/**
+ * The task's lines over the days still open to a change (docs/25 §5), read
+ * online: each one cancelled or corrected from here — one write in the queue.
+ * One with a change on its way says so, and offers nothing more.
+ */
+function Lines({ worksiteId, taskId, taskLabel, onCorrect }: { worksiteId: string; taskId: string; taskLabel: string; onCorrect(line: IMaterialConsumption): void }) {
+  const { t, locale } = useI18n();
+  const { user } = useSession();
+  const queue = useConsumptionQueue();
+  const [today] = useSiteToday();
+  const days = daysOffered(today);
+  const from = days[days.length - 1]!;
+  const lines = useQuery({
+    queryKey: consumptionKeys.lines(user?.id ?? '', worksiteId, taskId, from, today),
+    queryFn: () => fetchLines(worksiteId, taskId, from, today),
+    enabled: Boolean(user),
+    gcTime: 0,
+  });
+  const [asking, setAsking] = useState<string | null>(null);
+  const changing = new Set(queue.entries.flatMap((entry) => [entry.cancels, entry.replaces]).filter(Boolean));
+  if (lines.isError) {
+    return <AppText variant="muted">{t('consumptions.linesFailed')}</AppText>;
+  }
+  if (!lines.data || lines.data.length === 0) {
+    return null;
+  }
+  return (
+    <Card style={styles.card}>
+      <AppText variant="title">{t('consumptions.lines')}</AppText>
+      {lines.data.map((line) => {
+        const named = lineOf(line, t, locale);
+        const out = line.cancelledAt !== null;
+        return (
+          <View key={line.id} style={{ gap: 4 }}>
+            <AppText style={out ? { textDecorationLine: 'line-through' } : undefined}>{named}</AppText>
+            <AppText variant="small">
+              {out ? t(line.replacedById ? 'consumptions.replaced' : 'consumptions.cancelled') : changing.has(line.id) ? t('consumptions.changePending') : t('consumptions.by', { name: isolated(line.recordedByLabel) })}
+            </AppText>
+            {!out && !changing.has(line.id) && days.includes(line.usedOn) && (
+              asking === line.id ? (
+                <View style={styles.row}>
+                  <AppText>{t('consumptions.confirmCancel')}</AppText>
+                  <Button onPress={() => setAsking(null)}>{t('consumptions.keep')}</Button>
+                  <Button
+                    variant="primary"
+                    accessibilityLabel={t('consumptions.cancelNamed', { line: named })}
+                    onPress={() => {
+                      setAsking(null);
+                      void queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, materialId: line.materialId, materialName: materialName(line, locale), unit: line.unit, quantity: line.quantity, usedOn: line.usedOn, cancels: line.id });
+                    }}
+                  >
+                    {t('consumptions.cancel')}
+                  </Button>
+                </View>
+              ) : (
+                <View style={styles.row}>
+                  <Button accessibilityLabel={t('consumptions.correctNamed', { line: named })} onPress={() => onCorrect(line)}>
+                    {t('consumptions.correct')}
+                  </Button>
+                  <Button accessibilityLabel={t('consumptions.cancelNamed', { line: named })} onPress={() => setAsking(line.id)}>
+                    {t('consumptions.cancel')}
+                  </Button>
+                </View>
+              )
+            )}
+          </View>
+        );
+      })}
     </Card>
   );
 }

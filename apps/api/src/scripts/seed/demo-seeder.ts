@@ -25,7 +25,10 @@ import {
   DEMO_ORGANIZATION_ID,
   DEMO_ORGANIZATION_NAME,
   buildDemoData,
+  demoAhead,
+  demoMeasure,
   demoProgress,
+  isDemoMeasured,
   seedId,
   shift,
   type DemoData,
@@ -397,10 +400,18 @@ export async function seedPlans(
     const tree = await referencePlan(prisma, plan.templateCode);
     const dates = proposeSchedule(tree, worksite.plannedStartDate, worksite.plannedEndDate);
     const rows: Prisma.WorksiteTaskCreateManyInput[] = [];
+    // The lowest lines measured against the bill of quantities: their progress is the quantities'.
+    const measured: { taskId: string; label: string; plannedStart: string; plannedEnd: string }[] = [];
+    let lowest = 0;
     const visit = (lines: PlanLine[], parentId: string | null, depth: number): void => {
       lines.forEach((line, index) => {
         const id = seedId(organizationId, `task:${worksite.code}:${line.code}`);
         const planned = dates.get(line);
+        const leaf = line.children.length === 0 && !line.isControl && planned !== undefined;
+        const at = leaf ? lowest++ : -1;
+        if (leaf && isDemoMeasured(at)) {
+          measured.push({ taskId: id, label: line.label, plannedStart: planned.plannedStart, plannedEnd: planned.plannedEnd });
+        }
         rows.push({
           id,
           organizationId,
@@ -414,7 +425,7 @@ export async function seedPlans(
           plannedStart: planned ? date(planned.plannedStart) : null,
           plannedEnd: planned ? date(planned.plannedEnd) : null,
           progress: planned
-            ? demoProgress(planned.plannedStart, planned.plannedEnd, today, plan.pace)
+            ? demoAhead(demoProgress(planned.plannedStart, planned.plannedEnd, today, plan.pace), at, plan.pace)
             : 0,
         });
         visit(line.children, id, depth + 1);
@@ -434,12 +445,53 @@ export async function seedPlans(
       }
     }
 
+    // The bill of quantities: an item per measured line, linked to it, measured
+    // on several days — up to the progress the line shows today.
+    const items: Prisma.ContractItemCreateManyInput[] = [];
+    const shares: Prisma.TaskContractItemCreateManyInput[] = [];
+    const entries: Prisma.QuantityEntryCreateManyInput[] = [];
+    const enteredById = plan.memberIds[0]!;
+    measured.forEach((line, index) => {
+      const progress = rows.find((row) => row.id === line.taskId)!.progress ?? 0;
+      const measure = demoMeasure(line.label, line.plannedStart, line.plannedEnd, today, progress);
+      const itemId = seedId(organizationId, `contract-item:${line.taskId}`);
+      const shareId = seedId(organizationId, `task-contract-item:${line.taskId}`);
+      items.push({
+        id: itemId,
+        organizationId,
+        worksiteId: worksite.id,
+        number: `${Math.floor(index / 10) + 1}.${String((index % 10) + 1).padStart(2, '0')}`,
+        label: line.label,
+        unit: measure.unit,
+        unitPrice: BigInt(measure.unitPrice),
+        contractQuantity: measure.planned,
+        position: index + 1,
+      });
+      shares.push({ id: shareId, organizationId, taskId: line.taskId, contractItemId: itemId, plannedQuantity: measure.planned });
+      measure.entries.forEach((entry, at) =>
+        entries.push({
+          id: seedId(organizationId, `quantity:${line.taskId}:${at}`),
+          organizationId,
+          worksiteId: worksite.id,
+          taskContractItemId: shareId,
+          doneOn: date(entry.day),
+          quantity: entry.quantity,
+          enteredById,
+        }),
+      );
+    });
+
     await prisma.$transaction([
       // Restricted by the contract's links to the tasks: they go first.
+      prisma.measurementStatement.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.quantityEntry.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.taskContractItem.deleteMany({ where: { task: { worksiteId: worksite.id } } }),
+      prisma.contractItem.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.createMany({ data: rows }),
+      prisma.contractItem.createMany({ data: items }),
+      prisma.taskContractItem.createMany({ data: shares }),
+      prisma.quantityEntry.createMany({ data: entries }),
       prisma.userAccessWorksite.deleteMany({ where: { worksiteId: worksite.id } }),
       // The team: the members' accesses limited to a list of worksites take this
       // one. A member holding them all is already on it.

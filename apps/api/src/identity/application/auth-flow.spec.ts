@@ -33,7 +33,7 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { LoginCommand } from './commands/login.command';
 import { LoginHandler } from './commands/login.handler';
 import { RefreshSessionCommand } from './commands/refresh-session.command';
-import { RefreshSessionHandler } from './commands/refresh-session.handler';
+import { MAX_GRACE_LINKS, RefreshSessionHandler } from './commands/refresh-session.handler';
 
 /** The code every invitation here was sent (#126), and the service that keeps its HMAC. */
 const CODE = '042517';
@@ -223,12 +223,12 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
   }
 
   /** Both, or neither: the old one still live, or nothing happens. */
-  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+  async replace(old: RefreshToken, next: RefreshToken, inGrace = false): Promise<RefreshToken> {
     if (!this.rows.get(old.id)?.isUsable()) {
       throw new Error('already replaced');
     }
     await this.save(next);
-    await this.save(old.revoke(next.id));
+    await this.save(old.revoke(next.id, new Date(), inGrace));
     return next;
   }
 
@@ -698,21 +698,81 @@ describe('rotating a session', () => {
     warn.mockRestore();
   });
 
-  it('ends every session when the successor already served — or when the token comes back after its renewal', async () => {
+  it('ends every session when the successor already served', async () => {
     const first = await signIn();
     const served = await h.refresh.execute(new RefreshSessionCommand(first, null));
     await h.refresh.execute(new RefreshSessionCommand(served.refreshToken, null));
     soon();
     await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
 
-    vi.useRealTimers();
-    const second = await signIn();
-    await h.refresh.execute(new RefreshSessionCommand(second, null));
+  /** The same token presented `times` times within its grace, every answer lost: the last one given back. */
+  const reloaded = async (clear: string, times: number) => {
+    let last;
+    for (let time = 0; time < times; time += 1) {
+      last = await h.refresh.execute(new RefreshSessionCommand(clear, null));
+    }
+    return last!;
+  };
+
+  it('keeps the session through two and three answers lost in a row — one token standing, the rest marked as renewed within the grace', async () => {
+    for (const lost of [2, 3]) {
+      vi.useRealTimers();
+      const first = await signIn();
+      await h.refresh.execute(new RefreshSessionCommand(first, null));
+      soon();
+      const kept = await reloaded(first, lost);
+      const standing = h.refreshTokens.live('user-1');
+      expect(standing.map((token) => token.id)).toEqual([(await tokenOf(kept.refreshToken)).id]);
+      // The first rotation was the client's own: not within the grace; every renewal after it was.
+      const chain = [...h.refreshTokens.rows.values()].filter((token) => token.sessionId === standing[0]!.sessionId && token.isRevoked());
+      expect(chain.filter((token) => token.replacedInGrace)).toHaveLength(lost);
+      expect((await tokenOf(first)).replacedInGrace).toBe(false);
+      await h.refreshTokens.revokeAllForUser('user-1');
+    }
+  });
+
+  it('refuses past three links with the same 401, and ends nothing', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
     soon();
-    await h.refresh.execute(new RefreshSessionCommand(second, null));
-    await expect(h.refresh.execute(new RefreshSessionCommand(second, null))).rejects.toThrow(InvalidRefreshTokenException);
+    // Three, as the security set it: written here, not read from the code.
+    expect(MAX_GRACE_LINKS).toBe(3);
+    const kept = await reloaded(first, 3);
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1').map((token) => token.id)).toEqual([(await tokenOf(kept.refreshToken)).id]);
+  });
+
+  it('ends every session when a link in the middle served the client itself', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
+    const middle = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    // The client got this one, and used it: its replacement is not within the grace.
+    await h.refresh.execute(new RefreshSessionCommand(middle.refreshToken, null));
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('ends every session when the token presented is past its own grace, its links still within theirs', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
+    await reloaded(first, 2);
+    // Past the first token's grace, by the server's clock — the later links were replaced moments ago.
+    vi.setSystemTime((await tokenOf(first)).revokedAt!.getTime() + ROTATION_GRACE_MS + 1);
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('writes false on an ordinary rotation, and true only on a renewal on behalf of another token', async () => {
+    const first = await signIn();
+    const next = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    expect((await tokenOf(first)).replacedInGrace).toBe(false);
+    soon();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    expect((await tokenOf(next.refreshToken)).replacedInGrace).toBe(true);
   });
 
   it('renews the successor itself within its own grace, and ends every session past it', async () => {
@@ -743,7 +803,9 @@ describe('rotating a session', () => {
     const elsewhere = RefreshToken.issue({ id: 'elsewhere', userId: 'user-2', sessionId: t0.sessionId, tokenHash: 'h-elsewhere', expiresAt: new Date(Date.now() + 60_000) });
     await h.refreshTokens.replace(t0, elsewhere);
     soon();
+    const writes = h.refreshTokens.writes.length;
     await expect(h.refresh.execute(new RefreshSessionCommand(switched, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.writes).toHaveLength(writes);
     expect(h.refreshTokens.rows.get('elsewhere')?.isRevoked()).toBe(false);
     expect([...h.refreshTokens.rows.values()].filter((token) => token.userId === 'user-2')).toHaveLength(1);
   });
@@ -761,6 +823,18 @@ describe('rotating a session', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime((await tokenOf(second)).revokedAt!.getTime() + ROTATION_GRACE_MS);
     await expect(h.refresh.execute(new RefreshSessionCommand(second, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('renews nothing for an account disabled meanwhile, along a chain of several links — and ends its sessions', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
+    await reloaded(first, 2);
+    h.users.rows.set('user-1', anAccount(h, { active: false }));
+    const writes = h.refreshTokens.writes.length;
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.writes).toHaveLength(writes);
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
   });
 

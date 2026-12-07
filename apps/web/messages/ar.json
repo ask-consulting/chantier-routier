@@ -175,7 +175,12 @@
       "invalidInput": "تحقّق من الحقول: أحدها غير مقبول.",
       "unknown": "تعذّر حفظ العميل."
     },
-    "contactsError": "تعذّر تحميل جهات الاتصال."
+    "contactsError": "تعذّر تحميل جهات الاتصال.",
+    "quickCreate": "+ عميل جديد",
+    "quickCreateTitle": "عميل جديد",
+    "quickCreateSave": "اعمل واختار",
+    "quickCreateFailed": "العميل ما تعملش. عاود جرّب.",
+    "noClientYetCreate": "ما فماش بطاقة عميل توّا — اعمل وحدة هوني."
   },
   "suppliers": {
     "title": "المزوّدين",
@@ -777,7 +782,10 @@
     "removeTitle": "تنحّي {name}؟",
     "removeTaskDescription": "{name} ما عادش يكون معيّن في « {label} ». النهارات اللي تسجّلت تبقى بأجرها؛ كان يرجع، لازم تراجع أجرو في المهمة هاذي.",
     "removeCrewDescription": "{name} ما عادش يكون في الحضيرة من غير مهمة. النهارات اللي تسجّلت تبقى بأجرها؛ كان يرجع، لازم تراجع أجرو.",
-    "removeConfirm": "نحّي"
+    "removeConfirm": "نحّي",
+    "attachedToWorksite": "{name} ولّى في الحضيرة",
+    "assignedToTask": "{name} ولّى على {task}",
+    "machineOnTask": "الماكينة {name} تزادت على {task}"
   },
   "materials": {
     "title": "المواد",
@@ -1218,6 +1226,7 @@
       "plan_read": "يشوف التخطيط",
       "plan_manage": "يبدّل التخطيط",
       "progress_record": "يسجّل التقدّم",
+      "progress_reopen": "يعاود يحل مهمة كمّلت",
       "consumption_record": "يسجّل استهلاك المواد",
       "timesheet_read": "يشوف الحضور",
       "timesheet_record": "يسجّل الحضور",
@@ -2097,7 +2106,9 @@
     "fromPayroll": "الفلوس اللي لازم ترجع",
     "owedFromPayroll": "باقيلو برّا الخلاص: {amount}",
     "overpaidFromPayroll": "ترجعلو أكثر من اللازم: {amount}",
-    "cancelledMeanwhile": "الترجيع هذا كان متسجّل، ومن بعد تبطّل في الأثناء: حتى شي ما تخلّص من جديد. القائمة تعاودت تقرا."
+    "cancelledMeanwhile": "الترجيع هذا كان متسجّل، ومن بعد تبطّل في الأثناء: حتى شي ما تخلّص من جديد. القائمة تعاودت تقرا.",
+    "personGone": "حتى شي باش يترجّع هنا للشخص هذا. ارجع للقائمة.",
+    "noExpenses": "حتى مصروف قاعد: اللي تقدّمو الكل تبطّلو."
   },
   "consumptions": {
     "title": "اللي تستهلك",

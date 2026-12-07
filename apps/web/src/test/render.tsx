@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactElement, ReactNode } from 'react';
 import messages from '../../messages/fr.json';
+import { ToastProvider } from '@/shared/ui/toast';
 
 /**
  * Rendering a screen the way the application renders it.
@@ -31,7 +32,9 @@ export function renderWithProviders(ui: ReactElement, options?: RenderOptions) {
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <NextIntlClientProvider locale="fr" messages={messages}>
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>{children}</ToastProvider>
+        </QueryClientProvider>
       </NextIntlClientProvider>
     );
   }

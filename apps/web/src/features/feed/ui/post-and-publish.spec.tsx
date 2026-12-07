@@ -83,7 +83,7 @@ describe('PublishPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '70 %' }));
     fireEvent.click(screen.getByRole('button', { name: 'Publier' }));
 
-    expect(screen.getByRole('status').textContent).toContain('Publié sur Villa Ben Amor.');
+    expect(screen.getAllByRole('status').map((region) => region.textContent).join(' ')).toContain('Publié sur Villa Ben Amor.');
     expect(screen.getByRole('link', { name: 'Retour au fil' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Publier autre chose' }));
@@ -100,7 +100,7 @@ describe('PublishPage', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:photo-0');
 
     fireEvent.click(screen.getByRole('button', { name: 'Publier' }));
-    expect(screen.getByRole('status').textContent).toContain('avec 1 photo');
+    expect(screen.getAllByRole('status').map((region) => region.textContent).join(' ')).toContain('avec 1 photo');
   });
 
   it('a second tap on a progress step clears it', () => {

@@ -24,11 +24,15 @@ export interface QueuedConsumption {
   nextTryAt: number;
   /** Refused by the API: a key, said in the language of the day; never sent again. */
   refused?: ConsumptionRefusal;
+  /** A line cancelled: its id. The fields above are that line's, to say which. */
+  cancels?: string;
+  /** A line corrected: its id; the fields above are the new line, under its own key — one write, `replace`. */
+  replaces?: string;
 }
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const FIELDS = new Set(['key', 'worksiteId', 'taskId', 'taskLabel', 'materialId', 'materialName', 'unit', 'quantity', 'usedOn', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'taskId', 'taskLabel', 'materialId', 'materialName', 'unit', 'quantity', 'usedOn', 'queuedAt', 'attempts', 'nextTryAt', 'refused', 'cancels', 'replaces']);
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
 const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -56,7 +60,10 @@ export function isQueuedConsumption(value: unknown): value is QueuedConsumption 
     count(entry.queuedAt) &&
     count(entry.attempts) &&
     count(entry.nextTryAt) &&
-    (entry.refused === undefined || (REFUSALS as readonly unknown[]).includes(entry.refused))
+    (entry.refused === undefined || (REFUSALS as readonly unknown[]).includes(entry.refused)) &&
+    (entry.cancels === undefined || id(entry.cancels)) &&
+    (entry.replaces === undefined || id(entry.replaces)) &&
+    (entry.cancels === undefined || entry.replaces === undefined)
   );
 }
 
@@ -74,7 +81,7 @@ export const waiting = (queue: readonly QueuedConsumption[]) => queue.filter((en
 /** The body: the very same every time it is sent, its key with it. */
 export const bodyOf = (entry: QueuedConsumption): IRecordConsumption => ({ clientId: entry.key, taskId: entry.taskId, materialId: entry.materialId, quantity: entry.quantity, usedOn: entry.usedOn });
 
-export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused'; reason: ConsumptionRefusal };
+export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'done' } | { kind: 'refused'; reason: ConsumptionRefusal };
 
 /**
  * A failed send: no answer, a server error, a limit — sent again later under
@@ -82,9 +89,14 @@ export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused
  * key on the row, never sent again (`clientIdTaken` included: a new key could
  * record it twice).
  */
-export function outcomeOf(error: unknown): Outcome {
+export function outcomeOf(error: unknown, entry?: Pick<QueuedConsumption, 'cancels'>): Outcome {
   if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.status === 429) {
     return { kind: 'retry' };
   }
-  return error.status === 401 ? { kind: 'session' } : { kind: 'refused', reason: refusalOf(error) };
+  if (error.status === 401) {
+    return { kind: 'session' };
+  }
+  const reason = refusalOf(error);
+  // A cancel finding its line cancelled already is done (docs/25 §4) — a replace is not.
+  return reason === 'alreadyCancelled' && entry?.cancels !== undefined ? { kind: 'done' } : { kind: 'refused', reason };
 }

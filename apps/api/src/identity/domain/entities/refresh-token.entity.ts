@@ -30,6 +30,12 @@ export class RefreshToken {
      */
     public readonly sessionId: string,
     public readonly createdAt?: Date,
+    /**
+     * Replaced by a renewal made within the grace on behalf of another token
+     * presented — never served by the client itself. Only along such links is
+     * a token presented again followed to its standing successor.
+     */
+    public readonly replacedInGrace: boolean = false,
   ) {}
 
   static issue(props: {
@@ -43,6 +49,7 @@ export class RefreshToken {
     /** Omitted: a new session, named after this first token. */
     sessionId?: string;
     createdAt?: Date;
+    replacedInGrace?: boolean;
   }): RefreshToken {
     return new RefreshToken(
       props.id,
@@ -54,6 +61,7 @@ export class RefreshToken {
       props.userAgent ?? null,
       props.sessionId ?? props.id,
       props.createdAt,
+      props.replacedInGrace ?? false,
     );
   }
 
@@ -84,7 +92,7 @@ export class RefreshToken {
     return !this.isRevoked() && !this.isExpired(now);
   }
 
-  revoke(replacedBy: string | null = null, at: Date = new Date()): RefreshToken {
+  revoke(replacedBy: string | null = null, at: Date = new Date(), inGrace = false): RefreshToken {
     return new RefreshToken(
       this.id,
       this.userId,
@@ -95,6 +103,7 @@ export class RefreshToken {
       this.userAgent,
       this.sessionId,
       this.createdAt,
+      this.revokedAt ? this.replacedInGrace : replacedBy !== null && inGrace,
     );
   }
 }

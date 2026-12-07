@@ -15,6 +15,9 @@ import { IssuedSession, SessionIssuer } from '../services/session-issuer.service
 import { RefreshToken } from '../../domain/entities/refresh-token.entity';
 import { RefreshSessionCommand } from './refresh-session.command';
 
+/** The most links followed from a token presented within the grace to the one still standing. */
+export const MAX_GRACE_LINKS = 3;
+
 /**
  * Rotating refresh: every refresh mints a new token and kills the old one, so a
  * stolen token is usable at most once.
@@ -29,10 +32,11 @@ import { RefreshSessionCommand } from './refresh-session.command';
  * revoked for any other reason (signed out, ended from « Mes appareils », a new
  * password) is merely over: a 401, and nothing else ends.
  *
- * Within the grace, a token whose successor was never used is renewed again —
- * from that successor, which is revoked in its place: a renewal whose answer
- * never reached the client (a page left mid-way) does not end the session.
- * See `renewWithinGrace` for what it takes. Every refusal is the same 401.
+ * Within the grace, a token whose successors were never served is renewed
+ * again — from the one still standing, which is revoked in its place: renewals
+ * whose answers never reached the client (pages reloaded mid-way) do not end
+ * the session. See `renewWithinGrace` for what it takes. Every refusal is the
+ * same 401.
  */
 @CommandHandler(RefreshSessionCommand)
 export class RefreshSessionHandler implements ICommandHandler<RefreshSessionCommand> {
@@ -92,43 +96,67 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
   }
 
   /**
-   * A token rotated less than `ROTATION_GRACE_MS` ago, not expired. Renewed
-   * only from its direct successor, and only when that successor is of the
-   * same account and session, and still stands — never used, never ended. The
-   * new token takes its account and session from the successor, never from the
-   * request; the successor is revoked into it only if it still stands at that
-   * instant (`replace`): of two at once, one is renewed.
+   * A token rotated less than `ROTATION_GRACE_MS` ago (its own grace, on the
+   * server's clock), not expired. Its successors are followed while each was
+   * replaced within the grace on behalf of a token presented
+   * (`replacedInGrace`) — renewals whose answers never reached the client —
+   * up to the one still standing, `MAX_GRACE_LINKS` links at most. That one
+   * is renewed; the new token takes its account and session from it, never
+   * from the request, and it is replaced only if it still stands at that
+   * instant (`replace`): of two at once, one is renewed, the other gets the
+   * 401.
    *
-   * A successor used already (rotated on): the mark of a theft, as past the
-   * grace — every session of the person ends. Any other case: the same 401.
+   * A link served by the client itself (replaced, not within the grace):
+   * every session of the person ends, as past the grace. A link of another
+   * account or session, ended without a successor, missing, or past the
+   * limit: the same 401, nothing else ends.
    */
   private async renewWithinGrace(stored: RefreshToken, userAgent: string | null, now: Date): Promise<IssuedSession> {
-    const successor = await this.refreshTokens.findById(stored.replacedBy!);
-    // A switch of company keeps the session, not the account: never carried over.
-    if (!successor || successor.userId !== stored.userId || successor.sessionId !== stored.sessionId) {
-      this.logger.warn(`Rotated refresh token presented again within the grace: account ${stored.userId}, session ${stored.sessionId}`);
+    const refused = (): never => {
       throw new InvalidRefreshTokenException();
-    }
-    if (successor.isRevoked()) {
-      if (successor.replacedBy !== null) {
+    };
+    let link = await this.refreshTokens.findById(stored.replacedBy!);
+    for (let walked = 1; ; walked += 1) {
+      // A switch of company keeps the session, not the account: never carried over.
+      if (!link || link.userId !== stored.userId || link.sessionId !== stored.sessionId) {
+        this.logger.warn(`Rotated refresh token presented again within the grace: account ${stored.userId}, session ${stored.sessionId}, after ${walked} link(s)`);
+        return refused();
+      }
+      if (!link.isRevoked()) {
+        return this.renewLink(link, userAgent, now, walked);
+      }
+      if (link.replacedBy === null) {
+        return refused();
+      }
+      if (!link.replacedInGrace) {
         this.logger.warn(
-          `Reuse of a refresh token whose successor was used, within the grace: account ${stored.userId}, session ${stored.sessionId} — revoking every session of the person`,
+          `Reuse of a refresh token whose successor was used, within the grace: account ${stored.userId}, session ${stored.sessionId}, after ${walked} link(s) — revoking every session of the person`,
         );
         await revokeAllSessionsOfPerson(stored.userId, this.users, this.refreshTokens);
+        return refused();
       }
+      if (walked >= MAX_GRACE_LINKS) {
+        this.logger.warn(`Rotated refresh token presented again within the grace past ${MAX_GRACE_LINKS} links: account ${stored.userId}, session ${stored.sessionId}`);
+        return refused();
+      }
+      link = await this.refreshTokens.findById(link.replacedBy);
+    }
+  }
+
+  /** The standing end of the chain, renewed on behalf of the token presented. */
+  private async renewLink(link: RefreshToken, userAgent: string | null, now: Date, walked: number): Promise<IssuedSession> {
+    if (link.isExpired(now)) {
       throw new InvalidRefreshTokenException();
     }
-    if (successor.isExpired(now)) {
-      throw new InvalidRefreshTokenException();
-    }
-    const user = await this.users.findById(successor.userId);
+    const user = await this.users.findById(link.userId);
     if (!user?.canAuthenticate()) {
-      await this.refreshTokens.revokeAllForUser(successor.userId);
+      await this.refreshTokens.revokeAllForUser(link.userId);
       throw new InvalidRefreshTokenException();
     }
-    const session = await this.sessionIssuer.issueFor(user, { userAgent, rotating: successor });
+    // The compare-and-set is on this link: the loser of two at once gets the 401, without a second look.
+    const session = await this.sessionIssuer.issueFor(user, { userAgent, rotating: link, inGrace: true });
     // Said, by ids only: how often a renewal's answer is lost is worth knowing.
-    this.logger.warn(`Refresh token renewed again within the grace: account ${successor.userId}, session ${successor.sessionId}, from ${successor.id}`);
+    this.logger.warn(`Refresh token renewed again within the grace: account ${link.userId}, session ${link.sessionId}, from ${link.id}, after ${walked} link(s)`);
     return session;
   }
 }
