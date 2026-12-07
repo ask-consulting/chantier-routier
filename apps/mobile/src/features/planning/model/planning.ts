@@ -1,4 +1,4 @@
-import { lateDays, rollUpSchedule, type ControlResult, type TaskProgressBy } from '@chantia/shared';
+import { lateDays, rollUpSchedule, type ControlResult, type ITaskMeasureFigures, type TaskProgressBy } from '@chantia/shared';
 
 /** A line of the planning as this screen reads it: online in full, from the phone only what is kept (docs/24 §4). */
 export interface PlanLine {
@@ -15,6 +15,8 @@ export interface PlanLine {
   progressBy?: TaskProgressBy;
   /** The box's latest event, `null` for none: the `basedOn` a mark sends back. */
   completionId?: string | null;
+  /** Measured in one unit: done over planned. `null` otherwise, mixed units included. Quantities only, never an amount. */
+  measure?: ITaskMeasureFigures | null;
   /** Marked done: when. Who is said online only. */
   doneAt?: string | null;
   /** Who marked it: online only, never kept on the phone. `null` with a `doneAt`: taken over from before. */
@@ -76,3 +78,17 @@ export function comingLines(lines: readonly PlanLine[], today: string): Coming[]
     })
     .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
 }
+
+/** The lines that open: every one with lines under it — for « tout déplier ». */
+export function parentIds(lines: readonly PlanLine[]): string[] {
+  return lines.flatMap((line) => (line.children.length > 0 ? [line.id, ...parentIds(line.children)] : []));
+}
+
+/** A quantity as the phone shows it: Latin digits in both languages, two decimals at most, none when whole. */
+export const quantity = (value: number) => String(Math.round(value * 100) / 100);
+
+/**
+ * « 30 / 100 t »: done over planned, in the line's unit — isolated left to
+ * right, so an Arabic sentence never turns the figures round (docs/27).
+ */
+export const doneOverPlanned = (measure: ITaskMeasureFigures, unit: string) => `\u2066${quantity(measure.done)} / ${quantity(measure.planned)} ${unit}\u2069`;
