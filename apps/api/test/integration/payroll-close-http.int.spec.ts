@@ -111,6 +111,13 @@ describe('closing a month of pay, through HTTP', () => {
       await doneAt(task.id, doneOn);
       return task;
     };
+    /*
+     * Why the trigger is stepped around: `tg_worksite_tasks_completed_at` dates
+     * a task the moment it reaches 100 and refuses any date written by the code
+     * — so a task done in a past month, the only kind a closing can pay, cannot
+     * be made otherwise. `SET LOCAL` holds for this transaction only: the next
+     * statement, on any connection, has the triggers back (checked below).
+     */
     const doneAt = (taskId: string, doneOn: string | null) =>
       h.base.$transaction([
         h.base.$executeRaw`SET LOCAL session_replication_role = replica`,
@@ -181,6 +188,12 @@ describe('closing a month of pay, through HTTP', () => {
     await c.doneAt(task.id, '2026-11-12');
     const november = (await call(c.reader, 'GET', '/payroll/2026-11')).json() as IPayrollMonth;
     expect(november.lines).toEqual([]);
+
+    // The trigger is back once the test's transaction is over: a plain write is dated by it again.
+    const other = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.site.id, level: 'task', label: 'Caniveaux', sortOrder: 2 } });
+    await h.base.worksiteTask.update({ where: { id: other.id }, data: { progress: 100, completedAt: new Date('2020-01-01T00:00:00Z') } });
+    const dated = (await h.base.worksiteTask.findUniqueOrThrow({ where: { id: other.id } })).completedAt!;
+    expect(Math.abs(dated.getTime() - Date.now())).toBeLessThan(60_000);
 
     // Below the code: the same lump sum frozen twice is refused by the database.
     const month = await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId } });
