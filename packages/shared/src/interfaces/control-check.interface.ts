@@ -5,8 +5,9 @@ import { ControlResult } from '../enums/control.enums';
  * The routes (API):
  * - POST /worksite-tasks/:id/control-checks   progress:record  ICreateControlCheck → 201 IControlCheck;
  *                                             200 with the same check when its clientId was already recorded
- * - GET  /worksite-tasks/:id/control-checks   plan:read        → IControlCheck[], newest first, photos with signed links
- * - GET  /worksites/:id/plan                  plan:read        → each control line carries `lastCheck`
+ * - GET  /worksite-tasks/:id/control-checks   worksite:read    → IControlCheck[], newest first, photos with signed links
+ * - GET  /worksites/:id/plan                  worksite:read    → each control line carries `lastCheck`,
+ *                                             a summary without link; the photos are the history's
  * A task out of reach, or another company's, answers 404.
  *
  * The rules of the POST, in this order:
@@ -21,9 +22,12 @@ import { ControlResult } from '../enums/control.enums';
  * `checkedAt` is never refused unless it is not a date: brought within bounds
  * (never after the reception, CONTROL_CHECKED_AT_BACK_DAYS before it at most), and marked `clockAdjusted`.
  *
- * Accepted, the task goes to 100 % in the same transaction — unless its
- * progress comes from the quantities: then the check alone is recorded.
- * Refused changes no progress. A check is never changed: a new one is added, the latest holds.
+ * Accepted, the task goes to 100 % in the same transaction; refused, back to
+ * 0 % — unless its progress comes from the quantities: then the check alone is
+ * recorded. A control line's progress comes from its checks only:
+ * PATCH /worksite-tasks/:id/progress on one answers 400 `controlByCheck`.
+ * A check is never changed: a new one is added, the latest holds — a latest
+ * refusal raises `controlRefused` in the figures (GET /worksites/:id/figures).
  */
 
 /** A photo of a check, with a short-lived signed link: read again for a fresh one. */
