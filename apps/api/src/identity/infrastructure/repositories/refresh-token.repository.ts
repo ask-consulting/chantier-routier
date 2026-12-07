@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { RefreshToken } from '../../domain/entities/refresh-token.entity';
 import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
@@ -7,6 +7,8 @@ import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 
 @Injectable()
 export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
+  private readonly logger = new Logger(RefreshTokenRepository.name);
+
   constructor(private readonly prisma: IdentityPrismaService) {}
 
   async findByTokenHash(tokenHash: string): Promise<RefreshToken | null> {
@@ -65,6 +67,8 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
         return;
       }
     }
+    // Said, by ids only: a token still standing after every pass is worth knowing.
+    this.logger.warn(`A token still stands after revoking every token of account ${userId}`);
   }
 
   async revokeSession(sessionId: string): Promise<void> {

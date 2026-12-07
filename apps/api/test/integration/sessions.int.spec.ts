@@ -202,9 +202,22 @@ describe('my devices — the person’s sessions', () => {
       { timeout: 20_000 },
     );
     await wrote;
-    // The new password's revocation: it waits on the row the renewal holds.
+    // The new password's revocation: released only once the database shows it waiting on the row the renewal holds.
     const revoking = tokens.revokeAllForUser(atA.id);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const waiting = async () =>
+      (
+        await h.base.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%UPDATE%refresh_tokens%'`
+      )[0]!.n > 0;
+    const deadline = Date.now() + 10_000;
+    while (!(await waiting())) {
+      if (Date.now() > deadline) {
+        release();
+        throw new Error('the revocation never waited on the renewal');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     release();
     await renewal;
     await revoking;

@@ -61,7 +61,7 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     const now = new Date();
     if (stored.isRevoked() && !stored.isReplayed(now)) {
       if (stored.replacedBy !== null && !stored.isExpired(now)) {
-        return this.renewWithinGrace(stored, command.userAgent);
+        return this.renewWithinGrace(stored, command.userAgent, now);
       }
       throw new InvalidRefreshTokenException();
     }
@@ -102,7 +102,7 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
    * A successor used already (rotated on): the mark of a theft, as past the
    * grace — every session of the person ends. Any other case: the same 401.
    */
-  private async renewWithinGrace(stored: RefreshToken, userAgent: string | null): Promise<IssuedSession> {
+  private async renewWithinGrace(stored: RefreshToken, userAgent: string | null, now: Date): Promise<IssuedSession> {
     const successor = await this.refreshTokens.findById(stored.replacedBy!);
     // A switch of company keeps the session, not the account: never carried over.
     if (!successor || successor.userId !== stored.userId || successor.sessionId !== stored.sessionId) {
@@ -118,7 +118,7 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       }
       throw new InvalidRefreshTokenException();
     }
-    if (successor.isExpired()) {
+    if (successor.isExpired(now)) {
       throw new InvalidRefreshTokenException();
     }
     const user = await this.users.findById(successor.userId);
