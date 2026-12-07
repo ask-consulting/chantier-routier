@@ -82,12 +82,13 @@ describe('PlanSourceRepository', () => {
 });
 
 describe('WorksitePlanRepository', () => {
-  const tx = { $queryRaw: vi.fn(), worksiteTask: { count: vi.fn(), createMany: vi.fn() } };
+  const deleteMany = vi.fn();
+  const tx = { $queryRaw: vi.fn(), worksiteTask: { count: vi.fn(), createMany: vi.fn(), deleteMany } };
   const worksite = { findFirst: vi.fn() };
   const worksiteTask = {
     findMany: vi.fn(),
     findFirst: vi.fn(),
-    deleteMany: vi.fn(),
+    deleteMany,
     updateMany: vi.fn(),
   };
   const taskContractItem = { count: vi.fn() };
@@ -109,7 +110,12 @@ describe('WorksitePlanRepository', () => {
     plannedEnd: null,
   };
 
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    // The worksite seen, and its lock: in progress unless a test says otherwise.
+    worksite.findFirst.mockResolvedValue({ organizationId: 'org' });
+    tx.$queryRaw.mockResolvedValue([{ status: 'in_progress' }]);
+  });
 
   it('ignores a deleted worksite and gives days', async () => {
     worksite.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
@@ -179,7 +185,7 @@ describe('WorksitePlanRepository', () => {
   it('writes the lines when the worksite has none', async () => {
     tx.worksiteTask.count.mockResolvedValue(0);
 
-    await expect(repository.createIfEmpty('org', 'ws', [line])).resolves.toBe(true);
+    await expect(repository.createIfEmpty('org', 'ws', [line])).resolves.toBe('created');
 
     const [row] = tx.worksiteTask.createMany.mock.calls[0]![0].data;
     expect(row).toMatchObject({ organizationId: 'org', worksiteId: 'ws', plannedEnd: null });
@@ -194,8 +200,23 @@ describe('WorksitePlanRepository', () => {
   it('writes nothing over an existing planning', async () => {
     tx.worksiteTask.count.mockResolvedValue(3);
 
-    await expect(repository.createIfEmpty('org', 'ws', [line])).resolves.toBe(false);
+    await expect(repository.createIfEmpty('org', 'ws', [line])).resolves.toBe('exists');
     expect(tx.worksiteTask.createMany).not.toHaveBeenCalled();
+  });
+
+  it('writes no planning, nor deletes one, on a completed worksite — read under its lock', async () => {
+    tx.$queryRaw.mockResolvedValue([{ status: 'completed' }]);
+    await expect(repository.createIfEmpty('org', 'ws', [line])).resolves.toBe('completed');
+    await expect(repository.deleteAll('ws')).resolves.toBe('completed');
+    expect(tx.worksiteTask.createMany).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
+    const [sql] = tx.$queryRaw.mock.calls[1] as [TemplateStringsArray];
+    expect(sql.join('?')).toContain('FOR NO KEY UPDATE');
+
+    tx.$queryRaw.mockResolvedValue([]);
+    await expect(repository.deleteAll('ws')).resolves.toBe('unknown');
+    worksite.findFirst.mockResolvedValue(null);
+    await expect(repository.deleteAll('ws')).resolves.toBe('unknown');
   });
 
   it('knows whether a line has lines under it', async () => {
