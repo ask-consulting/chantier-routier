@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { isMonth, monthOf, nextMonth, Permission, previousMonth } from '@chantia/shared';
+import { isMonth, monthOf, nextMonth, Permission, previousMonth, siteToday } from '@chantia/shared';
 import { Alert, Badge, ButtonLink, Card, Dialog, EmptyState, Skeleton } from '@/shared/ui';
 import { BackIcon, CheckIcon, ChevronRightIcon, ErrorIcon, SuccessIcon, WarningIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
@@ -12,7 +12,7 @@ import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import { useAttendanceDay, useWorkerMonth } from '../api/team.queries';
-import { monthSummary, monthWeeks, siteToday, type CalendarDay, type DayStatus } from '../model/month-calendar';
+import { monthSummary, monthWeeks, type CalendarDay, type DayStatus } from '../model/month-calendar';
 
 /**
  * The month asked for in the address, if it is one — or this month, on the
@@ -49,7 +49,7 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
   const t = useTranslations('workerMonth');
   const locale = useLocale() as Locale;
   const current = monthOf(new Date());
-  const today = siteToday();
+  const today = siteToday(new Date());
   const month = monthAsked(useSearchParams().get('month'));
   const data = useWorkerMonth(worksiteId, workerId, month);
   const readsPay = usePermission(Permission.PAYROLL_READ);

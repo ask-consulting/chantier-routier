@@ -70,8 +70,3 @@ export function monthSummary(weeks: readonly (CalendarDay | null)[][]): Record<'
     validated: recorded.filter((cell) => cell.record!.validated).length,
   };
 }
-
-/** `YYYY-MM-DD` of today on the worksite's clock — not the browser's. */
-export function siteToday(now: Date = new Date(), timeZone = 'Africa/Tunis'): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
-}
