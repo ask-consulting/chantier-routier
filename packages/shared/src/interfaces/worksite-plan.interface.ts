@@ -13,7 +13,13 @@ export interface IWorksiteTask {
   progress: number;
   /**
    * The line is linked to contract items: its progress comes from the
-   * quantities recorded, and is not entered by hand. Absent otherwise.
+   * quantities recorded, and is not entered by hand.
+   *
+   * @deprecated Read `progressBy === 'quantities'`. Still sent, and kept in
+   * the contract on purpose: the phone apps already installed read it, and
+   * without it would take a measured task for one entered by hand. It goes
+   * with the 410 of `PATCH …/progress` (docs/27, step 4), not before — the
+   * API's tests check it is sent.
    */
   progressFromQuantities?: boolean;
   /** A control line's latest check, `null` while none was made. Absent on a line that is not a control. */
@@ -236,6 +242,8 @@ export const PROGRESS_ERRORS = {
   reasonRequired: 'progress.errors.reasonRequired',
   /** 400, field `reason`: longer than `PROGRESS_REASON_MAX` (`params.max`). */
   reasonTooLong: 'progress.errors.reasonTooLong',
+  /** 409, field `clientId`: the key already took another mark — another task, author or `basedOn`. Final on the phone. */
+  clientIdTaken: 'progress.errors.clientIdTaken',
 } as const;
 
 /** How a worksite is doing, in one word: what the cards and the badges show. */

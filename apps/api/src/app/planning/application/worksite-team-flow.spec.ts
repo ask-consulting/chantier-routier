@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, IWorksiteTask, PlanNodeLevel, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { CommandBus } from '@nestjs/cqrs';
+import { EnterTaskPercentageCommand } from '../../progress/application/completion.handlers';
 import {
   InvalidWorksiteMembersException,
+  ManualProgressRemovedException,
+  PlanOfCompletedWorksiteException,
   TaskProgressFromChildrenException,
   ProgressByCheckException,
   ProgressChangedException,
@@ -34,7 +38,6 @@ const plans = {
   addLine: vi.fn(),
   updateTask: vi.fn(),
   deleteLine: vi.fn(),
-  updateProgress: vi.fn(async (..._args: unknown[]): Promise<'done' | 'fromQuantities' | 'changed'> => 'done'),
 };
 const team = {
   listMembers: vi.fn(),
@@ -115,16 +118,20 @@ describe('« mes chantiers »', () => {
 });
 
 describe('entering progress', () => {
-  const update = new UpdateTaskProgressHandler(plans, team);
+  // Written through the box (docs/27, provisional until step 4): the planning checks, the box writes and says how it went.
+  const commandBus = { execute: vi.fn(async (_command: object): Promise<string> => 'written') };
+  const update = new UpdateTaskProgressHandler(plans, team, commandBus as unknown as CommandBus);
   const enter = (caller = FOREMAN) =>
     update.execute(new UpdateTaskProgressCommand(caller, 't', 60));
 
-  it('records it on a lowest line of one of the caller’s worksites', async () => {
+  beforeEach(() => commandBus.execute.mockClear());
+
+  it('records it through the box, by the caller, on a lowest line of one of the caller’s worksites', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
 
     await enter();
 
-    expect(plans.updateProgress).toHaveBeenCalledWith('t', 60, undefined);
+    expect(commandBus.execute).toHaveBeenCalledWith(new EnterTaskPercentageCommand('t', FOREMAN.id, 60, undefined));
   });
 
   it('lets an admin enter it anywhere', async () => {
@@ -132,7 +139,7 @@ describe('entering progress', () => {
 
     await enter(ADMIN);
 
-    expect(plans.updateProgress).toHaveBeenCalled();
+    expect(commandBus.execute).toHaveBeenCalled();
   });
 
   it('answers 404 on a worksite the caller does not work on, or an unknown line', async () => {
@@ -141,7 +148,7 @@ describe('entering progress', () => {
 
     plans.findTaskShape.mockResolvedValueOnce(null);
     await expect(enter()).rejects.toBeInstanceOf(ResourceNotFoundException);
-    expect(plans.updateProgress).not.toHaveBeenCalled();
+    expect(commandBus.execute).not.toHaveBeenCalled();
   });
 
   it('refuses a line that takes its progress from others', async () => {
@@ -150,27 +157,29 @@ describe('entering progress', () => {
     await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromChildrenException);
   });
 
-  it('refuses a line whose progress is its quantities’', async () => {
-    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
-    plans.updateProgress.mockResolvedValueOnce('fromQuantities');
-
-    await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromQuantitiesException);
-  });
-
   it('refuses a control line before writing: its progress is its checks’ — 400 controlByCheck', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws', isControl: true });
-    plans.updateProgress.mockClear();
 
     await expect(enter()).rejects.toBeInstanceOf(ProgressByCheckException);
-    expect(plans.updateProgress).not.toHaveBeenCalled();
+    expect(commandBus.execute).not.toHaveBeenCalled();
   });
 
-  it('writes on the value read, and says 409 when it changed meanwhile', async () => {
+  it('says what the box found under its lock, in the codes the apps already installed read', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws', isControl: false });
-    plans.updateProgress.mockResolvedValueOnce('changed');
-
-    await expect(update.execute(new UpdateTaskProgressCommand(FOREMAN, 't', 60, 40))).rejects.toBeInstanceOf(ProgressChangedException);
-    expect(plans.updateProgress).toHaveBeenLastCalledWith('t', 60, 40);
+    const said = [
+      ['unknown', ResourceNotFoundException],
+      ['measured', TaskProgressFromQuantitiesException],
+      ['changed', ProgressChangedException],
+      ['manualRemoved', ManualProgressRemovedException],
+      ['completed', PlanOfCompletedWorksiteException],
+      ['children', TaskProgressFromChildrenException],
+      ['control', ProgressByCheckException],
+    ] as const;
+    for (const [outcome, exception] of said) {
+      commandBus.execute.mockResolvedValueOnce(outcome);
+      await expect(update.execute(new UpdateTaskProgressCommand(FOREMAN, 't', 60, 40))).rejects.toBeInstanceOf(exception);
+    }
+    expect(commandBus.execute).toHaveBeenLastCalledWith(new EnterTaskPercentageCommand('t', FOREMAN.id, 60, 40));
   });
 });
 

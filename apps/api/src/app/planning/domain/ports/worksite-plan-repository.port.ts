@@ -71,9 +71,4 @@ export interface WorksitePlanRepositoryPort {
    * checked in the same statement: `false` then, its progress being its
    * quantities'.
    */
-  /**
-   * Sets a lowest line's progress — on `previous`, the value read, when given.
-   * `fromQuantities`: its progress comes from its quantities; `changed`: it is no longer `previous`.
-   */
-  updateProgress(id: string, progress: number, previous?: number): Promise<'done' | 'fromQuantities' | 'changed'>;
 }

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
+import { BOX_READ, boxOf, doneByShare, NEW_BOX } from './task-box';
 import {
   AddedLine,
   DeletedLine,
@@ -83,7 +84,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
       where: { worksiteId: { in: [...worksiteIds] } },
       orderBy: { sortOrder: 'asc' },
       include: {
-        _count: { select: { contractItems: true } },
+        ...BOX_READ,
         // The latest check of a control line: a summary, no link — the photos are the history's.
         controlChecks: {
           orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
@@ -92,6 +93,10 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         },
       },
     });
+    const done = await doneByShare(
+      this.prisma,
+      rows.flatMap((row) => row.contractItems.map((share) => share.id)),
+    );
     const byWorksite = new Map<string, typeof rows>();
     for (const row of rows) {
       const lines = byWorksite.get(row.worksiteId) ?? [];
@@ -115,6 +120,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
             progress: row.progress,
             progressFromQuantities: row._count.contractItems > 0,
             ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
+            ...boxOf(row, done),
             children,
           }),
         ),
@@ -302,6 +308,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           plannedEnd: day(row.plannedEnd),
           progress: 0,
           progressFromQuantities: false,
+          ...NEW_BOX,
           children: [],
         },
       };
@@ -405,17 +412,5 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
       });
       return count === 1 ? 'done' : 'unknown';
     });
-  }
-
-  async updateProgress(id: string, progress: number, previous?: number): Promise<'done' | 'fromQuantities' | 'changed'> {
-    const { count } = await this.prisma.worksiteTask.updateMany({
-      where: { id, contractItems: { none: {} }, ...(previous === undefined ? {} : { progress: previous }) },
-      data: { progress },
-    });
-    if (count === 1) {
-      return 'done';
-    }
-    // Which condition failed: the quantities say, or the value read is no longer the line's.
-    return (await this.prisma.taskContractItem.count({ where: { taskId: id } })) > 0 ? 'fromQuantities' : 'changed';
   }
 }

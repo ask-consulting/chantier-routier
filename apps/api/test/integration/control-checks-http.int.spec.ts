@@ -19,6 +19,9 @@ import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/por
 import { WORKSITE_TEAM_PORT } from '../../src/app/planning/domain/ports/worksite-team.port';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { WorksiteTaskController } from '../../src/app/planning/presentation/controllers/worksite-plan.controller';
+import { EnterTaskPercentageHandler } from '../../src/app/progress/application/completion.handlers';
+import { COMPLETION_PORT } from '../../src/app/progress/domain/completion.port';
+import { CompletionRepository } from '../../src/app/progress/infrastructure/completion.repository';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
@@ -70,6 +73,9 @@ describe('the controls of a task, through HTTP', () => {
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ...CONTROL_CHECK_HANDLERS,
         UpdateTaskProgressHandler,
+        // A percentage is written through the box, under its lock (docs/27).
+        { provide: COMPLETION_PORT, useValue: new CompletionRepository(h.prisma) },
+        EnterTaskPercentageHandler,
       ],
     })
     class HttpModule implements NestModule {

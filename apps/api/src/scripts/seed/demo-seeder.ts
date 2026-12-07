@@ -493,7 +493,11 @@ export async function seedPlans(
     });
 
     // Marked done by the worksite's first member, on its last planned day.
+    // Always an account: never a mark by no one, which the clients would say « taken over ».
     const marker = data.accounts.find((account) => account.id === plan.memberIds[0]);
+    if (!marker) {
+      throw new Error(`The demo worksite ${worksite.code} has no account first among its members`);
+    }
     const completions: Prisma.TaskCompletionCreateManyInput[] = marked.map((box) => ({
       id: seedId(organizationId, `completion:${box.taskId}`),
       organizationId,
@@ -501,8 +505,8 @@ export async function seedPlans(
       taskId: box.taskId,
       kind: 'done',
       at: new Date(`${box.on}T15:00:00.000Z`),
-      byId: marker?.id ?? null,
-      byLabel: marker ? `${marker.firstName} ${marker.lastName}` : null,
+      byId: marker.id,
+      byLabel: `${marker.firstName} ${marker.lastName}`,
     }));
 
     await prisma.$transaction([

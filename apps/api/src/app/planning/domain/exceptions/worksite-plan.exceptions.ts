@@ -109,6 +109,18 @@ export class TaskProgressFromChildrenException extends DomainException {
   }
 }
 
+/**
+ * 410: lowering a box marked done by a percentage — reopening says why, under
+ * its own right (docs/27). Provisional, until step 4 serves 410 for all.
+ */
+export class ManualProgressRemovedException extends DomainException {
+  readonly kind: DomainErrorKind = 'gone';
+  constructor() {
+    const message = 'A task marked done is reopened with a reason, not by a percentage: update the app';
+    super(message, [{ field: 'progress', code: PROGRESS_ERRORS.manualRemoved, message }]);
+  }
+}
+
 /** A line linked to contract items takes its progress from the quantities done. */
 export class TaskProgressFromQuantitiesException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
