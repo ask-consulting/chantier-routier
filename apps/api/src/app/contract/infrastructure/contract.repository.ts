@@ -551,7 +551,7 @@ export class ContractRepository implements ContractPort {
         }
         // Measured from now on: no longer a percentage to requalify (docs/27).
         if (shares.length > 0) {
-          await tx.worksiteTask.updateMany({ where: { id: taskId, requalify: true }, data: { requalify: false } });
+          await tx.worksiteTask.updateMany({ where: { id: taskId, organizationId, requalify: true }, data: { requalify: false } });
         }
         await recomputeProgress(tx, organizationId, [taskId]);
       });

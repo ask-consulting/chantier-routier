@@ -59,7 +59,7 @@ CREATE FUNCTION "public"."task_completion_frozen"() RETURNS trigger LANGUAGE plp
 BEGIN
   IF TG_OP = 'DELETE' THEN
     IF "public"."purging_organization"(OLD."organization_id")
-       OR NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = OLD."task_id") THEN
+       OR NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = OLD."task_id" AND "organization_id" = OLD."organization_id") THEN
       RETURN OLD;
     END IF;
     RAISE EXCEPTION 'task_completions are deleted only with their task' USING ERRCODE = 'integrity_constraint_violation';
@@ -81,16 +81,16 @@ SELECT gen_random_uuid(), t."organization_id", t."worksite_id", t."id", 'done', 
 FROM "public"."worksite_tasks" AS t
 WHERE t."progress" >= 100
   AND NOT t."is_control"
-  AND NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" AS c WHERE c."parent_id" = t."id")
-  AND NOT EXISTS (SELECT 1 FROM "public"."task_contract_items" AS s WHERE s."task_id" = t."id")
+  AND NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" AS c WHERE c."parent_id" = t."id" AND c."organization_id" = t."organization_id")
+  AND NOT EXISTS (SELECT 1 FROM "public"."task_contract_items" AS s WHERE s."task_id" = t."id" AND s."organization_id" = t."organization_id")
 ORDER BY t."id";
 
 UPDATE "public"."worksite_tasks" AS t
 SET "requalify" = true
 WHERE t."progress" BETWEEN 1 AND 99
   AND NOT t."is_control"
-  AND NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" AS c WHERE c."parent_id" = t."id")
-  AND NOT EXISTS (SELECT 1 FROM "public"."task_contract_items" AS s WHERE s."task_id" = t."id");
+  AND NOT EXISTS (SELECT 1 FROM "public"."worksite_tasks" AS c WHERE c."parent_id" = t."id" AND c."organization_id" = t."organization_id")
+  AND NOT EXISTS (SELECT 1 FROM "public"."task_contract_items" AS s WHERE s."task_id" = t."id" AND s."organization_id" = t."organization_id");
 
 -- The site manager's base profile reopens; the administrator holds every right;
 -- a custom profile is given it by the administrator (docs/27, provisional).

@@ -255,7 +255,7 @@ describe('ContractRepository', () => {
     ]);
     await repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 0 }]);
     // No progress written; only the mark « to requalify » goes, the task being measured now (docs/27).
-    expect(tx.worksiteTask.updateMany.mock.calls).toEqual([[{ where: { id: 't-1', requalify: true }, data: { requalify: false } }]]);
+    expect(tx.worksiteTask.updateMany.mock.calls).toEqual([[{ where: { id: 't-1', organizationId: 'org-1', requalify: true }, data: { requalify: false } }]]);
   });
 
   it('keeps the mark « to requalify » on a task left with no share', async () => {
