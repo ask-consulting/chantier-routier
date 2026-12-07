@@ -218,6 +218,15 @@ function sameEntry(attempt: Attempt | null, shareId: string, body: QuantityBody)
   );
 }
 
+/**
+ * No answer, or the server's own failure: the entry may well have been
+ * recorded. Sent again as it is, under its key, it counts once; changed first,
+ * it would go under a new key and might count twice — the message says so.
+ */
+function answerLost(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
 function clientIdTaken(error: unknown): boolean {
   return error instanceof ApiError && (error.fields ?? []).some((field) => field.code === QUANTITY_ERRORS.clientIdTaken);
 }
@@ -286,7 +295,11 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
     <Card>
       <CardBody className="flex flex-col gap-3">
         <h2 className="font-semibold">{t('recordTitle')}</h2>
-        {record.isError && <Alert tone="danger">{keyTaken ? t('clientIdTaken') : why ? tForm(why) : t('saveError')}</Alert>}
+        {record.isError && (
+          <Alert tone="danger">
+            {keyTaken ? t('clientIdTaken') : answerLost(record.error) ? t('mayBeRecorded') : why ? tForm(why) : t('saveError')}
+          </Alert>
+        )}
         {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Select

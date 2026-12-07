@@ -1369,7 +1369,8 @@
     "durationSetBy": "(article {number}, le plus long)",
     "durationPlanned": "Le planning en prévoit {days, plural, one {#} other {#}}.",
     "durationLonger": "Plus long que prévu",
-    "clientIdTaken": "Cette saisie n’a pas été enregistrée : sa clé servait déjà à une autre. Renvoyez-la, elle partira sous une nouvelle clé."
+    "clientIdTaken": "Cette saisie n’a pas été enregistrée : sa clé servait déjà à une autre. Renvoyez-la, elle partira sous une nouvelle clé.",
+    "mayBeRecorded": "Pas de réponse : la saisie a peut-être été enregistrée. Renvoyez-la telle quelle, elle ne sera comptée qu’une fois."
   },
   "externals": {
     "title": "Intervenants extérieurs",

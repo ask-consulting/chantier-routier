@@ -256,7 +256,7 @@ describe('TaskQuantities', () => {
     const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
 
     send();
-    expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
+    expect(await screen.findByText(/la saisie a peut-être été enregistrée/)).toBeTruthy();
     // The answer lost: sent again as it was, under the same key — recorded once.
     send();
     await waitFor(() => expect(mock.history.post).toHaveLength(2));
@@ -269,6 +269,29 @@ describe('TaskQuantities', () => {
     send();
     await waitFor(() => expect(mock.history.post).toHaveLength(3));
     expect(keyOf(2)).not.toBe(keyOf(0));
+  });
+
+  it('says an entry may have been recorded when no answer came — the network gone — and keeps its key', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').networkErrorOnce().onPost('/task-contract-items/s-1/quantities').reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '7' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+
+    send();
+    expect(await screen.findByText(/Renvoyez-la telle quelle, elle ne sera comptée qu.une fois/)).toBeTruthy();
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    const keys = mock.history.post.map((call) => (JSON.parse(call.data as string) as { clientId: string }).clientId);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('says a refusal of the entry itself as before, not as a lost answer', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').reply(400, { statusCode: 400, message: 'x', errors: [] });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
+    expect(screen.queryByText(/peut-être été enregistrée/)).toBeNull();
   });
 
   it('gives a changed entry a new key, and says a key refused (409) — sent again under a new one', async () => {
@@ -285,7 +308,7 @@ describe('TaskQuantities', () => {
     const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
 
     send();
-    await screen.findByText(/enregistrement a échoué/);
+    await screen.findByText(/la saisie a peut-être été enregistrée/);
     // Changed after the failure: the same key with another body would be refused.
     fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '12' } });
     send();
