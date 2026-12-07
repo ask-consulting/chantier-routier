@@ -386,6 +386,25 @@ describe('the expenses, through HTTP', () => {
       expect(await rows(theirs.organizationId)).toBe(0);
     });
 
+    it('answers alike whoever the worker is, when the body is wrong elsewhere or the kind is not an advance', async () => {
+      const c = await aCompany();
+      const here = await aWorker(c, 'Zied', 'worksite');
+      const strangers = [randomUUID(), (await aWorker(c, 'Hédi', 'nowhere')).id];
+      const post = (body: ICreateExpense) => call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, body);
+      const said = async (body: ICreateExpense) => {
+        const reply = await post(body);
+        return { status: reply.statusCode, body: reply.json() as unknown };
+      };
+      for (const wrong of [(workerId: string) => advance(workerId, { amount: 0 }), (workerId: string) => ({ ...FUEL, workerId })]) {
+        const known = await said(wrong(here.id));
+        expect(known.status).toBe(400);
+        for (const stranger of strangers) {
+          expect(await said(wrong(stranger))).toEqual(known);
+        }
+      }
+      expect(await rows(c.organizationId)).toBe(0);
+    });
+
     it('still takes an advance without a worker — out of the pay, as before', async () => {
       const c = await aCompany();
       const sent = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(null));

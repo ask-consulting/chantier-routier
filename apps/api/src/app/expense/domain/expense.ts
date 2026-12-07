@@ -68,7 +68,8 @@ export class NewExpense {
       throw new InvalidExpenseException('paidFrom', 'Not a source of money');
     }
     if (data.workerId && data.type !== ExpenseType.ADVANCE) {
-      throw new InvalidExpenseException('workerId', 'A worker on an advance only');
+      // The same refusal as a worker not of this worksite: it says nothing of the worker named.
+      throw new InvalidExpenseException('workerId', WORKER_REFUSED);
     }
     return new NewExpense(
       props.id,

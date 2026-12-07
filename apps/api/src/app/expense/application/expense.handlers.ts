@@ -52,13 +52,12 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     if (replay) {
       return replay;
     }
+    // The body's own rules first, then what the database holds: no answer about
+    // one row may depend on another — the worker last of all.
+    const recordedBy = await namedAuthor(this.accounts, userId);
+    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedBy, data });
     if (data.taskId && !(await this.expenses.taskOnWorksite(data.taskId, worksiteId))) {
       throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
-    }
-    // Only one ever on this worksite: any other id — another company's, one never here,
-    // none at all — the same refusal, so that it tells nothing of who exists.
-    if (data.workerId && !(await this.expenses.workerOnWorksite(data.workerId, worksiteId))) {
-      throw new InvalidExpenseException('workerId', WORKER_REFUSED);
     }
     // The photo was sent to this worksite, as a receipt, by the caller — not a plan, not
     // another site's file, not someone else's upload.
@@ -71,8 +70,11 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
         throw new InvalidExpenseException('receiptFileId', 'A receipt is a photo or a PDF');
       }
     }
-    const recordedBy = await namedAuthor(this.accounts, userId);
-    const expense = NewExpense.create({ id: randomUUID(), organizationId, worksiteId, recordedBy, data });
+    // Only one ever on this worksite: any other id — another company's, one never here,
+    // none at all — the same refusal, so that it tells nothing of who exists.
+    if (expense.workerId && !(await this.expenses.workerOnWorksite(expense.workerId, worksiteId))) {
+      throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+    }
     try {
       return { expense: await this.expenses.record(expense), replayed: false };
     } catch (error) {
