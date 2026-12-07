@@ -6,6 +6,26 @@ import { cn } from '@/shared/lib/cn';
 export interface SelectOption {
   value: string;
   label: string;
+  /**
+   * The heading it is listed under — a phase, a family. Options following each
+   * other under the same one share an `<optgroup>`: a long list read by its
+   * headings, the browser's own way, on a phone too.
+   */
+  group?: string;
+}
+
+/** Runs of options under the same heading, in order; options with none stand alone. */
+function grouped(options: readonly SelectOption[]): { group: string | undefined; options: SelectOption[] }[] {
+  const runs: { group: string | undefined; options: SelectOption[] }[] = [];
+  for (const option of options) {
+    const last = runs[runs.length - 1];
+    if (last && last.group !== undefined && last.group === option.group) {
+      last.options.push(option);
+    } else {
+      runs.push({ group: option.group, options: [option] });
+    }
+  }
+  return runs;
 }
 
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> {
@@ -64,11 +84,20 @@ export function Select({
         )}
         {...props}
       >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
+        {grouped(options).map((run, index) => {
+          const items = run.options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ));
+          return run.group === undefined ? (
+            items
+          ) : (
+            <optgroup key={`${index}-${run.group}`} label={run.group}>
+              {items}
+            </optgroup>
+          );
+        })}
       </select>
 
       {error ? (

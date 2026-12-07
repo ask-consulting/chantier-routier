@@ -166,6 +166,22 @@ describe('TaskQuantities', () => {
     expect(stretch.getAttribute('dir')).toBe('ltr');
   });
 
+  it('lists the tasks under their phase, each named by the rest of its path (#315)', async () => {
+    mock.onGet('/worksites/ws-1/plan').reply(200, {
+      tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base'), task('t-2', 'Revêtement')]), task('q', 'Réception', [task('t-3', 'Essais')])],
+    });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    const picker = await screen.findByLabelText('Tâche');
+    const groups = within(picker).getAllByRole('group');
+    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['Chaussée', 'Réception']);
+    // The phase is the heading: not repeated in the line.
+    expect(within(groups[0]!).getAllByRole('option').map((option) => option.textContent?.replace(/[\u2068\u2069]/g, ''))).toEqual([
+      'Couche de base · 12 %',
+      'Revêtement · 12 %',
+    ]);
+  });
+
   it('keeps a share’s planned stretch when the list is saved again, and sends the one typed', async () => {
     mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, plannedPkStartM: 0, plannedPkEndM: 2400 }]);
     mock.onPut('/worksite-tasks/t-1/contract-items').reply(200, [share]);
