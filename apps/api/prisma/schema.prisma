@@ -1693,6 +1693,10 @@ model QuantityEntry {
   note               String?
   /// Soft reference to `identity.app_users.id`.
   enteredById        String   @map("entered_by_id") @db.Uuid
+  /// The entry's key, made on the phone: one entry however many times it is sent. Null without one.
+  clientId           String?  @map("client_id") @db.Uuid
+  /// What the request said, as sent: the same key with another request is refused (409).
+  requestDigest      String?  @map("request_digest")
   createdAt          DateTime @default(now()) @map("created_at")
 
   worksite    Worksite             @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
@@ -1702,6 +1706,7 @@ model QuantityEntry {
   @@index([organizationId], map: "ix_quantity_entries_organization_id")
   @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
   @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
+  @@unique([organizationId, clientId], map: "uq_quantity_entries_organization_id_client_id")
   @@map("quantity_entries")
   @@schema("public")
 }
