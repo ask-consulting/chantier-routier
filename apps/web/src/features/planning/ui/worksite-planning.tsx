@@ -16,6 +16,8 @@ import {
 } from '../api/planning.queries';
 import { PLAN_EDIT_READY } from '../model/plan-edit';
 import { GanttChart } from './gantt-chart';
+import { PlanningBoard } from './planning-board';
+import { PLANNING_V2_READY } from '../model/timeline';
 import { PlanEditor } from './plan-editor';
 
 const TEMPLATE = 'template:';
@@ -235,7 +237,11 @@ export function WorksitePlanning({
       {notice}
       {canChange && <p className="text-sm text-fg-muted">{t('proposedHint')}</p>}
       {/* Keyed by shape: a restarted planning opens collapsed again. */}
-      <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+      {PLANNING_V2_READY ? (
+        <PlanningBoard key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+      ) : (
+        <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+      )}
       {canChange && (
         <div className="flex flex-wrap gap-2">
           {canEdit && (

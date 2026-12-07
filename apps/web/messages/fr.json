@@ -667,6 +667,22 @@
       "gone": "Cette ligne n'existe plus : le planning a été relu.",
       "taskInUseBeside": "{label} est déjà utilisée : on ne peut plus rien ajouter dessous. Ajoutez plutôt une ligne à côté, sous {parent}.",
       "planHasRecords": "Des pointages corrigés nomment des lignes de ce planning : il ne peut plus être supprimé en entier. Modifiez-le ligne par ligne."
+    },
+    "board": {
+      "expandAll": "Tout déplier",
+      "collapseAll": "Tout replier",
+      "hideTree": "Masquer l’arbre",
+      "showTree": "Afficher l’arbre",
+      "zoom": "Échelle",
+      "zoomBy": {
+        "day": "Jour",
+        "week": "Semaine",
+        "month": "Mois"
+      },
+      "tree": "Lignes du planning",
+      "chart": "Frise du planning",
+      "resize": "Largeur de l’arbre",
+      "today": "Aujourd’hui"
     }
   },
   "myWorksites": {

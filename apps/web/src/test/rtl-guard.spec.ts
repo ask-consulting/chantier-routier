@@ -42,6 +42,9 @@ const ALLOWED: { file: string; line: RegExp; why: string }[] = [
   { file: 'features/planning/ui/gantt-chart.tsx', line: /style=\{\{ left: percent\(tick\.left\) \}\}/, why: TIMELINE },
   { file: 'features/planning/ui/gantt-chart.tsx', line: /style=\{\{ left: percent\(now\) \}\}/, why: TIMELINE },
   { file: 'features/planning/ui/gantt-chart.tsx', line: /^\s*left: percent\(barPosition\(task\.plannedStart, task\.plannedEnd, window\)\.left\),$/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: dayOffset\(span, day, zoom\) \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: bar\.left, width: Math\.max\(bar\.width, 3\) \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: now \}\}/, why: TIMELINE },
   { file: 'features/contract/ui/linear-view.tsx', line: /return \{ left: `\$\{left\}%`, width/, why: TIMELINE },
   { file: 'features/my-worksites/ui/worksite-home.tsx', line: /style=\{\{ left: `\$\{bar\.left\}%`/, why: TIMELINE },
 ];
