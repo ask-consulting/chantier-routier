@@ -42,7 +42,7 @@ describe('the figures of a worksite', () => {
 
 describe('the finances of a worksite', () => {
   it('gives no money to an outside party, whatever its profile — before reading anything', async () => {
-    const finances = { inputs: vi.fn() };
+    const finances = { inputs: vi.fn(), taskShape: vi.fn(), saveBudget: vi.fn() };
     const money = new GetWorksiteFinancesHandler(port, finances);
     await expect(money.execute(new GetWorksiteFinancesQuery(WS, true))).rejects.toBeInstanceOf(OutsidePartyMoneyException);
     expect(finances.inputs).not.toHaveBeenCalled();

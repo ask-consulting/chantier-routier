@@ -1032,6 +1032,7 @@ model WorksiteTask {
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
   /// contract/task-leaf.sentinel.spec.ts.
   contractItems TaskContractItem[]
+  budget        TaskBudget?
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
@@ -1970,5 +1971,29 @@ model JournalEntryPhoto {
   @@unique([entryId, position], map: "uq_journal_entry_photos_entry_id_position")
   @@index([organizationId], map: "ix_journal_entry_photos_organization_id")
   @@map("journal_entry_photos")
+  @@schema("public")
+}
+
+/// A task's budget, by cost post (docs/20, question 1): five amounts in
+/// millimes, each optional. A row from the first entry; none reads as no budget.
+/// `version` starts at 1 and goes up at each change — the condition of the next
+/// one (409 `budgetChanged`). With one budget at least, the worksite's budget is
+/// the sum of its tasks'.
+model TaskBudget {
+  taskId         String   @id(map: "pk_task_budgets") @map("task_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  labor          BigInt?
+  materials      BigInt?
+  equipment      BigInt?
+  subcontracting BigInt?
+  other          BigInt?
+  version        Int
+  updatedById    String   @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  task WorksiteTask @relation(fields: [taskId], references: [id], onDelete: Cascade, map: "fk_task_budgets_worksite_tasks")
+
+  @@index([organizationId], map: "ix_task_budgets_organization_id")
+  @@map("task_budgets")
   @@schema("public")
 }
