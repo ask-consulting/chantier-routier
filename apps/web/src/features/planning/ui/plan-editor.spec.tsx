@@ -325,6 +325,16 @@ describe('editing the planning (docs/22)', () => {
     expect(screen.getByRole('dialog')).toBe(asked);
   });
 
+  it('says a planning held by corrected days is kept whole — to be edited line by line', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [{ ...terrassement, plannedStart: '2026-12-01', plannedEnd: '2026-12-20' }] });
+    mock.onDelete(PLAN_URL).reply(...refusal(409, 'worksiteId', 'form.errors.planHasRecords'));
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer le planning' }));
+    const asked = await screen.findByRole('dialog');
+    fireEvent.click(within(asked).getByRole('button', { name: 'Supprimer le planning' }));
+    expect(await within(asked).findByText(/Des pointages corrigés nomment des lignes de ce planning.*ligne par ligne/)).toBeTruthy();
+  });
+
   it('says a worksite completed meanwhile in the dates window', async () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
     mock.onPatch('/worksite-tasks/sub-1').reply(...refusal(409, 'worksiteId', 'form.errors.worksiteCompleted'));
