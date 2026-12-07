@@ -1,4 +1,4 @@
-import type { ICreateControlCheck, IControlCheck, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
@@ -45,6 +45,11 @@ export async function fetchWorksitePlan(id: string): Promise<IWorksitePlan> {
 export async function recordTaskProgress(taskId: string, progress: number, previousProgress: number): Promise<void> {
   const body: IUpdateTaskProgress = { progress, previousProgress };
   await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, body);
+}
+
+/** A lowest line marked done (docs/27): taken once per `clientId` — 201, then 200 when sent again. */
+export async function markTaskDone(taskId: string, body: IMarkTaskDone, signal?: AbortSignal): Promise<void> {
+  await apiClient.post(`/worksite-tasks/${encodeURIComponent(taskId)}/done`, body, { signal });
 }
 
 /** A photo of a check, sent to the worksite before the check that points at it — EXIF and GPS taken off by the API. */

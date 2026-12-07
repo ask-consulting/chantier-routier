@@ -59,7 +59,7 @@ export const fr = {
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
     someWorksite: 'Chantier',
-    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage', consumption: 'Consommation', consumptionCancel: 'Annulation d’une consommation', consumptionReplace: 'Correction d’une consommation' },
+    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage', consumption: 'Consommation', consumptionCancel: 'Annulation d’une consommation', consumptionReplace: 'Correction d’une consommation', done: 'Tâche marquée faite' },
     detail: {
       expense: '{type}, {day}',
       expenseLabelled: '{type} « {label} », {day}',
@@ -69,6 +69,7 @@ export const fr = {
       note: { one: '{kind}, {day} — {count} photo', other: '{kind}, {day} — {count} photos' },
       noteBare: '{kind}, {day}',
       check: '{task} : {result}',
+      done: '{task}',
       tap: '{worker} : {presence}, {day}',
       tapSomeone: 'Un ouvrier : {presence}, {day}',
     },
@@ -366,6 +367,15 @@ export const fr = {
     saved: 'Avancement enregistré.',
     fromQuantities: 'Avancement calculé à partir des quantités du métré : il ne se saisit pas ici.',
     fromCheck: 'L’avancement d’un contrôle suit son résultat : il ne se saisit pas ici.',
+    requalify: 'Pourcentage saisi avant : il se lit ici, il ne se change plus. Rattachez la tâche à des quantités ou cochez-la sur le web.',
+    markDone: 'Marquer faite',
+    markDoneNamed: 'Marquer faite : {task}',
+    confirmDone: 'Marquer « {task} » comme faite ? Seul un conducteur pourra la rouvrir.',
+    keep: 'Pas maintenant',
+    doneOn: 'Faite le {day}',
+    doneOnBy: 'Faite le {day} par {name}',
+    takenOver: 'Reprise',
+    doneWaiting: 'Marquée faite : en attente d’envoi.',
     errors: {
       fromQuantities: 'Cette tâche prend son avancement des quantités du métré : rien n’a été changé.',
       fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',

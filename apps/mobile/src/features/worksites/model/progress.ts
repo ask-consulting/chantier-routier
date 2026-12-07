@@ -11,6 +11,12 @@ export interface ProgressLine {
   fromQuantities: boolean;
   /** A control line's latest check; null while none was made. From the phone, only its result and day. */
   lastCheck: NonNullable<PlanLine['lastCheck']> | null;
+  /** Where its progress comes from (docs/27); absent from an API that does not say it yet. */
+  progressBy?: PlanLine['progressBy'];
+  completionId: string | null;
+  doneAt: string | null;
+  /** Online only; `null` with a `doneAt`: taken over from before. */
+  doneByLabel?: string | null;
 }
 
 /** The plan's lowest lines, in its order: only they take a progress entered by hand. */
@@ -20,7 +26,20 @@ export function progressLines(tasks: readonly PlanLine[], above: readonly string
     if (task.children.length > 0) {
       return progressLines(task.children, path);
     }
-    return [{ id: task.id, label: path.join(TASK_PATH_SEPARATOR), progress: task.progress, isControl: task.isControl, fromQuantities: task.progressFromQuantities === true, lastCheck: task.lastCheck ?? null }];
+    return [
+      {
+        id: task.id,
+        label: path.join(TASK_PATH_SEPARATOR),
+        progress: task.progress,
+        isControl: task.isControl,
+        fromQuantities: task.progressFromQuantities === true || task.progressBy === 'quantities',
+        lastCheck: task.lastCheck ?? null,
+        ...(task.progressBy === undefined ? {} : { progressBy: task.progressBy }),
+        completionId: task.completionId ?? null,
+        doneAt: task.doneAt ?? null,
+        ...(task.doneByLabel === undefined ? {} : { doneByLabel: task.doneByLabel }),
+      },
+    ];
   });
 }
 

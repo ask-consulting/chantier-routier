@@ -56,7 +56,7 @@ export const ar = {
   pending: {
     none: 'لا شيء في الانتظار: كل ما أُدخل على هذا الهاتف قد أُرسل.',
     someWorksite: 'ورشة',
-    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة يومية', check: 'مراقبة', tap: 'تسجيل حضور', consumption: 'استهلاك', consumptionCancel: 'إلغاء استهلاك', consumptionReplace: 'تصحيح استهلاك' },
+    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة يومية', check: 'مراقبة', tap: 'تسجيل حضور', consumption: 'استهلاك', consumptionCancel: 'إلغاء استهلاك', consumptionReplace: 'تصحيح استهلاك', done: 'مهمة مُعلّمة منجزة' },
     detail: {
       expense: '{type}، {day}',
       expenseLabelled: '{type} «{label}»، {day}',
@@ -66,6 +66,7 @@ export const ar = {
       noteBare: '{kind}، {day}',
       note: { zero: '{kind}، {day}', one: '{kind}، {day} — صورة واحدة', two: '{kind}، {day} — صورتان', few: '{kind}، {day} — {count} صور', many: '{kind}، {day} — {count} صورة', other: '{kind}، {day} — {count} صورة' },
       check: '{task}: {result}',
+      done: '{task}',
       tap: '{worker}: {presence}، {day}',
       tapSomeone: 'عامل: {presence}، {day}',
     },
@@ -406,6 +407,15 @@ export const ar = {
     saved: 'تم حفظ التقدّم.',
     fromQuantities: 'التقدّم محسوب من كميات القياس: لا يُدخل هنا.',
     fromCheck: 'تقدّم المراقبة يتبع نتيجتها: لا يُدخل هنا.',
+    requalify: 'نسبة أُدخلت من قبل: تُقرأ هنا ولا تتغيّر. اربط المهمة بكميات أو علّمها منجزة على الويب.',
+    markDone: 'علّم منجزة',
+    markDoneNamed: 'علّم منجزة: {task}',
+    confirmDone: 'تعليم «{task}» كمنجزة؟ وحده مسؤول الأشغال يستطيع إعادة فتحها.',
+    keep: 'ليس الآن',
+    doneOn: 'منجزة في {day}',
+    doneOnBy: 'منجزة في {day} من {name}',
+    takenOver: 'استرجاع',
+    doneWaiting: 'مُعلّمة منجزة: في انتظار الإرسال.',
     errors: {
       fromQuantities: 'هذه المهمة تأخذ تقدّمها من كميات القياس: لم يتغيّر شيء.',
       fromChildren: 'هذا السطر يأخذ تقدّمه من المهام التي تحته: لم يتغيّر شيء.',

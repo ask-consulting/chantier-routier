@@ -1,0 +1,213 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { ApiError, Permission, PlanNodeLevel, PROGRESS_ERRORS, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { SessionProvider } from '@/features/session/session-provider';
+import { isKeptLine, keptLine } from '@/features/planning/storage';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { resetMocks } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { isQueuedDone, outcomeOf, type QueuedDone } from './offline/done-queue';
+import { DoneQueueProvider } from './offline/done-queue-provider';
+import { readDoneQueue } from './offline/done-storage';
+import { ControlQueueProvider } from './offline/control-queue-provider';
+import { ProgressScreen } from './ui/progress-screen';
+
+jest.mock('./done-ready', () => ({ DONE_READY: true }));
+jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const task = (id: string, label: string, more: Partial<IWorksiteTask> = {}): IWorksiteTask => ({
+  id,
+  level: PlanNodeLevel.TASK,
+  label,
+  isControl: false,
+  plannedStart: null,
+  plannedEnd: null,
+  progress: 0,
+  children: [],
+  ...more,
+});
+const NOT_DONE = task('install', 'Installation de chantier', { progressBy: 'done', completionId: 'ev-1', doneAt: null, doneByLabel: null });
+const PLAN: IWorksitePlan = {
+  tasks: [
+    NOT_DONE,
+    task('reprise', 'Signalisation', { progress: 40, progressBy: 'requalify', completionId: null, doneAt: null, doneByLabel: null }),
+    task('enrobe', 'Enrobés', { progress: 30, progressBy: 'quantities', measure: { planned: 100, done: 30, unit: 't' }, completionId: null, doneAt: null, doneByLabel: null }),
+  ],
+};
+const DONE = (doneByLabel: string | null): IWorksitePlan => ({
+  tasks: [{ ...NOT_DONE, progress: 100, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel }, ...PLAN.tasks.slice(1)],
+});
+const PLAN_URL = `${BASE}/worksites/rn7/plan`;
+const DONE_URL = `${BASE}/worksite-tasks/install/done`;
+const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD];
+
+let api: MockAdapter;
+let renewals: MockAdapter;
+beforeEach(async () => {
+  resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
+});
+afterEach(async () => {
+  api.restore();
+  renewals.restore();
+  jest.restoreAllMocks();
+});
+
+async function open(locale: string | null = null) {
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] }] });
+  await render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <I18nProvider accountLocale={locale} known>
+          <ControlQueueProvider>
+            <DoneQueueProvider>
+              <ProgressScreen worksiteId="rn7" />
+            </DoneQueueProvider>
+          </ControlQueueProvider>
+        </I18nProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+}
+const marks = () => api.history.post.filter((call) => call.url === DONE_URL || `${BASE}${call.url}` === DONE_URL).map((call) => JSON.parse(call.data));
+const later = async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+  await act(async () => goOffline());
+  await act(async () => goOnline());
+};
+const isolated = (name: string) => `\u2068${name}\u2069`;
+
+describe('the box « faite » (docs/27)', () => {
+  it('asks first, then marks through the queue with the latest event read, and reads the plan again', async () => {
+    api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onPost(DONE_URL).reply(201);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    expect(screen.getByText(`Marquer « ${isolated('Installation de chantier')} » comme faite ? Seul un conducteur pourra la rouvrir.`)).toBeTruthy();
+    expect(marks()).toEqual([]);
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    await waitFor(() => expect(marks()).toEqual([{ clientId: '00000000-0000-4000-8000-000000000001', basedOn: 'ev-1' }]));
+    expect(await screen.findByText(`Faite le lundi 7 décembre 2026 par ${isolated('Amel B.')}`)).toBeTruthy();
+    // Done: nothing to mark again, and never unmarked here.
+    expect(screen.queryByText('Marquer faite')).toBeNull();
+  });
+
+  it('sends nothing when the person says « pas maintenant »', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    await fireEvent.press(screen.getByText('Pas maintenant'));
+    expect(screen.getByLabelText('Marquer faite : Installation de chantier')).toBeTruthy();
+    expect(marks()).toEqual([]);
+  });
+
+  it('offers no percentage to enter any more: a requalified one is read only, a measured one comes from its quantities', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    await screen.findByText('Installation de chantier');
+    expect(screen.queryByText('+10 %')).toBeNull();
+    expect(screen.queryByText('Terminée')).toBeNull();
+    expect(screen.getByText(/Pourcentage saisi avant/)).toBeTruthy();
+    expect(screen.getByText(/calculé à partir des quantités/)).toBeTruthy();
+    expect(screen.getAllByText('Marquer faite')).toHaveLength(1);
+  });
+
+  it('keeps a mark made offline, says it waits, and sends it once online', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPost(DONE_URL).reply(201);
+    await open();
+    await screen.findByText('Installation de chantier');
+    await act(async () => goOffline());
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    expect(await screen.findByText('Marquée faite : en attente d’envoi.')).toBeTruthy();
+    expect(marks()).toEqual([]);
+    await act(async () => goOnline());
+    await waitFor(() => expect(marks()).toHaveLength(1));
+  });
+
+  it('sends the same mark under the same key after a server error', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPost(DONE_URL).replyOnce(503).onPost(DONE_URL).reply(200);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    await waitFor(() => expect(marks()).toHaveLength(1));
+    await later();
+    await waitFor(() => expect(marks()).toHaveLength(2));
+    expect(marks()[1]).toEqual(marks()[0]);
+  });
+
+  it('keeps a mark refused for a change meanwhile (409 doneChanged) as refused, and never sends it again', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPost(DONE_URL).reply(409, { message: 'x', errors: [{ field: 'basedOn', code: PROGRESS_ERRORS.doneChanged, message: 'x', params: { byLabel: 'Karim T.', kind: 'reopened' } }] });
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    await waitFor(async () => expect((await readDoneQueue('u1')).queue.map((entry) => entry.refused)).toEqual(['doneChanged']));
+    await later();
+    await later();
+    expect(marks()).toHaveLength(1);
+  });
+
+  it('says a mark taken over from before in the reader’s language — never a word from the API', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE(null));
+    await open('ar');
+    expect(await screen.findByText(/استرجاع/)).toBeTruthy();
+    expect(screen.queryByText(/Reprise/)).toBeNull();
+  });
+});
+
+describe('a mark kept on the phone', () => {
+  const entry: QueuedDone = { key: '00000000-0000-4000-8000-000000000009', worksiteId: 'rn7', taskId: 'install', taskLabel: 'Installation', basedOn: null, queuedAt: 1, attempts: 0, nextTryAt: 1 };
+
+  it('is read back only as this app writes it', () => {
+    expect(isQueuedDone(entry)).toBe(true);
+    expect(isQueuedDone({ ...entry, basedOn: 'ev-1', refused: 'doneChanged' })).toBe(true);
+    expect(isQueuedDone({ ...entry, amount: 12 })).toBe(false);
+    expect(isQueuedDone({ ...entry, basedOn: 'ev 1/../x' })).toBe(false);
+    expect(isQueuedDone({ ...entry, key: 'not-a-key' })).toBe(false);
+    expect(isQueuedDone({ ...entry, refused: 'whatever' })).toBe(false);
+  });
+
+  it('is sent again when unanswered, kept for the account on a 401, refused for good otherwise', () => {
+    expect(outcomeOf(new Error('network'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(503, 'x'))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new ApiError(401, 'x'))).toEqual({ kind: 'session' });
+    expect(outcomeOf(new ApiError(409, 'x', [{ field: 'basedOn', code: PROGRESS_ERRORS.doneChanged, message: 'x' }]))).toEqual({ kind: 'refused', reason: 'doneChanged' });
+    expect(outcomeOf(new ApiError(400, 'x', [{ field: 'taskId', code: PROGRESS_ERRORS.measured, message: 'x' }]))).toEqual({ kind: 'refused', reason: 'measured' });
+    expect(outcomeOf(new ApiError(404, 'x'))).toEqual({ kind: 'refused', reason: 'notYours' });
+  });
+});
+
+describe('the planning kept, with the box (docs/24 §4)', () => {
+  it('keeps where the progress comes from, the latest event and the day — never who marked it', () => {
+    const kept = keptLine({ ...NOT_DONE, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel: 'Amel B.' });
+    expect(kept).toMatchObject({ progressBy: 'done', completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z' });
+    expect(kept).not.toHaveProperty('doneByLabel');
+    expect(isKeptLine(kept)).toBe(true);
+    expect(isKeptLine({ ...kept, doneByLabel: 'Amel B.' })).toBe(false);
+    expect(isKeptLine({ ...kept, progressBy: 'manual' })).toBe(false);
+    expect(isKeptLine({ ...kept, completionId: 'ev 2' })).toBe(false);
+  });
+});

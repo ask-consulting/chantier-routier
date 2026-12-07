@@ -10,10 +10,14 @@ import type { PlanLine } from './model/planning';
  */
 const name = (worksiteId: string) => `planning.${worksiteId}`;
 
-const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'lastCheck', 'children']);
+const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'completionId', 'doneAt', 'lastCheck', 'children']);
 const CHECK_FIELDS = new Set(['result', 'checkedAt']);
 const RESULTS = new Set<string>(Object.values(ControlResult));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const BY = new Set<string>(['quantities', 'done', 'control', 'children', 'requalify']);
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+const idOrNull = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && ID.test(value));
+const instantOrNull = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && !Number.isNaN(Date.parse(value)));
 const dayOrNull = (value: unknown) => value === null || (typeof value === 'string' && DAY.test(value));
 const only = (value: Record<string, unknown>, allowed: ReadonlySet<string>) => Object.keys(value).every((key) => allowed.has(key));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -35,6 +39,9 @@ export function isKeptLine(value: unknown, depth = 0): value is PlanLine {
     value.progress >= 0 &&
     value.progress <= 100 &&
     (value.progressFromQuantities === undefined || value.progressFromQuantities === true) &&
+    (value.progressBy === undefined || (typeof value.progressBy === 'string' && BY.has(value.progressBy))) &&
+    idOrNull(value.completionId) &&
+    instantOrNull(value.doneAt) &&
     (check === undefined ||
       check === null ||
       (isRecord(check) && only(check, CHECK_FIELDS) && typeof check.result === 'string' && RESULTS.has(check.result) && typeof check.checkedAt === 'string')) &&
@@ -53,6 +60,9 @@ export const keptLine = (task: IWorksiteTask | PlanLine): PlanLine => ({
   plannedEnd: task.plannedEnd,
   progress: task.progress,
   ...(task.progressFromQuantities === true ? { progressFromQuantities: true } : {}),
+  ...(task.progressBy === undefined ? {} : { progressBy: task.progressBy }),
+  ...(task.completionId === undefined ? {} : { completionId: task.completionId }),
+  ...(task.doneAt === undefined ? {} : { doneAt: task.doneAt }),
   ...(task.lastCheck === undefined ? {} : { lastCheck: task.lastCheck === null ? null : { result: task.lastCheck.result, checkedAt: task.lastCheck.checkedAt } }),
   children: task.children.map(keptLine),
 });
