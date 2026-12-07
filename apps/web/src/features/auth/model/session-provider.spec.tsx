@@ -2,6 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, apiClient } from '@/shared/api/http-client';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { SessionProvider, useSession } from './session-provider';
 
 const authApi = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 const SESSION = { accessToken: 'access', expiresIn: 300, user: { id: 'a' }, currency: 'TND' };
 const assign = vi.fn();
+let queryClient = new QueryClient();
 
 let session: ReturnType<typeof useSession> | null = null;
 function Probe() {
@@ -28,6 +30,7 @@ function Probe() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryClient = new QueryClient();
   authApi.refreshSession.mockResolvedValue(SESSION);
   vi.stubGlobal('location', { ...window.location, assign });
 });
@@ -42,9 +45,11 @@ describe('switching company (PR 2b)', () => {
       .mockRejectedValueOnce(new ApiError(401, 'expired'))
       .mockResolvedValueOnce({ ...SESSION, user: { id: 'b' } });
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
 
@@ -59,9 +64,11 @@ describe('switching company (PR 2b)', () => {
     authApi.switchAccount
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { answer = () => reject(new ApiError(404, 'not yours')); }));
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
     const before = session!.sessionSignal();
@@ -82,9 +89,11 @@ describe('switching company (PR 2b)', () => {
   it('does not retry anything but a 401, and only once', async () => {
     authApi.switchAccount.mockRejectedValue(new ApiError(404, 'not yours'));
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
 
@@ -102,9 +111,11 @@ describe('signing out', () => {
   it('signs out without renewing anything, however long the tab slept — the cookie names the session', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
     authApi.refreshSession.mockClear();
@@ -122,9 +133,11 @@ describe('signing out', () => {
     const api = new MockAdapter(apiClient);
     try {
       render(
-        <SessionProvider>
+        <QueryClientProvider client={queryClient}>
+      <SessionProvider>
           <Probe />
-        </SessionProvider>,
+        </SessionProvider>
+      </QueryClientProvider>,
       );
       await waitFor(() => expect(session?.user).not.toBeNull());
 
@@ -149,9 +162,11 @@ describe('opening a session (fewer calls when it starts)', () => {
     authApi.refreshSession.mockRejectedValue(new ApiError(401, 'none'));
     authApi.signIn.mockResolvedValue(SESSION);
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(session?.loading).toBe(false));
     const renewals = authApi.refreshSession.mock.calls.length;
@@ -170,14 +185,71 @@ describe('opening a session (fewer calls when it starts)', () => {
     authApi.refreshSession.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new ApiError(401, 'none')); }));
     authApi.enterDemo.mockResolvedValue(SESSION);
     render(
+      <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <Probe />
-      </SessionProvider>,
+      </SessionProvider>
+      </QueryClientProvider>,
     );
 
     await act(() => session!.enterDemo());
     await act(async () => refuse());
 
     expect(session?.user).toEqual(SESSION.user);
+  });
+});
+
+describe('the cache, when a session opens or ends', () => {
+  /** What the screens read: someone's worksites, cached under a key with no account in it. */
+  function Worksites() {
+    const query = useQuery({ queryKey: ['my-worksites'], queryFn: async () => ['B-worksite'], staleTime: Infinity });
+    return <p>{query.data?.join(',') ?? 'loading'}</p>;
+  }
+
+  it('never shows what was read under one session after another opens without a reload', async () => {
+    queryClient.setQueryData(['my-worksites'], ['A-worksite']);
+    authApi.acceptInvitationWithExistingAccount.mockResolvedValue({ ...SESSION, user: { id: 'b' } });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+
+    await act(() => session!.acceptInvitationWithExistingAccount('t', 'c', 'b@b.tn', 'secret'));
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <Probe />
+          <Worksites />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(view.queryByText('A-worksite')).toBeNull();
+    expect(await view.findByText('B-worksite')).toBeTruthy();
+  });
+
+  it('empties it on a switch of company and on signing out', async () => {
+    authApi.switchAccount.mockResolvedValue({ ...SESSION, user: { id: 'b' } });
+    authApi.signOut.mockResolvedValue(undefined);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+
+    queryClient.setQueryData(['my-worksites'], ['A-worksite']);
+    await act(() => session!.switchAccount('b'));
+    expect(queryClient.getQueryData(['my-worksites'])).toBeUndefined();
+
+    queryClient.setQueryData(['my-worksites'], ['A-worksite']);
+    await act(() => session!.signOut());
+    expect(queryClient.getQueryData(['my-worksites'])).toBeUndefined();
   });
 });

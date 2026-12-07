@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import type { IUser } from '@chantia/shared';
 import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
@@ -79,6 +80,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const switching = useRef(false);
 
   const router = useRouter();
+  const queryClient = useQueryClient();
   /**
    * Counts the sessions opened here (sign-in, invitation, demonstration). A
    * renewal that started before one of them must not undo it when it answers.
@@ -141,11 +143,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const enter = useCallback(
     (session: SessionResponse) => {
       opened.current += 1;
+      // Nothing read under another session stays: the cache starts empty
+      // before the new one is in place.
+      queryClient.clear();
       apply(session);
       router.replace('/');
       router.refresh();
     },
-    [apply, router],
+    [apply, router, queryClient],
   );
 
   const signIn = useCallback(
@@ -208,11 +213,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         switching.current = false;
         throw error;
       }
+      queryClient.clear();
       apply(session);
-      // A full load: nothing of the other company's data stays in memory.
+      // A full load as well: nothing of the other company's data stays in memory.
       window.location.assign('/');
     },
-    [apply, refresh],
+    [apply, refresh, queryClient],
   );
 
   const leave = useCallback((): number | null => {
@@ -241,8 +247,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // The way out first, then the session forgotten: the guard of the page
     // must not send to /login without what the sign-in screen is to say.
     window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
+    queryClient.clear();
     apply(null);
-  }, [apply]);
+  }, [apply, queryClient]);
 
   return (
     <SessionContext.Provider
