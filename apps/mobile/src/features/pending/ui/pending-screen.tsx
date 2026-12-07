@@ -15,7 +15,7 @@ import { AppText, Button, Card, Screen } from '@/shared/ui/kit';
 type T = (key: string, values?: Record<string, string | number>) => string;
 
 /** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. Never in what is read aloud. */
-const isolated = (name: string) => `⁨${name}⁩`;
+const isolated = (name: string) => `\u2068${name}\u2069`;
 
 /** A row's detail, its codes said in the language: a kind of expense, of note, a control's result, a day. */
 function detailOf(row: PendingRow, t: T, locale: 'fr' | 'ar', shown: boolean): string {
