@@ -690,7 +690,9 @@
       "already": "Déjà affecté à cette tâche.",
       "rateRequired": "Indiquez le montant de la tâche.",
       "rateNeedsBudget": "Le tarif se fixe par qui lit le budget de ce chantier.",
-      "notOnWorksite": "Cet engin n'est pas réservé sur ce chantier."
+      "notOnWorksite": "Cet engin n'est pas réservé sur ce chantier.",
+      "alreadyOnWorksite": "Cet ouvrier est déjà sur ce chantier.",
+      "rateToSet": "Indiquez le tarif : la fiche de l'ouvrier n'en propose pas."
     },
     "materialTitle": "Matières · {label}",
     "chooseCategory": "Choisir une famille",
@@ -719,7 +721,11 @@
     "checkAccepted": "Contrôle accepté",
     "checkRefused": "Contrôle refusé",
     "checkBy": "par {name}, le {date}",
-    "progressChanged": "Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir."
+    "progressChanged": "Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.",
+    "crewTitle": "Au chantier, sans tâche",
+    "crewHint": "Le gardien, le chauffeur : leurs journées vont aux frais généraux du chantier.",
+    "crewAttach": "Rattacher un ouvrier",
+    "crewDetach": "Retirer {name} du chantier"
   },
   "materials": {
     "title": "Matières",
@@ -895,7 +901,7 @@
     "loadError": "Impossible de charger le pointage.",
     "saveError": "L'enregistrement a échoué. Réessayez.",
     "emptyTitle": "Personne à pointer sur ce chantier",
-    "emptyDescription": "Affectez des ouvriers aux tâches, ou rattachez-les au chantier, depuis la page du chantier.",
+    "emptyDescription": "Affectez des ouvriers aux tâches, ou rattachez-les au chantier sans tâche, depuis l'onglet « Tâches » de l'accueil.",
     "correctTitle": "Corriger le pointage de {name}",
     "correct": "Corriger",
     "cancel": "Annuler",
@@ -905,7 +911,9 @@
     "correctedBy": "Corrigé le {when} par {who} :",
     "correctionsOf": "Corrections du pointage de {name}",
     "removedTask": "tâche supprimée",
-    "month": "Mois de {name}"
+    "month": "Mois de {name}",
+    "emptyDescriptionAsk": "Dès qu'un conducteur affecte des ouvriers à ce chantier, ils apparaissent ici.",
+    "emptyAction": "Affecter des ouvriers"
   },
   "addSheet": {
     "title": "Ajouter",
@@ -1040,7 +1048,8 @@
     "loadError": "Impossible de charger le chantier.",
     "noneTitle": "Aucun chantier pour l'instant",
     "noneDescription": "Dès qu'un responsable vous ajoute à l'équipe d'un chantier, il s'ouvre ici.",
-    "create": "Créer un chantier"
+    "create": "Créer un chantier",
+    "noneDescriptionCreate": "Créez votre premier chantier : vous importerez ensuite son bordereau et choisirez un modèle de planning."
   },
   "settingsNav": {
     "title": "Paramètres",

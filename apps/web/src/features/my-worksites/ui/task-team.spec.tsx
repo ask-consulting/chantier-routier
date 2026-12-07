@@ -6,6 +6,7 @@ import {
   Permission,
   PlanNodeLevel,
   type IMyWorksite,
+  type ITaskTeam,
   type IWorksiteTask,
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
@@ -85,7 +86,10 @@ const team = {
       endDate: '2026-01-05',
     },
   ],
+  crew: [] as ITaskTeam['crew'],
 };
+/** The guard, on the worksite itself. */
+const guard = { id: 'ww1', worksiteId: ID, workerId: 'w3', workerName: 'Hédi', qualification: 'Gardien', payMode: PayMode.DAY, rate: 35000 };
 
 let mock: MockAdapter;
 beforeEach(() => {
@@ -143,6 +147,7 @@ describe('TaskTeam', () => {
     expect(await screen.findByText(/^Karim/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Affecter à/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Retirer/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rattacher un ouvrier' })).toBeNull();
   });
 
   it('keeps the pay from whoever cannot read budgets, and the actions from who cannot manage', async () => {
@@ -165,6 +170,9 @@ describe('TaskTeam', () => {
 
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('option', { name: 'Slim' });
+    // Nobody chosen yet: the worker's rate is still to come, not missing.
+    expect(within(dialog).getByText("Vide : le tarif de l'ouvrier.")).toBeTruthy();
+    expect(within(dialog).queryByText(/aucun tarif de l'ouvrier/)).toBeNull();
     fireEvent.change(within(dialog).getByLabelText('Ouvrier'), { target: { value: 'w2' } });
     expect(
       (within(dialog).getByLabelText(/Tarif journalier/) as HTMLInputElement).placeholder,
@@ -189,6 +197,7 @@ describe('TaskTeam', () => {
 
     const field = within(dialog).getByLabelText(/Tarif journalier/) as HTMLInputElement;
     expect(field.placeholder).toBe('');
+    expect(within(dialog).getByText(/aucun tarif de l'ouvrier/)).toBeTruthy();
     const add = within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     fireEvent.change(field, { target: { value: '55' } });
@@ -260,10 +269,61 @@ describe('TaskTeam', () => {
     await waitFor(() => expect(mock.history.delete).toHaveLength(2));
   });
 
-  it('points to the planning when there is none', async () => {
+  it('points to the planning when there is none — and still lets a worker be put on the worksite', async () => {
     mock.onGet(`/worksites/${ID}/plan`).reply(200, { tasks: [] });
     renderWithProviders(<TaskTeam worksite={worksite} />);
 
     expect(await screen.findByText("Ce chantier n'a pas encore de planning")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rattacher un ouvrier' })).toBeTruthy();
+  });
+
+  describe('on the worksite itself, on no task (#312)', () => {
+    it('shows who is there, with the pay, and takes them off', async () => {
+      mock.onGet(`/worksites/${ID}/task-team`).reply(200, { ...team, crew: [guard] });
+      mock.onDelete('/worksite-workers/ww1').reply(204);
+      renderWithProviders(<TaskTeam worksite={worksite} />);
+
+      const crew = await screen.findByRole('region', { name: 'Au chantier, sans tâche' });
+      expect(within(crew).getByText(/Hédi · Au jour/)).toBeTruthy();
+      expect(within(crew).getByText(/35,000/)).toBeTruthy();
+      fireEvent.click(within(crew).getByRole('button', { name: 'Retirer Hédi du chantier' }));
+      await waitFor(() => expect(mock.history.delete?.map((request) => request.url)).toEqual(['/worksite-workers/ww1']));
+    });
+
+    it('puts a worker on it by the day or the hour only — a lump sum needs a task — at their rate unless another is typed', async () => {
+      mock.onPost(`/worksites/${ID}/workers`).reply(201, guard);
+      renderWithProviders(<TaskTeam worksite={worksite} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Rattacher un ouvrier' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Au chantier, sans tâche' });
+      await within(dialog).findByRole('option', { name: 'Slim' });
+      const modes = within(within(dialog).getByLabelText('Mode de paie')).getAllByRole('option').map((option) => option.textContent);
+      expect(modes).toEqual(['Au jour', "À l'heure"]);
+      // No machine on the worksite itself.
+      expect(within(dialog).queryByRole('button', { name: "Ajouter l'engin" })).toBeNull();
+      fireEvent.change(within(dialog).getByLabelText('Ouvrier'), { target: { value: 'w2' } });
+      fireEvent.change(within(dialog).getByLabelText('Mode de paie'), { target: { value: 'hour' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }));
+
+      await waitFor(() => expect(mock.history.post).toHaveLength(1));
+      expect(mock.history.post[0]?.url).toBe(`/worksites/${ID}/workers`);
+      expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ workerId: 'w2', payMode: 'hour' });
+    });
+
+    it('says why: already on the worksite, or a rate to type', async () => {
+      const refusal = (code: string) => ({ message: 'x', errors: [{ field: 'workerId', code, message: 'x' }] });
+      mock.onPost(`/worksites/${ID}/workers`).replyOnce(409, refusal('form.errors.alreadyOnWorksite')).onPost(`/worksites/${ID}/workers`).replyOnce(400, refusal('form.errors.rateToSet'));
+      renderWithProviders(<TaskTeam worksite={worksite} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Rattacher un ouvrier' }));
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByRole('option', { name: 'Slim' });
+      fireEvent.change(within(dialog).getByLabelText('Ouvrier'), { target: { value: 'w2' } });
+      const add = within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" });
+
+      fireEvent.click(add);
+      expect(await within(dialog).findByText('Cet ouvrier est déjà sur ce chantier.')).toBeTruthy();
+      fireEvent.click(add);
+      expect(await within(dialog).findByText(/Indiquez le tarif/)).toBeTruthy();
+    });
   });
 });

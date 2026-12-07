@@ -38,6 +38,8 @@ import { currentPhaseIndex } from '../model/my-worksites';
 import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 
 const PAY_MODES = [PayMode.TASK, PayMode.DAY, PayMode.HOUR];
+/** On the worksite itself: a lump sum needs a task. */
+const CREW_PAY_MODES = [PayMode.DAY, PayMode.HOUR];
 
 /** The message for a refusal of the API. */
 function errorKey(error: unknown): string {
@@ -45,9 +47,12 @@ function errorKey(error: unknown): string {
   switch (code) {
     case 'form.errors.alreadyOnTask':
       return 'teamErrors.already';
+    case 'form.errors.alreadyOnWorksite':
+      return 'teamErrors.alreadyOnWorksite';
     case 'form.errors.taskRateRequired':
-    case 'form.errors.rateToSet':
       return 'teamErrors.rateRequired';
+    case 'form.errors.rateToSet':
+      return 'teamErrors.rateToSet';
     case 'form.errors.rateNeedsBudget':
       return 'teamErrors.rateNeedsBudget';
     case 'form.errors.equipmentNotOnWorksite':
@@ -60,13 +65,14 @@ function errorKey(error: unknown): string {
 /** The default a worker's own rate proposes for a task, when there is one. */
 const defaultFrom = (payMode: PayMode, hourlyRate: number | null | undefined) => (hourlyRate == null ? null : defaultTaskRate(payMode, hourlyRate));
 
+/** Putting a worker — or a machine — on a task; or a worker on the worksite itself, when `task` is null. */
 function AssignDialog({
   worksiteId,
   task,
   onClose,
 }: {
   worksiteId: string;
-  task: IWorksiteTask;
+  task: IWorksiteTask | null;
   onClose: () => void;
 }) {
   const t = useTranslations('myWorksites');
@@ -75,7 +81,7 @@ function AssignDialog({
   // The worker's own rate is pay (docs/21): proposed as a default only to one who reads the pay.
   const seesWorkerRates = usePermission(Permission.PAYROLL_READ);
   const workerRates = usePayrollRates(seesWorkerRates).data;
-  const seesEquipment = usePermission(Permission.EQUIPMENT_READ);
+  const seesEquipment = usePermission(Permission.EQUIPMENT_READ) && task !== null;
   const workers = useActiveWorkers(true);
   const bookings = useAssignments(worksiteId, seesEquipment);
   const changes = useTaskTeamChanges(worksiteId);
@@ -91,20 +97,23 @@ function AssignDialog({
   const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
   const rateOk = typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0;
 
-  const addWorker = () =>
-    changes.assignWorker.mutate(
-      {
-        taskId: task.id,
-        data: { workerId, payMode, ...(typed === null ? {} : { rate: toStoredAmount(typed) }) },
+  const saving = task ? changes.assignWorker : changes.attachWorker;
+  const addWorker = () => {
+    const data = { workerId, payMode, ...(typed === null ? {} : { rate: toStoredAmount(typed) }) };
+    const done = {
+      onSuccess: () => {
+        setWorkerId('');
+        setRate('');
       },
-      {
-        onSuccess: () => {
-          setWorkerId('');
-          setRate('');
-        },
-      },
-    );
+    };
+    if (task) {
+      changes.assignWorker.mutate({ taskId: task.id, data }, done);
+    } else {
+      changes.attachWorker.mutate(data, done);
+    }
+  };
   const addMachine = () =>
+    task &&
     changes.linkEquipment.mutate(
       { taskId: task.id, bookingId },
       { onSuccess: () => setBookingId('') },
@@ -113,7 +122,7 @@ function AssignDialog({
   return (
     <Dialog
       open
-      title={t('assignTitle', { label: task.label })}
+      title={task ? t('assignTitle', { label: task.label }) : t('crewTitle')}
       closeLabel={t('close')}
       onClose={onClose}
     >
@@ -139,7 +148,7 @@ function AssignDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
               label={t('payMode')}
-              options={PAY_MODES.map((mode) => ({ value: mode, label: t(`pay.${mode}`) }))}
+              options={(task ? PAY_MODES : CREW_PAY_MODES).map((mode) => ({ value: mode, label: t(`pay.${mode}`) }))}
               value={payMode}
               onChange={(event) => setPayMode(event.target.value as PayMode)}
             />
@@ -151,7 +160,8 @@ function AssignDialog({
                 hint={
                   payMode === PayMode.TASK
                     ? t('rateRequiredHint')
-                    : proposed === null
+                    : // No worker chosen yet: their rate will be the default — « nothing to take » would be false.
+                      proposed === null && (worker || !seesWorkerRates)
                       ? t('rateToSetHint')
                       : t('rateDefaultHint')
                 }
@@ -161,13 +171,11 @@ function AssignDialog({
             )}
           </div>
           {!seesMoney && <p className="text-sm text-fg-muted">{t('teamErrors.rateNeedsBudget')}</p>}
-          {changes.assignWorker.isError && (
-            <Alert tone="danger">{t(errorKey(changes.assignWorker.error))}</Alert>
-          )}
+          {saving.isError && <Alert tone="danger">{t(errorKey(saving.error))}</Alert>}
           <div>
             <Button
               variant="primary"
-              disabled={!workerId || !rateOk || changes.assignWorker.isPending}
+              disabled={!workerId || !rateOk || saving.isPending}
               onClick={addWorker}
             >
               {t('addWorker')}
@@ -289,25 +297,96 @@ function TaskRow({
   );
 }
 
-/** Who and what works on each task of a phase, and putting them there. */
+/**
+ * The workers on the worksite itself, on no task — the guard, the driver:
+ * their days go to the worksite's general costs.
+ */
+function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskTeam; onAttach: () => void }) {
+  const t = useTranslations('myWorksites');
+  const locale = useLocale() as Locale;
+  const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
+  const changes = useTaskTeamChanges(worksiteId);
+  if (team.crew.length === 0 && !canManage) {
+    return null;
+  }
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border p-4" aria-labelledby="crew-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id="crew-title" className="font-semibold">
+            {t('crewTitle')}
+          </h3>
+          <p className="text-sm text-fg-muted">{t('crewHint')}</p>
+        </div>
+        {canManage && (
+          <Button size="sm" onClick={onAttach}>
+            {t('crewAttach')}
+          </Button>
+        )}
+      </div>
+      {team.crew.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {team.crew.map((w) => (
+            <li
+              key={w.id}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary-subtle px-2.5 py-0.5 text-xs font-medium text-primary-on-subtle"
+            >
+              <WorkerIcon className="size-3.5" aria-hidden />
+              {w.workerName} · {t(`pay.${w.payMode}`)}
+              {w.rate !== undefined && ` · ${formatAmount(w.rate, locale, 3)}`}
+              {canManage && (
+                <button
+                  type="button"
+                  aria-label={t('crewDetach', { name: w.workerName })}
+                  disabled={changes.detachWorker.isPending}
+                  onClick={() => changes.detachWorker.mutate(w.id)}
+                >
+                  <CloseIcon className="size-3.5" aria-hidden />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {changes.detachWorker.isError && <Alert tone="danger">{t('saveError')}</Alert>}
+    </section>
+  );
+}
+
+/** Who and what works on each task of a phase, and on the worksite itself — and putting them there. */
 export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
   const plan = usePlan(worksite.id);
   const team = useTaskTeam(worksite.id);
   const [phaseIndex, setPhaseIndex] = useState(() => currentPhaseIndex(worksite));
-  const [assigning, setAssigning] = useState<IWorksiteTask | null>(null);
+  // A task, or the worksite itself: which the dialog puts someone on.
+  const [assigning, setAssigning] = useState<IWorksiteTask | 'worksite' | null>(null);
 
   if (plan.isPending || team.isPending) {
     return <Skeleton className="h-40 w-full" />;
   }
   const phases = plan.data?.tasks ?? [];
+  const crew = team.data && (
+    <Crew worksiteId={worksite.id} team={team.data} onAttach={() => setAssigning('worksite')} />
+  );
+  const dialog = assigning && (
+    <AssignDialog
+      worksiteId={worksite.id}
+      task={assigning === 'worksite' ? null : assigning}
+      onClose={() => setAssigning(null)}
+    />
+  );
   if (phases.length === 0) {
     return (
-      <EmptyState
-        title={t('noPlanTitle')}
-        description={t('noPlanDescription')}
-        action={<ButtonLink href="/planning">{t('openPlanning')}</ButtonLink>}
-      />
+      <div className="flex flex-col gap-section">
+        {crew}
+        <EmptyState
+          title={t('noPlanTitle')}
+          description={t('noPlanDescription')}
+          action={<ButtonLink href="/planning">{t('openPlanning')}</ButtonLink>}
+        />
+        {dialog}
+      </div>
     );
   }
   const phase = phases[Math.min(phaseIndex, phases.length - 1)];
@@ -320,6 +399,7 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
 
   return (
     <div className="flex flex-col gap-section">
+      {crew}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-60 flex-1 sm:max-w-sm">
           <Select
@@ -345,13 +425,7 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
           ))}
         </ul>
       )}
-      {assigning && (
-        <AssignDialog
-          worksiteId={worksite.id}
-          task={assigning}
-          onClose={() => setAssigning(null)}
-        />
-      )}
+      {dialog}
     </div>
   );
 }

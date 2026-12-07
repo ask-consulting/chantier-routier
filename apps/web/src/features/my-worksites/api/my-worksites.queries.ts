@@ -1,9 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAssignTaskWorker, IUpdateWorksiteMembers } from '@chantia/shared';
+import type { IAssignTaskWorker, IAttachWorksiteWorker, IUpdateWorksiteMembers } from '@chantia/shared';
 import {
   assignTaskWorker,
+  attachWorksiteWorker,
+  detachWorksiteWorker,
   fetchActiveWorkers,
   fetchTaskTeam,
   linkTaskEquipment,
@@ -98,7 +100,7 @@ export const useTaskTeam = (worksiteId: string) =>
 export const useActiveWorkers = (enabled: boolean) =>
   useQuery({ queryKey: [...workerKeys.all, 'active'], queryFn: fetchActiveWorkers, enabled });
 
-/** Every change to who works on a task: they all refresh the same list. */
+/** Every change to who works on a task, or on the worksite itself: they all refresh the same list. */
 export function useTaskTeamChanges(worksiteId: string) {
   const queryClient = useQueryClient();
   const onSuccess = () =>
@@ -116,5 +118,10 @@ export function useTaskTeamChanges(worksiteId: string) {
       onSuccess,
     }),
     unlinkEquipment: useMutation({ mutationFn: unlinkTaskEquipment, onSuccess }),
+    attachWorker: useMutation({
+      mutationFn: (data: IAttachWorksiteWorker) => attachWorksiteWorker(worksiteId, data),
+      onSuccess,
+    }),
+    detachWorker: useMutation({ mutationFn: detachWorksiteWorker, onSuccess }),
   };
 }

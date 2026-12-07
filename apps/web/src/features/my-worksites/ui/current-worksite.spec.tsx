@@ -19,8 +19,8 @@ let signedIn = true;
 let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
   useSession: () => ({ user: signedIn ? { id: 'me' } : null }),
-  Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
-    granted.has(permission) ? <>{children}</> : null,
+  // Granted means granted on every worksite, here.
+  usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
@@ -183,9 +183,18 @@ describe('the current worksite', () => {
     mount();
 
     expect(await screen.findByText("Aucun chantier pour l'instant")).toBeTruthy();
+    // Straight to the form (#313), and told what comes after.
     expect(screen.getByRole('link', { name: 'Créer un chantier' }).getAttribute('href')).toBe(
-      '/settings/worksites',
+      '/settings/worksites#new',
     );
+    expect(screen.getByText(/Créez votre premier chantier/)).toBeTruthy();
+    cleanup();
+
+    // A reader is told to wait, and offered nothing.
+    granted = new Set();
+    mount();
+    expect(await screen.findByText(/Dès qu'un responsable vous ajoute/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Créer un chantier' })).toBeNull();
   });
 
   it('says so when the worksite cannot be read', async () => {

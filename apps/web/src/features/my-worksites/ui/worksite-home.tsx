@@ -288,7 +288,10 @@ export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
   const locale = useLocale() as Locale;
   // On this worksite: a right to record progress on another one does not open it here.
   const canRecord = usePermission(Permission.PROGRESS_RECORD, worksite.id);
-  const [tab, setTab] = useState<Tab>('overview');
+  // `/#tasks` opens on who works where: where the team screen sends whoever staffs the worksite.
+  const [tab, setTab] = useState<Tab>(() =>
+    typeof window !== 'undefined' && window.location.hash === '#tasks' ? 'tasks' : 'overview',
+  );
 
   const next = worksite.nextSteps[0];
   // The same tone as its card in « Mes chantiers »: one worksite, one colour.

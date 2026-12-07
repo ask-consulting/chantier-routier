@@ -3,6 +3,7 @@ import type {
   IUpdateTaskProgress,
   IUpdateWorksiteMembers,
   IAssignTaskWorker,
+  IAttachWorksiteWorker,
   IEquipmentAssignment,
   ITaskTeam,
   ITaskWorker,
@@ -11,6 +12,7 @@ import type {
   IUser,
   IWorksiteMember,
   IWorksitePlan,
+  IWorksiteWorker,
 } from '@chantia/shared';
 import { apiFetch, type Paginated } from '@/shared/api/http-client';
 
@@ -73,6 +75,15 @@ export function assignTaskWorker(taskId: string, payload: IAssignTaskWorker): Pr
 
 export function removeTaskWorker(id: string): Promise<void> {
   return apiFetch<void>(`/task-workers/${id}`, { method: 'DELETE' });
+}
+
+/** On the worksite itself, on no task: the guard, the driver — by the day or the hour. */
+export function attachWorksiteWorker(worksiteId: string, payload: IAttachWorksiteWorker): Promise<IWorksiteWorker> {
+  return apiFetch<IWorksiteWorker>(`/worksites/${worksiteId}/workers`, { method: 'POST', data: payload });
+}
+
+export function detachWorksiteWorker(id: string): Promise<void> {
+  return apiFetch<void>(`/worksite-workers/${id}`, { method: 'DELETE' });
 }
 
 export function linkTaskEquipment(taskId: string, equipmentAssignmentId: string): Promise<void> {

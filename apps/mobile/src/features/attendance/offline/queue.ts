@@ -1,6 +1,7 @@
 import { ApiError } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 import { attendanceError } from '../model/attendance';
 
 /**
@@ -45,7 +46,7 @@ export { retryDelay } from '@/shared/offline/retry';
 /** What was queued more than seven days ago is not sent: the same bound as everything kept. */
 /** A tap's age counts from when it was made, never from when the queue was last written. */
 export function fresh(queue: readonly QueuedTap[], now: number): QueuedTap[] {
-  return queue.filter((queued) => withinAge(queued.queuedAt, now));
+  return queue.filter((queued) => withinAge(queued.queuedAt, now)).map((queued) => settled(queued, now));
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -81,7 +82,7 @@ export function isQueuedTap(value: unknown): value is QueuedTap {
 
 /** The next tap to send, in the order they were made: none refused, none waiting. */
 export function nextDue(queue: readonly QueuedTap[], now: number): QueuedTap | undefined {
-  return queue.find((queued) => queued.refused === undefined && queued.nextTryAt <= now);
+  return queue.find((queued) => queued.refused === undefined && isDue(queued, now));
 }
 
 export type Outcome = { kind: 'sent' } | { kind: 'retry' } | { kind: 'session' } | { kind: 'refused'; message: string };

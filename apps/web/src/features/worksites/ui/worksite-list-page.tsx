@@ -28,7 +28,10 @@ export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker
   // One slot for the target, not two booleans, so the drawer can never be
   // asked to both create and edit at once.
   const [editing, setEditing] = useState<IWorksite | null>(null);
-  const [creating, setCreating] = useState(false);
+  // `#new`: the home page's « Créer un chantier » lands on the form, not on the list.
+  const [creating, setCreating] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#new',
+  );
   const { data, isPending, isError, error, isPlaceholderData } = useWorksites(filters.params);
 
   const statusOptions = [
@@ -36,10 +39,15 @@ export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker
     ...WORKSITE_STATUS.map((status) => ({ value: status, label: tStatus(status) })),
   ];
 
-  const drawerOpen = creating || editing !== null;
+  // Creating is for whoever may: a `#new` typed by another opens nothing.
+  const drawerOpen = (creating && canCreate) || editing !== null;
   const closeDrawer = (): void => {
     setCreating(false);
     setEditing(null);
+    // Closed once: a reload, or back, does not open it again.
+    if (window.location.hash === '#new') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   };
 
   return (

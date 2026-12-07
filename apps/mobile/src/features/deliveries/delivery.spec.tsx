@@ -631,6 +631,35 @@ describe('DeliveryScreen, on the API', () => {
     expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
   });
 
+  it('the clock set back a minute, the app opened again: the reception is still there, and leaves', async () => {
+    api.onPost(FILES_URL).reply(201, { id: 'file-1' });
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    const first = await open();
+    await receiveOffline();
+    await first.unmount();
+
+    // A network or hand correction: what was kept is dated a minute ahead of the phone.
+    later(-60_000);
+    await open();
+    goOnline();
+    await waitFor(() => expect(posts(RECORD_URL)).toHaveLength(1));
+    expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-1' }));
+    expect(screen.queryByText(/de plus de 7 jours/)).toBeNull();
+    expect(pendingWrites()).toBe(0);
+  });
+
+  it('the clock set back a minute while the app is open: the reception leaves when the network is back, not a minute later', async () => {
+    api.onPost(FILES_URL).reply(201, { id: 'file-1' });
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+    await open();
+    await receiveOffline();
+
+    later(-60_000);
+    goOnline();
+    expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
+    expect(posts(RECORD_URL)).toHaveLength(1);
+  });
+
   it('says so too for one without a photo, the app not opened for a week — cleared at start-up', async () => {
     const first = await open();
     await receiveOffline(false);
@@ -776,15 +805,54 @@ describe('the reception queue', () => {
     expect(isQueuedReception({ ...reception(), deliveredOn: 'demain' })).toBe(false);
   });
 
-  it('drops what is past seven days, or dated in the future', () => {
+  it('drops what is past seven days; one dated to come — the clock set back since — is kept, its dates brought back to now', () => {
     const now = 10 * 24 * 3600 * 1000;
     const { fresh, dropped } = splitByAge([reception({ key: 'old', queuedAt: 1 }), reception({ key: 'new', queuedAt: now - 1 }), reception({ key: 'later', queuedAt: now + 1 })], now);
-    expect(fresh.map((kept) => kept.key)).toEqual(['new']);
-    expect(dropped.map((gone) => gone.key)).toEqual(['old', 'later']);
+    expect(fresh.map((kept) => kept.key)).toEqual(['new', 'later']);
+    expect(fresh[1]).toMatchObject({ queuedAt: now });
+    expect(dropped.map((gone) => gone.key)).toEqual(['old']);
+  });
+
+  it('a full queue, the clock set back a minute: nothing dropped, and every one goes, in order', () => {
+    const made = 10 * 24 * 3600 * 1000;
+    // Made a minute apart up to `made`, one tried and waiting its 5 s; read back with the clock a minute behind:
+    // the wait still runs, on the phone's clock — the others go first, it goes once over.
+    const queue = [
+      reception({ key: 'a', queuedAt: made - 120_000, nextTryAt: made - 120_000 }),
+      reception({ key: 'b', queuedAt: made - 60_000, attempts: 1, nextTryAt: made + 5_000 }),
+      reception({ key: 'c', queuedAt: made, nextTryAt: made }),
+    ];
+    const now = made - 60_000;
+    const { fresh, dropped } = splitByAge(queue, now);
+    expect(dropped).toEqual([]);
+    const sent: string[] = [];
+    let left = fresh;
+    for (let next = nextDue(left, now); next; next = nextDue(left, now)) {
+      sent.push(next.key);
+      left = left.filter((one) => one !== next);
+    }
+    expect(sent).toEqual(['a', 'c']);
+    expect(left.map((one) => one.key)).toEqual(['b']);
+    expect(nextDue(left, made + 5_000)?.key).toBe('b');
+  });
+
+  it('a date more than seven days ahead — the clock set back years, a battery run flat — is brought back to now, never thrown away', () => {
+    const now = 10 * 24 * 3600 * 1000;
+    const ahead = now + 3 * 365 * 24 * 3600 * 1000;
+    const { fresh, dropped } = splitByAge([reception({ key: 'far', queuedAt: ahead, nextTryAt: ahead })], now);
+    expect(dropped).toEqual([]);
+    expect(fresh).toEqual([expect.objectContaining({ key: 'far', queuedAt: now, nextTryAt: now })]);
+    expect(nextDue(fresh, now)?.key).toBe('far');
+    // Its seven days count from now: past them, it goes like any other.
+    expect(splitByAge(fresh, now + 7 * 24 * 3600 * 1000 + 1).dropped.map((gone) => gone.key)).toEqual(['far']);
+  });
+
+  it('a wait read longer than any wait can be — the clock set back an hour — is over at once', () => {
+    expect(nextDue([reception({ key: 'b', attempts: 3, nextTryAt: 3_600_000 + 20_000 })], 20_000)?.key).toBe('b');
   });
 
   it('sends in order, never one refused, waiting, or held for its photo', () => {
-    expect(nextDue([reception({ key: 'a', refused: 'gone' }), reception({ key: 'b', photoLost: true }), reception({ key: 'c', nextTryAt: 5_000 }), reception({ key: 'd' })], 2_000)?.key).toBe('d');
+    expect(nextDue([reception({ key: 'a', refused: 'gone' }), reception({ key: 'b', photoLost: true }), reception({ key: 'c', attempts: 1, nextTryAt: 5_000 }), reception({ key: 'd' })], 2_000)?.key).toBe('d');
   });
 
   it('retries what may pass later, keeps for the account on 401, gives up on a refusal', () => {
