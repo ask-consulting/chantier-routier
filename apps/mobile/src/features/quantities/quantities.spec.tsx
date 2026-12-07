@@ -12,7 +12,7 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
-import { bodyOf, isQueuedQuantity, outcomeOf, type QueuedQuantity } from './offline/queue';
+import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
 import { QuantityQueueProvider } from './offline/queue-provider';
 import { keepQueue, readQueue } from './offline/storage';
 import { QuantityScreen } from './ui/quantity-screen';
@@ -426,6 +426,15 @@ describe('the entries kept on the phone', () => {
     expect(outcomeOf(refused(409, 'form.errors.worksiteCompleted'))).toEqual({ kind: 'refused', reason: 'worksiteCompleted' });
     expect(outcomeOf(refused(404))).toEqual({ kind: 'refused', reason: 'notYours' });
     expect(outcomeOf(refused(400))).toEqual({ kind: 'refused', reason: 'invalid' });
+  });
+
+  it('the clock set back: an entry dated ahead is kept, brought back to now, and goes at once', async () => {
+    const now = Date.now();
+    await keepQueue('u1', [queued({ queuedAt: now + 60_000, nextTryAt: now + 60_000 }), queued({ key: '00000000-0000-4000-8000-0000000000bb', queuedAt: now + 3 * 365 * 24 * 3600 * 1000, nextTryAt: now + 3 * 365 * 24 * 3600 * 1000 })], now);
+    const read = await readQueue('u1', now);
+    expect(read.dropped).toBe(0);
+    expect(read.queue).toEqual([expect.objectContaining({ queuedAt: now }), expect.objectContaining({ queuedAt: now, nextTryAt: now })]);
+    expect(nextDue(read.queue, now)?.key).toBe('00000000-0000-4000-8000-000000000001');
   });
 
   it('gives up what was entered more than seven days ago, and counts it to say so', async () => {

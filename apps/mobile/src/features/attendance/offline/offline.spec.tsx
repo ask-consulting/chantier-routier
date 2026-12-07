@@ -123,7 +123,7 @@ describe('the queue of taps', () => {
   });
 
   it('sends in order, skips the refused and the waiting, forgets what is older than seven days', () => {
-    const queue = [tap({ workerId: 'a', refused: 'non' }), tap({ workerId: 'b', nextTryAt: 5_000 }), tap({ workerId: 'c' })];
+    const queue = [tap({ workerId: 'a', refused: 'non' }), tap({ workerId: 'b', attempts: 1, nextTryAt: 5_000 }), tap({ workerId: 'c' })];
     expect(nextDue(queue, 2_000)?.workerId).toBe('c');
     expect(nextDue(queue, 6_000)?.workerId).toBe('b');
     expect(fresh([tap({ queuedAt: 0 }), tap({ queuedAt: 10 })], MAX_AGE_MS + 5).map((queued) => queued.queuedAt)).toEqual([10]);
@@ -140,16 +140,20 @@ describe('the queue of taps', () => {
 });
 
 describe('what is read back', () => {
-  it('takes a date to come for a wrong one: thrown away like an old one', () => {
+  it('keeps a date to come — the clock set back since — and throws away only an old one or no date', () => {
     const now = 10 * MAX_AGE_MS;
     expect(withinAge(now, now)).toBe(true);
     expect(withinAge(now - MAX_AGE_MS, now)).toBe(true);
     expect(withinAge(now - MAX_AGE_MS - 1, now)).toBe(false);
-    expect(withinAge(now + 1, now)).toBe(false);
+    expect(withinAge(now + 1, now)).toBe(true);
+    expect(withinAge(now + 30 * MAX_AGE_MS, now)).toBe(true);
+    expect(withinAge(Number.POSITIVE_INFINITY, now)).toBe(false);
     expect(withinAge(Number.NaN, now)).toBe(false);
     expect(withinAge('1000', now)).toBe(false);
-    // A tap's age counts from when it was made.
-    expect(fresh([tap({ queuedAt: now + 60_000 }), tap({ workerId: W2, queuedAt: now - 1 })], now).map((queued) => queued.workerId)).toEqual([W2]);
+    // A tap's age counts from when it was made: one made before the clock went back a minute stays, dated now.
+    const kept = fresh([tap({ queuedAt: now + 60_000, nextTryAt: now + 60_000 }), tap({ workerId: W2, queuedAt: now - 1 }), tap({ workerId: W2, queuedAt: now - MAX_AGE_MS - 1 })], now);
+    expect(kept.map((queued) => queued.workerId)).toEqual([W1, W2]);
+    expect(kept[0]).toMatchObject({ queuedAt: now, nextTryAt: now + 60_000 });
   });
 
   it('keeps only the taps this app writes — ids as UUIDs — never sends another shape', () => {
@@ -178,13 +182,16 @@ describe('what is read back', () => {
     }
   });
 
-  it('reads back the queue without what is malformed or dated to come, and a store dated to come not at all', async () => {
+  it('reads back the queue without what is malformed; one dated to come, the clock set back, kept and brought back to now', async () => {
     const now = Date.now();
-    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: W8, queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: W9, queuedAt: now + 3_600_000 })], now);
-    expect((await readQueue(ME.id, now)).queue.map((queued) => queued.workerId)).toEqual([W1]);
+    await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now }), { ...tap({ workerId: W8, queuedAt: now, nextTryAt: now }), present: 'yes' }, tap({ workerId: W9, queuedAt: now + 3_600_000, nextTryAt: now + 3_600_000 })], now);
+    const read = (await readQueue(ME.id, now)).queue;
+    expect(read.map((queued) => queued.workerId)).toEqual([W1, W9]);
+    expect(read[1]).toMatchObject({ queuedAt: now, nextTryAt: now });
 
+    // The whole store written before the clock went back: kept too.
     await keep(ME.id, 'attendance.queue', [tap({ queuedAt: now, nextTryAt: now })], now + 3_600_000);
-    expect((await readQueue(ME.id, now)).queue).toEqual([]);
+    expect((await readQueue(ME.id, now)).queue).toHaveLength(1);
   });
 });
 

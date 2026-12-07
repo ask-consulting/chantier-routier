@@ -1,6 +1,7 @@
 import { ApiError, QUANTITY_ERRORS, type IRecordQuantity } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 import { quantityError } from '../model/quantity';
 
 /**
@@ -81,14 +82,18 @@ export function splitByAge(queue: readonly QueuedQuantity[], now: number): { fre
   const fresh: QueuedQuantity[] = [];
   const dropped: QueuedQuantity[] = [];
   for (const entry of queue) {
-    (withinAge(entry.queuedAt, now) ? fresh : dropped).push(entry);
+    if (withinAge(entry.queuedAt, now)) {
+      fresh.push(settled(entry, now));
+    } else {
+      dropped.push(entry);
+    }
   }
   return { fresh, dropped };
 }
 
 /** The next entry to send, in the order they were made: none refused, none waiting its turn. */
 export function nextDue(queue: readonly QueuedQuantity[], now: number): QueuedQuantity | undefined {
-  return queue.find((entry) => entry.refused === undefined && entry.nextTryAt <= now);
+  return queue.find((entry) => entry.refused === undefined && isDue(entry, now));
 }
 
 /** Waiting to leave: not refused. */
