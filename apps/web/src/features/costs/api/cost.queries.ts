@@ -1,8 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { COST_ERRORS, type ITaskBudgetUpdate } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
+import type { ITaskBudgetUpdate } from '@chantia/shared';
 import { fetchFigures, fetchFinances, fetchTaskFinances, putTaskBudget } from './cost.api';
 
 export const costKeys = {
@@ -22,26 +21,24 @@ export function useFinances(worksiteId: string) {
   return useQuery({ queryKey: costKeys.finances(worksiteId), queryFn: () => fetchFinances(worksiteId), gcTime: 60_000 });
 }
 
-/** Budget against actual, task by task (docs/20, screen 2). */
+/** Budget against actual, task by task (docs/20, screen 2) — amounts, so a minute in memory and no more. */
 export function useTaskFinances(worksiteId: string) {
-  return useQuery({ queryKey: costKeys.taskFinances(worksiteId), queryFn: () => fetchTaskFinances(worksiteId) });
+  return useQuery({ queryKey: costKeys.taskFinances(worksiteId), queryFn: () => fetchTaskFinances(worksiteId), gcTime: 60_000 });
 }
 
 /**
- * A task's budget set. Refused as changed meanwhile (409 `budgetChanged`):
- * the lines are read again, so the next try starts from the version there.
- * Whatever the answer, the worksite's money is read again too.
+ * A task's budget set — or a parent's old one taken off, every post `null`.
+ * Whatever the answer, the worksite's money is read again, its lines by task
+ * with it: saved, a parent's sum and the line's version moved (the next edit
+ * would otherwise go at a version gone by); refused as changed meanwhile (409
+ * `budgetChanged`) or as given children since (400 `budgetOnParent`), the next
+ * try starts from what is there.
  */
 export function useSetTaskBudget(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId, update }: { taskId: string; update: ITaskBudgetUpdate }) => putTaskBudget(taskId, update),
-    onError: (error) => {
-      // Changed meanwhile, or the line given children since: the lines are read again either way.
-      if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged || field.code === COST_ERRORS.budgetOnParent)) {
-        void queryClient.invalidateQueries({ queryKey: costKeys.taskFinances(worksiteId) });
-      }
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: costKeys.finances(worksiteId), exact: true }),
+    // The worksite's money and its lines by task: both under `finances`.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: costKeys.finances(worksiteId) }),
   });
 }

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { COST_ERRORS, CostPost, Permission, type CostPost as Post, type ITaskFinance } from '@chantia/shared';
-import { Alert, Badge, Button, Dialog, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Badge, Button, ConfirmDialog, Dialog, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
@@ -30,7 +30,9 @@ function Lines({ worksiteId }: { worksiteId: string }) {
   const manages = usePermission(Permission.BUDGET_MANAGE, worksiteId);
   const lines = useTaskFinances(worksiteId);
   const [editing, setEditing] = useState<ITaskFinance | null>(null);
-  const [refused, setRefused] = useState<'changed' | 'onParent' | null>(null);
+  const [refused, setRefused] = useState<'changed' | 'onParent' | 'removeFailed' | null>(null);
+  const [removing, setRemoving] = useState<ITaskFinance | null>(null);
+  const remove = useSetTaskBudget(worksiteId);
   const money = (value: number | null) => formatAmount(value, locale);
 
   if (lines.isPending) {
@@ -44,7 +46,11 @@ function Lines({ worksiteId }: { worksiteId: string }) {
     <section className="flex flex-col gap-3">
       <h3 className="font-semibold">{t('title')}</h3>
       <p className="text-sm text-fg-muted">{t('materialsNote')}</p>
-      {refused && <Alert tone="info">{t(refused === 'changed' ? 'budgetChanged' : 'budgetOnParentRefused')}</Alert>}
+      {refused === 'removeFailed' ? (
+        <Alert tone="danger">{t('removeFailed')}</Alert>
+      ) : (
+        refused && <Alert tone="info">{t(refused === 'changed' ? 'budgetChanged' : 'budgetOnParentRefused')}</Alert>
+      )}
       <Table>
         <THead>
           <tr>
@@ -89,12 +95,51 @@ function Lines({ worksiteId }: { worksiteId: string }) {
                       {t('edit', { task: line.label ?? '' })}
                     </Button>
                   )}
+                  {/* Spread over its children, a parent's old budget is taken off — or it counts twice. */}
+                  {manages && line.budgetOnParent && line.taskId !== null && (
+                    <Button variant="ghost" size="sm" onClick={() => setRemoving(line)}>
+                      {t('remove', { task: line.label ?? '' })}
+                    </Button>
+                  )}
                 </TD>
               </TRow>
             );
           })}
         </tbody>
       </Table>
+      {removing && (
+        <ConfirmDialog
+          open
+          tone="danger"
+          title={t('removeTitle', { task: removing.label ?? '' })}
+          description={t('removeDescription')}
+          confirmLabel={t('removeConfirm')}
+          cancelLabel={t('cancel')}
+          pending={remove.isPending}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            if (removing.taskId === null) {
+              return;
+            }
+            // Every post empty, at the version read: the only write a line with children takes.
+            const none = Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, null])) as Record<CostPost, null>;
+            remove.mutate(
+              { taskId: removing.taskId, update: { posts: none, version: removing.version } },
+              {
+                onSuccess: () => {
+                  setRemoving(null);
+                  setRefused(null);
+                },
+                onError: (error) => {
+                  const changed = error instanceof ApiError && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged);
+                  setRemoving(null);
+                  setRefused(changed ? 'changed' : 'removeFailed');
+                },
+              },
+            );
+          }}
+        />
+      )}
       {editing && (
         <BudgetDialog
           worksiteId={worksiteId}

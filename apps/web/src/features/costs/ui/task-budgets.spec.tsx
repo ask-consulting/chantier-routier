@@ -114,6 +114,8 @@ describe('budget against actual, task by task', () => {
       posts: { labor: 55_000_250, materials: null, equipment: null, subcontracting: null, other: null },
       version: 3,
     });
+    // Saved: the lines are read again — the parent's sum and the line's new version with them.
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === LINES_URL)).toHaveLength(2));
   });
 
   it('says an amount past the API’s bound in its own words, and sends nothing', async () => {
@@ -141,6 +143,49 @@ describe('budget against actual, task by task', () => {
     const parent = (await screen.findByText('Chaussée')).closest('tr')!;
     expect(within(parent).getByText(/à répartir sur elles/)).toBeTruthy();
     expect(within(screen.getByText('Couche de base').closest('tr')!).queryByText(/à répartir/)).toBeNull();
+  });
+
+  it('takes a parent’s old budget off after asking — every post empty, at its version — then reads the lines again', async () => {
+    api.onGet(LINES_URL).reply(200, [{ ...LINES[0]!, budgetOnParent: true, version: 7 }, ...LINES.slice(1)]);
+    api.onPut('/worksite-tasks/p-1/budget').reply(200, LINES[0]);
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    // Only on the line that carries one, never on a lowest line.
+    expect(screen.queryByRole('button', { name: 'Retirer le budget de Couche de base' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer le budget de Chaussée' }));
+    expect(api.history.put).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer ce budget' }));
+
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({
+      posts: { labor: null, materials: null, equipment: null, subcontracting: null, other: null },
+      version: 7,
+    });
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === LINES_URL)).toHaveLength(2));
+  });
+
+  it('sends nothing when the removal is dismissed, and offers none to one who only reads budgets', async () => {
+    api.onGet(LINES_URL).reply(200, [{ ...LINES[0]!, budgetOnParent: true }, ...LINES.slice(1)]);
+    const view = renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer le budget de Chaussée' }));
+    // The dialog's own cancel button (its close cross has the same name).
+    fireEvent.click(screen.getAllByRole('button', { name: 'Annuler' }).at(-1)!);
+    expect(api.history.put).toHaveLength(0);
+    await view.unmount();
+
+    rights.held = new Set(['budget:read']);
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    await screen.findByText(/à répartir sur elles/);
+    expect(screen.queryByRole('button', { name: 'Retirer le budget de Chaussée' })).toBeNull();
+  });
+
+  it('says a removal refused as changed meanwhile (409), and reads the lines again', async () => {
+    api.onGet(LINES_URL).reply(200, [{ ...LINES[0]!, budgetOnParent: true }, ...LINES.slice(1)]);
+    api.onPut('/worksite-tasks/p-1/budget').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'version', code: COST_ERRORS.budgetChanged, message: 'x' }] });
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer le budget de Chaussée' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer ce budget' }));
+    expect(await screen.findByText(/a changé entre-temps/)).toBeTruthy();
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === LINES_URL).length).toBeGreaterThan(1));
   });
 
   it('says a line given children since it was read (400 budgetOnParent), closes, and reads the lines again', async () => {

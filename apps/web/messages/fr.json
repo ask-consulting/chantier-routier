@@ -1895,6 +1895,11 @@
     "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier.",
     "budgetOnParent": "Budget saisi avant ses sous-tâches : à répartir sur elles",
     "budgetOnParentRefused": "Cette ligne a désormais des sous-tâches : son budget est leur somme. Les lignes ont été relues ; saisissez le budget sur les sous-tâches.",
-    "amountTooLarge": "Montant trop élevé : un poste ne dépasse pas un milliard de dinars."
+    "amountTooLarge": "Montant trop élevé : un poste ne dépasse pas un milliard de dinars.",
+    "remove": "Retirer le budget de {task}",
+    "removeTitle": "Retirer le budget de « {task} » ?",
+    "removeDescription": "Ce budget a été saisi avant les sous-tâches. Une fois retiré, la ligne vaut la somme des budgets de ses sous-tâches et rien n’est compté deux fois. Répartissez-le d’abord sur elles si ce n’est pas fait.",
+    "removeConfirm": "Retirer ce budget",
+    "removeFailed": "Le budget n’a pas pu être retiré. Réessayez."
   }
 }
