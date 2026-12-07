@@ -1030,8 +1030,12 @@ model WorksiteTask {
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
   worksite      Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
-  parent        WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  /// Same company, same worksite: the key says it, not only the code (fk on the three columns).
+  parent        WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_worksite_tasks_parent")
   children      WorksiteTask[]     @relation("WorksiteTaskTree")
+  /// A day's history names its lines: they are kept while it does (docs/22).
+  corrections         TimesheetCorrection[] @relation("CorrectionTask")
+  previousCorrections TimesheetCorrection[] @relation("CorrectionPreviousTask")
   workers       TaskWorker[]
   equipment     TaskEquipment[]
   materials     TaskMaterial[]
@@ -1183,10 +1187,14 @@ model TimesheetCorrection {
   reason           String
   createdAt        DateTime @default(now()) @map("created_at")
 
-  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
+  timesheet    Timesheet     @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
+  task         WorksiteTask? @relation("CorrectionTask", fields: [taskId], references: [id], onDelete: Restrict, map: "fk_timesheet_corrections_task")
+  previousTask WorksiteTask? @relation("CorrectionPreviousTask", fields: [previousTaskId], references: [id], onDelete: Restrict, map: "fk_timesheet_corrections_previous_task")
 
   @@index([organizationId], map: "ix_timesheet_corrections_organization_id")
   @@index([timesheetId], map: "ix_timesheet_corrections_timesheet_id")
+  @@index([taskId], map: "ix_timesheet_corrections_task_id")
+  @@index([previousTaskId], map: "ix_timesheet_corrections_previous_task_id")
   @@map("timesheet_corrections")
   @@schema("public")
 }
@@ -2118,6 +2126,7 @@ model PayrollMonth {
   regularizations PayrollMonthRegularization[]
 
   @@unique([organizationId, month], map: "uq_payroll_months_organization_id_month")
+  @@unique([id, organizationId], map: "uq_payroll_months_id_organization_id")
   @@map("payroll_months")
   @@schema("public")
 }
@@ -2190,7 +2199,7 @@ model PayrollMonthRegularization {
   /// Millimes; negative when that month had paid too much.
   amount         BigInt
 
-  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_regularizations_payroll_months")
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_payroll_month_regularizations_payroll_months")
   worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_regularizations_workers")
 
   @@unique([payrollMonthId, workerId, sourceMonth], map: "uq_payroll_month_regularizations_month_worker_source")
