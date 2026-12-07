@@ -90,7 +90,11 @@ export interface ICancelReimbursement {
   reason: string;
 }
 
-/** The codes the reimbursement routes answer with, in `errors[].code`. */
+/**
+ * The codes the reimbursement routes answer with, in `errors[].code`. A
+ * refusal of the body's shape itself (a type, a bound) comes as
+ * `form.errors.<property>.<rule>`, on that property.
+ */
 export const REIMBURSEMENT_ERRORS = {
   /**
    * 400: a field is wrong (`field` names it). On `userId`, one answer for a
@@ -108,6 +112,10 @@ export const REIMBURSEMENT_ERRORS = {
   monthClosed: 'reimbursements.errors.monthClosed',
   /** 409: cancelled already. */
   alreadyCancelled: 'reimbursements.errors.alreadyCancelled',
-  /** 409, field `clientId`: this key already names another request; do not take it as recorded. */
+  /**
+   * 409, field `clientId`: this key already names another request — one that
+   * was recorded (a refusal records nothing, so a key refused may be sent
+   * again corrected). Do not enter it again: read the list.
+   */
   clientIdTaken: 'reimbursements.errors.clientIdTaken',
 } as const;

@@ -159,7 +159,7 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 **À qui l'entreprise doit de l'argent.**
 - Une dépense `own_pocket` non annulée est due à **celui qui l'a saisie** (`recorded_by_id`) : celui qui saisit la dépense est celui qui l'a payée.
 - Les anciennes dépenses `own_pocket` sans auteur ne sont dues à personne de connu. L'écran les compte à part (`unattributed`), comme les avances d'avant l'étape C.
-- **Solde d'une personne** = ses dépenses `own_pocket` non annulées − ses remboursements non annulés. Il peut devenir négatif si une dépense est annulée après son remboursement : on l'affiche tel quel, sans rien faire d'automatique.
+- **Solde d'une personne** = ses dépenses `own_pocket` non annulées − ses remboursements non annulés. Les **premières dépenses sont remboursées d'abord** : `since` est la date de la plus ancienne dépense que les remboursements ne couvrent pas encore. Il peut devenir négatif si une dépense est annulée après son remboursement : on l'affiche tel quel, sans rien faire d'automatique.
 - Une personne supprimée, ou dont le compte a été désactivé, garde son solde et reste remboursable à la main (`hand`).
 
 **Portée : toute l'entreprise.**
@@ -183,7 +183,8 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 - **Le montant** est un entier strictement positif en millimes, plafonné comme celui des dépenses (`EXPENSE_AMOUNT_MAX`).
 - **La date** `paidOn` n'est jamais dans le futur, à l'heure de Tunis : sinon 400 `paidOnInFuture`.
 - **`userId`** : une personne inconnue, d'une autre entreprise, ou sans dépense `own_pocket` reçoit la **même** réponse, 400 `invalid`. Elle ne dit jamais si la personne existe.
-- **L'idempotence** passe par `clientId`, avec l'empreinte de la requête, comme pour les dépenses. La même clé avec un autre corps donne 409 `clientIdTaken`.
+- **L'idempotence** passe par `clientId`, avec l'empreinte de la requête, comme pour les dépenses. La même clé avec un autre corps donne 409 `clientIdTaken`. Un refus n'enregistre rien : la même clé repasse après une correction.
+- **En base** (E1) : un remboursement ne change jamais, sauf son annulation, une seule fois, et il n'est jamais supprimé (déclencheur `tg_expense_reimbursements_frozen` ; seule la purge de la démo passe). `via = 'payroll'` porte toujours l'ouvrier du compte tel qu'il était (`worker_id`).
 - **Sous le verrou consultatif de l'entreprise**, le même que la clôture de la paie, se font :
   - le remboursement : 409 `overOwed` au-delà du dû, si bien que deux remboursements simultanés ne dépassent jamais le dû ensemble ;
   - l'annulation : 409 `alreadyCancelled` pour un remboursement déjà annulé.
