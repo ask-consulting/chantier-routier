@@ -164,7 +164,7 @@ describe('a worksite’s cost dashboard', () => {
 });
 
 describe('a task’s budget', () => {
-  it('reads the lines again when refused as changed meanwhile (409 budgetChanged), and the money whatever the answer', async () => {
+  it('reads the money and the lines again when refused as changed meanwhile (409 budgetChanged) — as whatever the answer', async () => {
     api.onPut('/worksite-tasks/t-1/budget').reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'version', code: COST_ERRORS.budgetChanged, message: 'x' }] });
     let mutate!: ReturnType<typeof useSetTaskBudget>['mutate'];
     function Probe() {
@@ -175,8 +175,8 @@ describe('a task’s budget', () => {
     const reread = vi.spyOn(queryClient, 'invalidateQueries');
     const posts = { labor: 1_000, materials: null, equipment: null, subcontracting: null, other: null };
     mutate({ taskId: 't-1', update: { posts, version: 1 } });
-    await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1', 'tasks'] }));
-    expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1'], exact: true });
+    // The money and the lines by task, both under the worksite's `finances`.
+    await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['costs', 'finances', 'w-1'] }));
   });
 });
 
