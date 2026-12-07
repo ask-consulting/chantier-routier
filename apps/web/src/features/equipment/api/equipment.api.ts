@@ -52,7 +52,7 @@ export function fetchEquipmentList(params?: EquipmentListParams): Promise<Pagina
 }
 
 export function fetchEquipment(id: string): Promise<IEquipment> {
-  return apiFetch<IEquipment>(`/equipment/${id}`);
+  return apiFetch<IEquipment>(`/equipment/${encodeURIComponent(id)}`);
 }
 
 export function createEquipment(payload: ICreateEquipment): Promise<IEquipment> {
