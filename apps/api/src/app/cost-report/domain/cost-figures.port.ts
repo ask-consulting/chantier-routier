@@ -6,6 +6,8 @@ import type { IFigureGaps, IWorksiteTask, NeededMaterial, ReceivedMaterial } fro
  */
 export interface CostFiguresPort {
   planTree(worksiteId: string): Promise<IWorksiteTask[]>;
+  /** The trees of several worksites, one read; by worksite. */
+  planTrees(worksiteIds: readonly string[]): Promise<Map<string, IWorksiteTask[]>>;
   /** One per delivery line, in its order line's unit. */
   received(worksiteId: string): Promise<ReceivedMaterial[]>;
   /** One per task need, in its material's unit. */

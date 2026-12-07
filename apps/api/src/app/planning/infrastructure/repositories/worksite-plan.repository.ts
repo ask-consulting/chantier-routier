@@ -72,8 +72,13 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
   }
 
   async findTree(worksiteId: string): Promise<IWorksiteTask[]> {
+    return (await this.findTrees([worksiteId])).get(worksiteId) ?? [];
+  }
+
+  /** The trees of several worksites in one read, by worksite: one absent has no line. */
+  async findTrees(worksiteIds: readonly string[]): Promise<Map<string, IWorksiteTask[]>> {
     const rows = await this.prisma.worksiteTask.findMany({
-      where: { worksiteId },
+      where: { worksiteId: { in: [...worksiteIds] } },
       orderBy: { sortOrder: 'asc' },
       include: {
         _count: { select: { contractItems: true } },
@@ -85,22 +90,33 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         },
       },
     });
-    return treeOf<(typeof rows)[number], IWorksiteTask>(
-      rows,
-      (row) => row.id,
-      (row) => row.parentId,
-      (row, children) => ({
-        id: row.id,
-        level: row.level as PlanNodeLevel,
-        label: row.label,
-        isControl: row.isControl,
-        plannedStart: day(row.plannedStart),
-        plannedEnd: day(row.plannedEnd),
-        progress: row.progress,
-        progressFromQuantities: row._count.contractItems > 0,
-        ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
-        children,
-      }),
+    const byWorksite = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const lines = byWorksite.get(row.worksiteId) ?? [];
+      lines.push(row);
+      byWorksite.set(row.worksiteId, lines);
+    }
+    return new Map(
+      [...byWorksite].map(([worksiteId, lines]) => [
+        worksiteId,
+        treeOf<(typeof rows)[number], IWorksiteTask>(
+          lines,
+          (row) => row.id,
+          (row) => row.parentId,
+          (row, children) => ({
+            id: row.id,
+            level: row.level as PlanNodeLevel,
+            label: row.label,
+            isControl: row.isControl,
+            plannedStart: day(row.plannedStart),
+            plannedEnd: day(row.plannedEnd),
+            progress: row.progress,
+            progressFromQuantities: row._count.contractItems > 0,
+            ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
+            children,
+          }),
+        ),
+      ]),
     );
   }
 

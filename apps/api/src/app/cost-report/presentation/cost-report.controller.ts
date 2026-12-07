@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAccessGrant, ITaskFinance, IWorksiteFigures, IWorksiteFinances, Permission } from '@chantia/shared';
+import { IAccessGrant, ITaskFinance, IWorksiteFigures, IWorksiteFinances, IWorksiteFinanceSummary, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { GetWorksiteFiguresQuery, GetWorksiteFinancesQuery } from '../application/cost-figures.handlers';
+import { GetFinanceSummariesQuery, GetWorksiteFiguresQuery, GetWorksiteFinancesQuery } from '../application/cost-figures.handlers';
 import { GetTaskFinancesQuery, SetTaskBudgetCommand } from '../application/task-budget.handlers';
 import { TaskBudgetUpdateDto } from './cost-report.dto';
 
@@ -39,6 +39,16 @@ export class CostReportController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   finances(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('external') external: boolean): Promise<IWorksiteFinances> {
     return this.queryBus.execute(new GetWorksiteFinancesQuery(worksiteId, external));
+  }
+
+  @Get('finances/worksites')
+  @ApiOperation({
+    summary: 'The direction view: a line per worksite in progress, only where the caller reads its budget',
+    description: 'No permission asked of the route: one who reads budgets nowhere gets an empty list. An outside party: 403.',
+  })
+  @ApiResponse({ status: 403, description: 'An outside party, always' })
+  financeSummaries(@CurrentUser('grant') grant: IAccessGrant, @CurrentUser('external') external: boolean): Promise<IWorksiteFinanceSummary[]> {
+    return this.queryBus.execute(new GetFinanceSummariesQuery(grant, external));
   }
 
   @Get('worksites/:worksiteId/finances/tasks')

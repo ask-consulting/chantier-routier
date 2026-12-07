@@ -6,8 +6,10 @@ import { GetTaskFinancesHandler, GetTaskFinancesQuery, SetTaskBudgetCommand, Set
 const posts: Record<CostPost, number | null> = { labor: 100, materials: null, equipment: null, subcontracting: null, other: null };
 const caller = (external = false) => ({ id: 'u', organizationId: 'o', external });
 const ports = (worksiteId: string | null, saved: 'done' | 'changed' = 'done', hasChildren = false) => {
-  const figures = { planTree: vi.fn(async () => []), gaps: vi.fn(async () => ({ unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 })), received: vi.fn(), needed: vi.fn() };
+  const figures = { planTree: vi.fn(async () => []), planTrees: vi.fn(async () => new Map()), gaps: vi.fn(async () => ({ unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 })), received: vi.fn(), needed: vi.fn() };
   const finances = {
+    inputsOf: vi.fn(),
+    worksitesInProgress: vi.fn(),
     inputs: vi.fn(async () => ({ worksiteId: 'w', totalBudget: null, timesheets: [], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [], taskBudgets: [] })),
     taskShape: vi.fn(async () => (worksiteId === null ? null : { worksiteId, hasChildren })),
     saveBudget: vi.fn(async () => saved),
