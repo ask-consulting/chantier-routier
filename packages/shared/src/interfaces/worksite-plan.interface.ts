@@ -50,6 +50,12 @@ export interface ITaskMeasureFigures {
   unit: string;
 }
 
+/** The `params` of a `doneChanged` refusal: the latest event, who made it, and what it was. */
+export interface IDoneChangedParams {
+  byLabel: string;
+  kind: 'done' | 'reopened';
+}
+
 /** The most a reopening's reason holds, trimmed. */
 export const PROGRESS_REASON_MAX = 500;
 
@@ -213,7 +219,8 @@ export const PROGRESS_ERRORS = {
   controlByCheck: 'planning.errors.controlByCheck',
   /**
    * 409, field `basedOn`: another event since the one read — final on the
-   * phone; `params.byLabel` names who made the latest.
+   * phone. `params: IDoneChangedParams` names who made the latest, for « déjà
+   * marquée faite par {nom} ».
    */
   doneChanged: 'progress.errors.doneChanged',
   /** 409: reopening a task that is not done. */
