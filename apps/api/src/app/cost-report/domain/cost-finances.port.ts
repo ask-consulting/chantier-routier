@@ -4,8 +4,8 @@ import type { CostPost, WorksiteFinanceInputs } from '@chantia/shared';
 export interface CostFinancesPort {
   /** Everything but the day and the progress, which the handler works out. */
   inputs(worksiteId: string): Promise<Omit<WorksiteFinanceInputs, 'today' | 'progress' | 'gaps'>>;
-  /** The worksite of a task of the caller's company, or `null`. */
-  worksiteOfTask(taskId: string): Promise<string | null>;
+  /** The worksite of a task of the caller's company, and whether it has children; `null` for none. */
+  taskShape(taskId: string): Promise<{ worksiteId: string; hasChildren: boolean } | null>;
   /**
    * Writes a task's budget at `version`, the one read: 0 for a task with none
    * yet. `changed` when it is no longer that one.

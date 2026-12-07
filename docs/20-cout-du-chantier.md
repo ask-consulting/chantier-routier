@@ -107,6 +107,9 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 
 1. **Budget par tâche : quelle forme ?** Provisoirement : un montant **par tâche et par poste** (5 montants au plus), facultatif. La saisie est préremplie pour les matières à partir de `task_materials`, quand le prix unitaire y est.
    - Si au moins une tâche a un budget, le budget du chantier est la somme ; sinon, c'est `total_budget`, qui devient un budget « sans postes ».
+   - **Sur une ligne basse seulement** (décision provisoire du tech lead, 2026-12-07) : un `PUT` sur une ligne qui a des enfants répond 400 `budgetOnParent`. Un parent est la somme de ses enfants ; le chantier, la somme des budgets saisis. Rien n'est compté deux fois.
+   - **Une ligne qui reçoit des enfants après avoir eu un budget** : ce budget reste compté, une seule fois, et la ligne porte `budgetOnParent: true` pour que l'écran invite à le reporter sur les enfants.
+   - **Au niveau d'une tâche, les matières sont hors du budget, de l'écart et de la prévision** : leur coût reste au chantier (question 4). Leur budget reste visible dans le poste matières de la tâche et compte au niveau du chantier.
    - L'import du budget depuis un tableur est pour plus tard.
 2. **Les avances sur salaire** (`advance`) : provisoirement exclues du coût, car déjà payées dans le pointage. Elles restent visibles dans les dépenses.
 3. **Double compte entre une dépense `materials` et une commande** : provisoirement, on compte les deux. Le formulaire de dépense dira « achat **sans** bon de commande », et une alerte « possible double compte » signale une dépense `materials` de même montant qu'une livraison du même jour (à valider : utile, ou trop de bruit ?).
@@ -116,6 +119,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
    - **Date** : début réel ou du planning + temps écoulé × 100 / avancement.
    - **Coût en fin de tâche** : coût à date / avancement × 100.
    - Une tâche sans avancement garde son budget et sa date du planning.
+   - **Jamais sous le coût à date**, pour la tâche comme pour le chantier : à 0 %, la prévision est le budget, mais pas moins que ce qui est déjà dépensé.
    - Le chantier prend la date la plus tardive et la somme des coûts, plus la ligne « non affecté » telle quelle.
    - Sous 10 % d'avancement, la prévision est marquée « fragile ».
 7. **Seuils et notifications** : seuils fixes (90 %, 10 points) dans cette étape. Pas de notification : l'alerte est vue à l'écran. Seuils par entreprise et notification quotidienne à l'étape suivante.

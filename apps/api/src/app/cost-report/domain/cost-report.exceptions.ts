@@ -24,3 +24,11 @@ export class BudgetChangedException extends DomainException {
     super('The budget changed since it was read', [{ field: 'version', code: COST_ERRORS.budgetChanged, message: 'The budget changed since it was read' }]);
   }
 }
+
+/** 400: a budget is entered on a lowest line only — a line with children is their sum. */
+export class BudgetOnParentException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor() {
+    super('A line with children takes its budget from them', [{ field: 'taskId', code: COST_ERRORS.budgetOnParent, message: 'A line with children takes its budget from them' }]);
+  }
+}

@@ -79,8 +79,9 @@ export class CostFinancesRepository implements CostFinancesPort {
     };
   }
 
-  async worksiteOfTask(taskId: string): Promise<string | null> {
-    return (await this.prisma.worksiteTask.findFirst({ where: { id: taskId }, select: { worksiteId: true } }))?.worksiteId ?? null;
+  async taskShape(taskId: string): Promise<{ worksiteId: string; hasChildren: boolean } | null> {
+    const row = await this.prisma.worksiteTask.findFirst({ where: { id: taskId }, select: { worksiteId: true, _count: { select: { children: true } } } });
+    return row ? { worksiteId: row.worksiteId, hasChildren: row._count.children > 0 } : null;
   }
 
   async saveBudget(organizationId: string, taskId: string, posts: Record<CostPost, number | null>, version: number, byId: string): Promise<'done' | 'changed'> {

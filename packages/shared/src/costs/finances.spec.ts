@@ -89,6 +89,15 @@ describe('the finances of a worksite', () => {
   });
 });
 
+describe('the forecast of a worksite', () => {
+  it('never falls below the cost to date — at 0 % neither', () => {
+    const spent = worksiteFinances(inputs({ progress: 0, totalBudget: 1_000 }));
+    expect(spent.forecastCost).toBe(spent.costToDate);
+    expect(worksiteFinances(inputs({ progress: 0 })).forecastCost).toBe(10_000_000);
+    expect(worksiteFinances(inputs({ progress: 0, totalBudget: null })).forecastCost).toBeNull();
+  });
+});
+
 describe('the budget by task', () => {
   const posts = (over: Partial<Record<CostPost, number | null>>) => ({ labor: null, materials: null, equipment: null, subcontracting: null, other: null, ...over });
 
@@ -165,12 +174,32 @@ describe('the finances by task', () => {
     expect(post('a', CostPost.LABOR).costToDate).toBe(60_000);
     expect(post('a', CostPost.EQUIPMENT)).toMatchObject({ costToDate: toDate, committed: stay.cost - toDate });
     expect(post('a', CostPost.MATERIALS)).toEqual({ post: CostPost.MATERIALS, costToDate: 0, committed: 0, budget: 900_000 });
-    expect(row('a')).toMatchObject({ budget: 1_000_000, costToDate: 60_000 + toDate, forecastCost: Math.round(((60_000 + toDate) * 100) / 50), version: 4 });
-    expect(row('b')).toMatchObject({ costToDate: 300_000, budget: 250_000, variance: -50_000, forecastCost: 250_000, version: 1 });
+    // The materials' 900 000 shows in its post, not in the task's budget: their cost is the worksite's.
+    expect(row('a')).toMatchObject({ budget: 100_000, costToDate: 60_000 + toDate, variance: 100_000 - 60_000 - toDate, forecastCost: Math.round(((60_000 + toDate) * 100) / 50), version: 4 });
+    // No progress: the budget — but never below what is spent already.
+    expect(row('b')).toMatchObject({ costToDate: 300_000, budget: 250_000, variance: -50_000, forecastCost: 300_000, version: 1, budgetOnParent: false });
   });
 
   it('adds a parent up from its children, its version 0 while it holds no budget of its own', () => {
-    expect(row('lot')).toMatchObject({ costToDate: row('a').costToDate + row('b').costToDate, budget: 1_250_000, version: 0, progress: 25 });
+    expect(row('lot')).toMatchObject({ costToDate: row('a').costToDate + row('b').costToDate, budget: 350_000, version: 0, progress: 25, budgetOnParent: false });
+    expect(post('lot', CostPost.MATERIALS).budget).toBe(900_000);
+  });
+
+  it('keeps the budget of a line given children since, counted once, and says so', () => {
+    const [lot, , , rest] = taskFinances({
+      ...inputs({ timesheets: [], expenses: [], purchases: [], openOrderLines: [], equipment: [], taskBudgets: [
+        { taskId: 'lot', posts: posts({ labor: 70_000 }), version: 2 },
+        { taskId: 'a', posts: posts({ labor: 30_000 }), version: 1 },
+      ] }),
+      tree,
+    });
+    expect(lot).toMatchObject({ taskId: 'lot', budget: 100_000, budgetOnParent: true });
+    expect(rest!.budgetOnParent).toBe(false);
+    // The worksite counts each row once: 70 000 + 30 000.
+    expect(worksiteFinances(inputs({ taskBudgets: [
+      { taskId: 'lot', posts: posts({ labor: 70_000 }), version: 2 },
+      { taskId: 'a', posts: posts({ labor: 30_000 }), version: 1 },
+    ] })).budget).toBe(100_000);
   });
 
   it('puts what has no single task on the unassigned line, so the lines add up to the worksite', () => {

@@ -62,6 +62,9 @@ export function budgetOfTasks(budgets: readonly TaskBudget[]): Record<CostPost, 
   return POSTS.some((post) => sum[post] !== null) ? sum : null;
 }
 
+/** A forecast never below what is spent already: at 0 %, the budget — but not less than the cost to date. */
+const atLeastSpent = (forecast: number | null, costToDate: number): number | null => (forecast === null ? null : Math.max(forecast, costToDate));
+
 const total = (posts: Record<CostPost, number | null>): number | null => POSTS.reduce<number | null>((sum, post) => plus(sum, posts[post]), null);
 
 /**
@@ -96,7 +99,7 @@ export function worksiteFinances(input: WorksiteFinanceInputs): IWorksiteFinance
   const hasContract = input.contractItems.length > 0;
   const producedValue = hasContract ? input.contractItems.reduce((sum, item) => sum + lineValue(item.done, item.unitPrice), 0) : null;
   const contractAmount = hasContract ? input.contractItems.reduce((sum, item) => sum + lineValue(item.contractQuantity, item.unitPrice), 0) : null;
-  const forecastCost = input.progress > 0 ? Math.round((costToDate * 100) / input.progress) : budget;
+  const forecastCost = atLeastSpent(input.progress > 0 ? Math.round((costToDate * 100) / input.progress) : budget, costToDate);
 
   return {
     worksiteId: input.worksiteId,
@@ -179,7 +182,8 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
       }
     }
     const costToDate = POSTS.reduce((all, post) => all + sum.cost[post], 0);
-    const budget = total(sum.budget);
+    // Materials apart: their budget shows in the posts, their cost is the worksite's.
+    const budget = total({ ...sum.budget, materials: null });
     rows[index] = {
       taskId: line.id,
       parentId,
@@ -189,8 +193,9 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
       costToDate,
       budget,
       variance: budget === null ? null : budget - costToDate,
-      forecastCost: line.progress > 0 ? Math.round((costToDate * 100) / line.progress) : budget,
+      forecastCost: atLeastSpent(line.progress > 0 ? Math.round((costToDate * 100) / line.progress) : budget, costToDate),
       version: budgets.get(line.id)?.version ?? 0,
+      budgetOnParent: line.children.length > 0 && budgets.has(line.id) && total(budgets.get(line.id)!.posts) !== null,
     };
     return sum;
   };
@@ -210,6 +215,7 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
     variance: null,
     forecastCost: null,
     version: 0,
+    budgetOnParent: false,
   });
   return rows;
 }
