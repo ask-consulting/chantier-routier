@@ -387,6 +387,9 @@ async function referencePlan(prisma: PrismaClient, code: string): Promise<PlanLi
  * Each planned worksite gets its planning, as « Créer le planning » would make
  * it, its progress as of today, and its team. Replaced whole on every run.
  */
+/** A box is done or not (docs/27): the demonstration's pace rounds it down. */
+const boxProgress = (progress: number, box: boolean): number => (box ? (progress >= 100 ? 100 : 0) : progress);
+
 export async function seedPlans(
   prisma: PrismaClient,
   organizationId: string,
@@ -404,6 +407,8 @@ export async function seedPlans(
     const rows: Prisma.WorksiteTaskCreateManyInput[] = [];
     // The lowest lines measured against the bill of quantities: their progress is the quantities'.
     const measured: { taskId: string; label: string; plannedStart: string; plannedEnd: string }[] = [];
+    // The other lowest lines are boxes (docs/27): done or not, never between.
+    const marked: { taskId: string; on: string }[] = [];
     let lowest = 0;
     const visit = (lines: PlanLine[], parentId: string | null, depth: number): void => {
       lines.forEach((line, index) => {
@@ -426,10 +431,14 @@ export async function seedPlans(
           sourceCode: line.code,
           plannedStart: planned ? date(planned.plannedStart) : null,
           plannedEnd: planned ? date(planned.plannedEnd) : null,
-          progress: planned
-            ? demoAhead(demoProgress(planned.plannedStart, planned.plannedEnd, today, plan.pace), at, plan.pace)
-            : 0,
+          progress: boxProgress(
+            planned ? demoAhead(demoProgress(planned.plannedStart, planned.plannedEnd, today, plan.pace), at, plan.pace) : 0,
+            leaf && !isDemoMeasured(at),
+          ),
         });
+        if (leaf && !isDemoMeasured(at) && rows.at(-1)!.progress === 100) {
+          marked.push({ taskId: id, on: planned.plannedEnd < today ? planned.plannedEnd : today });
+        }
         visit(line.children, id, depth + 1);
       });
     };
@@ -483,6 +492,19 @@ export async function seedPlans(
       );
     });
 
+    // Marked done by the worksite's first member, on its last planned day.
+    const marker = data.accounts.find((account) => account.id === plan.memberIds[0]);
+    const completions: Prisma.TaskCompletionCreateManyInput[] = marked.map((box) => ({
+      id: seedId(organizationId, `completion:${box.taskId}`),
+      organizationId,
+      worksiteId: worksite.id,
+      taskId: box.taskId,
+      kind: 'done',
+      at: new Date(`${box.on}T15:00:00.000Z`),
+      byId: marker?.id ?? null,
+      byLabel: marker ? `${marker.firstName} ${marker.lastName}` : null,
+    }));
+
     await prisma.$transaction([
       // Restricted by the contract's links to the tasks: they go first.
       prisma.measurementStatement.deleteMany({ where: { worksiteId: worksite.id } }),
@@ -491,6 +513,7 @@ export async function seedPlans(
       prisma.contractItem.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.deleteMany({ where: { worksiteId: worksite.id } }),
       prisma.worksiteTask.createMany({ data: rows }),
+      prisma.taskCompletion.createMany({ data: completions }),
       prisma.contractItem.createMany({ data: items }),
       prisma.taskContractItem.createMany({ data: shares }),
       prisma.quantityEntry.createMany({ data: entries }),
