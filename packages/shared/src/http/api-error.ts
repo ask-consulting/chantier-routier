@@ -4,6 +4,12 @@ export interface FieldError {
   /** An i18n key, e.g. `form.errors.password.minLength`. */
   code: string;
   message: string;
+  /**
+   * What the client needs to word `code` itself — a name, a date — when the
+   * code alone is not enough: `IEquipmentAlreadyAssigned` for
+   * `EQUIPMENT_ERRORS.alreadyAssigned`. Absent on every other code.
+   */
+  params?: Readonly<Record<string, unknown>>;
 }
 
 /**
