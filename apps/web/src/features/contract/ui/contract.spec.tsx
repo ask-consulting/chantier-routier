@@ -248,6 +248,54 @@ describe('TaskQuantities', () => {
     });
   });
 
+  it('sends the entry under a key: the same entry again under the same, a changed one under a new one', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').replyOnce(500, {}).onPost('/task-contract-items/s-1/quantities').reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
+
+    send();
+    expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
+    // The answer lost: sent again as it was, under the same key — recorded once.
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    expect(keyOf(0)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keyOf(1)).toBe(keyOf(0));
+    await screen.findByText('Quantité enregistrée.');
+
+    // Recorded: the next entry is another one, under a new key.
+    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(3));
+    expect(keyOf(2)).not.toBe(keyOf(0));
+  });
+
+  it('gives a changed entry a new key, and says a key refused (409) — sent again under a new one', async () => {
+    mock
+      .onPost('/task-contract-items/s-1/quantities')
+      .replyOnce(500, {})
+      .onPost('/task-contract-items/s-1/quantities')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: 'quantities.errors.clientIdTaken', message: 'x' }] })
+      .onPost('/task-contract-items/s-1/quantities')
+      .reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '10' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
+
+    send();
+    await screen.findByText(/enregistrement a échoué/);
+    // Changed after the failure: the same key with another body would be refused.
+    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '12' } });
+    send();
+    expect(await screen.findByText(/sa clé servait déjà à une autre/)).toBeTruthy();
+    expect(keyOf(1)).not.toBe(keyOf(0));
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(3));
+    expect(keyOf(2)).not.toBe(keyOf(1));
+  });
+
   it('refuses a day not done yet, and a stretch with one end', async () => {
     renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
     fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '1' } });

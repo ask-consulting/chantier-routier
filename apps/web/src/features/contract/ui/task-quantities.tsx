@@ -9,7 +9,9 @@ import {
   parsePk,
   Permission,
   planDays,
+  QUANTITY_ERRORS,
   type IQuantityEntry,
+  type IRecordQuantity,
   type ITaskContractItem,
 } from '@chantia/shared';
 import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
@@ -17,6 +19,7 @@ import { formatAmount, formatDate } from '@/shared/lib/format';
 import { today, typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
+import { ApiError } from '@/shared/api/http-client';
 import {
   useContractItems,
   useCorrectQuantity,
@@ -193,6 +196,32 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
   );
 }
 
+type QuantityBody = Omit<IRecordQuantity, 'clientId'>;
+
+/** One entry as first sent: its key, the share it went to, and its body exactly. */
+interface Attempt {
+  clientId: string;
+  shareId: string;
+  body: QuantityBody;
+}
+
+/** The same entry again: the same share, the same body — the API's own test for its key. */
+function sameEntry(attempt: Attempt | null, shareId: string, body: QuantityBody): boolean {
+  return (
+    attempt !== null &&
+    attempt.shareId === shareId &&
+    attempt.body.doneOn === body.doneOn &&
+    attempt.body.quantity === body.quantity &&
+    attempt.body.pkStartM === body.pkStartM &&
+    attempt.body.pkEndM === body.pkEndM &&
+    attempt.body.note === body.note
+  );
+}
+
+function clientIdTaken(error: unknown): boolean {
+  return error instanceof ApiError && (error.fields ?? []).some((field) => field.code === QUANTITY_ERRORS.clientIdTaken);
+}
+
 /**
  * The day's quantity on one of the task's items. A day not done yet is
  * refused — tomorrow is the furthest, on the site's clock, as the API says.
@@ -202,6 +231,10 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const record = useRecordQuantity(worksiteId);
+  // The entry's key, kept with what it was sent with: the same entry sent
+  // again (an answer lost, a second click) goes under it and is recorded once;
+  // an entry changed since gets a new one.
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [shareId, setShareId] = useState(shares[0]!.id);
   const [doneOn, setDoneOn] = useState(today);
   const [amount, setAmount] = useState('');
@@ -219,20 +252,31 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
   const future = doneOn > latest;
   const ok = quantity !== null && quantity > 0 && doneOn !== '' && !future && !badStart && !badEnd && !oneEnd && !reversed;
   const why = refusal(record.error, (key) => tForm.has(key));
+  const keyTaken = clientIdTaken(record.error);
   const unit = shares.find((share) => share.id === shareId)?.unit ?? '';
 
   const submit = () => {
-    if (!ok || quantity === null) {
+    if (!ok || quantity === null || record.isPending) {
       return;
     }
+    const body = { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null };
+    const current = sameEntry(attempt, shareId, body) ? attempt! : { clientId: crypto.randomUUID(), shareId, body };
+    setAttempt(current);
     record.mutate(
-      { shareId, data: { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null } },
+      { shareId, data: { ...body, clientId: current.clientId } },
       {
         onSuccess: () => {
+          setAttempt(null);
           setAmount('');
           setStart('');
           setEnd('');
           setNote('');
+        },
+        onError: (error) => {
+          // The key refused: nothing of this entry was recorded — sent again, it goes under a new one.
+          if (clientIdTaken(error)) {
+            setAttempt(null);
+          }
         },
       },
     );
@@ -242,7 +286,7 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
     <Card>
       <CardBody className="flex flex-col gap-3">
         <h2 className="font-semibold">{t('recordTitle')}</h2>
-        {record.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+        {record.isError && <Alert tone="danger">{keyTaken ? t('clientIdTaken') : why ? tForm(why) : t('saveError')}</Alert>}
         {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Select

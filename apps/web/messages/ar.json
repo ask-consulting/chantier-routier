@@ -1368,7 +1368,8 @@
     "durationFromRates": "{days, plural, one {# نهار} other {# أيام}} حسب الكادونس",
     "durationSetBy": "(الفصل {number}، الأطول)",
     "durationPlanned": "البلانينغ يحسب {days, plural, one {#} other {#}}.",
-    "durationLonger": "أطول من المبرمج"
+    "durationLonger": "أطول من المبرمج",
+    "clientIdTaken": "الكمية هذي ما تسجّلتش : المفتاح متاعها مستعمل لكمية أخرى. ابعثها مرة أخرى، تمشي بمفتاح جديد."
   },
   "externals": {
     "title": "المتدخلين من برّا",
