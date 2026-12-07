@@ -66,7 +66,7 @@ describe('a queued note', () => {
 
   it('is sent under its key with the photos sent; one held for a lost photo waits for the person', () => {
     expect(bodyOf(note(), ['f-1'])).toEqual({ clientId: K(1), kind: 'work_done', text: 'Couche de base posée, 120 m.', taskId: null, photoFileIds: ['f-1'], notedAt: '2026-12-07T08:30:00.000Z' });
-    const queue = [note({ key: K(1), refused: 'journal.errors.notYours' }), note({ key: K(2), photos: [{ id: K(9), lost: true }] }), note({ key: K(3), nextTryAt: NOW + 1 }), note({ key: K(4) })];
+    const queue = [note({ key: K(1), refused: 'journal.errors.notYours' }), note({ key: K(2), photos: [{ id: K(9), lost: true }] }), note({ key: K(3), attempts: 1, nextTryAt: NOW + 1 }), note({ key: K(4) })];
     expect(held(queue[1]!)).toBe(true);
     expect(held(note({ photos: [{ id: K(9), rejected: true }] }))).toBe(true);
     expect(nextDue(queue, NOW)?.key).toBe(K(4));

@@ -1,6 +1,7 @@
 import { ApiError, ExpensePaidFrom, ExpenseType, isExpenseAmount, EXPENSE_LABEL_MAX, EXPENSE_SUPPLIER_MAX, type ICreateExpense, EXPENSE_ERRORS } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 import { EXPENSE_REFUSALS, expenseError } from '../model/expense';
 
 /**
@@ -89,14 +90,18 @@ export function splitByAge(queue: readonly QueuedExpense[], now: number): { fres
   const fresh: QueuedExpense[] = [];
   const dropped: QueuedExpense[] = [];
   for (const expense of queue) {
-    (withinAge(expense.queuedAt, now) ? fresh : dropped).push(expense);
+    if (withinAge(expense.queuedAt, now)) {
+      fresh.push(settled(expense, now));
+    } else {
+      dropped.push(expense);
+    }
   }
   return { fresh, dropped };
 }
 
 /** The next to send, in the order they were entered: none refused, none waiting, none whose photo is lost. */
 export const nextDue = (queue: readonly QueuedExpense[], now: number) =>
-  queue.find((expense) => expense.refused === undefined && !expense.photoLost && expense.nextTryAt <= now);
+  queue.find((expense) => expense.refused === undefined && !expense.photoLost && isDue(expense, now));
 
 /** Waiting to leave: not refused. */
 export const waiting = (queue: readonly QueuedExpense[]) => queue.filter((expense) => expense.refused === undefined);

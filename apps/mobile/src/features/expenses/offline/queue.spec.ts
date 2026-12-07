@@ -57,7 +57,7 @@ describe('a queued expense', () => {
 
   it('is sent under its key, as entered, and the refused ones wait for the person', () => {
     expect(bodyOf(entry(), 'f-1')).toEqual({ clientId: K(1), type: 'fuel', amount: 12_500, spentOn: '2026-12-06', label: null, supplier: null, paidFrom: 'company', receiptFileId: 'f-1' });
-    const queue = [entry({ key: K(1), refused: 'expense.errors.notYours' }), entry({ key: K(2), nextTryAt: NOW + 1 }), entry({ key: K(3), photoLost: true }), entry({ key: K(4) })];
+    const queue = [entry({ key: K(1), refused: 'expense.errors.notYours' }), entry({ key: K(2), attempts: 1, nextTryAt: NOW + 1 }), entry({ key: K(3), photoLost: true }), entry({ key: K(4) })];
     // A lost photo holds its expense: never sent without it unless the person says so.
     expect(nextDue(queue, NOW)?.key).toBe(K(4));
     expect(waiting(queue).map((one) => one.key)).toEqual([K(2), K(3), K(4)]);

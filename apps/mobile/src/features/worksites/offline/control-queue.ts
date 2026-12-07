@@ -1,6 +1,7 @@
 import { ApiError, CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, isControlCheckBody, type ICreateControlCheck } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 import { controlError } from '../model/progress';
 
 /** A photo of a check waiting: on the « controls » shelf under its own id, then on the worksite. */
@@ -82,12 +83,12 @@ export function isQueuedCheck(value: unknown): value is QueuedCheck {
 }
 
 export const splitByAge = (queue: readonly QueuedCheck[], now: number) => ({
-  fresh: queue.filter((check) => withinAge(check.queuedAt, now)),
+  fresh: queue.filter((check) => withinAge(check.queuedAt, now)).map((check) => settled(check, now)),
   dropped: queue.filter((check) => !withinAge(check.queuedAt, now)),
 });
 
 /** The next to send, in the order they were made: none refused, none waiting, none whose photo is lost. */
-export const nextDue = (queue: readonly QueuedCheck[], now: number) => queue.find((check) => check.refused === undefined && !check.photoLost && check.nextTryAt <= now);
+export const nextDue = (queue: readonly QueuedCheck[], now: number) => queue.find((check) => check.refused === undefined && !check.photoLost && isDue(check, now));
 export const waiting = (queue: readonly QueuedCheck[]) => queue.filter((check) => check.refused === undefined);
 
 export function bodyOf(check: QueuedCheck, photoFileIds: readonly string[]): ICreateControlCheck {

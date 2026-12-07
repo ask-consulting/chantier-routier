@@ -1,6 +1,7 @@
 import { ApiError, type ICreateDelivery } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 import { sendFailure, type SendFailure } from '../model/delivery';
 
 /**
@@ -90,14 +91,18 @@ export function splitByAge(queue: readonly QueuedReception[], now: number): { fr
   const fresh: QueuedReception[] = [];
   const dropped: QueuedReception[] = [];
   for (const reception of queue) {
-    (withinAge(reception.queuedAt, now) ? fresh : dropped).push(reception);
+    if (withinAge(reception.queuedAt, now)) {
+      fresh.push(settled(reception, now));
+    } else {
+      dropped.push(reception);
+    }
   }
   return { fresh, dropped };
 }
 
 /** The next reception to send, in the order they were made: none refused, none waiting, none whose photo is lost. */
 export function nextDue(queue: readonly QueuedReception[], now: number): QueuedReception | undefined {
-  return queue.find((reception) => reception.refused === undefined && !reception.photoLost && reception.nextTryAt <= now);
+  return queue.find((reception) => reception.refused === undefined && !reception.photoLost && isDue(reception, now));
 }
 
 /** Waiting to leave: neither refused nor held for its photo. */
