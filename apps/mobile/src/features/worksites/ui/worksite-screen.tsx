@@ -149,6 +149,8 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
           {canProgress ? (
             <Button onPress={() => router.push({ pathname: '/progress', params: { worksite: worksite.id } })}>{t('worksites.detail.recordProgress')}</Button>
           ) : null}
+          {/* Read with worksite:read alone (docs/24). */}
+          <Button onPress={() => router.push({ pathname: '/planning', params: { worksite: worksite.id } })}>{t('worksites.detail.planning')}</Button>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
           {tabs.map((key) => (

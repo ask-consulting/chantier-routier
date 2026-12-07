@@ -19,7 +19,7 @@ Trois questions, dans cet ordre :
 
 ## 3. L'écran
 
-**Route `app/planning.tsx?worksite=…`**, ouverte depuis la fiche du chantier par une tuile « Planning », sous l'avancement.
+**Route `app/planning.tsx?worksite=…`**, ouverte depuis la fiche du chantier par une tuile « Planning », sous l'avancement. *Écart (PR 2)* : c'est un bouton « Voir le planning », sous « Saisir l'avancement », visible avec `worksite:read` seul ; « Planning » seul se confondait avec le bloc du même nom des chiffres.
 
 **En tête**, une ligne qui reprend `IMyWorksite` : « Avancement 42 % — prévu 50 % aujourd'hui », et « 3 jours de retard » si `delayDays > 0`.
 

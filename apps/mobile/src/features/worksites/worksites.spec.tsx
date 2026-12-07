@@ -237,6 +237,13 @@ describe('a worksite, on the API', () => {
     expect(JSON.parse(mockStore.get('chantia.attendance.worksite')!)).toEqual({ accountId: 'u1', worksiteId: 'rn7' });
   });
 
+  it('opens the planning to whoever reads the worksite, worksite:read alone (docs/24)', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    await open(<WorksiteScreen id="rn7" />, [Permission.WORKSITE_READ]);
+    await fireEvent.press(await screen.findByText('Voir le planning'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/planning', params: { worksite: 'rn7' } });
+  });
+
   it('shows no roll-call button to an account that may only read', async () => {
     api.onGet(`${BASE}${ONE}`).reply(200, RN7);
     await open(<WorksiteScreen id="rn7" />, [Permission.WORKSITE_READ]);
