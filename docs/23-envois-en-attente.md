@@ -1,6 +1,6 @@
 # Envois en attente (mobile) : note de conception
 
-> Statut : **proposition**, à relire par le tech lead et le front avant le code (7 décembre 2026). Suite de la #323 (moteur commun `useWriteQueue`) et de la #330 (minuteur plafonné).
+> Statut : **proposition**, à relire par le tech lead et le front avant le code (7 décembre 2026). Les deux questions de la première version sont tranchées par le tech lead (§6). Suite de la #323 (moteur commun `useWriteQueue`) et de la #330 (minuteur plafonné).
 >
 > Sur le terrain, c'est l'endroit où l'on comprend pourquoi rien ne part : ce qui attend le réseau, ce qui sera réessayé et quand, ce qui a été refusé et pourquoi.
 
@@ -10,7 +10,7 @@
 
 **Comment on y arrive.** Le compteur `usePendingWrites()` sert aujourd'hui seulement aux confirmations avant de quitter un compte. Il devient visible à deux endroits :
 - dans le **menu**, une ligne « Envois en attente » avec le nombre ; elle n'apparaît que s'il y a au moins une ligne, refus compris ;
-- dans le **bandeau hors réseau** existant, un lien « Voir ».
+- dans le **bandeau hors réseau** existant, un lien « Voir » (dès la PR 2).
 
 **Une seule liste** pour les six files : pointage, quantités, dépenses, réceptions, journal, contrôles. Elle est triée par **date de saisie** (`queuedAt`), la plus ancienne en haut. Le compteur ne compte que ce qui attend un envoi, alors que l'écran montre aussi les refus. Une ligne refusée reste visible jusqu'à ce que la personne l'abandonne ou la reprenne.
 
@@ -21,7 +21,7 @@
 | --- | --- |
 | Pointage | le nom de l'ouvrier, présent ou absent, le jour |
 | Quantités | la tâche, la quantité et l'unité, le jour |
-| Dépenses | la nature (« Carburant »), le jour. **Pas le montant.** |
+| Dépenses | la nature (« Carburant »), son libellé s'il y en a un, le jour. **Pas le montant.** |
 | Réceptions | la commande et le fournisseur, le nombre de lignes |
 | Journal | la sorte de note, le jour, le nombre de photos |
 | Contrôles | la tâche, le résultat |
@@ -94,7 +94,7 @@ interface PendingRow {
    - tests d'écran : tri, états, « Réessayer » puis envoi, abandon confirmé, **aucun montant affiché** (vérifié sur le texte de l'écran), fr et ar.
 3. **PR 3, le pointage** : ses lignes, et l'abandon d'une tape refusée.
 
-## Questions pour la relecture
+## 6. Décisions
 
-- **Montrer le montant d'une dépense ?** Je propose non (§3). Si le terrain en a besoin pour reconnaître sa saisie, il pourrait n'être montré qu'à qui l'a saisie : sur le téléphone, c'est toujours cette personne.
-- **Le lien « Voir » dans le bandeau hors réseau** : faut-il l'ajouter dès la PR 2, ou garder seulement la ligne du menu ?
+- **Pas de montant** sur une dépense en attente (tech lead, 7 décembre 2026). La nature, le libellé, le chantier et le jour suffisent à la reconnaître.
+- **Le lien « Voir » dans le bandeau hors réseau** est ajouté dès la PR 2 (tech lead, 7 décembre 2026).
