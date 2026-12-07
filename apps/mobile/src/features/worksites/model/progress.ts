@@ -1,4 +1,4 @@
-import { ApiError, CONTROL_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, CONTROL_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
 export interface ProgressLine {
@@ -27,7 +27,7 @@ export function progressLines(tasks: readonly IWorksiteTask[], above: readonly s
 export const stepped = (value: number, step: number) => Math.min(100, Math.max(0, value + step));
 
 /** Why a progress was refused, as a key under `progress.errors` — never the API's own words. */
-export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'notYours' | 'failed' {
+export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'notYours' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
@@ -37,6 +37,10 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
   }
   if (codes.includes('form.errors.taskProgressFromChildren')) {
     return 'fromChildren';
+  }
+  // A control line, set by its checks: the screen never offers it — a plan read before it became one.
+  if (codes.includes(PROGRESS_ERRORS.controlByCheck)) {
+    return 'controlByCheck';
   }
   return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
 }

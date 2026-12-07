@@ -145,6 +145,15 @@ describe('the progress of a worksite’s tasks', () => {
     await waitFor(() => expect(plans()).toHaveLength(2));
   });
 
+  it('says so when the line became a control since it was read — its checks set it now', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPatch(progressOf('base')).reply(400, { message: 'x', errors: [{ field: 'progress', code: 'planning.errors.controlByCheck', message: 'x' }] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 50 %'));
+    expect(await screen.findByText('L’avancement d’un contrôle suit son résultat : rien n’a été changé.')).toBeTruthy();
+  });
+
   it('asks nothing of one who does not record progress there, and nothing offline', async () => {
     await open(<ProgressScreen worksiteId="rn7" />, [Permission.WORKSITE_READ]);
     expect(await screen.findByText('Vous ne saisissez pas l’avancement de ce chantier.')).toBeTruthy();

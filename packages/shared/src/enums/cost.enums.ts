@@ -9,11 +9,13 @@ export enum CostPost {
 
 /** Alerts without money: served by the figures route, to whoever holds the block's right. */
 export enum FigureAlertKind {
-  /** The forecast end passes the planned end, or the planned end passed short of 100 %. `plan:read`. */
+  /** The forecast end passes the planned end, or the planned end passed short of 100 %. In `plan`. */
   LATE = 'late',
-  /** A control task whose planned start passed, with no progress. `plan:read`. */
+  /** A control task whose planned start passed, with no progress. In `plan`. */
   CONTROL_MISSING = 'controlMissing',
-  /** More received of a material than the tasks need, in the same unit. `material:read`. */
+  /** A control task whose latest check — the one that holds — is a refusal. In `plan`. */
+  CONTROL_REFUSED = 'controlRefused',
+  /** More received of a material than the tasks need, in the same unit. In `materials`. */
   OVERCONSUMPTION = 'overconsumption',
 }
 

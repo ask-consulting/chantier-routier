@@ -1,3 +1,4 @@
+import { ControlResult } from '../enums/control.enums';
 import { CostPost, FinanceAlertKind } from '../enums/cost.enums';
 import { ExpenseType } from '../enums/expense.enums';
 import { equipmentCostOverPeriod, type EquipmentCostInput } from '../equipment/equipment-costs';
@@ -107,6 +108,11 @@ export function isLate(task: { plannedEnd: string | null; forecastEnd: string | 
 /** A control task whose planned start passed, still at no progress. */
 export function isControlMissing(task: { isControl: boolean; plannedStart: string | null; progress: number }, today: string): boolean {
   return task.isControl && task.plannedStart !== null && task.plannedStart < today && task.progress === 0;
+}
+
+/** A control line whose latest check — the one that holds — is a refusal. */
+export function isControlRefused(task: { isControl: boolean; lastCheck?: { result: ControlResult } | null }): boolean {
+  return task.isControl && task.lastCheck?.result === ControlResult.REFUSED;
 }
 
 /**

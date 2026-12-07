@@ -53,6 +53,8 @@ export interface IUpdateTaskProgress {
 export const PROGRESS_ERRORS = {
   /** 409: the progress changed since it was read. */
   progressChanged: 'planning.errors.progressChanged',
+  /** 400: a control line takes its progress from its checks only. */
+  controlByCheck: 'planning.errors.controlByCheck',
 } as const;
 
 /** How a worksite is doing, in one word: what the cards and the badges show. */
