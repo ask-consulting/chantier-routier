@@ -1877,7 +1877,7 @@
     "lumpSum": "Forfait « {task} » ({worksite}), validé le {date} : {amount}",
     "reimbursement": "Remboursement de l’argent avancé, du {date} : {amount}",
     "regularizationOf": "Régularisation de {month} : {amount}",
-    "advance": "Avance du {date}, versée par {name} : − {amount}",
+    "advance": "Avance du {date}, versée par {name} : {amount}",
     "carriedOwed": "Reste dû du mois précédent : − {amount}",
     "netLine": "Net à payer : {amount}",
     "modes": {
@@ -1907,7 +1907,9 @@
     },
     "closeFirst": "Si aucun mois n'est encore clos, celui-ci fixe le point de départ : les mois d'avant ne pourront plus l'être.",
     "recomputedDiffers": "Le détail a changé depuis la clôture ; l'écart sera régularisé sur un mois suivant. Les totaux restent ceux du mois clos.",
-    "advanceOn": "Avance du {date} sur {worksite}, versée par {name} : − {amount}"
+    "advanceOn": "Avance du {date} sur {worksite}, versée par {name} : {amount}",
+    "advanceNoAuthor": "Avance du {date} : {amount}",
+    "advanceOnNoAuthor": "Avance du {date} sur {worksite} : {amount}"
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",

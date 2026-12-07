@@ -73,7 +73,12 @@ describe('the month’s pay', () => {
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     expect((await screen.findByText('2 jours à valider')).closest('a')?.getAttribute('href')).toBe('/team');
     expect(screen.getByText('1 forfait en attente').closest('a')?.getAttribute('href')).toBe('/planning');
-    expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
+    const off = screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement;
+    // Off, yet reachable: still in the tab order, its reason read with it — and a click opens nothing.
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.disabled).toBe(false);
+    fireEvent.click(off);
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText(/ne peut pas être clos/)).toBeTruthy();
   });
 
@@ -89,7 +94,7 @@ describe('the month’s pay', () => {
       rights.held = new Set(['payroll:read', 'payroll:manage']);
       const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
       const button = (await screen.findByRole('button', { name: 'Clore le mois' })) as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
       expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(said);
       view.unmount();
     }
@@ -102,7 +107,7 @@ describe('the month’s pay', () => {
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     expect(await screen.findByText('Aucun ouvrier payé ce mois-ci')).toBeTruthy();
     const button = screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(button);
     fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
     await waitFor(() => expect(api.history.post).toHaveLength(1));
@@ -195,6 +200,16 @@ describe('a worker’s statement', () => {
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
     expect(await screen.findByText(/Avance du .* sur RN7 nord, versée par Sami T\./)).toBeTruthy();
     expect(screen.getByText(/l'écart sera régularisé sur un mois suivant/)).toBeTruthy();
+  });
+
+  it('names nobody for an advance with no author, the sign kept with its figure', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, advances: [{ ...STATEMENT.advances[0], givenByLabel: null, worksiteName: 'RN7 nord' }] });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    const said = await screen.findByText(/^Avance du .* sur RN7 nord : /);
+    expect(said.textContent).not.toContain('versée par');
+    expect(said.textContent).not.toContain('—');
+    // One left-to-right piece: the minus never parts from its figure in an Arabic sentence.
+    expect(said.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '−' + String.fromCharCode(0xa0) + '200,000'));
   });
 
   it('says nothing of a difference while the detail still comes to the totals', async () => {

@@ -1877,7 +1877,7 @@
     "lumpSum": "مقاولة « {task} » ({worksite})، تصادق عليها في {date}: {amount}",
     "reimbursement": "ترجيع الفلوس المسبّقة، متاع {date}: {amount}",
     "regularizationOf": "تسوية {month}: {amount}",
-    "advance": "تسبقة {date}، عطاها {name}: − {amount}",
+    "advance": "تسبقة {date}، عطاها {name}: {amount}",
     "carriedOwed": "باقي من الشهر اللي فات: − {amount}",
     "netLine": "الصافي للخلاص: {amount}",
     "modes": {
@@ -1907,7 +1907,9 @@
     },
     "closeFirst": "كان حتى شهر ما تسكّر قبل، هذا يولّي نقطة البداية: الشهور اللي قبلو ما عادش يتسكّروا.",
     "recomputedDiffers": "التفاصيل تبدّلت من بعد التسكير؛ الفرق يتسوّى في شهر جاي. المجاميع تبقى متاع الشهر المسكّر.",
-    "advanceOn": "تسبقة نهار {date} في {worksite}، عطاها {name}: − {amount}"
+    "advanceOn": "تسبقة نهار {date} في {worksite}، عطاها {name}: {amount}",
+    "advanceNoAuthor": "تسبقة {date}: {amount}",
+    "advanceOnNoAuthor": "تسبقة نهار {date} في {worksite}: {amount}"
   },
   "costDashboard": {
     "loadError": "ما نجمناش نقراو الأرقام هذي. عاود.",

@@ -114,9 +114,14 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
               <Button
                 variant="primary"
                 // An empty month closes too: months close in order, and one with no pay must not hold the next.
-                disabled={why !== null}
+                // Not `disabled`: a disabled button leaves the tab order, and with it the reason it is off.
+                aria-disabled={why !== null ? true : undefined}
+                className={why !== null ? 'cursor-not-allowed opacity-50' : undefined}
                 aria-describedby={why !== null ? 'payroll-not-closable' : undefined}
                 onClick={() => {
+                  if (why !== null) {
+                    return;
+                  }
                   close.reset();
                   setConfirming(true);
                 }}
@@ -182,20 +187,20 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
                     {/* Each leads where it is put right (docs/21): the roll call, the rates, the plan. */}
                     {line.unvalidatedDays > 0 && (
                       <Link href="/team">
-                        <Badge tone="signal">{t('unvalidated', { count: line.unvalidatedDays })}</Badge>
+                        <Badge tone="signal" className="whitespace-nowrap">{t('unvalidated', { count: line.unvalidatedDays })}</Badge>
                       </Link>
                     )}
                     {line.unratedDays > 0 && (
                       <Link href={`/team/${encodeURIComponent(line.workerId)}`}>
-                        <Badge tone="danger">{t('unrated', { count: line.unratedDays })}</Badge>
+                        <Badge tone="danger" className="whitespace-nowrap">{t('unrated', { count: line.unratedDays })}</Badge>
                       </Link>
                     )}
                     {line.pendingLumpSumTasks > 0 && (
                       <Link href="/planning">
-                        <Badge tone="info">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>
+                        <Badge tone="info" className="whitespace-nowrap">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>
                       </Link>
                     )}
-                    {line.regularization !== 0 && <Badge tone="neutral">{t('regularization', { amount: money(line.regularization) })}</Badge>}
+                    {line.regularization !== 0 && <Badge tone="neutral" className="whitespace-nowrap">{t('regularization', { amount: money(line.regularization) })}</Badge>}
                   </div>
                 </TD>
               </TRow>
