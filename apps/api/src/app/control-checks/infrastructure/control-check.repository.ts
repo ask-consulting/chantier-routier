@@ -1,0 +1,102 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { ControlResult } from '@chantia/shared';
+import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { ControlClientIdTakenException, ControlPhotoTakenException } from '../domain/control-check.exceptions';
+import { ControlCheckPort, ControlCheckRow, NewControlCheck } from '../domain/control-check.port';
+
+const WITH_PHOTOS = { photos: { orderBy: { position: 'asc' }, select: { fileId: true } } } as const satisfies Prisma.ControlCheckInclude;
+type Stored = Prisma.ControlCheckGetPayload<{ include: typeof WITH_PHOTOS }>;
+
+const toRow = (row: Stored): ControlCheckRow => ({
+  id: row.id,
+  taskId: row.taskId,
+  result: row.result as ControlResult,
+  comment: row.comment,
+  photoFileIds: row.photos.map((photo) => photo.fileId),
+  checkedById: row.checkedById,
+  checkedByLabel: row.checkedByLabel,
+  checkedAt: row.checkedAt.toISOString(),
+  clockAdjusted: row.clockAdjusted,
+  receivedAt: row.receivedAt.toISOString(),
+});
+
+/** A unique index broke, on one of these columns. */
+function clash(error: unknown, ...names: string[]): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const target = error.meta?.target;
+  const said = Array.isArray(target) ? target.join(',') : String(target ?? '');
+  return names.some((name) => said.includes(name));
+}
+
+@Injectable()
+export class ControlCheckRepository implements ControlCheckPort {
+  constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
+
+  async taskFacts(taskId: string): Promise<{ worksiteId: string; isControl: boolean } | null> {
+    return this.prisma.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { worksiteId: true, isControl: true } });
+  }
+
+  async findByClientId(clientId: string) {
+    const row = await this.prisma.controlCheck.findFirst({ where: { clientId }, include: WITH_PHOTOS });
+    return row ? { check: toRow(row), authorId: row.checkedById, requestDigest: row.requestDigest } : null;
+  }
+
+  async photoFiles(ids: readonly string[], worksiteId: string, authorId: string): Promise<{ id: string; taken: boolean }[]> {
+    const rows = await this.prisma.storedFile.findMany({
+      where: { id: { in: [...ids] }, worksiteId, kind: 'control_photo', uploadedById: authorId, worksite: { deletedAt: null } },
+      select: { id: true, controlPhoto: { select: { id: true } } },
+    });
+    return rows.map((row) => ({ id: row.id, taken: row.controlPhoto !== null }));
+  }
+
+  async create(check: NewControlCheck): Promise<ControlCheckRow> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // The task read inside: its company and worksite are the row's, never the request's.
+        const task = await tx.worksiteTask.findUniqueOrThrow({
+          where: { id: check.taskId },
+          select: { organizationId: true, worksiteId: true, _count: { select: { contractItems: true } } },
+        });
+        const created = await tx.controlCheck.create({
+          data: {
+            organizationId: task.organizationId,
+            worksiteId: task.worksiteId,
+            taskId: check.taskId,
+            result: check.result,
+            comment: check.comment,
+            checkedById: check.author.id,
+            checkedByLabel: check.author.label,
+            checkedAt: check.checkedAt,
+            clockAdjusted: check.clockAdjusted,
+            receivedAt: check.receivedAt,
+            clientId: check.clientId,
+            requestDigest: check.requestDigest,
+            photos: { create: check.photoFileIds.map((fileId, position) => ({ organizationId: task.organizationId, fileId, position })) },
+          },
+          include: WITH_PHOTOS,
+        });
+        // The latest check holds: accepted, done; refused, back to nothing — unless the quantities say.
+        if (task._count.contractItems === 0) {
+          await tx.worksiteTask.update({ where: { id: check.taskId }, data: { progress: check.result === ControlResult.ACCEPTED ? 100 : 0 } });
+        }
+        return toRow(created);
+      });
+    } catch (error) {
+      if (clash(error, 'file_id', 'fileId')) {
+        throw new ControlPhotoTakenException();
+      }
+      if (clash(error, 'client_id', 'clientId')) {
+        throw new ControlClientIdTakenException();
+      }
+      throw error;
+    }
+  }
+
+  async history(taskId: string): Promise<ControlCheckRow[]> {
+    const rows = await this.prisma.controlCheck.findMany({ where: { taskId }, orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], include: WITH_PHOTOS });
+    return rows.map(toRow);
+  }
+}
