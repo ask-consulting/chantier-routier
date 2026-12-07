@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WorksiteStatus, equipmentAvailability, periodsOverlap } from '@chantia/shared';
 import { DEMO_ACCOUNT_EMAIL, UserRole } from '@chantia/shared';
-import { DEMO_ORGANIZATION_ID, buildDemoData, demoProgress, seedId, shift } from './demo-data';
+import { taskProgressFromQuantities } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, buildDemoData, demoAhead, demoMeasure, demoProgress, isDemoMeasured, seedId, shift } from './demo-data';
 
 /**
  * The demo data must hold together as the application's own rules would have
@@ -139,5 +140,36 @@ describe('the plannings of « mes chantiers »', () => {
     expect(demoProgress('2026-11-01', '2026-11-05', '2026-11-10', 'late')).toBe(40);
     expect(demoProgress('2026-09-01', '2026-09-05', '2026-11-10', 'late')).toBe(100);
     expect(demoProgress('2026-11-06', '2026-11-15', '2026-11-10', 'late')).toBe(25);
+  });
+});
+
+describe('the quantities measured on the demo', () => {
+  it('add up to the progress shown, as the API computes it, over several days up to today', () => {
+    for (const progress of [5, 35, 40, 65, 100]) {
+      const measure = demoMeasure('Couche de base en grave', '2026-09-01', '2026-10-20', TODAY, progress);
+      const done = measure.entries.reduce((sum, entry) => sum + entry.quantity, 0);
+      expect(taskProgressFromQuantities([{ planned: measure.planned, done, unitPrice: measure.unitPrice }])).toBe(progress);
+      expect(measure.entries.length).toBeGreaterThan(1);
+      expect(measure.entries.length).toBeLessThanOrEqual(12);
+      expect(measure.entries.every((entry) => entry.day >= '2026-09-01' && entry.day <= TODAY && entry.quantity > 0)).toBe(true);
+      expect(new Set(measure.entries.map((entry) => entry.day)).size).toBe(measure.entries.length);
+    }
+  });
+
+  it('measures each line in a unit that fits it, and nothing before its start', () => {
+    expect(demoMeasure('Bordures T2', '2026-09-01', '2026-09-30', TODAY, 50).unit).toBe('ml');
+    expect(demoMeasure('Béton de propreté', '2026-09-01', '2026-09-30', TODAY, 50).unit).toBe('m³');
+    expect(demoMeasure('Bordures T2', '2026-10-01', '2026-10-30', TODAY, 0).entries).toEqual([]);
+    // Started today: measured today.
+    expect(demoMeasure('Bordures T2', TODAY, '2026-10-30', TODAY, 5).entries.map((entry) => entry.day)).toEqual([TODAY]);
+  });
+
+  it('measures most lowest lines, and puts some ahead on a worksite on schedule — never a late one', () => {
+    expect([0, 1, 2, 3, 4].map(isDemoMeasured)).toEqual([true, true, true, true, false]);
+    expect(demoAhead(40, 0, 'ok')).toBe(60);
+    expect(demoAhead(90, 3, 'control')).toBe(95);
+    expect(demoAhead(40, 1, 'ok')).toBe(40);
+    expect(demoAhead(40, 0, 'late')).toBe(40);
+    expect(demoAhead(100, 0, 'ok')).toBe(100);
   });
 });

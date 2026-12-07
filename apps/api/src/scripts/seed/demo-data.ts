@@ -182,6 +182,76 @@ export function demoProgress(
   return Math.min(100, Math.round(value / 5) * 5);
 }
 
+/** A lowest line measured against the bill of quantities: what it plans, and what was done each day. */
+export interface DemoMeasure {
+  unit: string;
+  /** Per unit, in millimes. */
+  unitPrice: number;
+  planned: number;
+  entries: { day: string; quantity: number }[];
+}
+
+/** The unit a line is measured in, from what it says it does. */
+const UNITS: readonly [RegExp, string, number, number][] = [
+  [/béton|fondation|semelle|terrass|déblai|remblai|fouille/i, 'm³', 180, 95_000],
+  [/bordure|caniveau|conduite|canalisation|tranchée|réseau|clôture|garde/i, 'ml', 450, 38_000],
+  [/enrob|revêt|enduit|carrel|peint|dallage|couche|chaussée|toiture|bardage|maçon|cloison/i, 'm²', 1_200, 24_000],
+];
+
+/** Most lowest lines are measured: one in five keeps to « done » or not. */
+export function isDemoMeasured(index: number): boolean {
+  return index % 5 !== 4;
+}
+
+/**
+ * The quantities that make a lowest line show `progress` on `today`: a
+ * planned quantity that depends on the line only, and entries on the working
+ * days from its start to today — a dozen at most, evenly spread — that add up to
+ * exactly `progress` % of it, so the API's own computation finds the same.
+ */
+export function demoMeasure(
+  label: string,
+  plannedStart: string,
+  plannedEnd: string,
+  today: string,
+  progress: number,
+): DemoMeasure {
+  const [, unit, base, unitPrice] = UNITS.find(([pattern]) => pattern.test(label)) ?? [/./, 'm²', 1_000, 20_000];
+  const spread = [...label].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 9;
+  const planned = base + spread * (base / 10);
+  const done = (planned * progress) / 100;
+  const last = plannedEnd < today ? plannedEnd : today;
+  const days: string[] = [];
+  for (let day = plannedStart; day <= last; day = shift(day, 1)) {
+    if (new Date(`${day}T00:00:00.000Z`).getUTCDay() !== 0) {
+      days.push(day);
+    }
+  }
+  // Begun on a Sunday, and only that day so far: measured that day all the same.
+  if (days.length === 0 && plannedStart <= last) {
+    days.push(plannedStart);
+  }
+  const count = Math.min(days.length, 12);
+  if (done <= 0 || count === 0) {
+    return { unit, unitPrice, planned, entries: [] };
+  }
+  const chosen = Array.from({ length: count }, (_, at) => days[Math.floor((at * days.length) / count)]!);
+  const each = Math.floor((done / count) * 1000) / 1000;
+  const entries = chosen.map((day, at) => ({
+    day,
+    quantity: at === count - 1 ? Math.round((done - each * (count - 1)) * 1000) / 1000 : each,
+  }));
+  return { unit, unitPrice, planned, entries };
+}
+
+/**
+ * On a worksite on schedule, some lines run ahead: one under way in three
+ * gains a fifth, short of done.
+ */
+export function demoAhead(progress: number, index: number, pace: DemoPace): number {
+  return pace !== 'late' && progress > 0 && progress < 100 && index % 3 === 0 ? Math.min(95, progress + 20) : progress;
+}
+
 export interface DemoData {
   accounts: DemoAccount[];
   clients: DemoClient[];
