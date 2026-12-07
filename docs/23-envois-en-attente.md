@@ -1,0 +1,100 @@
+# Envois en attente (mobile) : note de conception
+
+> Statut : **proposition**, à relire par le tech lead et le front avant le code (7 décembre 2026). Suite de la #323 (moteur commun `useWriteQueue`) et de la #330 (minuteur plafonné).
+>
+> Sur le terrain, c'est l'endroit où l'on comprend pourquoi rien ne part : ce qui attend le réseau, ce qui sera réessayé et quand, ce qui a été refusé et pourquoi.
+
+## 1. L'écran
+
+**Route `app/pending.tsx`**, titre « Envois en attente ».
+
+**Comment on y arrive.** Le compteur `usePendingWrites()` sert aujourd'hui seulement aux confirmations avant de quitter un compte. Il devient visible à deux endroits :
+- dans le **menu**, une ligne « Envois en attente » avec le nombre ; elle n'apparaît que s'il y a au moins une ligne, refus compris ;
+- dans le **bandeau hors réseau** existant, un lien « Voir ».
+
+**Une seule liste** pour les six files : pointage, quantités, dépenses, réceptions, journal, contrôles. Elle est triée par **date de saisie** (`queuedAt`), la plus ancienne en haut. Le compteur ne compte que ce qui attend un envoi, alors que l'écran montre aussi les refus. Une ligne refusée reste visible jusqu'à ce que la personne l'abandonne ou la reprenne.
+
+**Chaque ligne affiche :**
+- **ce que c'est**, avec un libellé de file (« Pointage », « Quantité », « Dépense », « Réception », « Note du journal », « Contrôle ») et un détail **sans argent** :
+
+| File | Détail affiché |
+| --- | --- |
+| Pointage | le nom de l'ouvrier, présent ou absent, le jour |
+| Quantités | la tâche, la quantité et l'unité, le jour |
+| Dépenses | la nature (« Carburant »), le jour. **Pas le montant.** |
+| Réceptions | la commande et le fournisseur, le nombre de lignes |
+| Journal | la sorte de note, le jour, le nombre de photos |
+| Contrôles | la tâche, le résultat |
+
+- **le chantier**, par son nom ;
+- **l'état**, toujours écrit en toutes lettres, jamais par la couleur seule :
+  - « En attente du réseau » ;
+  - « Nouvel essai à 14:32 » (`nextTryAt`, à l'heure du chantier) ;
+  - « Refusée : » suivi de la raison déjà traduite dans la file (`refused`) ;
+  - « Photo perdue ».
+- **les actions** possibles :
+  - **« Réessayer maintenant »**, seulement si la ligne attend un nouvel essai (ni refusée, ni bloquée par une photo perdue) et que le réseau est là. Elle ramène `nextTryAt` à maintenant, sans toucher à `attempts`, puis lance `flush`. Le corps et la clé restent les mêmes : c'est un renvoi idempotent.
+  - **« Abandonner »**, toujours après une confirmation (« Abandonner cette dépense ? Elle ne sera pas enregistrée. »). Elle appelle le `discard` de la file, qui supprime aussi les photos.
+  - Pour une **photo perdue** ou une **clé reprise** (« Recommencer »), l'écran ne refait pas le travail : un lien « Ouvrir » mène à l'écran de la fonction, où ces gestes existent déjà.
+
+## 2. Comment chaque file expose ses lignes
+
+Un petit registre est ajouté dans `shared/offline/pending-rows.ts`. On ne fait **pas** de nouvelle lecture du stockage : chaque provider publie ses lignes à partir de son état en mémoire.
+
+```ts
+type PendingState = { kind: 'waiting' } | { kind: 'later'; at: number } | { kind: 'refused'; reason: string } | { kind: 'photoLost' };
+interface PendingRow {
+  source: 'attendance' | 'quantities' | 'expenses' | 'deliveries' | 'journal' | 'controls';
+  key: string; // stable inside its queue
+  queuedAt: number;
+  worksiteId: string;
+  what: string;   // i18n key of the kind of write
+  detail: { key: string; values: Record<string, string | number> }; // never an amount
+  state: PendingState;
+  retryNow?(): void;
+  discard?(): void;
+  openHref?: string;
+}
+```
+
+- **Le moteur commun** (`useWriteQueue`) gagne :
+  - `retryNow(key)` ;
+  - une option `describe(item) => Omit<PendingRow, 'state' | 'retryNow' | 'discard' | 'source' | 'queuedAt'>`. Le moteur en déduit l'**état**, à partir de `refused`, de `attempts > 0 && nextTryAt > now` et du blocage par photo, puis publie les lignes dans le registre sous sa `source`. Les cinq files du moteur n'écrivent donc que leur `describe`.
+- **Le pointage** reste à part. Une tape n'a pas de clé : sa clé de ligne est `worksiteId/date/workerId`, comme `sameTap`. Il publie lui-même ses lignes :
+  - le nom de l'ouvrier vient du jour gardé (`readDay`) ; à défaut, la ligne dit « un ouvrier » ;
+  - **« Abandonner »** n'est proposé que pour une tape refusée. Une tape en attente se corrige en pointant à nouveau, sur l'écran du pointage.
+- **Le nom du chantier** :
+  - il vient de la liste gardée pour le pointage (`readWorksites`) ou de `worksiteName` quand la file le garde (dépenses) ;
+  - à défaut, la ligne affiche « Chantier » sans le nom, jamais l'id.
+- **Le registre est par compte** : un `Map` en mémoire, vidé par `stopWrites` comme le compteur. Rien de plus n'est écrit sur le téléphone.
+
+## 3. Ce que l'écran ne montre pas
+
+- **Aucun montant** : ni le montant d'une dépense, ni une avance, ni un tarif, ni un prix. La saisie gardée contient le montant, mais cet écran rassemble tout en un seul endroit, à un tap du menu : il reste sans argent. Le montant reste lisible sur l'écran des dépenses, à qui l'a saisi.
+- **Pas le texte des notes du journal**, seulement leur sorte et le nombre de photos : une note peut nommer quelqu'un.
+- **Pas d'id technique** (clé, `clientId`, id d'ouvrier ou de fichier), ni de code d'erreur brut : seulement la raison traduite.
+
+## 4. Accessibilité, arabe et RTL
+
+- **Une ligne = un élément lu d'un seul trait**, avec un `accessibilityLabel` composé (« Dépense, Carburant, RN7 nord, refusée : … »). Les boutons sont à part, chacun avec un nom complet (« Abandonner la dépense Carburant du 7 décembre »).
+- **Le résultat de « Réessayer maintenant »** est annoncé (`AccessibilityInfo.announceForAccessibility`) : « Envoyée » ou le nouvel état.
+- **La confirmation** d'abandon est une vraie fenêtre, le focus y entre. Le bouton qui détruit est nommé, jamais « OK ».
+- **Les noms** (ouvrier, chantier, tâche, fournisseur) sont entourés d'isolats bidi (U+2068 … U+2069), pour qu'un nom latin dans une phrase arabe ne déplace pas la ponctuation.
+- **La mise en page** utilise start/end, jamais left/right.
+- **L'heure** passe par `siteTime`, dans la locale.
+- **Les pluriels arabes** du compteur ont leurs six formes.
+
+## 5. Découpage et tests
+
+1. **PR 1, moteur et registre**, environ 150 lignes :
+   - `retryNow`, `describe`, publication dans le registre ;
+   - tests sur le moteur, chacun avec son contrôle négatif : l'état déduit ; `retryNow` renvoie sous la même clé ; aucun `retryNow` sur un refus ; le registre est vidé en quittant le compte.
+2. **PR 2, écran et accès**, environ 250 lignes :
+   - l'écran ; les `describe` des cinq files ; la ligne du menu ;
+   - tests d'écran : tri, états, « Réessayer » puis envoi, abandon confirmé, **aucun montant affiché** (vérifié sur le texte de l'écran), fr et ar.
+3. **PR 3, le pointage** : ses lignes, et l'abandon d'une tape refusée.
+
+## Questions pour la relecture
+
+- **Montrer le montant d'une dépense ?** Je propose non (§3). Si le terrain en a besoin pour reconnaître sa saisie, il pourrait n'être montré qu'à qui l'a saisie : sur le téléphone, c'est toujours cette personne.
+- **Le lien « Voir » dans le bandeau hors réseau** : faut-il l'ajouter dès la PR 2, ou garder seulement la ligne du menu ?
