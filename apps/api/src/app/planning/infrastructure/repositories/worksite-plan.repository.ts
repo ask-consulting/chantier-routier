@@ -108,14 +108,19 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     organizationId: string,
     worksiteId: string,
     tasks: NewTask[],
-  ): Promise<boolean> {
+  ): Promise<'created' | 'exists' | 'completed'> {
     return this.prisma.$transaction(async (tx) => {
       // Locks the worksite so that two clicks cannot both find it empty. Raw
       // SQL escapes the tenant filter: the company is named here too, as in
       // every raw query (docs/09), whatever was checked before.
-      await tx.$queryRaw`SELECT 1 FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      const site = await tx.$queryRaw<{ status: string }[]>`
+        SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      // A completed worksite's planning no longer changes — read under the lock, as every edit.
+      if (site[0]?.status === WorksiteStatus.COMPLETED) {
+        return 'completed';
+      }
       if ((await tx.worksiteTask.count({ where: { worksiteId } })) > 0) {
-        return false;
+        return 'exists';
       }
       await tx.worksiteTask.createMany({
         data: tasks.map((task) => ({
@@ -126,14 +131,31 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           plannedEnd: date(task.plannedEnd),
         })),
       });
-      return true;
+      return 'created';
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses' | 'paid'> {
+  async deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid'> {
+    const seen = await this.prisma.worksite.findFirst({ where: { id: worksiteId, deletedAt: null }, select: { organizationId: true } });
+    if (!seen) {
+      return 'unknown';
+    }
     try {
-      await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
-      return 'deleted';
+      return await this.prisma.$transaction(async (tx) => {
+        // The worksite's lock, as every edit of its planning: its state read as it stands.
+        const site = await tx.$queryRaw<{ status: string }[]>`
+          SELECT "status"::text AS "status" FROM "public"."worksites"
+          WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${seen.organizationId}::uuid AND "deleted_at" IS NULL
+          FOR NO KEY UPDATE`;
+        if (site.length === 0) {
+          return 'unknown';
+        }
+        if (site[0]!.status === WorksiteStatus.COMPLETED) {
+          return 'completed';
+        }
+        await tx.worksiteTask.deleteMany({ where: { worksiteId } });
+        return 'deleted';
+      });
     } catch (error) {
       // The links to the contract, and the expenses booked on a task, restrict
       // the delete, in the database: no check-then-delete gap for one made in
