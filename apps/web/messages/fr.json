@@ -634,14 +634,21 @@
         "phase": "Nouvelle phase",
         "taskUnder": "Nouvelle tâche sous {parent}",
         "subtaskUnder": "Nouvelle sous-tâche sous {parent}"
-      }
+      },
+      "delete": "Supprimer {label}",
+      "deleteTitle": "Supprimer {label} ?",
+      "deleteLeaf": "{label} sera supprimée.",
+      "deleteTree": "{label} sera supprimée avec {below, plural, one {la ligne} other {les # lignes}} en dessous : {total, plural, one {# ligne} other {# lignes}} en tout.",
+      "deleteAlso": "Les affectations d'ouvriers et d'engins, les matières, le budget et les articles sans quantité de ces lignes seront retirés avec elles.",
+      "deleteConfirm": "Supprimer"
     },
     "editErrors": {
       "label": "Un nom de 1 à 200 caractères.",
       "taskInUse": "{label} est déjà utilisée : on ne peut plus rien ajouter dessous. Ajoutez plutôt une ligne à côté.",
       "completed": "Ce chantier est terminé : son planning ne se modifie plus.",
       "changed": "Le planning a changé entre-temps : il a été relu.",
-      "failed": "La modification n'a pas pu être enregistrée. Réessayez."
+      "failed": "La modification n'a pas pu être enregistrée. Réessayez.",
+      "hasRecords": "Des saisies portent sur cette ligne ou une ligne dessous : elle ne peut plus être supprimée. Vous pouvez la renommer."
     }
   },
   "myWorksites": {

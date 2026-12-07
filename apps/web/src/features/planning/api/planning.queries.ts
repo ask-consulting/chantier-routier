@@ -5,6 +5,7 @@ import type { IAddWorksiteTask, IInitializeWorksitePlan, IUpdateWorksiteTask } f
 import {
   addWorksiteTask,
   deleteWorksitePlan,
+  deleteWorksiteTask,
   fetchOrganizationPlans,
   fetchPlanTemplates,
   fetchWorksitePlan,
@@ -88,6 +89,19 @@ export function useAddWorksiteTask(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: IAddWorksiteTask) => addWorksiteTask(worksiteId, payload),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
+        queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
+      ]),
+  });
+}
+
+/** A line taken off with what is under it: the plan and « Mes chantiers » read again. */
+export function useDeleteWorksiteTask(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteWorksiteTask(id),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),

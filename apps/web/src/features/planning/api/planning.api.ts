@@ -32,6 +32,11 @@ export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask): 
   return apiFetch<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, { method: 'POST', data: payload });
 }
 
+/** A line and everything under it (docs/22); refused while one of them holds a fact recorded. */
+export function deleteWorksiteTask(id: string): Promise<void> {
+  return apiFetch<void>(`/worksite-tasks/${id}`, { method: 'DELETE' });
+}
+
 export function updateWorksiteTask(id: string, payload: IUpdateWorksiteTask): Promise<void> {
   return apiFetch<void>(`/worksite-tasks/${id}`, { method: 'PATCH', data: payload });
 }

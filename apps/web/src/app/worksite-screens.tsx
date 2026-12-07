@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Permission, taskOptions } from '@chantia/shared';
+import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
@@ -21,7 +21,7 @@ import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
-import { WorksitePage } from '@/features/worksites';
+import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
 /**
@@ -86,6 +86,18 @@ export function HomeScreen() {
   );
 }
 
+/** The planning, told whether its worksite is completed: then it is only read (docs/22). */
+function Planning({ worksiteId }: { worksiteId: string }) {
+  const worksite = useWorksite(worksiteId);
+  return (
+    <WorksitePlanning
+      worksiteId={worksiteId}
+      completed={worksite.data?.status === WorksiteStatus.COMPLETED}
+      onCompleted={() => void worksite.refetch()}
+    />
+  );
+}
+
 export function PlanningScreen() {
   const t = useTranslations('worksiteNav');
   return (
@@ -94,7 +106,7 @@ export function PlanningScreen() {
         <Section title={t('planning')} name={worksite.name}>
           <Card>
             <CardBody>
-              <WorksitePlanning worksiteId={worksite.id} />
+              <Planning worksiteId={worksite.id} />
             </CardBody>
           </Card>
         </Section>

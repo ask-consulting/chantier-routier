@@ -156,16 +156,34 @@ function EditDates({
  * A worksite's planning: started from the plan library, then shown as a Gantt
  * chart. Whoever only reads it sees the chart, or that there is none yet.
  */
-export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
+export function WorksitePlanning({
+  worksiteId,
+  completed = false,
+  onCompleted,
+}: {
+  worksiteId: string;
+  /** Its worksite is completed: the planning is only read. */
+  completed?: boolean;
+  /** Learnt from a refusal while editing: whoever passed `completed` reads it again. */
+  onCompleted?: () => void;
+}) {
   const t = useTranslations('planning');
   const plan = useWorksitePlan(worksiteId);
   const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const remove = useDeleteWorksitePlan(worksiteId);
   const [editing, setEditing] = useState<IWorksiteTask | null>(null);
   const [confirming, setConfirming] = useState(false);
-  // Not before the API adds and renames a line (docs/22).
-  const canEdit = PLAN_EDIT_READY && canManage;
+  // Not before the API adds and renames a line (docs/22); never on a completed worksite, whose
+  // planning no longer changes (409 `worksiteCompleted`).
+  const canEdit = PLAN_EDIT_READY && canManage && !completed;
   const [editMode, setEditMode] = useState<'off' | 'on' | 'fromScratch'>('off');
+  const [completedMeanwhile, setCompletedMeanwhile] = useState(false);
+  const endOnCompleted = () => {
+    setEditing(null);
+    setEditMode('off');
+    setCompletedMeanwhile(true);
+    onCompleted?.();
+  };
 
   if (plan.isLoading) {
     return <Skeleton className="h-40 w-full" />;
@@ -177,12 +195,23 @@ export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
   if (canEdit && editMode !== 'off') {
     return (
       <>
-        <PlanEditor worksiteId={worksiteId} tasks={tasks} startEmpty={editMode === 'fromScratch'} onDates={setEditing} onDone={() => setEditMode('off')} />
+        <PlanEditor
+          worksiteId={worksiteId}
+          tasks={tasks}
+          startEmpty={editMode === 'fromScratch'}
+          onDates={setEditing}
+          onCompleted={endOnCompleted}
+          onDone={() => setEditMode('off')}
+        />
         {editing && <EditDates worksiteId={worksiteId} task={editing} onClose={() => setEditing(null)} />}
       </>
     );
   }
+  const notice = completedMeanwhile && <Alert tone="info">{t('editErrors.completed')}</Alert>;
   if (tasks.length === 0) {
+    if (notice) {
+      return notice;
+    }
     return canManage ? (
       // Clicking « Partir de zéro » sends nothing: the first phase added starts the planning.
       <StartPlan worksiteId={worksiteId} onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined} />
@@ -193,6 +222,7 @@ export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
+      {notice}
       {canManage && <p className="text-sm text-fg-muted">{t('proposedHint')}</p>}
       {/* Keyed by shape: a restarted planning opens collapsed again. */}
       <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canManage ? setEditing : undefined} />

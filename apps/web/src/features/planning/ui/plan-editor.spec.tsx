@@ -95,7 +95,7 @@ describe('editing the planning (docs/22)', () => {
 
     // A subtask's row: renamed and dated, nothing added under it.
     const subtaskRow = screen.getByText('Décapage').parentElement!;
-    expect(within(subtaskRow).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Renommer Décapage', 'Modifier les dates de Décapage']);
+    expect(within(subtaskRow).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Renommer Décapage', 'Modifier les dates de Décapage', 'Supprimer Décapage']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter une tâche sous Terrassement' }));
     fireEvent.change(screen.getByLabelText(/Nouvelle tâche sous/), { target: { value: 'Remblai' } });
@@ -154,7 +154,8 @@ describe('editing the planning (docs/22)', () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
     mock.onPatch('/worksite-tasks/task-1').reply(...refusal(409, 'worksiteId', 'form.errors.worksiteCompleted'));
     mock.onPost(ADD_URL).reply(404, { message: 'x' });
-    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    const completedSeen = vi.fn();
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" onCompleted={completedSeen} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Renommer Déblai' }));
@@ -162,6 +163,10 @@ describe('editing the planning (docs/22)', () => {
     fireEvent.change(field, { target: { value: 'X' } });
     fireEvent.submit(field.closest('form')!);
     expect(await screen.findByText('Ce chantier est terminé : son planning ne se modifie plus.')).toBeTruthy();
+    // Completed meanwhile: the edit mode ends, and whoever passed `completed` is told.
+    expect(screen.queryByRole('region', { name: 'Modifier le planning' })).toBeNull();
+    expect(completedSeen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier le planning' }));
 
     const reads = mock.history.get.filter((request) => request.url === PLAN_URL).length;
     const phase = screen.getByLabelText('Nouvelle phase');
@@ -181,6 +186,70 @@ describe('editing the planning (docs/22)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Modifier les dates de Décapage' }));
     const dialog = await screen.findByRole('dialog');
     expect((within(dialog).getByLabelText(/Début/) as HTMLInputElement).value).toBe('');
+  });
+
+  it('deletes a line once confirmed, the confirmation counting the lines it takes and saying what goes with them', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onDelete('/worksite-tasks/phase-1').reply(204);
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Terrassement' }));
+
+    const asked = await screen.findByRole('dialog');
+    // The phase, its task and its subtask: 2 under it, 3 in all.
+    expect(within(asked).getByText(/sera supprimée avec les 2 lignes en dessous : 3 lignes en tout/)).toBeTruthy();
+    expect(within(asked).getByText(/affectations d'ouvriers et d'engins, les matières, le budget/)).toBeTruthy();
+    expect(mock.history.delete).toHaveLength(0);
+    fireEvent.click(within(asked).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(mock.history.delete).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says a line alone as such, and keeps the question open when the line holds records', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onDelete('/worksite-tasks/sub-1').reply(...refusal(409, 'id', 'form.errors.taskHasRecords'));
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Décapage' }));
+
+    const asked = await screen.findByRole('dialog');
+    expect(within(asked).getByText(/^.Décapage. sera supprimée\.$/)).toBeTruthy();
+    fireEvent.click(within(asked).getByRole('button', { name: 'Supprimer' }));
+    expect(await within(asked).findByText(/Des saisies portent sur cette ligne .* Vous pouvez la renommer/)).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBe(asked);
+  });
+
+  it('closes the question on a line already deleted meanwhile, once the planning is read again', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onDelete('/worksite-tasks/sub-1').reply(404, { message: 'x' });
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    const reads = mock.history.get.filter((request) => request.url === PLAN_URL).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Décapage' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
+  });
+
+  it('reads the planning again after a rename refused as unknown — a line deleted meanwhile', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onPatch('/worksite-tasks/task-1').reply(404, { message: 'x' });
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    const reads = mock.history.get.filter((request) => request.url === PLAN_URL).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Renommer Déblai' }));
+    const field = screen.getByLabelText(/Nouveau nom de/);
+    fireEvent.change(field, { target: { value: 'X' } });
+    fireEvent.submit(field.closest('form')!);
+    expect(await screen.findByText('Le planning a changé entre-temps : il a été relu.')).toBeTruthy();
+    await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
+  });
+
+  it('offers no edit on a completed worksite', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [] });
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" completed />);
+    expect(await screen.findByRole('button', { name: 'Créer le planning' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Partir de zéro' })).toBeNull();
   });
 
   it('leaves the edit mode on « Terminé », back to the chart', async () => {
