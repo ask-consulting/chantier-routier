@@ -112,7 +112,10 @@ describe('a quantity, checked before it is sent', () => {
     expect(entryOf(form({ pkStart: '1+200' }))).toEqual({ problem: 'pkBothEnds' });
     expect(entryOf(form({ pkEnd: '1+200' }))).toEqual({ problem: 'pkBothEnds' });
     expect(entryOf(form({ pkStart: '1200', pkEnd: '1+300' }))).toEqual({ problem: 'pk' });
-    expect(entryOf(form({ pkStart: '1+300', pkEnd: '1+300' }))).toEqual({ problem: 'pkOrder' });
+    expect(entryOf(form({ quantity: '10000001' }))).toEqual({ problem: 'quantity' });
+    expect(entryOf(form({ quantity: '10000000' }))).toMatchObject({ entry: { quantity: 10_000_000 } });
+    // A point on the road, as the API takes it.
+    expect(entryOf(form({ pkStart: '1+300', pkEnd: '1+300' }))).toMatchObject({ entry: { pkStartM: 1300, pkEndM: 1300 } });
     expect(entryOf(form({ pkStart: '1+300', pkEnd: '1+200' }))).toEqual({ problem: 'pkOrder' });
   });
 

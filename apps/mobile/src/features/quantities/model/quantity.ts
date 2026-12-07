@@ -1,4 +1,4 @@
-import { ApiError, parsePk, type IRecordQuantity } from '@chantia/shared';
+import { ApiError, CONTRACT_QUANTITY_MAX, parsePk, type IRecordQuantity } from '@chantia/shared';
 import { parseQuantity } from '@/features/deliveries/model/delivery';
 import { NetworkError } from '@/shared/api/http-client';
 
@@ -14,13 +14,13 @@ export type QuantityProblem = 'quantity' | 'pk' | 'pkBothEnds' | 'pkOrder';
 
 /**
  * What is sent, checked as the API will: a quantity above zero with three
- * decimals at most, a stretch with both ends or neither, its end after its
- * start (`1+200` as the site writes it). A problem, rather than a request the
+ * decimals at most, a stretch with both ends or neither, its end not before
+ * its start (`1+200` as the site writes it). A problem, rather than a request the
  * API would refuse.
  */
 export function entryOf(form: QuantityForm): { entry: IRecordQuantity } | { problem: QuantityProblem } {
   const quantity = parseQuantity(form.quantity);
-  if (quantity === null) {
+  if (quantity === null || quantity > CONTRACT_QUANTITY_MAX) {
     return { problem: 'quantity' };
   }
   const startTyped = form.pkStart.trim();
@@ -33,7 +33,8 @@ export function entryOf(form: QuantityForm): { entry: IRecordQuantity } | { prob
   if ((startTyped && pkStartM === null) || (endTyped && pkEndM === null)) {
     return { problem: 'pk' };
   }
-  if (pkStartM !== null && pkEndM !== null && pkEndM <= pkStartM) {
+  // The same PK at both ends is a point on the road — a culvert, a sign: the API takes it.
+  if (pkStartM !== null && pkEndM !== null && pkEndM < pkStartM) {
     return { problem: 'pkOrder' };
   }
   const note = form.note.trim();
