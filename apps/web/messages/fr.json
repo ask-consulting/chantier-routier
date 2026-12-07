@@ -713,7 +713,11 @@
     "profileOf": "Profil de {name}",
     "progressFromQuantities": "Vient des quantités saisies au bordereau.",
     "itsYou": "C'est vous : un autre change votre ligne.",
-    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur."
+    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur.",
+    "progressByCheck": "Avancement donné par le contrôle sur le chantier : un contrôle accepté met la ligne à 100 %, un refus la remet à 0 %.",
+    "checkAccepted": "Contrôle accepté",
+    "checkRefused": "Contrôle refusé",
+    "checkBy": "par {name}, le {date}"
   },
   "materials": {
     "title": "Matières",

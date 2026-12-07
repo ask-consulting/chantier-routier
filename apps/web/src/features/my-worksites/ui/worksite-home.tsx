@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, Permission, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import {
   Alert,
@@ -124,8 +124,13 @@ function NextSteps({ worksite }: { worksite: IMyWorksite }) {
   );
 }
 
+/** A moment on the site's clock, day and time: « 15 janv. 2026, 10:00 » — the check's, wherever the browser is. */
+const siteDateTime = (instant: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+
 function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
+  const locale = useLocale() as Locale;
   // On this worksite: a right to record progress on another one does not open it here.
   const canRecord = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const plan = usePlan(worksite.id);
@@ -174,7 +179,9 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
         <Alert tone="danger">
           {update.error instanceof ApiError && update.error.status === 404
             ? t('progressForbidden')
-            : t('saveError')}
+            : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.controlByCheck)
+              ? t('progressByCheck')
+              : t('saveError')}
         </Alert>
       )}
       {phase &&
@@ -188,6 +195,8 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
               const value = draft[line.id] ?? line.progress;
               // Linked to the contract: its progress is its quantities', entered elsewhere.
               const measured = line.progressFromQuantities === true;
+              // A control goes to 100 % by a check accepted on the site, never by hand (docs/02 §6).
+              const byCheck = line.isControl;
               return (
                 <div key={line.id} className="flex flex-col gap-1 border-t border-border pt-3">
                   <div className="flex justify-between gap-3 text-sm">
@@ -202,6 +211,16 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     <span className="tabular-nums">{value} %</span>
                   </div>
                   {measured && <p className="text-xs text-fg-muted">{t('progressFromQuantities')}</p>}
+                  {byCheck && <p className="text-xs text-fg-muted">{t('progressByCheck')}</p>}
+                  {byCheck && line.lastCheck && (
+                    <p className="text-xs">
+                      <Badge tone={line.lastCheck.result === ControlResult.ACCEPTED ? 'success' : 'danger'}>
+                        {t(line.lastCheck.result === ControlResult.ACCEPTED ? 'checkAccepted' : 'checkRefused')}
+                      </Badge>{' '}
+                      {t('checkBy', { name: line.lastCheck.checkedByLabel, date: siteDateTime(line.lastCheck.checkedAt, locale) })}
+                      {line.lastCheck.comment && <span className="text-fg-muted"> — {line.lastCheck.comment}</span>}
+                    </p>
+                  )}
                   <input
                     id={`progress-${line.id}`}
                     type="range"
@@ -209,7 +228,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     max={100}
                     step={5}
                     value={value}
-                    disabled={!canRecord || measured}
+                    disabled={!canRecord || measured || byCheck}
                     onChange={(event) =>
                       setDraft((current) => ({ ...current, [line.id]: Number(event.target.value) }))
                     }

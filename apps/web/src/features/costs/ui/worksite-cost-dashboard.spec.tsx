@@ -198,4 +198,14 @@ describe('the dashboard’s right to money', () => {
     expect(line.textContent).toMatch(/Grave 0\/20$/);
     expect(line.textContent).not.toMatch(/reçues/);
   });
+
+  it('says a refused control in the colour of danger, named by its task', async () => {
+    const figures = structuredClone(FIGURES);
+    figures.plan!.alerts = [{ kind: FigureAlertKind.CONTROL_REFUSED, taskId: 't-1', materialId: null, label: 'Essai de plaque' }];
+    api.onGet(FIGURES_URL).reply(200, figures);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
+    const badge = await screen.findByText('Contrôle refusé');
+    expect(badge.className).toMatch(/danger/);
+    expect(badge.parentElement!.textContent).toMatch(/Essai de plaque$/);
+  });
 });
