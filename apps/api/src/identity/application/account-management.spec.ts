@@ -178,12 +178,12 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
   }
 
   /** Both, or neither: the old one still live, or nothing happens. */
-  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+  async replace(old: RefreshToken, next: RefreshToken, inGrace = false): Promise<RefreshToken> {
     if (!this.rows.get(old.id)?.isUsable()) {
       throw new Error('already replaced');
     }
     await this.save(next);
-    await this.save(old.revoke(next.id));
+    await this.save(old.revoke(next.id, new Date(), inGrace));
     return next;
   }
 

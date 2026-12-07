@@ -31,14 +31,14 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
     return RefreshTokenMapper.toDomain(row);
   }
 
-  async replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken> {
+  async replace(old: RefreshToken, next: RefreshToken, inGrace = false): Promise<RefreshToken> {
     const row = await this.prisma.transaction(async (tx) => {
       const created = await tx.refreshToken.create({ data: RefreshTokenMapper.toPersistence(next) });
       // Still live at this instant, or nothing at all: a token used twice at
       // once is replaced once.
       const { count } = await tx.refreshToken.updateMany({
         where: { id: old.id, revokedAt: null },
-        data: { revokedAt: new Date(), replacedBy: created.id },
+        data: { revokedAt: new Date(), replacedBy: created.id, replacedInGrace: inGrace },
       });
       if (count !== 1) {
         throw new InvalidRefreshTokenException();

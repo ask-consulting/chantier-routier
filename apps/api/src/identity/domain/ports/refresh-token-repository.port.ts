@@ -8,8 +8,10 @@ export interface RefreshTokenRepositoryPort {
   /**
    * The new token stored and the old one revoked (pointing at it) together, or
    * neither: a switch of account never leaves two live sessions, nor none.
+   * `inGrace`: replaced on behalf of another token presented within the grace;
+   * written in the same step, `false` for a rotation or a switch.
    */
-  replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken>;
+  replace(old: RefreshToken, next: RefreshToken, inGrace?: boolean): Promise<RefreshToken>;
   /**
    * Revokes every live token of a user. Used on logout-everywhere, on password
    * change, and on refresh-token reuse detection. Repeated while one still
