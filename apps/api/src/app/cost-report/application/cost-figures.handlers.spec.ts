@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, type IAccessGrant, moneyKeysIn, Permission, UserRole } from '@chantia/shared';
 import { OutsidePartyMoneyException } from '../domain/cost-report.exceptions';
-import { GetWorksiteFiguresHandler, GetWorksiteFiguresQuery, GetWorksiteFinancesHandler, GetWorksiteFinancesQuery } from './cost-figures.handlers';
+import {
+  GetFinanceSummariesHandler,
+  GetFinanceSummariesQuery,
+  GetWorksiteFiguresHandler,
+  GetWorksiteFiguresQuery,
+  GetWorksiteFinancesHandler,
+  GetWorksiteFinancesQuery,
+} from './cost-figures.handlers';
 
 const WS = 'ws-1';
 const port = {
   planTree: vi.fn(async () => []),
+  planTrees: vi.fn(async () => new Map()),
   received: vi.fn(async () => []),
   needed: vi.fn(async () => []),
   gaps: vi.fn(async () => ({ unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 })),
@@ -42,9 +50,39 @@ describe('the figures of a worksite', () => {
 
 describe('the finances of a worksite', () => {
   it('gives no money to an outside party, whatever its profile — before reading anything', async () => {
-    const finances = { inputs: vi.fn(), taskShape: vi.fn(), saveBudget: vi.fn() };
+    const finances = { inputs: vi.fn(), inputsOf: vi.fn(), worksitesInProgress: vi.fn(), taskShape: vi.fn(), saveBudget: vi.fn() };
     const money = new GetWorksiteFinancesHandler(port, finances);
     await expect(money.execute(new GetWorksiteFinancesQuery(WS, true))).rejects.toBeInstanceOf(OutsidePartyMoneyException);
     expect(finances.inputs).not.toHaveBeenCalled();
+  });
+});
+
+describe('the direction view', () => {
+  const money = () => ({
+    inputs: vi.fn(),
+    inputsOf: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, { worksiteId: id, totalBudget: 1_000, timesheets: [], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [] }]))),
+    worksitesInProgress: vi.fn(async (within: 'all' | readonly string[]) => (within === 'all' ? ['a', 'b'] : within).map((id) => ({ id, code: id, name: id }))),
+    taskShape: vi.fn(),
+    saveBudget: vi.fn(),
+  });
+
+  it('gives no money to an outside party — before reading anything', async () => {
+    const finances = money();
+    await expect(new GetFinanceSummariesHandler(port, finances).execute(new GetFinanceSummariesQuery(baseGrant(UserRole.ADMIN, 'all'), true))).rejects.toBeInstanceOf(OutsidePartyMoneyException);
+    expect(finances.worksitesInProgress).not.toHaveBeenCalled();
+  });
+
+  it('reads every worksite listed at once — never one read per worksite — and none for one who reads budgets nowhere', async () => {
+    const finances = money();
+    const lines = await new GetFinanceSummariesHandler(port, finances).execute(new GetFinanceSummariesQuery(baseGrant(UserRole.ADMIN, 'all'), false));
+    expect(lines.map((line) => [line.worksiteId, line.budget, line.costToDate])).toEqual([
+      ['a', 1_000, 0],
+      ['b', 1_000, 0],
+    ]);
+    expect(finances.inputsOf).toHaveBeenCalledTimes(1);
+    expect(finances.inputsOf).toHaveBeenCalledWith(['a', 'b']);
+    expect(port.planTrees).toHaveBeenCalledTimes(1);
+    expect(await new GetFinanceSummariesHandler(port, finances).execute(new GetFinanceSummariesQuery(holding([]), false))).toEqual([]);
+    expect(finances.worksitesInProgress).toHaveBeenCalledTimes(1);
   });
 });

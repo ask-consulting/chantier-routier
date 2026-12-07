@@ -34,17 +34,24 @@ describe('the sources of the figures', () => {
 describe('the sources of the finances', () => {
   const prisma = (budget: bigint | null) =>
     ({
-      worksite: { findFirstOrThrow: rows({ totalBudget: budget }) },
-      timesheet: { findMany: rows([{ present: true, hoursWorked: decimal('8'), payMode: 'day', rate: 60_000n, taskId: 't1' }, { present: true, hoursWorked: decimal('8'), payMode: null, rate: null, taskId: null }]) },
-      expense: { findMany: rows([{ type: 'fuel', amount: 20_000n, taskId: null }]) },
-      deliveryLine: { findMany: rows([{ quantity: decimal('40'), orderLine: { unitPrice: 45_000n } }]) },
-      purchaseOrderLine: { findMany: rows([{ quantity: decimal('100'), unitPrice: 45_000n, deliveryLines: [{ quantity: decimal('30') }, { quantity: decimal('10') }] }]) },
-      equipmentAssignment: {
-        findMany: rows([{ pricing: { acquisitionMethod: 'short_term_rental', acquisitionDate: '2026-01-01', dailyRate: 100 }, startDate: new Date('2026-12-01T00:00:00Z'), endDate: new Date('2026-12-03T00:00:00Z'), cost: 300n, taskLinks: [{ worksiteTaskId: 't1' }] }]),
+      worksite: { findFirstOrThrow: rows({ id: 'w' }), findMany: rows([{ id: 'w', totalBudget: budget }, { id: 'v', totalBudget: 1n }]) },
+      timesheet: {
+        findMany: rows([
+          { worksiteId: 'w', present: true, hoursWorked: decimal('8'), payMode: 'day', rate: 60_000n, taskId: 't1' },
+          { worksiteId: 'w', present: true, hoursWorked: decimal('8'), payMode: null, rate: null, taskId: null },
+          // Another worksite's day, read with them: never counted to this one.
+          { worksiteId: 'v', present: true, hoursWorked: decimal('8'), payMode: 'day', rate: 1n, taskId: null },
+        ]),
       },
-      contractItem: { findMany: rows([{ id: 'i1', contractQuantity: decimal('100'), unitPrice: 1_000n }, { id: 'i2', contractQuantity: decimal('5'), unitPrice: 9n }]) },
+      expense: { findMany: rows([{ worksiteId: 'w', type: 'fuel', amount: 20_000n, taskId: null }]) },
+      deliveryLine: { findMany: rows([{ quantity: decimal('40'), delivery: { worksiteId: 'w' }, orderLine: { unitPrice: 45_000n } }]) },
+      purchaseOrderLine: { findMany: rows([{ quantity: decimal('100'), unitPrice: 45_000n, purchaseOrder: { worksiteId: 'w' }, deliveryLines: [{ quantity: decimal('30') }, { quantity: decimal('10') }] }]) },
+      equipmentAssignment: {
+        findMany: rows([{ worksiteId: 'w', pricing: { acquisitionMethod: 'short_term_rental', acquisitionDate: '2026-01-01', dailyRate: 100 }, startDate: new Date('2026-12-01T00:00:00Z'), endDate: new Date('2026-12-03T00:00:00Z'), cost: 300n, taskLinks: [{ worksiteTaskId: 't1' }] }]),
+      },
+      contractItem: { findMany: rows([{ id: 'i1', worksiteId: 'w', contractQuantity: decimal('100'), unitPrice: 1_000n }, { id: 'i2', worksiteId: 'w', contractQuantity: decimal('5'), unitPrice: 9n }]) },
       quantityEntry: { findMany: rows([{ quantity: decimal('20'), share: { contractItemId: 'i1' } }, { quantity: decimal('20.5'), share: { contractItemId: 'i1' } }]) },
-      taskBudget: { findMany: rows([{ taskId: 't1', labor: 500_000n, materials: null, equipment: null, subcontracting: null, other: 7n, version: 2 }]) },
+      taskBudget: { findMany: rows([{ taskId: 't1', task: { worksiteId: 'w' }, labor: 500_000n, materials: null, equipment: null, subcontracting: null, other: 7n, version: 2 }]) },
     }) as unknown as TenantPrismaClient;
 
   it('reads every source as plain numbers: what was received of each open line, what was done of each item', async () => {
@@ -66,6 +73,13 @@ describe('the sources of the finances', () => {
         { contractQuantity: 5, done: 0, unitPrice: 9 },
       ],
     });
+  });
+
+  it('reads several worksites at once, each with its own rows only', async () => {
+    const both = await new CostFinancesRepository(prisma(900_000n)).inputsOf(['w', 'v']);
+    expect([...both.keys()]).toEqual(['w', 'v']);
+    expect(both.get('w')!.timesheets).toHaveLength(2);
+    expect(both.get('v')).toMatchObject({ totalBudget: 1, timesheets: [{ rate: 1 }], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [], taskBudgets: [] });
   });
 
   it('reads no budget as none, not 0', async () => {

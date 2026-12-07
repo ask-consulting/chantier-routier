@@ -132,6 +132,7 @@ describe('WorksitePlanRepository', () => {
     worksiteTask.findMany.mockResolvedValue([
       {
         id: 'p',
+        worksiteId: 'ws',
         parentId: null,
         level: 'phase',
         label: 'P',
@@ -143,6 +144,7 @@ describe('WorksitePlanRepository', () => {
       },
       {
         id: 'c',
+        worksiteId: 'ws',
         parentId: 'p',
         level: 'task',
         label: 'C',
@@ -154,6 +156,7 @@ describe('WorksitePlanRepository', () => {
       },
       {
         id: 't',
+        worksiteId: 'ws',
         parentId: 'p',
         level: 'task',
         label: 'T',

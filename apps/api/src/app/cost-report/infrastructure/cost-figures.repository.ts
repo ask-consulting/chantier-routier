@@ -40,6 +40,10 @@ export class CostFiguresRepository implements CostFiguresPort {
     return this.plan.findTree(worksiteId);
   }
 
+  planTrees(worksiteIds: readonly string[]): Promise<Map<string, IWorksiteTask[]>> {
+    return this.plan.findTrees(worksiteIds);
+  }
+
   async received(worksiteId: string): Promise<ReceivedMaterial[]> {
     const rows = await this.prisma.deliveryLine.findMany({
       where: { delivery: { worksiteId } },

@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinances } from '@chantia/shared';
+import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
@@ -456,6 +456,58 @@ describe('the figures of a worksite, through HTTP', () => {
       ]) {
         expect((await put(c.admin, c.baseTaskId, payload)).statusCode).toBe(400);
       }
+    });
+  });
+
+  describe('the direction view', () => {
+    const direction = (token: string) => app.inject({ method: 'GET', url: '/finances/worksites', headers: { authorization: `Bearer ${token}` } });
+    const ids = (response: { json(): unknown }) => (response.json() as IWorksiteFinanceSummary[]).map((line) => line.worksiteId).sort();
+
+    it('gives a line per worksite in progress, with the very figures of its own finances — none of another company, none not in progress', async () => {
+      const c = await aCompany();
+      await aCompany();
+      const done = await h.base.worksite.create({ data: { organizationId: c.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'Fini', status: 'completed' } });
+      const response = await direction(c.admin);
+      expect(response.statusCode).toBe(200);
+      expect(ids(response)).toEqual([c.first.id, c.second.id].sort());
+      expect(ids(response)).not.toContain(done.id);
+      for (const line of response.json() as IWorksiteFinanceSummary[]) {
+        const own = (await get(c.admin, line.worksiteId, 'finances')).json() as IWorksiteFinances;
+        const plan = ((await get(c.admin, line.worksiteId)).json() as IWorksiteFigures).plan!;
+        expect(line).toMatchObject({ budget: own.budget, costToDate: own.costToDate, expectedMargin: own.expectedMargin, progress: plan.progress, plannedEnd: plan.plannedEnd, forecastEnd: plan.forecastEnd });
+        expect(line.alertCount).toBe(own.alerts.length + plan.alerts.length);
+      }
+      const first = (response.json() as IWorksiteFinanceSummary[]).find((line) => line.worksiteId === c.first.id)!;
+      expect(first).toMatchObject({ code: c.first.code, name: 'RN7', costToDate: 2_034_000, risk: FigureAlertKind.LATE });
+    });
+
+    it('lists only the worksites where the caller reads the budget — empty for one who reads it nowhere', async () => {
+      const c = await aCompany();
+      expect(ids(await direction(c.treasurer))).toEqual([c.first.id]);
+      for (const token of [c.reader, c.buyer, c.storekeeper]) {
+        const response = await direction(token);
+        expect([response.statusCode, response.json()]).toEqual([200, []]);
+      }
+      // Reads worksites A and B, holds the money of B alone: A is never listed, nor summed.
+      expect(ids(await direction(await split(c, [Permission.BUDGET_READ])))).toEqual([c.second.id]);
+    });
+
+    it('wants both rights on the same worksite: the budget of one and the reading of another list neither', async () => {
+      const c = await aCompany();
+      const [account] = await h.base.user.findMany({ where: { organizationId: c.organizationId, role: UserRole.WORKER }, take: 1 });
+      await h.base.userAccess.deleteMany({ where: { userId: account!.id } });
+      for (const [permissions, worksiteId] of [
+        [[Permission.BUDGET_READ], c.first.id],
+        [[Permission.WORKSITE_READ], c.second.id],
+      ] as const) {
+        const profile = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [...permissions] } });
+        await h.base.userAccess.create({
+          data: { organizationId: c.organizationId, userId: account!.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId }] } },
+        });
+      }
+      h.access.changed();
+      const response = await direction(await c.token(account!.id, UserRole.WORKER));
+      expect([response.statusCode, response.json()]).toEqual([200, []]);
     });
   });
 });
