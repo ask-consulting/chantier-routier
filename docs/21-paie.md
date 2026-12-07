@@ -219,7 +219,8 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
    - `workers.pay_basis` (`hour` | `day` | `month`) et `workers.rate`, qui remplacent `hourly_rate` ;
    - pour `month`, `rate` est le **salaire mensuel**, et ses changements vont dans `worker_rate_changes` avec la portée de la fiche, déjà prévue (`RateChangeScope`) ;
    - une affectation d'un salarié au mois prend `pay_mode = month` et le salaire de la fiche ; elle ne peut pas porter un autre mode ;
-   - un salarié au mois n'est **jamais payé à la tâche** : le forfait ne s'applique pas à lui.
+   - un salarié au mois n'est **jamais payé à la tâche** : le forfait ne s'applique pas à lui ;
+   - un autre mode demandé pour un salarié au mois (heure, jour, tâche), sur une affectation au chantier ou à une tâche : 400 `payroll.errors.monthlyWorkerMode`, champ `payMode`.
 2. **L'absence typée, à la journée ou à la demi-journée, posée sur le pointage** :
    - `timesheets.absence`, un enum `absence_kind` (`paid_leave`, `unpaid_leave`, `unjustified`), nullable ;
    - `timesheets.absence_part`, un enum `absence_part` (`full`, `half`), présent si et seulement si `absence` l'est ;
@@ -250,8 +251,12 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
 
 - Chaque **ligne de paie du mois** (une personne, un mois) a un état : **proposée**, puis **validée**.
 - **Valider** (`payroll:validate`) enregistre le **montant retenu** : soit le montant calculé tel quel, soit un montant corrigé, avec un **motif obligatoire**. La correction fait partie de la validation : il n'y a pas de second mécanisme. La trace garde qui a validé, quand, le montant calculé, le montant retenu et le motif.
+- **Le corps de la validation**, `POST /payroll/:month/lines/:workerId/validate` : `{ computedAmount, retainedAmount, reason? }`.
+  - `computedAmount` est le montant calculé **que le comptable a vu**. L'API le recalcule sous le verrou du mois ; s'il a changé entre-temps (un jour validé, un taux corrigé), elle répond 409 `payroll.errors.computedChanged`, champ `computedAmount`, avec `params: { computed }`, le nouveau montant. Rien n'est écrit, et l'écran relit la ligne (relecture du front).
+  - `retainedAmount` différent de `computedAmount` sans motif : 400 `payroll.errors.reasonRequired`, champ `reason`. Un motif plus long que 500 caractères : 400 `payroll.errors.reasonTooLong`, avec `params: { max: 500 }`.
+  - Un mois clos : 409 `payroll.errors.monthClosed` (existant).
 - **Si le calcul change après la validation** (un pointage corrigé, un taux modifié), la ligne **revient à « proposée »**. La correction reste proposée en suggestion, et l'écart entre l'ancien et le nouveau calcul est affiché.
-- **La clôture du mois est refusée** tant qu'une ligne reste proposée : 409 `payroll.errors.linesToValidate`, avec la liste des personnes concernées dans `params`.
+- **La clôture du mois est refusée** tant qu'une ligne reste proposée : 409 `payroll.errors.linesToValidate`, champ `month`, avec `params: { workers: { workerId, workerName }[] }`, dans l'ordre des noms.
 - **Les régularisations de D2** portent sur le **montant retenu** des mois clos, plus sur le montant calculé.
 - **La migration** donne `payroll:validate` aux profils existants qui ont `payroll:manage`, pour ne bloquer aucune clôture le jour du déploiement. Le profil comptable et l'admin l'ont par défaut.
 
@@ -271,7 +276,7 @@ Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26*
   - laisse sans base une fiche qui n'avait pas de taux (`rate` null) ;
   - ajoute `month` à `pay_mode`, puis `timesheets.absence` et `absence_part`, vides pour tous les jours existants ;
   - ajoute le réglage `salaryChangeRule` (`prorata`), l'état des lignes de paie et `payroll:validate` ;
-  - supprime `hourly_rate` dans la même migration, avec `down.sql`.
+  - **garde `hourly_rate` une version** (relecture du front : le web le lit dans six fichiers). L'API l'écrit en même temps que `rate`, égal à `rate` pour une base `hour` et `null` sinon, et `IWorker.hourlyRate` reste dans le contrat, marqué déprécié. Une migration suivante le supprime, une fois que le web lit `payBasis` et `rate`. On évite ainsi une fusion conjointe contrat et web.
   - Les mois déjà clos sont considérés comme validés au montant calculé.
 - La migration passe **après celle des consommations**, puisqu'une seule migration est ouverte à la fois.
 
@@ -279,7 +284,8 @@ Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26*
 
 1. **Contrat (shared)**, relu par le front et le mobile :
    - `PayMode.MONTH`, `AbsenceKind` et `AbsencePart` ;
-   - `pay_basis` et `rate` sur `IWorker` ;
+   - `payBasis` et `rate` sur `IWorker`, à côté de `hourlyRate` (déprécié, une version) ;
+   - les codes `payroll.errors.monthlyWorkerMode`, `computedChanged`, `reasonRequired`, `reasonTooLong` et `linesToValidate`, avec leurs `params` ;
    - `SalaryChangeRule` ;
    - `Permission.PAYROLL_VALIDATE` ;
    - l'état, le montant retenu et la trace sur la ligne de paie ;
