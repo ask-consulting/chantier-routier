@@ -16,6 +16,7 @@ import {
   Alert,
   Button,
   ButtonLink,
+  ConfirmDialog,
   Dialog,
   EmptyState,
   Field,
@@ -238,6 +239,8 @@ function TaskRow({
   const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const changes = useTaskTeamChanges(worksiteId);
   const workers = team.workers.filter((w) => w.taskId === task.id);
+  // Asked first: a tap on the small cross would otherwise lose the rate typed for this task.
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const machines = team.equipment.filter((m) => m.taskId === task.id);
   const chip = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium';
 
@@ -269,7 +272,7 @@ function TaskRow({
                 <button
                   type="button"
                   aria-label={t('removeFrom', { name: w.workerName, label: task.label })}
-                  onClick={() => changes.removeWorker.mutate(w.id)}
+                  onClick={() => setRemoving({ id: w.id, name: w.workerName })}
                 >
                   <CloseIcon className="size-3.5" aria-hidden />
                 </button>
@@ -293,6 +296,17 @@ function TaskRow({
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={removing !== null}
+        tone="danger"
+        title={t('removeTitle', { name: removing?.name ?? '' })}
+        description={t('removeTaskDescription', { name: removing?.name ?? '', label: task.label })}
+        confirmLabel={t('removeConfirm')}
+        cancelLabel={t('cancel')}
+        pending={changes.removeWorker.isPending}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => removing && changes.removeWorker.mutate(removing.id, { onSettled: () => setRemoving(null) })}
+      />
     </li>
   );
 }
@@ -306,6 +320,7 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
   const locale = useLocale() as Locale;
   const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const changes = useTaskTeamChanges(worksiteId);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   if (team.crew.length === 0 && !canManage) {
     return null;
   }
@@ -338,8 +353,7 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
                 <button
                   type="button"
                   aria-label={t('crewDetach', { name: w.workerName })}
-                  disabled={changes.detachWorker.isPending}
-                  onClick={() => changes.detachWorker.mutate(w.id)}
+                  onClick={() => setRemoving({ id: w.id, name: w.workerName })}
                 >
                   <CloseIcon className="size-3.5" aria-hidden />
                 </button>
@@ -349,6 +363,17 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
         </ul>
       )}
       {changes.detachWorker.isError && <Alert tone="danger">{t('saveError')}</Alert>}
+      <ConfirmDialog
+        open={removing !== null}
+        tone="danger"
+        title={t('removeTitle', { name: removing?.name ?? '' })}
+        description={t('removeCrewDescription', { name: removing?.name ?? '' })}
+        confirmLabel={t('removeConfirm')}
+        cancelLabel={t('cancel')}
+        pending={changes.detachWorker.isPending}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => removing && changes.detachWorker.mutate(removing.id, { onSettled: () => setRemoving(null) })}
+      />
     </section>
   );
 }

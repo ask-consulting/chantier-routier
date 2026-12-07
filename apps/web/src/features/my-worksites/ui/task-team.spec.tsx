@@ -264,7 +264,18 @@ describe('TaskTeam', () => {
       equipmentAssignmentId: 'b2',
     });
 
+    // A worker: asked first, saying what stays — cancelled, nothing goes.
     fireEvent.click(screen.getByRole('button', { name: 'Retirer Karim de Fondations' }));
+    const asked = await screen.findByRole('dialog', { name: 'Retirer Karim ?' });
+    expect(within(asked).getByText(/Ses journées déjà pointées restent/)).toBeTruthy();
+    // The close cross is « Annuler » too: either keeps everyone.
+    fireEvent.click(within(asked).getAllByRole('button', { name: 'Annuler' }).at(-1)!);
+    expect(mock.history.delete ?? []).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer Karim de Fondations' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Retirer Karim ?' })).getByRole('button', { name: 'Retirer' }));
+    await waitFor(() => expect(mock.history.delete?.map((request) => request.url)).toEqual(['/task-workers/a']));
+    // A machine: straight off, nothing of it to lose.
     fireEvent.click(screen.getByRole('button', { name: 'Retirer Bétonnière de Coulage' }));
     await waitFor(() => expect(mock.history.delete).toHaveLength(2));
   });
@@ -287,6 +298,9 @@ describe('TaskTeam', () => {
       expect(within(crew).getByText(/Hédi · Au jour/)).toBeTruthy();
       expect(within(crew).getByText(/35,000/)).toBeTruthy();
       fireEvent.click(within(crew).getByRole('button', { name: 'Retirer Hédi du chantier' }));
+      const asked = await screen.findByRole('dialog', { name: 'Retirer Hédi ?' });
+      expect(within(asked).getByText(/ne sera plus sur ce chantier hors tâche/)).toBeTruthy();
+      fireEvent.click(within(asked).getByRole('button', { name: 'Retirer' }));
       await waitFor(() => expect(mock.history.delete?.map((request) => request.url)).toEqual(['/worksite-workers/ww1']));
     });
 
