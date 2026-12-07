@@ -1,8 +1,9 @@
 import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { planningKey, usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
@@ -16,7 +17,9 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
 import { recordTaskProgress, worksiteKeys } from '../api';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
+import { DONE_READY } from '../done-ready';
 import { useControlQueue } from '../offline/control-queue-provider';
+import { useDoneQueue } from '../offline/done-queue-provider';
 import { ControlForm } from './control-form';
 
 const STEP = 10;
@@ -94,7 +97,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}`} worksiteId={worksiteId} line={line} online={online} onSettled={settled} onSaid={setSaid} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} onSettled={settled} onSaid={setSaid} />
       ))}
     </Screen>
   );
@@ -152,10 +155,18 @@ function Line({
             </Button>
           )}
         </>
+      ) : DONE_READY && line.progressBy === 'done' ? (
+        <DoneBox worksiteId={worksiteId} line={line} />
+      ) : DONE_READY && line.progressBy === 'requalify' ? (
+        // Requalified by marking it done, or by quantities on the web (docs/27, « La reprise »).
+        <>
+          <AppText variant="small">{t('progress.requalify')}</AppText>
+          <DoneBox worksiteId={worksiteId} line={line} />
+        </>
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
         <AppText variant="small">{t('progress.fromCheck')}</AppText>
-      ) : !online ? null : (
+      ) : !online || (DONE_READY && line.progressBy !== undefined) ? null : (
         <View style={styles.row}>
           <Button onPress={() => setValue(stepped(value, -STEP))} disabled={busy || value === 0}>
             {t('progress.less', { step: STEP })}
@@ -206,6 +217,70 @@ function Line({
         </View>
       )}
     </Card>
+  );
+}
+
+/** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
+const isolated = (name: string) => `\u2068${name}\u2069`;
+
+/**
+ * The box « faite » of a lowest line (docs/27): marked through the queue,
+ * offline as well, with the latest event read — never unmarked here: reopening
+ * is the site manager's, online, on the web. Asked before it is sent.
+ */
+function DoneBox({ worksiteId, line }: { worksiteId: string; line: ProgressLine }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const queue = useDoneQueue();
+  const [asking, setAsking] = useState(false);
+  const question = useRef<ComponentRef<typeof View>>(null);
+  const confirm = t('progress.confirmDone', { task: line.label });
+  useEffect(() => {
+    if (!asking) {
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(confirm);
+    if (question.current) {
+      AccessibilityInfo.sendAccessibilityEvent(question.current, 'focus');
+    }
+  }, [asking, confirm]);
+
+  if (line.doneAt) {
+    const day = formatDay(siteToday(new Date(line.doneAt)), locale);
+    // Who, online only; `null`: taken over from a percentage entered before, said in the reader's language.
+    const name = line.doneByLabel === undefined ? undefined : line.doneByLabel === null ? t('progress.takenOver') : line.doneByLabel;
+    return <AppText style={{ color: colors.success, fontWeight: '600' }}>{name === undefined ? t('progress.doneOn', { day }) : t('progress.doneOnBy', { day, name: isolated(name) })}</AppText>;
+  }
+  const waiting = queue.entries.find((entry) => entry.taskId === line.id && entry.refused === undefined);
+  if (waiting) {
+    return <AppText variant="small">{t('progress.doneWaiting')}</AppText>;
+  }
+  if (asking) {
+    return (
+      <View accessibilityRole="alert" style={{ gap: space.sm }}>
+        <View ref={question} accessible>
+          <AppText>{t('progress.confirmDone', { task: isolated(line.label) })}</AppText>
+        </View>
+        <View style={styles.row}>
+          <Button onPress={() => setAsking(false)}>{t('progress.keep')}</Button>
+          <Button
+            variant="primary"
+            accessibilityLabel={t('progress.markDoneNamed', { task: line.label })}
+            onPress={() => {
+              setAsking(false);
+              void queue.mark({ key: randomUUID(), worksiteId, taskId: line.id, taskLabel: line.label, basedOn: line.completionId });
+            }}
+          >
+            {t('progress.markDone')}
+          </Button>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <Button accessibilityLabel={t('progress.markDoneNamed', { task: line.label })} onPress={() => setAsking(true)}>
+      {t('progress.markDone')}
+    </Button>
   );
 }
 

@@ -1,4 +1,4 @@
-import { lateDays, rollUpSchedule, type ControlResult } from '@chantia/shared';
+import { lateDays, rollUpSchedule, type ControlResult, type TaskProgressBy } from '@chantia/shared';
 
 /** A line of the planning as this screen reads it: online in full, from the phone only what is kept (docs/24 §4). */
 export interface PlanLine {
@@ -11,6 +11,14 @@ export interface PlanLine {
   progress: number;
   /** Its progress comes from the quantities recorded: entered there, never by hand. */
   progressFromQuantities?: boolean;
+  /** Where its progress comes from (docs/27): a box to mark when `done`. Absent from an API that does not say it yet. */
+  progressBy?: TaskProgressBy;
+  /** The box's latest event, `null` for none: the `basedOn` a mark sends back. */
+  completionId?: string | null;
+  /** Marked done: when. Who is said online only. */
+  doneAt?: string | null;
+  /** Who marked it: online only, never kept on the phone. `null` with a `doneAt`: taken over from before. */
+  doneByLabel?: string | null;
   /** Online, the whole check; from the phone, only its result and day. */
   lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string; comment?: string | null; photoCount?: number } | null;
   children: PlanLine[];

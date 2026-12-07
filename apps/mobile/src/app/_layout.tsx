@@ -14,6 +14,7 @@ import { JournalQueueProvider } from '@/features/journal/offline/queue-provider'
 import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
 import { ConsumptionQueueProvider } from '@/features/consumptions/offline/queue-provider';
 import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
+import { DoneQueueProvider } from '@/features/worksites/offline/done-queue-provider';
 import { DroppedNotesBanner } from '@/features/journal/ui/dropped-banner';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
 import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
@@ -72,9 +73,11 @@ export default function RootLayout() {
                   <QuantityQueueProvider>
                     <ControlQueueProvider>
                       <ConsumptionQueueProvider>
-                        <Speaking>
-                          <Screens />
-                        </Speaking>
+                        <DoneQueueProvider>
+                          <Speaking>
+                            <Screens />
+                          </Speaking>
+                        </DoneQueueProvider>
                       </ConsumptionQueueProvider>
                     </ControlQueueProvider>
                   </QuantityQueueProvider>
