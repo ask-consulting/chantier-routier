@@ -20,7 +20,7 @@ vi.mock('@/features/auth', () => ({
 }));
 
 const order: IPurchaseOrder = {
-  id: 'po-1',
+  id: '7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c',
   worksiteId: 'ws-1',
   supplierId: 's-1',
   supplierName: 'Carrière Ben Arous',
@@ -50,7 +50,7 @@ const order: IPurchaseOrder = {
 const delivery = (over: Partial<IDelivery>): IDelivery => ({
   id: 'd-1',
   worksiteId: 'ws-1',
-  purchaseOrderId: 'po-1',
+  purchaseOrderId: '7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c',
   orderReference: 'BC-2026-0007',
   supplierName: 'Carrière Ben Arous',
   deliveredOn: '2026-12-05',
@@ -62,7 +62,7 @@ const delivery = (over: Partial<IDelivery>): IDelivery => ({
 });
 
 /** This order's deliveries only: the worksite's others are never asked for. */
-const DELIVERIES = '/worksites/ws-1/deliveries?purchaseOrderId=po-1';
+const DELIVERIES = '/worksites/ws-1/deliveries?purchaseOrderId=7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c';
 
 let mock: MockAdapter;
 
@@ -70,7 +70,7 @@ beforeEach(() => {
   granted = new Set(Object.values(Permission));
   asked = [];
   mock = new MockAdapter(apiClient);
-  mock.onGet('/purchase-orders/po-1').reply(200, order);
+  mock.onGet('/purchase-orders/7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c').reply(200, order);
   mock.onGet(DELIVERIES).reply(200, []);
   mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }], total: 1, page: 1, limit: 1 });
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -91,7 +91,7 @@ describe('PurchaseOrderPage', () => {
     mock.onGet(DELIVERIES).reply(200, [
       delivery({}),
     ]);
-    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
 
     const section = await screen.findByRole('region', { name: 'Livraisons' });
     expect(within(section).getByText(/Livré le/)).toBeTruthy();
@@ -104,7 +104,7 @@ describe('PurchaseOrderPage', () => {
   it('opens the note’s photo by a link asked for on the click — none asked before', async () => {
     mock.onGet(DELIVERIES).reply(200, [delivery({})]);
     mock.onGet('/deliveries/d-1/note').reply(200, { url: 'https://files.test/signed?x=1', expiresAt: new Date(Date.now() + 60_000).toISOString() });
-    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
 
     const button = await screen.findByRole('button', { name: 'Photo du bon' });
     expect(mock.history.get.some((call) => call.url?.endsWith('/note'))).toBe(false);
@@ -121,7 +121,7 @@ describe('PurchaseOrderPage', () => {
       delivery({ id: 'd-2', noteNumber: 'BL 2', hasNotePhoto: false }),
     ]);
     mock.onGet('/deliveries/d-1/note').reply(404, { statusCode: 404, message: 'x' });
-    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
 
     expect(await screen.findByText('Pas de photo du bon')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Photo du bon' })).toHaveLength(1);
@@ -135,7 +135,7 @@ describe('PurchaseOrderPage', () => {
     try {
       mock.onGet(DELIVERIES).reply(200, [delivery({})]);
       mock.onGet('/deliveries/d-1/note').reply(200, { url: 'https://files.test/signed?x=1', expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() });
-      renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+      renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
 
       fireEvent.click(await screen.findByRole('button', { name: 'Photo du bon' }));
       expect(await screen.findByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
@@ -152,20 +152,32 @@ describe('PurchaseOrderPage', () => {
   });
 
   it('says an order that came to nothing yet, and one not found', async () => {
-    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
     expect(await screen.findByText('Rien n’est encore arrivé pour cette commande.')).toBeTruthy();
     cleanup();
 
-    mock.onGet('/purchase-orders/po-2').reply(404, { statusCode: 404, message: 'x' });
-    renderWithProviders(<PurchaseOrderPage orderId="po-2" />);
+    mock.onGet('/purchase-orders/8b2d1f63-4c5e-4a7b-9cad-1e2f3a4b5c6d').reply(404, { statusCode: 404, message: 'x' });
+    renderWithProviders(<PurchaseOrderPage orderId="8b2d1f63-4c5e-4a7b-9cad-1e2f3a4b5c6d" />);
     expect(await screen.findByText(/Cette commande est introuvable/)).toBeTruthy();
     // No worksite known: no delivery asked for.
-    expect(mock.history.get.filter((call) => call.url?.includes('po-2') && call.url.includes('/deliveries'))).toHaveLength(0);
+    expect(mock.history.get.filter((call) => call.url?.includes('8b2d1f63-4c5e-4a7b-9cad-1e2f3a4b5c6d') && call.url.includes('/deliveries'))).toHaveLength(0);
   });
 
   it('receives against the order from its page', async () => {
-    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    renderWithProviders(<PurchaseOrderPage orderId="7a1c0e52-3b4d-4f6a-8b9c-0d1e2f3a4b5c" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Réceptionner' }));
     expect(await screen.findByText('Réception de BC-2026-0007')).toBeTruthy();
+  });
+
+  it('says an order not found for an id that is none — without asking the API', async () => {
+    renderWithProviders(<PurchaseOrderPage orderId="po-1" />);
+    expect(await screen.findByText(/Cette commande est introuvable/)).toBeTruthy();
+    expect(mock.history.get).toHaveLength(0);
+  });
+
+  it('says a worksite seen without the right to its purchases (403) as such', async () => {
+    mock.onGet('/purchase-orders/8b2d1f63-4c5e-4a7b-9cad-1e2f3a4b5c6d').reply(403, { statusCode: 403, message: 'x' });
+    renderWithProviders(<PurchaseOrderPage orderId="8b2d1f63-4c5e-4a7b-9cad-1e2f3a4b5c6d" />);
+    expect(await screen.findByText('Vous ne pouvez pas voir les achats de ce chantier.')).toBeTruthy();
   });
 });

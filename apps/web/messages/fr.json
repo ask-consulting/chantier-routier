@@ -838,7 +838,8 @@
     "orderNotFound": "Cette commande est introuvable, ou sur un chantier que vous ne voyez pas.",
     "orderLoadError": "La commande n’a pas pu être lue. Réessayez.",
     "deliveriesLoadError": "Les livraisons de cette commande n’ont pas pu être lues.",
-    "noDeliveries": "Rien n’est encore arrivé pour cette commande."
+    "noDeliveries": "Rien n’est encore arrivé pour cette commande.",
+    "orderForbidden": "Vous ne pouvez pas voir les achats de ce chantier."
   },
   "feed": {
     "title": "Fil d'activité",

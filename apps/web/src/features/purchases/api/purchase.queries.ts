@@ -18,8 +18,8 @@ export function usePurchaseOrders(worksiteId: string) {
 }
 
 /** One order, for its page. */
-export function usePurchaseOrder(orderId: string) {
-  return useQuery({ queryKey: purchaseKeys.one(orderId), queryFn: () => fetchPurchaseOrder(orderId) });
+export function usePurchaseOrder(orderId: string, enabled = true) {
+  return useQuery({ queryKey: purchaseKeys.one(orderId), queryFn: () => fetchPurchaseOrder(orderId), enabled });
 }
 
 /** What came against one order — asked once the order, and so its worksite, is known. */
