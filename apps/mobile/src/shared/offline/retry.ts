@@ -17,9 +17,11 @@ export function isDue(write: { attempts: number; nextTryAt: number }, now: numbe
 
 /**
  * A queued write's dates, read again after the phone's clock was set back:
- * one past `now` is brought back to it — the write kept, never thrown away
- * as a date to come — and its seven days count from there.
+ * made after `now`, it is brought back to it — the write kept, never thrown
+ * away as a date to come — and its seven days count from there. A wait still
+ * running stays as it is; one longer than any wait can be is over.
  */
 export function settled<T extends { queuedAt: number; nextTryAt: number }>(write: T, now: number): T {
-  return write.queuedAt <= now && write.nextTryAt <= now ? write : { ...write, queuedAt: Math.min(write.queuedAt, now), nextTryAt: Math.min(write.nextTryAt, now) };
+  const waitTooLong = write.nextTryAt - now > MAX_RETRY_DELAY_MS;
+  return write.queuedAt <= now && !waitTooLong ? write : { ...write, queuedAt: Math.min(write.queuedAt, now), nextTryAt: waitTooLong ? now : write.nextTryAt };
 }

@@ -153,7 +153,7 @@ describe('what is read back', () => {
     // A tap's age counts from when it was made: one made before the clock went back a minute stays, dated now.
     const kept = fresh([tap({ queuedAt: now + 60_000, nextTryAt: now + 60_000 }), tap({ workerId: W2, queuedAt: now - 1 }), tap({ workerId: W2, queuedAt: now - MAX_AGE_MS - 1 })], now);
     expect(kept.map((queued) => queued.workerId)).toEqual([W1, W2]);
-    expect(kept[0]).toMatchObject({ queuedAt: now, nextTryAt: now });
+    expect(kept[0]).toMatchObject({ queuedAt: now, nextTryAt: now + 60_000 });
   });
 
   it('keeps only the taps this app writes — ids as UUIDs — never sends another shape', () => {

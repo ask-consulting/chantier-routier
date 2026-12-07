@@ -816,7 +816,7 @@ describe('the reception queue', () => {
   it('a full queue, the clock set back a minute: nothing dropped, and every one goes, in order', () => {
     const made = 10 * 24 * 3600 * 1000;
     // Made a minute apart up to `made`, one tried and waiting its 5 s; read back with the clock a minute behind:
-    // a wait dated ahead of the phone is over, as nothing tells how much of it is left.
+    // the wait still runs, on the phone's clock — the others go first, it goes once over.
     const queue = [
       reception({ key: 'a', queuedAt: made - 120_000, nextTryAt: made - 120_000 }),
       reception({ key: 'b', queuedAt: made - 60_000, attempts: 1, nextTryAt: made + 5_000 }),
@@ -831,7 +831,9 @@ describe('the reception queue', () => {
       sent.push(next.key);
       left = left.filter((one) => one !== next);
     }
-    expect(sent).toEqual(['a', 'b', 'c']);
+    expect(sent).toEqual(['a', 'c']);
+    expect(left.map((one) => one.key)).toEqual(['b']);
+    expect(nextDue(left, made + 5_000)?.key).toBe('b');
   });
 
   it('a date more than seven days ahead — the clock set back years, a battery run flat — is brought back to now, never thrown away', () => {
