@@ -3,6 +3,7 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
   IWorksitePlan,
+  IWorksiteTask,
   PlanNodeLevel,
   proposeSchedule,
   rollUpProgress,
@@ -10,8 +11,13 @@ import {
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
+  AfterNotSiblingException,
+  InvalidLineChangeException,
   InvalidPlanSourceException,
   InvalidTaskDatesException,
+  PlanOfCompletedWorksiteException,
+  TaskInUseException,
+  TaskTooDeepException,
   TaskDatesFromChildrenException,
   WorksitePeriodRequiredException,
   PlanHasContractItemsException,
@@ -26,6 +32,7 @@ import {
   WorksitePlanRepositoryPort,
 } from '../domain/ports/worksite-plan-repository.port';
 import {
+  AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
@@ -157,7 +164,52 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
   }
 }
 
-/** Moves a lowest line. Nothing keeps it inside the worksite: an overrun is a fact to show. */
+/** Dates both or neither, the start first: what a line is given, added or changed. */
+function checkDates(plannedStart: string | undefined, plannedEnd: string | undefined): void {
+  if ((plannedStart === undefined) !== (plannedEnd === undefined)) {
+    throw new InvalidLineChangeException('plannedEnd', 'plannedStart and plannedEnd go together');
+  }
+  if (plannedStart !== undefined && plannedEnd! < plannedStart) {
+    throw new InvalidTaskDatesException();
+  }
+}
+
+/** Adds a line by hand, where the person puts it (docs/22). */
+@CommandHandler(AddWorksiteTaskCommand)
+export class AddWorksiteTaskHandler implements ICommandHandler<AddWorksiteTaskCommand> {
+  constructor(
+    @Inject(WORKSITE_PLAN_REPOSITORY_PORT)
+    private readonly repository: WorksitePlanRepositoryPort,
+  ) {}
+
+  async execute({ organizationId, worksiteId, data }: AddWorksiteTaskCommand): Promise<IWorksiteTask> {
+    checkDates(data.plannedStart, data.plannedEnd);
+    const added = await this.repository.addLine(organizationId, worksiteId, {
+      parentId: data.parentId ?? null,
+      label: data.label,
+      afterId: data.afterId ?? null,
+      plannedStart: data.plannedStart ?? null,
+      plannedEnd: data.plannedEnd ?? null,
+    });
+    switch (added.kind) {
+      case 'added':
+        return added.task;
+      case 'unknown':
+        // The worksite, the parent or the line to follow — named: not the caller's, as unknown.
+        throw new ResourceNotFoundException(added.id === worksiteId ? 'Worksite' : 'WorksiteTask', added.id);
+      case 'completed':
+        throw new PlanOfCompletedWorksiteException();
+      case 'tooDeep':
+        throw new TaskTooDeepException();
+      case 'afterNotSibling':
+        throw new AfterNotSiblingException();
+      case 'inUse':
+        throw new TaskInUseException();
+    }
+  }
+}
+
+/** Renames a line, or moves a lowest one. Nothing keeps it inside the worksite: an overrun is a fact to show. */
 @CommandHandler(UpdateWorksiteTaskCommand)
 export class UpdateWorksiteTaskHandler implements ICommandHandler<UpdateWorksiteTaskCommand> {
   constructor(
@@ -166,16 +218,19 @@ export class UpdateWorksiteTaskHandler implements ICommandHandler<UpdateWorksite
   ) {}
 
   async execute({ id, data }: UpdateWorksiteTaskCommand): Promise<void> {
-    if (data.plannedEnd < data.plannedStart) {
-      throw new InvalidTaskDatesException();
+    if (data.label === undefined && data.plannedStart === undefined && data.plannedEnd === undefined) {
+      throw new InvalidLineChangeException('label', 'Nothing to change: a label, or dates');
     }
-    const shape = await this.repository.findTaskShape(id);
-    if (!shape) {
+    checkDates(data.plannedStart, data.plannedEnd);
+    const outcome = await this.repository.updateTask(id, data);
+    if (outcome === 'unknown') {
       throw new ResourceNotFoundException('WorksiteTask', id);
     }
-    if (shape.hasChildren) {
+    if (outcome === 'completed') {
+      throw new PlanOfCompletedWorksiteException();
+    }
+    if (outcome === 'hasChildren') {
       throw new TaskDatesFromChildrenException();
     }
-    await this.repository.updateDates(id, data.plannedStart, data.plannedEnd);
   }
 }

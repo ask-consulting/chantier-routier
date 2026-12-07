@@ -1,0 +1,244 @@
+import { randomUUID } from 'node:crypto';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { CqrsModule } from '@nestjs/cqrs';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ControlResult, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
+import { AddWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
+import { PLAN_SOURCE_PORT } from '../../src/app/planning/domain/ports/plan-source.port';
+import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/ports/worksite-plan-repository.port';
+import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
+import { WorksitePlanController, WorksiteTaskController } from '../../src/app/planning/presentation/controllers/worksite-plan.controller';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { atOnce, harness } from './harness';
+
+const SECRET = 'test-only-secret-for-the-planning-edit-spec-9a1f';
+const ISSUER = 'chantia-identity';
+
+type Refusal = { errors: { field: string; code: string }[] };
+const codes = (body: unknown) => (body as Refusal).errors.map((error) => error.code);
+
+/**
+ * Editing a worksite's planning by hand (docs/22), through HTTP with the real
+ * guards and Postgres: where a line lands, what keeps a line from getting
+ * lines under it, and what another worksite's ids come to.
+ */
+describe('editing a planning by hand, through HTTP', () => {
+  const h = harness();
+  let app: NestFastifyApplication;
+  const jwt = new JwtService();
+
+  beforeAll(async () => {
+    @Module({
+      imports: [
+        CqrsModule,
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        JwtModule.register({}),
+      ],
+      controllers: [WorksitePlanController, WorksiteTaskController],
+      providers: [
+        { provide: TenantContext, useValue: h.tenant },
+        { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
+        { provide: WORKSITE_PLAN_REPOSITORY_PORT, useValue: new WorksitePlanRepository(h.prisma) },
+        { provide: PLAN_SOURCE_PORT, useValue: {} },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
+        { provide: APP_FILTER, useClass: DomainExceptionFilter },
+        GetWorksitePlanHandler,
+        AddWorksiteTaskHandler,
+        UpdateWorksiteTaskHandler,
+      ],
+    })
+    class HttpModule implements NestModule {
+      configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(TenantContextMiddleware).forRoutes('*');
+      }
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await h.base.$disconnect();
+  });
+
+  /** A company with two worksites; a manager of the first only, and a reader of it. */
+  async function aCompany() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const site = (name: string) => h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name, status: 'in_progress' } });
+    const [first, second] = [await site('RN7'), await site('RN8')];
+    const holding = async (index: number, permissions: Permission[]) => {
+      const account = accounts[index]!;
+      const profile = await h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      await h.base.userAccess.create({
+        data: { organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: first.id }] } },
+      });
+      h.access.changed();
+      return jwt.signAsync({ sub: account.id, org: organizationId, role: UserRole.WORKER, email: `${account.id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+    };
+    const manager = await holding(1, [Permission.WORKSITE_MANAGE]);
+    const reader = await holding(2, []);
+    const worker = await h.base.worker.create({ data: { organizationId, name: 'Zied' } });
+    return { organizationId, first, second, manager, reader, worker };
+  }
+
+  const add = (token: string, worksiteId: string, payload: object) =>
+    app.inject({ method: 'POST', url: `/worksites/${worksiteId}/plan/tasks`, headers: { authorization: `Bearer ${token}` }, payload });
+  const patch = (token: string, id: string, payload: object) =>
+    app.inject({ method: 'PATCH', url: `/worksite-tasks/${id}`, headers: { authorization: `Bearer ${token}` }, payload });
+  const plan = async (token: string, worksiteId: string) =>
+    ((await app.inject({ method: 'GET', url: `/worksites/${worksiteId}/plan`, headers: { authorization: `Bearer ${token}` } })).json() as IWorksitePlan).tasks;
+  const added = async (token: string, worksiteId: string, payload: object) => {
+    const reply = await add(token, worksiteId, payload);
+    expect(reply.statusCode).toBe(201);
+    return reply.json() as IWorksiteTask;
+  };
+  const labels = (tasks: IWorksiteTask[]): unknown[] => tasks.map((task) => (task.children.length ? [task.label, labels(task.children)] : task.label));
+
+  it('starts a planning from nothing — phase, task, subtask, each where it is put — and refuses a level more', async () => {
+    const c = await aCompany();
+    const earthworks = await added(c.manager, c.first.id, { label: '  Terrassement  ' });
+    expect(earthworks).toMatchObject({ level: 'phase', label: 'Terrassement', plannedStart: null, children: [] });
+    const road = await added(c.manager, c.first.id, { label: 'Chaussée' });
+    // Between the two, right after the first.
+    await added(c.manager, c.first.id, { label: 'Assainissement', afterId: earthworks.id });
+    const cut = await added(c.manager, c.first.id, { parentId: earthworks.id, label: 'Déblai' });
+    expect(cut.level).toBe('task');
+    const strip = await added(c.manager, c.first.id, { parentId: cut.id, label: 'Décapage', plannedStart: '2026-03-02', plannedEnd: '2026-03-06' });
+    expect(strip).toMatchObject({ level: 'subtask', plannedStart: '2026-03-02', plannedEnd: '2026-03-06' });
+    await added(c.manager, c.first.id, { parentId: road.id, label: 'Couche de base' });
+
+    expect(labels(await plan(c.reader, c.first.id))).toEqual([['Terrassement', [['Déblai', ['Décapage']]]], 'Assainissement', ['Chaussée', ['Couche de base']]]);
+
+    const deeper = await add(c.manager, c.first.id, { parentId: strip.id, label: 'Trop bas' });
+    expect(deeper.statusCode).toBe(400);
+    expect(codes(deeper.json())).toEqual([PLAN_EDIT_ERRORS.taskTooDeep]);
+    const notBeside = await add(c.manager, c.first.id, { parentId: earthworks.id, label: 'x', afterId: road.id });
+    expect(notBeside.statusCode).toBe(400);
+    expect(codes(notBeside.json())).toEqual([PLAN_EDIT_ERRORS.afterNotSibling]);
+  });
+
+  it('moves a lowest line’s dates to its first line added without its own; the parent keeps none', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    const task = await added(c.manager, c.first.id, { parentId: phase.id, label: 'Déblai', plannedStart: '2026-03-02', plannedEnd: '2026-03-20' });
+    const first = await added(c.manager, c.first.id, { parentId: task.id, label: 'Décapage' });
+    expect(first).toMatchObject({ plannedStart: '2026-03-02', plannedEnd: '2026-03-20' });
+    const second = await added(c.manager, c.first.id, { parentId: task.id, label: 'Purge' });
+    expect(second).toMatchObject({ plannedStart: null, plannedEnd: null });
+    const stored = await h.base.worksiteTask.findUniqueOrThrow({ where: { id: task.id } });
+    expect([stored.plannedStart, stored.plannedEnd]).toEqual([null, null]);
+  });
+
+  it('adds nothing under a lowest line that holds something — its records stay where they are — nor under a control', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    const leaf = () => added(c.manager, c.first.id, { parentId: phase.id, label: `L ${randomUUID().slice(0, 4)}` });
+    const uses: [string, (taskId: string) => Promise<unknown>][] = [
+      ['progress', (id) => h.base.worksiteTask.update({ where: { id }, data: { progress: 10 } })],
+      ['a worker', (id) => h.base.taskWorker.create({ data: { organizationId: c.organizationId, worksiteTaskId: id, workerId: c.worker.id, payMode: 'day', rate: 1n } })],
+      ['an expense', (id) => h.base.expense.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, taskId: id, type: 'other', amount: 1n, date: new Date(), paidFrom: 'worksite_cash' } })],
+      ['a day', (id) => h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: id, date: new Date('2026-11-02T00:00:00Z'), hoursWorked: 8, present: true } })],
+      ['a budget', (id) => h.base.taskBudget.create({ data: { organizationId: c.organizationId, taskId: id, labor: 1n, version: 1, updatedById: randomUUID() } })],
+      ['a control', (id) => h.base.worksiteTask.update({ where: { id }, data: { isControl: true } })],
+    ];
+    for (const [what, use] of uses) {
+      const line = await leaf();
+      await use(line.id);
+      const refused = await add(c.manager, c.first.id, { parentId: line.id, label: 'Dessous' });
+      expect([what, refused.statusCode, codes(refused.json())]).toEqual([what, 409, [PLAN_EDIT_ERRORS.taskInUse]]);
+    }
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id, level: 'subtask' } })).toBe(0);
+  });
+
+  it('renames a line at any level, dates only on a lowest one; a completed worksite changes no more', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    await added(c.manager, c.first.id, { parentId: phase.id, label: 'Déblai' });
+    expect((await patch(c.manager, phase.id, { label: '  Terrassements généraux ' })).statusCode).toBe(204);
+    expect((await plan(c.reader, c.first.id))[0]!.label).toBe('Terrassements généraux');
+    expect(codes((await patch(c.manager, phase.id, { plannedStart: '2026-03-02', plannedEnd: '2026-03-03' })).json())).toEqual(['form.errors.taskDatesFromChildren']);
+    // A change never clears: `null` is not « left out ».
+    const leaf = (await plan(c.reader, c.first.id))[0]!.children[0]!;
+    for (const payload of [{ label: null }, { plannedStart: null, plannedEnd: null }, { plannedStart: '2026-03-02', plannedEnd: null }]) {
+      const refused = await patch(c.manager, leaf.id, payload);
+      expect([payload, refused.statusCode]).toEqual([payload, 400]);
+    }
+    const nullOnAdd = await add(c.manager, c.first.id, { label: 'x', plannedStart: null, plannedEnd: null });
+    expect(nullOnAdd.statusCode).toBe(400);
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: leaf.id } })).label).toBe('Déblai');
+    for (const payload of [{}, { label: '   ' }, { label: 'x'.repeat(201) }, { plannedStart: '2026-03-02' }]) {
+      expect((await patch(c.manager, phase.id, payload)).statusCode).toBe(400);
+    }
+
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+    const renamed = await patch(c.manager, phase.id, { label: 'Encore' });
+    const more = await add(c.manager, c.first.id, { label: 'Encore' });
+    for (const reply of [renamed, more]) {
+      expect(reply.statusCode).toBe(409);
+      expect(codes(reply.json())).toEqual([PLAN_EDIT_ERRORS.worksiteCompleted]);
+    }
+  });
+
+  it('knows no line of another worksite, nor one it cannot manage: 404 as unknown, 403 without the right', async () => {
+    const c = await aCompany();
+    const theirs = await aCompany();
+    const elsewhere = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, level: 'phase', label: 'RN8', sortOrder: 1 } });
+    const foreign = await h.base.worksiteTask.create({ data: { organizationId: theirs.organizationId, worksiteId: theirs.first.id, level: 'phase', label: 'Leur', sortOrder: 1 } });
+    const mine = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    for (const payload of [{ parentId: elsewhere.id, label: 'x' }, { parentId: foreign.id, label: 'x' }, { afterId: elsewhere.id, label: 'x' }, { afterId: foreign.id, label: 'x' }]) {
+      expect((await add(c.manager, c.first.id, payload)).statusCode).toBe(404);
+    }
+    // The other worksite's planning, or another company's: outside this manager's access, as unknown.
+    expect((await add(c.manager, c.second.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await add(c.manager, theirs.first.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await patch(c.manager, foreign.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await patch(c.manager, elsewhere.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: elsewhere.id } })).label).toBe('RN8');
+    expect((await add(c.reader, c.first.id, { label: 'x' })).statusCode).toBe(403);
+    expect((await patch(c.reader, mine.id, { label: 'x' })).statusCode).toBe(403);
+    expect(await h.base.worksiteTask.count({ where: { OR: [{ parentId: elsewhere.id }, { parentId: foreign.id }] } })).toBe(0);
+  });
+
+  it('takes a control, or a line under it, one after the other: never a check on a line that has lines under it', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Essais' });
+    // A control line from a plan, with lines under it: a check sent before they came is refused.
+    const control = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, parentId: phase.id, level: 'task', label: 'Essai de plaque', sortOrder: 9, isControl: true } });
+    await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, parentId: control.id, level: 'subtask', label: 'Point 1', sortOrder: 1 } });
+    const checks = new ControlCheckRepository(h.prisma);
+    await expect(
+      h.as(c.organizationId, () =>
+        checks.create({ organizationId: c.organizationId, worksiteId: c.first.id, taskId: control.id, result: ControlResult.ACCEPTED, comment: null, photoFileIds: [], author: { id: randomUUID(), label: 'Chef' }, sentAt: new Date(), clientId: randomUUID(), requestDigest: randomUUID() }),
+      ),
+    ).rejects.toMatchObject({ kind: 'conflict', fieldErrors: [expect.objectContaining({ field: 'taskId', code: PLAN_EDIT_ERRORS.taskHasChildren })] });
+    expect(await h.base.controlCheck.count({ where: { taskId: control.id } })).toBe(0);
+  });
+
+  it('adds two lines at once in their order, each its own place', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    const results = await atOnce([1, 2, 3, 4].map((n) => () => add(c.manager, c.first.id, { parentId: phase.id, label: `T${n}` })));
+    expect(results.map((one) => (one.status === 'fulfilled' ? one.value.statusCode : 0))).toEqual([201, 201, 201, 201]);
+    const orders = (await h.base.worksiteTask.findMany({ where: { parentId: phase.id }, select: { sortOrder: true } })).map((row) => row.sortOrder);
+    expect(new Set(orders).size).toBe(4);
+  });
+});

@@ -7,14 +7,14 @@ import { describe, expect, it } from 'vitest';
  * of each item, and soon its progress, are measured on it; a line added under
  * it would silently turn it into a sum.
  *
- * Today nothing can break that rule: planning lines are created only all at
- * once, on a worksite that has none (`createIfEmpty`), and by the demo seeder
- * on fresh data — no line is ever added under an existing one, nor moved.
+ * Planning lines are created all at once on a worksite that has none
+ * (`createIfEmpty`), by the demo seeder on fresh data, and one by one by hand
+ * (`addLine`, docs/22) — which refuses a parent that carries items, or holds
+ * anything else, with 409 `taskInUse` (tested in planning-edit.int). No line
+ * is ever moved.
  *
- * This sentinel fails the day that stops being true. Whoever adds a way to
- * create or re-parent a line then has to refuse a parent that carries items
- * (`form.errors.taskHasContractItems`, 409), test it, and list the new write
- * below.
+ * This sentinel fails the day another way appears. Whoever adds one has to
+ * refuse a parent that carries items, test it, and list the new write below.
  */
 
 const SRC = join(__dirname, '..', '..');
@@ -31,8 +31,8 @@ function sources(dir: string): string[] {
 
 /** Every write that can bring a planning line into being, file by file. */
 const KNOWN_CREATIONS: Record<string, number> = {
-  // createIfEmpty: the whole planning, on a worksite without one.
-  'app/planning/infrastructure/repositories/worksite-plan.repository.ts': 1,
+  // createIfEmpty: the whole planning, on a worksite without one; addLine: one line, under an untouched one.
+  'app/planning/infrastructure/repositories/worksite-plan.repository.ts': 2,
   // The demonstration, written on fresh data.
   'scripts/seed/demo-seeder.ts': 1,
 };

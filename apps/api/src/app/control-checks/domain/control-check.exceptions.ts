@@ -1,4 +1,4 @@
-import { CONTROL_ERRORS } from '@chantia/shared';
+import { CONTROL_ERRORS, PLAN_EDIT_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** 400 `invalid`, on the field it names. */
@@ -38,5 +38,14 @@ export class ControlClientIdTakenException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
   constructor() {
     super('That key was used for another check', [{ field: 'clientId', code: CONTROL_ERRORS.clientIdTaken, message: 'That key was used for another check' }]);
+  }
+}
+
+/** 409: the line has lines under it now — a check sent before they came is not recorded. */
+export class ControlOnParentException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'The line has lines under it now: a control goes on a lowest line';
+    super(message, [{ field: 'taskId', code: PLAN_EDIT_ERRORS.taskHasChildren, message }]);
   }
 }

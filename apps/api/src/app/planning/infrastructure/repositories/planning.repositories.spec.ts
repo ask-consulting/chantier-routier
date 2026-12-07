@@ -200,17 +200,19 @@ describe('WorksitePlanRepository', () => {
 
   it('knows whether a line has lines under it', async () => {
     worksiteTask.findFirst
-      .mockResolvedValueOnce({ worksiteId: 'ws', _count: { children: 2 } })
-      .mockResolvedValueOnce({ worksiteId: 'ws', _count: { children: 0 } })
+      .mockResolvedValueOnce({ worksiteId: 'ws', worksite: { status: 'in_progress' }, _count: { children: 2 } })
+      .mockResolvedValueOnce({ worksiteId: 'ws', worksite: { status: 'completed' }, _count: { children: 0 } })
       .mockResolvedValueOnce(null);
 
     await expect(repository.findTaskShape('a')).resolves.toEqual({
       hasChildren: true,
       worksiteId: 'ws',
+      worksiteCompleted: false,
     });
     await expect(repository.findTaskShape('b')).resolves.toEqual({
       hasChildren: false,
       worksiteId: 'ws',
+      worksiteCompleted: true,
     });
     await expect(repository.findTaskShape('c')).resolves.toBeNull();
   });
@@ -242,15 +244,14 @@ describe('WorksitePlanRepository', () => {
     await expect(repository.deleteAll('ws')).rejects.toBe(other);
   });
 
-  it('deletes and moves by what the caller can see', async () => {
+  // A line's label and dates change under the worksite's lock: planning-edit-http.int.
+  it('deletes and sets the progress by what the caller can see', async () => {
     await expect(repository.deleteAll('ws')).resolves.toBe('deleted');
-    await repository.updateDates('t', '2026-01-01', '2026-01-02');
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 });
     await repository.updateProgress('t', 60);
 
     expect(worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(worksiteTask.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 't' });
-    expect(worksiteTask.updateMany.mock.calls[1]?.[0]).toEqual({
+    expect(worksiteTask.updateMany.mock.calls[0]?.[0]).toEqual({
       where: { id: 't', contractItems: { none: {} } },
       data: { progress: 60 },
     });

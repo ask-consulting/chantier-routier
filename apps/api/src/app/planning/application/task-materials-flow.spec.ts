@@ -34,7 +34,8 @@ const plans = {
   createIfEmpty: vi.fn(),
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
-  updateDates: vi.fn(),
+  addLine: vi.fn(),
+  updateTask: vi.fn(),
   updateProgress: vi.fn(),
 };
 const NEED = {

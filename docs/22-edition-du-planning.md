@@ -24,10 +24,12 @@
 
 Le niveau se déduit du parent. Sans parent, c'est une phase ; sous une phase, une tâche ; sous une tâche, une sous-tâche. Une sous-tâche n'a pas d'enfant.
 
-**À confirmer par le back** :
-1. La première phase ajoutée sur un chantier sans planning crée bien le planning (décision du tech lead, à confirmer dans le contrat).
-2. Les codes des refus : `taskInUse`, `taskHasRecords` et `worksiteCompleted` (voir plus bas), plus `form.errors.invalid` sur `label`.
-3. La réponse : la ligne créée ou modifiée, ou le planning entier ? Le front relit de toute façon `GET …/plan`, mais une ligne rendue permet de garder le focus dessus.
+**Confirmé par le back** (contrat #332, `IAddWorksiteTask` et `PLAN_EDIT_ERRORS`) :
+1. La première phase ajoutée sur un chantier sans planning crée le planning : le planning n'est que ses lignes.
+2. Les codes des refus sont `taskTooDeep`, `afterNotSibling`, `taskInUse`, `taskHasChildren`, `taskHasRecords` et `worksiteCompleted`, tous en `form.errors.*`, plus `form.errors.invalid` sur `label` (au plus `PLAN_LABEL_MAX` = 200 caractères). Une ligne de contrôle compte comme utilisée : on n'ajoute rien dessous.
+3. `POST …/plan/tasks` répond 201 avec la ligne créée, sans enfants. `PATCH` répond 204.
+
+**Une dépense ou une note peut viser n'importe quelle ligne, une phase comprise** (`taskOptions`). Une dépense sur une phase, ou sur une ligne qui a reçu des sous-lignes depuis, est un usage normal. L'écran ne la présente pas comme une anomalie : son coût remonte à la ligne choisie. Seul un contrôle doit viser une ligne du bas. S'il arrive sur une ligne devenue parent, il est refusé avec 409 `taskHasChildren`.
 
 ## L'écran
 

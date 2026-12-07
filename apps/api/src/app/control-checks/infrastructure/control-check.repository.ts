@@ -4,7 +4,7 @@ import { ControlResult } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { boundCheckedAt } from '../domain/control-check-rules';
-import { ControlClientIdTakenException, ControlPhotoTakenException } from '../domain/control-check.exceptions';
+import { ControlClientIdTakenException, ControlOnParentException, ControlPhotoTakenException } from '../domain/control-check.exceptions';
 import { ControlCheckPort, ControlCheckRow, NewControlCheck } from '../domain/control-check.port';
 
 const WITH_PHOTOS = { photos: { orderBy: { position: 'asc' }, select: { fileId: true } } } as const satisfies Prisma.ControlCheckInclude;
@@ -66,6 +66,11 @@ export class ControlCheckRepository implements ControlCheckPort {
           FOR UPDATE`;
         if (locked.length === 0) {
           throw new ResourceNotFoundException('WorksiteTask', check.taskId);
+        }
+        // Lines added under it since the check was sent (a phone's queue): read under the lock,
+        // which adding a line takes too — one waits for the other, never both.
+        if ((await tx.worksiteTask.count({ where: { parentId: check.taskId } })) > 0) {
+          throw new ControlOnParentException();
         }
         // Received once the line is held: the later check is the later one.
         const receivedAt = new Date();

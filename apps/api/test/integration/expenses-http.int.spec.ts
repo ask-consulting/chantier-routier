@@ -298,6 +298,16 @@ describe('the expenses, through HTTP', () => {
     expect(list.map((expense) => expense.id).sort()).toEqual([kept.id, wrong.id].sort());
   });
 
+  it('books on any line of the planning — one that got lines under it since it was chosen too, as a phase', async () => {
+    const c = await aCompany();
+    const task = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, level: 'task', label: 'Déblai', sortOrder: 1 } });
+    // Chosen while it was lowest; a line added under it before the expense arrives (docs/22).
+    await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, parentId: task.id, level: 'subtask', label: 'Décapage', sortOrder: 1 } });
+    const booked = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, taskId: task.id });
+    expect(booked.statusCode).toBe(201);
+    expect(booked.json()).toMatchObject({ taskId: task.id, taskLabel: 'Déblai' });
+  });
+
   it('books on a task of the worksite only, and then holds its planning: it is not deleted any more', async () => {
     const c = await aCompany();
     const task = await h.base.worksiteTask.create({
