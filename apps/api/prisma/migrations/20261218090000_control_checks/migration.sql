@@ -1,5 +1,5 @@
 -- The controls of a worksite's tasks, made on the site with photos (docs/02
--- §3.6). A check is never changed: a new one is added, the latest holds. Its
+-- §3.7). A check is never changed: a new one is added, the latest holds. Its
 -- key (`client_id`) is unique in its company, so a check sent twice is recorded
 -- once, recognised by a digest of the request as sent; a photo's file is
 -- unique, so it belongs to one check only. Removed with its task; the file a

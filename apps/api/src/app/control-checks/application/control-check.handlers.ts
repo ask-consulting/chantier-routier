@@ -41,7 +41,7 @@ export interface RecordedControlCheck {
 }
 
 /**
- * Takes a check of a control line (docs/02 §3.6), in the order of its
+ * Takes a check of a control line (docs/02 §3.7), in the order of its
  * contract: the replay first, before anything else is looked at; then the
  * line, the photos, the comment. `progress:record` on the task's worksite:
  * the guard checked it. The time is never refused, brought within bounds.

@@ -74,7 +74,8 @@ export class ControlCheckRepository implements ControlCheckPort {
             receivedAt: check.receivedAt,
             clientId: check.clientId,
             requestDigest: check.requestDigest,
-            photos: { create: check.photoFileIds.map((fileId, position) => ({ organizationId: task.organizationId, fileId, position })) },
+            // The photos take their company from the check: the composite key carries it.
+            photos: { create: check.photoFileIds.map((fileId, position) => ({ fileId, position })) },
           },
           include: WITH_PHOTOS,
         });

@@ -161,6 +161,18 @@ pour iOS et Android.
   admin peut passer outre, en donnant un motif qui reste tracé.
 - Contrôles en retard ou refusés visibles dans les alertes (§3.11).
 
+> **Réalisé (API, décembre 2026).** Un contrôle porte sur une ligne du planning marquée
+> contrôle : `POST /worksite-tasks/:id/control-checks` (`progress:record`), résultat accepté
+> ou refusé, 1 à 6 photos envoyées d'abord comme `control_photo` (images seulement), un
+> commentaire obligatoire pour un refus. Il n'est jamais modifié : un nouveau s'ajoute, le
+> dernier fait foi — accepté, la ligne passe à 100 %, refusé à 0 %, sauf si son avancement
+> vient des quantités. Une ligne contrôle ne prend plus d'avancement à la main (400
+> `controlByCheck`). Renvoyé avec la même clé et la même requête, le contrôle est rendu tel
+> quel (200), l'heure du téléphone comprise dans l'empreinte ; elle est ramenée entre la
+> réception et huit jours avant, sans refus. L'historique (`GET`, `worksite:read`) et le
+> dernier contrôle de chaque ligne dans le planning (`lastCheck`) suffisent au MVP ; les
+> listes de contrôle et le passage outre de l'admin viendront après.
+
 ### 3.8 Dépenses, matières, achats, stock
 
 - Catalogue de matières (zeft, 7jar, trab, sable, ciment, fer, briques…) avec unités, extensible

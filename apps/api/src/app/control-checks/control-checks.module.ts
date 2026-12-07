@@ -6,7 +6,7 @@ import { CONTROL_CHECK_PORT } from './domain/control-check.port';
 import { ControlCheckRepository } from './infrastructure/control-check.repository';
 import { ControlCheckController } from './presentation/control-check.controller';
 
-/** The controls of a worksite's tasks, on the site, with photos (docs/02 §3.6). */
+/** The controls of a worksite's tasks, on the site, with photos (docs/02 §3.7). */
 @Module({
   imports: [CqrsModule, PrismaModule],
   controllers: [ControlCheckController],

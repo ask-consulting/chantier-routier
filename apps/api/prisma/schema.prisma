@@ -2006,7 +2006,7 @@ model TaskBudget {
   @@schema("public")
 }
 
-/// What a control on the site found (docs/02 §3.6).
+/// What a control on the site found (docs/02 §3.7).
 enum ControlResult {
   accepted
   refused

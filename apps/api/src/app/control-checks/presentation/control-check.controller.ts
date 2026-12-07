@@ -8,7 +8,7 @@ import { UuidPipe } from '@shared/validation/uuid';
 import { GetControlChecksQuery, RecordControlCheckCommand, type RecordedControlCheck } from '../application/control-check.handlers';
 import { RecordControlCheckDto } from './control-check.dto';
 
-/** The controls of a worksite's tasks, made on the site with photos (docs/02 §3.6). */
+/** The controls of a worksite's tasks, made on the site with photos (docs/02 §3.7). */
 @ApiTags('Control checks')
 @ApiBearerAuth()
 @Controller('worksite-tasks/:id/control-checks')
