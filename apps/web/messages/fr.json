@@ -832,7 +832,13 @@
     "notePhoto": "Photo du bon",
     "openNotePhoto": "Ouvrir la photo du bon",
     "notePhotoFailed": "Photo indisponible, réessayer",
-    "notePhotoGone": "Photo du bon introuvable"
+    "notePhotoGone": "Photo du bon introuvable",
+    "openOrder": "Ouvrir la commande {reference}",
+    "backToOrders": "Toutes les commandes",
+    "orderNotFound": "Cette commande est introuvable, ou sur un chantier que vous ne voyez pas.",
+    "orderLoadError": "La commande n’a pas pu être lue. Réessayez.",
+    "deliveriesLoadError": "Les livraisons de cette commande n’ont pas pu être lues.",
+    "noDeliveries": "Rien n’est encore arrivé pour cette commande."
   },
   "feed": {
     "title": "Fil d'activité",

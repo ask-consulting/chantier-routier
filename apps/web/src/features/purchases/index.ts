@@ -4,3 +4,4 @@
  */
 
 export { PurchaseOrders, type MaterialPickerComponent } from './ui/purchase-orders';
+export { PurchaseOrderPage } from './ui/purchase-order-page';

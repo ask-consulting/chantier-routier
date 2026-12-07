@@ -17,17 +17,15 @@ import { today, typed } from '@/shared/lib/typed';
  * does not see them.
  */
 export function ReceiveDeliveryDialog({
-  worksiteId,
   order,
   onClose,
 }: {
-  worksiteId: string;
   order: IPurchaseOrder;
   onClose: () => void;
 }) {
   const t = useTranslations('purchases');
   const locale = useLocale() as Locale;
-  const record = useRecordDelivery(worksiteId);
+  const record = useRecordDelivery();
   const [deliveredOn, setDeliveredOn] = useState(today);
   const [noteNumber, setNoteNumber] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});

@@ -832,7 +832,13 @@
     "notePhoto": "تصويرة الوصل",
     "openNotePhoto": "حلّ تصويرة الوصل",
     "notePhotoFailed": "التصويرة ما تحلّتش، عاود",
-    "notePhotoGone": "تصويرة الوصل مش موجودة"
+    "notePhotoGone": "تصويرة الوصل مش موجودة",
+    "openOrder": "حلّ الكوموند {reference}",
+    "backToOrders": "الكوموندات الكل",
+    "orderNotFound": "الكوموند هذي مش موجودة، ولا في ورشة ما تشوفهاش.",
+    "orderLoadError": "الكوموند ما تقراتش. عاود.",
+    "deliveriesLoadError": "التسليمات متاع الكوموند هذي ما تقراوش.",
+    "noDeliveries": "حتى شي ما وصل للكوموند هذي."
   },
   "feed": {
     "title": "آخر الأخبار",
