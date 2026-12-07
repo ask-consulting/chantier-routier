@@ -138,7 +138,11 @@ export interface ICorrectQuantity {
  *   (the `:id` of the URL) and the same body: 200 with the entry already
  *   recorded, before any business check (a worksite completed since included);
  * - the key used by another author, on another share or with another body:
- *   409 `quantities.errors.clientIdTaken`, and nothing of that entry is sent;
+ *   409 with `errors: [{ field: 'clientId', code: QUANTITY_ERRORS.clientIdTaken }]`,
+ *   and nothing of that entry is sent;
+ * - « the same body » is the body **as sent**, before any tidying: `doneOn`,
+ *   `quantity`, `pkStartM`, `pkEndM` (absent and `null` alike) and `note`
+ *   untrimmed — a queue sends again exactly what it kept;
  * - two sends at once: one records (201), the other gives it back (200).
  * The guards come first all the same: `quantity:record` on the worksite.
  * Without a `clientId`, every send is a new entry, as before.
