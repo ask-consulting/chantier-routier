@@ -9,6 +9,7 @@ import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePayStatement } from '../api/payroll.queries';
 import { isolate } from '../model/isolate';
+import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /**
@@ -124,7 +125,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
             <p key={back.expenseId}>{t('reimbursement', { date: formatDate(back.date, locale), amount: money(back.amount) })}</p>
           ))}
           {s.regularizations.map((reg) => (
-            <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: money(reg.amount) })}</p>
+            <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: signed(reg.amount, money) })}</p>
           ))}
           {s.advances.map((advance) => (
             <p key={advance.expenseId}>{advanceLine(advance)}</p>
