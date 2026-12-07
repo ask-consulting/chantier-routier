@@ -4,7 +4,7 @@ import { NetworkError } from '@/shared/api/http-client';
 import { forgetPhotosExcept, keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { bodyOf, isQueuedExpense, LOCAL_ERROR_TRIES, nextDue, outcomeOf, splitByAge, waiting, type QueuedExpense } from './queue';
-import { acknowledgeDropped, keepQueue, readQueue } from './storage';
+import { acknowledgeDropped, isKeptWorker, keepQueue, keepWorkers, readQueue, readWorkers } from './storage';
 
 const DAY = 86_400_000;
 /** A key as the phone makes them: a UUID. */
@@ -116,5 +116,42 @@ describe('the queue on the phone', () => {
     await keepPhoto('u1', 'expense-1', 'file:///e.jpg', 'expenses');
     expect(forgetPhotosExcept('u1', new Set(['reception-1']))).toEqual([]);
     expect(files.size).toBe(2);
+  });
+});
+
+describe('an advance and its worker (docs/21 §3)', () => {
+  const advance = (more: Partial<QueuedExpense> = {}) => entry({ type: ExpenseType.ADVANCE, workerId: K(7), ...more });
+
+  it('is read back with its worker — a UUID, on an advance only', () => {
+    expect(isQueuedExpense(advance())).toBe(true);
+    // An advance from before: none named.
+    expect(isQueuedExpense(advance({ workerId: undefined }))).toBe(true);
+    expect(isQueuedExpense(entry({ workerId: K(7) }))).toBe(false);
+    expect(isQueuedExpense(advance({ workerId: 'Zied' }))).toBe(false);
+    expect(isQueuedExpense({ ...advance(), workerId: 7 })).toBe(false);
+  });
+
+  it('sends its worker as kept, and nothing of one when none was kept — the body its key names, unchanged', () => {
+    expect(bodyOf(advance(), null)).toMatchObject({ type: 'advance', workerId: K(7) });
+    expect(bodyOf(entry(), null)).not.toHaveProperty('workerId');
+    expect(bodyOf(advance(), null)).toEqual(bodyOf(advance(), null));
+  });
+
+  it('takes a worker refused (400 on workerId) for a refusal on its row, never sent again', () => {
+    const refused = new ApiError(400, 'x', [{ field: 'workerId', code: 'expenses.errors.invalid', message: 'x' }]);
+    expect(outcomeOf(refused, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.workerId' });
+    const required = new ApiError(400, 'x', [{ field: 'workerId', code: 'expenses.errors.workerRequired', message: 'x' }]);
+    expect(outcomeOf(required, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.workerId' });
+    expect(isQueuedExpense(advance({ refused: 'expense.errors.workerId' }))).toBe(true);
+  });
+
+  it('keeps the team per account and worksite, names only — anything more is not read back', async () => {
+    await keepWorkers('u1', 'rn7', [{ id: K(7), name: 'Zied Hammami' }]);
+    expect((await readWorkers('u1', 'rn7'))?.value).toEqual([{ id: K(7), name: 'Zied Hammami' }]);
+    expect(await readWorkers('u1', 'villa')).toBeNull();
+    expect(await readWorkers('u2', 'rn7')).toBeNull();
+    expect(isKeptWorker({ id: K(7), name: 'Zied', rate: 35_000 })).toBe(false);
+    expect(isKeptWorker({ id: 'w7', name: 'Zied' })).toBe(false);
+    expect(isKeptWorker({ id: K(7), name: '' })).toBe(false);
   });
 });

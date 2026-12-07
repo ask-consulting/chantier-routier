@@ -23,6 +23,8 @@ export interface QueuedExpense {
   label: string | null;
   supplier: string | null;
   paidFrom: ExpensePaidFrom;
+  /** An advance's worker, who receives it (docs/21 §3): sent as kept, part of what its key names. */
+  workerId?: string;
   withPhoto: boolean;
   /** The receipt, once on the worksite: a retry reuses it. */
   fileId?: string;
@@ -40,7 +42,7 @@ export interface QueuedExpense {
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** The key is the phone's own `randomUUID`: anything else was not written by this app. */
 export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'withPhoto', 'fileId', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'workerId', 'withPhoto', 'fileId', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
 /** A local error — a bug, not the network — is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,6 +76,8 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
     textOrNull(expense.supplier, EXPENSE_SUPPLIER_MAX) &&
     typeof expense.paidFrom === 'string' &&
     PAID_FROM.has(expense.paidFrom) &&
+    // On an advance only: the API refuses it on any other kind.
+    (expense.workerId === undefined || (expense.type === ExpenseType.ADVANCE && typeof expense.workerId === 'string' && KEY.test(expense.workerId))) &&
     typeof expense.withPhoto === 'boolean' &&
     (expense.fileId === undefined || id(expense.fileId)) &&
     (expense.photoLost === undefined || expense.photoLost === true) &&
@@ -116,6 +120,8 @@ export function bodyOf(expense: QueuedExpense, receiptFileId: string | null): IC
     supplier: expense.supplier,
     paidFrom: expense.paidFrom,
     receiptFileId,
+    // Absent when none was kept — an entry from before — so its body, and its key's, stays what it was.
+    ...(expense.workerId === undefined ? {} : { workerId: expense.workerId }),
   };
 }
 

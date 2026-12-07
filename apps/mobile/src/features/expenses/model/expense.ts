@@ -3,7 +3,7 @@ import { NetworkError } from '@/shared/api/http-client';
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
-  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'invalid'].map((key) => `expense.errors.${key}`),
+  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'invalid'].map((key) => `expense.errors.${key}`),
 );
 
 /** What went wrong, as a message key — never the API's own words. */
@@ -26,7 +26,8 @@ export function expenseError(error: unknown): string {
   }
   if (error.status === 400) {
     const field = fields[0]?.field;
-    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' ? `expense.errors.${field}` : 'expense.errors.invalid';
+    // `workerId`: not one of this worksite's — or, once asked, none named (`workerRequired`).
+    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' ? `expense.errors.${field}` : 'expense.errors.invalid';
   }
   return 'expense.errors.failed';
 }

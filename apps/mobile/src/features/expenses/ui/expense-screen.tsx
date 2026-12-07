@@ -1,4 +1,4 @@
-import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission } from '@chantia/shared';
+import { EXPENSE_PAID_FROM_LABELS, EXPENSE_TYPE_LABELS, ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, type IExpenseWorker } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
@@ -9,13 +9,17 @@ import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { discardFile } from '@/shared/offline/photo-store';
+import { siteDay } from '@/features/attendance/model/attendance';
+import { formatDay, siteTime } from '@/features/journal/model/day';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
-import { expenseKeys, fetchMyExpenses } from '../api';
+import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
+import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
 import { useExpenseQueue } from '../offline/queue-provider';
 
@@ -65,6 +69,8 @@ export function ExpenseScreen() {
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<ExpenseType | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  // An advance's worker, chosen on that worksite: another worksite chosen, nobody is.
+  const [worker, setWorker] = useState<{ worksiteId: string; id: string } | null>(null);
   const [paidFrom, setPaidFrom] = useState(ExpensePaidFrom.WORKSITE_CASH);
   const [daysBack, setDaysBack] = useState<0 | 1>(0);
   const [label, setLabel] = useState('');
@@ -81,18 +87,21 @@ export function ExpenseScreen() {
   useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
+  const advance = type === ExpenseType.ADVANCE;
+  const workerId = advance && worker && worker.worksiteId === worksiteId ? worker.id : null;
   const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
   const submit = async () => {
     setError(null);
     const worksite = worksites.find((one) => one.id === worksiteId);
-    const missing = millimes === null ? 'amount' : !type ? 'type' : !worksite ? 'worksite' : null;
+    // An advance names who receives it — it comes off their pay — before the API asks it.
+    const missing = millimes === null ? 'amount' : !type ? 'type' : !worksite ? 'worksite' : advance && !workerId ? 'worker' : null;
     if (missing || millimes === null || !type || !worksite) {
       setError(`expense.errors.${missing}`);
       return;
     }
-    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom };
+    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
     await queue.record(entry, photo?.uri ?? null);
     // Moved to the queue: no longer this form's to discard.
     kept.current = null;
@@ -108,6 +117,7 @@ export function ExpenseScreen() {
     setType(null);
     setLabel('');
     setSupplier('');
+    setWorker(null);
     if (photo) discardFile(photo.uri);
     setPhoto(null);
     setClientId(randomUUID());
@@ -203,6 +213,17 @@ export function ExpenseScreen() {
               ))}
           </View>
         )}
+        {advance && worksiteId && (
+          <TeamPicker
+            accountId={accountId}
+            worksiteId={worksiteId}
+            chosen={workerId}
+            onChoose={(id) => {
+              setWorker({ worksiteId, id });
+              setError(null);
+            }}
+          />
+        )}
         <AppText variant="muted">{t('expense.when')}</AppText>
         <View style={styles.wrap}>
           <Chip on={daysBack === 0} label={t('expense.today')} onPress={() => setDaysBack(0)} />
@@ -255,6 +276,55 @@ export function ExpenseScreen() {
       </Button>
       {worksiteId && <MyExpenses accountId={accountId} worksiteId={worksiteId} />}
     </Screen>
+  );
+}
+
+/**
+ * Who an advance goes to: the worksite's active team, by name. Read from the
+ * API, kept on the phone per account and worksite — names only, seven days at
+ * most — so an advance is entered without network too.
+ */
+function TeamPicker({ accountId, worksiteId, chosen, onChoose }: { accountId: string; worksiteId: string; chosen: string | null; onChoose(id: string): void }) {
+  const { t, locale } = useI18n();
+  const team = useQuery({
+    queryKey: expenseKeys.workers(accountId, worksiteId),
+    queryFn: (): Promise<Read<IExpenseWorker[]>> =>
+      fromApiOrPhone(
+        () => fetchExpenseWorkers(worksiteId),
+        (read) => keepWorkers(accountId, worksiteId, read),
+        (read) => read,
+        () => readWorkers(accountId, worksiteId),
+      ),
+    enabled: Boolean(accountId),
+    networkMode: 'always',
+    gcTime: 60_000,
+  });
+  return (
+    <>
+      <AppText variant="muted">{t('expense.worker')}</AppText>
+      {team.data ? (
+        team.data.value.length === 0 ? (
+          <AppText>{t('expense.noTeam')}</AppText>
+        ) : (
+          <View style={styles.wrap}>
+            {team.data.value.map((one) => (
+              <Chip key={one.id} on={chosen === one.id} label={one.name} onPress={() => onChoose(one.id)} />
+            ))}
+          </View>
+        )
+      ) : team.isError ? (
+        <View style={{ gap: space.sm }}>
+          <AppText>{t('expense.teamFailed')}</AppText>
+          <Button onPress={() => void team.refetch()}>{t('expense.teamAgain')}</Button>
+        </View>
+      ) : (
+        <AppText variant="muted">{t('expense.teamLoading')}</AppText>
+      )}
+      {team.data?.keptAt != null && (
+        <AppText variant="small">{t('expense.teamKeptOn', { day: formatDay(siteDay(new Date(team.data.keptAt)), locale), time: siteTime(new Date(team.data.keptAt).toISOString(), locale) })}</AppText>
+      )}
+      <AppText variant="small">{t('expense.workerHint')}</AppText>
+    </>
   );
 }
 
