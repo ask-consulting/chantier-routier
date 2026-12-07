@@ -17,6 +17,7 @@ import { keepChecks } from '@/features/worksites/offline/control-storage';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resumeWrites } from '@/shared/offline/outbox';
+import { pendingRows } from '@/shared/offline/pending-rows';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { PendingScreen } from './ui/pending-screen';
@@ -221,6 +222,18 @@ describe('« Envois en attente » (docs/23)', () => {
       validatedBy: null,
       entries: [{ workerId: K(21), workerName: 'Zied Hammami', qualification: null, present: null, hours: null, taskId: null, tasks: [], corrections: [] }],
     };
+
+    it('takes its rows away once its account is no longer the one in memory', async () => {
+      await keepDay('u1', day);
+      await keepTaps('u1', [tap({ refused: 'Ce pointage n’est pas modifiable depuis votre compte.' })]);
+      const view = await open();
+      await screen.findByText(/Zied Hammami/);
+      expect(pendingRows().filter((row) => row.source === 'attendance')).toHaveLength(1);
+
+      await view.unmount();
+      // Not a name, not a day of the account left behind, for whoever opens the list next.
+      expect(pendingRows().filter((row) => row.source === 'attendance')).toEqual([]);
+    });
 
     it('names the worker from the day kept, says a refusal, and gives up only a refused tap — after the person confirms', async () => {
       await keepDay('u1', day);
