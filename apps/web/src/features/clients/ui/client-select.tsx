@@ -1,9 +1,12 @@
 'use client';
 
+import { useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import type { IClientSummary } from '@chantia/shared';
-import { Select } from '@/shared/ui';
-import { useClientOptions } from '../api/client.queries';
+import { ClientType, Permission, type IClientSummary } from '@chantia/shared';
+import { usePermission } from '@/features/auth';
+import { Alert, Button, Field, Select } from '@/shared/ui';
+import { useClientOptions, useCreateClient } from '../api/client.queries';
+import { CLIENT_TYPES } from '../model/client-display';
 
 /**
  * A picker over every client of the organization, for another screen to
@@ -13,6 +16,10 @@ import { useClientOptions } from '../api/client.queries';
  * `current` keeps the value visible even when it is not in the list — a
  * client deleted since, or a list still loading — rather than silently
  * showing "no client" for a worksite that has one.
+ *
+ * With `client:manage`, a client is created from here, without leaving the
+ * form it is picked for — its name only, the rest from the Clients screen —
+ * and picked at once.
  */
 export function ClientSelect({
   label,
@@ -43,15 +50,96 @@ export function ClientSelect({
     ...listed,
   ];
 
+  const canCreate = usePermission(Permission.CLIENT_MANAGE);
+  const [creating, setCreating] = useState(false);
+
   return (
-    <Select
-      label={label}
-      options={options}
-      value={value}
-      disabled={isPending && !current}
-      error={error}
-      hint={!isPending && listed.length === 0 ? t('noClientYet') : undefined}
-      onChange={(event) => onChange(event.target.value)}
-    />
+    <div className="flex flex-col gap-2">
+      <Select
+        label={label}
+        options={options}
+        value={value}
+        disabled={isPending && !current}
+        error={error}
+        hint={!isPending && listed.length === 0 ? t(canCreate ? 'noClientYetCreate' : 'noClientYet') : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {canCreate &&
+        (creating ? (
+          <QuickClient
+            onCreated={(id) => {
+              setCreating(false);
+              onChange(id);
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        ) : (
+          <Button size="sm" variant="ghost" className="self-start" onClick={() => setCreating(true)}>
+            {t('quickCreate')}
+          </Button>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * A client by its name alone. Not a `<form>`: it sits inside the worksite's
+ * own, so Enter here creates the client rather than sending the worksite.
+ */
+function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) => void; onCancel: () => void }) {
+  const t = useTranslations('clients');
+  const tType = useTranslations('clientType');
+  const create = useCreateClient();
+  const [type, setType] = useState<ClientType>(ClientType.LEGAL_ENTITY);
+  const [legalName, setLegalName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const isPerson = type === ClientType.INDIVIDUAL;
+  const ready = isPerson ? lastName.trim() !== '' : legalName.trim() !== '';
+
+  const send = () => {
+    if (!ready || create.isPending) {
+      return;
+    }
+    create.mutate(
+      isPerson
+        ? { type, lastName: lastName.trim(), firstName: firstName.trim() || null, legalName: null }
+        : { type, legalName: legalName.trim(), firstName: null, lastName: null },
+      { onSuccess: (client) => onCreated(client.id) },
+    );
+  };
+  const onEnter = (event: KeyboardEvent) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      send();
+    }
+  };
+
+  return (
+    <div role="group" aria-label={t('quickCreateTitle')} className="flex flex-col gap-2 rounded-control border border-border p-3">
+      <Select
+        label={t('type')}
+        options={CLIENT_TYPES.map((one) => ({ value: one, label: tType(one) }))}
+        value={type}
+        onChange={(event) => setType(event.target.value as ClientType)}
+      />
+      {isPerson ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label={t('lastName')} required maxLength={100} value={lastName} onChange={(event) => setLastName(event.target.value)} onKeyDown={onEnter} />
+          <Field label={t('firstName')} maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} onKeyDown={onEnter} />
+        </div>
+      ) : (
+        <Field label={t('legalName')} required maxLength={200} value={legalName} onChange={(event) => setLegalName(event.target.value)} onKeyDown={onEnter} />
+      )}
+      {create.isError && <Alert tone="danger">{t('quickCreateFailed')}</Alert>}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="secondary" onClick={onCancel} disabled={create.isPending}>
+          {t('cancel')}
+        </Button>
+        <Button size="sm" variant="primary" onClick={send} loading={create.isPending} disabled={!ready}>
+          {t('quickCreateSave')}
+        </Button>
+      </div>
+    </div>
   );
 }

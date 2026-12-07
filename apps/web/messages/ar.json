@@ -175,7 +175,12 @@
       "invalidInput": "تحقّق من الحقول: أحدها غير مقبول.",
       "unknown": "تعذّر حفظ العميل."
     },
-    "contactsError": "تعذّر تحميل جهات الاتصال."
+    "contactsError": "تعذّر تحميل جهات الاتصال.",
+    "quickCreate": "+ عميل جديد",
+    "quickCreateTitle": "عميل جديد",
+    "quickCreateSave": "اعمل واختار",
+    "quickCreateFailed": "العميل ما تعملش. عاود جرّب.",
+    "noClientYetCreate": "ما فماش بطاقة عميل توّا — اعمل وحدة هوني."
   },
   "suppliers": {
     "title": "المزوّدين",
