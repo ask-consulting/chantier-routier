@@ -1,30 +1,35 @@
 # 26 — Le fil d'activité du chantier
 
-Note de conception, **sans code**. **Validée sur le principe par le tech lead le 7 décembre 2026** : la table d'événements, aucun montant dans le fil (provisoire, le PO peut le changer), un seul port d'écriture. Demande du PO, relayée par le tech lead le 7 décembre 2026 : **le fil d'activité devient la page d'accueil**, filtré par le chantier courant. Il n'y a pas d'API de publications : **le fil montre les événements réels** du chantier. Le front donne son avis ; le code vient après l'API des consommations.
+Note de conception, **sans code**. **Validée sur le principe par le tech lead le 7 décembre 2026** : la table d'événements, un seul port d'écriture. **Le PO a tranché le même jour** : toute l'équipe voit tout le fil, avec le masquage du §1. Demande du PO, relayée par le tech lead le 7 décembre 2026 : **le fil d'activité devient la page d'accueil**, filtré par le chantier courant. Il n'y a pas d'API de publications : **le fil montre les événements réels** du chantier. Le front donne son avis ; le code vient après l'API des consommations.
 
 ## 1. La règle
 
-**Un événement n'apparaît que si la personne peut lire, sur ce chantier, la donnée qui le porte.** Le droit de chaque sorte d'événement est celui de la route qui lit cette donnée (tableau §2). On ne crée aucun droit nouveau.
+**Décision du PO (7 décembre 2026) : toute l'équipe voit tout le fil.** Toute personne qui a `worksite:read` sur le chantier voit l'activité de tous, sans filtre par sorte. C'est une seule vérification, celle de la route, et il n'y a plus de calcul des sortes lisibles.
 
-- **Aucun montant dans le fil, pour personne.** Le tech lead demandait « aucun montant sans `budget:read` ». Je propose plus simple : la même réponse pour tous, sans aucun montant. Les montants restent sur le tableau de bord des coûts (docs/20), sous `budget:read`. Un fil qui changerait de forme selon le droit serait une source de fuite de plus.
-- **Rien de la paie** : ni taux, ni changement de taux, ni clôture de mois, ni avance (`expense.type = advance`), ni remboursement.
-- **Un tiers extérieur** (maître d'ouvrage, bureau de contrôle) ne voit que les sortes ouvertes par ses droits sur le chantier. Il ne voit jamais les dépenses, quel que soit son profil, comme pour les montants.
+**Ce qui reste masqué malgré tout, pour tout le monde :**
+
+- **Aucun montant**, pour personne. Les montants restent sur le tableau de bord des coûts (docs/20), sous `budget:read`. Le port d'écriture refuse un `params` qui en contient (`moneyKeysIn`).
+- **Rien de la paie** : ni taux, ni changement de taux, ni clôture de mois, ni avance (`expense.type = advance`), ni remboursement, ni correction ou validation de paie. Ces écritures n'appellent jamais `ActivityLog.record`, et un test le vérifie.
+- **Jamais le type d'une absence** (congé payé, sans solde, non justifiée, docs/21) : le fil dit seulement « absent », et les compteurs du pointage disent « N absents ».
+- **Les tiers extérieurs** (maître d'ouvrage, bureau de contrôle : un accès marqué extérieur) ne voient que **l'avancement et le planning** : les sortes `task.done`, `task.reopened`, `quantity.recorded`, `control.checked` et `plan.edited`. Cette liste est fixe dans le contrat (`ACTIVITY_OUTSIDE_KINDS`) ; elle ne dépend pas de leurs droits. Ranger `control.checked` dans l'avancement est **provisoire** : un contrôle dit où en est une ligne, pas ce qu'elle coûte.
 
 ## 2. Les sources
 
-| Sorte (`kind`) | Ce qu'on affiche | Droit sur le chantier | Auteur connu aujourd'hui ? |
+Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieurs » dit ce qu'un tiers extérieur en voit.
+
+| Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
 | --- | --- | --- | --- |
-| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier | `timesheet:read` | oui (`validated_by_id`) |
-| `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », avec le motif | `timesheet:read` | oui |
-| `progress.updated` | « Couche de base : 40 % → 60 % » | `worksite:read` | **non** : l'avancement est écrasé sur place, sans historique |
-| `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | `worksite:read` | oui (`entered_by_id`) |
-| `control.checked` | « Essai de plaque : accepté », avec le nombre de photos | `worksite:read` | oui |
-| `expense.recorded` / `expense.cancelled` | « Dépense : Carburant, sur Terrassement » (catégorie et libellé, **sans montant**) | `expense:read` | oui |
-| `consumption.recorded` | « 12 t de grave sur Couche de base » | `worksite:read`, comme la lecture des consommations (docs/25) | oui, avec la future table |
-| `equipment.assigned` / `equipment.released` | « Pelle CAT 320 affectée du 8 au 20 déc. » | `equipment:read` | **non** : pas d'auteur sur `equipment_assignments` |
-| `plan.edited` | « Ligne ajoutée : Caniveaux », renommée, supprimée, dates déplacées | `worksite:read` | **non** : les éditions (docs/22) ne gardent pas d'historique |
-| `delivery.received` | « Livraison reçue : 30 t de grave (BC 2026-0042) », sans prix | `purchase:read` | oui (`received_by_id`) |
-| `journal.noted` | « Note au journal » et son début | `journal:read` | oui |
+| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
+| `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », avec le motif, jamais le type d'absence ni le taux | non | oui |
+| `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
+| `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | oui | oui (`entered_by_id`) |
+| `control.checked` | « Essai de plaque : accepté », avec le nombre de photos | oui (provisoire) | oui |
+| `expense.recorded` / `expense.cancelled` | « Dépense : Carburant, sur Terrassement » (catégorie et libellé, **sans montant** ; jamais une avance) | non | oui |
+| `consumption.recorded` | « 12 t de grave sur Couche de base » | non | oui, avec la future table |
+| `equipment.assigned` / `equipment.released` | « Pelle CAT 320 affectée du 8 au 20 déc. » | non | **non** : pas d'auteur sur `equipment_assignments` |
+| `plan.edited` | « Ligne ajoutée : Caniveaux », renommée, supprimée, dates déplacées | oui | **non** : les éditions (docs/22) ne gardent pas d'historique |
+| `delivery.received` | « Livraison reçue : 30 t de grave (BC 2026-0042) », sans prix | non | oui (`received_by_id`) |
+| `journal.noted` | « Note au journal » et son début | non | oui |
 
 Les journées non validées n'apparaissent pas : le fil dit ce qui est **acté**, pas les saisies en cours.
 
@@ -61,16 +66,17 @@ Ce que coûte B, et comment on le tient :
 
 - **Du plus récent au plus ancien.** `limit` vaut 20 par défaut, 50 au plus, sinon 400 `invalid`.
 - **Le curseur est opaque** (`occurred_at` et `id`, encodés) ; `nextCursor` vaut `null` à la fin. Un curseur illisible donne 400 `invalid`.
-- **Les sortes lisibles sont calculées une fois** par `grantAllows` sur le chantier, puis passées à la requête. Rien n'est filtré après coup : une page n'est jamais trouée par les droits.
+- **Une seule vérification** : `worksite:read` sur le chantier. Pour un accès extérieur, la requête prend `kind = ANY(ACTIVITY_OUTSIDE_KINDS)` ; sinon, toutes les sortes. Rien n'est filtré après coup : une page n'est jamais trouée.
 
 Dans shared (`activity.interface.ts`) :
 
 ```ts
-export const ACTIVITY_KINDS = ['timesheet.validated', 'timesheet.corrected', 'progress.updated', /* … §2 */] as const;
+export const ACTIVITY_KINDS = ['timesheet.validated', 'timesheet.corrected', 'task.done', 'task.reopened', /* … §2 */] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 /** The permission each kind is read under, on the worksite (docs/26 §2): the API and the tests read the same table. */
-export const ACTIVITY_READ: Record<ActivityKind, Permission>;
+/** Ce qu'un tiers extérieur voit : l'avancement et le planning (§1). */
+export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[];
 
 export interface IActivityItem {
   id: string;
@@ -106,16 +112,14 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 
 ## 6. Découpage
 
-1. Contrat (shared) : `ACTIVITY_KINDS`, `ACTIVITY_READ`, `IActivityItem`, `IActivityPage`. Relu par le front et le mobile.
+1. Contrat (shared) : `ACTIVITY_KINDS`, `ACTIVITY_OUTSIDE_KINDS`, `IActivityItem`, `IActivityPage`. Relu par le front et le mobile.
 2. API, première PR : la migration (table, déclencheur, reprise), le port `ActivityLog`, la route, et les écrivains des sources signées (pointage validé et corrigé, quantités, contrôles, dépenses, livraisons, journal).
-3. API, seconde PR : les quatre sources sans trace (avancement, planning, affectations d'engins) et les consommations, une fois leur table là.
+3. API, seconde PR : les sources sans trace (planning, affectations d'engins), la case « faite » une fois `task_completions` là (docs/27), et les consommations une fois leur table là.
 4. Web : la page d'accueil (en-tête et fil), puis le mobile.
 
 Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
 
 ## 7. Questions ouvertes (décisions provisoires)
 
-1. **Aucun montant pour personne** (provisoire), ou des montants pour `budget:read` ? Je recommande aucun montant : une seule forme de réponse, et le tableau de bord porte déjà les montants.
-2. **Le pointage** : un événement par jour validé (provisoire), ou aussi les saisies non validées ?
-3. **Les absences typées** du mode de paie (docs/21) : jamais dans le fil (provisoire). Le congé d'un ouvrier n'a pas à être lu par tout le chantier.
-4. **La rétention** : tout garder (provisoire). La table grossit d'environ une ligne par saisie actée.
+1. **Le pointage** : un événement par jour validé (provisoire), ou aussi les saisies non validées ?
+2. **La rétention** : tout garder (provisoire). La table grossit d'environ une ligne par saisie actée.
