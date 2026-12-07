@@ -51,6 +51,8 @@ afterEach(() => {
 describe('MemberPage', () => {
   it('shows the worker, their rate and the history of their rates, latest first', async () => {
     api.onGet(`/workers/${ID}`).reply(200, WORKER);
+    // The rate comes from the pay, not the worker.
+    api.onGet('/payroll/rates').reply(200, [{ workerId: ID, hourlyRate: 16_000 }]);
     api.onGet(`/workers/${ID}/rate-history`).reply(200, [
       line({}),
       line({
@@ -94,7 +96,7 @@ describe('MemberPage', () => {
 
     expect(await screen.findByText(/réservés à qui voit la paie/)).toBeTruthy();
     expect(screen.queryAllByText(/de l'heure$/)).toHaveLength(0);
-    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history'))).toBe(false);
+    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history') || call.url === '/payroll/rates')).toBe(false);
   });
 
   it('keeps the rates from one who reads budgets but not the pay — budget:read is a worksite’s, the rates span them all', async () => {
@@ -104,7 +106,7 @@ describe('MemberPage', () => {
 
     expect(await screen.findByText(/réservés à qui voit la paie/)).toBeTruthy();
     expect(screen.queryAllByText(/de l'heure$/)).toHaveLength(0);
-    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history'))).toBe(false);
+    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history') || call.url === '/payroll/rates')).toBe(false);
   });
 
   it('says so when there is no history, or the worker does not exist', async () => {

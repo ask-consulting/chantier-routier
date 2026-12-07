@@ -7,13 +7,16 @@ import { renderWithProviders } from '@/test/render';
 import { WorkerListPage } from './worker-list-page';
 import { WorkerList } from './worker-table';
 
-/** The budget read on every worksite by default: the rate is shown and set. */
-const grant: IAccessGrant | null = {
-  accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }],
+/** The pay read and managed by default: the rate is shown and set. */
+const PAY: IAccessGrant = {
+  accesses: [{ permissions: [Permission.WORKER_MANAGE, Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE], allWorksites: true, worksiteIds: [] }],
 };
+let grant: IAccessGrant | null = PAY;
+/** The rates the pay gives (`GET /payroll/rates`): the worker no longer carries one. */
+let rates: { workerId: string; hourlyRate: number | null }[] = [];
 vi.mock('@/features/auth', () => ({
   Can: ({ children }: { children: React.ReactNode }) => children,
-  usePermission: () => true,
+  usePermission: (permission: Permission) => grant?.accesses.some((access) => access.permissions.includes(permission)) ?? false,
   useAccessGrant: () => grant,
 }));
 
@@ -58,11 +61,21 @@ function listBody(items: IWorker[]) {
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
 function mockReply(status: number, body?: unknown): void {
   mock.reset();
+  // The rates come from the pay, whatever else is answered.
+  mock.onGet('/payroll/rates').reply(() => [200, rates]);
   mock.onAny().reply(status, body);
 }
+/** What was sent apart from reading the rates. */
+const sent = () => mock.history.filter((request) => request.url !== '/payroll/rates');
 
 beforeEach(() => {
+  grant = PAY;
   mock = new MockAdapter(apiClient);
+  rates = [
+    { workerId: 'worker-1', hourlyRate: 18.5 },
+    { workerId: 'worker-2', hourlyRate: 22 },
+  ];
+  mock.onGet('/payroll/rates').reply(() => [200, rates]);
   mockReply(200, listBody([karim, amina]));
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
@@ -99,10 +112,20 @@ describe('WorkerList', () => {
     );
   });
 
-  it('says a rate is still to be set, rather than showing a price', () => {
-    renderWithProviders(<WorkerList workers={[{ ...karim, hourlyRate: null }]} onEdit={() => {}} />);
+  it('shows no rate to one who reads every budget but not the pay — and does not ask the pay', async () => {
+    grant = { accesses: [{ permissions: [Permission.WORKER_MANAGE, Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }] };
+    renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Taux horaire')).toBeNull();
+    expect(screen.queryAllByText(/18,5/)).toHaveLength(0);
+    expect(mock.history.get.some((request) => request.url === '/payroll/rates')).toBe(false);
+  });
 
-    expect(screen.getAllByText('Taux à saisir')).not.toHaveLength(0);
+  it('says a rate is still to be set, rather than showing a price', async () => {
+    rates = [{ workerId: 'worker-1', hourlyRate: null }];
+    renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
+
+    expect(await screen.findAllByText('Taux à saisir')).not.toHaveLength(0);
   });
 
   it('calls onEdit with the row that was clicked', () => {
@@ -121,7 +144,7 @@ describe('WorkerList', () => {
 
     expect((await screen.findAllByText(/Karim Benali/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/restent inchangés/).length).toBeGreaterThan(0);
-    expect(mock.history).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 
   it('deletes only once confirmed', async () => {
@@ -149,7 +172,7 @@ describe('WorkerList', () => {
     await waitFor(() =>
       expect([...document.querySelectorAll('dialog')].every((d) => !d.open)).toBe(true),
     );
-    expect(mock.history).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 });
 

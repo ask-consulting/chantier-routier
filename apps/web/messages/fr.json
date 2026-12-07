@@ -445,7 +445,8 @@
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’ouvrier n’a pas pu être enregistré.",
-      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
+      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés.",
+      "rateNeedsPayroll": "Seule une personne qui gère la paie peut fixer un taux. Les autres changements n’ont pas été enregistrés."
     }
   },
   "equipment": {

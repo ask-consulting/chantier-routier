@@ -1,8 +1,10 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import type { IWorker } from '@chantia/shared';
-import { Alert, Button, Checkbox, Drawer, Field } from '@/shared/ui';
+import { Permission, type IWorker } from '@chantia/shared';
+import { Alert, Button, Checkbox, Drawer, Field, Skeleton } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
+import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 import { useWorkerForm } from '../model/use-worker-form';
 
 /**
@@ -22,18 +24,41 @@ import { useWorkerForm } from '../model/use-worker-form';
  * "create") when it should start over with different values. See
  * `use-worker-form.ts`.
  */
-export function WorkerDrawer({
-  open,
-  worker = null,
-  onClose,
-}: {
+export function WorkerDrawer(props: {
   open: boolean;
   /** `null` creates; anything else edits that worker. */
   worker?: IWorker | null;
   onClose: () => void;
 }) {
   const t = useTranslations('workers');
-  const form = useWorkerForm(worker);
+  const worker = props.worker ?? null;
+  // The current rate is pay: read from the pay, by one who reads it — and the
+  // form starts only once it is there, so it never opens blank on a rate that exists.
+  const readsRates = usePermission(Permission.PAYROLL_READ);
+  const rates = usePayrollRates(props.open && worker !== null && readsRates);
+  if (props.open && worker !== null && readsRates && rates.isPending) {
+    return (
+      <Drawer open title={t('editTitle')} closeLabel={t('close')} onClose={props.onClose}>
+        <Skeleton className="h-40" />
+      </Drawer>
+    );
+  }
+  return <WorkerForm {...props} worker={worker} currentRate={worker === null ? undefined : rateOf(rates.data, worker.id)} />;
+}
+
+function WorkerForm({
+  open,
+  worker,
+  currentRate,
+  onClose,
+}: {
+  open: boolean;
+  worker: IWorker | null;
+  currentRate: number | null | undefined;
+  onClose: () => void;
+}) {
+  const t = useTranslations('workers');
+  const form = useWorkerForm(worker, currentRate);
 
   const close = (): void => {
     onClose();

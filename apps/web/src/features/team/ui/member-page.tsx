@@ -7,6 +7,7 @@ import { BackIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
+import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 import { usePermission } from '@/features/auth';
 import { useRateHistory, useWorker } from '../api/team.queries';
 
@@ -22,6 +23,7 @@ export function MemberPage({ memberId }: { memberId: string }) {
   // A worker's rates span every worksite they were on: that is the pay, a company permission —
   // never `budget:read` on some worksite, which would show rates paid elsewhere (docs/21).
   const seesMoney = usePermission(Permission.PAYROLL_READ);
+  const rate = rateOf(usePayrollRates(seesMoney).data, memberId);
   const worker = useWorker(memberId);
   const history = useRateHistory(memberId, seesMoney);
 
@@ -72,9 +74,7 @@ export function MemberPage({ memberId }: { memberId: string }) {
           <Badge tone={member.active ? 'success' : 'neutral'} dot>
             {member.active ? t('active') : t('inactive')}
           </Badge>
-          {seesMoney && (
-            <Badge tone="info">{t('hourlyRate', { rate: formatAmount(member.hourlyRate, locale, 3) })}</Badge>
-          )}
+          {seesMoney && rate != null && <Badge tone="info">{t('hourlyRate', { rate: formatAmount(rate, locale, 3) })}</Badge>}
         </div>
       </Card>
 
