@@ -651,6 +651,21 @@ describe('an expense, online', () => {
       expect(posted()).toHaveLength(1);
     });
 
+    it('sends no worker gone from the team since it was chosen — asks again', async () => {
+      const SAMI = '00000000-0000-4000-8000-0000000000a8';
+      api.onGet(WORKERS_URL).replyOnce(200, [{ id: ZIED, name: 'Zied Hammami' }, { id: SAMI, name: 'Sami Trabelsi' }]).onGet(WORKERS_URL).reply(200, [{ id: SAMI, name: 'Sami Trabelsi' }]);
+      api.onPost(EXPENSES_URL).reply(201, recorded({ type: ExpenseType.ADVANCE }));
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      await fireEvent.press(await screen.findByText('Zied Hammami'));
+      await act(async () => void (await queries.refetchQueries({ queryKey: ['expenses', 'u1', 'workers', 'rn7'] })));
+      await waitFor(() => expect(screen.queryByText('Zied Hammami')).toBeNull());
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect(await screen.findByText('Choisissez l’ouvrier qui reçoit l’avance.')).toBeTruthy();
+      expect(posted()).toHaveLength(0);
+    });
+
     it('says when the worksite has nobody to give it to', async () => {
       api.onGet(WORKERS_URL).reply(200, []);
       await open();

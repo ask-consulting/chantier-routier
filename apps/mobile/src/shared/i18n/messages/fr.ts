@@ -146,6 +146,7 @@ export const fr = {
       spentOn: 'La date de la dépense n’est pas acceptée.',
       receiptFileId: 'La photo du reçu n’a pas été acceptée. Reprenez-la.',
       worker: 'Choisissez l’ouvrier qui reçoit l’avance.',
+      workerRequired: 'Cette avance ne dit pas quel ouvrier la reçoit : rien n’a été enregistré. Abandonnez cette saisie et refaites-la en choisissant l’ouvrier.',
       workerId: 'Cet ouvrier ne peut pas recevoir d’avance sur ce chantier : rien n’a été enregistré. Abandonnez cette saisie et refaites-la avec un ouvrier de l’équipe.',
       invalid: 'Un champ n’est pas accepté. Vérifiez la saisie.',
       notYours: 'Vous ne pouvez pas saisir de dépense sur ce chantier.',

@@ -141,7 +141,8 @@ describe('an advance and its worker (docs/21 §3)', () => {
     const refused = new ApiError(400, 'x', [{ field: 'workerId', code: 'expenses.errors.invalid', message: 'x' }]);
     expect(outcomeOf(refused, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.workerId' });
     const required = new ApiError(400, 'x', [{ field: 'workerId', code: 'expenses.errors.workerRequired', message: 'x' }]);
-    expect(outcomeOf(required, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.workerId' });
+    // None named: said as such, not as « this worker ».
+    expect(outcomeOf(required, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.workerRequired' });
     expect(isQueuedExpense(advance({ refused: 'expense.errors.workerId' }))).toBe(true);
   });
 

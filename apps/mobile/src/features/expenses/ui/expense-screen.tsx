@@ -88,7 +88,9 @@ export function ExpenseScreen() {
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   const advance = type === ExpenseType.ADVANCE;
-  const workerId = advance && worker && worker.worksiteId === worksiteId ? worker.id : null;
+  const team = useExpenseTeam(accountId, advance ? worksiteId : null);
+  // Only one still in the team as last read: one gone from it since is chosen no more.
+  const workerId = advance && worker && worker.worksiteId === worksiteId && team.data?.value.some((one) => one.id === worker.id) ? worker.id : null;
   const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
@@ -215,8 +217,7 @@ export function ExpenseScreen() {
         )}
         {advance && worksiteId && (
           <TeamPicker
-            accountId={accountId}
-            worksiteId={worksiteId}
+            team={team}
             chosen={workerId}
             onChoose={(id) => {
               setWorker({ worksiteId, id });
@@ -284,21 +285,24 @@ export function ExpenseScreen() {
  * API, kept on the phone per account and worksite — names only, seven days at
  * most — so an advance is entered without network too.
  */
-function TeamPicker({ accountId, worksiteId, chosen, onChoose }: { accountId: string; worksiteId: string; chosen: string | null; onChoose(id: string): void }) {
-  const { t, locale } = useI18n();
-  const team = useQuery({
-    queryKey: expenseKeys.workers(accountId, worksiteId),
+function useExpenseTeam(accountId: string, worksiteId: string | null) {
+  return useQuery({
+    queryKey: expenseKeys.workers(accountId, worksiteId ?? ''),
     queryFn: (): Promise<Read<IExpenseWorker[]>> =>
       fromApiOrPhone(
-        () => fetchExpenseWorkers(worksiteId),
-        (read) => keepWorkers(accountId, worksiteId, read),
+        () => fetchExpenseWorkers(worksiteId!),
+        (read) => keepWorkers(accountId, worksiteId!, read),
         (read) => read,
-        () => readWorkers(accountId, worksiteId),
+        () => readWorkers(accountId, worksiteId!),
       ),
-    enabled: Boolean(accountId),
+    enabled: Boolean(accountId) && worksiteId !== null,
     networkMode: 'always',
     gcTime: 60_000,
   });
+}
+
+function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExpenseTeam>; chosen: string | null; onChoose(id: string): void }) {
+  const { t, locale } = useI18n();
   return (
     <>
       <AppText variant="muted">{t('expense.worker')}</AppText>
@@ -306,7 +310,8 @@ function TeamPicker({ accountId, worksiteId, chosen, onChoose }: { accountId: st
         team.data.value.length === 0 ? (
           <AppText>{t('expense.noTeam')}</AppText>
         ) : (
-          <View style={styles.wrap}>
+          // One choice among them, named for a screen reader as the field it is.
+          <View accessibilityRole="radiogroup" accessibilityLabel={t('expense.worker')} style={styles.wrap}>
             {team.data.value.map((one) => (
               <Chip key={one.id} on={chosen === one.id} label={one.name} onPress={() => onChoose(one.id)} />
             ))}
