@@ -774,7 +774,10 @@
     "removeTitle": "تنحّي {name}؟",
     "removeTaskDescription": "{name} ما عادش يكون معيّن في « {label} ». النهارات اللي تسجّلت تبقى بأجرها؛ كان يرجع، لازم تراجع أجرو في المهمة هاذي.",
     "removeCrewDescription": "{name} ما عادش يكون في الحضيرة من غير مهمة. النهارات اللي تسجّلت تبقى بأجرها؛ كان يرجع، لازم تراجع أجرو.",
-    "removeConfirm": "نحّي"
+    "removeConfirm": "نحّي",
+    "attachedToWorksite": "{name} ولّى في الحضيرة",
+    "assignedToTask": "{name} ولّى على {task}",
+    "machineOnTask": "الماكينة {name} تزادت على {task}"
   },
   "materials": {
     "title": "المواد",

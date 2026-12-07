@@ -22,6 +22,7 @@ import {
   Field,
   Select,
   Skeleton,
+  useToast,
 } from '@/shared/ui';
 import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
@@ -36,6 +37,9 @@ import {
   useTaskTeamChanges,
 } from '../api/my-worksites.queries';
 import { currentPhaseIndex } from '../model/my-worksites';
+
+/** A name in a sentence: isolated, so it keeps its place in an Arabic one. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
 import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 
 const PAY_MODES = [PayMode.TASK, PayMode.DAY, PayMode.HOUR];
@@ -71,10 +75,13 @@ function AssignDialog({
   worksiteId,
   task,
   onClose,
+  onDone,
 }: {
   worksiteId: string;
   task: IWorksiteTask | null;
   onClose: () => void;
+  /** Added: the window closes, and this says what was done. */
+  onDone: (message: string) => void;
 }) {
   const t = useTranslations('myWorksites');
   // A rate on this worksite is its money; the worker's own rate, the company's.
@@ -103,11 +110,11 @@ function AssignDialog({
   const saving = task ? changes.assignWorker : changes.attachWorker;
   const addWorker = () => {
     const data = { workerId, payMode, ...(typed === null ? {} : { rate: toStoredAmount(typed) }) };
+    const name = isolate(worker?.name ?? '');
+    // Done: the window closes and says so — a refusal keeps it open, its error under the button.
     const done = {
-      onSuccess: () => {
-        setWorkerId('');
-        setRate('');
-      },
+      onSuccess: () =>
+        onDone(task ? t('assignedToTask', { name, task: isolate(task.label) }) : t('attachedToWorksite', { name })),
     };
     if (task) {
       changes.assignWorker.mutate({ taskId: task.id, data }, done);
@@ -115,12 +122,19 @@ function AssignDialog({
       changes.attachWorker.mutate(data, done);
     }
   };
-  const addMachine = () =>
-    task &&
+  const addMachine = () => {
+    if (!task) {
+      return;
+    }
+    // Named as it was chosen: the list may refresh before the answer comes.
+    const machine = bookings.data?.find((booking) => booking.id === bookingId)?.equipment.designation ?? '';
     changes.linkEquipment.mutate(
       { taskId: task.id, bookingId },
-      { onSuccess: () => setBookingId('') },
+      {
+        onSuccess: () => onDone(t('machineOnTask', { name: isolate(machine), task: isolate(task.label) })),
+      },
     );
+  };
 
   return (
     <Dialog
@@ -411,6 +425,7 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
   const [phaseIndex, setPhaseIndex] = useState(() => currentPhaseIndex(worksite));
   // A task, or the worksite itself: which the dialog puts someone on.
   const [assigning, setAssigning] = useState<IWorksiteTask | 'worksite' | null>(null);
+  const toast = useToast();
 
   if (plan.isPending || team.isPending) {
     return <Skeleton className="h-40 w-full" />;
@@ -424,6 +439,10 @@ export function TaskTeam({ worksite }: { worksite: IMyWorksite }) {
       worksiteId={worksite.id}
       task={assigning === 'worksite' ? null : assigning}
       onClose={() => setAssigning(null)}
+      onDone={(message) => {
+        setAssigning(null);
+        toast(message);
+      }}
     />
   );
   if (phases.length === 0) {
