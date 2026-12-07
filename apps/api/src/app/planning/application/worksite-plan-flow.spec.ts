@@ -30,7 +30,8 @@ const repository = {
   createIfEmpty: vi.fn(),
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
-  updateDates: vi.fn(),
+  addLine: vi.fn(),
+  updateTask: vi.fn(),
   updateProgress: vi.fn(),
 };
 const sources = { findTemplate: vi.fn(), findOrganizationPlan: vi.fn() };
@@ -206,7 +207,7 @@ describe('moving a line', () => {
 
     await move('2026-01-03', '2030-01-05');
 
-    expect(repository.updateDates).toHaveBeenCalledWith('t-1', '2026-01-03', '2030-01-05');
+    expect(repository.updateTask).toHaveBeenCalledWith('t-1', { plannedStart: '2026-01-03', plannedEnd: '2030-01-05' });
   });
 
   it('refuses an end before the start', async () => {

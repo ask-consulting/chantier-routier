@@ -1,9 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IWorksitePlan, Permission } from '@chantia/shared';
+import { IWorksitePlan, IWorksiteTask, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
+  AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
@@ -11,6 +12,7 @@ import {
   UpdateWorksiteTaskCommand,
 } from '../../application/worksite-plan.messages';
 import {
+  AddWorksiteTaskDto,
   InitializeWorksitePlanDto,
   UpdateTaskProgressDto,
   UpdateWorksiteTaskDto,
@@ -59,6 +61,24 @@ export class WorksitePlanController {
     );
   }
 
+  @Post('tasks')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Add a line by hand: a phase, a task under it, a subtask under that',
+    description: 'The first phase starts the planning of a worksite without one. `plan:manage` is the library of plans, not this.',
+  })
+  @ApiResponse({ status: 201, description: 'The line, its children empty' })
+  @ApiResponse({ status: 400, description: '`taskTooDeep`, `afterNotSibling`, dates not paired or reversed, a label empty or too long' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, parent or line to follow — or another worksite’s' })
+  @ApiResponse({ status: 409, description: '`taskInUse`: under a lowest line that holds something; `worksiteCompleted`' })
+  async addTask(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Body() dto: AddWorksiteTaskDto,
+  ): Promise<IWorksiteTask> {
+    return this.commandBus.execute<AddWorksiteTaskCommand, IWorksiteTask>(new AddWorksiteTaskCommand(organizationId, worksiteId, dto));
+  }
+
   @Delete()
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -79,8 +99,9 @@ export class WorksiteTaskController {
   @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Move a lowest line of the planning' })
-  @ApiResponse({ status: 400, description: 'Dates reversed, or a line with lines under it' })
+  @ApiOperation({ summary: 'Rename a line, or move a lowest one' })
+  @ApiResponse({ status: 400, description: 'Nothing to change, dates not paired or reversed, dates on a line with lines under it, a label empty or too long' })
+  @ApiResponse({ status: 409, description: '`worksiteCompleted`' })
   @ApiResponse({ status: 404, description: 'Unknown line, or another tenant’s' })
   async update(
     @Param('id', UuidPipe) id: string,

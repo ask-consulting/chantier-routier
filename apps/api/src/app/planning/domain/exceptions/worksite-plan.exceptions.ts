@@ -1,3 +1,4 @@
+import { PLAN_EDIT_ERRORS } from '@chantia/shared';
 import { PROGRESS_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
@@ -240,5 +241,49 @@ export class ProgressChangedException extends DomainException {
   constructor() {
     const message = 'The progress changed since it was read';
     super(message, [{ field: 'previousProgress', code: PROGRESS_ERRORS.progressChanged, message }]);
+  }
+}
+
+/** 400: a line under a subtask — the planning has three levels. */
+export class TaskTooDeepException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor() {
+    const message = 'A subtask has no line under it';
+    super(message, [{ field: 'parentId', code: PLAN_EDIT_ERRORS.taskTooDeep, message }]);
+  }
+}
+
+/** 400: the line to follow is not beside the new one. */
+export class AfterNotSiblingException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor() {
+    const message = 'afterId must be a line under the same parent';
+    super(message, [{ field: 'afterId', code: PLAN_EDIT_ERRORS.afterNotSibling, message }]);
+  }
+}
+
+/** 409: a lowest line that holds something gets no line under it — one beside it instead. */
+export class TaskInUseException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'This line is used already: add a line beside it';
+    super(message, [{ field: 'parentId', code: PLAN_EDIT_ERRORS.taskInUse, message }]);
+  }
+}
+
+/** 409: a completed worksite's planning no longer changes. */
+export class PlanOfCompletedWorksiteException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'The worksite is completed: its planning no longer changes';
+    super(message, [{ field: 'worksiteId', code: PLAN_EDIT_ERRORS.worksiteCompleted, message }]);
+  }
+}
+
+/** 400: a planning line's change that is malformed — dates not paired, or nothing to change. */
+export class InvalidLineChangeException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(field: 'plannedEnd' | 'label', message: string) {
+    super(message, [{ field, code: 'form.errors.invalid', message }]);
   }
 }

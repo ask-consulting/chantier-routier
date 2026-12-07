@@ -3,6 +3,32 @@ import { NewTask } from '../plan-tree';
 
 export const WORKSITE_PLAN_REPOSITORY_PORT = Symbol('WORKSITE_PLAN_REPOSITORY_PORT');
 
+/** A line to add: its place, its label, its dates — both or neither. */
+export interface NewLine {
+  parentId: string | null;
+  label: string;
+  afterId: string | null;
+  plannedStart: string | null;
+  plannedEnd: string | null;
+}
+
+/**
+ * What adding a line came to:
+ * - `unknown`: the worksite, the parent or the line to follow is not this worksite's;
+ * - `completed`: the worksite is completed;
+ * - `tooDeep`: under a subtask;
+ * - `afterNotSibling`: the line to follow is the worksite's, not beside the new one;
+ * - `inUse`: the parent, a lowest line, holds something — a line under it would take none of it.
+ */
+export type AddedLine = { kind: 'added'; task: IWorksiteTask } | { kind: 'unknown' | 'completed' | 'tooDeep' | 'afterNotSibling' | 'inUse' };
+
+/** A line's change: its label, its dates — at least one. */
+export interface LineChange {
+  label?: string;
+  plannedStart?: string;
+  plannedEnd?: string;
+}
+
 export interface WorksitePeriod {
   start: string | null;
   end: string | null;
@@ -22,8 +48,10 @@ export interface WorksitePlanRepositoryPort {
    */
   deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses'>;
   /** `null` when the line does not exist for the caller. */
-  findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean } | null>;
-  updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void>;
+  findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null>;
+  /** Adds a line by hand, under the worksite's lock. */
+  addLine(organizationId: string, worksiteId: string, line: NewLine): Promise<AddedLine>;
+  updateTask(id: string, change: LineChange): Promise<void>;
   /**
    * Writes an entered progress, unless the line is linked to contract items —
    * checked in the same statement: `false` then, its progress being its

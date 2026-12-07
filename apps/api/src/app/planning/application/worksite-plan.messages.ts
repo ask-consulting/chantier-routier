@@ -1,4 +1,4 @@
-import { IAccessGrant, IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
+import { IAccessGrant, IAddWorksiteTask, IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
 
 /** Who is asking: their accesses decide which worksites they see. */
 export interface Caller {
@@ -22,11 +22,18 @@ export class DeleteWorksitePlanCommand {
   constructor(public readonly worksiteId: string) {}
 }
 
+export class AddWorksiteTaskCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly worksiteId: string,
+    public readonly data: IAddWorksiteTask,
+  ) {}
+}
+
 export class UpdateWorksiteTaskCommand {
   constructor(
     public readonly id: string,
-    // The dates only, both required by its DTO, until the label comes with the planning's edit.
-    public readonly data: Required<Pick<IUpdateWorksiteTask, 'plannedStart' | 'plannedEnd'>>,
+    public readonly data: IUpdateWorksiteTask,
   ) {}
 }
 

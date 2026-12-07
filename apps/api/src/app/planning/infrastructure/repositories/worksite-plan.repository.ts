@@ -1,12 +1,39 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
+import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
 import {
+  AddedLine,
+  LineChange,
+  NewLine,
   WorksitePeriod,
   WorksitePlanRepositoryPort,
 } from '../../domain/ports/worksite-plan-repository.port';
+
+/** The level of a line under a parent of this level; `null` under a subtask. */
+const LEVEL_UNDER: Record<string, PlanNodeLevel | null> = {
+  [PlanNodeLevel.PHASE]: PlanNodeLevel.TASK,
+  [PlanNodeLevel.TASK]: PlanNodeLevel.SUBTASK,
+  [PlanNodeLevel.SUBTASK]: null,
+};
+
+/**
+ * What makes a lowest line used: anything on it a line under it would not
+ * take — its progress, a control's checks, people, machines, materials,
+ * budget, contract items, days, expenses, notes, rates.
+ */
+const USES = {
+  workers: true,
+  equipment: true,
+  materials: true,
+  timesheets: true,
+  expenses: true,
+  journalEntries: true,
+  rateChanges: true,
+  contractItems: true,
+  controlChecks: true,
+} as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
 const date = (value: string | null): Date | null =>
@@ -122,18 +149,116 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     }
   }
 
-  async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean } | null> {
+  async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null> {
     const row = await this.prisma.worksiteTask.findFirst({
-      where: { id },
-      select: { worksiteId: true, isControl: true, _count: { select: { children: true } } },
+      where: { id, worksite: { deletedAt: null } },
+      select: { worksiteId: true, isControl: true, worksite: { select: { status: true } }, _count: { select: { children: true } } },
     });
-    return row ? { hasChildren: row._count.children > 0, worksiteId: row.worksiteId, isControl: row.isControl } : null;
+    return row
+      ? { hasChildren: row._count.children > 0, worksiteId: row.worksiteId, isControl: row.isControl, worksiteCompleted: row.worksite.status === WorksiteStatus.COMPLETED }
+      : null;
   }
 
-  async updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void> {
+  async addLine(organizationId: string, worksiteId: string, line: NewLine): Promise<AddedLine> {
+    return this.prisma.$transaction(async (tx) => {
+      // The worksite's lines, changed one edit at a time — `NO KEY`: its days and costs, written
+      // meanwhile, do not wait. Raw SQL names the company (docs/09).
+      const site = await tx.$queryRaw<{ status: string }[]>`
+        SELECT "status"::text AS "status" FROM "public"."worksites"
+        WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL
+        FOR NO KEY UPDATE`;
+      if (site.length === 0) {
+        return { kind: 'unknown' };
+      }
+      if (site[0]!.status === WorksiteStatus.COMPLETED) {
+        return { kind: 'completed' };
+      }
+      let level = PlanNodeLevel.PHASE;
+      let inherited: { plannedStart: Date | null; plannedEnd: Date | null } = { plannedStart: null, plannedEnd: null };
+      if (line.parentId) {
+        // Held until the end: a control checked, or a write on it, waits for the line added — or comes first, and is seen.
+        await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${line.parentId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+        const parent = await tx.worksiteTask.findFirst({
+          where: { id: line.parentId, worksiteId },
+          select: {
+            id: true,
+            level: true,
+            isControl: true,
+            progress: true,
+            plannedStart: true,
+            plannedEnd: true,
+            budget: { select: { taskId: true } },
+            _count: { select: { children: true, ...USES } },
+          },
+        });
+        if (!parent) {
+          return { kind: 'unknown' };
+        }
+        const under = LEVEL_UNDER[parent.level];
+        if (!under) {
+          return { kind: 'tooDeep' };
+        }
+        const { children, ...uses } = parent._count;
+        if (children === 0) {
+          // A lowest line about to become a sum: only an untouched one.
+          if (parent.isControl || parent.progress > 0 || parent.budget || Object.values(uses).some((count) => count > 0)) {
+            return { kind: 'inUse' };
+          }
+          // Its dates go to its first line, unless that one brings its own; a parent takes its children's.
+          inherited = { plannedStart: parent.plannedStart, plannedEnd: parent.plannedEnd };
+          await tx.worksiteTask.updateMany({ where: { id: parent.id }, data: { plannedStart: null, plannedEnd: null } });
+        }
+        level = under;
+      }
+      const siblings = await tx.worksiteTask.findMany({ where: { worksiteId, parentId: line.parentId }, select: { id: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } });
+      let sortOrder = (siblings.at(-1)?.sortOrder ?? 0) + 1;
+      if (line.afterId) {
+        const after = siblings.find((sibling) => sibling.id === line.afterId);
+        if (!after) {
+          return { kind: (await tx.worksiteTask.count({ where: { id: line.afterId, worksiteId } })) > 0 ? 'afterNotSibling' : 'unknown' };
+        }
+        sortOrder = after.sortOrder + 1;
+        // Those after it move down one, to make room — by id: no line changes parent here.
+        const below = siblings.filter((sibling) => sibling.sortOrder >= sortOrder).map((sibling) => sibling.id);
+        await tx.worksiteTask.updateMany({ where: { id: { in: below } }, data: { sortOrder: { increment: 1 } } });
+      }
+      const dated = line.plannedStart !== null;
+      const row = await tx.worksiteTask.create({
+        data: {
+          organizationId,
+          worksiteId,
+          parentId: line.parentId,
+          level,
+          label: line.label,
+          sortOrder,
+          plannedStart: dated ? date(line.plannedStart) : inherited.plannedStart,
+          plannedEnd: dated ? date(line.plannedEnd) : inherited.plannedEnd,
+        },
+      });
+      return {
+        kind: 'added',
+        task: {
+          id: row.id,
+          level,
+          label: row.label,
+          isControl: false,
+          plannedStart: day(row.plannedStart),
+          plannedEnd: day(row.plannedEnd),
+          progress: 0,
+          progressFromQuantities: false,
+          children: [],
+        },
+      };
+    });
+  }
+
+  async updateTask(id: string, change: LineChange): Promise<void> {
     await this.prisma.worksiteTask.updateMany({
       where: { id },
-      data: { plannedStart: date(plannedStart), plannedEnd: date(plannedEnd) },
+      data: {
+        ...(change.label === undefined ? {} : { label: change.label }),
+        ...(change.plannedStart === undefined ? {} : { plannedStart: date(change.plannedStart), plannedEnd: date(change.plannedEnd ?? null) }),
+      },
     });
   }
 
