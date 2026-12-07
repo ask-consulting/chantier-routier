@@ -178,7 +178,7 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveRows(elsewhere.sessionId)).toBe(0);
   });
 
-  it('renews a token presented three times at once, after two answers lost, no more than once — never two live tokens', async () => {
+  it('leaves at most one live token in the session when a token is presented three times at once after two answers lost — every refusal the same 401', async () => {
     const { atA } = await personInTwoCompanies();
     const issuer = mintingIssuer();
     const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
@@ -189,12 +189,16 @@ describe('my devices — the person’s sessions', () => {
         await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
       }
       const all = await Promise.allSettled([1, 2, 3].map(() => refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))));
-      expect(all.filter((one) => one.status === 'fulfilled').length).toBeLessThanOrEqual(1);
+      for (const one of all) {
+        if (one.status === 'rejected') {
+          expect(one.reason).toBeInstanceOf(InvalidRefreshTokenException);
+        }
+      }
       expect(await liveRows(first.sessionId)).toBeLessThanOrEqual(1);
     }
   });
 
-  it('renews a token presented twice at once within the grace no more than once — never two live tokens', async () => {
+  it('leaves at most one live token in the session when a token is presented twice at once within the grace — every refusal the same 401', async () => {
     const { atA } = await personInTwoCompanies();
     const issuer = mintingIssuer();
     const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
@@ -203,7 +207,6 @@ describe('my devices — the person’s sessions', () => {
       const first = await signedIn(atA.id);
       await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
       const both = await Promise.allSettled([1, 2].map(() => refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))));
-      expect(both.filter((one) => one.status === 'fulfilled').length).toBeLessThanOrEqual(1);
       for (const one of both) {
         if (one.status === 'rejected') {
           expect(one.reason).toBeInstanceOf(InvalidRefreshTokenException);

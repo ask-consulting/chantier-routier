@@ -826,6 +826,18 @@ describe('rotating a session', () => {
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
   });
 
+  it('renews nothing for an account disabled meanwhile, along a chain of several links — and ends its sessions', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
+    await reloaded(first, 2);
+    h.users.rows.set('user-1', anAccount(h, { active: false }));
+    const writes = h.refreshTokens.writes.length;
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.writes).toHaveLength(writes);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
   it('renews nothing for an account disabled meanwhile — and ends its sessions', async () => {
     const first = await signIn();
     await h.refresh.execute(new RefreshSessionCommand(first, null));
