@@ -128,6 +128,32 @@ describe('« À rembourser » (docs/21, step E)', () => {
     expect(await within(dialog).findByText(/déjà enregistré/)).toBeTruthy();
   });
 
+  it('says a paying back found cancelled meanwhile, sent again after a cut — the window stays open', async () => {
+    state.held.add('payroll:manage');
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, DETAIL);
+    api.onPost('/reimbursements').reply(200, { ...DETAIL.reimbursements[0], id: 'r-2', amount: 35_000, cancelledAt: '2026-12-07T11:00:00Z', cancelledByLabel: 'Admin', cancelReason: 'Doublon' });
+    renderWithProviders(<ReimbursementsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }));
+    expect(await within(dialog).findByText(/annulé entre-temps/)).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+  });
+
+  it('offers no day before the earliest one the API takes', async () => {
+    state.held.add('payroll:manage');
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, DETAIL);
+    renderWithProviders(<ReimbursementsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
+    const dialog = await screen.findByRole('dialog');
+    const paidOn = within(dialog).getByLabelText(/Payé le/) as HTMLInputElement;
+    expect(paidOn.min).toBe('2020-01-01');
+    fireEvent.change(paidOn, { target: { value: '2019-12-31' } });
+    expect((within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('offers « sur la paie » only for an account linked to a worker', async () => {
     state.held.add('payroll:manage');
     state.query = `person=${SAMI}`;

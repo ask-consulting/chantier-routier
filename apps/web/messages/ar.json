@@ -2088,7 +2088,8 @@
     },
     "fromPayroll": "الفلوس اللي لازم ترجع",
     "owedFromPayroll": "باقيلو برّا الخلاص: {amount}",
-    "overpaidFromPayroll": "ترجعلو أكثر من اللازم: {amount}"
+    "overpaidFromPayroll": "ترجعلو أكثر من اللازم: {amount}",
+    "cancelledMeanwhile": "الترجيع هذا كان متسجّل، ومن بعد تبطّل في الأثناء: حتى شي ما تخلّص من جديد. القائمة تعاودت تقرا."
   },
   "consumptions": {
     "title": "اللي تستهلك",
