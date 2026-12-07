@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
   endPurchaseOrder,
-  fetchDeliveries,
+  fetchOrderDeliveries,
+  fetchPurchaseOrder,
   fetchPurchaseOrders,
   fetchSupplierOptions,
   issuePurchaseOrder,
@@ -16,9 +17,18 @@ export function usePurchaseOrders(worksiteId: string) {
   return useQuery({ queryKey: purchaseKeys.forWorksite(worksiteId), queryFn: () => fetchPurchaseOrders(worksiteId) });
 }
 
-/** One read for the worksite; each order shows its own. */
-export function useDeliveries(worksiteId: string) {
-  return useQuery({ queryKey: purchaseKeys.deliveries(worksiteId), queryFn: () => fetchDeliveries(worksiteId) });
+/** One order, for its page. */
+export function usePurchaseOrder(orderId: string, enabled = true) {
+  return useQuery({ queryKey: purchaseKeys.one(orderId), queryFn: () => fetchPurchaseOrder(orderId), enabled });
+}
+
+/** What came against one order — asked once the order, and so its worksite, is known. */
+export function useOrderDeliveries(worksiteId: string | undefined, orderId: string) {
+  return useQuery({
+    queryKey: purchaseKeys.deliveries(orderId),
+    queryFn: () => fetchOrderDeliveries(worksiteId!, orderId),
+    enabled: worksiteId !== undefined,
+  });
 }
 
 export function useSupplierOptions() {
@@ -29,23 +39,25 @@ export function useIssuePurchaseOrder(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: ICreatePurchaseOrder) => issuePurchaseOrder(worksiteId, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
 }
 
-export function useEndPurchaseOrder(worksiteId: string) {
+/** Every purchase read is refreshed: the worksite's list, and the order's own page. */
+export function useEndPurchaseOrder() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ending, data }: { id: string; ending: 'cancel' | 'close'; data: ICancelPurchaseOrder }) =>
       endPurchaseOrder(id, ending, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
 }
 
-export function useRecordDelivery(worksiteId: string) {
+/** The order, its list and its deliveries are read again. */
+export function useRecordDelivery() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ orderId, data }: { orderId: string; data: ICreateDelivery }) => recordDelivery(orderId, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.forWorksite(worksiteId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
 }

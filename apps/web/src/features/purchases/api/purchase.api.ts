@@ -13,8 +13,10 @@ import { apiFetch, type Paginated } from '@/shared/api/http-client';
 export const purchaseKeys = {
   all: ['purchase-orders'] as const,
   forWorksite: (worksiteId: string) => [...purchaseKeys.all, 'worksite', worksiteId] as const,
-  /** Under the worksite's orders: a delivery recorded refreshes both at once. */
-  deliveries: (worksiteId: string) => [...purchaseKeys.forWorksite(worksiteId), 'deliveries'] as const,
+  /** One order, read alone — for its page. */
+  one: (orderId: string) => [...purchaseKeys.all, 'one', orderId] as const,
+  /** One order's deliveries, under the order: a delivery recorded refreshes both at once. */
+  deliveries: (orderId: string) => [...purchaseKeys.one(orderId), 'deliveries'] as const,
   /**
    * Under `suppliers`, so a change there refreshes it — but `options`, not
    * `list`: the suppliers feature keys its paginated lists there, another shape.
@@ -53,9 +55,19 @@ export function recordDelivery(orderId: string, data: ICreateDelivery): Promise<
   return apiFetch<IDelivery>(`/purchase-orders/${orderId}/deliveries`, { method: 'POST', data });
 }
 
-/** The worksite's deliveries, latest first (`purchase:read`). */
-export function fetchDeliveries(worksiteId: string): Promise<IDelivery[]> {
-  return apiFetch<IDelivery[]>(`/worksites/${encodeURIComponent(worksiteId)}/deliveries`);
+/** One order, with its lines; prices only with `budget:read` on its worksite. 404 for an unknown one. */
+export function fetchPurchaseOrder(orderId: string): Promise<IPurchaseOrder> {
+  return apiFetch<IPurchaseOrder>(`/purchase-orders/${encodeURIComponent(orderId)}`);
+}
+
+/**
+ * One order's deliveries, latest first (`purchase:read`): `?purchaseOrderId=`
+ * keeps the read to them, not every delivery the worksite has had.
+ */
+export function fetchOrderDeliveries(worksiteId: string, orderId: string): Promise<IDelivery[]> {
+  return apiFetch<IDelivery[]>(
+    `/worksites/${encodeURIComponent(worksiteId)}/deliveries?purchaseOrderId=${encodeURIComponent(orderId)}`,
+  );
 }
 
 /** A link to the photo of a delivery's note, signed for a few minutes. 404 when there is none. */
