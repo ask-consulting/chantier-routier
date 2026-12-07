@@ -1,4 +1,4 @@
-import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert, type IMaterialFigure } from '@chantia/shared';
+import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert, type IMaterialFigure, type IWorksiteFinanceSummary } from '@chantia/shared';
 
 /** The part of a budget spent, in whole percent; none without a budget. */
 export function spentShare(actual: number, budget: number | null): number | null {
@@ -35,4 +35,12 @@ export const FINANCE_GAP_LINKS = {
 /** A material's name: the organization's own label, or the catalog's in the reader's language — never blank. */
 export function materialName(material: Pick<IMaterialFigure, 'label' | 'labels'>, locale: string): string {
   return material.label ?? material.labels[locale] ?? material.labels.fr ?? Object.values(material.labels)[0] ?? '';
+}
+
+const RISK_RANK = { [FinanceAlertKind.OVERRUN]: 0, [FinanceAlertKind.DRIFT]: 1, [FigureAlertKind.LATE]: 2 } as const;
+
+/** The most at risk first (docs/20): an overrun, then a drift, then a delay, then the rest — the most alerts first among equals, then by name. */
+export function byRisk(rows: readonly IWorksiteFinanceSummary[]): IWorksiteFinanceSummary[] {
+  const rank = (row: IWorksiteFinanceSummary) => (row.risk === null ? 3 : RISK_RANK[row.risk]);
+  return [...rows].sort((a, b) => rank(a) - rank(b) || b.alertCount - a.alertCount || a.name.localeCompare(b.name));
 }

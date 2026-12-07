@@ -3,13 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { COST_ERRORS, type ITaskBudgetUpdate } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { fetchFigures, fetchFinances, fetchTaskFinances, putTaskBudget } from './cost.api';
+import { fetchDirection, fetchFigures, fetchFinances, fetchTaskFinances, putTaskBudget } from './cost.api';
 
 export const costKeys = {
   all: ['costs'] as const,
   figures: (worksiteId: string) => [...costKeys.all, 'figures', worksiteId] as const,
   finances: (worksiteId: string) => [...costKeys.all, 'finances', worksiteId] as const,
   taskFinances: (worksiteId: string) => [...costKeys.all, 'finances', worksiteId, 'tasks'] as const,
+  direction: () => [...costKeys.all, 'direction'] as const,
 };
 
 export function useFigures(worksiteId: string) {
@@ -43,4 +44,9 @@ export function useSetTaskBudget(worksiteId: string) {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: costKeys.finances(worksiteId), exact: true }),
   });
+}
+
+/** The direction's view: in memory a minute at most, like every amount. */
+export function useDirection() {
+  return useQuery({ queryKey: costKeys.direction(), queryFn: fetchDirection, gcTime: 60_000 });
 }
