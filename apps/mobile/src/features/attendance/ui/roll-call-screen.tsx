@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
@@ -114,8 +115,10 @@ function Chooser({ accountId }: { accountId: string }) {
         </View>
       ) : null}
       {worksite ? (
-        // Keyed: another worksite or another day starts afresh.
-        <RollCall key={`${worksite.id}:${today}`} accountId={accountId} worksite={worksite} date={today} />
+        <Readable worksiteId={worksite.id}>
+          {/* Keyed: another worksite or another day starts afresh. */}
+          <RollCall key={`${worksite.id}:${today}`} accountId={accountId} worksite={worksite} date={today} />
+        </Readable>
       ) : (
         <Card style={styles.card}>
           <AppText variant="title">Pointage du jour</AppText>
@@ -123,6 +126,23 @@ function Chooser({ accountId }: { accountId: string }) {
         </Card>
       )}
     </Screen>
+  );
+}
+
+/**
+ * The day is read under `timesheet:read` on the worksite — the route's right.
+ * Without it nothing is asked: who marks without reading would only meet a 403.
+ */
+function Readable({ worksiteId, children }: { worksiteId: string; children: ReactNode }) {
+  const { t } = useI18n();
+  const reads = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  return reads ? (
+    <>{children}</>
+  ) : (
+    <Card style={styles.card}>
+      <AppText variant="title">Pointage du jour</AppText>
+      <AppText variant="muted">{t('attendance.notReadable')}</AppText>
+    </Card>
   );
 }
 

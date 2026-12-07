@@ -120,6 +120,12 @@ describe('the roll call, on the API', () => {
     expect(puts()).toEqual([{ url: `${DAY_URL}/workers/w1`, body: { present: true } }]);
   });
 
+  it('asks nothing of one who marks without reading the roll call — the route wants timesheet:read', async () => {
+    await open([Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
+    expect(await screen.findByText('Vous n’avez pas le droit de lire le pointage de ce chantier. Demandez-le au bureau.')).toBeTruthy();
+    expect(api.history.get.some((call) => (call.url ?? '').includes('/attendance/'))).toBe(false);
+  });
+
   it('opens a worker’s month beside the row, without recording anything', async () => {
     api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open();
