@@ -52,8 +52,10 @@ export interface IInitializeWorksitePlan {
  * - Allowed on a worksite with no planning yet: the planning is its lines,
  *   the first phase added starts it. Refused on a completed worksite (409
  *   `worksiteCompleted`).
- * - A label empty once trimmed, or longer than `PLAN_LABEL_MAX`: 400
- *   `form.errors.invalid` on `label`.
+ * - A label empty once trimmed, or longer than `PLAN_LABEL_MAX`: 400 on
+ *   `label`, its code that of the rule broken (`form.errors.label.*`, as
+ *   every validation of the API). `null`, there or on a date: 400 — a change
+ *   never clears.
  *
  * A control goes to a lowest line only. One sent while the line was lowest,
  * arriving once lines were added under it (a phone's offline queue): 409

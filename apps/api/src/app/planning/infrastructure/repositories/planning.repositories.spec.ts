@@ -244,15 +244,14 @@ describe('WorksitePlanRepository', () => {
     await expect(repository.deleteAll('ws')).rejects.toBe(other);
   });
 
-  it('deletes and moves by what the caller can see', async () => {
+  // A line's label and dates change under the worksite's lock: planning-edit-http.int.
+  it('deletes and sets the progress by what the caller can see', async () => {
     await expect(repository.deleteAll('ws')).resolves.toBe('deleted');
-    await repository.updateTask('t', { plannedStart: '2026-01-01', plannedEnd: '2026-01-02' });
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 });
     await repository.updateProgress('t', 60);
 
     expect(worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(worksiteTask.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 't' });
-    expect(worksiteTask.updateMany.mock.calls[1]?.[0]).toEqual({
+    expect(worksiteTask.updateMany.mock.calls[0]?.[0]).toEqual({
       where: { id: 't', contractItems: { none: {} } },
       data: { progress: 60 },
     });

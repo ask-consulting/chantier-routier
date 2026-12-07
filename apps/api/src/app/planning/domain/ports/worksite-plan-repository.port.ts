@@ -20,7 +20,10 @@ export interface NewLine {
  * - `afterNotSibling`: the line to follow is the worksite's, not beside the new one;
  * - `inUse`: the parent, a lowest line, holds something — a line under it would take none of it.
  */
-export type AddedLine = { kind: 'added'; task: IWorksiteTask } | { kind: 'unknown' | 'completed' | 'tooDeep' | 'afterNotSibling' | 'inUse' };
+export type AddedLine =
+  | { kind: 'added'; task: IWorksiteTask }
+  | { kind: 'unknown'; id: string }
+  | { kind: 'completed' | 'tooDeep' | 'afterNotSibling' | 'inUse' };
 
 /** A line's change: its label, its dates — at least one. */
 export interface LineChange {
@@ -51,7 +54,8 @@ export interface WorksitePlanRepositoryPort {
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null>;
   /** Adds a line by hand, under the worksite's lock. */
   addLine(organizationId: string, worksiteId: string, line: NewLine): Promise<AddedLine>;
-  updateTask(id: string, change: LineChange): Promise<void>;
+  /** Under the worksite's lock, as adding a line: `hasChildren` when dates go to a line with lines under it. */
+  updateTask(id: string, change: LineChange): Promise<'done' | 'unknown' | 'completed' | 'hasChildren'>;
   /**
    * Deletes a line and its subtree, with what only describes them — unless a
    * fact is recorded on one (`records`), under the worksite's lock.
