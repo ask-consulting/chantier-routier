@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -12,6 +13,7 @@ import {
   Permission,
 } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import type { RecordedQuantity } from '../application/contract.handlers';
 import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
@@ -144,14 +146,21 @@ export class ContractController {
     summary: 'Record a quantity done on a task’s share of an item',
     description: 'Never changed afterwards. The task’s progress follows from its quantities.',
   })
+  @ApiResponse({ status: 200, description: 'Sent again under its `clientId`: the entry already recorded' })
   @ApiResponse({ status: 400, description: 'A day not done yet, a stretch with one end or in reverse' })
-  record(
+  @ApiResponse({ status: 409, description: '`quantities.errors.clientIdTaken`: the key used for another entry' })
+  async record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
     @Param('id', UuidPipe) shareId: string,
     @Body() dto: RecordQuantityDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<IQuantityEntry> {
-    return this.commandBus.execute(new RecordQuantityCommand(organizationId, shareId, userId, dto));
+    const { entry, replayed } = await this.commandBus.execute<RecordQuantityCommand, RecordedQuantity>(new RecordQuantityCommand(organizationId, shareId, userId, dto));
+    if (replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return entry;
   }
 
   @Get('worksites/:worksiteId/linear-view')

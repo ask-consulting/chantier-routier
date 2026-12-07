@@ -174,6 +174,11 @@ export class RecordQuantityDto implements IRecordQuantity {
   @PlainText({ max: 2000, multiline: true })
   @IsOptional()
   note?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The entry’s key, made on the phone: sent again, the same entry comes back (200)' })
+  @IsUuid()
+  @IsOptional()
+  clientId?: string;
 }
 
 /** The entry as it should have been — 0 cancels it — and why. */

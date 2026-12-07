@@ -1,4 +1,5 @@
 import { ICorrectQuantity, IRecordQuantity, latestEntryDay, PK_MAX_METRES } from '@chantia/shared';
+import { digestOf } from '@shared/digest/request-digest';
 import { InvalidQuantityEntryException } from './contract.exceptions';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -104,4 +105,13 @@ function dayAndStretch(
     throw new InvalidQuantityEntryException('pkEndM', 'form.errors.pkOrder', 'The stretch ends after it starts');
   }
   return { doneOn: data.doneOn, pkStartM: start, pkEndM: end };
+}
+
+/**
+ * What a queued entry's request said, as sent — the share of the URL with
+ * it: the same key sent again on another share, or with another body, is
+ * another request (409), never the first entry given back.
+ */
+export function quantityDigest(shareId: string, data: IRecordQuantity): string {
+  return digestOf({ shareId, doneOn: data.doneOn, quantity: data.quantity, pkStartM: data.pkStartM ?? null, pkEndM: data.pkEndM ?? null, note: data.note ?? null });
 }

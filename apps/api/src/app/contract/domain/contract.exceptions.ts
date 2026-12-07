@@ -1,3 +1,4 @@
+import { QUANTITY_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** A number, a label or a unit that is empty once its spaces are gone. */
@@ -170,5 +171,15 @@ export class ShareRemovedException extends DomainException {
   constructor() {
     const message = 'This item was taken off the task meanwhile: reload it';
     super(message, [{ field: 'quantity', code: 'form.errors.shareRemoved', message }]);
+  }
+}
+
+/** 409: the entry's key, taken by another request — another author, another share, or another body. Nothing of that entry is said. */
+export class QuantityClientIdTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This key was used for another entry';
+    super(message, [{ field: 'clientId', code: QUANTITY_ERRORS.clientIdTaken, message }]);
   }
 }
