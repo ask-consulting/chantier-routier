@@ -26,6 +26,8 @@ import { usePermission } from '@/features/auth';
 import { usePlan, useUpdateProgress } from '../api/my-worksites.queries';
 import { currentPhaseIndex, entryLines, HEALTH_TONE, span } from '../model/my-worksites';
 import { TaskTeam } from './task-team';
+import { DoneBox } from './done-box';
+import { DONE_READY, lineMode } from '../model/done';
 
 type Tab = 'overview' | 'progress' | 'tasks';
 
@@ -196,7 +198,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
             onChange={(event) => setPhaseIndex(Number(event.target.value))}
           />
         </div>
-        <p className="text-sm text-fg-muted">{t('progressHint')}</p>
+        <p className="text-sm text-fg-muted">{t(DONE_READY ? 'done.hint' : 'progressHint')}</p>
       </div>
       {update.isError && (
         <Alert tone="danger">
@@ -218,10 +220,11 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
             </div>
             {lines.map((line) => {
               const value = draft[line.id] ?? line.progress;
+              const mode = lineMode(line, DONE_READY);
               // Linked to the contract: its progress is its quantities', entered elsewhere.
-              const measured = line.progressFromQuantities === true;
+              const measured = mode === 'measured';
               // A control goes to 100 % by a check accepted on the site, never by hand (docs/02 §6).
-              const byCheck = line.isControl;
+              const byCheck = mode === 'control';
               return (
                 <div key={line.id} className="flex flex-col gap-1 border-t border-border pt-3">
                   <div className="flex justify-between gap-3 text-sm">
@@ -235,7 +238,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     </label>
                     <span className="tabular-nums">{value} %</span>
                   </div>
-                  {measured && <p className="text-xs text-fg-muted">{t('progressFromQuantities')}</p>}
+                  {measured && !DONE_READY && <p className="text-xs text-fg-muted">{t('progressFromQuantities')}</p>}
                   {byCheck && <p className="text-xs text-fg-muted">{t('progressByCheck')}</p>}
                   {byCheck && line.lastCheck && (
                     <p className="text-xs">
@@ -246,6 +249,9 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                       {line.lastCheck.comment && <span className="text-fg-muted"> — {line.lastCheck.comment}</span>}
                     </p>
                   )}
+                  {mode !== 'slider' && mode !== 'control' && DONE_READY ? (
+                    <DoneBox line={line} worksiteId={worksite.id} mode={mode} busy={plan.isFetching} />
+                  ) : (
                   <input
                     id={`progress-${line.id}`}
                     type="range"
@@ -264,6 +270,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     onBlur={() => save(line)}
                     className="h-6 w-full accent-primary disabled:opacity-60"
                   />
+                  )}
                 </div>
               );
             })}

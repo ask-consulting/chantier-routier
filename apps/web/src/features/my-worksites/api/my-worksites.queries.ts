@@ -20,6 +20,9 @@ import {
   fetchProfiles,
   setMembers,
   updateTaskProgress,
+  markTaskDone,
+  reopenTask,
+  fetchCompletions,
 } from './my-worksites.api';
 import { equipmentKeys } from '@/features/equipment';
 import { planKey } from '@/features/planning';
@@ -79,6 +82,35 @@ export function useUpdateProgress() {
       ]),
   });
 }
+
+/**
+ * The box « faite » (docs/27). Whatever the answer, the worksite and its plan
+ * are read again — marked, to show the sums; refused, to start from what is
+ * there — and the line's history with them.
+ */
+export function useMarkDone() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, clientId, basedOn }: { taskId: string; clientId: string; basedOn: string | null }) => markTaskDone(taskId, { clientId, basedOn }),
+    onSettled: () => readAgain(queryClient),
+  });
+}
+
+/** Reopened with a reason, against the latest event read: online only. */
+export function useReopenTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, reason, basedOn }: { taskId: string; reason: string; basedOn: string | null }) => reopenTask(taskId, { reason, basedOn }),
+    onSettled: () => readAgain(queryClient),
+  });
+}
+
+/** A line's history, read when asked for. */
+export const useCompletions = (taskId: string, enabled: boolean) =>
+  useQuery({ queryKey: [...PLANNING, 'completions', taskId], queryFn: () => fetchCompletions(taskId), enabled });
+
+const readAgain = (queryClient: ReturnType<typeof useQueryClient>) =>
+  Promise.all([queryClient.invalidateQueries({ queryKey: ROOT }), queryClient.invalidateQueries({ queryKey: PLANNING })]);
 
 export function useSetMembers(worksiteId: string) {
   const queryClient = useQueryClient();
