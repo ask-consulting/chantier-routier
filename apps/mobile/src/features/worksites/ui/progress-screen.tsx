@@ -158,7 +158,11 @@ function Line({
       ) : DONE_READY && line.progressBy === 'done' ? (
         <DoneBox worksiteId={worksiteId} line={line} />
       ) : DONE_READY && line.progressBy === 'requalify' ? (
-        <AppText variant="small">{t('progress.requalify')}</AppText>
+        // Requalified by marking it done, or by quantities on the web (docs/27, « La reprise »).
+        <>
+          <AppText variant="small">{t('progress.requalify')}</AppText>
+          <DoneBox worksiteId={worksiteId} line={line} />
+        </>
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
         <AppText variant="small">{t('progress.fromCheck')}</AppText>

@@ -103,13 +103,13 @@ describe('the box « faite » (docs/27)', () => {
     api.onPost(DONE_URL).reply(201);
     await open();
     await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
-    expect(screen.getByText(`Marquer « ${isolated('Installation de chantier')} » comme faite ? Seul un conducteur pourra la rouvrir.`)).toBeTruthy();
+    expect(screen.getByText(`Confirmer que ${isolated('Installation de chantier')} est faite ? Pour revenir en arrière, il faudra demander à votre supérieur.`)).toBeTruthy();
     expect(marks()).toEqual([]);
     await fireEvent.press(screen.getByLabelText('Marquer faite : Installation de chantier'));
     await waitFor(() => expect(marks()).toEqual([{ clientId: '00000000-0000-4000-8000-000000000001', basedOn: 'ev-1' }]));
     expect(await screen.findByText(`Faite le lundi 7 décembre 2026 par ${isolated('Amel B.')}`)).toBeTruthy();
     // Done: nothing to mark again, and never unmarked here.
-    expect(screen.queryByText('Marquer faite')).toBeNull();
+    expect(screen.queryByLabelText('Marquer faite : Installation de chantier')).toBeNull();
   });
 
   it('sends nothing when the person says « pas maintenant »', async () => {
@@ -121,6 +121,16 @@ describe('the box « faite » (docs/27)', () => {
     expect(marks()).toEqual([]);
   });
 
+  it('requalifies a percentage entered before by marking it done (docs/27, « La reprise »), its old value read only', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPost(`${BASE}/worksite-tasks/reprise/done`).reply(201);
+    await open();
+    expect(await screen.findByText(/Pourcentage saisi avant/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Signalisation'));
+    await fireEvent.press(screen.getByLabelText('Marquer faite : Signalisation'));
+    await waitFor(() => expect(api.history.post.filter((call) => call.url?.endsWith('/worksite-tasks/reprise/done')).map((call) => JSON.parse(call.data))).toEqual([{ clientId: expect.any(String), basedOn: null }]));
+  });
+
   it('offers no percentage to enter any more: a requalified one is read only, a measured one comes from its quantities', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     await open();
@@ -129,7 +139,8 @@ describe('the box « faite » (docs/27)', () => {
     expect(screen.queryByText('Terminée')).toBeNull();
     expect(screen.getByText(/Pourcentage saisi avant/)).toBeTruthy();
     expect(screen.getByText(/calculé à partir des quantités/)).toBeTruthy();
-    expect(screen.getAllByText('Marquer faite')).toHaveLength(1);
+    // The box for the one to mark and the one to requalify; none for the measured one.
+    expect(screen.getAllByText('Marquer faite')).toHaveLength(2);
   });
 
   it('keeps a mark made offline, says it waits, and sends it once online', async () => {
