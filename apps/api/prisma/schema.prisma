@@ -1076,6 +1076,7 @@ model WorksiteTask {
   @@index([organizationId, completedAt], map: "ix_worksite_tasks_organization_id_completed_at")
   @@map("worksite_tasks")
   @@schema("public")
+  consumptions MaterialConsumption[]
 }
 
 /// A named set of permissions — « Chef de projet », « Secrétaire » — that the
@@ -1361,6 +1362,7 @@ model CatalogMaterial {
   @@index([categoryId], map: "ix_catalog_materials_category_id")
   @@map("catalog_materials")
   @@schema("public")
+  consumptions MaterialConsumption[]
 }
 
 /// A category's label in one language — see `EquipmentCategoryTranslation`.
@@ -1406,6 +1408,9 @@ model Material {
   taskNeeds  TaskMaterial[]
   orderLines PurchaseOrderLine[]
 
+  consumptions MaterialConsumption[]
+
+  @@unique([id, organizationId], map: "uq_materials_id_organization_id")
   /// Partial in the database — `WHERE deleted_at IS NULL`, on `lower(label)`:
   /// two live materials of one organization never share a name.
   @@index([organizationId], map: "ix_materials_organization_id")
@@ -1417,6 +1422,44 @@ model Material {
 /// material's unit, and an expected price per unit. The material is either
 /// one of the catalog or one of the organization's own — exactly one of the
 /// two, checked by the database (`ck_task_materials_one_material`).
+/// What a site used of a material, task by task (docs/25): never a price.
+/// Frozen by `tg_material_consumptions_frozen`: only cancelled, once.
+model MaterialConsumption {
+  id                String    @id(map: "pk_material_consumptions") @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  worksiteId        String    @map("worksite_id") @db.Uuid
+  taskId            String    @map("task_id") @db.Uuid
+  catalogMaterialId String?   @map("catalog_material_id") @db.Uuid
+  materialId        String?   @map("material_id") @db.Uuid
+  quantity          Decimal   @db.Decimal(14, 3)
+  usedOn            DateTime  @map("used_on") @db.Date
+  clientId          String    @map("client_id") @db.Uuid
+  requestDigest     String    @map("request_digest")
+  recordedById      String    @map("recorded_by_id") @db.Uuid
+  recordedByLabel   String    @map("recorded_by_label")
+  recordedAt        DateTime  @default(now()) @map("recorded_at")
+  cancelledAt       DateTime? @map("cancelled_at")
+  cancelledById     String?   @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel  String?   @map("cancelled_by_label")
+  replacedById      String?   @map("replaced_by_id") @db.Uuid
+
+  task            WorksiteTask         @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_material_consumptions_worksite_tasks")
+  catalogMaterial CatalogMaterial?     @relation(fields: [catalogMaterialId], references: [id], onDelete: Restrict, map: "fk_material_consumptions_catalog_materials")
+  material        Material?            @relation(fields: [materialId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_material_consumptions_materials")
+  replacedBy      MaterialConsumption? @relation("ConsumptionReplacement", fields: [replacedById, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_material_consumptions_replaced_by")
+  replaces        MaterialConsumption? @relation("ConsumptionReplacement")
+
+  @@unique([organizationId, clientId], map: "uq_material_consumptions_organization_id_client_id")
+  @@unique([id, organizationId], map: "uq_material_consumptions_id_organization_id")
+  @@unique([replacedById, organizationId], map: "uq_material_consumptions_replaced_by_id_organization_id")
+  @@index([worksiteId, usedOn], map: "ix_material_consumptions_worksite_id_used_on")
+  @@index([taskId], map: "ix_material_consumptions_task_id")
+  @@index([catalogMaterialId], map: "ix_material_consumptions_catalog_material_id")
+  @@index([materialId], map: "ix_material_consumptions_material_id")
+  @@map("material_consumptions")
+  @@schema("public")
+}
+
 model TaskMaterial {
   id                String   @id(map: "pk_task_materials") @default(uuid()) @db.Uuid
   organizationId    String   @map("organization_id") @db.Uuid

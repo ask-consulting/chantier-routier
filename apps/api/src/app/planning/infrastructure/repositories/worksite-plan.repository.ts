@@ -35,6 +35,8 @@ const USES = {
   contractItems: true,
   controlChecks: true,
   paidLumpSums: true,
+  // What the task used of the materials (docs/25): a record, cancelled or not.
+  consumptions: true,
 } as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
@@ -190,8 +192,9 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         if (constraint.includes('fk_payroll_month_lump_sums_worksite_tasks')) {
           return 'paid';
         }
-        // A day's history names one of its lines, before or after a move (docs/22).
-        if (constraint.includes('fk_timesheet_corrections_')) {
+        // A day's history names one of its lines, before or after a move (docs/22);
+        // what a task used of the materials holds it too (docs/25).
+        if (constraint.includes('fk_timesheet_corrections_') || constraint.includes('fk_material_consumptions_')) {
           return 'records';
         }
         // A key none of the above knows: a record holds the planning all the same — never a 500, and said by its name.
@@ -349,6 +352,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           tx.controlCheck.count({ where: { taskId: ids } }),
           tx.payrollMonthLumpSum.count({ where: { taskId: ids } }),
           tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
+          tx.materialConsumption.count({ where: { taskId: ids } }),
           // A day's history names its line, before and after a move, with no key to keep it: counted, never left naming nothing.
           tx.timesheetCorrection.count({ where: { OR: [{ taskId: ids }, { previousTaskId: ids }] } }),
         ]);
