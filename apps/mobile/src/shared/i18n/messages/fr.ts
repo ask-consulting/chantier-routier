@@ -58,11 +58,12 @@ export const fr = {
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
     someWorksite: 'Chantier',
-    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage' },
+    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage', consumption: 'Consommation' },
     detail: {
       expense: '{type}, {day}',
       expenseLabelled: '{type} « {label} », {day}',
       quantity: '{task} : {quantity} {unit}, {day}',
+      consumption: '{material}, {quantity} {unit}, {task}, {day}',
       reception: { one: 'Commande {order}, {supplier} : {count} ligne', other: 'Commande {order}, {supplier} : {count} lignes' },
       note: { one: '{kind}, {day} — {count} photo', other: '{kind}, {day} — {count} photos' },
       noteBare: '{kind}, {day}',
@@ -243,6 +244,19 @@ export const fr = {
       failed: 'Pas de réponse : réessayez une fois en ligne. Le contrôle ne sera pas enregistré deux fois.',
     },
   },
+  consumptions: {
+    errors: {
+      notYours: 'Cette tâche n’existe plus, ou vous n’y avez plus accès.',
+      taskHasChildren: 'Cette ligne a maintenant des lignes en dessous : saisissez sur l’une d’elles.',
+      worksiteCompleted: 'Ce chantier est terminé : il ne prend plus de saisie.',
+      materialUnknown: 'Cette matière n’existe plus, ou elle a été archivée.',
+      usedOnOutOfRange: 'Ce jour est hors de la période permise : aujourd’hui ou les 7 jours passés.',
+      alreadyCancelled: 'Cette saisie a déjà été corrigée ou annulée.',
+      clientIdTaken: 'Une autre saisie porte déjà cette clé : celle-ci n’a pas été enregistrée.',
+      invalid: 'Cette saisie a été refusée.',
+    },
+  },
+  units: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'l', bag: 'sacs', piece: 'pièces' },
   quantities: {
     enter: 'Saisir une quantité',
     notAllowed: 'Vous ne saisissez pas les quantités de ce chantier.',

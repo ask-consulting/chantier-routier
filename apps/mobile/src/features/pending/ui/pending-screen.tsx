@@ -32,8 +32,10 @@ function detailOf(row: PendingRow, t: T, locale: 'fr' | 'ar', shown: boolean): s
               ? formatDay(String(value), locale)
               : name === 'presence'
                 ? t(`pending.presence.${String(value)}`)
-                : value;
-    values[name] = shown && typeof said === 'string' && ['label', 'task', 'supplier', 'order', 'worker'].includes(name) ? isolated(said) : said;
+                : name === 'unit'
+                  ? t(`units.${String(value)}`)
+                  : value;
+    values[name] = shown && typeof said === 'string' && ['label', 'task', 'supplier', 'order', 'worker', 'material'].includes(name) ? isolated(said) : said;
   }
   return t(row.detail.key, values);
 }
