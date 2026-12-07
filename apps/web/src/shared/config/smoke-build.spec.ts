@@ -44,9 +44,9 @@ describe('a switch still closed', () => {
   const SRC = join(__dirname, '../..');
 
   it('reads ALL_READY, so that the smoke build opens it', () => {
-    // `export const X_READY = false as boolean;` would stay closed in the smoke build, untested.
+    // `const X_READY = false as boolean;`, exported or not, would stay closed in the smoke build, untested.
     const closed = sources(SRC).flatMap((path) =>
-      [...readFileSync(path, 'utf8').matchAll(/export const (\w+_READY)\b[^=]*=\s*([^;]+);/g)]
+      [...readFileSync(path, 'utf8').matchAll(/(?:export )?const (\w+_READY)\b[^=]*=\s*([^;]+);/g)]
         .filter(([, name, value]) => name !== 'ALL_READY' && !/^true\b/.test(value.trim()) && !/^ALL_READY \|\|/.test(value.trim()))
         .map(([, name]) => `${relative(SRC, path)}: ${name}`),
     );
