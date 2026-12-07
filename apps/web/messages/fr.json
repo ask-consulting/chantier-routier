@@ -2086,5 +2086,28 @@
       "alreadyCancelled": "Ce remboursement est déjà annulé : la liste a été relue.",
       "reason": "Un motif de 1 à {max} caractères."
     }
+  },
+  "consumptions": {
+    "title": "Consommé",
+    "from": "Du",
+    "to": "Au",
+    "task": "Tâche",
+    "allTasks": "Toutes les tâches",
+    "totals": "Total sur la période",
+    "totalLine": "{name} : {quantity}",
+    "usedOn": "Date",
+    "material": "Matière",
+    "quantity": "Quantité",
+    "recordedBy": "Saisi par",
+    "cancelledBy": "Annulé par {name} le {date}",
+    "replacedBy": "Corrigé par {name} le {date}",
+    "loadError": "Les consommations n’ont pas pu être lues. Réessayez.",
+    "emptyTitle": "Rien de consommé sur la période",
+    "emptyDescription": "Le chef de chantier saisit les matériaux utilisés depuis le téléphone, tâche par tâche.",
+    "period": {
+      "order": "La date de début vient après celle de fin.",
+      "future": "La période ne peut pas finir dans le futur.",
+      "tooLong": "Une période de {max} jours au plus."
+    }
   }
 }

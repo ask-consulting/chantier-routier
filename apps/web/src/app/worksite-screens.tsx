@@ -7,6 +7,7 @@ import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
+import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
@@ -159,9 +160,22 @@ export function MaterialsScreen() {
               />
             </CardBody>
           </Card>
+          {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
+          {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
         </Section>
       )}
     </CurrentWorksite>
+  );
+}
+
+function UsedMaterials({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return (
+    <Card>
+      <CardBody>
+        <WorksiteConsumptions worksiteId={worksiteId} tasks={plan.data?.tasks ?? []} />
+      </CardBody>
+    </Card>
   );
 }
 
