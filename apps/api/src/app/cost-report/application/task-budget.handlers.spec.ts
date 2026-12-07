@@ -34,6 +34,13 @@ describe('entering a task’s budget', () => {
     expect(finances.saveBudget).not.toHaveBeenCalled();
   });
 
+  it('takes off the budget a line with children held before them — every post empty — and that only', async () => {
+    const { figures, finances } = ports('w', 'done', true);
+    const none = Object.fromEntries(Object.keys(posts).map((post) => [post, null])) as typeof posts;
+    await new SetTaskBudgetHandler(figures, finances).execute(new SetTaskBudgetCommand('t', none, 2, caller())).catch(() => undefined);
+    expect(finances.saveBudget).toHaveBeenCalledWith('o', 't', none, 2, 'u');
+  });
+
   it('says 409 when the version read is no longer the budget’s', async () => {
     const { figures, finances } = ports('w', 'changed');
     await expect(new SetTaskBudgetHandler(figures, finances).execute(new SetTaskBudgetCommand('t', posts, 3, caller()))).rejects.toBeInstanceOf(BudgetChangedException);
