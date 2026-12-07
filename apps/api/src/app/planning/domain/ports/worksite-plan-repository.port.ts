@@ -49,7 +49,7 @@ export interface WorksitePlanRepositoryPort {
    * Deletes every line — unless the contract's items are linked to some, or
    * expenses are booked on some: what holds it then, and nothing is deleted.
    */
-  deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses' | 'paid'>;
+  deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses' | 'paid' | 'records'>;
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null>;
   /** Adds a line by hand, under the worksite's lock. */

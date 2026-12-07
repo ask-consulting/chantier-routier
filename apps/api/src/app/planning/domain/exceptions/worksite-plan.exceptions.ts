@@ -51,6 +51,16 @@ export class PlanPaidException extends DomainException {
   }
 }
 
+/** 409: a day's history names one of its lines (`timesheet_corrections`, kept by its key): never left naming nothing. */
+export class PlanHasRecordsException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'A day’s history names a line of this planning';
+    super(message, [{ field: 'worksiteId', code: PLAN_EDIT_ERRORS.planHasRecords, message }]);
+  }
+}
+
 /** Starting over is deliberate: the planning has to be deleted first. */
 export class WorksitePlanExistsException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
