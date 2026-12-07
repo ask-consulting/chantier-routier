@@ -8,6 +8,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { files } from '@/test/file-system';
 import { picked, resetMocks, router } from '@/test/mocks';
+import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
@@ -361,6 +362,30 @@ describe('a control, checked on the site', () => {
     const keys = checks().map((check) => check.clientId);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('cuts a photo going up when the account is being left — the check does not leave after it', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    let answer: (value: [number, object]) => void = () => undefined;
+    api.onPost(FILES_URL).reply(() => new Promise((resolve) => (answer = resolve)));
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(uploads()).toHaveLength(1));
+    const signal = uploads()[0]!.signal as AbortSignal | undefined;
+    expect(signal?.aborted).toBe(false);
+    try {
+      await act(async () => {
+        stopWrites();
+        answer([201, { id: '11111111-1111-4111-8111-111111111111' }]);
+      });
+      // The request itself is cut, not only what follows it.
+      expect(signal?.aborted).toBe(true);
+      expect(checks()).toEqual([]);
+    } finally {
+      resumeWrites();
+    }
   });
 
   it('holds a check whose photo left the phone — never sent without its proof — until the person gives it up', async () => {

@@ -1,5 +1,6 @@
-import type { ICreateDelivery, IDelivery, IPurchaseOrder, IStoredFile } from '@chantia/shared';
+import type { ICreateDelivery, IDelivery, IPurchaseOrder } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import type { ReceivableOrder } from './model/delivery';
 
@@ -39,11 +40,7 @@ export async function fetchRecentDeliveries(worksiteId: string): Promise<IDelive
 
 /** The photo of the supplier's note, sent to the worksite before the delivery that points at it. */
 export async function uploadNotePhoto(worksiteId: string, photo: PreparedPhoto, signal?: AbortSignal): Promise<string> {
-  const form = new FormData();
-  // The kind first: the API reads it before the file.
-  form.append('kind', 'delivery_note');
-  form.append('file', { uri: photo.uri, name: photo.name, type: 'image/jpeg' } as unknown as Blob);
-  return (await apiClient.post<IStoredFile>(`/worksites/${worksiteId}/files`, form, { signal })).data.id;
+  return uploadWorksitePhoto(worksiteId, 'delivery_note', photo, signal);
 }
 
 export async function recordDelivery(orderId: string, delivery: ICreateDelivery, signal?: AbortSignal): Promise<IDelivery> {
