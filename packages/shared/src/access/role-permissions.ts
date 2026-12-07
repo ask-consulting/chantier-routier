@@ -33,6 +33,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.CONTRACT_READ,
     Permission.CONTRACT_MANAGE,
     Permission.QUANTITY_RECORD,
+    // What each task used of the materials, day by day (docs/25).
+    Permission.CONSUMPTION_RECORD,
     Permission.QUANTITY_CORRECT,
     // Draws the statements up; signing them is the client's side.
     Permission.MEASUREMENT_READ,
@@ -82,6 +84,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.CONTRACT_READ,
     // What was built today, and between which PK: the site's own measure.
     Permission.QUANTITY_RECORD,
+    // What each task used of the materials, day by day (docs/25).
+    Permission.CONSUMPTION_RECORD,
     // Which machines exist — not what they cost: money stays behind budget:read.
     Permission.EQUIPMENT_READ,
     // What the task needs, to receive it on site.

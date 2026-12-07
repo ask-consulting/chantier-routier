@@ -57,6 +57,11 @@ describe('client permissions', () => {
     expect(roleHasPermission(UserRole.WORKER, Permission.CONTRACT_READ)).toBe(false);
     expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_RECORD)).toBe(true);
     expect(roleHasPermission(UserRole.WORKER, Permission.QUANTITY_RECORD)).toBe(false);
+    // What a task used: the foreman, the site manager, the admin — not a worker (docs/25 §3).
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.ADMIN, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.CONSUMPTION_RECORD)).toBe(false);
     // Correcting what was recorded is the site manager's, as for the roll call.
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.QUANTITY_CORRECT)).toBe(true);
     expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_CORRECT)).toBe(false);
