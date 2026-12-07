@@ -19,7 +19,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 
 - **La matière** vient du catalogue commun ou de celles de l'entreprise (`materialId`). Le téléphone propose d'abord celles **prévues sur la tâche** (`task_materials`), puis les autres, sous `material:read`. Une matière **non prévue** sur la tâche est acceptée si elle est du catalogue commun, ou à l'entreprise et **non archivée** (tech lead).
 - **L'unité** est toujours celle de la matière, et n'est jamais saisie. Il n'y a pas de conversion, comme pour la surconsommation (docs/20 §183).
-- **La quantité** est un nombre strictement positif, avec trois décimales au plus. La borne haute est à fixer par le back (`CONSUMPTION_QUANTITY_MAX`, dans `shared`).
+- **La quantité** est un nombre strictement positif, avec trois décimales au plus. Au plus `CONSUMPTION_QUANTITY_MAX = 1_000_000` (`shared`, back).
 - **Le jour** est aujourd'hui, ou l'un des 7 jours passés au plus, comme la durée de vie d'une saisie hors réseau. Jamais un jour à venir.
 - **Aucun prix, aucun montant** : ni dans la saisie, ni dans la réponse, ni sur le téléphone. Le coût viendra plus tard, côté web, sous `budget:read`, à partir des prix des besoins ou des achats.
 
@@ -41,7 +41,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 | Route | Droit | Rôle |
 | --- | --- | --- |
 | `POST /worksites/:id/material-consumptions` | `consumption:record` sur le chantier | Enregistre une consommation. **Idempotente par `clientId`** (UUID du téléphone) : un renvoi après une coupure ne double rien et rend la même ligne. |
-| `GET /worksites/:id/material-consumptions?from=&to=` | `worksite:read` | Les consommations du chantier sur une période (31 jours au plus), les plus récentes d'abord, annulées comprises et marquées comme telles. |
+| `GET /worksites/:id/material-consumptions?from=&to=&taskId=` | `worksite:read` | Les consommations du chantier sur une période (31 jours au plus), d'une seule tâche avec `taskId` (facultatif), les plus récentes d'abord, annulées comprises et marquées comme telles. |
 | `POST /material-consumptions/:id/cancel` | `consumption:record` sur le chantier | Annule une consommation (§5). |
 | `POST /material-consumptions/:id/replace` | `consumption:record` sur le chantier | Corrige : annule l'ancienne et crée la nouvelle **dans une seule transaction**, liées par `replacedById`. Corps : `IRecordConsumption`, idempotent par son `clientId`. |
 
@@ -77,12 +77,13 @@ interface IMaterialConsumption {
 | Code | Quand |
 | --- | --- |
 | `notYours` (403/404) | Chantier ou tâche hors de portée. Même texte que les autres files : « Cette tâche n'existe plus, ou vous n'y avez plus accès. » |
-| `taskHasChildren` (409) | La ligne est devenue parent (comme #332). |
-| `worksiteCompleted` (409) | Chantier terminé. |
+| `taskHasChildren` (409) | La ligne est devenue parent (comme #332). Même chaîne que `PLAN_EDIT_ERRORS`. |
+| `worksiteCompleted` (409) | Chantier terminé. Même chaîne que `PLAN_EDIT_ERRORS`. |
 | `materialUnknown` (400) | Matière inconnue, ou matière de l'entreprise archivée. |
-| `usedOnOutOfRange` (400) | Jour à venir, ou plus de 7 jours en arrière. |
-| `quantityInvalid` (400) | Hors bornes. |
-| `alreadyCancelled` (409) | Annulation ou correction d'une ligne déjà annulée ou remplacée. Pour une annulation, le téléphone la tient pour réussie ; pour une correction, c'est un refus en mots (« Cette saisie a déjà été corrigée ou annulée »). |
+| `usedOnOutOfRange` (400) | Jour à venir, ou plus de 7 jours en arrière ; et aussi pour **annuler ou remplacer** une ligne dont le jour a plus de 7 jours. |
+| `alreadyCancelled` (409) | Annulation ou correction d'une ligne déjà annulée ou remplacée. Pour une annulation, le téléphone la tient pour réussie ; pour un `replace`, ce **n'est pas** une réussite : refus en mots (« Cette saisie a déjà été corrigée ou annulée »). |
+
+Une quantité hors bornes (≤ 0, plus de 3 décimales, au-delà du plafond) est refusée par le DTO, champ `quantity` (`form.errors.quantity.*`), sans code propre ; le téléphone l'empêche déjà à la saisie.
 
 ## 5. Corriger, annuler
 
@@ -91,7 +92,7 @@ interface IMaterialConsumption {
 - **Annuler** : `cancelledAt` et `cancelledBy` sont posés : **qui annule et quand** reste tracé (tech lead). La ligne reste visible, barrée, dans la liste, et sort des totaux. Pas de motif obligatoire.
 - **Corriger** (mauvaise quantité, mauvaise tâche) : **une seule route, `replace`, atomique** (tech lead). « Corriger » rouvre la saisie pré-remplie ; l'envoi est **une seule écriture** dans la file. L'ancienne ligne n'est jamais annulée sans que la nouvelle existe, ni l'inverse. Les deux sont liées par `replacedById`.
 - **Qui** : toute personne qui a `consumption:record` sur le chantier, pas seulement l'auteur. Un chef remplacé doit pouvoir corriger son prédécesseur.
-- **Jusqu'à quand** : 7 jours après `usedOn`, comme la saisie. Au-delà, la correction se fait sur le web par qui a `budget:read` (plus tard, hors de cette note).
+- **Jusqu’à quand** : 7 jours après `usedOn`, comme la saisie ; au-delà, `usedOnOutOfRange` (back). Au-delà, la correction se fait sur le web par qui a `budget:read` (plus tard, hors de cette note).
 - **Un chantier terminé** : plus rien ne s'annule (`worksiteCompleted`).
 - **La suppression d'une ligne du planning** : une consommation est un **fait enregistré**. Elle bloque la suppression (`taskHasRecords`, docs/22), et le test sentinelle de la #351 le verra par sa clé étrangère.
 
@@ -136,3 +137,4 @@ Une fois les consommations écrites, le bloc `materials` des grandeurs (docs/20)
 3. **Une matière non prévue sur la tâche est acceptée** si elle est du catalogue commun, ou à l'entreprise et non archivée. C'est justement ce qu'on veut voir : un oubli du planning, ou une perte.
 4. **Pas de motif d'annulation obligatoire**, mais une trace de qui annule et quand.
 5. **Ordre** : le code mobile attend le contrat du back ; la migration passe après les clés composites et E1.
+6. **Précisions du back** (relecture de la #354) : plafond `CONSUMPTION_QUANTITY_MAX = 1_000_000`, refus de quantité par le DTO ; `taskHasChildren` et `worksiteCompleted` reprennent les chaînes de `PLAN_EDIT_ERRORS` ; `usedOnOutOfRange` aussi pour annuler ou remplacer au-delà de 7 jours ; `alreadyCancelled` sur un `replace` n'est pas une réussite ; filtre `?taskId=` sur le `GET`.
