@@ -1,0 +1,164 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { COST_ERRORS, CostPost, Permission, type CostPost as Post, type ITaskFinance } from '@chantia/shared';
+import { Alert, Badge, Button, Dialog, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
+import { ApiError } from '@/shared/api/http-client';
+import { formatAmount } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { useSetTaskBudget, useTaskFinances } from '../api/cost.queries';
+import { budgetField, COST_POSTS_IN_ORDER, depthOf, isLowest, parseBudgetAmount } from '../model/budget-entry';
+import { spentShare } from '../model/cost-view';
+
+/**
+ * Budget against actual, line by line of the plan (docs/20, screen 2): for one
+ * with `budget:read` on the worksite — read here; a budget is entered on a
+ * lowest line only, by one with `budget:manage` there. A task's materials show
+ * their budget alone: their cost is the worksite's (question 4), so they stay
+ * out of a task's budget, variance and forecast.
+ */
+export function TaskBudgets({ worksiteId }: { worksiteId: string }) {
+  const reads = usePermission(Permission.BUDGET_READ, worksiteId);
+  return reads ? <Lines worksiteId={worksiteId} /> : null;
+}
+
+function Lines({ worksiteId }: { worksiteId: string }) {
+  const t = useTranslations('taskBudgets');
+  const locale = useLocale() as Locale;
+  const manages = usePermission(Permission.BUDGET_MANAGE, worksiteId);
+  const lines = useTaskFinances(worksiteId);
+  const [editing, setEditing] = useState<ITaskFinance | null>(null);
+  const [changed, setChanged] = useState(false);
+  const money = (value: number | null) => formatAmount(value, locale);
+
+  if (lines.isPending) {
+    return <Skeleton className="h-40" />;
+  }
+  if (lines.isError) {
+    return <Alert tone="danger">{t('loadError')}</Alert>;
+  }
+  const rows = lines.data;
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="font-semibold">{t('title')}</h3>
+      <p className="text-sm text-fg-muted">{t('materialsNote')}</p>
+      {changed && <Alert tone="info">{t('budgetChanged')}</Alert>}
+      <Table>
+        <THead>
+          <tr>
+            <TH>{t('task')}</TH>
+            <TH numeric>{t('progress')}</TH>
+            <TH numeric>{t('costToDate')}</TH>
+            <TH numeric>{t('budget')}</TH>
+            <TH numeric>{t('variance')}</TH>
+            <TH numeric>{t('forecast')}</TH>
+            <TH />
+          </tr>
+        </THead>
+        <tbody>
+          {rows.map((line) => {
+            const share = spentShare(line.costToDate, line.budget);
+            return (
+              <TRow key={line.taskId ?? 'unassigned'}>
+                <TD>
+                  <span style={{ paddingInlineStart: `${depthOf(rows, line) * 1.25}rem` }} className={line.taskId === null ? 'italic text-fg-muted' : undefined}>
+                    {line.label ?? t('unassigned')}
+                  </span>
+                </TD>
+                <TD className="text-end tabular-nums">{line.progress === null ? '' : `${line.progress} %`}</TD>
+                <TD className="text-end tabular-nums">{money(line.costToDate)}</TD>
+                <TD className="text-end tabular-nums">
+                  {line.budget === null ? t('noBudget') : money(line.budget)}
+                  {share !== null && <div className="text-xs text-fg-muted">{share} %</div>}
+                </TD>
+                <TD className="text-end tabular-nums">
+                  {line.variance !== null && <Badge tone={line.variance < 0 ? 'danger' : 'success'}>{money(line.variance)}</Badge>}
+                </TD>
+                <TD className="text-end tabular-nums">{line.forecastCost === null ? '' : money(line.forecastCost)}</TD>
+                <TD>
+                  {manages && isLowest(rows, line) && (
+                    <Button variant="ghost" size="sm" onClick={() => setEditing(line)}>
+                      {t('edit', { task: line.label ?? '' })}
+                    </Button>
+                  )}
+                </TD>
+              </TRow>
+            );
+          })}
+        </tbody>
+      </Table>
+      {editing && (
+        <BudgetDialog
+          worksiteId={worksiteId}
+          line={editing}
+          onClose={(outcome) => {
+            setEditing(null);
+            setChanged(outcome === 'changed');
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+const postBudget = (line: ITaskFinance, post: Post) => line.posts.find((one) => one.post === post)?.budget ?? null;
+
+function BudgetDialog({ worksiteId, line, onClose }: { worksiteId: string; line: ITaskFinance; onClose: (outcome: 'saved' | 'changed' | 'cancelled') => void }) {
+  const t = useTranslations('taskBudgets');
+  const posts = useTranslations('costDashboard.posts');
+  const save = useSetTaskBudget(worksiteId);
+  const [fields, setFields] = useState<Record<Post, string>>(
+    () => Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, budgetField(postBudget(line, post))])) as Record<Post, string>,
+  );
+  const parsed = Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, parseBudgetAmount(fields[post])])) as Record<Post, number | null | undefined>;
+  const wrong = COST_POSTS_IN_ORDER.filter((post) => parsed[post] === undefined);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (wrong.length > 0 || line.taskId === null) {
+      return;
+    }
+    save.mutate(
+      { taskId: line.taskId, update: { posts: parsed as Record<CostPost, number | null>, version: line.version } },
+      {
+        onSuccess: () => onClose('saved'),
+        onError: (error) => {
+          // Changed by someone else since it was read: the lines are read again — start from them.
+          if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged)) {
+            onClose('changed');
+          }
+        },
+      },
+    );
+  };
+
+  return (
+    <Dialog open size="md" title={t('dialogTitle', { task: line.label ?? '' })} closeLabel={t('cancel')} onClose={() => onClose('cancelled')} busy={save.isPending}>
+      <form method="post" onSubmit={submit} className="flex flex-col gap-3">
+        {save.isError && !(save.error instanceof ApiError && save.error.status === 409) && <Alert tone="danger">{t('saveFailed')}</Alert>}
+        {COST_POSTS_IN_ORDER.map((post) => (
+          <Field
+            key={post}
+            label={posts(post)}
+            inputMode="decimal"
+            autoComplete="off"
+            value={fields[post]}
+            onChange={(event) => setFields((current) => ({ ...current, [post]: event.target.value }))}
+            error={parsed[post] === undefined ? t('notAnAmount') : undefined}
+            hint={post === CostPost.MATERIALS ? t('materialsHint') : undefined}
+          />
+        ))}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => onClose('cancelled')}>
+            {t('cancel')}
+          </Button>
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={wrong.length > 0}>
+            {t('save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
