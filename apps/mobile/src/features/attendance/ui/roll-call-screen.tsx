@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
@@ -10,34 +10,15 @@ import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { lastWorksite, rememberWorksite } from '../last-worksite';
-import { attendanceError, dayLabel, MAX_REASON, readError, reasonError, siteDay } from '../model/attendance';
+import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '../model/attendance';
 import { useAttendanceQueue } from '../offline/queue-provider';
 import type { KeptDay, KeptWorksite } from '../offline/storage';
 import { useAttendanceDay, useCorrectAttendance, useMyWorksites, useValidateDay } from '../queries';
+import { useSiteDay } from '../use-site-day';
 import { LikeYesterday } from './like-yesterday';
 
 type Entry = KeptDay['entries'][number];
 
-/**
- * The day on the worksite's clock: checked every minute, and when the app
- * comes back to the foreground — a tap after midnight is the next day's.
- */
-function useSiteDay(): string {
-  const [today, setToday] = useState(() => siteDay());
-  useEffect(() => {
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        setToday(siteDay());
-      }
-    });
-    const minute = setInterval(() => setToday(siteDay()), 60_000);
-    return () => {
-      listener.remove();
-      clearInterval(minute);
-    };
-  }, []);
-  return today;
-}
 
 const clock = (at: number) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(at));
 
