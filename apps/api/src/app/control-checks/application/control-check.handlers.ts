@@ -80,7 +80,8 @@ export class RecordControlCheckHandler implements ICommandHandler<RecordControlC
       throw new ControlPhotoGoneException();
     }
     if (found.some((file) => file.taken)) {
-      throw new ControlPhotoTakenException();
+      // Sent twice at once: the other request may have taken them, under this very key, since step 1.
+      return this.racedOr(data.clientId, task.worksiteId, userId, digest, new ControlPhotoTakenException());
     }
     // 4. The comment: a refusal says why.
     const said = data.comment !== null && data.comment !== undefined && saysSomething(data.comment) ? data.comment : null;
@@ -105,15 +106,24 @@ export class RecordControlCheckHandler implements ICommandHandler<RecordControlC
       const [check] = await withLinks(this.files, task.worksiteId, [row]);
       return { check: check!, replayed: false };
     } catch (error) {
-      // Sent twice at once: the other request took it first.
-      if (error instanceof ControlClientIdTakenException) {
-        const raced = await this.replayOf(data.clientId, task.worksiteId, userId, digest);
-        if (raced) {
-          return raced;
-        }
+      // Sent twice at once: the other request took the key — or the photos, its check written first — before this one.
+      if (error instanceof ControlClientIdTakenException || error instanceof ControlPhotoTakenException) {
+        return this.racedOr(data.clientId, task.worksiteId, userId, digest, error);
       }
       throw error;
     }
+  }
+
+  /**
+   * A clash after step 1: the same request sent at the same time may have
+   * just been recorded — given back then; the refusal otherwise.
+   */
+  private async racedOr(clientId: string, worksiteId: string, userId: string, digest: string, refusal: Error): Promise<RecordedControlCheck> {
+    const raced = await this.replayOf(clientId, worksiteId, userId, digest);
+    if (raced) {
+      return raced;
+    }
+    throw refusal;
   }
 
   /**
