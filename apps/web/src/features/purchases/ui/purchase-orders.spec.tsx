@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialUnit, Permission, PurchaseOrderStatus, type IDelivery, type IPurchaseOrder } from '@chantia/shared';
@@ -262,14 +262,26 @@ describe('PurchaseOrders', () => {
   });
 
   it('takes the link away once it has expired, and offers to ask for a new one', async () => {
-    mock.onGet('/worksites/ws-1/deliveries').reply(200, [delivery({})]);
-    // Signed for an instant: by the time it is shown, it has expired.
-    mock.onGet('/deliveries/d-1/note').reply(200, { url: 'https://files.test/signed?x=1', expiresAt: new Date(Date.now() + 50).toISOString() });
-    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    // Clocks under the test's hand: the expiry is reached by a step, never by a race.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mock.onGet('/worksites/ws-1/deliveries').reply(200, [delivery({})]);
+      mock.onGet('/deliveries/d-1/note').reply(200, { url: 'https://files.test/signed?x=1', expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() });
+      renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Photo du bon' }));
-    expect(await screen.findByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Ouvrir la photo du bon' })).toBeNull());
-    expect(screen.getByRole('button', { name: 'Photo du bon' })).toBeTruthy();
+      fireEvent.click(await screen.findByRole('button', { name: 'Photo du bon' }));
+      expect(await screen.findByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(4 * 60_000);
+      });
+      expect(screen.getByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(60_000 + 1);
+      });
+      expect(screen.queryByRole('link', { name: 'Ouvrir la photo du bon' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Photo du bon' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
