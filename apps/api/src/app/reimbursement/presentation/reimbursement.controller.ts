@@ -1,22 +1,48 @@
-import { Body, Controller, ForbiddenException, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
-import { grantAllowsCompanyWide, IAccessGrant, IReimbursement, Permission } from '@chantia/shared';
+import { grantAllowsCompanyWide, IAccessGrant, IReimbursement, IReimbursementBalances, IReimbursementDetail, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
-import { CancelReimbursementCommand, RecordReimbursementCommand } from '../application/reimbursement.handlers';
+import {
+  CancelReimbursementCommand,
+  GetReimbursementBalanceQuery,
+  GetReimbursementBalancesQuery,
+  RecordReimbursementCommand,
+} from '../application/reimbursement.handlers';
 import { CancelReimbursementDto, RecordReimbursementDto } from './reimbursement.dto';
 
 /**
  * What the company owes those who paid from their own pocket (docs/21, step
- * E): company-wide, as the pay — `payroll:manage` and `payroll:read` to pay
- * back or cancel, both on every worksite. The balances come with E1b.
+ * E): company-wide, as the pay — `payroll:read` to read, `payroll:manage` too
+ * to pay back or cancel, both on every worksite.
  */
 @ApiTags('Reimbursements')
 @ApiBearerAuth()
 @Controller('reimbursements')
 export class ReimbursementController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {}
+
+  @Get('balances')
+  @RequirePermissions(Permission.PAYROLL_READ)
+  @ApiOperation({ summary: 'Everyone owed, or once owed, and what is owed to no one known' })
+  @ApiResponse({ status: 403, description: 'Without `payroll:read` on every worksite' })
+  balances(@CurrentUser('grant') grant: IAccessGrant): Promise<IReimbursementBalances> {
+    companyWide(grant, Permission.PAYROLL_READ);
+    return this.queryBus.execute(new GetReimbursementBalancesQuery());
+  }
+
+  @Get('balances/:userId')
+  @RequirePermissions(Permission.PAYROLL_READ)
+  @ApiOperation({ summary: 'A person’s balance: their expenses, and every paying back' })
+  @ApiResponse({ status: 404, description: 'No one owed anything by that id, ever' })
+  balance(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser('grant') grant: IAccessGrant): Promise<IReimbursementDetail> {
+    companyWide(grant, Permission.PAYROLL_READ);
+    return this.queryBus.execute(new GetReimbursementBalanceQuery(userId));
+  }
 
   @Post()
   @RequirePermissions(Permission.PAYROLL_MANAGE, Permission.PAYROLL_READ)

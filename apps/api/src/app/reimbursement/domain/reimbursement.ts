@@ -1,6 +1,31 @@
 import { IReimbursement, REIMBURSEMENT_ERRORS, ReimbursementVia } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
+/** An own-pocket expense not cancelled: owed to its author — or to no one known when there is none. */
+export interface OwnPocketExpense {
+  id: string;
+  userId: string | null;
+  spentOn: string;
+  label: string | null;
+  amount: number;
+  worksiteName: string;
+}
+
+/** What a person advanced, what was paid back, and since when something is owed — the oldest paid back first. */
+export function balanceOf(expenses: readonly OwnPocketExpense[], reimbursedTotal: number) {
+  const ownPocketTotal = expenses.reduce((total, expense) => total + expense.amount, 0);
+  let covered = reimbursedTotal;
+  let since: string | null = null;
+  for (const expense of [...expenses].sort((a, b) => a.spentOn.localeCompare(b.spentOn) || a.id.localeCompare(b.id))) {
+    if (covered < expense.amount) {
+      since = expense.spentOn;
+      break;
+    }
+    covered -= expense.amount;
+  }
+  return { ownPocketTotal, reimbursedTotal, owed: ownPocketTotal - reimbursedTotal, since };
+}
+
 /** What a paying back asks, as compared for a key sent again. */
 export interface AskedReimbursement {
   userId: string;

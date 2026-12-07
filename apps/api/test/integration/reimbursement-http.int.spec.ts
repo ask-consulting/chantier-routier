@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, REIMBURSEMENT_ERRORS, UserRole, type IReimbursement } from '@chantia/shared';
+import { Permission, REIMBURSEMENT_ERRORS, UserRole, type IReimbursement, type IReimbursementBalances, type IReimbursementDetail } from '@chantia/shared';
 import { PAYROLL_HANDLERS } from '../../src/app/payroll/application/payroll.handlers';
 import { PAYROLL_PORT } from '../../src/app/payroll/domain/payroll.port';
 import { PayrollRepository } from '../../src/app/payroll/infrastructure/payroll.repository';
@@ -35,9 +35,8 @@ type Refusal = { errors: { field: string; code: string }[] };
 
 /**
  * Paying back what people advanced from their own pocket (docs/21, step E),
- * through HTTP with the real guards and Postgres: a paying back never above
- * what is owed — two at once included — and its cancellation. The balances
- * come with E1b.
+ * through HTTP with the real guards and Postgres: the balances, a paying back
+ * never above what is owed — two at once included — and its cancellation.
  */
 describe('paying people back, through HTTP', () => {
   const h = harness();
@@ -115,6 +114,55 @@ describe('paying people back, through HTTP', () => {
   const payBack = (token: string, body: Partial<{ userId: string; amount: number; paidOn: string; via: string; clientId: string }>) =>
     send(token, 'POST', '/reimbursements', { amount: 10_000, paidOn: '2026-11-20', via: 'hand', clientId: randomUUID(), ...body });
   const codes = (reply: { json: () => unknown }) => (reply.json() as Refusal).errors.map((error) => error.code);
+
+  it('gives everyone owed, from their own pocket only, the oldest paid back first — and what is owed to no one known', async () => {
+    const c = await aCompany();
+    await c.spent(c.sami, '2026-11-04', 20_000n);
+    await c.spent(c.sami, '2026-11-10', 30_000n);
+    await c.spent(c.sami, '2026-11-12', 99_000n, { cancelledAt: new Date(), cancelledById: c.sami.id, cancelledByLabel: 'x', cancelReason: 'double' });
+    await c.spent(c.sami, '2026-11-13', 77_000n, { paidFrom: 'company' });
+    await c.spent(c.amel, '2026-11-05', 5_000n);
+    await c.spent(null, '2026-10-01', 8_000n);
+    expect((await payBack(c.manager, { userId: c.sami.id, amount: 25_000 })).statusCode).toBe(201);
+
+    const read = await send(c.reader, 'GET', '/reimbursements/balances');
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual<IReimbursementBalances>({
+      balances: [
+        { userId: c.sami.id, name: 'Test 4', workerId: null, ownPocketTotal: 50_000, reimbursedTotal: 25_000, owed: 25_000, since: '2026-11-10' },
+        { userId: c.amel.id, name: 'Test 5', workerId: null, ownPocketTotal: 5_000, reimbursedTotal: 0, owed: 5_000, since: '2026-11-05' },
+      ],
+      unattributed: 8_000,
+    });
+    const detail = (await send(c.reader, 'GET', `/reimbursements/balances/${c.sami.id}`)).json() as IReimbursementDetail;
+    expect(detail.expenses.map((expense) => [expense.spentOn, expense.amount, expense.worksiteName])).toEqual([
+      ['2026-11-04', 20_000, 'RN7'],
+      ['2026-11-10', 30_000, 'RN7'],
+    ]);
+    expect(detail.reimbursements).toMatchObject([{ amount: 25_000, via: 'hand', byLabel: 'Test 1', cancelledAt: null }]);
+
+    // Never owed, another company's, or no one: 404 alike.
+    const theirs = await aCompany();
+    await theirs.spent(theirs.sami, '2026-11-04', 1_000n);
+    for (const id of [c.accounts[1]!.id, theirs.sami.id, randomUUID()]) {
+      expect((await send(c.reader, 'GET', `/reimbursements/balances/${id}`)).statusCode).toBe(404);
+    }
+    expect((await send(c.nobody, 'GET', '/reimbursements/balances')).statusCode).toBe(403);
+    expect((await send(c.nobody, 'GET', `/reimbursements/balances/${c.sami.id}`)).statusCode).toBe(403);
+  });
+
+  it('keeps someone whose expenses were all cancelled after being paid back — below zero, shown, nothing more paid back', async () => {
+    const c = await aCompany();
+    const spent = await c.spent(c.sami, '2026-11-04', 20_000n);
+    expect((await payBack(c.manager, { userId: c.sami.id, amount: 20_000 })).statusCode).toBe(201);
+    await h.base.expense.update({ where: { id: spent.id }, data: { cancelledAt: new Date(), cancelledById: c.sami.id, cancelledByLabel: 'x', cancelReason: 'erreur' } });
+
+    const [balance] = ((await send(c.reader, 'GET', '/reimbursements/balances')).json() as IReimbursementBalances).balances;
+    expect(balance).toMatchObject({ userId: c.sami.id, ownPocketTotal: 0, reimbursedTotal: 20_000, owed: -20_000, since: null });
+    // Owed once: nothing is owed now — never « no one by that id ».
+    const refused = await payBack(c.manager, { userId: c.sami.id, amount: 1 });
+    expect([refused.statusCode, codes(refused)]).toEqual([409, [REIMBURSEMENT_ERRORS.overOwed]]);
+  });
 
   it('pays back only someone owed in the company — one answer otherwise — under both rights of the pay, company-wide', async () => {
     const c = await aCompany();

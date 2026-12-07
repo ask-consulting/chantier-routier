@@ -1,5 +1,5 @@
 import type { IReimbursement } from '@chantia/shared';
-import type { AskedReimbursement } from './reimbursement';
+import type { AskedReimbursement, OwnPocketExpense } from './reimbursement';
 
 export const REIMBURSEMENT_PORT = Symbol('ReimbursementPort');
 
@@ -7,8 +7,12 @@ export type Recorded = { reimbursement: IReimbursement; replayed: boolean } | 'o
 export type Cancelled = IReimbursement | 'unknown' | 'alreadyCancelled' | 'monthClosed';
 
 export interface ReimbursementPort {
+  /** Own-pocket expenses not cancelled — one person's, or everyone's (and those of no one known). */
+  ownPocket(userId?: string): Promise<OwnPocketExpense[]>;
   /** Everyone who ever entered an own-pocket expense, cancelled or not, with the last name it was entered under. */
   people(userId?: string): Promise<{ userId: string; label: string }[]>;
+  /** Every paying back, cancelled ones included, latest first. */
+  reimbursements(userId?: string): Promise<IReimbursement[]>;
   /**
    * Under the company's payroll lock — the closing's: the key replayed or
    * refused, the month of a paying back through the pay still open, what is
