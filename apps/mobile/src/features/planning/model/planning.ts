@@ -9,7 +9,10 @@ export interface PlanLine {
   plannedStart: string | null;
   plannedEnd: string | null;
   progress: number;
-  /** Its progress comes from the quantities recorded: entered there, never by hand. */
+  /**
+   * Its progress comes from the quantities recorded: entered there, never by hand.
+   * @deprecated Read `progressBy` through `measuredByQuantities`; kept until the 410 of docs/27 step 4.
+   */
   progressFromQuantities?: boolean;
   /** Where its progress comes from (docs/27): a box to mark when `done`. Absent from an API that does not say it yet. */
   progressBy?: TaskProgressBy;
@@ -92,3 +95,11 @@ export const quantity = (value: number) => String(Math.round(value * 100) / 100)
  * right, so an Arabic sentence never turns the figures round (docs/27).
  */
 export const doneOverPlanned = (measure: ITaskMeasureFigures, unit: string) => `\u2066${quantity(measure.done)} / ${quantity(measure.planned)} ${unit}\u2069`;
+
+/**
+ * Whether a line's progress comes from its quantities: `progressBy` decides
+ * once the API sends it — the one source of truth (docs/27) — and the old
+ * `progressFromQuantities` only from an API that does not yet.
+ */
+export const measuredByQuantities = (line: Pick<PlanLine, 'progressBy' | 'progressFromQuantities'>) =>
+  line.progressBy !== undefined ? line.progressBy === 'quantities' : line.progressFromQuantities === true;
