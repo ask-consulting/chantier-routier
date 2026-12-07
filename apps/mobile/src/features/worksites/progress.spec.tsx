@@ -126,6 +126,16 @@ describe('the progress of a worksite’s tasks', () => {
     await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100, previousProgress: 40 } }]));
   });
 
+  it('keeps today’s screen while the box is off (DONE_READY false), even once the API says where progress comes from', async () => {
+    api.onGet(PLAN_URL).reply(200, { tasks: [task('install', 'Installation de chantier', { progress: 40, progressBy: 'done', completionId: null, doneAt: null, doneByLabel: null })] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await screen.findByText('Installation de chantier');
+    // Neither the box nor nothing: the ± and « Terminée » stay until the box is on.
+    expect(screen.getByText('+10 %')).toBeTruthy();
+    expect(screen.getByText('Terminée')).toBeTruthy();
+    expect(screen.queryByText('Marquer faite')).toBeNull();
+  });
+
   it('never offers to enter a line whose progress comes from its quantities, nor a control — its result sets it', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     await open(<ProgressScreen worksiteId="rn7" />);
