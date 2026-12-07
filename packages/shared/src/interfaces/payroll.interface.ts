@@ -76,6 +76,25 @@ export interface IPayrollMonth {
   lines: IPayrollLine[];
   /** Advances of the month entered with no worker — the old ones (docs/21): out of the pay, said, and led to the expenses. */
   unassignedAdvances: number;
+  /**
+   * Whether it may be closed now, and why not — for the screen to say so on
+   * its button. Worked out on reading: the closing's 409 stays the guard.
+   * Optional only so the fixtures from before still type; the API sends it.
+   */
+  closable?: IPayrollClosable;
+}
+
+/**
+ * Why a month may not be closed: closed already; not over yet on the site's
+ * clock; a month before it still open, once one is closed; days of it not
+ * validated or at no rate.
+ */
+export type PayrollNotClosable = 'alreadyClosed' | 'notOver' | 'previousOpen' | 'daysPending';
+
+export interface IPayrollClosable {
+  ok: boolean;
+  /** Set when `ok` is false: the first reason met, in the order of the type. */
+  reason?: PayrollNotClosable;
 }
 
 /**

@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { PayMode, siteToday } from '@chantia/shared';
+import { IPayrollLine, PayMode, siteToday } from '@chantia/shared';
+import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AdvanceGiven, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import { monthAfter } from '../domain/payroll-month';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const DAY_MS = 86_400_000;
@@ -68,6 +70,8 @@ export class PayrollRepository implements PayrollPort {
         worksite: { select: { name: true } },
         workers: { where: byTask, select: { workerId: true, rate: true, worker: { select: { name: true } } } },
         timesheets: { where: { ...byTask, present: true }, select: { workerId: true, rate: true, worker: { select: { name: true } } }, orderBy: { date: 'desc' } },
+        // Paid in a closed month already: never again, whatever the task did since (docs/21, q. 3).
+        paidLumpSums: { select: { workerId: true } },
       },
       orderBy: { id: 'asc' },
     });
@@ -90,7 +94,11 @@ export class PayrollRepository implements PayrollPort {
           known.amount = Number(worked.rate);
         }
       }
+      const paid = new Set(task.paidLumpSums.map((lump) => lump.workerId));
       for (const [id, { name, amount }] of amounts) {
+        if (paid.has(id)) {
+          continue;
+        }
         due.push({ workerId: id, workerName: name, taskId: task.id, taskLabel: task.label, worksiteName: task.worksite.name, completedOn, amount });
       }
     }
@@ -106,7 +114,7 @@ export class PayrollRepository implements PayrollPort {
         date: { gte: day(first), lte: day(last) },
         ...(workerId ? { workerId } : { workerId: { not: null } }),
       },
-      select: { id: true, workerId: true, date: true, amount: true, recordedByLabel: true, worker: { select: { name: true } } },
+      select: { id: true, workerId: true, date: true, amount: true, recordedByLabel: true, worker: { select: { name: true } }, worksite: { select: { name: true } } },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     return rows.map((row) => ({
@@ -116,6 +124,7 @@ export class PayrollRepository implements PayrollPort {
       date: row.date.toISOString().slice(0, 10),
       amount: Number(row.amount),
       givenByLabel: row.recordedByLabel,
+      worksiteName: row.worksite.name,
     }));
   }
 
@@ -125,5 +134,124 @@ export class PayrollRepository implements PayrollPort {
       _sum: { amount: true },
     });
     return Number(sum._sum.amount ?? 0n);
+  }
+
+  async closedMonth(month: string, workerId?: string): Promise<FrozenMonth | null> {
+    const row = await this.prisma.payrollMonth.findFirst({
+      where: { month },
+      select: {
+        closedAt: true,
+        closedByLabel: true,
+        lines: { where: workerId ? { workerId } : {}, orderBy: [{ workerName: 'asc' }, { workerId: 'asc' }] },
+        lumpSums: { where: workerId ? { workerId } : {}, orderBy: [{ completedOn: 'asc' }, { taskId: 'asc' }] },
+      },
+    });
+    if (!row) {
+      return null;
+    }
+    return {
+      closedAt: row.closedAt,
+      closedByLabel: row.closedByLabel,
+      lines: row.lines.map(
+        (line): IPayrollLine => ({
+          workerId: line.workerId,
+          workerName: line.workerName,
+          presentDays: line.presentDays,
+          hours: Number(line.hours),
+          extraHours: Number(line.extraHours),
+          gross: Number(line.gross),
+          lumpSums: Number(line.lumpSums),
+          reimbursements: Number(line.reimbursements),
+          advances: Number(line.advances),
+          carriedOwed: Number(line.carriedOwed),
+          regularization: Number(line.regularization),
+          net: Number(line.net),
+          owedNext: Number(line.owedNext),
+          unvalidatedDays: line.unvalidatedDays,
+          unratedDays: line.unratedDays,
+          pendingLumpSumTasks: line.pendingLumpSumTasks,
+        }),
+      ),
+      lumpSums: row.lumpSums.map((lump) => ({
+        workerId: lump.workerId,
+        workerName: row.lines.find((line) => line.workerId === lump.workerId)?.workerName ?? '',
+        taskId: lump.taskId,
+        taskLabel: lump.taskLabel,
+        worksiteName: lump.worksiteName,
+        completedOn: lump.completedOn.toISOString().slice(0, 10),
+        amount: Number(lump.amount),
+      })),
+    };
+  }
+
+  async lastClosed(): Promise<string | null> {
+    return (await this.prisma.payrollMonth.findFirst({ orderBy: { month: 'desc' }, select: { month: true } }))?.month ?? null;
+  }
+
+  async close(
+    month: string,
+    { organizationId, by, at, lines, lumpSums }: { organizationId: string; by: { id: string; label: string }; at: Date; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
+  ): Promise<ClosingOutcome> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // One closing at a time in a company: the order is read and kept under it.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payroll:${organizationId}`}))`;
+        if (await tx.payrollMonth.findFirst({ where: { month }, select: { id: true } })) {
+          return 'alreadyClosed';
+        }
+        const last = await tx.payrollMonth.findFirst({ orderBy: { month: 'desc' }, select: { month: true } });
+        if (last && monthAfter(last.month) !== month) {
+          return 'outOfOrder';
+        }
+        await tx.payrollMonth.create({
+          data: {
+            organizationId,
+            month,
+            closedAt: at,
+            closedById: by.id,
+            closedByLabel: by.label,
+            lines: {
+              create: lines.map((line) => ({
+                organizationId,
+                workerId: line.workerId,
+                workerName: line.workerName,
+                presentDays: line.presentDays,
+                hours: new Prisma.Decimal(line.hours),
+                extraHours: new Prisma.Decimal(line.extraHours),
+                gross: BigInt(line.gross),
+                lumpSums: BigInt(line.lumpSums),
+                reimbursements: BigInt(line.reimbursements),
+                advances: BigInt(line.advances),
+                carriedOwed: BigInt(line.carriedOwed),
+                regularization: BigInt(line.regularization),
+                net: BigInt(line.net),
+                owedNext: BigInt(line.owedNext),
+                unvalidatedDays: line.unvalidatedDays,
+                unratedDays: line.unratedDays,
+                pendingLumpSumTasks: line.pendingLumpSumTasks,
+              })),
+            },
+            lumpSums: {
+              create: lumpSums.map((lump) => ({
+                organizationId,
+                workerId: lump.workerId,
+                taskId: lump.taskId,
+                taskLabel: lump.taskLabel,
+                worksiteName: lump.worksiteName,
+                completedOn: day(lump.completedOn),
+                amount: BigInt(lump.amount),
+              })),
+            },
+          },
+        });
+        return 'closed';
+      });
+    } catch (error) {
+      // Closed by another request at the same moment, past the lock's read: one wins.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target ?? '').includes('month')) {
+        return 'alreadyClosed';
+      }
+      throw error;
+    }
   }
 }

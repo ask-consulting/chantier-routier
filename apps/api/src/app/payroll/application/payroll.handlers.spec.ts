@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PayMode } from '@chantia/shared';
 import { InvalidPayrollMonthException, NoPayStatementException } from '../domain/payroll.exceptions';
-import type { AdvanceGiven, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
-import { GetPayrollMonthHandler, GetPayrollMonthQuery, GetPayStatementHandler, GetPayStatementQuery } from './payroll.handlers';
+import type { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import { ClosePayrollMonthCommand, ClosePayrollMonthHandler, GetPayrollMonthHandler, GetPayrollMonthQuery, GetPayStatementHandler, GetPayStatementQuery } from './payroll.handlers';
+import { PayrollAlreadyClosedException, PayrollNotReadyException } from '../domain/payroll.exceptions';
+import type { AccountDirectory } from '@shared/accounts/account-directory.port';
 
 const NOW = new Date('2026-12-07T10:00:00Z');
 
@@ -30,11 +32,17 @@ function aLump(over: Partial<LumpSumDue> = {}): LumpSumDue {
 }
 
 function anAdvance(over: Partial<AdvanceGiven> = {}): AdvanceGiven {
-  return { expenseId: 'e-1', workerId: 'w-zied', workerName: 'Zied', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim', ...over };
+  return { expenseId: 'e-1', workerId: 'w-zied', workerName: 'Zied', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim', worksiteName: 'RN7', ...over };
 }
 
-function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], given: AdvanceGiven[] = []) {
+function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], given: AdvanceGiven[] = [], frozen: Record<string, FrozenMonth> = {}) {
   return {
+    closedMonth: vi.fn(async (month: string, workerId?: string): Promise<FrozenMonth | null> => {
+      const found = frozen[month];
+      return found ? { ...found, lines: found.lines.filter((line) => !workerId || line.workerId === workerId), lumpSums: found.lumpSums.filter((lump) => !workerId || lump.workerId === workerId) } : null;
+    }),
+    lastClosed: vi.fn(async () => Object.keys(frozen).sort().at(-1) ?? null),
+    close: vi.fn(async (..._args: unknown[]): Promise<ClosingOutcome> => 'closed'),
     advancesGiven: vi.fn(async (_first: string, _last: string, workerId?: string) => given.filter((advance) => !workerId || advance.workerId === workerId)),
     presentDays: vi.fn(async (_first: string, _last: string, workerId?: string) => days.filter((day) => !workerId || day.workerId === workerId)),
     lumpSumsDue: vi.fn(async (_first: string, _last: string, workerId?: string) => lumps.filter((lump) => !workerId || lump.workerId === workerId)),
@@ -57,7 +65,7 @@ describe('the month’s pay', () => {
     );
     const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
 
-    expect(port.presentDays).toHaveBeenCalledWith('2026-11-01', '2026-11-30');
+    expect(port.presentDays).toHaveBeenCalledWith('2026-11-01', '2026-11-30', undefined);
     expect(month).toMatchObject({ month: '2026-11', closedAt: null, closedByLabel: null, unassignedAdvances: 120_000 });
     // By name: Amel first.
     expect(month.lines.map((line) => line.workerName)).toEqual(['Amel', 'Zied']);
@@ -153,11 +161,11 @@ describe('a worker’s statement', () => {
   it('takes each worker’s advances off their net, the excess owed next month — and a worker with only an advance has a line', async () => {
     const port = aPort([aDay()], 0, [], [
       anAdvance(),
-      anAdvance({ expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null }),
+      anAdvance({ expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null, worksiteName: 'RN7' }),
       anAdvance({ expenseId: 'e-3', workerId: 'w-nour', workerName: 'Nour', amount: 25_000 }),
     ]);
     const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
-    expect(port.advancesGiven).toHaveBeenCalledWith('2026-11-01', '2026-11-30');
+    expect(port.advancesGiven).toHaveBeenCalledWith('2026-11-01', '2026-11-30', undefined);
     expect(month.lines.map(({ workerName, gross, advances, net, owedNext }) => ({ workerName, gross, advances, net, owedNext }))).toEqual([
       // No day in the month: a line all the same, the advance owed next month.
       { workerName: 'Nour', gross: 0, advances: 25_000, net: 0, owedNext: 25_000 },
@@ -167,14 +175,81 @@ describe('a worker’s statement', () => {
 
     const statement = await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-nour', NOW));
     expect(statement).toMatchObject({ workerName: 'Nour', lines: [], gross: 0, net: 0, owedNext: 25_000 });
-    expect(statement.advances).toEqual([{ expenseId: 'e-3', date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim' }]);
+    expect(statement.advances).toEqual([{ expenseId: 'e-3', date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim', worksiteName: 'RN7' }]);
     expect((await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW))).advances).toEqual([
-      { expenseId: 'e-1', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim' },
-      { expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null },
+      { expenseId: 'e-1', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim', worksiteName: 'RN7' },
+      { expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null, worksiteName: 'RN7' },
     ]);
   });
 
   it('refuses a month not begun', async () => {
     await expect(new GetPayStatementHandler(aPort([aDay()])).execute(new GetPayStatementQuery('2027-02', 'w-zied', NOW))).rejects.toBeInstanceOf(InvalidPayrollMonthException);
+  });
+});
+
+describe('closing a month', () => {
+  const accounts = { activeNames: vi.fn(async (ids: string[]) => ids.map((id) => ({ id, firstName: 'Salma', lastName: 'Admin' }))) } as unknown as AccountDirectory;
+  const close = (port: PayrollPort, month = '2026-11') => new ClosePayrollMonthHandler(port, accounts).execute(new ClosePayrollMonthCommand('org-1', month, 'u-1', NOW));
+  const frozenLine = (over: Partial<FrozenMonth['lines'][number]> = {}) => ({
+    workerId: 'w-zied', workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 40_000, lumpSums: 0, reimbursements: 0, advances: 0,
+    carriedOwed: 0, regularization: 0, net: 40_000, owedNext: 0, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0, ...over,
+  });
+  const closedOn = (lines: FrozenMonth['lines'], lumpSums: FrozenMonth['lumpSums'] = []): FrozenMonth => ({ closedAt: new Date('2026-12-02T08:00:00Z'), closedByLabel: 'Salma Admin', lines, lumpSums });
+
+  it('freezes the lines and the lump sums with an amount — one waiting holds nothing — named by who closed it', async () => {
+    const port = aPort([aDay()], 0, [aLump(), aLump({ taskId: 't-10', amount: null })]);
+    await close(port);
+    expect(port.close).toHaveBeenCalledWith('2026-11', expect.objectContaining({ organizationId: 'org-1', by: { id: 'u-1', label: 'Salma Admin' }, at: NOW }));
+    const [, closing] = port.close.mock.calls[0] as [string, { lines: { workerId: string; gross: number; lumpSums: number }[]; lumpSums: { taskId: string }[] }];
+    expect(closing.lines).toEqual([expect.objectContaining({ workerId: 'w-zied', gross: 40_000, lumpSums: 300_000 })]);
+    expect(closing.lumpSums.map((lump) => lump.taskId)).toEqual(['t-9']);
+  });
+
+  it('refuses the month not over, a day not validated or at no rate, a gap after the last closed — 409 notReady; closed already, 409 alreadyClosed', async () => {
+    await expect(close(aPort([aDay()]), '2026-12')).rejects.toBeInstanceOf(PayrollNotReadyException);
+    await expect(close(aPort([aDay({ validated: false })]))).rejects.toBeInstanceOf(PayrollNotReadyException);
+    await expect(close(aPort([aDay({ rate: null })]))).rejects.toBeInstanceOf(PayrollNotReadyException);
+    await expect(close(aPort([aDay()], 0, [], [], { '2026-09': closedOn([]) }))).rejects.toBeInstanceOf(PayrollNotReadyException);
+    await expect(close(aPort([aDay()], 0, [], [], { '2026-11': closedOn([]) }))).rejects.toBeInstanceOf(PayrollAlreadyClosedException);
+    // Caught under the lock — another closing first: the same answers.
+    const raced = aPort([aDay()]);
+    raced.close.mockResolvedValueOnce('alreadyClosed').mockResolvedValueOnce('outOfOrder');
+    await expect(close(raced)).rejects.toBeInstanceOf(PayrollAlreadyClosedException);
+    await expect(close(raced)).rejects.toBeInstanceOf(PayrollNotReadyException);
+  });
+
+  it('says on the month whether it may be closed, and why not', async () => {
+    const reason = async (port: PayrollPort, month = '2026-11') => (await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery(month, NOW))).closable;
+    expect(await reason(aPort([aDay()]))).toEqual({ ok: true });
+    expect(await reason(aPort([aDay()], 0, [], [], { '2026-10': closedOn([]) }))).toEqual({ ok: true });
+    expect(await reason(aPort([aDay()]), '2026-12')).toEqual({ ok: false, reason: 'notOver' });
+    expect(await reason(aPort([aDay()], 0, [], [], { '2026-09': closedOn([]) }))).toEqual({ ok: false, reason: 'previousOpen' });
+    expect(await reason(aPort([aDay({ validated: false })]))).toEqual({ ok: false, reason: 'daysPending' });
+    expect(await reason(aPort([aDay()], 0, [], [], { '2026-11': closedOn([frozenLine()]) }))).toEqual({ ok: false, reason: 'alreadyClosed' });
+  });
+
+  it('carries what the month before left owed off this month’s net — a line for it, whatever else', async () => {
+    const port = aPort([aDay()], 0, [], [], { '2026-10': closedOn([frozenLine({ net: 0, owedNext: 15_000 }), frozenLine({ workerId: 'w-nour', workerName: 'Nour', net: 0, owedNext: 5_000 })]) });
+    const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
+    expect(month.lines.map(({ workerName, carriedOwed, net, owedNext }) => ({ workerName, carriedOwed, net, owedNext }))).toEqual([
+      { workerName: 'Nour', carriedOwed: 5_000, net: 0, owedNext: 5_000 },
+      { workerName: 'Zied', carriedOwed: 15_000, net: 25_000, owedNext: 0 },
+    ]);
+  });
+
+  it('reads a closed month as frozen; its statement keeps the frozen totals, and says when the detail no longer comes to them', async () => {
+    const frozen = { '2026-11': closedOn([frozenLine()], [{ ...aLump(), amount: 300_000 }]) };
+    // A day validated since the closing — now worth more than what was frozen.
+    const port = aPort([aDay(), aDay({ date: '2026-11-04' })], 0, [], [], frozen);
+    const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
+    expect(month).toMatchObject({ closedAt: '2026-12-02T08:00:00.000Z', closedByLabel: 'Salma Admin', lines: [expect.objectContaining({ gross: 40_000, net: 40_000 })] });
+    const statement = await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW));
+    expect(statement).toMatchObject({ closedAt: '2026-12-02T08:00:00.000Z', gross: 40_000, net: 40_000, recomputedDiffers: true });
+    expect(statement.lumpSums).toEqual([expect.objectContaining({ taskId: 't-9', amount: 300_000 })]);
+    expect(statement.lines.reduce((days, line) => days + line.days, 0)).toBe(2);
+
+    const still = aPort([aDay()], 0, [], [], { '2026-11': closedOn([frozenLine({ gross: 40_000, lumpSums: 300_000, net: 340_000 })], [{ ...aLump(), amount: 300_000 }]) });
+    expect((await new GetPayStatementHandler(still).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW))).recomputedDiffers).toBe(false);
+    expect((await new GetPayStatementHandler(aPort([aDay()])).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW))).recomputedDiffers).toBe(false);
   });
 });

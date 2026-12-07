@@ -1,4 +1,4 @@
-import type { PayrollDay } from '@chantia/shared';
+import type { IPayrollLine, PayrollDay } from '@chantia/shared';
 
 /** A day present of the roll call, as the pay reads it: with the names it is shown under. */
 export interface PayrollDayRow extends PayrollDay {
@@ -37,7 +37,29 @@ export interface AdvanceGiven {
   amount: number;
   /** Who entered it, named as then; null on the rows from before. */
   givenByLabel: string | null;
+  /** The worksite it was entered on. */
+  worksiteName: string;
 }
+
+/** What a worker still owed when the month before closed: off this month's net. */
+export interface CarriedOwed {
+  workerId: string;
+  workerName: string;
+  amount: number;
+}
+
+/** A lump sum with its amount: what a closing freezes, paid once and never again. */
+export type LumpSumPaid = LumpSumDue & { amount: number };
+
+/** A closed month, as it was frozen (docs/21, step D1). */
+export interface FrozenMonth {
+  closedAt: Date;
+  closedByLabel: string;
+  lines: IPayrollLine[];
+  lumpSums: LumpSumPaid[];
+}
+
+export type ClosingOutcome = 'closed' | 'alreadyClosed' | 'outOfOrder';
 
 /**
  * What the month's pay is made of (docs/21). Scoped to the caller's company
@@ -46,12 +68,25 @@ export interface AdvanceGiven {
 export interface PayrollPort {
   /** The days present between two dates, `YYYY-MM-DD` inclusive — of one worker, or of all. */
   presentDays(first: string, last: string, workerId?: string): Promise<PayrollDayRow[]>;
-  /** The lump sums falling due in the period: lowest tasks done in it, one per worker paid by the task on it. */
+  /**
+   * The lump sums falling due in the period: lowest tasks done in it, one per
+   * worker paid by the task on it — never one already paid in a closed month.
+   */
   lumpSumsDue(first: string, last: string, workerId?: string): Promise<LumpSumDue[]>;
   /** The advances given in the period to a worker — of one worker, or of all — not cancelled, by day. */
   advancesGiven(first: string, last: string, workerId?: string): Promise<AdvanceGiven[]>;
   /** Advances of the period with no worker — those from before step C — not cancelled, in millimes. */
   unassignedAdvances(first: string, last: string): Promise<number>;
+  /** A month as it was frozen when it closed — one worker's line only, when named — or null while open. */
+  closedMonth(month: string, workerId?: string): Promise<FrozenMonth | null>;
+  /**
+   * Freezes the month, in one transaction under the company's lock: refused
+   * when closed already, or when it does not follow the last month closed
+   * (the first one may be any).
+   */
+  /** The latest month closed, `YYYY-MM`, or null when none is. */
+  lastClosed(): Promise<string | null>;
+  close(month: string, closing: { organizationId: string; by: { id: string; label: string }; at: Date; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] }): Promise<ClosingOutcome>;
 }
 
 export const PAYROLL_PORT = Symbol('PayrollPort');

@@ -1,9 +1,9 @@
-import { Controller, ForbiddenException, Get, Param, ParseUUIDPipe } from '@nestjs/common';
-import { QueryBus } from '@nestjs/cqrs';
+import { Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllowsCompanyWide, IAccessGrant, IPayrollMonth, IPayStatement, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
-import { GetPayrollMonthQuery, GetPayStatementQuery } from '../application/payroll.handlers';
+import { ClosePayrollMonthCommand, GetPayrollMonthQuery, GetPayStatementQuery } from '../application/payroll.handlers';
 
 /**
  * The month's pay (docs/21): every worksite of the company at once, so
@@ -14,7 +14,10 @@ import { GetPayrollMonthQuery, GetPayStatementQuery } from '../application/payro
 @ApiBearerAuth()
 @Controller('payroll')
 export class PayrollController {
-  constructor(private readonly queryBus: QueryBus) {}
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {}
 
   @Get(':month')
   @RequirePermissions(Permission.PAYROLL_READ)
@@ -39,10 +42,28 @@ export class PayrollController {
     return this.queryBus.execute(new GetPayStatementQuery(month, workerId));
   }
 
+  @Post(':month/close')
+  @RequirePermissions(Permission.PAYROLL_MANAGE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Close the month: its lines and lump sums frozen, never opened again' })
+  @ApiResponse({ status: 200, description: 'The month, closed' })
+  @ApiResponse({ status: 400, description: '`payroll.errors.invalidMonth`: malformed, or not begun yet' })
+  @ApiResponse({ status: 403, description: 'Without `payroll:manage` on every worksite' })
+  @ApiResponse({ status: 409, description: '`alreadyClosed`; `notReady`: not over, a month before still open, or days not validated or at no rate' })
+  close(
+    @Param('month') month: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+  ): Promise<IPayrollMonth> {
+    this.companyWide(grant, Permission.PAYROLL_MANAGE);
+    return this.commandBus.execute(new ClosePayrollMonthCommand(organizationId, month, userId));
+  }
+
   /** A list access never carries it (COMPANY_PRIVILEGES): a second barrier all the same. */
-  private companyWide(grant: IAccessGrant): void {
-    if (!grantAllowsCompanyWide(grant, Permission.PAYROLL_READ)) {
-      throw new ForbiddenException(`Requires ${Permission.PAYROLL_READ}`);
+  private companyWide(grant: IAccessGrant, permission: Permission = Permission.PAYROLL_READ): void {
+    if (!grantAllowsCompanyWide(grant, permission)) {
+      throw new ForbiddenException(`Requires ${permission}`);
     }
   }
 }
