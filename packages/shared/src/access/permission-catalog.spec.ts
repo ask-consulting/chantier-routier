@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
-import { needsWorksite, normalizePermissions, PERMISSION_CATALOG } from './permission-catalog';
+import { COMPANY_PRIVILEGES, grantedByAdministratorsOnly, needsWorksite, normalizePermissions, PERMISSION_CATALOG } from './permission-catalog';
 
 describe('the permission catalogue', () => {
   it('holds every permission exactly once — a new one cannot be forgotten in the editor', () => {
@@ -16,6 +16,15 @@ describe('the permission catalogue', () => {
     expect(needsWorksite(lead, { allWorksites: false, worksiteIds: ['A'] })).toBe(false);
     expect(needsWorksite(lead, { allWorksites: true, worksiteIds: [] })).toBe(false);
     expect(needsWorksite(secretary, { allWorksites: false, worksiteIds: [] })).toBe(false);
+  });
+
+  it('holds the pay as a privilege of the company, its read included — and no other read', () => {
+    expect(COMPANY_PRIVILEGES.has(Permission.PAYROLL_READ)).toBe(true);
+    expect(COMPANY_PRIVILEGES.has(Permission.PAYROLL_MANAGE)).toBe(true);
+    expect([...COMPANY_PRIVILEGES].filter((permission) => permission.endsWith(':read'))).toEqual([Permission.PAYROLL_READ]);
+    expect(COMPANY_PRIVILEGES.has(Permission.WORKER_READ)).toBe(false);
+    expect(COMPANY_PRIVILEGES.has(Permission.BUDGET_READ)).toBe(false);
+    expect(grantedByAdministratorsOnly([Permission.PAYROLL_READ])).toBe(true);
   });
 
   it('keeps known permissions, once, in its own order', () => {

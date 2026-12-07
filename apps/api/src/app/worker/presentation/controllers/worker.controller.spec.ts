@@ -8,7 +8,8 @@ import { UpdateWorkerCommand } from '../../application/commands/update-worker.co
 import { GetWorkerByIdQuery } from '../../application/queries/get-worker-by-id.query';
 import { GetWorkersQuery } from '../../application/queries/get-workers.query';
 import { Worker } from '../../domain/entities/worker.entity';
-import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without-budget.exception';
+import { RateWithoutPayrollException } from '../../domain/exceptions/rate-without-payroll.exception';
+import { PayrollRatesController } from './payroll-rates.controller';
 import { WorkerController } from './worker.controller';
 
 /**
@@ -25,7 +26,7 @@ import { WorkerController } from './worker.controller';
  * rule, which is how a leak starts.
  */
 
-/** Who reads: the budget on every worksite, on one only, or not at all. */
+/** Who reads: the budget on every worksite, on one only, or not at all; the pay. */
 const budgetEverywhere: IAccessGrant = {
   accesses: [{ permissions: [Permission.WORKER_READ, Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }],
 };
@@ -37,6 +38,13 @@ const budgetOnOne: IAccessGrant = {
 };
 const noBudget: IAccessGrant = {
   accesses: [{ permissions: [Permission.WORKER_READ], allWorksites: true, worksiteIds: [] }],
+};
+const payroll: IAccessGrant = {
+  accesses: [{ permissions: [Permission.WORKER_READ, Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE], allWorksites: true, worksiteIds: [] }],
+};
+/** Held on a list: the grant drops it (COMPANY_PRIVILEGES) — written here as if a row had kept it. */
+const payrollOnOne: IAccessGrant = {
+  accesses: [{ permissions: [Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE], allWorksites: false, worksiteIds: ['ws-1'] }],
 };
 
 function aWorker(): Worker {
@@ -69,16 +77,17 @@ describe('WorkerController', () => {
   it('returns an HR record and nothing that could authenticate', async () => {
     const { controller } = build();
 
-    const page = await controller.findAll(budgetEverywhere, {});
+    const page = await controller.findAll({});
     const payload = onTheWire(page.items[0]);
 
     expect(payload).toMatchObject({
       id: 'worker-1',
       name: 'Karim Benali',
       qualification: 'Maçon',
-      hourlyRate: 18.5,
       active: true,
     });
+    // The rate is the pay's, on its own route: never on the record.
+    expect(payload).not.toHaveProperty('hourlyRate');
     // No email, no role, no password — a worker is not an account.
     for (const forbidden of ['email', 'role', 'passwordHash', 'password', 'locale']) {
       expect(payload).not.toHaveProperty(forbidden);
@@ -88,7 +97,7 @@ describe('WorkerController', () => {
   it('passes the filters down without inventing a tenant', async () => {
     const { controller, queryBus } = build();
 
-    await controller.findAll(budgetEverywhere, { search: 'maçon', active: true, page: 2, sortField: 'name' });
+    await controller.findAll({ search: 'maçon', active: true, page: 2, sortField: 'name' });
 
     const query = (queryBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as GetWorkersQuery;
@@ -104,7 +113,7 @@ describe('WorkerController', () => {
     const { controller, queryBus } = build();
     (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
 
-    const worker = await controller.findOne(budgetEverywhere, 'worker-1');
+    const worker = await controller.findOne('worker-1');
 
     expect(worker.name).toBe('Karim Benali');
     expect(
@@ -116,7 +125,7 @@ describe('WorkerController', () => {
   it('names the organization on creation, and takes it from the token', async () => {
     const { controller, commandBus } = build();
 
-    await controller.create('org-1', 'user-1', budgetEverywhere, { name: 'Amina Cherif', hourlyRate: 16 });
+    await controller.create('org-1', 'user-1', payroll, { name: 'Amina Cherif', hourlyRate: 16 });
 
     const command = (commandBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as CreateWorkerCommand;
@@ -132,7 +141,7 @@ describe('WorkerController', () => {
   it('sends a deactivation as an ordinary update', async () => {
     const { controller, commandBus } = build();
 
-    await controller.update('user-1', budgetEverywhere, 'worker-1', { active: false });
+    await controller.update('user-1', payroll, 'worker-1', { active: false });
 
     const command = (commandBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as UpdateWorkerCommand;
@@ -154,57 +163,53 @@ describe('WorkerController', () => {
     expect(result).toBeUndefined();
   });
 
-  describe('the rate is the company’s money', () => {
-    it('leaves it out without budget:read, on the list and on one worker', async () => {
+  describe('the rate is the pay’s', () => {
+    it('never sends it, to anybody, on the list, on one worker or after a write', async () => {
       const { controller, queryBus } = build();
-
-      const page = await controller.findAll(noBudget, {});
-      expect(onTheWire(page.items[0])).not.toHaveProperty('hourlyRate');
-
+      expect(onTheWire((await controller.findAll({})).items[0])).not.toHaveProperty('hourlyRate');
       (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
-      expect(onTheWire(await controller.findOne(noBudget, 'worker-1'))).not.toHaveProperty('hourlyRate');
+      expect(onTheWire(await controller.findOne('worker-1'))).not.toHaveProperty('hourlyRate');
+      expect(onTheWire(await controller.update('user-1', payroll, 'worker-1', { hourlyRate: 20 }))).not.toHaveProperty('hourlyRate');
     });
 
-    it('leaves it out with budget:read on one worksite only', async () => {
-      const { controller, queryBus } = build();
-
-      const page = await controller.findAll(budgetOnOne, {});
-      expect(onTheWire(page.items[0])).not.toHaveProperty('hourlyRate');
-
-      (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
-      expect(onTheWire(await controller.findOne(budgetOnOne, 'worker-1'))).not.toHaveProperty('hourlyRate');
-    });
-
-    it('leaves it out of a write’s answer too', async () => {
-      const { controller } = build();
-
-      const updated = await controller.update('user-1', noBudget, 'worker-1', { active: false });
-      expect(onTheWire(updated)).not.toHaveProperty('hourlyRate');
-    });
-
-    it('lets only whoever reads it everywhere write a rate', async () => {
+    it('lets only payroll:manage on the company write a rate — the budget everywhere is not enough', async () => {
       const { controller, commandBus } = build();
 
-      for (const grant of [noBudget, budgetOnOne]) {
+      for (const grant of [noBudget, budgetOnOne, budgetEverywhere, payrollOnOne]) {
         await expect(
           controller.create('org-1', 'user-1', grant, { name: 'Amina Cherif', hourlyRate: 16 }),
-        ).rejects.toBeInstanceOf(RateWithoutBudgetException);
+        ).rejects.toBeInstanceOf(RateWithoutPayrollException);
         await expect(controller.update('user-1', grant, 'worker-1', { hourlyRate: 20 })).rejects.toBeInstanceOf(
-          RateWithoutBudgetException,
+          RateWithoutPayrollException,
         );
       }
       expect(commandBus.execute).not.toHaveBeenCalled();
+      // Without a rate, the record is the workers' only.
+      await controller.update('user-1', noBudget, 'worker-1', { active: false });
+      expect(commandBus.execute).toHaveBeenCalledOnce();
     });
 
-    it('gives the rate history only with budget:read on every worksite', async () => {
+    it('gives the rate history only with payroll:read — never the budget, even everywhere', async () => {
       const { controller, queryBus } = build();
       (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue([]);
 
-      await expect(controller.rateHistory(noBudget, 'worker-1')).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(controller.rateHistory(budgetOnOne, 'worker-1')).rejects.toBeInstanceOf(ForbiddenException);
+      for (const grant of [noBudget, budgetOnOne, budgetEverywhere, payrollOnOne]) {
+        await expect(controller.rateHistory(grant, 'worker-1')).rejects.toBeInstanceOf(ForbiddenException);
+      }
       expect(queryBus.execute).not.toHaveBeenCalled();
 
-      await expect(controller.rateHistory(budgetEverywhere, 'worker-1')).resolves.toEqual([]);
+      await expect(controller.rateHistory(payroll, 'worker-1')).resolves.toEqual([]);
+    });
+
+    it('gives every rate on its own route, with payroll:read only', async () => {
+      const execute = vi.fn().mockResolvedValue([{ workerId: 'worker-1', hourlyRate: 18.5 }]);
+      const rates = new PayrollRatesController({ execute } as unknown as QueryBus);
+
+      for (const grant of [noBudget, budgetEverywhere, payrollOnOne]) {
+        expect(() => rates.rates(grant)).toThrow(ForbiddenException);
+      }
+      expect(execute).not.toHaveBeenCalled();
+      await expect(rates.rates(payroll)).resolves.toEqual([{ workerId: 'worker-1', hourlyRate: 18.5 }]);
     });
 
     it('names in the history only the worksites the reader sees', async () => {
@@ -220,7 +225,7 @@ describe('WorkerController', () => {
       (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue([line(null), line('ws-1'), line('ws-2')]);
       const reader: IAccessGrant = {
         accesses: [
-          { permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] },
+          { permissions: [Permission.PAYROLL_READ], allWorksites: true, worksiteIds: [] },
           { permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['ws-1'] },
         ],
       };
@@ -232,7 +237,7 @@ describe('WorkerController', () => {
         ['Chantier ws-1', 'Fondations'],
         [null, null],
       ]);
-      // The rate and the id stay: the reader reads the budget everywhere.
+      // The rate and the id stay: the reader reads the pay.
       expect(history[2]).toMatchObject({ worksiteId: 'ws-2' });
     });
   });

@@ -1,4 +1,4 @@
-import { IRateChange } from '@chantia/shared';
+import { IRateChange, IWorkerRate } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { Worker } from '../entities/worker.entity';
 
@@ -25,6 +25,8 @@ export interface WorkerRepositoryPort {
   save(worker: Worker, rateChange?: WorkerRateChange): Promise<Worker>;
   /** Every rate this worker has had — file, worksites, tasks — the latest first. */
   listRateHistory(workerId: string): Promise<IRateChange[]>;
+  /** The current rate of every worker not deleted, active or not, by name. */
+  listRates(): Promise<IWorkerRate[]>;
 }
 
 /** A change of the worker's own rate, to record with it. */

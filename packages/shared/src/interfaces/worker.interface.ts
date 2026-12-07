@@ -16,9 +16,10 @@ export interface IWorker {
   /** Trade or grade — `maçon`, `chef d'équipe`, `conducteur d'engin`. Free text. */
   qualification: string | null;
   /**
-   * What an hour of this person costs the company. Feeds every labour cost.
-   * Absent without `budget:read` on every worksite: a rate is the company's
-   * money. `null` while still to be set — their days cost nothing until then.
+   * @deprecated Never sent any more: a rate is read with `payroll:read` from
+   * `GET /payroll/rates` (`IWorkerRate`), its own route rather than a field
+   * hidden by right (docs/20, docs/21). Kept one step for the web to compile,
+   * removed once it reads the route.
    */
   hourlyRate?: number | null;
   /**
@@ -35,7 +36,7 @@ export interface IWorker {
 export interface ICreateWorker {
   name: string;
   qualification?: string | null;
-  /** Left out, still to be set. Needs `budget:read` on every worksite. */
+  /** Left out, still to be set. Needs `payroll:manage` (403 `form.errors.rateNeedsPayroll`). */
   hourlyRate?: number;
   active?: boolean;
 }
@@ -50,6 +51,7 @@ export interface IUpdateWorker {
   expectedUpdatedAt?: string;
   name?: string;
   qualification?: string | null;
+  /** Needs `payroll:manage`, as at the creation. */
   hourlyRate?: number;
   active?: boolean;
 }

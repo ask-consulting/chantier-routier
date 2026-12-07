@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IRateChange, PayMode, RateChangeScope } from '@chantia/shared';
+import { IRateChange, IWorkerRate, PayMode, RateChangeScope } from '@chantia/shared';
 import {
   rateChangeData,
   today,
@@ -99,6 +99,15 @@ export class WorkerRepository implements WorkerRepositoryPort {
       return written;
     });
     return WorkerMapper.toDomain(row);
+  }
+
+  async listRates(): Promise<IWorkerRate[]> {
+    const rows = await this.prisma.worker.findMany({
+      where: { deletedAt: null },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, hourlyRate: true },
+    });
+    return rows.map((row) => ({ workerId: row.id, hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) }));
   }
 
   async listRateHistory(workerId: string): Promise<IRateChange[]> {

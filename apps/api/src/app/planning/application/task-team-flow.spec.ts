@@ -66,10 +66,10 @@ const plans = {
 };
 const TASK = { worksiteId: 'ws', level: PlanNodeLevel.TASK };
 
-/** The budget read on every worksite, on this one only, or nowhere. */
-const access = (budget: 'everywhere' | 'here' | 'none'): IAccessGrant => ({
+/** The budget read on every worksite, on this one only, or nowhere; the pay read or not. */
+const access = (budget: 'everywhere' | 'here' | 'none', pay = false): IAccessGrant => ({
   accesses: [
-    { permissions: [Permission.WORKSITE_MANAGE], allWorksites: true, worksiteIds: [] },
+    { permissions: [Permission.WORKSITE_MANAGE, ...(pay ? [Permission.PAYROLL_READ] : [])], allWorksites: true, worksiteIds: [] },
     ...(budget === 'none'
       ? []
       : [
@@ -82,6 +82,8 @@ const access = (budget: 'everywhere' | 'here' | 'none'): IAccessGrant => ({
   ],
 });
 const EVERYWHERE = access('everywhere');
+/** Reads the pay: the worker's own rate may come back from the file. */
+const PAY = access('everywhere', true);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -94,7 +96,7 @@ beforeEach(() => {
 describe('putting a worker on a task', () => {
   const assign = new AssignTaskWorkerHandler(team);
   const run = (data: object) =>
-    assign.execute(new AssignTaskWorkerCommand('org', 't', { workerId: 'w', ...data } as never, EVERYWHERE));
+    assign.execute(new AssignTaskWorkerCommand('org', 't', { workerId: 'w', ...data } as never, PAY));
 
   it('proposes the worker’s rate by the hour, and a working day of it by the day', async () => {
     await run({ payMode: PayMode.HOUR });
@@ -239,16 +241,18 @@ describe('a team’s rate is money', () => {
   const as = (grant: IAccessGrant, data: object) =>
     assign.execute(new AssignTaskWorkerCommand('org', 't', { workerId: 'w', ...data } as never, grant));
 
-  it('copies the worker’s rate only for whoever reads the budget everywhere', async () => {
+  it('copies the worker’s rate only for whoever reads the pay — the budget everywhere is not enough', async () => {
     await expect(as(access('here'), { payMode: PayMode.DAY })).rejects.toBeInstanceOf(RateToSetException);
     await expect(as(access('none'), { payMode: PayMode.DAY })).rejects.toBeInstanceOf(RateToSetException);
+    await expect(as(EVERYWHERE, { payMode: PayMode.DAY })).rejects.toBeInstanceOf(RateToSetException);
     expect(team.addWorker).not.toHaveBeenCalled();
+    await expect(as(PAY, { payMode: PayMode.DAY })).resolves.toHaveProperty('rate', 52000);
   });
 
   it('asks for a rate when the worker’s is still to be set', async () => {
     team.findActiveWorker.mockResolvedValue({ hourlyRate: null });
 
-    await expect(as(EVERYWHERE, { payMode: PayMode.HOUR })).rejects.toBeInstanceOf(RateToSetException);
+    await expect(as(PAY, { payMode: PayMode.HOUR })).rejects.toBeInstanceOf(RateToSetException);
   });
 
   it('takes a rate given with the worksite’s budget, and refuses one given without', async () => {
@@ -276,7 +280,7 @@ describe('a team’s rate is money', () => {
       attach.execute(new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY } as never, elsewhere)),
     ).rejects.toBeInstanceOf(RateToSetException);
     const line = await attach.execute(
-      new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY } as never, EVERYWHERE),
+      new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', payMode: PayMode.DAY } as never, PAY),
     );
     expect(line).toHaveProperty('rate', 52000);
   });
@@ -285,7 +289,7 @@ describe('a team’s rate is money', () => {
 describe('attaching a worker to the worksite, on no task', () => {
   const attach = new AttachWorksiteWorkerHandler(plans, team);
   const run = (data: object) =>
-    attach.execute(new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', ...data } as never, EVERYWHERE));
+    attach.execute(new AttachWorksiteWorkerCommand('org', 'ws', { workerId: 'g', ...data } as never, PAY));
 
   beforeEach(() => {
     plans.findPeriod.mockResolvedValue({ start: null, end: null });

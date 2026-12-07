@@ -7,8 +7,10 @@ import { UpdateWorkerHandler } from './application/commands/update-worker.handle
 import { GetWorkerByIdHandler } from './application/queries/get-worker-by-id.handler';
 import { GetWorkersHandler } from './application/queries/get-workers.handler';
 import { GetWorkerRateHistoryHandler } from './application/queries/get-worker-rate-history.handler';
+import { GetWorkerRatesHandler } from './application/queries/get-worker-rates.handler';
 import { WORKER_REPOSITORY_PORT } from './domain/ports/worker-repository.port';
 import { WorkerRepository } from './infrastructure/repositories/worker.repository';
+import { PayrollRatesController } from './presentation/controllers/payroll-rates.controller';
 import { WorkerController } from './presentation/controllers/worker.controller';
 
 const Handlers = [
@@ -18,11 +20,12 @@ const Handlers = [
   GetWorkersHandler,
   GetWorkerByIdHandler,
   GetWorkerRateHistoryHandler,
+  GetWorkerRatesHandler,
 ];
 
 @Module({
   imports: [CqrsModule, PrismaModule],
-  controllers: [WorkerController],
+  controllers: [WorkerController, PayrollRatesController],
   providers: [
     ...Handlers,
     {
