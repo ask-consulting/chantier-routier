@@ -33,6 +33,7 @@ const plans = {
   findTaskShape: vi.fn(),
   addLine: vi.fn(),
   updateTask: vi.fn(),
+  deleteLine: vi.fn(),
   updateProgress: vi.fn(async (..._args: unknown[]): Promise<'done' | 'fromQuantities' | 'changed'> => 'done'),
 };
 const team = {

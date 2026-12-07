@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanNodeLevel } from '@chantia/shared';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
@@ -7,7 +8,15 @@ import { WorksitePlanRepository } from './worksite-plan.repository';
 describe('editing a planning by hand, the repository', () => {
   const tx = {
     $queryRaw: vi.fn(),
-    worksiteTask: { findFirst: vi.fn(), count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+    worksiteTask: { findFirst: vi.fn(), count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+    timesheet: { count: vi.fn() },
+    expense: { count: vi.fn() },
+    journalEntry: { count: vi.fn() },
+    workerRateChange: { count: vi.fn() },
+    controlCheck: { count: vi.fn() },
+    payrollMonthLumpSum: { count: vi.fn() },
+    quantityEntry: { count: vi.fn() },
+    taskContractItem: { deleteMany: vi.fn() },
   };
   const prisma = { worksiteTask: { findFirst: vi.fn() }, $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)) };
   const repository = new WorksitePlanRepository(prisma as unknown as TenantPrismaClient);
@@ -125,6 +134,54 @@ describe('editing a planning by hand, the repository', () => {
         where: { id: 't' },
         data: { plannedStart: new Date('2026-01-01T00:00:00.000Z'), plannedEnd: new Date('2026-01-02T00:00:00.000Z') },
       });
+    });
+  });
+
+  describe('deleting', () => {
+    const facts = [tx.timesheet, tx.expense, tx.journalEntry, tx.workerRateChange, tx.controlCheck, tx.payrollMonthLumpSum, tx.quantityEntry];
+    beforeEach(() => {
+      prisma.worksiteTask.findFirst.mockResolvedValue({ organizationId: 'o', worksiteId: 'ws' });
+      facts.forEach((model) => model.count.mockReset().mockResolvedValue(0));
+    });
+
+    it('answers unknown, completed, gone meanwhile — and keeps a line any fact is on', async () => {
+      prisma.worksiteTask.findFirst.mockResolvedValueOnce(null);
+      expect(await repository.deleteLine('t')).toBe('unknown');
+      tx.$queryRaw.mockResolvedValueOnce([]);
+      expect(await repository.deleteLine('t')).toBe('unknown');
+      site('completed');
+      expect(await repository.deleteLine('t')).toBe('completed');
+      site();
+      tx.$queryRaw.mockResolvedValueOnce([]);
+      expect(await repository.deleteLine('t')).toBe('unknown');
+      for (const model of facts) {
+        site();
+        tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }, { id: 'u' }]);
+        model.count.mockResolvedValueOnce(1);
+        expect(await repository.deleteLine('t')).toBe('records');
+      }
+      expect(tx.worksiteTask.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('takes its links to contract items off, then the line — its subtree going with it', async () => {
+      site();
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }, { id: 'u' }]);
+      expect(await repository.deleteLine('t')).toBe('deleted');
+      expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({ where: { taskId: { in: ['t', 'u'] } } });
+      expect(tx.worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { id: 't' } });
+    });
+
+    it('turns a restricting key into records, and passes on anything else', async () => {
+      const restricted = new Prisma.PrismaClientKnownRequestError('fk', { code: 'P2003', clientVersion: 'test' });
+      site();
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }]);
+      tx.worksiteTask.deleteMany.mockRejectedValueOnce(restricted);
+      expect(await repository.deleteLine('t')).toBe('records');
+      const other = new Error('down');
+      site();
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }]);
+      tx.worksiteTask.deleteMany.mockRejectedValueOnce(other);
+      await expect(repository.deleteLine('t')).rejects.toBe(other);
     });
   });
 });

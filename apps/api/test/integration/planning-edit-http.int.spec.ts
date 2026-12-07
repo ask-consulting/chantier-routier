@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ControlResult, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
-import { AddWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
+import { AddWorksiteTaskHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
 import { PLAN_SOURCE_PORT } from '../../src/app/planning/domain/ports/plan-source.port';
 import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/ports/worksite-plan-repository.port';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
@@ -60,6 +60,7 @@ describe('editing a planning by hand, through HTTP', () => {
         GetWorksitePlanHandler,
         AddWorksiteTaskHandler,
         UpdateWorksiteTaskHandler,
+        DeleteWorksiteTaskHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -104,6 +105,7 @@ describe('editing a planning by hand, through HTTP', () => {
     app.inject({ method: 'POST', url: `/worksites/${worksiteId}/plan/tasks`, headers: { authorization: `Bearer ${token}` }, payload });
   const patch = (token: string, id: string, payload: object) =>
     app.inject({ method: 'PATCH', url: `/worksite-tasks/${id}`, headers: { authorization: `Bearer ${token}` }, payload });
+  const remove = (token: string, id: string) => app.inject({ method: 'DELETE', url: `/worksite-tasks/${id}`, headers: { authorization: `Bearer ${token}` } });
   const plan = async (token: string, worksiteId: string) =>
     ((await app.inject({ method: 'GET', url: `/worksites/${worksiteId}/plan`, headers: { authorization: `Bearer ${token}` } })).json() as IWorksitePlan).tasks;
   const added = async (token: string, worksiteId: string, payload: object) => {
@@ -240,5 +242,111 @@ describe('editing a planning by hand, through HTTP', () => {
     expect(results.map((one) => (one.status === 'fulfilled' ? one.value.statusCode : 0))).toEqual([201, 201, 201, 201]);
     const orders = (await h.base.worksiteTask.findMany({ where: { parentId: phase.id }, select: { sortOrder: true } })).map((row) => row.sortOrder);
     expect(new Set(orders).size).toBe(4);
+  });
+
+  it('deletes a line and all under it, with what only describes them — people, budget, contract items with no quantity', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    const task = await added(c.manager, c.first.id, { parentId: phase.id, label: 'Déblai' });
+    const sub = await added(c.manager, c.first.id, { parentId: task.id, label: 'Décapage' });
+    const kept = await added(c.manager, c.first.id, { label: 'Chaussée' });
+    await h.base.taskWorker.create({ data: { organizationId: c.organizationId, worksiteTaskId: sub.id, workerId: c.worker.id, payMode: 'day', rate: 1n } });
+    await h.base.taskBudget.create({ data: { organizationId: c.organizationId, taskId: sub.id, labor: 1n, version: 1, updatedById: randomUUID() } });
+    const item = await h.base.contractItem.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, number: '1.1', label: 'Déblai', unit: 'm3', unitPrice: 1n, contractQuantity: 10, position: 1 } });
+    await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId: sub.id, contractItemId: item.id, plannedQuantity: 10 } });
+
+    expect((await remove(c.manager, phase.id)).statusCode).toBe(204);
+    expect(labels(await plan(c.reader, c.first.id))).toEqual(['Chaussée']);
+    expect(await h.base.taskWorker.count({ where: { worksiteTaskId: sub.id } })).toBe(0);
+    // The item stays the schedule's: only its link to the line went.
+    expect(await h.base.contractItem.count({ where: { id: item.id } })).toBe(1);
+    // Gone: the same 404 as a line never known.
+    expect((await remove(c.manager, phase.id)).statusCode).toBe(404);
+    expect((await patch(c.manager, task.id, { label: 'x' })).statusCode).toBe(404);
+    expect(kept.id).toBeDefined();
+  });
+
+  it('keeps a line a fact is recorded on — itself or a line under it — whatever the database would clear', async () => {
+    const c = await aCompany();
+    const facts: [string, (taskId: string) => Promise<unknown>][] = [
+      ['a day', (id) => h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: id, date: new Date('2026-11-02T00:00:00Z'), hoursWorked: 8, present: true } })],
+      ['an expense cancelled', (id) => h.base.expense.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, taskId: id, type: 'other', amount: 1n, date: new Date(), paidFrom: 'worksite_cash', cancelledAt: new Date(), cancelReason: 'doublon' } })],
+      ['a rate', (id) => h.base.workerRateChange.create({ data: { organizationId: c.organizationId, workerId: c.worker.id, taskId: id, scope: 'task', payMode: 'day', rate: 1n, effectiveFrom: new Date('2026-11-01T00:00:00Z') } })],
+      ['a check', (id) => h.base.controlCheck.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, taskId: id, result: 'accepted', checkedAt: new Date(), checkedById: randomUUID(), checkedByLabel: 'x', clientId: randomUUID(), requestDigest: 'x' } })],
+      ['a quantity', async (id) => {
+        const item = await h.base.contractItem.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, number: `${randomUUID().slice(0, 4)}`, label: 'x', unit: 'm3', unitPrice: 1n, contractQuantity: 10, position: 1 } });
+        const share = await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId: id, contractItemId: item.id, plannedQuantity: 10 } });
+        return h.base.quantityEntry.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, taskContractItemId: share.id, doneOn: new Date('2026-11-02T00:00:00Z'), quantity: 1, enteredById: randomUUID() } });
+      }],
+    ];
+    for (const [what, fact] of facts) {
+      const phase = await added(c.manager, c.first.id, { label: `P ${what}` });
+      const leaf = await added(c.manager, c.first.id, { parentId: phase.id, label: 'Dessous' });
+      await fact(leaf.id);
+      for (const line of [phase, leaf]) {
+        const refused = await remove(c.manager, line.id);
+        expect([what, refused.statusCode, codes(refused.json())]).toEqual([what, 409, [PLAN_EDIT_ERRORS.taskHasRecords]]);
+      }
+      expect(await h.base.worksiteTask.count({ where: { id: { in: [phase.id, leaf.id] } } })).toBe(2);
+    }
+  });
+
+  it('deletes nothing of another worksite or company, nor on a completed worksite, nor without the right', async () => {
+    const c = await aCompany();
+    const theirs = await aCompany();
+    const elsewhere = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, level: 'phase', label: 'RN8', sortOrder: 1 } });
+    const foreign = await h.base.worksiteTask.create({ data: { organizationId: theirs.organizationId, worksiteId: theirs.first.id, level: 'phase', label: 'Leur', sortOrder: 1 } });
+    const mine = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    expect((await remove(c.manager, elsewhere.id)).statusCode).toBe(404);
+    expect((await remove(c.manager, foreign.id)).statusCode).toBe(404);
+    expect((await remove(c.reader, mine.id)).statusCode).toBe(403);
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+    const completed = await remove(c.manager, mine.id);
+    expect(completed.statusCode).toBe(409);
+    expect(codes(completed.json())).toEqual([PLAN_EDIT_ERRORS.worksiteCompleted]);
+    expect(await h.base.worksiteTask.count({ where: { id: { in: [elsewhere.id, foreign.id, mine.id] } } })).toBe(3);
+  });
+
+  it('waits for a day being written on the line, and then keeps the line — never deletes it from under the day', async () => {
+    const c = await aCompany();
+    const line = await added(c.manager, c.first.id, { label: 'Déblai' });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const inserted = new Promise<void>((resolve) => (written = resolve));
+    // A day written, its transaction still open when the delete starts.
+    const day = h.base.$transaction(async (tx) => {
+      await tx.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: line.id, date: new Date('2026-11-02T00:00:00Z'), hoursWorked: 8, present: true } });
+      written();
+      await held;
+    });
+    await inserted;
+    const deleting = remove(c.manager, line.id);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await day;
+    const reply = await deleting;
+    expect(reply.statusCode).toBe(409);
+    expect(codes(reply.json())).toEqual([PLAN_EDIT_ERRORS.taskHasRecords]);
+    expect(await h.base.timesheet.count({ where: { taskId: line.id } })).toBe(1);
+  });
+
+  it('deletes or records, never both: a day written on a line as it is deleted is kept with its line', async () => {
+    const c = await aCompany();
+    for (let round = 0; round < 5; round += 1) {
+      const line = await added(c.manager, c.first.id, { label: `R${round}` });
+      const [deleted, day] = await atOnce<unknown>([
+        () => remove(c.manager, line.id),
+        () => h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: line.id, date: new Date(`2026-11-0${round + 1}T00:00:00Z`), hoursWorked: 8, present: true } }),
+      ]);
+      const status = deleted.status === 'fulfilled' ? (deleted.value as { statusCode: number }).statusCode : 0;
+      if (day.status === 'fulfilled') {
+        // The day made it: the line is kept, never deleted from under it.
+        expect([round, status]).toEqual([round, 409]);
+        expect(await h.base.timesheet.count({ where: { taskId: line.id } })).toBe(1);
+      } else {
+        expect([round, status]).toEqual([round, 204]);
+      }
+    }
   });
 });

@@ -36,6 +36,7 @@ const plans = {
   findTaskShape: vi.fn(),
   addLine: vi.fn(),
   updateTask: vi.fn(),
+  deleteLine: vi.fn(),
   updateProgress: vi.fn(),
 };
 const NEED = {

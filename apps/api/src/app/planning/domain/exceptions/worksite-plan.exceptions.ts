@@ -297,3 +297,12 @@ export class InvalidLineChangeException extends DomainException {
     super(message, [{ field, code: 'form.errors.invalid', message }]);
   }
 }
+
+/** 409: a fact is recorded on the line or one under it — it is not deleted; it may be renamed. */
+export class TaskHasRecordsException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'Records are kept on this line or one under it: it is not deleted';
+    super(message, [{ field: 'id', code: PLAN_EDIT_ERRORS.taskHasRecords, message }]);
+  }
+}

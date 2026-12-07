@@ -257,6 +257,69 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
+  async deleteLine(id: string): Promise<'deleted' | 'unknown' | 'completed' | 'records'> {
+    const line = await this.prisma.worksiteTask.findFirst({ where: { id, worksite: { deletedAt: null } }, select: { organizationId: true, worksiteId: true } });
+    if (!line) {
+      return 'unknown';
+    }
+    const { organizationId, worksiteId } = line;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // The worksite's lock, as adding a line takes it: the order of its lines changes one edit at a time.
+        const site = await tx.$queryRaw<{ status: string }[]>`
+          SELECT "status"::text AS "status" FROM "public"."worksites"
+          WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL
+          FOR NO KEY UPDATE`;
+        if (site.length === 0) {
+          return 'unknown';
+        }
+        if (site[0]!.status === WorksiteStatus.COMPLETED) {
+          return 'completed';
+        }
+        // The line and every line under it, held: a day, a note or a control written on one of
+        // them meanwhile waits for the delete — or came first, and is counted below.
+        const held = await tx.$queryRaw<{ id: string }[]>`
+          WITH RECURSIVE "subtree" AS (
+            SELECT "id" FROM "public"."worksite_tasks"
+            WHERE "id" = ${id}::uuid AND "organization_id" = ${organizationId}::uuid AND "worksite_id" = ${worksiteId}::uuid
+            UNION ALL
+            SELECT "t"."id" FROM "public"."worksite_tasks" "t" JOIN "subtree" "s" ON "t"."parent_id" = "s"."id"
+            WHERE "t"."organization_id" = ${organizationId}::uuid
+          )
+          SELECT "w"."id" FROM "public"."worksite_tasks" "w" WHERE "w"."id" IN (SELECT "id" FROM "subtree") FOR UPDATE`;
+        if (held.length === 0) {
+          return 'unknown';
+        }
+        const ids = { in: held.map((row) => row.id) };
+        // What the database would not keep a line for: days, notes, rates and checks would be
+        // cleared or taken with it — counted here, all of them, whatever their state.
+        const counts = await Promise.all([
+          tx.timesheet.count({ where: { taskId: ids } }),
+          tx.expense.count({ where: { taskId: ids } }),
+          tx.journalEntry.count({ where: { taskId: ids } }),
+          tx.workerRateChange.count({ where: { taskId: ids } }),
+          tx.controlCheck.count({ where: { taskId: ids } }),
+          tx.payrollMonthLumpSum.count({ where: { taskId: ids } }),
+          tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
+        ]);
+        if (counts.some((count) => count > 0)) {
+          return 'records';
+        }
+        // Its contract items with no quantity: the links go, the items stay the schedule's.
+        await tx.taskContractItem.deleteMany({ where: { taskId: ids } });
+        // The lines under it go with it (the tree's cascade), and their people, machines, materials, budget.
+        await tx.worksiteTask.deleteMany({ where: { id } });
+        return 'deleted';
+      });
+    } catch (error) {
+      // A restricting key all the same — whatever it is, a record holds the line: never a 500.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        return 'records';
+      }
+      throw error;
+    }
+  }
+
   async updateTask(id: string, change: LineChange): Promise<'done' | 'unknown' | 'completed' | 'hasChildren'> {
     const line = await this.prisma.worksiteTask.findFirst({ where: { id, worksite: { deletedAt: null } }, select: { organizationId: true, worksiteId: true } });
     if (!line) {
