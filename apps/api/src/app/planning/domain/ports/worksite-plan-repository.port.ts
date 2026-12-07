@@ -47,12 +47,14 @@ export interface WorksitePlanRepositoryPort {
   /** The stored lines, as a tree. Lines with children hold no dates here. */
   findTree(worksiteId: string): Promise<IWorksiteTask[]>;
   /** Writes every line, unless the worksite has some. `false` when it does. */
-  createIfEmpty(organizationId: string, worksiteId: string, tasks: NewTask[]): Promise<boolean>;
+  /** Under the worksite's lock: `exists` when it has a planning already, `completed` when the worksite is. */
+  createIfEmpty(organizationId: string, worksiteId: string, tasks: NewTask[]): Promise<'created' | 'exists' | 'completed'>;
   /**
    * Deletes every line — unless the contract's items are linked to some, or
    * expenses are booked on some: what holds it then, and nothing is deleted.
    */
-  deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses' | 'paid' | 'records'>;
+  /** Under the worksite's lock, as every edit of the planning: `completed` when the worksite is. */
+  deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid' | 'records'>;
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null>;
   /** Adds a line by hand, under the worksite's lock. */

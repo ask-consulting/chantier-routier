@@ -122,7 +122,10 @@ export class InitializeWorksitePlanHandler implements ICommandHandler<Initialize
       worksiteId,
       flatten(source.nodes, dates),
     );
-    if (!created) {
+    if (created === 'completed') {
+      throw new PlanOfCompletedWorksiteException();
+    }
+    if (created === 'exists') {
       throw new WorksitePlanExistsException();
     }
     return { tasks: rollUpProgress(rollUpSchedule(await this.repository.findTree(worksiteId))) };
@@ -155,6 +158,12 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
     const outcome = await this.repository.deleteAll(worksiteId);
+    if (outcome === 'unknown') {
+      throw new ResourceNotFoundException('Worksite', worksiteId);
+    }
+    if (outcome === 'completed') {
+      throw new PlanOfCompletedWorksiteException();
+    }
     if (outcome === 'contractItems') {
       throw new PlanHasContractItemsException();
     }

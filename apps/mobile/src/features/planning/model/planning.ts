@@ -9,7 +9,10 @@ export interface PlanLine {
   plannedStart: string | null;
   plannedEnd: string | null;
   progress: number;
-  lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string } | null;
+  /** Its progress comes from the quantities recorded: entered there, never by hand. */
+  progressFromQuantities?: boolean;
+  /** Online, the whole check; from the phone, only its result and day. */
+  lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string; comment?: string | null; photoCount?: number } | null;
   children: PlanLine[];
 }
 

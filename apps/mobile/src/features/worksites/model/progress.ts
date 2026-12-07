@@ -1,4 +1,5 @@
-import { ApiError, CONTROL_ERRORS, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, CONTROL_ERRORS, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR } from '@chantia/shared';
+import type { PlanLine } from '@/features/planning/model/planning';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
 export interface ProgressLine {
@@ -8,12 +9,12 @@ export interface ProgressLine {
   isControl: boolean;
   /** Its progress comes from the quantities recorded: shown, never entered by hand. */
   fromQuantities: boolean;
-  /** A control line's latest check; null while none was made. */
-  lastCheck: ILastControlCheck | null;
+  /** A control line's latest check; null while none was made. From the phone, only its result and day. */
+  lastCheck: NonNullable<PlanLine['lastCheck']> | null;
 }
 
 /** The plan's lowest lines, in its order: only they take a progress entered by hand. */
-export function progressLines(tasks: readonly IWorksiteTask[], above: readonly string[] = []): ProgressLine[] {
+export function progressLines(tasks: readonly PlanLine[], above: readonly string[] = []): ProgressLine[] {
   return tasks.flatMap((task) => {
     const path = [...above, task.label];
     if (task.children.length > 0) {

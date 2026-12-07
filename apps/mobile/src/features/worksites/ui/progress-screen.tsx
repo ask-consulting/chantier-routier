@@ -1,17 +1,19 @@
-import { CONTROL_RESULT_LABELS, ControlResult, Permission } from '@chantia/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday } from '@chantia/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { formatDay, siteTime } from '@/features/journal/model/day';
+import { planningKey, usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
+import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
-import { fetchWorksitePlan, recordTaskProgress, worksiteKeys } from '../api';
+import { recordTaskProgress, worksiteKeys } from '../api';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
 import { useControlQueue } from '../offline/control-queue-provider';
 import { ControlForm } from './control-form';
@@ -23,21 +25,26 @@ const STEP = 10;
  * there — online only: the value sent is the one shown, and a value entered
  * meanwhile elsewhere is read again before anything is changed. A line whose
  * progress comes from its quantities is shown, never entered.
+ *
+ * Without network, the planning kept for the planning screen (docs/24 §4) —
+ * one copy for both: its controls can still be made, kept in their queue.
  */
 export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const online = useOnline();
   const records = usePermission(Permission.PROGRESS_RECORD, worksiteId);
   const queryClient = useQueryClient();
-  const plan = useQuery({
-    queryKey: worksiteKeys.plan(accountId, worksiteId),
-    queryFn: () => fetchWorksitePlan(worksiteId),
-    enabled: Boolean(accountId) && records,
-    networkMode: 'online',
-    gcTime: 60_000,
-  });
+  const plan = usePlanning(accountId, worksiteId, records);
+  // Back online after a read that failed for want of network: read again.
+  const failedOffline = plan.error instanceof NetworkError;
+  const { refetch } = plan;
+  useEffect(() => {
+    if (online && failedOffline) {
+      void refetch();
+    }
+  }, [online, failedOffline, refetch]);
   const [said, setSaid] = useState<string | null>(null);
 
   if (!records) {
@@ -47,8 +54,8 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  // Offline, a plan already read stays: its controls can still be made, kept on the phone. Never read offline, nothing to show.
-  if (!online && !plan.data) {
+  // Offline and nothing kept on the phone: nothing to show but the checks waiting.
+  if (!plan.data && failedOffline) {
     return (
       <Screen>
         <AppText variant="muted">{t('progress.offline')}</AppText>
@@ -68,17 +75,19 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  const lines = progressLines(plan.data.tasks);
+  const lines = progressLines(plan.data.value);
+  const keptAt = plan.data.keptAt;
   const settled = (key: string) => {
     setSaid(key);
     // Read again in every case: saved, it shows; refused, the next try starts from what is there.
-    void queryClient.invalidateQueries({ queryKey: worksiteKeys.plan(accountId, worksiteId) });
+    void queryClient.invalidateQueries({ queryKey: planningKey(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.one(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.list(accountId) });
   };
   return (
     <Screen>
       {said && <AppText>{t(said)}</AppText>}
+      {keptAt !== null && <AppText variant="muted">{t('progress.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</AppText>}
       {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
       <WaitingChecks worksiteId={worksiteId} />
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
@@ -231,18 +240,15 @@ function LastCheck({ line }: { line: ProgressLine }) {
     return <AppText variant="small">{t('controls.none')}</AppText>;
   }
   const refused = check.result === ControlResult.REFUSED;
+  // The day on the site's clock; from the phone, neither who made it, nor its comment, nor its photos (docs/24 §4).
+  const values = { result: CONTROL_RESULT_LABELS[check.result][locale], day: formatDay(siteToday(new Date(check.checkedAt)), locale), time: siteTime(check.checkedAt, locale) };
   return (
     <View style={{ gap: 2 }}>
       <AppText style={refused ? { color: colors.danger, fontWeight: '600' } : { fontWeight: '600' }}>
-        {t('controls.last', {
-          result: CONTROL_RESULT_LABELS[check.result][locale],
-          day: formatDay(check.checkedAt.slice(0, 10), locale),
-          time: siteTime(check.checkedAt, locale),
-          name: check.checkedByLabel,
-        })}
+        {check.checkedByLabel ? t('controls.last', { ...values, name: check.checkedByLabel }) : t('controls.lastKept', values)}
       </AppText>
       {check.comment ? <AppText variant="small">{check.comment}</AppText> : null}
-      <AppText variant="small">{t('controls.photos', { count: check.photoCount })}</AppText>
+      {check.photoCount !== undefined ? <AppText variant="small">{t('controls.photos', { count: check.photoCount })}</AppText> : null}
     </View>
   );
 }
