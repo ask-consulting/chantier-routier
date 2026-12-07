@@ -170,8 +170,9 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
             break;
           }
           await update(owner, next.key, failure.change);
-          // Refused: the next one goes. Tried later, or off the queue: nothing more now.
-          if (!failure.goOn && run.find(next.key)?.refused === undefined) {
+          // Tried later: nothing more now. Refused, or given up while on its way: the next one goes.
+          const after = run.find(next.key);
+          if (!failure.goOn && after !== undefined && after.refused === undefined) {
             break;
           }
         }
