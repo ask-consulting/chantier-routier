@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { PLAN_LABEL_MAX, PlanNodeLevel, type IWorksiteTask } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button, ConfirmDialog, Field } from '@/shared/ui';
 import { CalendarIcon, CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
 import { useAddWorksiteTask, useDeleteWorksiteTask, useUpdateWorksiteTask, useWorksitePlan } from '../api/planning.queries';
@@ -16,15 +15,22 @@ const isolated = (label: string) => `\u2068${label}\u2069`;
  * What follows a refusal, beyond saying it: a planning changed meanwhile is read
  * again; a worksite completed meanwhile ends the edit mode (docs/22).
  */
-function afterRefusal(error: unknown, readPlan: () => unknown, onCompleted: () => void) {
+function afterRefusal(error: unknown, readPlan: () => unknown, onCompleted: () => void, onGone: () => void) {
   const key = editErrorKey(error);
-  if (key === 'changed') {
+  if (key === 'changed' || key === 'gone') {
     void readPlan();
+  }
+  // Said by the editor, not by the form or the dialog that closes with the line.
+  if (key === 'gone') {
+    onGone();
   }
   if (key === 'completed') {
     onCompleted();
   }
 }
+
+/** `adding` for the phase field at the end, opened from a task in use. */
+const ROOT = '__end__';
 
 /** What is added under a line of this level; a subtask has nothing under it. */
 const CHILD_OF: Partial<Record<PlanNodeLevel, 'task' | 'subtask'>> = {
@@ -43,12 +49,17 @@ function AddLine({
   kind,
   autoFocus,
   onCompleted,
+  onGone,
+  beside,
 }: {
   worksiteId: string;
   parent: IWorksiteTask | null;
   kind: 'phase' | 'task' | 'subtask';
   autoFocus?: boolean;
   onCompleted: () => void;
+  onGone: () => void;
+  /** Refused as `taskInUse`: where a line goes beside the parent instead — the field under the parent's own parent. */
+  beside?: { label: string | null; open: () => void };
 }) {
   const t = useTranslations('planning');
   const add = useAddWorksiteTask(worksiteId);
@@ -67,7 +78,7 @@ function AddLine({
       { label: trimmed, ...(parent ? { parentId: parent.id } : {}) },
       {
         onSuccess: () => setLabel(''),
-        onError: (refused) => afterRefusal(refused, plan.refetch, onCompleted),
+        onError: (refused) => afterRefusal(refused, plan.refetch, onCompleted, onGone),
       },
     );
   };
@@ -81,17 +92,40 @@ function AddLine({
         maxLength={PLAN_LABEL_MAX}
         autoFocus={autoFocus}
         onChange={(event) => setLabel(event.target.value)}
-        error={error ? t(`editErrors.${error}`, { label: isolated(parent?.label ?? '') }) : undefined}
+        error={
+          error && error !== 'gone'
+            ? error === 'taskInUse' && beside
+              ? t('editErrors.taskInUseBeside', { label: isolated(parent?.label ?? ''), parent: isolated(beside.label ?? '') })
+              : t(`editErrors.${error}`, { label: isolated(parent?.label ?? '') })
+            : undefined
+        }
       />
       <Button type="submit" variant="secondary" disabled={label.trim() === '' || add.isPending} loading={add.isPending}>
         {t('edit.add')}
       </Button>
+      {error === 'taskInUse' && beside && (
+        <Button size="sm" onClick={beside.open}>
+          {beside.label ? t('edit.addBeside', { parent: isolated(beside.label) }) : t('edit.addBesideRoot')}
+        </Button>
+      )}
     </form>
   );
 }
 
 /** A label changed in place: Enter keeps it, Escape leaves it as it was; an empty one is not sent. */
-function Rename({ worksiteId, task, onDone, onCompleted }: { worksiteId: string; task: IWorksiteTask; onDone: () => void; onCompleted: () => void }) {
+function Rename({
+  worksiteId,
+  task,
+  onDone,
+  onCompleted,
+  onGone,
+}: {
+  worksiteId: string;
+  task: IWorksiteTask;
+  onDone: () => void;
+  onCompleted: () => void;
+  onGone: () => void;
+}) {
   const t = useTranslations('planning');
   const update = useUpdateWorksiteTask(worksiteId);
   const plan = useWorksitePlan(worksiteId);
@@ -105,7 +139,17 @@ function Rename({ worksiteId, task, onDone, onCompleted }: { worksiteId: string;
       onDone();
       return;
     }
-    update.mutate({ id: task.id, data: { label: trimmed } }, { onSuccess: onDone, onError: (refused) => afterRefusal(refused, plan.refetch, onCompleted) });
+    update.mutate(
+      { id: task.id, data: { label: trimmed } },
+      {
+        onSuccess: onDone,
+        onError: (refused) =>
+          afterRefusal(refused, plan.refetch, onCompleted, () => {
+            onDone();
+            onGone();
+          }),
+      },
+    );
   };
 
   return (
@@ -123,7 +167,7 @@ function Rename({ worksiteId, task, onDone, onCompleted }: { worksiteId: string;
             onDone();
           }
         }}
-        error={error ? t(`editErrors.${error}`, { label: isolated(task.label) }) : undefined}
+        error={error && error !== 'gone' ? t(`editErrors.${error}`, { label: isolated(task.label) }) : undefined}
       />
       <Button type="submit" variant="primary" size="sm" loading={update.isPending}>
         {t('save')}
@@ -135,9 +179,13 @@ function Rename({ worksiteId, task, onDone, onCompleted }: { worksiteId: string;
   );
 }
 
+/** Room kept for a button a line does not have: the icons stay in columns, line under line. */
+const NoButton = () => <span aria-hidden className="inline-block h-8 w-[2.375rem] shrink-0" />;
+
 function Line({
   worksiteId,
   task,
+  parent,
   renaming,
   adding,
   onRename,
@@ -145,9 +193,12 @@ function Line({
   onDates,
   onDelete,
   onCompleted,
+  onGone,
 }: {
   worksiteId: string;
   task: IWorksiteTask;
+  /** The line it sits under; null for a phase. */
+  parent: IWorksiteTask | null;
   renaming: string | null;
   adding: string | null;
   onRename: (id: string | null) => void;
@@ -155,30 +206,44 @@ function Line({
   onDates: (task: IWorksiteTask) => void;
   onDelete: (task: IWorksiteTask) => void;
   onCompleted: () => void;
+  onGone: () => void;
 }) {
   const t = useTranslations('planning');
   const child = CHILD_OF[task.level];
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const wasRenaming = useRef(false);
+  useEffect(() => {
+    // Back from a rename — kept, cancelled, Escape: focus returns to the button that opened it.
+    if (wasRenaming.current && renaming === null) {
+      renameButton.current?.focus();
+    }
+    wasRenaming.current = renaming === task.id;
+  }, [renaming, task.id]);
   return (
     <li className="flex flex-col gap-2">
       {renaming === task.id ? (
-        <Rename worksiteId={worksiteId} task={task} onDone={() => onRename(null)} onCompleted={onCompleted} />
+        <Rename worksiteId={worksiteId} task={task} onDone={() => onRename(null)} onCompleted={onCompleted} onGone={onGone} />
       ) : (
         <div className="flex min-w-0 items-center gap-1">
           <span className={task.level === PlanNodeLevel.PHASE ? 'min-w-0 flex-1 truncate font-semibold' : 'min-w-0 flex-1 truncate'}>{task.label}</span>
-          <Button size="sm" variant="ghost" aria-label={t('edit.rename', { label: task.label })} onClick={() => onRename(task.id)}>
+          <Button ref={renameButton} size="sm" variant="ghost" aria-label={t('edit.rename', { label: task.label })} onClick={() => onRename(task.id)}>
             <EditIcon className="size-4" aria-hidden />
           </Button>
           {/* Only a lowest line has dates of its own; a planning started from nothing has none, and no
             * chart to reach them from. */}
-          {task.children.length === 0 && (
+          {task.children.length === 0 ? (
             <Button size="sm" variant="ghost" aria-label={t('editDates', { label: task.label })} onClick={() => onDates(task)}>
               <CalendarIcon className="size-4" aria-hidden />
             </Button>
+          ) : (
+            <NoButton />
           )}
-          {child && (
+          {child ? (
             <Button size="sm" variant="ghost" aria-label={t(`edit.addUnder.${child}`, { label: task.label })} onClick={() => onAdd(task.id)}>
               <CreateIcon className="size-4" aria-hidden />
             </Button>
+          ) : (
+            <NoButton />
           )}
           <Button size="sm" variant="ghost" aria-label={t('edit.delete', { label: task.label })} onClick={() => onDelete(task)}>
             <DeleteIcon className="size-4" aria-hidden />
@@ -189,11 +254,33 @@ function Line({
         // Inline-start: in Arabic the lines step in from the right.
         <ul className="flex flex-col gap-2 border-s border-border ps-4">
           {task.children.map((sub) => (
-            <Line key={sub.id} worksiteId={worksiteId} task={sub} renaming={renaming} adding={adding} onRename={onRename} onAdd={onAdd} onDates={onDates} onDelete={onDelete} onCompleted={onCompleted} />
+            <Line
+              key={sub.id}
+              worksiteId={worksiteId}
+              task={sub}
+              parent={task}
+              renaming={renaming}
+              adding={adding}
+              onRename={onRename}
+              onAdd={onAdd}
+              onDates={onDates}
+              onDelete={onDelete}
+              onCompleted={onCompleted}
+              onGone={onGone}
+            />
           ))}
           {adding === task.id && child && (
             <li>
-              <AddLine worksiteId={worksiteId} parent={task} kind={child} autoFocus onCompleted={onCompleted} />
+              <AddLine
+                worksiteId={worksiteId}
+                parent={task}
+                kind={child}
+                autoFocus
+                onCompleted={onCompleted}
+                onGone={onGone}
+                // In use: a line beside it instead — under its own parent, or a phase at the end.
+                beside={{ label: parent?.label ?? null, open: () => onAdd(parent?.id ?? ROOT) }}
+              />
             </li>
           )}
         </ul>
@@ -227,6 +314,8 @@ export function PlanEditor({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [removing, setRemoving] = useState<IWorksiteTask | null>(null);
+  const [gone, setGone] = useState(false);
+  const sayGone = () => setGone(true);
   const remove = useDeleteWorksiteTask(worksiteId);
   const plan = useWorksitePlan(worksiteId);
   const removeError = remove.isError ? editErrorKey(remove.error) : null;
@@ -249,6 +338,11 @@ export function PlanEditor({
           {t('edit.done')}
         </Button>
       </div>
+      {gone && (
+        <Alert tone="info" role="status">
+          {t('editErrors.gone')}
+        </Alert>
+      )}
       {tasks.length === 0 && <Alert tone="info">{t('edit.emptyHint')}</Alert>}
       {tasks.length > 0 && (
         <ul className="flex flex-col gap-3">
@@ -257,19 +351,24 @@ export function PlanEditor({
               key={task.id}
               worksiteId={worksiteId}
               task={task}
+              parent={null}
               renaming={renaming}
               adding={adding}
               onRename={(id) => {
+                setGone(false);
                 setAdding(null);
                 setRenaming(id);
               }}
               onAdd={(id) => {
+                setGone(false);
                 setRenaming(null);
                 setAdding(id);
               }}
+              onGone={sayGone}
               onDates={onDates}
               onDelete={(task) => {
                 // A refusal of an earlier try is not this one's.
+                setGone(false);
                 remove.reset();
                 setRemoving(task);
               }}
@@ -278,7 +377,8 @@ export function PlanEditor({
           ))}
         </ul>
       )}
-      <AddLine worksiteId={worksiteId} parent={null} kind="phase" autoFocus={startEmpty} onCompleted={onCompleted} />
+      {/* Keyed by what opened it: « add beside » a task in use focuses it again, each time. */}
+      <AddLine key={adding === ROOT ? 'beside' : 'end'} worksiteId={worksiteId} parent={null} kind="phase" autoFocus={startEmpty || adding === ROOT} onCompleted={onCompleted} onGone={sayGone} />
       <ConfirmDialog
         open={removing !== null}
         title={t('edit.deleteTitle', { label: isolated(removing?.label ?? '') })}
@@ -291,7 +391,7 @@ export function PlanEditor({
                 : t('edit.deleteTree', { label: isolated(removing?.label ?? ''), below, total: below + 1 })}
             </span>
             <span className="mt-2 block">{t('edit.deleteAlso')}</span>
-            {removeError && (
+            {removeError && removeError !== 'gone' && (
               <Alert tone="danger" className="mt-2">
                 {t(`editErrors.${removeError}`, { label: '' })}
               </Alert>
@@ -307,13 +407,12 @@ export function PlanEditor({
           removing &&
           remove.mutate(removing.id, {
             onSuccess: () => setRemoving(null),
-            onError: (refused) => {
-              afterRefusal(refused, plan.refetch, onCompleted);
-              // Gone already, deleted meanwhile: what was asked is done — nothing left to ask, once the plan is read again.
-              if (refused instanceof ApiError && refused.status === 404) {
+            // Gone already, deleted meanwhile: the dialog closes, and the editor says so once the plan is read again.
+            onError: (refused) =>
+              afterRefusal(refused, plan.refetch, onCompleted, () => {
                 setRemoving(null);
-              }
-            },
+                sayGone();
+              }),
           })
         }
         onCancel={() => setRemoving(null)}

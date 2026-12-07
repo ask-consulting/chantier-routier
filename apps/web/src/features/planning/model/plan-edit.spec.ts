@@ -20,7 +20,7 @@ describe('the planning edit model (docs/22)', () => {
     expect(editErrorKey(refused(409, 'id', 'form.errors.taskHasRecords'))).toBe('hasRecords');
     expect(editErrorKey(refused(409, 'worksiteId', 'form.errors.worksiteCompleted'))).toBe('completed');
     expect(editErrorKey(refused(400, 'afterId', 'form.errors.afterNotSibling'))).toBe('changed');
-    expect(editErrorKey(new ApiError(404, 'x'))).toBe('changed');
+    expect(editErrorKey(new ApiError(404, 'x'))).toBe('gone');
     expect(editErrorKey(new Error('x'))).toBe('failed');
   });
 
