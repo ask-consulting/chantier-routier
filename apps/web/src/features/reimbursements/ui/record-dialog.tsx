@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { parseExpenseAmount, siteToday, type IReimbursementBalance, type ReimbursementVia } from '@chantia/shared';
+import { parseExpenseAmount, REIMBURSEMENT_EARLIEST_DAY, siteToday, type IReimbursementBalance, type ReimbursementVia } from '@chantia/shared';
 import { Alert, Button, Dialog, Field } from '@/shared/ui';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -33,13 +33,18 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
   const millimes = parseExpenseAmount(amount);
   const above = millimes !== null && millimes > person.owed;
   const refusal = record.isError ? recordRefusal(record.error) : null;
-  const ready = millimes !== null && millimes > 0 && !above && paidOn !== '' && paidOn <= today;
+  const ready = millimes !== null && millimes > 0 && !above && paidOn >= REIMBURSEMENT_EARLIEST_DAY && paidOn <= today;
+  /** Sent again after a cut, and found cancelled meanwhile: said, never taken for a paying back done. */
+  const [cancelledMeanwhile, setCancelledMeanwhile] = useState(false);
 
   const send = () => {
     if (!ready || millimes === null) {
       return;
     }
-    record.mutate({ userId: person.userId, amount: millimes, paidOn, via, clientId: clientId.current }, { onSuccess: onClose });
+    record.mutate(
+      { userId: person.userId, amount: millimes, paidOn, via, clientId: clientId.current },
+      { onSuccess: (recorded) => (recorded.cancelledAt ? setCancelledMeanwhile(true) : onClose()) },
+    );
   };
 
   return (
@@ -70,7 +75,7 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
           error={above ? t('aboveOwed') : undefined}
           hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
         />
-        <Field label={t('paidOn')} type="date" required max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
+        <Field label={t('paidOn')} type="date" required min={REIMBURSEMENT_EARLIEST_DAY} max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1 text-sm font-medium">{t('via')}</legend>
           <label className="flex items-center gap-2 text-sm">
@@ -88,6 +93,7 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
           )}
         </fieldset>
         {refusal && <Alert tone="danger">{t(`errors.${refusal}`)}</Alert>}
+        {cancelledMeanwhile && <Alert tone="info">{t('cancelledMeanwhile')}</Alert>}
       </div>
     </Dialog>
   );
