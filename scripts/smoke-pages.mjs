@@ -24,10 +24,15 @@
  * fails the run: a page that starts to needs its answer written here, with
  * the contract's shape, rather than an « API unreachable » taken for a defect.
  *
- * Fails on a page answering 5xx, or on an error in the server's log.
+ * Fails on a page answering anything but 200 — a redirection too, unless the
+ * page is in `REDIRECTS` with where it goes: a session lost and every page
+ * sent to /login would otherwise pass without one page rendered — on an error
+ * in the server's log, or on a build that did not swap the readiness module
+ * (a bundler that ignores the webpack hook, `--turbopack`, would do it
+ * without a word).
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +44,13 @@ const API_PORT = Number(process.env.SMOKE_API_PORT ?? 4599);
 const WEB_PORT = Number(process.env.SMOKE_WEB_PORT ?? 4598);
 /** Any id in a path: the page renders its « not found » or its loading state, never a crash. */
 const AN_ID = '00000000-0000-4000-8000-000000000000';
+/**
+ * The pages that redirect by design, signed in, and where to: none today. A
+ * page that starts to is written here, or the run fails.
+ */
+const REDIRECTS = new Map([]);
+/** What `readiness.smoke.ts` leaves in the build: the proof the swap was done. */
+const SWAPPED = 'chantiaSmokeReadiness';
 /** Lines of the server's log that mean a page failed to render. */
 const SERVER_ERROR = /⨯|Error:|Functions cannot be passed|Only plain objects/;
 
@@ -49,6 +61,17 @@ function pagesOfBuild() {
     .filter(([file]) => file.endsWith('/page') && !file.startsWith('/_'))
     .map(([, path]) => path.replace(/\[[^\]]+\]/g, AN_ID))
     .sort();
+}
+
+/** The swapped module is in the server's code of the build, or the switches were not opened. */
+function swapped(dir = join(DIST, 'server')) {
+  return readdirSync(dir).some((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      return swapped(path);
+    }
+    return name.endsWith('.js') && readFileSync(path, 'utf8').includes(SWAPPED);
+  });
 }
 
 function standInApi() {
@@ -102,6 +125,9 @@ const web = startWeb(log);
 const failures = [];
 try {
   await ready(Date.now() + 60_000);
+  if (!swapped()) {
+    throw new Error(`the build did not swap the readiness module (no « ${SWAPPED} » in ${DIST}/server): the switches are not open`);
+  }
   const pages = pagesOfBuild();
   for (const locale of ['fr', 'ar']) {
     for (const page of pages) {
@@ -110,9 +136,14 @@ try {
         // Somebody signed in, as far as the server can tell, in each language.
         headers: { cookie: `chantia.refresh=smoke; chantia.locale=${locale}` },
       });
-      await response.arrayBuffer();
-      if (response.status >= 500) {
-        failures.push(`${page} (${locale}): ${response.status}`);
+      const body = await response.text();
+      // A redirection decided once the page has begun to stream comes as a 200 whose body redirects.
+      const streamed = /<meta id="__next-page-redirect"[^>]*url=([^"]+)"/.exec(body) ?? /NEXT_REDIRECT;[a-z]+;([^;]+);/.exec(body);
+      const to = response.headers.get('location') ?? streamed?.[1] ?? null;
+      const expected = REDIRECTS.get(page);
+      const fine = expected === undefined ? response.status === 200 && to === null : to !== null && new URL(to, 'http://x').pathname === expected;
+      if (!fine) {
+        failures.push(`${page} (${locale}): ${response.status}${to ? ` → ${to}` : ''}${expected ? `, expected a redirection to ${expected}` : ', expected 200 and a page rendered'}`);
       }
     }
   }
