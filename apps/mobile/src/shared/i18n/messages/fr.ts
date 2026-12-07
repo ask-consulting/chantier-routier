@@ -193,6 +193,7 @@ export const fr = {
       fromQuantities: 'Cette tâche prend son avancement des quantités du métré : rien n’a été changé.',
       fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',
       controlByCheck: 'L’avancement d’un contrôle suit son résultat : rien n’a été changé.',
+      progressChanged: 'Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.',
       notYours: 'Vous ne pouvez plus saisir l’avancement de cette tâche.',
       failed: 'Pas de réponse : l’avancement n’a peut-être pas été enregistré. Il est relu.',
     },

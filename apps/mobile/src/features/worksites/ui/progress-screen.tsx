@@ -112,7 +112,8 @@ function Line({
   async function save() {
     setBusy(true);
     try {
-      await recordTaskProgress(line.id, value);
+      // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
+      await recordTaskProgress(line.id, value, line.progress);
       onSettled('progress.saved');
     } catch (error) {
       onSettled(`progress.errors.${progressError(error)}`);

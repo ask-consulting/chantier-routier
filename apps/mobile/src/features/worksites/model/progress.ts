@@ -27,7 +27,7 @@ export function progressLines(tasks: readonly IWorksiteTask[], above: readonly s
 export const stepped = (value: number, step: number) => Math.min(100, Math.max(0, value + step));
 
 /** Why a progress was refused, as a key under `progress.errors` — never the API's own words. */
-export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'notYours' | 'failed' {
+export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'progressChanged' | 'notYours' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
@@ -41,6 +41,10 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
   // A control line, set by its checks: the screen never offers it — a plan read before it became one.
   if (codes.includes(PROGRESS_ERRORS.controlByCheck)) {
     return 'controlByCheck';
+  }
+  // Changed elsewhere since it was read: nothing written; the screen reads the plan again.
+  if (codes.includes(PROGRESS_ERRORS.progressChanged)) {
+    return 'progressChanged';
   }
   return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
 }

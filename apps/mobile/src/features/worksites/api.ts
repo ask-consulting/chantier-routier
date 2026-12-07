@@ -1,4 +1,4 @@
-import type { ICreateControlCheck, IControlCheck, IMyWorksite, IStoredFile, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICreateControlCheck, IControlCheck, IMyWorksite, IStoredFile, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 
@@ -40,8 +40,10 @@ export async function fetchWorksitePlan(id: string): Promise<IWorksitePlan> {
 }
 
 /** A lowest line's progress, 0–100: `progress:record` on the worksite. Online only. */
-export async function recordTaskProgress(taskId: string, progress: number): Promise<void> {
-  await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, { progress });
+/** `previousProgress`: the value read — changed meanwhile by someone else, the API answers 409 `progressChanged`, nothing written. */
+export async function recordTaskProgress(taskId: string, progress: number, previousProgress: number): Promise<void> {
+  const body: IUpdateTaskProgress = { progress, previousProgress };
+  await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, body);
 }
 
 /** A photo of a check, sent to the worksite before the check that points at it — EXIF and GPS taken off by the API. */
