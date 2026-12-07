@@ -55,10 +55,13 @@ export interface IInitializeWorksitePlan {
  * - A label empty once trimmed, or longer than `PLAN_LABEL_MAX`: 400
  *   `form.errors.invalid` on `label`.
  *
- * What is written on a task — a day, a quantity, a control, a journal note,
- * an expense — goes to a lowest line only. One sent while the line was
- * lowest, arriving once lines were added under it (a phone's offline queue):
- * 409 `taskHasChildren` on the task's field, nothing written.
+ * A control goes to a lowest line only. One sent while the line was lowest,
+ * arriving once lines were added under it (a phone's offline queue): 409
+ * `taskHasChildren` on `taskId`, nothing written. Days and quantities need
+ * an assignment or a contract item, which make the line used: nothing is
+ * added under it. An expense or a journal note may go on any line, a phase
+ * too (`taskOptions`): one arriving on a line that has children since stays
+ * on it.
  */
 export interface IAddWorksiteTask {
   parentId?: string;
@@ -102,7 +105,7 @@ export const PLAN_EDIT_ERRORS = {
   afterNotSibling: 'form.errors.afterNotSibling',
   /** 409: a line under a lowest line that holds records — add one beside it. */
   taskInUse: 'form.errors.taskInUse',
-  /** 409: a write on a task that has lines under it now — sent before they were added. */
+  /** 409: a control on a line that has lines under it now — sent before they were added. */
   taskHasChildren: 'form.errors.taskHasChildren',
   /** 409: a line of the subtree holds records — it is not deleted. */
   taskHasRecords: 'form.errors.taskHasRecords',
