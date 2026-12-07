@@ -33,6 +33,15 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
   const [key, setKey] = useState(randomUUID);
   // Sent once: a retry reuses them, unless the API no longer has them.
   const sent = useRef(new Map<string, string>());
+  // Fixed at the first send, with its key: a retry after a lost answer sends the very same
+  // check — a body changed under the same key would be refused as another (409), then taken twice.
+  const [frozen, setFrozen] = useState<{ result: ControlResult; comment: string | null; checkedAt: string } | null>(null);
+  /** Nothing recorded under the key: a new one, and the check may be changed again. */
+  const startOver = () => {
+    setKey(randomUUID());
+    setFrozen(null);
+    sent.current.clear();
+  };
   // Leaving the form: its prepared photos go too.
   const kept = useRef<PreparedPhoto[]>([]);
   useEffect(() => {
@@ -62,6 +71,8 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
     if (!result) {
       return;
     }
+    const check = frozen ?? { result, comment: words, checkedAt: new Date().toISOString() };
+    setFrozen(check);
     setBusy(true);
     try {
       const photoFileIds: string[] = [];
@@ -70,18 +81,18 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
         sent.current.set(photo.uri, id);
         photoFileIds.push(id);
       }
-      await recordControlCheck(taskId, { result, comment: words, photoFileIds, checkedAt: new Date().toISOString(), clientId: key });
+      await recordControlCheck(taskId, { ...check, photoFileIds, clientId: key });
       photos.forEach((photo) => discardFile(photo.uri));
       setPhotos([]);
       onSettled('controls.saved', true);
     } catch (error) {
       const refused = controlError(error);
       if (refused === 'photos') {
-        // Nothing taken under the key: the photos go again on the next try.
+        // Nothing taken under the key: the photos go again on the next try, the check as it was.
         sent.current.clear();
-      } else if (refused === 'clientIdTaken') {
-        setKey(randomUUID());
-        sent.current.clear();
+      } else if (refused !== 'failed') {
+        // Refused for good (its key, its content, its right): nothing recorded under the key.
+        startOver();
       }
       onSettled(`controls.errors.${refused}`, false);
     } finally {
@@ -93,7 +104,7 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
     <View style={{ gap: space.sm }}>
       <View style={styles.wrap}>
         {[ControlResult.ACCEPTED, ControlResult.REFUSED].map((one) => (
-          <Chip key={one} on={result === one} label={CONTROL_RESULT_LABELS[one][locale]} onPress={() => setResult(one)} />
+          <Chip key={one} on={result === one} label={CONTROL_RESULT_LABELS[one][locale]} onPress={() => !frozen && setResult(one)} />
         ))}
       </View>
       <TextInput
@@ -102,6 +113,8 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
         placeholderTextColor={colors.fgMuted}
         value={comment}
         onChangeText={(value) => setComment(value.slice(0, CONTROL_COMMENT_MAX))}
+        // Sent once without an answer: the same check goes again, unchanged.
+        editable={!frozen}
         multiline
         style={[styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }]}
       />
@@ -112,7 +125,7 @@ export function ControlForm({ worksiteId, taskId, onSettled }: { worksiteId: str
       </View>
       {photos.length === 0 && <AppText variant="small">{t('controls.photoRequired')}</AppText>}
       {photos.length < CONTROL_PHOTOS_MAX && (
-        <Button onPress={() => void addPhoto()} disabled={busy}>
+        <Button onPress={() => void addPhoto()} disabled={busy || frozen !== null}>
           {t('controls.addPhoto')}
         </Button>
       )}

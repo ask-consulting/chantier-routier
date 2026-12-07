@@ -289,9 +289,28 @@ describe('a control, checked on the site', () => {
     await photo();
     await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
     expect(await screen.findByText('Pas de réponse : réessayez une fois en ligne. Le contrôle ne sera pas enregistré deux fois.')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
-    expect(await screen.findByText('Contrôle enregistré.')).toBeTruthy();
-    expect(checks().map((check) => check.clientId)).toEqual(['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001']);
+    // Sent once without an answer: the check is fixed — changed now, it would be another body under the same key.
+    await fireEvent.press(screen.getByText('Refusé'));
+    await fireEvent.changeText(screen.getByLabelText('Commentaire'), 'Autre chose.');
+    // What is shown is what goes: nothing changed on screen either.
+    expect(screen.getByLabelText('Commentaire').props.value).toBe('');
+    expect(screen.getByRole('button', { name: 'Accepté' }).props.accessibilityState).toMatchObject({ selected: true });
+    // A minute later: still the time of the first send.
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args: ConstructorParameters<DateConstructor>) {
+        super(...((args.length > 0 ? args : [RealDate.now() + 60_000]) as [number]));
+      }
+    } as DateConstructor;
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+      expect(await screen.findByText('Contrôle enregistré.')).toBeTruthy();
+    } finally {
+      globalThis.Date = RealDate;
+    }
+    expect(checks()).toHaveLength(2);
+    expect(checks()[1]).toEqual(checks()[0]);
+    expect(checks()[0]).toMatchObject({ result: 'accepted', comment: null, clientId: '00000000-0000-4000-8000-000000000001' });
     expect(uploads()).toHaveLength(1);
   });
 
