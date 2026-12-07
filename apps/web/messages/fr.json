@@ -718,7 +718,7 @@
     "checkAccepted": "Contrôle accepté",
     "checkRefused": "Contrôle refusé",
     "checkBy": "par {name}, le {date}",
-    "progressChanged": "Cet avancement a changé entre-temps : la valeur à jour est affichée, reprenez à partir d’elle."
+    "progressChanged": "Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir."
   },
   "materials": {
     "title": "Matières",

@@ -172,7 +172,7 @@ describe("WorksiteHome", () => {
     fireEvent.change(slider, { target: { value: "80" } });
     fireEvent.keyUp(slider);
 
-    expect(await screen.findByText(/a changé entre-temps/)).toBeTruthy();
+    expect(await screen.findByText(/a changé cet avancement entre-temps : rien n’a été écrit/)).toBeTruthy();
     await waitFor(() => expect(reads).toBeGreaterThan(1));
     // Nothing of the refused draft kept: the line shows what was read.
     await waitFor(() => expect(slider.value).toBe("40"));
