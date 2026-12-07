@@ -826,12 +826,12 @@
     "allTheRest": "وصل كل الباقي",
     "deliveries": "التسليمات",
     "deliveredOnDate": "تسلّم نهار {date}",
-    "noteNumbered": "بون رقم",
-    "noNotePhoto": "ما فماش تصويرة للبون",
-    "notePhoto": "تصويرة البون",
-    "openNotePhoto": "حلّ تصويرة البون",
+    "noteNumbered": "وصل رقم",
+    "noNotePhoto": "ما فماش تصويرة للوصل",
+    "notePhoto": "تصويرة الوصل",
+    "openNotePhoto": "حلّ تصويرة الوصل",
     "notePhotoFailed": "التصويرة ما تحلّتش، عاود",
-    "notePhotoGone": "تصويرة البون مش موجودة"
+    "notePhotoGone": "تصويرة الوصل مش موجودة"
   },
   "feed": {
     "title": "آخر الأخبار",
