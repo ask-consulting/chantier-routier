@@ -152,6 +152,35 @@ describe('recording a check', () => {
     await expect(record()).resolves.toMatchObject({ replayed: true });
   });
 
+  it('gives back the check another request took at the same time, when its photos are found taken already', async () => {
+    // The other request committed between the replay looked for and the photos read.
+    checks.photoFiles.mockResolvedValueOnce([
+      { id: 'f1', taken: true },
+      { id: 'f2', taken: true },
+    ]);
+    checks.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ check: row(), authorId: 'me', requestDigest: digest });
+    await expect(record()).resolves.toMatchObject({ replayed: true });
+    expect(checks.create).not.toHaveBeenCalled();
+    // Or at the write, on the photos.
+    checks.create.mockRejectedValueOnce(new ControlPhotoTakenException());
+    checks.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ check: row(), authorId: 'me', requestDigest: digest });
+    await expect(record()).resolves.toMatchObject({ replayed: true });
+  });
+
+  it('keeps the photos refused when nothing was taken under the key, and the key refused to another request', async () => {
+    checks.photoFiles.mockResolvedValueOnce([
+      { id: 'f1', taken: false },
+      { id: 'f2', taken: true },
+    ]);
+    await expect(record()).rejects.toBeInstanceOf(ControlPhotoTakenException);
+    checks.create.mockRejectedValueOnce(new ControlPhotoTakenException());
+    await expect(record()).rejects.toBeInstanceOf(ControlPhotoTakenException);
+    // Taken under the key by another request: that refusal, not the photos'.
+    checks.photoFiles.mockResolvedValueOnce([{ id: 'f1', taken: true }, { id: 'f2', taken: true }]);
+    checks.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ check: row(), authorId: 'me', requestDigest: 'another' });
+    await expect(record()).rejects.toBeInstanceOf(ControlClientIdTakenException);
+  });
+
   it('passes on any other failure, and the clash when nothing is found under the key', async () => {
     checks.create.mockRejectedValueOnce(new ControlClientIdTakenException());
     await expect(record()).rejects.toBeInstanceOf(ControlClientIdTakenException);
