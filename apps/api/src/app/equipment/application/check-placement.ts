@@ -50,7 +50,7 @@ export async function checkPlacement(
   );
   if (conflict) {
     throw new EquipmentAlreadyAssignedException({
-      worksite: conflict.worksite ? `${conflict.worksite.code} ${conflict.worksite.name}` : 'another worksite',
+      worksite: conflict.worksite ? `${conflict.worksite.code} ${conflict.worksite.name}` : null,
       startDate: conflict.startDate,
       endDate: conflict.endDate,
     });

@@ -37,6 +37,8 @@ export interface FieldError {
   field: string;
   code: string;
   message: string;
+  /** What the client needs to word the code itself — a name, a date — when the code alone is not enough. */
+  params?: object;
 }
 
 export abstract class DomainException extends Error {

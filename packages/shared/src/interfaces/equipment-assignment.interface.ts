@@ -50,3 +50,23 @@ export interface IUpdateEquipmentAssignment {
   endDate?: string;
   notes?: string | null;
 }
+
+/**
+ * Refusal codes of an assignment, each with its parameters: the client words
+ * them in its own language, never the server's sentence.
+ *
+ * - 409 `alreadyAssigned` on `startDate`, with `params` (`IEquipmentAlreadyAssigned`):
+ *   the machine is on another worksite for one of the days.
+ */
+export const EQUIPMENT_ERRORS = {
+  alreadyAssigned: 'equipment.errors.alreadyAssigned',
+} as const;
+
+/** The `params` of `EQUIPMENT_ERRORS.alreadyAssigned`. */
+export interface IEquipmentAlreadyAssigned {
+  /** The other worksite, `CODE Name`; null when the caller's company no longer has it. */
+  worksite: string | null;
+  /** That assignment's first and last day, `YYYY-MM-DD`. */
+  from: string;
+  to: string;
+}
