@@ -1,6 +1,6 @@
 # L'avancement mesuré : quantités ou case « faite » (note de conception, avant le code)
 
-Statut : **note à relire** (front, mobile), puis validée par le tech lead. Aucune ligne de code avant.
+Statut : **note à relire** (front, mobile). Le tech lead a validé les cinq recommandations le 2026-12-07. Aucune ligne de code avant.
 Décisions du PO et du tech lead, du 2026-12-07. Les points marqués **provisoire** peuvent encore changer.
 
 Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-planning-en-lecture.md](24-planning-en-lecture.md). Elle a son propre fichier, plutôt qu'une section de docs/22, parce qu'elle change le contrat, les droits et le mobile, et pas seulement l'écran d'édition.
@@ -25,7 +25,7 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
 - **Sans article** : une quantité **propre à la tâche**. Je propose de la ranger comme un article d'une nouvelle origine, `contract_item_origin = 'task'`, avec un prix unitaire de 0, une unité et une quantité prévue, et un seul lien vers sa tâche.
   - **Pourquoi** : les métrés, leurs corrections, leur file hors réseau et leurs droits sont réutilisés tels quels. Pas de seconde table de quantités.
   - **Le prix** : le calcul `taskProgressFromQuantities` pondère par la valeur quand un prix existe, et par la quantité sinon. Une tâche qui mêle un article chiffré et une quantité propre est pondérée par la valeur ; la quantité propre, à 0, n'y pèse alors rien. **Refus proposé** : une tâche a soit des articles du bordereau, soit une quantité propre, jamais les deux (409 `form.errors.taskMeasureMixed`).
-  - **Ce qui ne la voit pas** : les écrans du bordereau, les décomptes (`measurement_statements`) et le coût du chantier filtrent `origin <> 'task'`. Elle reste un outil de suivi, pas un article facturable.
+  - **Ce qui ne la voit pas** : les écrans du bordereau, les décomptes (`measurement_statements`), le coût du chantier et l'export filtrent `origin <> 'task'`. Elle reste un outil de suivi, pas un article facturable. **Un test d'intégration** vérifie qu'un article d'origine `task` n'apparaît jamais dans le bordereau, le décompte, le coût ni l'export (demande du tech lead).
   - **Les routes** : `POST /worksite-tasks/:id/measure { unit, plannedQuantity }` crée la quantité propre, `PATCH` la modifie, et elles relèvent de `planning:edit`, comme le lien au bordereau aujourd'hui. Refusée sur un contrôle ou un parent.
 
 ## Une tâche à cocher
@@ -38,11 +38,13 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
 - l'état courant est le dernier évènement. `worksite_tasks.progress` est écrit à 100 ou à 0 dans la même transaction, ce qui garde le planning, le coût et la paie tels qu'ils lisent aujourd'hui.
 
 **Les routes :**
-- **Cocher** : `POST /worksite-tasks/:id/done`, `{ clientId, previousDone: false }`, sous `progress:record`. Le client affiche une confirmation avant d'envoyer.
-  - 201 la première fois ; 200 pour un rejeu sous la même clé et le même corps ; 409 `form.errors.clientIdTaken` si la même clé arrive avec un autre corps.
-  - `previousDone` envoyé et qui n'est plus l'état de la tâche : 409 `progress.errors.doneChanged`, sur le champ `previousDone`, sur le modèle de `previousProgress`.
-  - Déjà faite (sans `previousDone`) : 200, sans nouvel évènement.
-- **Décocher** (rouvrir) : `POST /worksite-tasks/:id/reopen`, `{ reason }`, sous le nouveau droit **`progress:reopen`**. **En ligne seulement** : pas de clé client, et le mobile ne la met pas en file.
+- **Cocher** : `POST /worksite-tasks/:id/done`, `{ clientId, basedOn }`, sous `progress:record`. Le client affiche une confirmation avant d'envoyer.
+  - `basedOn` est **obligatoire** : c'est l'id du dernier évènement de la tâche, lu avec le planning (`completionId`), ou `null` si elle n'en a jamais eu. Un simple `previousDone: false` ne suffirait pas. Par exemple, une coche en file hors réseau arrive après qu'un conducteur a coché puis rouvert : elle trouverait `false`, passerait, et referait la tâche contre la décision de réouverture (relecture du mobile).
+  - 201 la première fois ; 200 pour un rejeu sous la même clé et le même corps ; 409 `form.errors.clientIdTaken` si la même clé arrive avec un autre corps. Le rejeu est reconnu par la clé, avant toute autre vérification.
+  - Un évènement a eu lieu depuis `basedOn` (cochée par un autre, ou rouverte) : 409 `progress.errors.doneChanged`, champ `basedOn`. Rien n'est écrit, et le client relit.
+  - **Déjà faite**, et `basedOn` est justement ce `done` (le client la savait faite) : 200, sans nouvel évènement.
+  - **Déjà faite par un évènement plus récent que `basedOn`** : 409 `doneChanged`, comme ci-dessus. Le téléphone dit « déjà marquée faite par {nom} ».
+- **Décocher** (rouvrir) : `POST /worksite-tasks/:id/reopen`, `{ reason, basedOn }`, sous le nouveau droit **`progress:reopen`**. **En ligne seulement** : pas de clé client, et le mobile ne la met pas en file. Un `basedOn` qui n'est plus le dernier évènement donne 409 `doneChanged`.
   - Pas faite : 409 `progress.errors.notDone`.
   - Elle peut être recochée ensuite. L'historique garde chaque passage.
 - **Les refus communs** :
@@ -64,8 +66,8 @@ Une ligne de contrôle reste donc à 0 ou 100 d'après son dernier contrôle. La
 ## La reprise de l'existant (migration)
 
 - **Une tâche du bas sans quantités et à 100 %** devient « faite » : un évènement `done` daté de son `completed_at`, avec `by_id` nul et `by_label` = « Reprise ».
+- **Une tâche du bas sans quantités, à 0 %** : rien à faire. Elle est simplement « à faire ».
 - **Une tâche du bas sans quantités, entre 1 et 99 %** garde sa valeur **en lecture seule**. Une colonne `worksite_tasks.requalify boolean NOT NULL DEFAULT false` la marque « à requalifier ». La marque s'efface quand on la rattache à des quantités ou qu'on la coche.
-- **À 0 %** : rien, elle est simplement « pas faite ».
 - **Une tâche mesurable** : rien ne change.
 - **Les contrôles** : rien ne change.
 
@@ -81,7 +83,7 @@ Une ligne de contrôle reste donc à 0 ou 100 d'après son dernier contrôle. La
 **Ce que fait la migration :**
 - elle donne `progress:reopen` au profil de base du conducteur ;
 - l'admin l'a implicitement ;
-- les profils personnalisés ne le reçoivent pas : l'admin le leur ajoute dans Paramétrage. **Provisoire**.
+- les profils personnalisés ne le reçoivent pas : l'admin le leur ajoute dans Paramétrage. **Provisoire**, validé par le tech lead. Le Paramétrage le signale à l'admin : la liste des profils porte une ligne « nouveau droit disponible » sur chaque profil personnalisé qui a `progress:record` sans `progress:reopen`.
 
 Celui qui a coché ne peut décocher que s'il a ce droit.
 
@@ -94,6 +96,8 @@ interface IWorksiteTask {
   measure: { planned: number; done: number; unit: string } | null;
   /** À cocher, faite : quand et par qui (dernier `done` non suivi d'un `reopened`). */
   doneAt: string | null;
+  /** Le dernier évènement de la case (`done` ou `reopened`), `null` sans aucun : le `basedOn` à renvoyer. */
+  completionId: string | null;
   doneByLabel: string | null;
   /** Reprise : un pourcentage d'avant, en lecture seule, à rattacher à des quantités ou à cocher. */
   requalify: boolean;
@@ -104,7 +108,7 @@ interface IWorksiteTask {
   - si les unités sont les mêmes, `measure` les additionne ;
   - si elles diffèrent, `measure` vaut `null`, et l'avancement calculé suffit (le web affiche le pourcentage).
 - **`progressFromQuantities`** devient redondant avec `measure !== null`. Il reste une version, puis il part.
-- **Nouveaux codes** : `progress.errors.doneChanged`, `notDone`, `measured` et `manualRemoved`, plus `form.errors.taskMeasureMixed`.
+- **Nouveaux codes** : `progress.errors.doneChanged` (champ `basedOn`), `notDone`, `measured` et `manualRemoved`, plus `form.errors.taskMeasureMixed`.
 - **`Permission.PROGRESS_REOPEN`** s'ajoute au catalogue, dans la rubrique `planning`, et aux profils par défaut.
 
 ## Le fil d'activité (docs/26)
@@ -114,16 +118,16 @@ Deux sortes s'ajoutent : « {tâche} marquée faite » et « {tâche} rouverte �
 ## Le mobile (réponses aux cinq points)
 
 1. **La case « faite » hors réseau** :
-   - cocher passe par la file, avec une clé client et `previousDone: false` ;
+   - cocher passe par la file, avec une clé client et `basedOn`, l'id du dernier évènement lu avec le planning (ta proposition, à la place de `previousDone`) ;
    - le renvoi répond 200 (rejeu) ou 201 ;
-   - un conflit `progress.errors.doneChanged` est un refus final à montrer (« quelqu'un l'a déjà changée »), sur le modèle de `progressChanged` ;
+   - un conflit `progress.errors.doneChanged` est un refus final à montrer (« quelqu'un l'a changée entre-temps »), sur le modèle de `progressChanged` ;
    - décocher se fait en ligne seulement, sous `progress:reopen` (décision du PO, qui remplace ma proposition de `progress:record` pour les deux).
 2. **L'avancement des tâches mesurables** reste calculé par l'API, et le téléphone ne calcule rien. Une quantité en attente sur le téléphone : le planning gardé affiche « en attente » à côté de la dernière valeur reçue.
 3. **Les contrôles** restent à part (voir plus haut).
 4. **Une ancienne version** qui envoie `PATCH /worksite-tasks/:id/progress` reçoit **410** avec `progress.errors.manualRemoved`, affiché comme une erreur finale : l'entrée sort de la file, et le message dit de mettre à jour l'application. D'accord avec ta proposition.
 5. **La reprise** : 100 % devient « faite », et un pourcentage entre 1 et 99 est gardé en lecture seule, marqué « à requalifier ».
 
-**Ce que ça casse côté mobile (#353)** : une saisie de pourcentage restée dans la file d'un téléphone non mis à jour reçoit le 410 au déploiement. Elle est perdue, et c'est voulu : un pourcentage n'est plus une donnée. C'est pourquoi l'ordre des PR ci-dessous livre la case « faite » **avant** le 410.
+**Ce que ça casse côté mobile (#353)** : aucune perte de données. Le téléphone n'a jamais mis de pourcentage en file (correction du mobile) : la saisie du pourcentage s'y fait en ligne. Une ancienne version reçoit le 410 au moment où on saisit, et l'affiche comme une erreur finale. L'ordre des PR ci-dessous livre quand même la case « faite » **avant** le 410, pour que la version à jour ait de quoi la remplacer.
 
 ## L'ordre des PR (back)
 
