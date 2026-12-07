@@ -364,6 +364,28 @@ describe('a control, checked on the site', () => {
     expect(keys[2]).not.toBe(keys[1]);
   });
 
+  it('sends the photos again, under the same key, when the API says they are another check’s (409 photoTaken)', async () => {
+    // Since #299 the API answers so only when nothing was taken under the key: new photos, same key, is safe.
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).replyOnce(201, { id: '11111111-1111-4111-8111-111111111111' }).onPost(FILES_URL).reply(201, { id: '22222222-2222-4222-8222-222222222222' });
+    api
+      .onPost(CHECK_URL)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'photoFileIds', code: 'controls.errors.photoTaken', message: 'x' }] })
+      .onPost(CHECK_URL)
+      .reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await later();
+    await waitFor(() => expect(checks()).toHaveLength(2));
+    expect(uploads()).toHaveLength(2);
+    expect(checks()[1]!.clientId).toBe(checks()[0]!.clientId);
+    expect(checks()[1]!.photoFileIds).toEqual(['22222222-2222-4222-8222-222222222222']);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
   it('cuts a photo going up when the account is being left — the check does not leave after it', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
     let answer: (value: [number, object]) => void = () => undefined;
