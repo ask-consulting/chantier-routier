@@ -1872,5 +1872,28 @@
     "errors": {
       "budgetChanged": "Le budget de cette tâche a changé entre-temps : la page a été relue, vérifiez puis recommencez."
     }
+  },
+  "taskBudgets": {
+    "title": "Budget par tâche",
+    "materialsNote": "Les matières d’une tâche montrent leur seul budget : leur coût est compté au chantier, il reste hors du budget, de l’écart et de la prévision de la tâche.",
+    "loadError": "Les budgets n’ont pas pu être lus. Réessayez.",
+    "budgetChanged": "Le budget de cette tâche a changé entre-temps : les lignes ont été relues, recommencez sur la valeur à jour.",
+    "task": "Tâche",
+    "progress": "Avancement",
+    "costToDate": "Coût à date",
+    "budget": "Budget",
+    "variance": "Écart",
+    "forecast": "Prévision",
+    "unassigned": "Non affecté",
+    "noBudget": "Pas de budget",
+    "edit": "Budget de {task}",
+    "dialogTitle": "Budget de « {task} »",
+    "cancel": "Annuler",
+    "save": "Enregistrer le budget",
+    "saveFailed": "L’enregistrement a échoué. Réessayez.",
+    "notAnAmount": "Un montant en dinars, au plus trois décimales après la virgule, sans séparateur de milliers. Vide : pas de budget pour ce poste.",
+    "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier.",
+    "budgetOnParent": "Budget saisi avant ses sous-tâches : à répartir sur elles",
+    "budgetOnParentRefused": "Cette ligne a désormais des sous-tâches : son budget est leur somme. Les lignes ont été relues ; saisissez le budget sur les sous-tâches."
   }
 }

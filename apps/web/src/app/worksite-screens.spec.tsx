@@ -28,6 +28,7 @@ vi.mock('@/features/contract', () => ({
 }));
 vi.mock('@/features/costs', () => ({
   WorksiteCostDashboard: () => <p>les coûts</p>,
+  TaskBudgets: () => <p>budgets des tâches</p>,
 }));
 vi.mock('@/features/journal', () => ({
   WorksiteJournal: () => <p>le journal</p>,
@@ -59,6 +60,7 @@ describe('worksite screens reached without the right', () => {
     [ContractScreen, [Permission.CONTRACT_READ], 'bordereau'],
     // The figures for whoever reads the worksite: the dashboard itself shows the money only with budget:read.
     [CostsScreen, [Permission.WORKSITE_READ], 'les coûts'],
+    [CostsScreen, [Permission.WORKSITE_READ], 'budgets des tâches'],
     [JournalScreen, [Permission.JOURNAL_READ], 'le journal'],
   ] as const)('draws the page with the right', (Screen, permissions, content) => {
     held = [...permissions];
