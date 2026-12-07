@@ -62,6 +62,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const { t } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
+  const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
   const tab: Tab = chosen === 'costs' && !seesCosts ? 'phases' : chosen;
@@ -144,6 +145,9 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             >
               {t('worksites.detail.rollCall')}
             </Button>
+          ) : null}
+          {canProgress ? (
+            <Button onPress={() => router.push({ pathname: '/progress', params: { worksite: worksite.id } })}>{t('worksites.detail.recordProgress')}</Button>
           ) : null}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
