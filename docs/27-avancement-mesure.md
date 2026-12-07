@@ -1,0 +1,140 @@
+# L'avancement mesuré : quantités ou case « faite » (note de conception, avant le code)
+
+Statut : **note à relire** (front, mobile), puis validée par le tech lead. Aucune ligne de code avant.
+Décisions du PO et du tech lead, du 2026-12-07. Les points marqués **provisoire** peuvent encore changer.
+
+Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-planning-en-lecture.md](24-planning-en-lecture.md). Elle a son propre fichier, plutôt qu'une section de docs/22, parce qu'elle change le contrat, les droits et le mobile, et pas seulement l'écran d'édition.
+
+## La décision
+
+**La saisie manuelle d'un pourcentage disparaît.** Une tâche du bas avance de l'une de ces trois façons :
+
+| Sorte | Ce qu'on saisit | Son avancement |
+|---|---|---|
+| **Mesurable** (enrobé, bordures, béton…) | des quantités, au jour (`quantity:record`, inchangé) | réalisé / prévu, calculé par l'API (`taskProgressFromQuantities`) |
+| **À cocher** (installation, réception, nettoyage…) | une case « faite » (`progress:record`) | 0 ou 100 |
+| **Contrôle** (`isControl`) | un contrôle accepté ou refusé, comme aujourd'hui | 0 ou 100, d'après le dernier contrôle |
+
+**Les parents** gardent la moyenne pondérée par la durée (`averageProgress`, `durationPercent`). Rien ne change pour eux.
+
+**La paie** ne change pas non plus. Le déclencheur `tg_worksite_tasks_completed_at` date la tâche quand son avancement atteint 100, d'où qu'il vienne. Cocher la date donc, rouvrir l'efface, et les mois clos restent figés (docs/21).
+
+## Une tâche mesurable
+
+- **Rattachée au bordereau.** C'est l'existant : `task_contract_items` (quantité prévue) et `quantity_entries` (métrés, corrections, file hors réseau, clé client).
+- **Sans article** : une quantité **propre à la tâche**. Je propose de la ranger comme un article d'une nouvelle origine, `contract_item_origin = 'task'`, avec un prix unitaire de 0, une unité et une quantité prévue, et un seul lien vers sa tâche.
+  - **Pourquoi** : les métrés, leurs corrections, leur file hors réseau et leurs droits sont réutilisés tels quels. Pas de seconde table de quantités.
+  - **Le prix** : le calcul `taskProgressFromQuantities` pondère par la valeur quand un prix existe, et par la quantité sinon. Une tâche qui mêle un article chiffré et une quantité propre est pondérée par la valeur ; la quantité propre, à 0, n'y pèse alors rien. **Refus proposé** : une tâche a soit des articles du bordereau, soit une quantité propre, jamais les deux (409 `form.errors.taskMeasureMixed`).
+  - **Ce qui ne la voit pas** : les écrans du bordereau, les décomptes (`measurement_statements`) et le coût du chantier filtrent `origin <> 'task'`. Elle reste un outil de suivi, pas un article facturable.
+  - **Les routes** : `POST /worksite-tasks/:id/measure { unit, plannedQuantity }` crée la quantité propre, `PATCH` la modifie, et elles relèvent de `planning:edit`, comme le lien au bordereau aujourd'hui. Refusée sur un contrôle ou un parent.
+
+## Une tâche à cocher
+
+**Les tables :**
+- une table `task_completions`, en ajout seul, qui garde l'**historique** et pas seulement le dernier état :
+  - `kind` (`done` ou `reopened`), `at`, `by_id`, `by_label` ;
+  - `reason`, obligatoire pour `reopened` (1 à 500 caractères) ;
+  - `client_id` et `request_digest`, pour `done` ;
+- l'état courant est le dernier évènement. `worksite_tasks.progress` est écrit à 100 ou à 0 dans la même transaction, ce qui garde le planning, le coût et la paie tels qu'ils lisent aujourd'hui.
+
+**Les routes :**
+- **Cocher** : `POST /worksite-tasks/:id/done`, `{ clientId, previousDone: false }`, sous `progress:record`. Le client affiche une confirmation avant d'envoyer.
+  - 201 la première fois ; 200 pour un rejeu sous la même clé et le même corps ; 409 `form.errors.clientIdTaken` si la même clé arrive avec un autre corps.
+  - `previousDone` envoyé et qui n'est plus l'état de la tâche : 409 `progress.errors.doneChanged`, sur le champ `previousDone`, sur le modèle de `previousProgress`.
+  - Déjà faite (sans `previousDone`) : 200, sans nouvel évènement.
+- **Décocher** (rouvrir) : `POST /worksite-tasks/:id/reopen`, `{ reason }`, sous le nouveau droit **`progress:reopen`**. **En ligne seulement** : pas de clé client, et le mobile ne la met pas en file.
+  - Pas faite : 409 `progress.errors.notDone`.
+  - Elle peut être recochée ensuite. L'historique garde chaque passage.
+- **Les refus communs** :
+  - sur une tâche mesurable : 400 `progress.errors.measured` ;
+  - sur un contrôle : 400 `planning.errors.controlByCheck` (existant) ;
+  - sur un parent : 400 ;
+  - sur un chantier terminé : 409 `form.errors.worksiteCompleted`.
+
+## Les contrôles : un mécanisme à part (recommandation)
+
+Je recommande de **garder les contrôles à part**, et non d'en faire une tâche à cocher :
+- un contrôle porte un **résultat** (accepté ou refusé), un commentaire et des photos. Un refus est une information, ce n'est pas « pas encore fait » ;
+- il a sa file hors réseau (#353), son historique et ses droits ;
+- la paie et le fil d'activité le lisent déjà ;
+- en faire une case ferait perdre le refus, ou bien ajouterait à la case un troisième état qui n'est pas le sien.
+
+Une ligne de contrôle reste donc à 0 ou 100 d'après son dernier contrôle. La case « faite » y est refusée.
+
+## La reprise de l'existant (migration)
+
+- **Une tâche du bas sans quantités et à 100 %** devient « faite » : un évènement `done` daté de son `completed_at`, avec `by_id` nul et `by_label` = « Reprise ».
+- **Une tâche du bas sans quantités, entre 1 et 99 %** garde sa valeur **en lecture seule**. Une colonne `worksite_tasks.requalify boolean NOT NULL DEFAULT false` la marque « à requalifier ». La marque s'efface quand on la rattache à des quantités ou qu'on la coche.
+- **À 0 %** : rien, elle est simplement « pas faite ».
+- **Une tâche mesurable** : rien ne change.
+- **Les contrôles** : rien ne change.
+
+## Les droits
+
+| Droit | Qui l'a (profils de base) | Pour |
+|---|---|---|
+| `progress:record` (existant) | conducteur, chef d'équipe, admin | cocher |
+| `progress:reopen` (**nouveau**) | conducteur, admin, **pas le chef d'équipe** | rouvrir, avec un motif |
+| `quantity:record` (existant) | inchangé | les métrés |
+| `planning:edit` (existant) | inchangé | la quantité propre, le lien au bordereau |
+
+**Ce que fait la migration :**
+- elle donne `progress:reopen` au profil de base du conducteur ;
+- l'admin l'a implicitement ;
+- les profils personnalisés ne le reçoivent pas : l'admin le leur ajoute dans Paramétrage. **Provisoire**.
+
+Celui qui a coché ne peut décocher que s'il a ce droit.
+
+## Le contrat (`packages/shared`)
+
+```ts
+interface IWorksiteTask {
+  // …existant, `progress` reste calculé par l'API
+  /** Mesurable : prévu, réalisé et unité. `null` pour une tâche à cocher, un contrôle ou un parent. */
+  measure: { planned: number; done: number; unit: string } | null;
+  /** À cocher, faite : quand et par qui (dernier `done` non suivi d'un `reopened`). */
+  doneAt: string | null;
+  doneByLabel: string | null;
+  /** Reprise : un pourcentage d'avant, en lecture seule, à rattacher à des quantités ou à cocher. */
+  requalify: boolean;
+}
+```
+
+- **Une tâche rattachée à plusieurs articles** :
+  - si les unités sont les mêmes, `measure` les additionne ;
+  - si elles diffèrent, `measure` vaut `null`, et l'avancement calculé suffit (le web affiche le pourcentage).
+- **`progressFromQuantities`** devient redondant avec `measure !== null`. Il reste une version, puis il part.
+- **Nouveaux codes** : `progress.errors.doneChanged`, `notDone`, `measured` et `manualRemoved`, plus `form.errors.taskMeasureMixed`.
+- **`Permission.PROGRESS_REOPEN`** s'ajoute au catalogue, dans la rubrique `planning`, et aux profils par défaut.
+
+## Le fil d'activité (docs/26)
+
+Deux sortes s'ajoutent : « {tâche} marquée faite » et « {tâche} rouverte ». Le motif de réouverture se voit dans l'historique de la tâche, mais pas dans le fil.
+
+## Le mobile (réponses aux cinq points)
+
+1. **La case « faite » hors réseau** :
+   - cocher passe par la file, avec une clé client et `previousDone: false` ;
+   - le renvoi répond 200 (rejeu) ou 201 ;
+   - un conflit `progress.errors.doneChanged` est un refus final à montrer (« quelqu'un l'a déjà changée »), sur le modèle de `progressChanged` ;
+   - décocher se fait en ligne seulement, sous `progress:reopen` (décision du PO, qui remplace ma proposition de `progress:record` pour les deux).
+2. **L'avancement des tâches mesurables** reste calculé par l'API, et le téléphone ne calcule rien. Une quantité en attente sur le téléphone : le planning gardé affiche « en attente » à côté de la dernière valeur reçue.
+3. **Les contrôles** restent à part (voir plus haut).
+4. **Une ancienne version** qui envoie `PATCH /worksite-tasks/:id/progress` reçoit **410** avec `progress.errors.manualRemoved`, affiché comme une erreur finale : l'entrée sort de la file, et le message dit de mettre à jour l'application. D'accord avec ta proposition.
+5. **La reprise** : 100 % devient « faite », et un pourcentage entre 1 et 99 est gardé en lecture seule, marqué « à requalifier ».
+
+**Ce que ça casse côté mobile (#353)** : une saisie de pourcentage restée dans la file d'un téléphone non mis à jour reçoit le 410 au déploiement. Elle est perdue, et c'est voulu : un pourcentage n'est plus une donnée. C'est pourquoi l'ordre des PR ci-dessous livre la case « faite » **avant** le 410.
+
+## L'ordre des PR (back)
+
+1. **Contrat et migration** : `progress:reopen`, l'origine `task`, `task_completions`, `requalify`, et la reprise de l'existant. Une seule migration ouverte, après celle des consommations.
+2. **Les routes** `done` et `reopen`, et la lecture de `measure`, `doneAt`, `doneByLabel` et `requalify`. `PATCH …/progress` reste servi.
+3. **La quantité propre** (`POST`/`PATCH …/measure`), avec le refus du mélange.
+4. **Après** les versions web et mobile qui savent cocher : `PATCH …/progress` passe à 410 `manualRemoved`.
+
+## Ce que la note ne fait pas
+
+- Elle ne recalcule pas les métrés existants.
+- Elle ne fait pas d'un contrôle une case.
+- Elle ne change pas la pondération des parents.
+- La quantité propre n'est ni facturée, ni chiffrée.
