@@ -1830,7 +1830,8 @@
       "alreadyClosed": "Le mois a été clos entre-temps par quelqu’un d’autre. La page a été relue."
     },
     "toValidate": "À valider",
-    "unvalidatedAmount": "Jours encore à valider, pas encore dus : {amount}"
+    "unvalidatedAmount": "Jours encore à valider, pas encore dus : {amount}",
+    "noDays": "Aucun jour pointé ce mois-ci : seulement ce qui suit."
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",

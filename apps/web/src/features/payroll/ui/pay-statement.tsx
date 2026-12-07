@@ -66,6 +66,14 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
           </tr>
         </THead>
         <tbody>
+          {/* Only lump sums this month, no day: said, rather than an empty table. */}
+          {s.lines.length === 0 && (
+            <TRow>
+              <TD colSpan={7} className="text-fg-muted">
+                {t('noDays')}
+              </TD>
+            </TRow>
+          )}
           {s.lines.map((line) => (
             <TRow key={`${line.worksiteId}-${line.taskId ?? 'site'}-${line.payMode ?? 'none'}-${line.rate ?? 'none'}-${line.validated}`}>
               <TD>{line.worksiteName}</TD>

@@ -13,6 +13,8 @@ import { PayStatement } from './pay-statement';
  * A month that is not one, or one still to come, falls back to this month:
  * it never reaches the API.
  */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function PayrollScreen() {
   const params = useSearchParams();
   const router = useRouter();
@@ -20,7 +22,10 @@ export function PayrollScreen() {
   const current = monthOf(new Date());
   const asked = params.get('month');
   const month = isMonth(asked) && asked <= current ? asked : current;
-  const worker = params.get('worker');
+  // Only an id can name a worker: anything else (a link cut short, typed by hand)
+  // opens the month rather than an error from the API.
+  const askedWorker = params.get('worker');
+  const worker = askedWorker && UUID.test(askedWorker) ? askedWorker : null;
 
   const go = (to: { month: string; worker?: string }) => {
     const query = new URLSearchParams({ month: to.month });

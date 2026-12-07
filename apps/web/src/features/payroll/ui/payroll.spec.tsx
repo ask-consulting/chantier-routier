@@ -152,6 +152,14 @@ describe('a worker’s statement', () => {
     expect(screen.queryByText(/encore à valider/)).toBeNull();
   });
 
+  it('says a month of lump sums only, with no day, rather than an empty table', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, lines: [] });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+
+    expect(await screen.findByText(/^Aucun jour pointé ce mois-ci/)).toBeTruthy();
+    expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
+  });
+
   it('shows days not validated apart — marked, struck, and their worth said outside the due', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, {
       ...STATEMENT,

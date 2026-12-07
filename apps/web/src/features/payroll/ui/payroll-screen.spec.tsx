@@ -19,10 +19,11 @@ vi.mock('next/navigation', () => ({
 import { PayrollScreen } from './payroll-screen';
 
 const CURRENT = monthOf(new Date());
+const KARIM = '0b9a3c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d';
 const LAST = previousMonth(CURRENT);
 const empty = (month: string): IPayrollMonth => ({ month, closedAt: null, closedByLabel: null, lines: [], unassignedAdvances: 0 });
 const statement: IPayStatement = {
-  workerId: 'k-1',
+  workerId: KARIM,
   workerName: 'Karim Benali',
   month: LAST,
   closedAt: null,
@@ -57,7 +58,7 @@ describe('the pay, from Paramètres', () => {
       ...empty(LAST),
       lines: [
         {
-          workerId: 'k-1',
+          workerId: KARIM,
           workerName: 'Karim Benali',
           presentDays: 1,
           hours: 8,
@@ -79,7 +80,7 @@ describe('the pay, from Paramètres', () => {
     renderWithProviders(<PayrollScreen />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Karim Benali' }));
-    expect(state.push).toHaveBeenLastCalledWith(`/settings/payroll?month=${LAST}&worker=k-1`);
+    expect(state.push).toHaveBeenLastCalledWith(`/settings/payroll?month=${LAST}&worker=${KARIM}`);
     expect(api.history.get?.map((r) => r.url)).toEqual([`/payroll/${LAST}`]);
   });
 
@@ -96,19 +97,28 @@ describe('the pay, from Paramètres', () => {
   });
 
   it('opens a worker’s statement from the address, and goes back to its month', async () => {
-    state.query = `month=${LAST}&worker=k-1`;
-    api.onGet(`/payroll/${LAST}/workers/k-1`).reply(200, statement);
+    state.query = `month=${LAST}&worker=${KARIM}`;
+    api.onGet(`/payroll/${LAST}/workers/${KARIM}`).reply(200, statement);
     renderWithProviders(<PayrollScreen />);
 
     expect(await screen.findByText(/Karim Benali/)).toBeTruthy();
-    expect(api.history.get?.map((r) => r.url)).toEqual([`/payroll/${LAST}/workers/k-1`]);
+    expect(api.history.get?.map((r) => r.url)).toEqual([`/payroll/${LAST}/workers/${KARIM}`]);
     fireEvent.click(screen.getByRole('button', { name: /retour|Retour/ }));
     expect(state.push).toHaveBeenLastCalledWith(`/settings/payroll?month=${LAST}`);
   });
 
+  it('opens the month for a worker that is not an id — a link cut short never reaches the API', async () => {
+    state.query = `month=${LAST}&worker=k-1`;
+    api.onGet(`/payroll/${LAST}`).reply(200, empty(LAST));
+    renderWithProviders(<PayrollScreen />);
+
+    await waitFor(() => expect(api.history.get).toHaveLength(1));
+    expect(api.history.get?.[0]?.url).toBe(`/payroll/${LAST}`);
+  });
+
   it('asks nothing of one without payroll:read', () => {
     state.held = new Set(['budget:read']);
-    state.query = `month=${LAST}&worker=k-1`;
+    state.query = `month=${LAST}&worker=${KARIM}`;
     renderWithProviders(<PayrollScreen />);
     expect(api.history.get ?? []).toHaveLength(0);
   });
