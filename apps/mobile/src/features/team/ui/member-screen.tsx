@@ -107,7 +107,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
       <Card style={{ padding: space.lg, gap: space.md }}>
         <View style={styles.figure}>
           <AppText style={{ fontSize: text.xl, fontWeight: '700' }}>{t('member.daysPresent', { count: present })}</AppText>
-          <AppText variant="muted" style={{ flex: 1, textAlign: 'right' }}>
+          <AppText variant="muted" style={styles.aside}>
             {pending > 0 ? t('member.presencePending', { count: pending }) : t('member.presence')}
           </AppText>
         </View>
@@ -115,7 +115,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
           <View style={{ gap: space.xs }}>
             <View style={styles.figure}>
               <AppText style={{ fontSize: text.xl, fontWeight: '700' }}>{formatAmount(worker.pay.total)}</AppText>
-              <AppText variant="muted" style={{ flex: 1, textAlign: 'right' }}>
+              <AppText variant="muted" style={styles.aside}>
                 {t('member.payNote')}
               </AppText>
             </View>
@@ -174,6 +174,8 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
 const styles = StyleSheet.create({
   months: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   figure: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.md },
+  // Pushed to the end of the row by `space-between`, in either direction of reading — never aligned « right ».
+  aside: { flexShrink: 1 },
   week: { flexDirection: 'row' },
   cellText: { width: `${100 / 7}%`, textAlign: 'center' },
   calendar: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4 },

@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   thumb: { width: '31.5%', aspectRatio: 1, borderRadius: radius.control, overflow: 'hidden' },
   add: { borderWidth: 2, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  remove: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  remove: { position: 'absolute', top: 6, end: 6, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   steps: { flexDirection: 'row', gap: 6 },
   step: { flex: 1, height: 42, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   error: { padding: space.md, borderRadius: radius.control },
