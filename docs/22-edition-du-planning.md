@@ -1,6 +1,6 @@
 # Éditer le planning d'un chantier (note d'écran, avant les routes)
 
-> Statut : **proposition du front**, à valider par le tech lead avant la fin des routes du back. Référence : issue #317 (« Planning : seulement à partir d'un modèle »). Routes prévues par le back après D1 : ajouter, renommer et supprimer une ligne.
+> Statut : **validée par le tech lead** après corrections (droit, `taskInUse`, « Partir de zéro », chantier terminé). L'écran se code une fois le contrat du back fusionné. Référence : issue #317 (« Planning : seulement à partir d'un modèle »). Routes prévues par le back après D1 : ajouter, renommer et supprimer une ligne.
 >
 > Cette note part de l'écran. Elle dit ce que la personne voit et ce que chaque geste envoie. Elle précise aussi comment l'écran dit chaque refus. Le contrat exact (types, codes) reste celui que le back publiera ; quand il diffère d'ici, c'est le contrat qui gagne et la note se corrige.
 
@@ -15,21 +15,23 @@
 
 | Geste | Route | Droit |
 | --- | --- | --- |
-| Ajouter une phase, une tâche ou une sous-tâche | `POST /worksites/:worksiteId/plan/tasks { parentId?, label, afterId?, plannedStart?, plannedEnd? }` | `plan:manage` sur ce chantier |
+| Ajouter une phase, une tâche ou une sous-tâche | `POST /worksites/:worksiteId/plan/tasks { parentId?, label, afterId?, plannedStart?, plannedEnd? }` | `worksite:manage` sur ce chantier |
 | Renommer | `PATCH /worksite-tasks/:id { label }` | idem |
 | Supprimer une ligne et ce qu'elle contient | `DELETE /worksite-tasks/:id` | idem |
-| Partir de zéro | `POST /worksites/:id/plan` sans `templateId` ni `organizationPlanId` : un planning vide | idem |
+| Partir de zéro | `POST …/plan/tasks` **sans `parentId`**, sur un chantier qui n'a pas encore de planning : la première phase crée le planning | idem |
+
+`worksite:manage` est le droit qui sert déjà à démarrer, supprimer ou déplacer le planning. `plan:manage` porte sur la bibliothèque de modèles de l'entreprise, pas sur le planning d'un chantier. Les dates sont facultatives à la création, et l'écran ne les saisit pas.
 
 Le niveau se déduit du parent. Sans parent, c'est une phase ; sous une phase, une tâche ; sous une tâche, une sous-tâche. Une sous-tâche n'a pas d'enfant.
 
 **À confirmer par le back** :
-1. Un planning vide est-il bien autorisé par `POST /worksites/:id/plan` sans source ?
-2. Les codes des refus. La note suppose `taskInUse` et `taskHasRecords` (voir plus bas), plus `form.errors.invalid` sur `label`.
+1. La première phase ajoutée sur un chantier sans planning crée bien le planning (décision du tech lead, à confirmer dans le contrat).
+2. Les codes des refus : `taskInUse`, `taskHasRecords` et `worksiteCompleted` (voir plus bas), plus `form.errors.invalid` sur `label`.
 3. La réponse : la ligne créée ou modifiée, ou le planning entier ? Le front relit de toute façon `GET …/plan`, mais une ligne rendue permet de garder le focus dessus.
 
 ## L'écran
 
-L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part. La personne qui a `plan:manage` voit un bouton « Modifier le planning ». Il fait passer la liste en mode édition ; le Gantt reste visible mais n'est pas éditable dans ce mode.
+L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part. La personne qui a `worksite:manage` sur ce chantier voit un bouton « Modifier le planning ». Ce bouton n'apparaît pas sur un **chantier terminé**, et « Partir de zéro » non plus : l'API refuse toute édition (409 `worksiteCompleted`). Il fait passer la liste en mode édition ; le Gantt reste visible mais n'est pas éditable dans ce mode.
 
 ### Planning vide : « Partir de zéro »
 
@@ -50,7 +52,7 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 └───────────────────────────────────────────────────────┘
 ```
 
-« Partir de zéro » est un bouton à part, pas une entrée de la liste. Choisir un modèle reste le chemin conseillé, mis en avant ; partir de zéro est un choix explicite. Après le clic, l'écran passe directement en mode édition avec le champ « Nouvelle phase » ouvert.
+« Partir de zéro » est un bouton à part, pas une entrée de la liste. Choisir un modèle reste le chemin conseillé, mis en avant ; partir de zéro est un choix explicite. Le clic **n'envoie rien** : il passe l'écran en mode édition avec le champ « Nouvelle phase » ouvert. C'est la première phase ajoutée (`POST …/plan/tasks` sans `parentId`) qui crée le planning. Si la personne quitte le mode édition sans rien ajouter, le chantier reste sans planning.
 
 ### Mode édition
 
@@ -82,11 +84,15 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 ┌ Supprimer « Terrassement » ? ─────────────────────────┐
 │ La phase et ses 2 tâches et 5 sous-tâches seront      │
 │ supprimées : 8 lignes en tout.                        │
+│ Les affectations d'ouvriers et d'engins, les matières,│
+│ le budget et les articles sans quantité de ces lignes │
+│ seront retirés avec elles.                            │
 │                                 [ Annuler ] [Supprimer]│
 └───────────────────────────────────────────────────────┘
 ```
 
-- Une ligne sans enfant affiche simplement « La tâche « Décapage » sera supprimée. »
+- Une ligne sans enfant affiche simplement « La tâche « Décapage » sera supprimée. », suivie de la même phrase sur ce qui part avec elle.
+- Les affectations, les matières, le budget et les articles sans quantité **ne bloquent pas** la suppression : ils partent avec la ligne. Seuls les faits enregistrés la bloquent (`taskHasRecords`, plus bas).
 - Les nombres passent par ICU `plural`, en fr et en ar (les formes `one`, `two`, `few`, `many` et `other` de l'arabe).
 - Comme pour le retrait d'un ouvrier (#324), la fenêtre ne se ferme **qu'en cas de succès**. En cas de refus, elle reste ouverte et le dit.
 
@@ -94,8 +100,9 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 
 | Code (à confirmer) | Quand | Ce que l'écran dit |
 | --- | --- | --- |
-| `taskInUse` | La ligne, ou une ligne dessous, a des ouvriers ou des engins affectés | « Des ouvriers ou des engins sont affectés à cette ligne, ou à une ligne dessous. Retirez-les d'abord, depuis l'onglet « Qui travaille où ». » Avec un lien vers `/#tasks`. |
-| `taskHasRecords` | Des pointages, de l'avancement, des quantités, des dépenses, des contrôles ou un forfait payé portent sur la ligne ou dessous | « Des saisies portent sur cette ligne : elle ne peut plus être supprimée. Vous pouvez la renommer. » |
+| `taskInUse` | **Ajout** sous une ligne du bas déjà utilisée : avancement, articles, pointages, affectations, matières, budget, dépenses, notes, contrôles | Sous le champ « Nouvelle tâche » ou « Nouvelle sous-tâche » : « « Déblai » est déjà utilisée : on ne peut plus y ajouter de ligne dessous. Ajoutez plutôt une ligne à côté, sous « Terrassement ». » Le champ d'ajout sous son parent s'ouvre d'un clic. |
+| `taskHasRecords` | **Suppression** d'une ligne qui porte des faits enregistrés, elle ou une ligne dessous : pointages, saisies de quantité, dépenses (même annulées), contrôles, notes, historique de taux, forfait figé dans un mois clos | Dans la fenêtre, qui reste ouverte : « Des saisies portent sur cette ligne : elle ne peut plus être supprimée. Vous pouvez la renommer. » |
+| `worksiteCompleted` | Tout geste d'édition sur un chantier terminé entre-temps | « Ce chantier est terminé : son planning ne se modifie plus. » Le mode édition se ferme et le chantier est relu. |
 | `planHasExpenses` / `planPaid` | Supprimer le planning entier | Les messages existants. `planPaid` : « Un forfait de ce planning a été payé dans un mois clos : le planning ne peut plus être supprimé. » |
 | `invalid` sur `label` | Libellé vide ou trop long | Sous le champ, relié par `aria-describedby`. |
 | 404 | Ligne supprimée entre-temps par quelqu'un d'autre | « Cette ligne n'existe plus. » Le planning est relu. |
@@ -111,10 +118,12 @@ Si le back préfère une liste des saisies en cause (« 12 pointages, 3 dépense
 
 ## Tests prévus (web)
 
-- « Partir de zéro » envoie `POST …/plan` sans source, puis ouvre le champ « Nouvelle phase ».
+- « Partir de zéro » n'envoie rien et ouvre le champ « Nouvelle phase ». La première phase part en `POST …/plan/tasks` sans `parentId`.
 - Ajouter une phase, puis une tâche dessous, puis une sous-tâche : les corps envoyés ont le bon `parentId` et le bon `afterId`.
 - Pas de « ＋ » sur une sous-tâche.
 - Renommer : Entrée envoie `PATCH { label }`, Échap n'envoie rien, et un libellé vide n'est pas envoyé.
 - La confirmation de suppression compte les lignes de l'arbre (phase, tâches, sous-tâches), en fr et en ar.
-- `taskInUse` et `taskHasRecords` laissent la fenêtre ouverte avec leur message. `taskInUse` affiche un lien vers `/#tasks`.
-- Sans `plan:manage` sur ce chantier, il n'y a ni « Modifier le planning » ni « Partir de zéro ».
+- La confirmation dit que les affectations, les matières, le budget et les articles sans quantité partent avec la ligne.
+- `taskHasRecords` laisse la fenêtre ouverte avec son message. `taskInUse`, sur un ajout, propose d'ajouter une ligne à côté.
+- `worksiteCompleted` ferme le mode édition et le dit.
+- Sans `worksite:manage` sur ce chantier, ou sur un chantier terminé, il n'y a ni « Modifier le planning » ni « Partir de zéro ».
