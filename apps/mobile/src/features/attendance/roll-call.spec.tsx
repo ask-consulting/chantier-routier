@@ -266,6 +266,34 @@ describe('the roll call, on the API', () => {
     expect(screen.queryByText('Valider le pointage')).toBeNull();
   });
 
+  it('says a refused validation again in the language chosen after it', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    api.onPost(`${BASE}${DAY_URL}/validate`).reply(403, { message: 'nope' });
+    api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    api.onGet(`${BASE}/my-worksites`).reply(200, [WS1]);
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (locale: 'fr' | 'ar') => (
+      <QueryClientProvider client={queries}>
+        <SessionProvider>
+          <AttendanceQueueProvider>
+            <I18nProvider accountLocale={locale} known>
+              <RollCallScreen />
+            </I18nProvider>
+          </AttendanceQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>
+    );
+    const view = await render(tree('fr'));
+
+    await fireEvent.press(await screen.findByText('Valider le pointage'));
+    await fireEvent.press(screen.getByText('Confirmer'));
+    expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
+
+    await view.rerender(tree('ar'));
+    expect(await screen.findByText('لا يمكن تعديل تسجيل الحضور هذا من حسابك.')).toBeTruthy();
+    expect(screen.queryByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeNull();
+  });
+
   it('shows no write to an account that may only read', async () => {
     api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open([Permission.TIMESHEET_READ]);

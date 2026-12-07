@@ -162,6 +162,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const canCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksite.id);
 
   const [confirming, setConfirming] = useState(false);
+  // A message key, said at display: a change of language says it again.
   const [dayError, setDayError] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState<Entry | null>(null);
 
@@ -215,7 +216,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       await validate.mutateAsync();
       setConfirming(false);
     } catch (error) {
-      setDayError(t(attendanceError(error)));
+      setDayError(attendanceError(error));
     }
   };
 
@@ -224,7 +225,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       await correct.mutateAsync({ workerId: entry.workerId, body });
       return null;
     } catch (error) {
-      return t(attendanceError(error));
+      return attendanceError(error);
     }
   };
 
@@ -395,7 +396,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
 
       {dayError ? (
         <View accessibilityLiveRegion="polite">
-          <AppText style={{ color: colors.danger }}>{dayError}</AppText>
+          <AppText style={{ color: colors.danger }}>{t(dayError)}</AppText>
         </View>
       ) : null}
 
@@ -421,6 +422,7 @@ function CorrectionDialog({
   const { t } = useI18n();
   const colors = useColors();
   const [reason, setReason] = useState('');
+  // A message key, as the day's: said at display.
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const target = entry.present !== true;
@@ -428,7 +430,7 @@ function CorrectionDialog({
   const submit = async () => {
     const refused = reasonError(reason);
     if (refused) {
-      setError(t(refused, { max: MAX_REASON }));
+      setError(refused);
       return;
     }
     setSending(true);
@@ -460,7 +462,7 @@ function CorrectionDialog({
             accessibilityLabel={t('attendance.correction.reasonLabel')}
             style={[styles.input, { color: colors.fg, borderColor: colors.borderStrong }]}
           />
-          {error ? <AppText style={{ color: colors.danger }}>{error}</AppText> : null}
+          {error ? <AppText style={{ color: colors.danger }}>{t(error, { max: MAX_REASON })}</AppText> : null}
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button style={{ flex: 1 }} onPress={onClose} disabled={sending}>
               {t('attendance.cancel')}
