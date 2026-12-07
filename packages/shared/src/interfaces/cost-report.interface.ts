@@ -7,9 +7,11 @@ import type { Translations } from './equipment.interface';
  * response — never one response with fields hidden by role:
  *
  * - GET /worksites/:worksiteId/figures            worksite:read → IWorksiteFigures
- *     No amount, for anyone. `plan` only with `plan:read` on the worksite,
- *     `materials` only with `material:read` on it: a block without its right
- *     is absent from the response — not null, not empty.
+ *     No amount, for anyone. `plan` always, like the planning itself
+ *     (GET /worksites/:id/plan); `materials` only with `purchase:read` on the
+ *     worksite — what was received is purchases. Without it the block is
+ *     absent from the response — not null, not empty. (`plan:read` and
+ *     `material:read` are the company's catalogues, not rights on a worksite.)
  * - GET /worksites/:worksiteId/finances           worksite:read + budget:read → IWorksiteFinances
  * - GET /worksites/:worksiteId/finances/tasks     worksite:read + budget:read → ITaskFinance[]
  * - PUT /worksite-tasks/:taskId/budget            budget:manage → ITaskFinance
@@ -68,7 +70,7 @@ export interface ITaskFigure {
   fragile: boolean;
 }
 
-/** `plan:read`. */
+/** Under `worksite:read`, like the planning. */
 export interface IPlanFigures {
   progress: number;
   plannedEnd: string | null;
@@ -103,7 +105,7 @@ export interface IMaterialFigure {
   overconsumed: boolean;
 }
 
-/** `material:read`. */
+/** Under `purchase:read` on the worksite. */
 export interface IMaterialFigures {
   materials: IMaterialFigure[];
   /** `overconsumption`. */
@@ -116,7 +118,9 @@ export interface IWorksiteFigures {
   /** The day it was worked out, in Tunis. */
   asOf: string;
   gaps: IFigureGaps;
+  /** Always there. Optional in the type for the screens written before; to be made required. */
   plan?: IPlanFigures;
+  /** Only with `purchase:read` on the worksite. */
   materials?: IMaterialFigures;
 }
 

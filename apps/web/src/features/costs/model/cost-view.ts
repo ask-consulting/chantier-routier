@@ -8,7 +8,7 @@ export function spentShare(actual: number, budget: number | null): number | null
 const FINANCE_RANK: Record<FinanceAlertKind, number> = { [FinanceAlertKind.OVERRUN]: 0, [FinanceAlertKind.DRIFT]: 1, [FinanceAlertKind.OVERRUN_WARNING]: 2 };
 /** The whole before a post before a task. */
 const scopeRank = (alert: IFinanceAlert) => (alert.taskId !== null ? 2 : alert.post !== null ? 1 : 0);
-const FIGURE_RANK: Record<FigureAlertKind, number> = { [FigureAlertKind.LATE]: 0, [FigureAlertKind.CONTROL_MISSING]: 1, [FigureAlertKind.OVERCONSUMPTION]: 2 };
+const FIGURE_RANK: Record<FigureAlertKind, number> = { [FigureAlertKind.LATE]: 0, [FigureAlertKind.CONTROL_MISSING]: 1, [FigureAlertKind.CONTROL_REFUSED]: 1, [FigureAlertKind.OVERCONSUMPTION]: 2 };
 
 /** The gravest first: an overrun before a drift before a warning; the worksite before a post before a task. */
 export function byGravity(alerts: readonly IFinanceAlert[]): IFinanceAlert[] {

@@ -68,9 +68,9 @@ Pas de « centre d'alertes » à part dans cette étape. Chaque alerte est calcu
 | --- | --- | --- |
 | **Dépassement** | coût à date > budget, d'une tâche, d'un poste ou du chantier ; **pré-alerte à 90 %** | `budget:read`, route des montants |
 | **Dérive** | part du budget consommée > avancement + 10 points (on dépense plus vite qu'on n'avance) | `budget:read`, route des montants |
-| **Retard** | date de fin prévue > fin du planning ; ou tâche dont la fin du planning est passée sans être à 100 % | `plan:read` (aucun montant) |
-| **Surconsommation** | quantité reçue d'une matière sur le chantier > Σ des besoins des tâches (`task_materials`) pour cette matière | `material:read`, route des grandeurs, en quantité seulement |
-| **Contrôle manquant** | tâche de contrôle (`is_control`) dont le début du planning est passé, sans avancement | `plan:read` |
+| **Retard** | date de fin prévue > fin du planning ; ou tâche dont la fin du planning est passée sans être à 100 % | `worksite:read` (aucun montant) |
+| **Surconsommation** | quantité reçue d'une matière sur le chantier > Σ des besoins des tâches (`task_materials`) pour cette matière | `purchase:read` sur le chantier, route des grandeurs, en quantité seulement |
+| **Contrôle manquant** | tâche de contrôle (`is_control`) dont le début du planning est passé, sans avancement | `worksite:read` |
 | **Contrôle refusé** | **manque** : aucun modèle ne porte un refus de contrôle aujourd'hui (question 8) | — |
 
 Les seuils (90 %, 10 points) sont **fixes** dans cette étape, en constantes de `shared`. Les rendre paramétrables relève de `05` L6, plus tard (question 7).
@@ -92,7 +92,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 
 - **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`).
 - **Deux points de lecture distincts côté API** (décision du tech lead, sur la position du mobile) :
-  - **les grandeurs physiques**, sous `worksite:read` ou `material:read` : avancement, dates prévues, retards, contrôles manquants, quantités reçues contre besoins ;
+  - **les grandeurs physiques**, sous `worksite:read` (et `purchase:read` pour les matières) : avancement, dates prévues, retards, contrôles manquants, quantités reçues contre besoins ;
   - **les montants**, sous `budget:read` : coûts, budgets, engagements, marges, prévision en argent, alertes financières.
 
   **Jamais une réponse unique avec des champs masqués selon le rôle.** Sans `budget:read`, la route des montants répond 403 ; celle des grandeurs ne contient aucun montant, pour personne.
@@ -142,18 +142,18 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 | `GET /finances/worksites` | `budget:read` chantier par chantier | `IWorksiteFinanceSummary[]` : seulement les chantiers où la personne a ce droit, et rien d'autre dans les totaux |
 
 - **La route des grandeurs** : un bloc par droit. Ses blocs :
-  - `plan`, sous `plan:read` : avancement, dates prévues, retards, contrôles manquants ;
-  - `materials`, sous `material:read` : quantités reçues contre besoins, surconsommation ;
+  - `plan`, toujours présent, comme le planning lui-même (`GET /worksites/:id/plan` est sous `worksite:read`) : avancement, dates prévues, retards, contrôles manquants ;
+  - `materials`, sous `purchase:read` sur le chantier : quantités reçues contre besoins, surconsommation. Ce qu'on a reçu, ce sont des achats ;
+  - pourquoi pas `plan:read` ni `material:read` (décision provisoire du tech lead, 2026-12-07) : ce sont des permissions d'**entreprise**, celles des catalogues (bibliothèque de plans, catalogue de matières), pas des droits sur un chantier. Un chef sans accès aux catalogues aurait perdu les blocs ;
   - `gaps`, toujours présent, en nombres (décision provisoire du tech lead) :
     - `unvalidatedDays` compte des **dates** : une journée de douze ouvriers non validée est **un** jour à valider ;
     - `unassignedDays` compte des **journées-ouvrier** travaillées sans tâche ;
     - `unassignedExpenses` compte les dépenses non annulées sans tâche (une tâche qui a des dépenses ne peut pas être supprimée).
 
-  **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` ne reçoit que `gaps`.
+  **Un bloc sans son droit est absent** de la réponse : ni `null`, ni vide. Un ouvrier qui n'a que `worksite:read` reçoit `plan` et `gaps`.
 - **La route des montants** : sans `budget:read` sur le chantier, 403. Un intervenant extérieur reçoit 403, toujours, quel que soit son profil. Elle porte aussi les alertes financières (dépassement, pré-alerte, dérive), et nulle part ailleurs.
-- **Ce que `budget:read` montre du planning** (décision provisoire, tech lead) : sur les lignes de la route des montants et de la vue direction, la personne voit le libellé et l'avancement de chaque tâche (`ITaskFinance`), ainsi que l'avancement, la fin du planning, la fin prévue et le risque de retard d'un chantier (`IWorksiteFinanceSummary`). **Rien d'autre du planning** : ni l'arbre complet, ni les contrôles, ni les alertes du bloc `plan`, qui restent sous `plan:read`.
+- **Ce que `budget:read` montre du planning** (décision provisoire, tech lead) : sur les lignes de la route des montants et de la vue direction, la personne voit le libellé et l'avancement de chaque tâche (`ITaskFinance`), ainsi que l'avancement, la fin du planning, la fin prévue et le risque de retard d'un chantier (`IWorksiteFinanceSummary`). **Rien d'autre du planning** sur ces routes : l'arbre complet, les contrôles et les alertes du bloc `plan` sont sur la route des grandeurs, sous `worksite:read`.
   - **Pourquoi** : la dérive compare la part du budget consommée à l'avancement, et la prévision en argent se calcule sur l'avancement. Les retirer laisserait des montants sans leur sens.
-  - Le cas est rare : les rôles qui ont `budget:read` (l'admin et le conducteur) ont aussi `plan:read`. Seul un profil d'entreprise sur mesure peut les séparer.
 - **Refus communs** : un chantier hors de portée, ou d'une autre entreprise, répond 404, partout.
 - **Aucun montant hors réseau** : rien de ces routes n'est gardé sur un appareil.
 - **Aucun montant dans les grandeurs.** Un test de type échoue à la compilation si un champ de `IWorksiteFigures`, à n'importe quelle profondeur, contient `amount`, `cost`, `price`, `budget`, `margin`, `rate`, `value`, `pay`, `wage` ou `salary`. L'API ajoutera le même contrôle sur la réponse réelle en intégration (`moneyKeysIn`).

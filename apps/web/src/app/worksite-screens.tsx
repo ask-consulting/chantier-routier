@@ -21,7 +21,8 @@ import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
-import { WorksiteCosts, WorksitePage } from '@/features/worksites';
+import { WorksitePage } from '@/features/worksites';
+import { WorksiteCostDashboard } from '@/features/costs';
 
 /**
  * The pages of the current worksite, composed.
@@ -305,22 +306,23 @@ export function LinearScreen() {
   );
 }
 
+/**
+ * The worksite's cost dashboard (docs/20): its figures for whoever reads the
+ * worksite, its money only with `budget:read` there — the dashboard reads
+ * that right itself and never asks for the money without it.
+ */
 export function CostsScreen() {
   const t = useTranslations('worksiteNav');
   return (
-    <Allowed permission={Permission.BUDGET_READ}>
-      <CurrentWorksite>
-        {(worksite) => (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
           <Section title={t('costs')} name={worksite.name}>
-            <Card>
-              <CardBody>
-                <WorksiteCosts worksiteId={worksite.id} />
-              </CardBody>
-            </Card>
+            <WorksiteCostDashboard worksiteId={worksite.id} />
           </Section>
-        )}
-      </CurrentWorksite>
-    </Allowed>
+        </Allowed>
+      )}
+    </CurrentWorksite>
   );
 }
 

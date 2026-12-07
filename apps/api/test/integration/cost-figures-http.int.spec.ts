@@ -172,8 +172,9 @@ describe('the figures of a worksite, through HTTP', () => {
       baseTaskId: base.id,
       admin: await token(userId, UserRole.ADMIN),
       reader: await holding(1, []),
-      planner: await holding(2, [Permission.PLAN_READ]),
-      storekeeper: await holding(3, [Permission.MATERIAL_READ]),
+      // Purchases of the worksite; and the materials catalogue alone, which opens nothing here.
+      buyer: await holding(3, [Permission.PURCHASE_READ]),
+      storekeeper: await holding(2, [Permission.MATERIAL_READ]),
       // Money, and nothing of the plan.
       treasurer: await holding(4, [Permission.BUDGET_READ]),
     };
@@ -226,12 +227,12 @@ describe('the figures of a worksite, through HTTP', () => {
     }
   });
 
-  it('gives each block to its right only — absent, not empty, without it', async () => {
+  it('gives the plan to whoever reads the worksite, the materials to purchase:read only — absent, not empty, without it', async () => {
     const c = await aCompany();
     const keys = async (token: string) => Object.keys((await get(token, c.first.id)).json() as object).sort();
-    expect(await keys(c.reader)).toEqual(['asOf', 'gaps', 'worksiteId']);
-    expect(await keys(c.planner)).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
-    expect(await keys(c.storekeeper)).toEqual(['asOf', 'gaps', 'materials', 'worksiteId']);
+    expect(await keys(c.reader)).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
+    expect(await keys(c.storekeeper)).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
+    expect(await keys(c.buyer)).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
     expect(await keys(c.admin)).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
   });
 
@@ -293,7 +294,7 @@ describe('the figures of a worksite, through HTTP', () => {
 
     it('refuses one without budget:read on the worksite — 403 — and is nothing out of scope', async () => {
       const c = await aCompany();
-      for (const token of [c.reader, c.planner, c.storekeeper]) {
+      for (const token of [c.reader, c.buyer, c.storekeeper]) {
         expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
       }
       expect((await get(c.treasurer, c.second.id, 'finances')).statusCode).toBe(404);
