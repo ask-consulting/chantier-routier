@@ -19,7 +19,7 @@ import { useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
-import { expenseKeys } from '../api/expense.queries';
+import { expenseKeys, useExpenseWorkers } from '../api/expense.queries';
 import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/expense-entry';
 
 /**
@@ -62,6 +62,8 @@ export function ExpenseForm({
   const [supplier, setSupplier] = useState('');
   const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>(ExpensePaidFrom.WORKSITE_CASH);
   const [taskId, setTaskId] = useState('');
+  // An advance's worker: it comes off their pay of the month (docs/21 §3).
+  const [workerId, setWorkerId] = useState('');
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -73,6 +75,8 @@ export function ExpenseForm({
   const sending = useRef(false);
 
   const millimes = parseExpenseAmount(amount);
+  const advance = type === ExpenseType.ADVANCE;
+  const team = useExpenseWorkers(worksiteId, advance);
   // From the first send, what was sent is held: an answer lost, the same key
   // must carry the same content — changed, it would be refused as another
   // expense's key, and « start again » would record a second one. Only
@@ -96,6 +100,11 @@ export function ExpenseForm({
     }
     if (!spentOn || spentOn > latest) {
       setFailure('spentOn');
+      return;
+    }
+    // Required here before the API asks it: an advance with no worker stays out of the pay.
+    if (advance && !workerId) {
+      setFailure('worker');
       return;
     }
     const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null };
@@ -124,6 +133,8 @@ export function ExpenseForm({
         paidFrom,
         taskId: taskId || null,
         receiptFileId,
+        // On an advance only: on any other kind, the API refuses it.
+        ...(advance ? { workerId } : {}),
       }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
@@ -160,6 +171,7 @@ export function ExpenseForm({
     setLabel('');
     setSupplier('');
     setTaskId('');
+    setWorkerId('');
     setReceipt(null);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -224,6 +236,32 @@ export function ExpenseForm({
               ))}
             </select>
           </label>
+
+          {advance && (
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              {t('worker')}
+              <select
+                value={workerId}
+                onChange={(event) => setWorkerId(event.target.value)}
+                // Checked on send, with its own message: not the browser's bubble.
+                aria-required
+                disabled={held || team.isPending}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="" disabled>
+                  {t('chooseWorker')}
+                </option>
+                {team.data?.map((worker) => (
+                  <option key={worker.id} value={worker.id}>
+                    {worker.name}
+                  </option>
+                ))}
+              </select>
+              {team.data?.length === 0 && <span className="text-xs font-normal text-fg-muted">{t('noTeam')}</span>}
+              {team.isError && <span className="text-xs font-normal text-danger">{t('teamError')}</span>}
+              <span className="text-xs font-normal text-fg-muted">{t('workerHint')}</span>
+            </label>
+          )}
 
           <Field
             label={t('amount')}

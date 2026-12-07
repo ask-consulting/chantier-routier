@@ -1641,7 +1641,8 @@
     "recordedBy": "saisie par {name}",
     "cancelledBy": "par {name} : {reason}",
     "receiptGone": "Justificatif introuvable",
-    "emptyMineTitle": "Vous n’avez saisi aucune dépense sur ce chantier"
+    "emptyMineTitle": "Vous n’avez saisi aucune dépense sur ce chantier",
+    "workerOf": "À {name}"
   },
   "expenses": {
     "errors": {
@@ -1677,11 +1678,18 @@
       "tooMany": "Trop d’envois. Réessayez dans un moment.",
       "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
-      "failed": "L’enregistrement a échoué. Renvoyez."
+      "failed": "L’enregistrement a échoué. Renvoyez.",
+      "worker": "Choisissez l'ouvrier qui reçoit l'avance.",
+      "workerId": "Cet ouvrier ne peut pas recevoir d'avance sur ce chantier. Choisissez-en un de l'équipe."
     },
     "restart": "Recommencer avec une nouvelle saisie",
     "task": "Tâche",
-    "generalCosts": "Frais généraux du chantier"
+    "generalCosts": "Frais généraux du chantier",
+    "worker": "Ouvrier qui la reçoit",
+    "chooseWorker": "Choisir l'ouvrier…",
+    "workerHint": "Elle sera déduite de sa paie du mois.",
+    "noTeam": "Personne dans l'équipe de ce chantier : affectez d'abord l'ouvrier à une tâche ou au chantier.",
+    "teamError": "Impossible de charger l'équipe du chantier."
   },
   "journal": {
     "loadError": "Le journal n’a pas pu être lu. Réessayez.",

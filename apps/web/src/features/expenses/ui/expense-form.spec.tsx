@@ -305,3 +305,69 @@ describe('entering an expense', () => {
     expect(posted().map(({ body }) => body.taskId)).toEqual(['t-2', null]);
   });
 });
+
+describe('an advance and its worker (docs/21 §3)', () => {
+  const ZIED = '0b9a3c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d';
+  const workers = () => api.history.get.filter((request) => request.url === '/worksites/w-1/expenses/workers');
+  const advance = (amount = '50') => {
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.ADVANCE } });
+    fireEvent.change(screen.getByLabelText('Montant (DT)'), { target: { value: amount } });
+  };
+
+  it('asks who receives it, from the worksite’s team, and sends their id — asking the team only for an advance', async () => {
+    api.onGet('/worksites/w-1/expenses/workers').reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+    api.onPost('/worksites/w-1/expenses').reply(201, { ...EXPENSE, type: ExpenseType.ADVANCE, workerId: ZIED, workerName: 'Zied Hammami' });
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill();
+    expect(screen.queryByLabelText('Ouvrier qui la reçoit')).toBeNull();
+    expect(workers()).toHaveLength(0);
+
+    advance();
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    fireEvent.change(screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ }), { target: { value: ZIED } });
+    send();
+
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).toMatchObject({ type: 'advance', workerId: ZIED });
+    // Asked once the advance was chosen (read again with the list once recorded).
+    expect(workers().length).toBeGreaterThan(0);
+  });
+
+  it('sends nothing without the worker, and says so — and no workerId on any other kind', async () => {
+    api.onGet('/worksites/w-1/expenses/workers').reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    advance();
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    send();
+    expect(await screen.findByText("Choisissez l'ouvrier qui reçoit l'avance.")).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+
+    // Chosen, then the kind changed: the worker stays behind.
+    fireEvent.change(screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ }), { target: { value: ZIED } });
+    fill();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('workerId');
+  });
+
+  it('says when the worksite has nobody to give it to', async () => {
+    api.onGet('/worksites/w-1/expenses/workers').reply(200, []);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    advance();
+    expect(await screen.findByText(/Personne dans l'équipe de ce chantier/)).toBeTruthy();
+  });
+
+  it('says a worker refused (400 on workerId) — nothing recorded: « start again » under a new key', async () => {
+    api.onGet('/worksites/w-1/expenses/workers').reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+    api.onPost('/worksites/w-1/expenses').replyOnce(400, { message: 'x', errors: [{ field: 'workerId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    advance();
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    fireEvent.change(screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ }), { target: { value: ZIED } });
+    send();
+
+    expect(await screen.findByText(/ne peut pas recevoir d'avance sur ce chantier/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' })).toBeTruthy();
+  });
+});
