@@ -5,11 +5,12 @@
 ALTER TABLE "public"."worksite_tasks" ADD COLUMN "completed_at" TIMESTAMP(3);
 
 -- The tasks already done: an approximate date, never null, or their lump sum
--- would never be paid. The latest accepted control, else the latest quantity
--- entered, else the row's last write.
+-- would never be paid. The latest accepted control — at its reception, as
+-- the trigger dates a control from now on — else the latest quantity entered,
+-- else the row's last write.
 UPDATE "public"."worksite_tasks" AS t
 SET "completed_at" = COALESCE(
-    (SELECT max(c."checked_at") FROM "public"."control_checks" AS c WHERE c."task_id" = t."id" AND c."result" = 'accepted'),
+    (SELECT max(c."received_at") FROM "public"."control_checks" AS c WHERE c."task_id" = t."id" AND c."result" = 'accepted'),
     (SELECT max(q."created_at") FROM "public"."quantity_entries" AS q
         JOIN "public"."task_contract_items" AS s ON s."id" = q."task_contract_item_id"
         WHERE s."task_id" = t."id"),
