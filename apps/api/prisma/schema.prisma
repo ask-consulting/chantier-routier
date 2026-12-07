@@ -400,6 +400,7 @@ model Worker {
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
+  @@unique([id, organizationId], map: "uq_workers_id_organization_id")
   @@schema("public")
 }
 
@@ -2245,7 +2246,8 @@ model ExpenseReimbursement {
   cancelReason     String?          @map("cancel_reason")
   createdAt        DateTime         @default(now()) @map("created_at")
 
-  worker Worker? @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_expense_reimbursements_workers")
+  /// A worker of the same company: the key holds both columns.
+  worker Worker? @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_expense_reimbursements_workers")
 
   @@unique([organizationId, clientId], map: "uq_expense_reimbursements_organization_id_client_id")
   @@index([organizationId, userId], map: "ix_expense_reimbursements_organization_id_user_id")

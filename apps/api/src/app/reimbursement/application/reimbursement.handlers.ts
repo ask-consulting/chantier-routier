@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { ICancelReimbursement, IRecordReimbursement, IReimbursement, siteToday } from '@chantia/shared';
+import { ICancelReimbursement, IRecordReimbursement, IReimbursement, REIMBURSEMENT_EARLIEST_DAY, siteToday } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { ACCOUNT_WORKERS, AccountWorkers } from '@shared/accounts/account-workers.port';
 import { namedAuthor } from '@shared/accounts/named-author';
@@ -44,8 +44,8 @@ export class RecordReimbursementHandler implements ICommandHandler<RecordReimbur
   ) {}
 
   async execute({ organizationId, by, data }: RecordReimbursementCommand): Promise<{ reimbursement: IReimbursement; replayed: boolean }> {
-    if (!isCalendarDay(data.paidOn)) {
-      throw invalid('paidOn', 'Not a day of the calendar');
+    if (!isCalendarDay(data.paidOn) || data.paidOn < REIMBURSEMENT_EARLIEST_DAY) {
+      throw invalid('paidOn', `A day of the calendar, from ${REIMBURSEMENT_EARLIEST_DAY}`);
     }
     if (data.paidOn > siteToday(new Date())) {
       throw paidOnInFuture();

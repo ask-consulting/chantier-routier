@@ -151,6 +151,8 @@ describe('paying people back, through HTTP', () => {
     expect([above.statusCode, codes(above)]).toEqual([409, [REIMBURSEMENT_ERRORS.overOwed]]);
     const later = await payBack(c.manager, { userId: c.sami.id, paidOn: '2999-01-01' });
     expect([later.statusCode, codes(later)]).toEqual([400, [REIMBURSEMENT_ERRORS.paidOnInFuture]]);
+    const ancient = await payBack(c.manager, { userId: c.sami.id, paidOn: '2019-12-31' });
+    expect([ancient.statusCode, (ancient.json() as Refusal).errors[0]]).toEqual([400, expect.objectContaining({ field: 'paidOn', code: REIMBURSEMENT_ERRORS.invalid })]);
     for (const body of [{ amount: 0 }, { amount: 1.5 }, { paidOn: '2026-02-30' }, { via: 'cash' }, { clientId: 'x' }]) {
       expect((await payBack(c.manager, { userId: c.sami.id, ...body })).statusCode).toBe(400);
     }
@@ -195,9 +197,15 @@ describe('paying people back, through HTTP', () => {
 
   it('cancels a paying back once, with a reason and who did it — what it paid is owed again', async () => {
     const c = await aCompany();
-    await c.spent(c.sami, '2026-11-04', 50_000n);
+    await c.spent(c.sami, '2026-11-04', 51_000n);
     const paid = (await payBack(c.manager, { userId: c.sami.id, amount: 50_000 })).json() as IReimbursement;
     const cancel = (id: string, reason: string) => send(c.manager, 'POST', `/reimbursements/${id}/cancel`, { reason });
+    const key = randomUUID();
+    const kept = (await payBack(c.manager, { userId: c.sami.id, amount: 1_000, clientId: key })).json() as IReimbursement;
+    expect((await cancel(kept.id, 'erreur')).statusCode).toBe(200);
+    // Sent again after it was cancelled: recorded once, so 200 — as it stands now, cancelled.
+    const replayed = await payBack(c.manager, { userId: c.sami.id, amount: 1_000, clientId: key });
+    expect([replayed.statusCode, (replayed.json() as IReimbursement).id, (replayed.json() as IReimbursement).cancelledAt]).toEqual([200, kept.id, expect.any(String)]);
 
     expect((await cancel(paid.id, '   ')).statusCode).toBe(400);
     const done = await cancel(paid.id, 'Saisi en double');
@@ -218,9 +226,19 @@ describe('paying people back, through HTTP', () => {
     await c.spent(c.sami, '2026-11-04', 50_000n);
     const paid = (await payBack(c.manager, { userId: c.sami.id, amount: 10_000 })).json() as IReimbursement;
     await expect(h.base.expenseReimbursement.update({ where: { id: paid.id }, data: { amount: 1n } })).rejects.toThrow(/only ever cancelled/);
+    await expect(h.base.expenseReimbursement.update({ where: { id: paid.id }, data: { id: randomUUID() } })).rejects.toThrow(/only ever cancelled/);
     await expect(h.base.expenseReimbursement.delete({ where: { id: paid.id } })).rejects.toThrow(/never deleted/);
     await expect(
       h.base.expenseReimbursement.update({ where: { id: paid.id }, data: { cancelledAt: new Date() } }),
     ).rejects.toThrow(/ck_expense_reimbursements_cancelled/);
+    // Through the pay, a worker of its own company only; never before the earliest day.
+    const theirs = await aCompany();
+    const row = { organizationId: c.organizationId, userId: c.sami.id, amount: 1n, via: 'payroll' as const, clientId: randomUUID(), byId: c.sami.id, byLabel: 'x' };
+    await expect(h.base.expenseReimbursement.create({ data: { ...row, paidOn: new Date('2026-11-20T00:00:00Z'), workerId: theirs.worker.id } })).rejects.toThrow(
+      /fk_expense_reimbursements_workers|Foreign key/,
+    );
+    await expect(h.base.expenseReimbursement.create({ data: { ...row, paidOn: new Date('2019-12-31T00:00:00Z'), workerId: c.worker.id } })).rejects.toThrow(
+      /ck_expense_reimbursements_paid_on/,
+    );
   });
 });

@@ -21,6 +21,9 @@
 
 /** How it was paid back: by hand (cash, a transfer — the till is not touched in E), or on the pay of `paidOn`'s month. */
 export const REIMBURSEMENT_VIA = ['hand', 'payroll'] as const;
+
+/** The earliest `paidOn` taken (400 `form.errors.invalid` on `paidOn` before it): a day mistyped by years is refused. */
+export const REIMBURSEMENT_EARLIEST_DAY = '2020-01-01';
 export type ReimbursementVia = (typeof REIMBURSEMENT_VIA)[number];
 
 /** A person owed, or once owed: what they advanced, what was paid back, what is left. */
@@ -73,7 +76,7 @@ export interface IRecordReimbursement {
   userId: string;
   /** Whole millimes, above zero, at most `EXPENSE_AMOUNT_MAX` — and at most what is owed: part of it may be paid. */
   amount: number;
-  /** `YYYY-MM-DD`, not after today on Tunis time. */
+  /** `YYYY-MM-DD`, from `REIMBURSEMENT_EARLIEST_DAY`, not after today on Tunis time. */
   paidOn: string;
   /**
    * `payroll`: added to the worker's pay of `paidOn`'s month, frozen when it

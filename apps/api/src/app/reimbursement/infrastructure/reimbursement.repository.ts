@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { ExpenseReimbursement } from '@prisma/client';
 import type { IReimbursement } from '@chantia/shared';
-import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AskedReimbursement, sameAsked } from '../domain/reimbursement';
 import { Cancelled, Recorded, ReimbursementPort } from '../domain/reimbursement.port';
 
@@ -27,7 +27,8 @@ const OWN_POCKET = { paidFrom: 'own_pocket', cancelledAt: null } as const;
 
 @Injectable()
 export class ReimbursementRepository implements ReimbursementPort {
-  constructor(private readonly prisma: TenantPrismaClient) {}
+  // The tenant-filtered client, by its token: its reads by id and by key count on the filter.
+  constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async people(userId?: string): Promise<{ userId: string; label: string }[]> {
     const rows = await this.prisma.expense.findMany({
