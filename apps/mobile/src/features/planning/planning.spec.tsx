@@ -166,6 +166,19 @@ describe('the planning, read (docs/24)', () => {
     expect(await readPlan('u1', 'rn7')).toBeNull();
   });
 
+  it('says the day of a check on the site’s clock: 00:30 in Tunis is that day, not the day before', async () => {
+    // 2026-12-08 at 00:30 in Tunis (UTC+1) is 2026-12-07 at 23:30 UTC.
+    const control = task('Essai de plaque', {
+      isControl: true,
+      plannedStart: day(-10),
+      plannedEnd: day(3),
+      lastCheck: { result: ControlResult.ACCEPTED, checkedAt: '2026-12-07T23:30:00.000Z', checkedByLabel: 'Sami T.', comment: null, photoCount: 1, clockAdjusted: false },
+    });
+    api.onGet(PLAN).reply(200, { tasks: [control] });
+    await open();
+    expect(await screen.findByLabelText(/Contrôle : Accepté, mar\. 8, par Sami T\./)).toBeTruthy();
+  });
+
   it('speaks Arabic, the path separator kept as it is (U+203A)', async () => {
     api.onGet(PLAN).reply(200, { tasks: TREE });
     await open('ar');

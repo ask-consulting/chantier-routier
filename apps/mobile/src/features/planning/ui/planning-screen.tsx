@@ -29,9 +29,9 @@ function checkOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
     return t('planning.control');
   }
   const result = CONTROL_RESULT_LABELS[check.result as ControlResult][locale];
-  return check.checkedByLabel
-    ? t('planning.checkedBy', { result, day: shortDay(check.checkedAt.slice(0, 10), locale), name: check.checkedByLabel })
-    : t('planning.checked', { result, day: shortDay(check.checkedAt.slice(0, 10), locale) });
+  // The day on the site's clock: a check made at 00:30 in Tunis is that day's, not the day before (UTC).
+  const day = shortDay(siteToday(new Date(check.checkedAt)), locale);
+  return check.checkedByLabel ? t('planning.checkedBy', { result, day, name: check.checkedByLabel }) : t('planning.checked', { result, day });
 }
 
 /** One lowest line: read in one go — « Déblai, dans Terrassement, 5 jours de retard, avancement 30 % ». */
