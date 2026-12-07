@@ -1,18 +1,15 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { IWorkerRate } from '@chantia/shared';
 import { apiFetch } from './http-client';
 
 /**
- * PROVISIONAL until the back's payroll contract names it: a worker's current
- * rate, from `GET /payroll/rates` under `payroll:read`. The rate is pay — it
- * spans every worksite — so `GET /workers` no longer carries it.
+ * A worker's current rate, from `GET /payroll/rates` under `payroll:read`
+ * (docs/21). The rate is pay — it spans every worksite — so `GET /workers` no
+ * longer carries it.
  */
-export interface PayrollRate {
-  workerId: string;
-  /** Per hour, in millimes; null while none is set yet. */
-  hourlyRate: number | null;
-}
+export type PayrollRate = IWorkerRate;
 
 export const payrollRatesKey = ['payroll', 'rates'] as const;
 
