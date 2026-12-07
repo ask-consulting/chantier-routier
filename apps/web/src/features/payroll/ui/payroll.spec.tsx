@@ -113,6 +113,18 @@ describe('the month’s pay', () => {
     await waitFor(() => expect(api.history.post).toHaveLength(1));
   });
 
+  it('says a regularization with its sign, either way — a line of it alone, no day, included', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({ regularization: 20_000 }), line({ workerId: 'k-2', workerName: 'Nour', presentDays: 0, hours: 0, gross: 0, net: -1_500, regularization: -1_500 })]));
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    const plus = await screen.findByText(/^Régularisation .\+.20,000/);
+    const minus = screen.getByText(/^Régularisation .−.1,500/);
+    // Each one left-to-right piece, its sign kept with its figure.
+    for (const said of [plus, minus]) {
+      expect(said.textContent!.at(-1)!.charCodeAt(0)).toBe(0x2069);
+    }
+    expect(screen.getByRole('button', { name: 'Nour' })).toBeTruthy();
+  });
+
   it('says a month closed by no one known without an empty name', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: null }));
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
@@ -208,7 +220,7 @@ describe('a worker’s statement', () => {
     });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
     expect(await screen.findByText(/Avance du .* sur .RN7 nord., versée par .Sami T\../)).toBeTruthy();
-    expect(screen.getByText(/l'écart sera régularisé sur un mois suivant/)).toBeTruthy();
+    expect(screen.getByText(/l'écart est régularisé sur le premier mois ouvert qui suit/)).toBeTruthy();
   });
 
   it('names nobody for an advance with no author, the sign kept with its figure', async () => {
@@ -223,11 +235,18 @@ describe('a worker’s statement', () => {
     expect(said.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '−' + String.fromCharCode(0xa0) + '200,000'));
   });
 
+  it('says each regularization by the month it corrects, with its sign', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, regularizations: [{ month: '2026-10', amount: 20_000 }, { month: '2026-09', amount: -1_000 }] });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    expect(await screen.findByText(/^Régularisation de octobre 2026 : .\+.20,000/)).toBeTruthy();
+    expect(screen.getByText(/^Régularisation de septembre 2026 : .−.1,000/)).toBeTruthy();
+  });
+
   it('says nothing of a difference while the detail still comes to the totals', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, recomputedDiffers: false });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
     await screen.findByText(/^Relevé de .Karim Benali/);
-    expect(screen.queryByText(/régularisé sur un mois suivant/)).toBeNull();
+    expect(screen.queryByText(/régularisé sur le premier mois ouvert/)).toBeNull();
   });
 
   it('says a month of lump sums only, with no day, rather than an empty table', async () => {
