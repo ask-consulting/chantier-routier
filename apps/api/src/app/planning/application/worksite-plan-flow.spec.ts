@@ -203,7 +203,7 @@ describe('moving a line', () => {
     update.execute(new UpdateWorksiteTaskCommand('t-1', { plannedStart, plannedEnd }));
 
   it('moves a lowest line, even past the end of the worksite', async () => {
-    repository.findTaskShape.mockResolvedValue({ hasChildren: false });
+    repository.updateTask.mockResolvedValue('done');
 
     await move('2026-01-03', '2030-01-05');
 
@@ -217,7 +217,7 @@ describe('moving a line', () => {
   });
 
   it('refuses a line that takes its dates from others', async () => {
-    repository.findTaskShape.mockResolvedValue({ hasChildren: true });
+    repository.updateTask.mockResolvedValue('hasChildren');
 
     await expect(move('2026-01-01', '2026-01-02')).rejects.toBeInstanceOf(
       TaskDatesFromChildrenException,
@@ -225,7 +225,7 @@ describe('moving a line', () => {
   });
 
   it('answers 404 for a line the caller cannot see', async () => {
-    repository.findTaskShape.mockResolvedValue(null);
+    repository.updateTask.mockResolvedValue('unknown');
 
     await expect(move('2026-01-01', '2026-01-02')).rejects.toBeInstanceOf(
       ResourceNotFoundException,

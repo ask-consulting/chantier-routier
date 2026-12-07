@@ -176,6 +176,15 @@ describe('editing a planning by hand, through HTTP', () => {
     expect((await patch(c.manager, phase.id, { label: '  Terrassements généraux ' })).statusCode).toBe(204);
     expect((await plan(c.reader, c.first.id))[0]!.label).toBe('Terrassements généraux');
     expect(codes((await patch(c.manager, phase.id, { plannedStart: '2026-03-02', plannedEnd: '2026-03-03' })).json())).toEqual(['form.errors.taskDatesFromChildren']);
+    // A change never clears: `null` is not « left out ».
+    const leaf = (await plan(c.reader, c.first.id))[0]!.children[0]!;
+    for (const payload of [{ label: null }, { plannedStart: null, plannedEnd: null }, { plannedStart: '2026-03-02', plannedEnd: null }]) {
+      const refused = await patch(c.manager, leaf.id, payload);
+      expect([payload, refused.statusCode]).toEqual([payload, 400]);
+    }
+    const nullOnAdd = await add(c.manager, c.first.id, { label: 'x', plannedStart: null, plannedEnd: null });
+    expect(nullOnAdd.statusCode).toBe(400);
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: leaf.id } })).label).toBe('Déblai');
     for (const payload of [{}, { label: '   ' }, { label: 'x'.repeat(201) }, { plannedStart: '2026-03-02' }]) {
       expect((await patch(c.manager, phase.id, payload)).statusCode).toBe(400);
     }
@@ -202,6 +211,8 @@ describe('editing a planning by hand, through HTTP', () => {
     expect((await add(c.manager, c.second.id, { label: 'x' })).statusCode).toBe(404);
     expect((await add(c.manager, theirs.first.id, { label: 'x' })).statusCode).toBe(404);
     expect((await patch(c.manager, foreign.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await patch(c.manager, elsewhere.id, { label: 'x' })).statusCode).toBe(404);
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: elsewhere.id } })).label).toBe('RN8');
     expect((await add(c.reader, c.first.id, { label: 'x' })).statusCode).toBe(403);
     expect((await patch(c.reader, mine.id, { label: 'x' })).statusCode).toBe(403);
     expect(await h.base.worksiteTask.count({ where: { OR: [{ parentId: elsewhere.id }, { parentId: foreign.id }] } })).toBe(0);

@@ -173,7 +173,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL
         FOR NO KEY UPDATE`;
       if (site.length === 0) {
-        return { kind: 'unknown' };
+        return { kind: 'unknown', id: worksiteId };
       }
       if (site[0]!.status === WorksiteStatus.COMPLETED) {
         return { kind: 'completed' };
@@ -197,7 +197,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           },
         });
         if (!parent) {
-          return { kind: 'unknown' };
+          return { kind: 'unknown', id: line.parentId };
         }
         const under = LEVEL_UNDER[parent.level];
         if (!under) {
@@ -220,7 +220,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
       if (line.afterId) {
         const after = siblings.find((sibling) => sibling.id === line.afterId);
         if (!after) {
-          return { kind: (await tx.worksiteTask.count({ where: { id: line.afterId, worksiteId } })) > 0 ? 'afterNotSibling' : 'unknown' };
+          return (await tx.worksiteTask.count({ where: { id: line.afterId, worksiteId } })) > 0 ? { kind: 'afterNotSibling' } : { kind: 'unknown', id: line.afterId };
         }
         sortOrder = after.sortOrder + 1;
         // Those after it move down one, to make room — by id: no line changes parent here.
@@ -257,13 +257,34 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async updateTask(id: string, change: LineChange): Promise<void> {
-    await this.prisma.worksiteTask.updateMany({
-      where: { id },
-      data: {
-        ...(change.label === undefined ? {} : { label: change.label }),
-        ...(change.plannedStart === undefined ? {} : { plannedStart: date(change.plannedStart), plannedEnd: date(change.plannedEnd ?? null) }),
-      },
+  async updateTask(id: string, change: LineChange): Promise<'done' | 'unknown' | 'completed' | 'hasChildren'> {
+    const line = await this.prisma.worksiteTask.findFirst({ where: { id, worksite: { deletedAt: null } }, select: { organizationId: true, worksiteId: true } });
+    if (!line) {
+      return 'unknown';
+    }
+    return this.prisma.$transaction(async (tx) => {
+      // The worksite's lock, as adding a line: its state and the line's children read as they stand.
+      const site = await tx.$queryRaw<{ status: string }[]>`
+        SELECT "status"::text AS "status" FROM "public"."worksites"
+        WHERE "id" = ${line.worksiteId}::uuid AND "organization_id" = ${line.organizationId}::uuid AND "deleted_at" IS NULL
+        FOR NO KEY UPDATE`;
+      if (site.length === 0) {
+        return 'unknown';
+      }
+      if (site[0]!.status === WorksiteStatus.COMPLETED) {
+        return 'completed';
+      }
+      if (change.plannedStart !== undefined && (await tx.worksiteTask.count({ where: { parentId: id } })) > 0) {
+        return 'hasChildren';
+      }
+      const { count } = await tx.worksiteTask.updateMany({
+        where: { id },
+        data: {
+          ...(change.label === undefined ? {} : { label: change.label }),
+          ...(change.plannedStart === undefined ? {} : { plannedStart: date(change.plannedStart), plannedEnd: date(change.plannedEnd ?? null) }),
+        },
+      });
+      return count === 1 ? 'done' : 'unknown';
     });
   }
 

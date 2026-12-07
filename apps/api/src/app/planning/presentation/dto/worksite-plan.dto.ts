@@ -8,6 +8,7 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -45,6 +46,9 @@ export class InitializeWorksitePlanDto implements IInitializeWorksitePlan {
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/** Left out, it changes nothing; sent, even `null`, it is checked — a change never clears a label or dates. */
+const present = (_: object, value: unknown) => value !== undefined;
+
 export class AddWorksiteTaskDto implements IAddWorksiteTask {
   @ApiPropertyOptional({ format: 'uuid', description: 'Left out: a phase' })
   @IsUuid()
@@ -63,12 +67,12 @@ export class AddWorksiteTaskDto implements IAddWorksiteTask {
 
   @ApiPropertyOptional({ example: '2026-03-02' })
   @Matches(DAY, { message: 'plannedStart must be a date (YYYY-MM-DD)' })
-  @IsOptional()
+  @ValidateIf(present)
   plannedStart?: string;
 
   @ApiPropertyOptional({ example: '2026-03-06' })
   @Matches(DAY, { message: 'plannedEnd must be a date (YYYY-MM-DD)' })
-  @IsOptional()
+  @ValidateIf(present)
   plannedEnd?: string;
 }
 
@@ -76,17 +80,17 @@ export class UpdateWorksiteTaskDto implements IUpdateWorksiteTask {
   @ApiPropertyOptional({ example: 'Bordures T2', maxLength: PLAN_LABEL_MAX })
   @Transform(trim)
   @PlainText({ max: PLAN_LABEL_MAX, required: true })
-  @IsOptional()
+  @ValidateIf(present)
   label?: string;
 
   @ApiPropertyOptional({ example: '2026-03-02' })
   @Matches(DAY, { message: 'plannedStart must be a date (YYYY-MM-DD)' })
-  @IsOptional()
+  @ValidateIf(present)
   plannedStart?: string;
 
   @ApiPropertyOptional({ example: '2026-03-06' })
   @Matches(DAY, { message: 'plannedEnd must be a date (YYYY-MM-DD)' })
-  @IsOptional()
+  @ValidateIf(present)
   plannedEnd?: string;
 }
 

@@ -195,8 +195,8 @@ export class AddWorksiteTaskHandler implements ICommandHandler<AddWorksiteTaskCo
       case 'added':
         return added.task;
       case 'unknown':
-        // The worksite, the parent or the line to follow: not the caller's, as unknown.
-        throw new ResourceNotFoundException('WorksiteTask', data.parentId ?? data.afterId ?? worksiteId);
+        // The worksite, the parent or the line to follow — named: not the caller's, as unknown.
+        throw new ResourceNotFoundException(added.id === worksiteId ? 'Worksite' : 'WorksiteTask', added.id);
       case 'completed':
         throw new PlanOfCompletedWorksiteException();
       case 'tooDeep':
@@ -222,16 +222,15 @@ export class UpdateWorksiteTaskHandler implements ICommandHandler<UpdateWorksite
       throw new InvalidLineChangeException('label', 'Nothing to change: a label, or dates');
     }
     checkDates(data.plannedStart, data.plannedEnd);
-    const shape = await this.repository.findTaskShape(id);
-    if (!shape) {
+    const outcome = await this.repository.updateTask(id, data);
+    if (outcome === 'unknown') {
       throw new ResourceNotFoundException('WorksiteTask', id);
     }
-    if (shape.worksiteCompleted) {
+    if (outcome === 'completed') {
       throw new PlanOfCompletedWorksiteException();
     }
-    if (shape.hasChildren && data.plannedStart !== undefined) {
+    if (outcome === 'hasChildren') {
       throw new TaskDatesFromChildrenException();
     }
-    await this.repository.updateTask(id, data);
   }
 }
