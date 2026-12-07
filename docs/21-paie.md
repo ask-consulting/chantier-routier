@@ -203,6 +203,64 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 
 **Découpage.** Ce contrat d'abord, puis E1 (la table `expense_reimbursements`, sa migration, les soldes, le remboursement et l'annulation), puis E2 (la paie, le relevé, le filet de D2). La migration de E1 vient après celle des clés composites. La sécurité relit E1 et E2.
 
+## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026, à valider par le PO avant tout code)
+
+Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour ou **au mois**. Pour un salarié au mois, ce qui compte n'est pas un prorata des jours pointés. Ce sont les **congés payés ou sans solde** et les **absences non justifiées**.
+
+### Ce qui existe déjà, et ce que la note garde
+
+- **L'heure et le jour existent déjà**, par ouvrier et par affectation : `worksite_workers.pay_mode` et `task_workers.pay_mode` valent `hour`, `day` ou `task`. Les taux ont un historique (`worker_rate_changes`) et le mode et le taux sont **figés sur chaque jour pointé** (`timesheets.pay_mode`, `rate`).
+- **Au jour, rien ne change**, comme le demande le PO. Un point diffère de la décision provisoire du tech lead (« un jour compte s'il a au moins une heure pointée ») : aujourd'hui, `dayCost` paie le taux journalier **au prorata des heures** sur 8 (`HOURS_PER_DAY`). Une demi-journée de 4 h vaut donc déjà la moitié. **Décision provisoire : on garde ce prorata**, qui est en place, testé, et couvre déjà les demi-journées. Si le PO préfère « une heure pointée = un jour entier », c'est une ligne de `dayCost` et une migration de rien, mais les mois clos ne changent pas.
+- `workers.hourly_rate` n'est que le taux proposé par défaut sur la fiche. Le taux payé est celui de l'affectation. La note le remplace par une base et un montant (ci-dessous).
+
+### Ce qui s'ajoute
+
+1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
+   - `workers.pay_basis` (`hour` | `day` | `month`) et `workers.rate`, qui remplacent `hourly_rate` ;
+   - pour `month`, `rate` est le **salaire mensuel**, et ses changements vont dans `worker_rate_changes` avec la portée de la fiche, déjà prévue (`RateChangeScope`) ;
+   - une affectation d'un salarié au mois prend `pay_mode = month` et le salaire de la fiche ; elle ne peut pas porter un autre mode ;
+   - un salarié au mois n'est **jamais payé à la tâche** : le forfait ne s'applique pas à lui.
+2. **L'absence typée, posée par jour sur le pointage** : `timesheets.absence`, un enum `absence_kind` (`paid_leave`, `unpaid_leave`, `unjustified`), nullable. Un CHECK impose `absence IS NULL OR present = false`. Elle se saisit **là où l'on pointe déjà « absent »**, sur le web et le mobile, par un choix de plus sous « Absent » : « Congé payé », « Congé sans solde », « Absence non justifiée ». Il n'y a ni table ni écran de congés à part : le pointage reste la seule vérité du jour.
+
+### Le calcul du mois
+
+- **À l'heure** : inchangé (heures × taux). Les **heures supplémentaires** ne comptent que pour le paiement à l'heure : `monthDays` ne les compte plus pour un jour payé au jour ou au mois.
+- **Au jour** : inchangé (taux × heures / 8, jour par jour).
+- **Au mois** : salaire − retenues, avec **retenue = salaire × min(jours retenus, 26) / 26**, arrondie au millime.
+  - Un **jour retenu** est une date du mois où l'ouvrier est pointé absent avec `unpaid_leave` ou `unjustified`, et présent nulle part ce jour-là (un ouvrier peut avoir une ligne par chantier).
+  - Un **congé payé** ne retire rien. Un **jour férié** ne retire rien. Un **jour sans aucune ligne de pointage** ne retire rien : le salaire est dû en entier sauf absence posée.
+  - Une **absence sans type** ne retire rien, mais elle est comptée et montrée sur la paie du mois (« N absences à qualifier »), comme les jours non validés. La clôture reste possible, sans retenue sur ce qui n'est pas qualifié. **Décision provisoire** : on ne retient jamais sans le dire.
+  - Le diviseur **26** est fixe, quel que soit le mois : c'est la pratique tunisienne des 26 jours ouvrables. À faire confirmer par l'expert-comptable (section suivante).
+  - Le salaire de la ligne de paie est celui **en vigueur le premier du mois**. Un changement en cours de mois prend effet le mois suivant (`isValidEffectiveDate` impose déjà une date à venir). **Décision provisoire** ; un prorata viendra si le PO le demande.
+
+### Le coût du chantier (docs/20)
+
+Un jour présent d'un salarié au mois coûte **salaire / 26** au chantier où il est pointé : `dayCost` en mode `month`. La différence entre ce que les chantiers portent et le salaire versé (congés payés, jours fériés, jours sans pointage) n'est imputée à aucun chantier. La paie du mois la montre sur une ligne « non imputé », comme la main-d'œuvre sans tâche. Aucune répartition cachée.
+
+### Ce qui reste figé
+
+- Un **mois clos garde la base et le montant** : les lignes de paie clôturées (`payroll_month_lines`) portent déjà leurs montants. Les jours gardent `pay_mode` et `rate`, et l'**absence d'un jour d'un mois clos ne se modifie plus** : une correction passe par une régularisation, comme aujourd'hui.
+- La **migration** :
+  - reprend `hourly_rate` en `pay_basis = 'hour'` et `rate = hourly_rate` ;
+  - laisse sans base une fiche qui n'avait pas de taux (`rate` null) ;
+  - ajoute `month` à `pay_mode` et la colonne `timesheets.absence`, vide pour tous les jours existants ;
+  - supprime `hourly_rate` dans la même migration, avec `down.sql`.
+- La migration passe **après celle des consommations**, puisqu'une seule migration est ouverte à la fois.
+
+### Découpage, une fois la note validée
+
+1. Contrat (shared) : `PayMode.MONTH`, `AbsenceKind`, `pay_basis`/`rate` sur `IWorker`, le compteur `untypedAbsences` sur la paie du mois, et les règles `monthlyPay` et `dayCost` en mode mois. Relu par le front et le mobile.
+2. API : la migration, la fiche, l'absence au pointage, la paie du mois.
+3. Web : la fiche ouvrier, le choix sous « Absent », la ligne « non imputé ».
+4. Mobile : le choix sous « Absent ».
+
+### À trancher par le PO
+
+1. Le jour au prorata des heures (en place), ou un jour entier dès une heure pointée ?
+2. Une absence sans type : rien retenu et signalé (provisoire), ou clôture refusée tant qu'il en reste ?
+3. Un changement de salaire en cours de mois : le mois suivant (provisoire), ou au prorata des jours ?
+4. Une demi-journée de congé sans solde : plus tard (provisoire), ou dès maintenant ?
+
 ## Questions ouvertes (décisions provisoires)
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
@@ -254,6 +312,8 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 10. **Un ouvrier sans taux** : ses jours comptent 0 et le mois ne peut pas être clos tant qu'ils restent sans taux. On peut fermer en les excluant explicitement, avec un motif.
 
 ## À faire confirmer par l'expert-comptable (`02` §7, question 4)
+
+- **Salarié au mois** : le diviseur de 26 jours pour une retenue de congé sans solde ou d'absence non justifiée, quel que soit le mois, et l'absence de majoration des heures au-delà de la journée pour un salarié au jour ou au mois.
 
 Rien de cette liste n'est codé avant sa réponse :
 
