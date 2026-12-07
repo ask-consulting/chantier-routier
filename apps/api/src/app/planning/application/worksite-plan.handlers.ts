@@ -16,6 +16,7 @@ import {
   InvalidPlanSourceException,
   InvalidTaskDatesException,
   PlanOfCompletedWorksiteException,
+  TaskHasRecordsException,
   TaskInUseException,
   TaskTooDeepException,
   TaskDatesFromChildrenException,
@@ -34,6 +35,7 @@ import {
 import {
   AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
+  DeleteWorksiteTaskCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
   UpdateWorksiteTaskCommand,
@@ -160,6 +162,29 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
     }
     if (outcome === 'paid') {
       throw new PlanPaidException();
+    }
+  }
+}
+
+/** Deletes a line and all under it (docs/22): never one a fact is recorded on. */
+@CommandHandler(DeleteWorksiteTaskCommand)
+export class DeleteWorksiteTaskHandler implements ICommandHandler<DeleteWorksiteTaskCommand> {
+  constructor(
+    @Inject(WORKSITE_PLAN_REPOSITORY_PORT)
+    private readonly repository: WorksitePlanRepositoryPort,
+  ) {}
+
+  async execute({ id }: DeleteWorksiteTaskCommand): Promise<void> {
+    const outcome = await this.repository.deleteLine(id);
+    if (outcome === 'unknown') {
+      // Deleted meanwhile, or never the caller's: as unknown.
+      throw new ResourceNotFoundException('WorksiteTask', id);
+    }
+    if (outcome === 'completed') {
+      throw new PlanOfCompletedWorksiteException();
+    }
+    if (outcome === 'records') {
+      throw new TaskHasRecordsException();
     }
   }
 }

@@ -30,6 +30,10 @@ export class AddWorksiteTaskCommand {
   ) {}
 }
 
+export class DeleteWorksiteTaskCommand {
+  constructor(public readonly id: string) {}
+}
+
 export class UpdateWorksiteTaskCommand {
   constructor(
     public readonly id: string,

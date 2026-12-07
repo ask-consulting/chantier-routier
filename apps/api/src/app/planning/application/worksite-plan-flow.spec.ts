@@ -32,6 +32,7 @@ const repository = {
   findTaskShape: vi.fn(),
   addLine: vi.fn(),
   updateTask: vi.fn(),
+  deleteLine: vi.fn(),
   updateProgress: vi.fn(),
 };
 const sources = { findTemplate: vi.fn(), findOrganizationPlan: vi.fn() };

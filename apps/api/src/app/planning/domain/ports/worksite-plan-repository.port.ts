@@ -53,6 +53,11 @@ export interface WorksitePlanRepositoryPort {
   addLine(organizationId: string, worksiteId: string, line: NewLine): Promise<AddedLine>;
   updateTask(id: string, change: LineChange): Promise<void>;
   /**
+   * Deletes a line and its subtree, with what only describes them — unless a
+   * fact is recorded on one (`records`), under the worksite's lock.
+   */
+  deleteLine(id: string): Promise<'deleted' | 'unknown' | 'completed' | 'records'>;
+  /**
    * Writes an entered progress, unless the line is linked to contract items —
    * checked in the same statement: `false` then, its progress being its
    * quantities'.

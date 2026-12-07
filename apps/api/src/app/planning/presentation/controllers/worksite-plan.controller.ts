@@ -6,6 +6,7 @@ import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '
 import {
   AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
+  DeleteWorksiteTaskCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
   UpdateTaskProgressCommand,
@@ -108,6 +109,19 @@ export class WorksiteTaskController {
     @Body() dto: UpdateWorksiteTaskDto,
   ): Promise<void> {
     await this.commandBus.execute(new UpdateWorksiteTaskCommand(id, dto));
+  }
+
+  @Delete(':id')
+  @WorksiteOf('worksiteTask')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete a line and all under it, with their people, machines, materials, budget and contract items with no quantity',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown line, deleted meanwhile, or another tenant’s' })
+  @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates or a lump sum paid on it; `worksiteCompleted`' })
+  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
+    await this.commandBus.execute(new DeleteWorksiteTaskCommand(id));
   }
 
   @Patch(':id/progress')

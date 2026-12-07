@@ -3,6 +3,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '@shared/prisma/prisma.module';
 import {
   AddWorksiteTaskHandler,
+  DeleteWorksiteTaskHandler,
   DeleteWorksitePlanHandler,
   GetWorksitePlanHandler,
   InitializeWorksitePlanHandler,
@@ -69,6 +70,7 @@ import {
     DeleteWorksitePlanHandler,
     UpdateWorksiteTaskHandler,
     AddWorksiteTaskHandler,
+    DeleteWorksiteTaskHandler,
     GetMyWorksitesHandler,
     GetMyWorksiteHandler,
     UpdateTaskProgressHandler,
