@@ -6,6 +6,7 @@ import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
 import { usePendingWrites } from '@/shared/offline/outbox';
+import { usePendingRows } from '@/shared/offline/pending-rows';
 import { UnsentConfirm } from '@/shared/offline/unsent-confirm';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -32,6 +33,8 @@ export default function MenuScreen() {
   const { user, signOut, switching } = useSession();
   const { t } = useI18n();
   const unsent = usePendingWrites();
+  // Refusals included: they wait for the person, not for the network.
+  const pending = usePendingRows().length;
   const [confirming, setConfirming] = useState(false);
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
@@ -45,6 +48,14 @@ export default function MenuScreen() {
           </AppText>
         </View>
       </Card>
+      {pending > 0 && (
+        <Card style={{ padding: space.lg }}>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/pending')} style={styles.between}>
+            <AppText style={{ fontWeight: '700' }}>{t('menu.pending', { count: pending })}</AppText>
+            <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
+          </Pressable>
+        </Card>
+      )}
       <CompanySwitcher />
       <View style={styles.grid}>
         {SECTIONS.map(({ label, Icon, href }) => (

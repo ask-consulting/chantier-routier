@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordJournalEntry, uploadJournalPhoto } from '../api';
 import { bodyOf, held, heldPhoto, isQueuedNote, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
@@ -73,6 +74,17 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const withoutTask = useRef(new Set<string>());
   const queue = useWriteQueue<QueuedNote>(accountId, {
     source: SOURCE,
+    // Its kind, its day, how many photos — never its text: a note may name someone (docs/23 §3).
+    describe: (note): PendingDescription => ({
+      queuedAt: note.queuedAt,
+      worksiteId: note.worksiteId,
+      what: 'pending.what.note',
+      detail: note.photos.length > 0 ? { key: 'pending.detail.note', values: { kind: note.kind, day: note.date, count: note.photos.length } } : { key: 'pending.detail.noteBare', values: { kind: note.kind, day: note.date } },
+      refusal: note.refused,
+      photoLost: held(note),
+      openHref: '/journal',
+    }),
+    discard: (_owner, key) => discard(key),
     read: readQueue,
     keep: keepQueue,
     forgetDropped,

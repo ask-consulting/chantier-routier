@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { useSession } from '@/features/session/session-provider';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { recordDelivery, uploadNotePhoto } from '../api';
+import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { bodyOf, nextDue, outcomeOf, waiting, type QueuedReception } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
@@ -62,6 +63,16 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const queue = useWriteQueue<QueuedReception>(accountId, {
     source: SOURCE,
+    describe: (reception): PendingDescription => ({
+      queuedAt: reception.queuedAt,
+      worksiteId: reception.worksiteId,
+      what: 'pending.what.reception',
+      detail: { key: 'pending.detail.reception', values: { order: reception.orderReference, supplier: reception.supplierName, count: reception.lines.length } },
+      ...(reception.refused === undefined ? {} : { refusal: `deliveries.send.${reception.refused}` }),
+      photoLost: reception.photoLost === true,
+      openHref: '/delivery',
+    }),
+    discard: (_owner, key) => discard(key),
     read: readQueue,
     keep: keepQueue,
     forgetDropped,

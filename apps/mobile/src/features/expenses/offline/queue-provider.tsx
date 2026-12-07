@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordExpense, uploadReceipt } from '../api';
 import { bodyOf, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
@@ -51,6 +52,19 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const queryClient = useQueryClient();
   const queue = useWriteQueue<QueuedExpense>(accountId, {
     source: SOURCE,
+    // Its kind, its label, its day — never its amount (docs/23 §3).
+    describe: (expense): PendingDescription => ({
+      queuedAt: expense.queuedAt,
+      worksiteId: expense.worksiteId,
+      what: 'pending.what.expense',
+      detail: expense.label
+        ? { key: 'pending.detail.expenseLabelled', values: { type: expense.type, label: expense.label, day: expense.spentOn } }
+        : { key: 'pending.detail.expense', values: { type: expense.type, day: expense.spentOn } },
+      refusal: expense.refused,
+      photoLost: expense.photoLost === true,
+      openHref: '/expense',
+    }),
+    discard: (_owner, key) => discard(key),
     read: readQueue,
     keep: keepQueue,
     forgetDropped,
