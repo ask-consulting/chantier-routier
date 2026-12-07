@@ -3,9 +3,9 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import { IPayrollClosable, IPayrollLine, IPayrollMonth, IPayStatement, isMonth, monthBounds, monthOf } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
-import { carriedFrom, monthAfter, monthBefore, payrollLines, sameTotals, statementLines, statementLumpSums } from '../domain/payroll-month';
+import { carriedFrom, monthAfter, monthBefore, payrollLines, regularizationsDue, sameTotals, statementLines, statementLumpSums } from '../domain/payroll-month';
 import { InvalidPayrollMonthException, NoPayStatementException, PayrollAlreadyClosedException, PayrollNotReadyException } from '../domain/payroll.exceptions';
-import { FrozenMonth, LumpSumDue, LumpSumPaid, PAYROLL_PORT, PayrollPort } from '../domain/payroll.port';
+import { AdvanceGiven, FrozenMonth, LumpSumDue, LumpSumPaid, PAYROLL_PORT, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
 
 /** The month's bounds, once it is a month begun on the site's clock (Africa/Tunis). */
 function boundsOf(month: string, now: Date): { first: string; last: string } {
@@ -17,21 +17,37 @@ function boundsOf(month: string, now: Date): { first: string; last: string } {
 
 /**
  * A month worked out from what is recorded now: its days, its advances, the
- * lump sums falling due in it — those frozen when it closed kept, as paid —
- * and what the month before left owed, once it is closed.
+ * lump sums falling due in it and what the month before left owed, once it
+ * is closed. Closed, its lump sums and its regularizations are those frozen.
+ *
+ * The first month open after the last closed (docs/21, D2) also pays what
+ * corrects the closed months, and the lump sums falling due in one of them
+ * and frozen in none — as lump sums, held once by their unique key.
  */
 async function workOut(payroll: PayrollPort, month: string, now: Date, workerId?: string) {
   const { first, last } = boundsOf(month, now);
-  const [frozen, before, days, due, given] = await Promise.all([
-    payroll.closedMonth(month, workerId),
-    payroll.closedMonth(monthBefore(month), workerId),
+  const closed = await payroll.closedMonths(workerId);
+  const frozen = closed.find((one) => one.month === month) ?? null;
+  const before = closed.find((one) => one.month === monthBefore(month));
+  const firstOpen = !frozen && closed.length > 0 && monthAfter(closed.at(-1)!.month) === month;
+  // From the first month closed: nothing before it is ever paid again (D1).
+  const from = firstOpen ? monthBounds(closed[0]!.month).first : first;
+  const [days, due, given, past] = await Promise.all([
     payroll.presentDays(first, last, workerId),
-    payroll.lumpSumsDue(first, last, workerId),
+    frozen ? Promise.resolve([]) : payroll.lumpSumsDue(from, last, workerId),
     payroll.advancesGiven(first, last, workerId),
+    firstOpen ? closedSince(payroll, from, monthBounds(closed.at(-1)!.month).last, workerId) : null,
   ]);
-  const lumps: LumpSumDue[] = [...(frozen?.lumpSums ?? []), ...due];
-  const lines = payrollLines(days, lumps, given, before ? carriedFrom(before.lines) : []);
-  return { frozen, days, lumps, given, lines };
+  const corrections: RegularizationDue[] = frozen ? frozen.regularizations : past ? regularizationsDue(closed, past.days, past.given) : [];
+  const lumps: LumpSumDue[] = frozen ? frozen.lumpSums : due;
+  const lines = payrollLines(days, lumps, given, before ? carriedFrom(before.lines) : [], corrections);
+  return { frozen, days, lumps, given, corrections, lines };
+}
+
+/** The days and advances of the closed months, as they are now. */
+async function closedSince(payroll: PayrollPort, first: string, last: string, workerId?: string): Promise<{ days: PayrollDayRow[]; given: AdvanceGiven[] }> {
+  const [days, given] = await Promise.all([payroll.presentDays(first, last, workerId), payroll.advancesGiven(first, last, workerId)]);
+  return { days, given };
 }
 
 /** Why a month may not be closed now, the first reason met; the closing's 409 says the same. */
@@ -105,7 +121,7 @@ export class GetPayStatementHandler implements IQueryHandler<GetPayStatementQuer
   constructor(@Inject(PAYROLL_PORT) private readonly payroll: PayrollPort) {}
 
   async execute({ month, workerId, now }: GetPayStatementQuery): Promise<IPayStatement> {
-    const { frozen, days, lumps, given, lines } = await workOut(this.payroll, month, now, workerId);
+    const { frozen, days, lumps, given, corrections, lines } = await workOut(this.payroll, month, now, workerId);
     const [worked] = lines;
     const kept = frozen?.lines[0];
     const line = frozen ? kept : worked;
@@ -120,10 +136,10 @@ export class GetPayStatementHandler implements IQueryHandler<GetPayStatementQuer
       month,
       closedAt: frozen?.closedAt.toISOString() ?? null,
       lines: statementLines(days),
-      lumpSums: statementLumpSums(frozen ? frozen.lumpSums : lumps),
+      lumpSums: statementLumpSums(lumps),
       advances: given.map(({ expenseId, date, amount, givenByLabel, worksiteName }) => ({ expenseId, date, amount, givenByLabel, worksiteName })),
       reimbursements: [],
-      regularizations: [],
+      regularizations: corrections.map(({ sourceMonth, amount }) => ({ month: sourceMonth, amount })),
       carriedOwed: totals.carriedOwed,
       gross: totals.gross,
       net: totals.net,
@@ -143,8 +159,8 @@ export class ClosePayrollMonthCommand {
 }
 
 /**
- * Closes a month (docs/21, step D1): its lines and the lump sums paid in it
- * frozen, never opened again. Only a month over, after the last one closed,
+ * Closes a month (docs/21, steps D1 and D2): its lines, the lump sums paid in
+ * it and what it paid to correct the closed months frozen, never opened again. Only a month over, after the last one closed,
  * with every day validated and rated.
  */
 @CommandHandler(ClosePayrollMonthCommand)
@@ -158,7 +174,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     // The last closed first, then the pay: months are never reopened, so the same last under the
     // lock means every closed month read since was already closed — the reading still holds.
     const lastClosed = await this.payroll.lastClosed();
-    const { frozen, lumps, lines } = await workOut(this.payroll, month, now);
+    const { frozen, lumps, corrections, lines } = await workOut(this.payroll, month, now);
     const closable = closableOf(month, now, frozen, lastClosed, lines);
     if (closable.reason === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
@@ -168,7 +184,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     }
     // A lump sum waiting for its amount holds nothing: paid in the month of its date, once known.
     const lumpSums = lumps.filter((lump): lump is LumpSumPaid => lump.amount !== null);
-    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, seenLast: lastClosed, lines, lumpSums });
+    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, seenLast: lastClosed, lines, lumpSums, regularizations: corrections });
     if (outcome === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
     }

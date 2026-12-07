@@ -29,9 +29,10 @@ import type { PayMode } from '../enums/plan.enums';
  * A closed month reads what was frozen when it closed: each line's totals,
  * each lump sum paid — never paid again in another month — and what is owed
  * carried to the next month (`carriedOwed`). Its statement's detail (days,
- * advances) is worked out again; until the regularizations come (step D2), a
- * change made after the closing is in no month, and `recomputedDiffers` says
- * the detail no longer adds up to the frozen totals.
+ * advances) is worked out again, and `recomputedDiffers` says when it no
+ * longer adds up to the frozen totals: the difference is then paid on the
+ * first month open (`regularization`, step D2), by the month it corrects
+ * (`IPayStatement.regularizations`) — and frozen with that month.
  */
 
 /** A worker's current rate, the one of their file — `null` while still to be set. */

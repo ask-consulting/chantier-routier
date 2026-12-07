@@ -1,5 +1,5 @@
 import { dayCost, IPayrollLine, IPayStatementLine, monthDays, netPay, PayMode } from '@chantia/shared';
-import type { AdvanceGiven, CarriedOwed, LumpSumDue, PayrollDayRow } from './payroll.port';
+import type { AdvanceGiven, CarriedOwed, FrozenMonth, LumpSumDue, PayrollDayRow, RegularizationDue } from './payroll.port';
 
 /**
  * The month's pay worked out from the days and the lump sums (docs/21), with
@@ -13,18 +13,22 @@ import type { AdvanceGiven, CarriedOwed, LumpSumDue, PayrollDayRow } from './pay
  * What a worker still owed when the month before closed comes off too
  * (`carriedOwed`, step D1) — and gives them a line, whatever else.
  *
+ * What corrects the closed months before is added (`regularization`, step
+ * D2) — and gives a line too, a worker deleted since included.
+ *
  * What is not here yet, at 0 until the step that brings it: the
- * reimbursements of a worker and the regularizations (step D2).
+ * reimbursements of a worker (step E).
  */
 export function payrollLines(
   rows: readonly PayrollDayRow[],
   lumps: readonly LumpSumDue[] = [],
   given: readonly AdvanceGiven[] = [],
   carried: readonly CarriedOwed[] = [],
+  corrections: readonly RegularizationDue[] = [],
 ): IPayrollLine[] {
-  const workers = new Map<string, { name: string; days: PayrollDayRow[]; lumps: LumpSumDue[]; advances: number; carriedOwed: number }>();
+  const workers = new Map<string, { name: string; days: PayrollDayRow[]; lumps: LumpSumDue[]; advances: number; carriedOwed: number; regularization: number }>();
   const of = (workerId: string, name: string) => {
-    const worker = workers.get(workerId) ?? { name, days: [], lumps: [], advances: 0, carriedOwed: 0 };
+    const worker = workers.get(workerId) ?? { name, days: [], lumps: [], advances: 0, carriedOwed: 0, regularization: 0 };
     workers.set(workerId, worker);
     return worker;
   };
@@ -40,7 +44,10 @@ export function payrollLines(
   for (const owed of carried) {
     of(owed.workerId, owed.workerName).carriedOwed += owed.amount;
   }
-  const lines = [...workers.entries()].map(([workerId, { name, days, lumps: due, advances, carriedOwed }]): IPayrollLine => {
+  for (const correction of corrections) {
+    of(correction.workerId, correction.workerName).regularization += correction.amount;
+  }
+  const lines = [...workers.entries()].map(([workerId, { name, days, lumps: due, advances, carriedOwed, regularization }]): IPayrollLine => {
     const worked = monthDays(days);
     const lumpSums = due.reduce((total, lump) => total + (lump.amount ?? 0), 0);
     // Pending: a task by the lump sum worked on and not done yet — or done, and nothing says what it pays.
@@ -48,7 +55,7 @@ export function payrollLines(
       ...days.filter((day) => day.present && day.payMode === PayMode.TASK && day.taskId !== null && !day.taskCompleted).map((day) => day.taskId!),
       ...due.filter((lump) => lump.amount === null).map((lump) => lump.taskId),
     ]);
-    const pay = netPay({ gross: worked.gross, lumpSums, reimbursements: 0, advances, carriedOwed, regularization: 0 });
+    const pay = netPay({ gross: worked.gross, lumpSums, reimbursements: 0, advances, carriedOwed, regularization });
     return {
       workerId,
       workerName: name,
@@ -60,7 +67,7 @@ export function payrollLines(
       reimbursements: 0,
       advances,
       carriedOwed,
-      regularization: 0,
+      regularization,
       net: pay.net,
       owedNext: pay.owedNext,
       unvalidatedDays: worked.unvalidatedDays,
@@ -139,4 +146,59 @@ export function carriedFrom(lines: readonly IPayrollLine[]): CarriedOwed[] {
 /** Whether a worker's month worked out again still comes to what was frozen: the totals that are paid. */
 export function sameTotals(frozen: IPayrollLine, now: IPayrollLine): boolean {
   return (['gross', 'lumpSums', 'reimbursements', 'advances', 'carriedOwed', 'regularization', 'net', 'owedNext'] as const).every((field) => frozen[field] === now[field]);
+}
+
+/**
+ * What a month paid of its own: its days, its lump sums, its reimbursements,
+ * less its advances. Never what it carried or corrected: derived, counting
+ * them would pay one difference twice.
+ */
+export function monthBase(line: Pick<IPayrollLine, 'gross' | 'lumpSums' | 'reimbursements' | 'advances'>): number {
+  return line.gross + line.lumpSums + line.reimbursements - line.advances;
+}
+
+/**
+ * What corrects the closed months, worker by worker (docs/21, step D2): for
+ * each, its base worked out now — its days and advances as they are now, its
+ * lump sums as frozen, never others — less the base frozen, less what later
+ * months settled of it already. Always against all that is frozen: nothing
+ * lost, nothing paid twice — a day validated as a month closed included.
+ *
+ * `days` and `given`: those of every closed month, as they are now.
+ */
+export function regularizationsDue(closed: readonly FrozenMonth[], days: readonly PayrollDayRow[], given: readonly AdvanceGiven[]): RegularizationDue[] {
+  const key = (workerId: string, month: string) => `${workerId}|${month}`;
+  const settled = new Map<string, number>();
+  for (const correction of closed.flatMap((month) => month.regularizations)) {
+    const at = key(correction.workerId, correction.sourceMonth);
+    settled.set(at, (settled.get(at) ?? 0) + correction.amount);
+  }
+  const due: RegularizationDue[] = [];
+  for (const month of closed) {
+    const workers = new Map<string, { name: string; frozen: number; days: PayrollDayRow[]; base: number }>();
+    const of = (workerId: string, name: string) => {
+      const worker = workers.get(workerId) ?? { name, frozen: 0, days: [], base: 0 };
+      workers.set(workerId, worker);
+      return worker;
+    };
+    for (const line of month.lines) {
+      const worker = of(line.workerId, line.workerName);
+      worker.frozen = monthBase(line);
+      // Its lump sums as frozen, on both sides: a lump sum is paid as one, never as a correction.
+      worker.base += line.lumpSums + line.reimbursements;
+    }
+    for (const row of days.filter((day) => day.date.startsWith(month.month))) {
+      of(row.workerId, row.workerName).days.push(row);
+    }
+    for (const advance of given.filter((one) => one.date.startsWith(month.month))) {
+      of(advance.workerId, advance.workerName).base -= advance.amount;
+    }
+    for (const [workerId, worker] of workers) {
+      const amount = worker.base + monthDays(worker.days).gross - worker.frozen - (settled.get(key(workerId, month.month)) ?? 0);
+      if (amount !== 0) {
+        due.push({ workerId, workerName: worker.name, sourceMonth: month.month, amount });
+      }
+    }
+  }
+  return due;
 }

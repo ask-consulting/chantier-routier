@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { IPayrollLine, PayMode, siteToday } from '@chantia/shared';
 import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
 import { monthAfter } from '../domain/payroll-month';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -148,20 +148,35 @@ export class PayrollRepository implements PayrollPort {
     return Number(sum._sum.amount ?? 0n);
   }
 
-  async closedMonth(month: string, workerId?: string): Promise<FrozenMonth | null> {
-    const row = await this.prisma.payrollMonth.findFirst({
-      where: { month },
+  /** Every month, even one without a row of the worker named: which month is open first depends on them all. */
+  async closedMonths(workerId?: string): Promise<FrozenMonth[]> {
+    const ofWorker = workerId ? { workerId } : {};
+    const rows = await this.prisma.payrollMonth.findMany({
       select: {
+        month: true,
         closedAt: true,
         closedByLabel: true,
-        lines: { where: workerId ? { workerId } : {}, orderBy: [{ workerName: 'asc' }, { workerId: 'asc' }] },
-        lumpSums: { where: workerId ? { workerId } : {}, orderBy: [{ completedOn: 'asc' }, { taskId: 'asc' }] },
+        lines: { where: ofWorker, orderBy: [{ workerName: 'asc' }, { workerId: 'asc' }] },
+        lumpSums: { where: ofWorker, orderBy: [{ completedOn: 'asc' }, { taskId: 'asc' }] },
+        regularizations: { where: ofWorker, orderBy: [{ sourceMonth: 'asc' }, { workerId: 'asc' }] },
       },
+      orderBy: { month: 'asc' },
     });
-    if (!row) {
-      return null;
-    }
+    return rows.map((row) => this.frozen(row));
+  }
+
+  private frozen(row: {
+    month: string;
+    closedAt: Date;
+    closedByLabel: string;
+    lines: Prisma.PayrollMonthLineGetPayload<object>[];
+    lumpSums: Prisma.PayrollMonthLumpSumGetPayload<object>[];
+    regularizations: Prisma.PayrollMonthRegularizationGetPayload<object>[];
+  }): FrozenMonth {
+    // A row frozen always has its worker's line: their name is the one frozen there.
+    const nameOf = (workerId: string) => row.lines.find((line) => line.workerId === workerId)?.workerName ?? '';
     return {
+      month: row.month,
       closedAt: row.closedAt,
       closedByLabel: row.closedByLabel,
       lines: row.lines.map(
@@ -186,13 +201,14 @@ export class PayrollRepository implements PayrollPort {
       ),
       lumpSums: row.lumpSums.map((lump) => ({
         workerId: lump.workerId,
-        workerName: row.lines.find((line) => line.workerId === lump.workerId)?.workerName ?? '',
+        workerName: nameOf(lump.workerId),
         taskId: lump.taskId,
         taskLabel: lump.taskLabel,
         worksiteName: lump.worksiteName,
         completedOn: lump.completedOn.toISOString().slice(0, 10),
         amount: Number(lump.amount),
       })),
+      regularizations: row.regularizations.map((one) => ({ workerId: one.workerId, workerName: nameOf(one.workerId), sourceMonth: one.sourceMonth, amount: Number(one.amount) })),
     };
   }
 
@@ -209,7 +225,16 @@ export class PayrollRepository implements PayrollPort {
       seenLast,
       lines,
       lumpSums,
-    }: { organizationId: string; by: { id: string; label: string }; at: Date; seenLast: string | null; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
+      regularizations,
+    }: {
+      organizationId: string;
+      by: { id: string; label: string };
+      at: Date;
+      seenLast: string | null;
+      lines: IPayrollLine[];
+      lumpSums: LumpSumPaid[];
+      regularizations: RegularizationDue[];
+    },
   ): Promise<ClosingOutcome> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -265,6 +290,10 @@ export class PayrollRepository implements PayrollPort {
                 completedOn: day(lump.completedOn),
                 amount: BigInt(lump.amount),
               })),
+            },
+            // What it pays to correct the months before, by the month corrected: settled once, frozen with it.
+            regularizations: {
+              create: regularizations.map((one) => ({ organizationId, workerId: one.workerId, sourceMonth: one.sourceMonth, amount: BigInt(one.amount) })),
             },
           },
         });

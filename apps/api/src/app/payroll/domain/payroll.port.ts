@@ -51,12 +51,29 @@ export interface CarriedOwed {
 /** A lump sum with its amount: what a closing freezes, paid once and never again. */
 export type LumpSumPaid = LumpSumDue & { amount: number };
 
-/** A closed month, as it was frozen (docs/21, step D1). */
+/**
+ * What a worker's closed month comes to now and did not when it closed, paid
+ * on the first month open (docs/21, step D2) — negative when it had paid too
+ * much. Frozen with that month when it closes, by the month it corrects.
+ */
+export interface RegularizationDue {
+  workerId: string;
+  workerName: string;
+  /** `YYYY-MM`: the closed month it corrects. */
+  sourceMonth: string;
+  amount: number;
+}
+
+/** A closed month, as it was frozen (docs/21, steps D1 and D2). */
 export interface FrozenMonth {
+  /** `YYYY-MM`. */
+  month: string;
   closedAt: Date;
   closedByLabel: string;
   lines: IPayrollLine[];
   lumpSums: LumpSumPaid[];
+  /** What it paid to correct the closed months before it. */
+  regularizations: RegularizationDue[];
 }
 
 /**
@@ -81,8 +98,8 @@ export interface PayrollPort {
   advancesGiven(first: string, last: string, workerId?: string): Promise<AdvanceGiven[]>;
   /** Advances of the period with no worker — those from before step C — not cancelled, in millimes. */
   unassignedAdvances(first: string, last: string): Promise<number>;
-  /** A month as it was frozen when it closed — one worker's line only, when named — or null while open. */
-  closedMonth(month: string, workerId?: string): Promise<FrozenMonth | null>;
+  /** Every month closed, oldest first, as frozen — one worker's rows only, when named. */
+  closedMonths(workerId?: string): Promise<FrozenMonth[]>;
   /**
    * Freezes the month, in one transaction under the company's lock: refused
    * when closed already, or when it does not follow the last month closed
@@ -93,7 +110,15 @@ export interface PayrollPort {
   /** `seenLast`: the last month closed when the lines were worked out — checked again under the lock. */
   close(
     month: string,
-    closing: { organizationId: string; by: { id: string; label: string }; at: Date; seenLast: string | null; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
+    closing: {
+      organizationId: string;
+      by: { id: string; label: string };
+      at: Date;
+      seenLast: string | null;
+      lines: IPayrollLine[];
+      lumpSums: LumpSumPaid[];
+      regularizations: RegularizationDue[];
+    },
   ): Promise<ClosingOutcome>;
 }
 

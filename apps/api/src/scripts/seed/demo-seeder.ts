@@ -60,6 +60,7 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.accessProfile.deleteMany({ where: inDemo }),
     // A month of pay closed while testing restricts the delete of its workers
     // and tasks; frozen, it goes only under the purge's door above.
+    prisma.payrollMonthRegularization.deleteMany({ where: inDemo }),
     prisma.payrollMonthLumpSum.deleteMany({ where: inDemo }),
     prisma.payrollMonthLine.deleteMany({ where: inDemo }),
     prisma.payrollMonth.deleteMany({ where: inDemo }),
