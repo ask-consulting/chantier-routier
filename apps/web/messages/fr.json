@@ -1888,6 +1888,8 @@
     "save": "Enregistrer le budget",
     "saveFailed": "L’enregistrement a échoué. Réessayez.",
     "notAnAmount": "Un montant en dinars, au plus trois décimales après la virgule, sans séparateur de milliers. Vide : pas de budget pour ce poste.",
-    "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier."
+    "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier.",
+    "budgetOnParent": "Budget saisi avant ses sous-tâches : à répartir sur elles",
+    "budgetOnParentRefused": "Cette ligne a désormais des sous-tâches : son budget est leur somme. Les lignes ont été relues ; saisissez le budget sur les sous-tâches."
   }
 }

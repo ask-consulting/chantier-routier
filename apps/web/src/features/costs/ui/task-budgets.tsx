@@ -30,7 +30,7 @@ function Lines({ worksiteId }: { worksiteId: string }) {
   const manages = usePermission(Permission.BUDGET_MANAGE, worksiteId);
   const lines = useTaskFinances(worksiteId);
   const [editing, setEditing] = useState<ITaskFinance | null>(null);
-  const [changed, setChanged] = useState(false);
+  const [refused, setRefused] = useState<'changed' | 'onParent' | null>(null);
   const money = (value: number | null) => formatAmount(value, locale);
 
   if (lines.isPending) {
@@ -44,7 +44,7 @@ function Lines({ worksiteId }: { worksiteId: string }) {
     <section className="flex flex-col gap-3">
       <h3 className="font-semibold">{t('title')}</h3>
       <p className="text-sm text-fg-muted">{t('materialsNote')}</p>
-      {changed && <Alert tone="info">{t('budgetChanged')}</Alert>}
+      {refused && <Alert tone="info">{t(refused === 'changed' ? 'budgetChanged' : 'budgetOnParentRefused')}</Alert>}
       <Table>
         <THead>
           <tr>
@@ -66,6 +66,12 @@ function Lines({ worksiteId }: { worksiteId: string }) {
                   <span style={{ paddingInlineStart: `${depthOf(rows, line) * 1.25}rem` }} className={line.taskId === null ? 'italic text-fg-muted' : undefined}>
                     {line.label ?? t('unassigned')}
                   </span>
+                  {/* A budget entered before the line had children: kept, counted once — to spread over them. */}
+                  {line.budgetOnParent && (
+                    <div style={{ paddingInlineStart: `${depthOf(rows, line) * 1.25}rem` }}>
+                      <Badge tone="signal">{t('budgetOnParent')}</Badge>
+                    </div>
+                  )}
                 </TD>
                 <TD className="text-end tabular-nums">{line.progress === null ? '' : `${line.progress} %`}</TD>
                 <TD className="text-end tabular-nums">{money(line.costToDate)}</TD>
@@ -95,7 +101,7 @@ function Lines({ worksiteId }: { worksiteId: string }) {
           line={editing}
           onClose={(outcome) => {
             setEditing(null);
-            setChanged(outcome === 'changed');
+            setRefused(outcome === 'changed' || outcome === 'onParent' ? outcome : null);
           }}
         />
       )}
@@ -105,7 +111,15 @@ function Lines({ worksiteId }: { worksiteId: string }) {
 
 const postBudget = (line: ITaskFinance, post: Post) => line.posts.find((one) => one.post === post)?.budget ?? null;
 
-function BudgetDialog({ worksiteId, line, onClose }: { worksiteId: string; line: ITaskFinance; onClose: (outcome: 'saved' | 'changed' | 'cancelled') => void }) {
+function BudgetDialog({
+  worksiteId,
+  line,
+  onClose,
+}: {
+  worksiteId: string;
+  line: ITaskFinance;
+  onClose: (outcome: 'saved' | 'changed' | 'onParent' | 'cancelled') => void;
+}) {
   const t = useTranslations('taskBudgets');
   const posts = useTranslations('costDashboard.posts');
   const save = useSetTaskBudget(worksiteId);
@@ -125,9 +139,14 @@ function BudgetDialog({ worksiteId, line, onClose }: { worksiteId: string; line:
       {
         onSuccess: () => onClose('saved'),
         onError: (error) => {
+          const codes = error instanceof ApiError ? (error.fields ?? []).map((field) => field.code) : [];
           // Changed by someone else since it was read: the lines are read again — start from them.
-          if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged)) {
+          if (codes.includes(COST_ERRORS.budgetChanged)) {
             onClose('changed');
+          }
+          // The line was given children since it was read: its budget is theirs now.
+          if (codes.includes(COST_ERRORS.budgetOnParent)) {
+            onClose('onParent');
           }
         },
       },
@@ -137,7 +156,9 @@ function BudgetDialog({ worksiteId, line, onClose }: { worksiteId: string; line:
   return (
     <Dialog open size="md" title={t('dialogTitle', { task: line.label ?? '' })} closeLabel={t('cancel')} onClose={() => onClose('cancelled')} busy={save.isPending}>
       <form method="post" onSubmit={submit} className="flex flex-col gap-3">
-        {save.isError && !(save.error instanceof ApiError && save.error.status === 409) && <Alert tone="danger">{t('saveFailed')}</Alert>}
+        {save.isError && !(save.error instanceof ApiError && (save.error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged || field.code === COST_ERRORS.budgetOnParent)) && (
+          <Alert tone="danger">{t('saveFailed')}</Alert>
+        )}
         {COST_POSTS_IN_ORDER.map((post) => (
           <Field
             key={post}

@@ -27,6 +27,7 @@ const row = (over: Partial<ITaskFinance>): ITaskFinance => ({
   variance: null,
   forecastCost: null,
   version: 0,
+  budgetOnParent: false,
   ...over,
 });
 const LINES: ITaskFinance[] = [
@@ -116,6 +117,24 @@ describe('budget against actual, task by task', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Budget de Couche de base' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le budget' }));
     expect(await screen.findByText(/a changé entre-temps/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enregistrer le budget' })).toBeNull();
+    await waitFor(() => expect(api.history.get.filter((request) => request.url === LINES_URL).length).toBeGreaterThan(1));
+  });
+
+  it('says a parent still carrying the budget it had before its children, to spread over them', async () => {
+    api.onGet(LINES_URL).reply(200, [{ ...LINES[0]!, budgetOnParent: true }, ...LINES.slice(1)]);
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    const parent = (await screen.findByText('Chaussée')).closest('tr')!;
+    expect(within(parent).getByText(/à répartir sur elles/)).toBeTruthy();
+    expect(within(screen.getByText('Couche de base').closest('tr')!).queryByText(/à répartir/)).toBeNull();
+  });
+
+  it('says a line given children since it was read (400 budgetOnParent), closes, and reads the lines again', async () => {
+    api.onPut('/worksite-tasks/t-1/budget').reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'taskId', code: COST_ERRORS.budgetOnParent, message: 'x' }] });
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Budget de Couche de base' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le budget' }));
+    expect(await screen.findByText(/a désormais des sous-tâches/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enregistrer le budget' })).toBeNull();
     await waitFor(() => expect(api.history.get.filter((request) => request.url === LINES_URL).length).toBeGreaterThan(1));
   });

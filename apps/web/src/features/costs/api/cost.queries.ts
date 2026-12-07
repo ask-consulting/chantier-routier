@@ -37,7 +37,8 @@ export function useSetTaskBudget(worksiteId: string) {
   return useMutation({
     mutationFn: ({ taskId, update }: { taskId: string; update: ITaskBudgetUpdate }) => putTaskBudget(taskId, update),
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409 && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged)) {
+      // Changed meanwhile, or the line given children since: the lines are read again either way.
+      if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === COST_ERRORS.budgetChanged || field.code === COST_ERRORS.budgetOnParent)) {
         void queryClient.invalidateQueries({ queryKey: costKeys.taskFinances(worksiteId) });
       }
     },
