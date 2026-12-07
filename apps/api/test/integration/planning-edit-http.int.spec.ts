@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ControlResult, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
-import { AddWorksiteTaskHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
+import { AddWorksiteTaskHandler, DeleteWorksitePlanHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
 import { PLAN_SOURCE_PORT } from '../../src/app/planning/domain/ports/plan-source.port';
 import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/ports/worksite-plan-repository.port';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
@@ -61,6 +61,7 @@ describe('editing a planning by hand, through HTTP', () => {
         AddWorksiteTaskHandler,
         UpdateWorksiteTaskHandler,
         DeleteWorksiteTaskHandler,
+        DeleteWorksitePlanHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -355,5 +356,26 @@ describe('editing a planning by hand, through HTTP', () => {
         expect([round, status]).toEqual([round, 204]);
       }
     }
+  });
+
+  it('keeps the whole planning while a day’s history names one of its lines — 409, never a 500', async () => {
+    const c = await aCompany();
+    const left = await added(c.manager, c.first.id, { label: 'Déblai' });
+    // A day moved off it: only its history names it now.
+    const moved = await h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: null, date: new Date('2026-11-03T00:00:00Z'), hoursWorked: 8, present: true } });
+    await h.base.timesheetCorrection.create({
+      data: { organizationId: c.organizationId, timesheetId: moved.id, correctedById: randomUUID(), correctedByLabel: 'x', previousPresent: true, previousHours: 8, previousTaskId: left.id, present: true, hours: 8, taskId: null, reason: 'mauvaise ligne' },
+    });
+    const refused = await app.inject({ method: 'DELETE', url: `/worksites/${c.first.id}/plan`, headers: { authorization: `Bearer ${c.manager}` } });
+    expect([refused.statusCode, codes(refused.json())]).toEqual([409, [PLAN_EDIT_ERRORS.planHasRecords]]);
+    expect(await h.base.worksiteTask.count({ where: { id: left.id } })).toBe(1);
+  });
+
+  it('keeps a line under a parent of its own worksite, in the database itself', async () => {
+    const c = await aCompany();
+    const phase = await added(c.manager, c.first.id, { label: 'Terrassement' });
+    await expect(
+      h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, parentId: phase.id, level: 'task', label: 'Ailleurs', sortOrder: 1 } }),
+    ).rejects.toThrow(/fk_worksite_tasks_parent|Foreign key/);
   });
 });
