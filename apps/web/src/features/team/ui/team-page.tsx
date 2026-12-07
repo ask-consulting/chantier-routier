@@ -22,7 +22,7 @@ import {
   useRecordAttendance,
   useValidateAttendanceDay,
 } from '../api/team.queries';
-import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
+import { describeState, localToday, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
 
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
@@ -45,7 +45,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
   const today = localToday();
-  const [date, setDate] = useState(() => (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today));
+  const [date, setDate] = useState(() => (isCalendarDay(initialDate) && initialDate <= today ? initialDate : today));
   const [correcting, setCorrecting] = useState<{
     entry: IAttendanceEntry;
     payload: IRecordAttendance;

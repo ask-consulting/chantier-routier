@@ -108,7 +108,7 @@ describe('the roll call rules', () => {
 describe('TeamPage', () => {
   it('opens on the day asked in the address from a worker’s month — if it is one, and not to come', async () => {
     const past = shiftDay(TODAY, -5);
-    for (const [asked, expected] of [[past, past], [shiftDay(TODAY, 1), TODAY], ['n%27importe', TODAY], [null, TODAY]] as const) {
+    for (const [asked, expected] of [[past, past], [shiftDay(TODAY, 1), TODAY], ['n%27importe', TODAY], ['2026-02-31', TODAY], [null, TODAY]] as const) {
       api.reset();
       api.onGet(dayUrl(WS, expected)).reply(200, day({ date: expected }));
       renderWithProviders(<TeamPage worksiteId={WS} initialDate={asked} />);
