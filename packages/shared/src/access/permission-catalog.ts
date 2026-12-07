@@ -105,17 +105,27 @@ export function normalizePermissions(permissions: readonly string[]): Permission
 }
 
 /**
- * What, held on the company, changes the company — and so is never given on a
- * list of worksites (a grant asked « may you, anywhere? » would say yes): the
- * company-wide permissions that are not reads — accounts, profiles, the
- * company itself, its workers, clients, suppliers, fleet, materials. Given
- * only by an administrator, only on every worksite; on a list, dropped.
+ * Reads of the company that are privileges all the same: the pay gathers
+ * every worksite of a worker — a person who sees two worksites would read a
+ * net made of the others (docs/21, Droits). The only read so far.
  */
-export const COMPANY_PRIVILEGES: ReadonlySet<Permission> = new Set(
-  PERMISSION_CATALOG.filter((domain) => domain.scope === 'company')
+const COMPANY_WIDE_READS: readonly Permission[] = [Permission.PAYROLL_READ];
+
+/**
+ * What, held on the company, changes the company or reads all of it — and so
+ * is never given on a list of worksites (a grant asked « may you, anywhere? »
+ * would say yes): the company-wide permissions that are not reads — accounts,
+ * profiles, the company itself, its workers, clients, suppliers, fleet,
+ * materials, the pay (`payroll:manage`) — and `payroll:read`, the pay of every
+ * worksite. Given only by an administrator, only on every worksite; a profile
+ * on a list carrying one is refused; on a list, dropped from the grant.
+ */
+export const COMPANY_PRIVILEGES: ReadonlySet<Permission> = new Set([
+  ...PERMISSION_CATALOG.filter((domain) => domain.scope === 'company')
     .flatMap((domain) => domain.permissions)
     .filter((permission) => !permission.endsWith(':read')),
-);
+  ...COMPANY_WIDE_READS,
+]);
 
 export function carriesCompanyPrivilege(permissions: readonly Permission[]): boolean {
   return permissions.some((permission) => COMPANY_PRIVILEGES.has(permission));

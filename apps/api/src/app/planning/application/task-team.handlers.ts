@@ -66,7 +66,7 @@ async function assignableTask(team: TaskTeamPort, taskId: string) {
 /**
  * What a team's rate is to the caller. Given on a line, it is that worksite's
  * money: `budget:read` there. Copied from the worker's file, it would tell the
- * company's rate: only for whoever reads the budget on every worksite —
+ * file's rate, the pay's: only for whoever holds `payroll:read` (docs/21) —
  * anybody else gives one, or is asked to.
  */
 function teamRate(
@@ -82,9 +82,8 @@ function teamRate(
     }
     return given;
   }
-  // The budget on every worksite covers this one: whoever gets a rate back
-  // from here may read it on the line it lands on.
-  return fileRate !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ)
+  // Whoever reads the pay reads the file's rate: they may get it back here.
+  return fileRate !== null && grantAllowsCompanyWide(grant, Permission.PAYROLL_READ)
     ? defaultTaskRate(payMode, fileRate)
     : null;
 }
