@@ -2085,7 +2085,10 @@
       "failed": "Le remboursement n’a pas pu être enregistré. Réessayez.",
       "alreadyCancelled": "Ce remboursement est déjà annulé : la liste a été relue.",
       "reason": "Un motif de 1 à {max} caractères."
-    }
+    },
+    "fromPayroll": "À rembourser",
+    "owedFromPayroll": "Dû hors paie : {amount}",
+    "overpaidFromPayroll": "Trop remboursé : {amount}"
   },
   "consumptions": {
     "title": "Consommé",

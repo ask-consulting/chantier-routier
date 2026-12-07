@@ -86,7 +86,7 @@ export function GanttChart({
             const dates = `${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`;
             return (
               <li key={task.id} className={LABEL_COLUMN}>
-                <div className="flex min-w-0 items-center" style={{ paddingLeft: `${depth}rem` }}>
+                <div className="flex min-w-0 items-center" style={{ paddingInlineStart: `${depth}rem` }}>
                   {expandable ? (
                     <button
                       type="button"

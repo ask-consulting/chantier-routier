@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { isMonth, monthOf } from '@chantia/shared';
 import { PayrollMonth } from './payroll-month';
@@ -15,7 +16,11 @@ import { PayStatement } from './pay-statement';
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function PayrollScreen() {
+/**
+ * `owed`: what the company owes beside the pay, given by the route that
+ * composes the screen — for the month (`null`), or for a worker.
+ */
+export function PayrollScreen({ owed }: { owed?: (workerId: string | null) => ReactNode } = {}) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -36,8 +41,8 @@ export function PayrollScreen() {
   };
 
   return worker ? (
-    <PayStatement month={month} workerId={worker} onBack={() => go({ month })} />
+    <PayStatement month={month} workerId={worker} onBack={() => go({ month })} owed={owed?.(worker)} />
   ) : (
-    <PayrollMonth month={month} onMonth={(to) => go({ month: to })} onWorker={(id) => go({ month, worker: id })} />
+    <PayrollMonth month={month} onMonth={(to) => go({ month: to })} onWorker={(id) => go({ month, worker: id })} owed={owed?.(null)} />
   );
 }

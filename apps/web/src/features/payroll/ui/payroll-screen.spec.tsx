@@ -122,4 +122,18 @@ describe('the pay, from Paramètres', () => {
     renderWithProviders(<PayrollScreen />);
     expect(api.history.get ?? []).toHaveLength(0);
   });
+
+  it('puts what the route gives beside the pay: for the month, and for the worker of a statement', async () => {
+    const owed = vi.fn((workerId: string | null) => <span>{`owed:${workerId ?? 'month'}`}</span>);
+    state.query = `month=${LAST}`;
+    api.onGet(`/payroll/${LAST}`).reply(200, empty(LAST));
+    renderWithProviders(<PayrollScreen owed={owed} />);
+    expect(await screen.findByText('owed:month')).toBeTruthy();
+    cleanup();
+
+    state.query = `month=${LAST}&worker=${KARIM}`;
+    api.onGet(`/payroll/${LAST}/workers/${KARIM}`).reply(200, statement);
+    renderWithProviders(<PayrollScreen owed={owed} />);
+    expect(await screen.findByText(`owed:${KARIM}`)).toBeTruthy();
+  });
 });

@@ -276,7 +276,7 @@ function OrderForm({
         <TextInput
           value={noteNumber}
           onChangeText={setNoteNumber}
-          placeholder="BL 004512"
+          placeholder={t('deliveries.noteNumberExample')}
           placeholderTextColor={colors.fgSubtle}
           accessibilityLabel={t('deliveries.noteNumber')}
           style={[styles.field, { color: colors.fg, borderColor: colors.border }]}

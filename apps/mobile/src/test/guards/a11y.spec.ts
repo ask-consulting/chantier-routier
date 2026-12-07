@@ -41,7 +41,7 @@ const ts = jest.requireActual<{
   forEachChild(node: Node, visit: (child: Node) => void): void;
   ScriptTarget: { Latest: number };
   ScriptKind: { TSX: number };
-  SyntaxKind: { JsxElement: number; JsxSelfClosingElement: number; JsxAttribute: number; JsxExpression: number; FalseKeyword: number; CallExpression: number; Identifier: number };
+  SyntaxKind: { JsxElement: number; JsxSelfClosingElement: number; JsxAttribute: number; JsxAttributes: number; JsxExpression: number; FalseKeyword: number; CallExpression: number; Identifier: number };
 }>('typescript');
 
 const SRC = join(__dirname, '..', '..');
@@ -78,11 +78,11 @@ export function problems(file: string, source: string): string[] {
     const found = attribute(node, name);
     return found !== undefined && found.initializer?.expression?.kind !== ts.SyntaxKind.FalseKeyword;
   };
-  /** A text to read inside: an `AppText`, a `Text`, a `t(…)`. */
+  /** A text to read inside: an `AppText`, a `Text`, a `t(…)` — among the children, never in a prop (`accessibilityHint={t(…)}` names nothing). */
   const holdsText = (node: Node): boolean => {
     let text = false;
     const look = (child: Node) => {
-      if (text) {
+      if (text || child.kind === ts.SyntaxKind.JsxAttributes) {
         return;
       }
       if (child.kind === ts.SyntaxKind.JsxElement || child.kind === ts.SyntaxKind.JsxSelfClosingElement) {
@@ -143,6 +143,9 @@ describe('accessibility (the guard)', () => {
     expect(problems('x.tsx', 'const a = <View accessible={false}><Button onPress={go}>b</Button></View>;')).toEqual([]);
     // A `>` inside an attribute never ends the tag.
     expect(problems('x.tsx', 'const a = <Pressable accessibilityRole="button" accessibilityLabel="a" onPress={() => a > b}><Button>c</Button></Pressable>;')).toHaveLength(1);
+    // A t() in a prop is no text to read: a hint names nothing.
+    expect(problems('x.tsx', 'const a = <Pressable accessibilityRole="button" accessibilityHint={t("h")} onPress={go}><Icon /></Pressable>;')).toHaveLength(1);
+    expect(problems('x.tsx', 'const a = <Pressable accessibilityRole="button" onPress={go}><Icon />{t("a")}</Pressable>;')).toEqual([]);
     // JSX given to a prop is read too.
     expect(problems('x.tsx', 'const a = <Card action={<View accessible><Button onPress={go}>b</Button></View>} />;')).toHaveLength(1);
     // Anything given onPress is pressed: inside a group, and as a group.
