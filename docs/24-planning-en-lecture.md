@@ -25,8 +25,8 @@ Trois questions, dans cet ordre :
 
 **Trois sections**, chacune masquée si elle est vide :
 1. **En retard** : les lignes du bas en retard, la plus en retard en haut. Chaque ligne affiche son libellé, son chemin (« Terrassement › Déblai »), « 5 jours de retard » et son avancement.
-2. **Les 7 prochains jours** (glissants, jour de Tunis) : les lignes du bas qui commencent ou finissent dans cette fenêtre, triées par date. Il n'y a pas de « semaine » : le samedi est travaillé sur certains chantiers et pas sur d'autres. Chaque ligne indique « commence le mar. 9 » ou « finit le jeu. 11 ». Un contrôle porte la mention « Contrôle », avec son dernier résultat s'il en a un.
-3. **Tout le planning** : les phases repliées, avec leur avancement et leurs dates. On déplie d'un appui ; trois niveaux au plus.
+2. **Les 7 prochains jours** (glissants, jour de Tunis) : les lignes du bas qui commencent ou finissent dans cette fenêtre, triées par date. Une ligne qui finit dans la fenêtre y apparaît **même sans avancement**, son début passé ou non (testé). Il n'y a pas de « semaine » : le samedi est travaillé sur certains chantiers et pas sur d'autres. Chaque ligne indique « commence le mar. 9 » ou « finit le jeu. 11 ». Un contrôle porte la mention « Contrôle », avec son dernier résultat s'il en a un.
+3. **Tout le planning** : les phases repliées, avec leur avancement et leurs dates. **Les dates d'un parent** viennent de ses lignes du bas, par `rollUpSchedule` (`shared`, déjà utilisée par `summarizePlan`) : un parent perd ses propres dates quand il reçoit des enfants (#332). Pas de nouvelle fonction ; le web reprend la même. On déplie d'un appui ; trois niveaux au plus.
 
 **Pas de Gantt** sur le téléphone : une barre de 360 px de large n'apprend rien que les dates ne disent pas mieux. Une barre d'avancement par ligne suffit.
 
@@ -35,6 +35,8 @@ Trois questions, dans cet ordre :
 ## 4. Hors réseau
 
 - Le planning lu est **gardé par compte et par chantier, 7 jours au plus**, sur le modèle de `fromApiOrPhone` : « Hors réseau : planning lu le … à … ».
+- **Un 404 ou un 403** sur `GET …/plan` (chantier retiré de la portée) **efface** le planning gardé de ce chantier : il n'est pas affiché comme « hors réseau ».
+- Un planning gardé peut être périmé après une édition sur le web (ligne supprimée, sous-lignes ajoutées) : « lu le … » le dit. Si l'écran d'avancement le réutilise un jour, un contrôle saisi hors réseau sur une ligne devenue parent reçoit 409 `taskHasChildren` (#332) : refus sur la ligne de la file, jamais renvoyé. À citer dans cette PR-là.
 - On garde seulement `id`, `level`, `label`, `isControl`, `plannedStart`, `plannedEnd`, `progress`, `children`, et de `lastCheck` seulement `result` et `checkedAt`. **Pas le commentaire ni le nom de qui a contrôlé** : rien de nominatif au-delà du nécessaire. Un lecteur `isKeptPlan` refuse tout champ en plus.
 - **En ligne**, la ligne d'un contrôle montre aussi le nom de qui l'a fait (`checkedByLabel`). Hors réseau, seulement le résultat et le jour.
 - Le planning ne contient aucun montant aujourd'hui. Le lecteur strict empêchera qu'un champ financier ajouté plus tard au contrat soit gardé sans qu'on le voie.
@@ -45,8 +47,10 @@ Trois questions, dans cet ordre :
 - Chaque ligne est lue d'un trait : « Déblai, dans Terrassement, 5 jours de retard, avancement 30 % ».
 - Les sections sont des titres (`accessibilityRole="header"`). Une phase repliable annonce son état (`expanded`).
 - **Les dates** passent par `formatDay`, dans la locale. Le chiffre du retard est au pluriel ICU, avec les six formes en arabe.
-- Les libellés et les chemins sont entourés d'isolats bidi. Le séparateur `›` suit le sens de lecture : `TASK_PATH_SEPARATOR`, retourné en RTL.
-- La barre d'avancement se remplit depuis le **début** (start), pas depuis la gauche.
+- **Chaque libellé** d'un chemin est entouré d'isolats bidi, pas le chemin entier. Le séparateur reste `TASK_PATH_SEPARATOR` (U+203A) **tel quel, jamais retourné dans le code** : il est `Bidi_Mirrored`, le rendu l'affiche déjà en `‹` dans un paragraphe arabe. Un test `ar` vérifie que le caractère rendu reste U+203A (comme le bordereau du web, #322).
+- La barre d'avancement se remplit depuis le **début** (start) : une `View` en `flexDirection: 'row'`, jamais `left: 0` ni `translateX` en dur. Elle porte `accessibilityRole="progressbar"` et `accessibilityValue={{ min: 0, max: 100, now }}`.
+- L'abréviation du jour (« mar. 9 ») vient d'`Intl` (`weekday: 'short'`) : sur Hermes, à vérifier sur un vrai téléphone, comme `formatDay`.
+- Une ligne ajoutée à la main n'a qu'un libellé, celui tapé : elle peut s'afficher en français dans l'interface arabe. C'est attendu.
 
 ## 6. Découpage et tests
 
@@ -59,3 +63,4 @@ Trois questions, dans cet ordre :
 - **Le nom de qui a contrôlé** : en ligne seulement, rien de nominatif gardé hors réseau au-delà du nécessaire.
 - **Les 7 prochains jours**, glissants, plutôt qu'une semaine du lundi au dimanche.
 - **La règle du retard** est partagée par `shared`. La PR 1 n'en change pas le comportement, et le back et le front sont prévenus.
+- **Relectures** : les deux précisions du tech lead (lignes sans avancement, effacement sur 404 ou 403) et les remarques du front (séparateur non retourné, dates des parents, barre accessible, `Intl` sur Hermes) sont reprises ci-dessus.
