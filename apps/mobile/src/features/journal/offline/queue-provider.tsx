@@ -1,12 +1,9 @@
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { useOnline } from '@/shared/api/online';
-import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
-import { retryDelay } from '@/shared/offline/retry';
+import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordJournalEntry, uploadJournalPhoto } from '../api';
 import { bodyOf, held, heldPhoto, isQueuedNote, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue, SHELF } from './storage';
@@ -70,177 +67,87 @@ export function JournalQueueProvider({ children }: { children: ReactNode }) {
 }
 
 function AccountQueue({ accountId, children }: { accountId: string | null; children: ReactNode }) {
-  const online = useOnline();
   const queryClient = useQueryClient();
-  const [notes, setNotes] = useState<QueuedNote[]>([]);
-  const [dropped, setDropped] = useState(0);
   const [tasksDropped, setTasksDropped] = useState(0);
-  const current = useRef<{ accountId: string | null; notes: QueuedNote[] }>({ accountId, notes: [] });
-  const flushing = useRef(false);
-  const again = useRef(false);
-
-  const commit = useCallback(async (owner: string, next: QueuedNote[]) => {
-    if (current.current.accountId !== owner) {
-      return;
-    }
-    current.current.notes = next;
-    setNotes(next);
-    setPendingWrites(SOURCE, waiting(next).length);
-    await keepQueue(owner, next);
-  }, []);
-
-  const update = useCallback(
-    (owner: string, key: string, change: (note: QueuedNote) => QueuedNote | null) =>
-      commit(
-        owner,
-        current.current.notes.flatMap((note) => {
-          if (note.key !== key) {
-            return [note];
-          }
-          const changed = change(note);
-          return changed ? [changed] : [];
-        }),
-      ),
-    [commit],
-  );
-
-  const flush = useCallback(async () => {
-    if (flushing.current) {
-      again.current = true;
-      return;
-    }
-    const owner = current.current.accountId;
-    const ticket = writeTicket();
-    if (!owner || !ticket || !onlineManager.isOnline()) {
-      return;
-    }
-    flushing.current = true;
-    try {
-      notes: for (;;) {
-        const next = nextDue(current.current.notes, Date.now());
-        if (!next || current.current.accountId !== owner || !stillOpen(ticket)) {
-          break;
+  // Notes the API took without their task, said once the send is over — for the same account only.
+  const withoutTask = useRef(new Set<string>());
+  const queue = useWriteQueue<QueuedNote>(accountId, {
+    source: SOURCE,
+    read: readQueue,
+    keep: keepQueue,
+    forgetDropped,
+    nextDue,
+    waiting,
+    timed: (note) => note.refused === undefined && !held(note) && note.attempts > 0,
+    send: async (next, { owner, signal, open, find, update }) => {
+      for (const photo of next.photos) {
+        if (photo.fileId) {
+          continue;
         }
-        try {
-          for (const photo of next.photos) {
-            if (photo.fileId) {
-              continue;
-            }
-            // Never sent without one of its photos unless the person said so.
-            if (!hasPhoto(owner, photo.id, SHELF)) {
-              await update(owner, next.key, setPhoto(photo.id, { lost: true }));
-              continue notes;
-            }
-            const fileId = await uploadJournalPhoto(next.worksiteId, { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` }, ticket.signal);
-            await update(owner, next.key, setPhoto(photo.id, { fileId }));
-          }
-          // The photos took their time: the account may have been left, or the
-          // note given up meanwhile. Neither is recorded.
-          if (current.current.accountId !== owner || !stillOpen(ticket)) {
-            break;
-          }
-          const ready = current.current.notes.find((note) => note.key === next.key);
-          if (!ready) {
-            continue;
-          }
-          const taken = await recordJournalEntry(ready.worksiteId, ready.date, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))), ticket.signal);
-          // Kept, but without its task: said, so the person knows where it went.
-          if (taken.taskDropped && current.current.accountId === owner) {
-            setTasksDropped((count) => count + 1);
-          }
-          for (const photo of ready.photos) {
-            forgetPhoto(owner, photo.id, SHELF);
-          }
-          await update(owner, next.key, () => null);
-          if (current.current.accountId === owner) {
-            void queryClient.invalidateQueries({ queryKey: ['journal', owner] });
-          }
-        } catch (error) {
-          if (!stillOpen(ticket)) {
-            break;
-          }
-          const outcome = outcomeOf(error, next.attempts);
-          if (outcome.kind === 'session') {
-            break;
-          }
-          await update(owner, next.key, (note) => {
-            if (outcome.kind === 'refused') {
-              return { ...note, refused: outcome.reason };
-            }
-            const later = { ...note, attempts: note.attempts + 1, nextTryAt: Date.now() + retryDelay(note.attempts + 1) };
-            if (outcome.kind !== 'resendPhotos') {
-              return later;
-            }
-            // A photo the API no longer has, or holds as another note's: each is sent again from the phone,
-            // on the next send — its ticket, its checks — a few times, not without end.
-            // Past that, held for the person, as for a lost photo: sent without them, or given up.
-            const resent = (note.resent ?? 0) + 1;
-            const photos = later.photos.map(({ fileId: _gone, ...photo }) => (resent >= LOCAL_ERROR_TRIES ? { ...photo, rejected: true as const } : photo));
-            return { ...later, resent, photos };
-          });
-          if (current.current.notes.find((note) => note.key === next.key)?.refused === undefined) {
-            break;
-          }
+        // Never sent without one of its photos unless the person said so.
+        if (!hasPhoto(owner, photo.id, SHELF)) {
+          await update(next.key, setPhoto(photo.id, { lost: true }));
+          return 'next';
         }
+        const fileId = await uploadJournalPhoto(next.worksiteId, { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` }, signal);
+        await update(next.key, setPhoto(photo.id, { fileId }));
       }
-    } finally {
-      flushing.current = false;
-      if (again.current) {
-        again.current = false;
-        void flush();
+      // The photos took their time: the account may have been left, or the
+      // note given up meanwhile. Neither is recorded.
+      if (!open()) {
+        return 'stop';
       }
-    }
-  }, [queryClient, update]);
-
-  useEffect(() => {
-    const mine = current.current;
-    mine.accountId = accountId;
-    setPendingWrites(SOURCE, 0);
-    if (!accountId) {
-      return;
-    }
-    let live = true;
-    void readQueue(accountId).then(({ queue, dropped: given }) => {
-      if (!live || current.current.accountId !== accountId) {
-        return;
+      const ready = find(next.key);
+      if (!ready) {
+        return 'next';
       }
-      setDropped(given);
-      const made = current.current.notes.filter((note) => !queue.some((kept) => kept.key === note.key));
-      void commit(accountId, [...queue, ...made]).then(() => flush());
-    });
-    return () => {
-      live = false;
-      mine.accountId = null;
-    };
-  }, [accountId, commit, flush]);
-
-  useEffect(() => onWritesResumed(() => void flush()), [flush]);
-  useEffect(() => {
-    if (online) {
-      void flush();
-    }
-  }, [online, flush]);
-  useEffect(() => {
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void flush();
+      const taken = await recordJournalEntry(ready.worksiteId, ready.date, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))), signal);
+      // Kept, but without its task: said, so the person knows where it went.
+      if (taken.taskDropped) {
+        withoutTask.current.add(ready.key);
       }
-    });
-    return () => listener.remove();
-  }, [flush]);
-  useEffect(() => {
-    const waits = notes.filter((note) => note.refused === undefined && !held(note) && note.attempts > 0).map((note) => note.nextTryAt);
-    if (waits.length === 0) {
-      return;
-    }
-    const timer = setTimeout(() => void flush(), Math.max(0, Math.min(...waits) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [notes, flush]);
+      for (const photo of ready.photos) {
+        forgetPhoto(owner, photo.id, SHELF);
+      }
+      return 'sent';
+    },
+    afterSent: (owner, note) => {
+      if (withoutTask.current.delete(note.key)) {
+        setTasksDropped((count) => count + 1);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['journal', owner] });
+    },
+    failed: (next, error) => {
+      const outcome = outcomeOf(error, next.attempts);
+      if (outcome.kind === 'session') {
+        return outcome;
+      }
+      return {
+        kind: 'change',
+        change: (note) => {
+          if (outcome.kind === 'refused') {
+            return { ...note, refused: outcome.reason };
+          }
+          const later = tryLater(note);
+          if (outcome.kind !== 'resendPhotos') {
+            return later;
+          }
+          // A photo the API no longer has, or holds as another note's: each is sent again from the phone,
+          // on the next send — its ticket, its checks — a few times, not without end.
+          // Past that, held for the person, as for a lost photo: sent without them, or given up.
+          const resent = (note.resent ?? 0) + 1;
+          const photos = later.photos.map(({ fileId: _gone, ...photo }) => (resent >= LOCAL_ERROR_TRIES ? { ...photo, rejected: true as const } : photo));
+          return { ...later, resent, photos };
+        },
+      };
+    },
+  });
+  const { items: notes, dropped, acknowledgeDropped, owner, current, add, update, flush } = queue;
 
   const record = useCallback(
     async (note: NewNote, uris: readonly string[]) => {
-      const owner = current.current.accountId;
-      if (!owner) {
+      const who = owner();
+      if (!who) {
         return;
       }
       const now = Date.now();
@@ -252,63 +159,55 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       }
       // The photos first, moved — never copied: a note never points at a photo not there.
       for (const [at, uri] of uris.entries()) {
-        await keepPhoto(owner, photos[at]!.id, uri, SHELF);
+        await keepPhoto(who, photos[at]!.id, uri, SHELF);
       }
-      await commit(owner, [...current.current.notes.filter((kept) => kept.key !== note.key), queued]);
-      void flush();
+      await add(who, queued);
     },
-    [commit, flush],
+    [owner, add],
   );
 
   const discard = useCallback(
     (key: string) => {
-      const owner = current.current.accountId;
-      const note = current.current.notes.find((one) => one.key === key);
-      if (owner && note) {
+      const who = owner();
+      const note = current().find((one) => one.key === key);
+      if (who && note) {
         for (const photo of note.photos) {
-          forgetPhoto(owner, photo.id, SHELF);
+          forgetPhoto(who, photo.id, SHELF);
         }
-        void update(owner, key, () => null);
+        void update(who, key, () => null);
       }
     },
-    [update],
+    [owner, current, update],
   );
 
   const restart = useCallback(
     (key: string) => {
-      const owner = current.current.accountId;
+      const who = owner();
       // Only a key refused as another note's: any other refusal stays as it is.
-      if (owner && current.current.notes.find((note) => note.key === key)?.refused === 'journal.errors.clientIdTaken') {
+      if (who && current().find((note) => note.key === key)?.refused === 'journal.errors.clientIdTaken') {
         const now = Date.now();
         // Its photos stay: refused for its key, the first send attached them to nothing.
-        void update(owner, key, ({ refused: _refused, ...note }) => ({ ...note, key: randomUUID(), attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, ({ refused: _refused, ...note }) => ({ ...note, key: randomUUID(), attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
-    [flush, update],
+    [owner, current, flush, update],
   );
 
   const sendWithoutHeldPhotos = useCallback(
     (key: string) => {
-      const owner = current.current.accountId;
-      const note = current.current.notes.find((one) => one.key === key);
-      if (owner && note) {
+      const who = owner();
+      const note = current().find((one) => one.key === key);
+      if (who && note) {
         // Those the API would not take are still on the phone: they go from it too.
         for (const photo of note.photos.filter(heldPhoto)) {
-          forgetPhoto(owner, photo.id, SHELF);
+          forgetPhoto(who, photo.id, SHELF);
         }
         const now = Date.now();
-        void update(owner, key, (kept) => ({ ...kept, photos: kept.photos.filter((photo) => !heldPhoto(photo)), attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, (kept) => ({ ...kept, photos: kept.photos.filter((photo) => !heldPhoto(photo)), attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
-    [flush, update],
+    [owner, current, flush, update],
   );
-
-  const acknowledgeDropped = useCallback(() => {
-    setDropped(0);
-    if (current.current.accountId) {
-      void forgetDropped(current.current.accountId);
-    }
-  }, []);
 
   const acknowledgeTasksDropped = useCallback(() => setTasksDropped(0), []);
 
