@@ -126,7 +126,8 @@ function NextSteps({ worksite }: { worksite: IMyWorksite }) {
 
 function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
-  const canRecord = usePermission(Permission.PROGRESS_RECORD);
+  // On this worksite: a right to record progress on another one does not open it here.
+  const canRecord = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const plan = usePlan(worksite.id);
   const update = useUpdateProgress();
   const [phaseIndex, setPhaseIndex] = useState(() => currentPhaseIndex(worksite));
@@ -239,7 +240,8 @@ const TABS: Tab[] = ['overview', 'progress', 'tasks'];
 export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
-  const canRecord = usePermission(Permission.PROGRESS_RECORD);
+  // On this worksite: a right to record progress on another one does not open it here.
+  const canRecord = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const [tab, setTab] = useState<Tab>('overview');
 
   const next = worksite.nextSteps[0];
