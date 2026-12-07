@@ -2089,5 +2089,30 @@
     "fromPayroll": "الفلوس اللي لازم ترجع",
     "owedFromPayroll": "باقيلو برّا الخلاص: {amount}",
     "overpaidFromPayroll": "ترجعلو أكثر من اللازم: {amount}"
+  },
+  "consumptions": {
+    "title": "اللي تستهلك",
+    "from": "من",
+    "to": "لين",
+    "task": "المهمة",
+    "allTasks": "المهام الكل",
+    "totals": "المجموع في المدة",
+    "totalLine": "{name}: {quantity}",
+    "usedOn": "التاريخ",
+    "material": "المادة",
+    "quantity": "الكمية",
+    "recordedBy": "سجّلو",
+    "cancelledBy": "بطّلو {name} نهار {date}",
+    "replacedBy": "صلّحو {name} نهار {date}",
+    "loadError": "ما نجّمناش نقراو الاستهلاك. عاود جرّب.",
+    "emptyTitle": "حتى شي ما تستهلك في المدة هذي",
+    "emptyDescription": "الشاف يسجّل المواد اللي استعملها من التليفون، مهمة بمهمة.",
+    "period": {
+      "order": "تاريخ البداية جاي بعد تاريخ النهاية.",
+      "future": "المدة ما تنجّمش تكمل في المستقبل.",
+      "tooLong": "مدة {max} يوم على الأكثر."
+    },
+    "cancelledOn": "تبطّل نهار {date}",
+    "replacedOn": "تصلّح نهار {date}"
   }
 }
