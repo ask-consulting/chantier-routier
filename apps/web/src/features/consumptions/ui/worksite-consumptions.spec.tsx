@@ -53,7 +53,16 @@ describe('« Consommé » on the worksite’s materials (docs/25)', () => {
     expect(within(rows[1]!).getByText('Sable').className).toMatch(/line-through/);
     // 12.5 only: the line it replaced leaves the total.
     const totals = screen.getByRole('region', { name: 'Total sur la période' });
-    expect(within(totals).getByText(/^Sable : .12,5.m³.$/)).toBeTruthy();
+    expect(within(totals).getByText(/^.Sable. : .12,5.m³.$/)).toBeTruthy();
+    // The name isolated too: a Latin name keeps its place in an Arabic sentence.
+    expect([...within(totals).getByText(/Sable/).textContent!].map((c) => c.codePointAt(0)).slice(0, 1)).toEqual([0x2068]);
+  });
+
+  it('says when a line was cancelled even with no name for who did it — never an empty name', async () => {
+    api.onGet(/material-consumptions/).reply(200, [{ ...LINES[1]!, cancelledByLabel: null, replacedById: null }]);
+    renderWithProviders(<WorksiteConsumptions worksiteId="ws-1" tasks={TASKS} />);
+    expect(await screen.findByText(/^Annulé le /)).toBeTruthy();
+    expect(screen.queryByText(/par\s+le/)).toBeNull();
   });
 
   it('never shows a price, whatever comes', async () => {

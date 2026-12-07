@@ -1,4 +1,4 @@
-import { CONSUMPTION_PERIOD_MAX_DAYS, translated, type IMaterialConsumption, type IWorksiteTask, type MaterialUnit } from '@chantia/shared';
+import { CONSUMPTION_PERIOD_MAX_DAYS, TASK_PATH_SEPARATOR, translated, type IMaterialConsumption, type IWorksiteTask, type MaterialUnit } from '@chantia/shared';
 
 /**
  * What a site used, read on the web (docs/25): its routes come with the back's
@@ -40,7 +40,7 @@ export function periodRefusal(from: string, to: string, today: string): PeriodRe
 export function lowestTasks(tasks: readonly IWorksiteTask[], above: readonly string[] = []): { id: string; label: string }[] {
   return tasks.flatMap((task) => {
     const path = [...above, task.label];
-    return task.children.length === 0 ? [{ id: task.id, label: path.join(' › ') }] : lowestTasks(task.children, path);
+    return task.children.length === 0 ? [{ id: task.id, label: path.join(TASK_PATH_SEPARATOR) }] : lowestTasks(task.children, path);
   });
 }
 

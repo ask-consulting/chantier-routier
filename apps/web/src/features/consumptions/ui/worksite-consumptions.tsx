@@ -36,10 +36,10 @@ function Line({ line, taskLabel }: { line: IMaterialConsumption; taskLabel: stri
           <span>{line.recordedByLabel}</span>
           {out && (
             <Badge tone="neutral">
-              {t(line.replacedById ? 'replacedBy' : 'cancelledBy', {
-                name: isolate(line.cancelledByLabel ?? ''),
-                date: formatDate(line.cancelledAt, locale),
-              })}
+              {line.cancelledByLabel
+                ? t(line.replacedById ? 'replacedBy' : 'cancelledBy', { name: isolate(line.cancelledByLabel), date: formatDate(line.cancelledAt, locale) })
+                : // Who is not known (an account gone): when, alone — never an empty name.
+                  t(line.replacedById ? 'replacedOn' : 'cancelledOn', { date: formatDate(line.cancelledAt, locale) })}
             </Badge>
           )}
         </span>
@@ -101,7 +101,7 @@ export function WorksiteConsumptions({ worksiteId, tasks }: { worksiteId: string
             <ul className="flex flex-wrap gap-2 text-sm">
               {summed.map((total) => (
                 <li key={`${total.materialId}:${total.unit}`} className="rounded-control bg-surface-muted px-2 py-1">
-                  {t('totalLine', { name: total.name, quantity: quantity(total.quantity, total.unit) })}
+                  {t('totalLine', { name: isolate(total.name), quantity: quantity(total.quantity, total.unit) })}
                 </li>
               ))}
             </ul>

@@ -2111,6 +2111,8 @@
       "order": "La date de début vient après celle de fin.",
       "future": "La période ne peut pas finir dans le futur.",
       "tooLong": "Une période de {max} jours au plus."
-    }
+    },
+    "cancelledOn": "Annulé le {date}",
+    "replacedOn": "Corrigé le {date}"
   }
 }
