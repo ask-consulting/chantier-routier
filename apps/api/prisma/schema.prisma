@@ -1032,6 +1032,7 @@ model WorksiteTask {
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
   /// contract/task-leaf.sentinel.spec.ts.
   contractItems TaskContractItem[]
+  controlChecks ControlCheck[]
 
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
@@ -1424,6 +1425,7 @@ model StoredFile {
   delivery     Delivery?
   expense      Expense?
   journalPhoto JournalEntryPhoto?
+  controlPhoto ControlCheckPhoto?
 
   @@unique([storageKey], map: "uq_files_storage_key")
   @@index([organizationId], map: "ix_files_organization_id")
@@ -1970,5 +1972,69 @@ model JournalEntryPhoto {
   @@unique([entryId, position], map: "uq_journal_entry_photos_entry_id_position")
   @@index([organizationId], map: "ix_journal_entry_photos_organization_id")
   @@map("journal_entry_photos")
+  @@schema("public")
+}
+
+/// What a control on the site found (docs/02 §3.6).
+enum ControlResult {
+  accepted
+  refused
+
+  @@map("control_result")
+  @@schema("public")
+}
+
+/// A control of a task, made on the site with photos. Never changed: a new
+/// one is added, the latest holds — accepted, the task went to 100 %; refused,
+/// back to 0 %, unless its progress comes from the quantities. Removed with
+/// its task.
+model ControlCheck {
+  id             String        @id(map: "pk_control_checks") @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  worksiteId     String        @map("worksite_id") @db.Uuid
+  taskId         String        @map("task_id") @db.Uuid
+  result         ControlResult
+  /// Required when refused, saying something.
+  comment        String?
+  /// The author's account: not a foreign key, like a note's — the name as it read then is kept beside it.
+  checkedById    String        @map("checked_by_id") @db.Uuid
+  checkedByLabel String        @map("checked_by_label")
+  /// The phone's time, brought within bounds.
+  checkedAt      DateTime      @map("checked_at")
+  clockAdjusted  Boolean       @default(false) @map("clock_adjusted")
+  /// The server's time: it alone is authoritative, and orders the checks.
+  receivedAt     DateTime      @default(now()) @map("received_at")
+  /// The check's own key, made on the phone: sent twice, recorded once.
+  clientId       String        @map("client_id") @db.Uuid
+  /// A digest of the check as it was sent, before anything was brought within bounds.
+  requestDigest  String        @map("request_digest")
+
+  task   WorksiteTask        @relation(fields: [taskId], references: [id], onDelete: Cascade, map: "fk_control_checks_worksite_tasks")
+  photos ControlCheckPhoto[]
+
+  @@unique([organizationId, clientId], map: "uq_control_checks_organization_id_client_id")
+  @@index([organizationId], map: "ix_control_checks_organization_id")
+  @@index([taskId, receivedAt], map: "ix_control_checks_task_id_received_at")
+  @@map("control_checks")
+  @@schema("public")
+}
+
+/// A photo of a check: a file sent beforehand as `control_photo`, taken by one check only.
+model ControlCheckPhoto {
+  id             String   @id(map: "pk_control_check_photos") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  checkId        String   @map("check_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  /// Its place among the check's photos, from 0.
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  check ControlCheck @relation(fields: [checkId], references: [id], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
+  file  StoredFile   @relation(fields: [fileId], references: [id], onDelete: NoAction, map: "fk_control_check_photos_files")
+
+  @@unique([fileId], map: "uq_control_check_photos_file_id")
+  @@unique([checkId, position], map: "uq_control_check_photos_check_id_position")
+  @@index([organizationId], map: "ix_control_check_photos_organization_id")
+  @@map("control_check_photos")
   @@schema("public")
 }
