@@ -33,10 +33,86 @@ export interface IInitializeWorksitePlan {
   locale?: string;
 }
 
-export interface IUpdateWorksiteTask {
-  plannedStart: string;
-  plannedEnd: string;
+/**
+ * A line added to a worksite's planning by hand, under `worksite:manage` on
+ * the worksite (`plan:manage` is the library of plans, not a worksite's).
+ * Answered 201 with the line, its children empty.
+ *
+ * - `parentId` left out: a phase; under a phase, a task; under a task, a
+ *   subtask — nothing deeper (400 `taskTooDeep`).
+ * - Under a lowest line already used — progress, contract items, days,
+ *   assignments, materials, budget, expenses, journal, controls, rates, a
+ *   lump sum paid: 409 `taskInUse`. What it holds never moves to the new
+ *   line; add one beside it instead.
+ * - `afterId` left out: last among its siblings; otherwise right after that
+ *   sibling — a line that is not one, 400 `afterNotSibling`.
+ * - Dates both or neither, the start not after the end. A line's parent loses
+ *   its own dates: it takes its children's.
+ * - A parent, a sibling or a line of another worksite: 404, as unknown.
+ * - Allowed on a worksite with no planning yet: the planning is its lines,
+ *   the first phase added starts it. Refused on a completed worksite (409
+ *   `worksiteCompleted`).
+ * - A label empty once trimmed, or longer than `PLAN_LABEL_MAX`: 400
+ *   `form.errors.invalid` on `label`.
+ *
+ * What is written on a task — a day, a quantity, a control, a journal note,
+ * an expense — goes to a lowest line only. One sent while the line was
+ * lowest, arriving once lines were added under it (a phone's offline queue):
+ * 409 `taskHasChildren` on the task's field, nothing written.
+ */
+export interface IAddWorksiteTask {
+  parentId?: string;
+  /** Trimmed; 1 to `PLAN_LABEL_MAX` characters. */
+  label: string;
+  afterId?: string;
+  plannedStart?: string;
+  plannedEnd?: string;
 }
+
+/**
+ * A line's change: its label at any level, its dates on a lowest line only
+ * (400 `taskDatesFromChildren` otherwise) — both dates or neither. At least
+ * one of them. A completed worksite refuses it (409 `worksiteCompleted`).
+ *
+ * Answered as before: 204, the screen reads the planning again.
+ *
+ * Deleting a line (`DELETE /worksite-tasks/:id`, `worksite:manage`) takes its
+ * whole subtree, 204, with what only describes it: assignments of workers and
+ * machines, materials, budget, contract items with no quantity recorded.
+ * Refused, 409 `taskHasRecords`, while a line of it holds a fact recorded:
+ * days, quantities, expenses (cancelled ones too), controls, journal notes,
+ * rate history, a lump sum paid in a closed month. The screen counts the
+ * lines it takes; the API says nothing more. A line deleted, or of another
+ * worksite: 404, as an unknown one.
+ */
+export interface IUpdateWorksiteTask {
+  label?: string;
+  plannedStart?: string;
+  plannedEnd?: string;
+}
+
+/** The longest label of a planning line. */
+export const PLAN_LABEL_MAX = 200;
+
+/** The codes of the planning's edits refused. */
+export const PLAN_EDIT_ERRORS = {
+  /** 400: under a subtask — the planning has three levels. */
+  taskTooDeep: 'form.errors.taskTooDeep',
+  /** 400: `afterId` is not a line beside the new one. */
+  afterNotSibling: 'form.errors.afterNotSibling',
+  /** 409: a line under a lowest line that holds records — add one beside it. */
+  taskInUse: 'form.errors.taskInUse',
+  /** 409: a write on a task that has lines under it now — sent before they were added. */
+  taskHasChildren: 'form.errors.taskHasChildren',
+  /** 409: a line of the subtree holds records — it is not deleted. */
+  taskHasRecords: 'form.errors.taskHasRecords',
+  /** 409: the worksite is completed — its planning no longer changes. */
+  worksiteCompleted: 'form.errors.worksiteCompleted',
+  /** 400: the start after the end. */
+  taskEndBeforeStart: 'form.errors.taskEndBeforeStart',
+  /** 400: dates on a line with children — it takes theirs. */
+  taskDatesFromChildren: 'form.errors.taskDatesFromChildren',
+} as const;
 
 export interface IUpdateTaskProgress {
   /** 0 to 100, on a lowest line. */
