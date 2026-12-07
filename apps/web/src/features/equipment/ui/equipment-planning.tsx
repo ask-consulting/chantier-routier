@@ -17,7 +17,6 @@ import {
   Card,
   CardBody,
   ConfirmDialog,
-  Drawer,
   Field,
   Skeleton,
   type Tone,
@@ -31,13 +30,14 @@ import {
   useDeleteAssignment,
   useUpdateAssignment,
 } from '../api/equipment.queries';
+import { ASSIGNMENT_PAGE_SIZE } from '../api/equipment.api';
 import { isolate } from '../model/equipment-display';
 import { useAssignmentForm } from '../model/use-assignment-form';
 
 /**
  * What this drawer needs from a worksite picker — and all it knows of one.
- * The picker belongs to the worksites feature; the `/equipment` route hands
- * it in, the same arrangement as the client picker in the worksite drawer.
+ * The picker belongs to the worksites feature; the `/settings/equipment/[id]`
+ * route hands it in, the same arrangement as the client picker in the worksite drawer.
  */
 export interface WorksitePickerProps {
   label: string;
@@ -74,31 +74,8 @@ const PHASE_TONE: Record<AssignmentPhase, Tone> = {
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
-export function AssignmentsDrawer({
-  equipment,
-  onClose,
-  WorksitePicker,
-}: {
-  /** `null` keeps the drawer closed. */
-  equipment: IEquipment | null;
-  onClose: () => void;
-  WorksitePicker?: WorksitePicker;
-}) {
-  const t = useTranslations('equipment');
-
-  return (
-    <Drawer
-      open={equipment !== null}
-      title={equipment ? t('planningTitle', { name: equipment.designation }) : t('planning')}
-      closeLabel={t('close')}
-      onClose={onClose}
-    >
-      {equipment && <Planning equipment={equipment} WorksitePicker={WorksitePicker} />}
-    </Drawer>
-  );
-}
-
-function Planning({
+/** One machine's planning, on its page — a page of assignments at a time. */
+export function EquipmentPlanning({
   equipment,
   WorksitePicker,
 }: {
@@ -108,7 +85,9 @@ function Planning({
   const t = useTranslations('equipment');
   const canManage = usePermission(Permission.EQUIPMENT_MANAGE);
   const mayCorrectHistory = usePermission(Permission.EQUIPMENT_CORRECT_HISTORY);
-  const { data, isPending, isError } = useAssignments({ equipmentId: equipment.id });
+  const [page, setPage] = useState(1);
+  const { data, isPending, isError, isPlaceholderData } = useAssignments({ equipmentId: equipment.id, page });
+  const pages = data ? Math.max(1, Math.ceil(data.total / ASSIGNMENT_PAGE_SIZE)) : 1;
   const [editing, setEditing] = useState<IEquipmentAssignment | null>(null);
 
   return (
@@ -126,7 +105,7 @@ function Planning({
       )}
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">{t('assignments')}</h3>
+        <h2 className="text-lg font-semibold">{t('assignments')}</h2>
         {isPending && <Skeleton className="h-16" />}
         {isError && <Alert tone="danger">{t('assignmentsError')}</Alert>}
         {data && data.items.length === 0 && (
@@ -144,6 +123,17 @@ function Planning({
               />
             ))}
           </ul>
+        )}
+        {pages > 1 && (
+          <nav className="flex items-center justify-between gap-2" aria-label={t('assignmentPages')}>
+            <Button size="sm" disabled={page <= 1 || isPlaceholderData} onClick={() => setPage(page - 1)}>
+              {t('previousPage')}
+            </Button>
+            <span className="text-sm text-fg-muted">{t('pageOf', { page, pages })}</span>
+            <Button size="sm" disabled={page >= pages || isPlaceholderData} onClick={() => setPage(page + 1)}>
+              {t('nextPage')}
+            </Button>
+          </nav>
         )}
       </section>
     </div>
@@ -297,7 +287,9 @@ function AssignmentForm({
 
       {form.conflict && (
         <Alert tone="danger">
-          {form.conflict.worksite
+          {form.conflict.from === null
+            ? t('alreadyAssignedNoDates')
+            : form.conflict.worksite
             ? t('alreadyAssigned', {
                 worksite: isolate(form.conflict.worksite),
                 from: isolate(formatDate(form.conflict.from, locale)),

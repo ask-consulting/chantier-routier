@@ -51,6 +51,10 @@ export function fetchEquipmentList(params?: EquipmentListParams): Promise<Pagina
   return apiFetch<Paginated<IEquipment>>(`/equipment${suffix}`);
 }
 
+export function fetchEquipment(id: string): Promise<IEquipment> {
+  return apiFetch<IEquipment>(`/equipment/${encodeURIComponent(id)}`);
+}
+
 export function createEquipment(payload: ICreateEquipment): Promise<IEquipment> {
   return apiFetch<IEquipment>('/equipment', { method: 'POST', data: payload });
 }
@@ -76,11 +80,18 @@ export function fetchEquipmentCatalog(): Promise<IEquipmentCategory[]> {
 export interface AssignmentListParams {
   equipmentId?: string;
   worksiteId?: string;
+  /** A page of `ASSIGNMENT_PAGE_SIZE`, from 1. Absent: the first 100 at once. */
+  page?: number;
 }
 
-/** A machine's planning, or what is on a worksite — chronological, all of it. */
+/** A machine's planning on its page, one page at a time. */
+export const ASSIGNMENT_PAGE_SIZE = 20;
+
+/** A machine's planning, or what is on a worksite — chronological. */
 export function fetchAssignments(params: AssignmentListParams): Promise<Paginated<IEquipmentAssignment>> {
-  const query = new URLSearchParams({ limit: '100' });
+  const query = new URLSearchParams(
+    params.page ? { page: String(params.page), limit: String(ASSIGNMENT_PAGE_SIZE) } : { limit: '100' },
+  );
   if (params.equipmentId) {
     query.set('equipmentId', params.equipmentId);
   }

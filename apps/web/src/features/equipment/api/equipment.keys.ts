@@ -5,6 +5,7 @@ export const equipmentKeys = {
   all: ['equipment'] as const,
   lists: () => [...equipmentKeys.all, 'list'] as const,
   list: (params?: EquipmentListParams) => [...equipmentKeys.lists(), params ?? {}] as const,
+  detail: (id: string) => [...equipmentKeys.all, 'detail', id] as const,
   catalog: () => [...equipmentKeys.all, 'catalog'] as const,
   assignments: () => [...equipmentKeys.all, 'assignments'] as const,
   assignmentList: (params: AssignmentListParams) =>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IEquipment } from '@chantia/shared';
 import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
@@ -13,7 +14,6 @@ import {
   type CategoryFilter,
   type StatusFilter,
 } from '../model/use-equipment-filters';
-import { AssignmentsDrawer, type WorksitePicker } from './assignments-drawer';
 import { EquipmentDrawer } from './equipment-drawer';
 import { EquipmentList } from './equipment-table';
 
@@ -22,27 +22,21 @@ import { EquipmentList } from './equipment-table';
  * The fleet screen — the same shape as the other lists: the four states of a
  * remote list, plus "empty because of a filter".
  *
- * Each machine's planning opens in its own drawer. Picking a worksite there
- * takes the worksites feature's picker, which the route hands in — features
- * do not import each other.
+ * A machine is created in a drawer; it is edited and planned on its own page,
+ * `/settings/equipment/[id]`.
  */
-export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: WorksitePicker } = {}) {
+export function EquipmentListPage() {
   const t = useTranslations('equipment');
   const tStatus = useTranslations('equipmentStatus');
   const locale = useLocale();
   const filters = useEquipmentFilters();
   const catalog = useEquipmentCatalog();
-  const [editing, setEditing] = useState<IEquipment | null>(null);
+  const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const [planning, setPlanning] = useState<IEquipment | null>(null);
+  const open = (machine: IEquipment) => router.push(`/settings/equipment/${machine.id}`);
   const mayWrite = usePermission(Permission.EQUIPMENT_MANAGE);
   const { data, isPending, isError, error, isPlaceholderData } = useEquipmentList(filters.params);
 
-  const drawerOpen = creating || editing !== null;
-  const closeDrawer = (): void => {
-    setCreating(false);
-    setEditing(null);
-  };
 
   return (
     <section className="flex flex-col gap-section">
@@ -59,19 +53,7 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
         )}
       </header>
 
-      <EquipmentDrawer
-        key={editing?.id ?? 'create'}
-        open={drawerOpen}
-        equipment={editing}
-        onClose={closeDrawer}
-      />
-
-      <AssignmentsDrawer
-        key={planning?.id ?? 'none'}
-        equipment={planning}
-        onClose={() => setPlanning(null)}
-        WorksitePicker={WorksitePicker}
-      />
+      <EquipmentDrawer key={creating ? 'create' : 'closed'} open={creating} onClose={() => setCreating(false)} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="sm:flex-1">
@@ -152,7 +134,7 @@ export function EquipmentListPage({ WorksitePicker }: { WorksitePicker?: Worksit
 
       {data && data.items.length > 0 && (
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-          <EquipmentList equipment={data.items} onEdit={setEditing} onPlan={setPlanning} />
+          <EquipmentList equipment={data.items} onEdit={open} onPlan={open} />
         </div>
       )}
     </section>

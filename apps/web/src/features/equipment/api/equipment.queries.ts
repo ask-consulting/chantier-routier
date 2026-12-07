@@ -9,6 +9,7 @@ import {
   deleteAssignment,
   deleteEquipment,
   fetchAssignments,
+  fetchEquipment,
   fetchEquipmentCatalog,
   fetchEquipmentList,
   updateAssignment,
@@ -82,7 +83,18 @@ export function useAssignments(params: AssignmentListParams) {
   return useQuery({
     queryKey: equipmentKeys.assignmentList(params),
     queryFn: () => fetchAssignments(params),
+    // From one page to the next of the same planning, the last one stays until
+    // the new one comes — never another machine's or another worksite's.
+    placeholderData: (previous, previousQuery) => {
+      const before = previousQuery?.queryKey[2] as AssignmentListParams | undefined;
+      return before?.equipmentId === params.equipmentId && before?.worksiteId === params.worksiteId ? previous : undefined;
+    },
   });
+}
+
+/** One machine, for its page. */
+export function useEquipment(id: string) {
+  return useQuery({ queryKey: equipmentKeys.detail(id), queryFn: () => fetchEquipment(id) });
 }
 
 function useAssignmentInvalidation() {

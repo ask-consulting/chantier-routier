@@ -1,7 +1,6 @@
 import { EquipmentListPage } from '@/features/equipment';
-import { WorksiteSelect } from '@/features/worksites';
 
-/** The fleet, and its bookings across worksites — the worksites feature hands its picker over. */
+/** The fleet: a machine is edited and planned on its own page. */
 export default function Page() {
-  return <EquipmentListPage WorksitePicker={WorksiteSelect} />;
+  return <EquipmentListPage />;
 }

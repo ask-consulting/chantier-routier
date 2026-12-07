@@ -10,8 +10,12 @@ import {
 import { apiClient } from '@/shared/api/http-client';
 import { CATALOG } from '@/test/equipment-catalog';
 import { renderWithProviders } from '@/test/render';
+import { EquipmentDetailPage } from './equipment-detail-page';
 import { EquipmentListPage } from './equipment-list-page';
 import { EquipmentList } from './equipment-table';
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
 let granted = new Set<Permission>(Object.values(Permission));
 vi.mock('@/features/auth', () => ({
@@ -184,6 +188,16 @@ describe('EquipmentListPage', () => {
     expect(await screen.findByText(/Base injoignable/)).toBeTruthy();
   });
 
+  it('opens a machine’s own page to edit it or plan it — no more drawer for either', async () => {
+    push.mockReset();
+    renderWithProviders(<EquipmentListPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Modifier Compacteur HAMM HD12/ }))[0]!);
+    expect(push).toHaveBeenLastCalledWith('/settings/equipment/eq-1');
+    fireEvent.click(screen.getAllByRole('button', { name: /Planning de Compacteur HAMM HD12|Planning/ })[0]!);
+    expect(push).toHaveBeenCalledTimes(2);
+    expect([...document.querySelectorAll('dialog')].every((dialog) => !dialog.open)).toBe(true);
+  });
+
   it('opens the create drawer', async () => {
     renderWithProviders(<EquipmentListPage />);
     await screen.findAllByText('Compacteur HAMM HD12');
@@ -191,5 +205,37 @@ describe('EquipmentListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Nouveau matériel' }));
 
     expect(await screen.findByText('Ajouter un matériel')).toBeTruthy();
+  });
+});
+
+describe('EquipmentDetailPage', () => {
+  it('shows the machine’s form and its planning on one page', async () => {
+    mock.reset();
+    mock.onGet('/equipment-catalog').reply(200, CATALOG);
+    mock.onGet('/equipment/eq-1').reply(200, roller);
+    mock.onGet(/\/equipment-assignments/).reply(200, { items: [], total: 0, page: 1, limit: 20 });
+    renderWithProviders(<EquipmentDetailPage id="eq-1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Compacteur HAMM HD12' })).toBeTruthy();
+    expect(await screen.findByDisplayValue('Compacteur HAMM HD12')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Affectations' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Matériel/ }).getAttribute('href')).toBe('/settings/equipment');
+  });
+
+  it('reads the machine without its form, without equipment:manage', async () => {
+    granted = new Set([Permission.EQUIPMENT_READ]);
+    mock.reset();
+    mock.onGet('/equipment-catalog').reply(200, CATALOG);
+    mock.onGet('/equipment/eq-1').reply(200, roller);
+    mock.onGet(/\/equipment-assignments/).reply(200, { items: [], total: 0, page: 1, limit: 20 });
+    renderWithProviders(<EquipmentDetailPage id="eq-1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Compacteur HAMM HD12' })).toBeTruthy();
+    expect(screen.queryByDisplayValue('Compacteur HAMM HD12')).toBeNull();
+  });
+
+  it('says a machine gone, rather than an error', async () => {
+    mock.reset();
+    mock.onGet('/equipment/eq-9').reply(404, { message: 'Not found' });
+    renderWithProviders(<EquipmentDetailPage id="eq-9" />);
+    expect(await screen.findByText(/n’existe plus/)).toBeTruthy();
   });
 });

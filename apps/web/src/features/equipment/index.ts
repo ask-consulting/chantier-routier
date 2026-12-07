@@ -4,9 +4,10 @@
  */
 
 export { EquipmentListPage } from './ui/equipment-list-page';
+export { EquipmentDetailPage } from './ui/equipment-detail-page';
 
 // For the route, which hands in the worksites feature's picker.
-export type { WorksitePicker, WorksitePickerProps } from './ui/assignments-drawer';
+export type { WorksitePicker, WorksitePickerProps } from './ui/equipment-planning';
 
 // For a worksite's page, handed over by the `/worksites/[id]` route.
 export { WorksiteEquipment } from './ui/worksite-equipment';

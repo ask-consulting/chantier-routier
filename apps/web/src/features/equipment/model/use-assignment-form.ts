@@ -92,7 +92,7 @@ export function useAssignmentForm(
 ) {
   const [values, setValues] = useState<AssignmentFormValues>(() => valuesOf(editing));
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({});
-  const [conflict, setConflict] = useState<IEquipmentAlreadyAssigned | null>(null);
+  const [conflict, setConflict] = useState<Overlap | null>(null);
   const [failed, setFailed] = useState(false);
   const create = useCreateAssignment();
   const update = useUpdateAssignment();
@@ -213,12 +213,26 @@ const KNOWN: Record<string, AssignmentFieldErrorKey> = {
 };
 
 /** The machine is elsewhere on one of the days: where, and when — worded by the client, never the server's sentence. */
-function alreadyAssigned(caught: unknown): IEquipmentAlreadyAssigned | null {
+/** The overlap as the API gives it — or, its days missing or not days, the overlap alone. */
+export type Overlap = IEquipmentAlreadyAssigned | { worksite: null; from: null; to: null };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (value: unknown): value is string => typeof value === 'string' && DAY.test(value);
+
+function alreadyAssigned(caught: unknown): Overlap | null {
   if (!(caught instanceof ApiError)) {
     return null;
   }
   const found = caught.fields?.find((field) => field.code === EQUIPMENT_ERRORS.alreadyAssigned);
-  return found?.params ? (found.params as unknown as IEquipmentAlreadyAssigned) : null;
+  if (!found) {
+    return null;
+  }
+  const { worksite, from, to } = found.params ?? {};
+  // Read, not trusted: days that are not days say the overlap without them, never « undefined ».
+  if (!isDay(from) || !isDay(to)) {
+    return { worksite: null, from: null, to: null };
+  }
+  return { worksite: typeof worksite === 'string' && worksite !== '' ? worksite : null, from, to };
 }
 
 function toFieldErrors(caught: unknown): FieldErrors {
