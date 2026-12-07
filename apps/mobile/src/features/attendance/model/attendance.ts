@@ -17,10 +17,10 @@ export function siteDay(now: Date = new Date()): string {
   }
 }
 
-/** « jeudi 3 décembre », for the top of the roll call. */
-export function dayLabel(date: string): string {
+/** « jeudi 3 décembre », for the top of the roll call — in the app's language. */
+export function dayLabel(date: string, locale: 'fr' | 'ar' = 'fr'): string {
   const [year, month, day] = date.split('-').map(Number);
-  return new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
     new Date(Date.UTC(year!, month! - 1, day!)),
   );
 }
@@ -32,29 +32,35 @@ export function presentCount(day: Pick<IAttendanceDay, 'entries'>): number {
 /** The same bounds as the API's: a reason is kept with the correction, never blank. */
 export const MAX_REASON = 200;
 
+/**
+ * Why a reason is refused, as a message key (said with `{ max: MAX_REASON }`):
+ * the screen says it in the app's language.
+ */
 export function reasonError(reason: string): string | null {
   if (reason.trim().length === 0) {
-    return 'Indiquez le motif de la correction.';
+    return 'attendance.errors.reasonRequired';
   }
   if (reason.length > MAX_REASON) {
-    return `Le motif tient en ${MAX_REASON} caractères au plus.`;
+    return 'attendance.errors.reasonTooLong';
   }
   return null;
 }
 
 const BY_CODE: Record<string, string> = {
-  'form.errors.attendanceInFuture': "Ce jour n'est pas encore arrivé : on ne pointe pas à l'avance.",
-  'form.errors.taskNotForWorker': "Cette tâche n'est plus celle de l'ouvrier ce jour-là.",
-  'form.errors.emptyRollCall': "Personne n'est prévu sur ce chantier ce jour-là.",
-  'form.errors.correctionReasonRequired': 'Indiquez le motif de la correction.',
+  'form.errors.attendanceInFuture': 'attendance.errors.inFuture',
+  'form.errors.taskNotForWorker': 'attendance.errors.taskNotForWorker',
+  'form.errors.emptyRollCall': 'attendance.errors.emptyRollCall',
+  'form.errors.correctionReasonRequired': 'attendance.errors.reasonRequired',
 };
 
-/** What a refused or failed roll-call request is, in words. Never the API's own message: it is not for the screen. */
+/**
+ * What a refused or failed roll-call request is, as a message key — never a
+ * sentence, so that a refusal kept in the queue is said in the language of
+ * the day it is read. Never the API's own message: it is not for the screen.
+ */
 export function attendanceError(error: unknown): string {
   if (error instanceof NetworkError) {
-    return error.timedOut
-      ? "Le serveur n'a pas répondu à temps : rien n'est enregistré, réessayez."
-      : "Pas de réseau : rien n'est enregistré, réessayez une fois connecté.";
+    return error.timedOut ? 'attendance.errors.timeout' : 'attendance.errors.offline';
   }
   if (error instanceof ApiError) {
     const code = error.fields?.map((field) => field.code).find((candidate) => candidate !== undefined && candidate in BY_CODE);
@@ -62,22 +68,22 @@ export function attendanceError(error: unknown): string {
       return BY_CODE[code]!;
     }
     if (error.status === 403) {
-      return "Ce pointage n'est pas modifiable depuis votre compte.";
+      return 'attendance.errors.notEditable';
     }
     if (error.status === 404) {
-      return "Ce chantier n'est plus dans vos chantiers.";
+      return 'attendance.errors.worksiteGone';
     }
   }
-  return "Le pointage n'a pas pu être enregistré.";
+  return 'attendance.errors.failed';
 }
 
-/** Why the worksites or the day could not be read. Nothing was written: only « try again ». */
+/** Why the worksites or the day could not be read, as a message key. Nothing was written: only « try again ». */
 export function readError(error: unknown): string {
   if (error instanceof NetworkError) {
-    return error.timedOut ? "Le serveur n'a pas répondu à temps." : "Pas de réseau : le pointage s'affichera une fois connecté.";
+    return error.timedOut ? 'attendance.read.timeout' : 'attendance.read.offline';
   }
   if (error instanceof ApiError && error.status === 404) {
-    return "Ce chantier n'est plus dans vos chantiers.";
+    return 'attendance.errors.worksiteGone';
   }
-  return "Le pointage n'a pas pu être chargé.";
+  return 'attendance.read.failed';
 }

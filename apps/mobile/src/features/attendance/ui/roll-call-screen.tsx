@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
+import { siteTime } from '@/features/journal/model/day';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
@@ -21,7 +22,8 @@ import { LikeYesterday } from './like-yesterday';
 type Entry = KeptDay['entries'][number];
 
 
-const clock = (at: number) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+/** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. Never in what is read aloud. */
+const isolated = (name: string) => `\u2068${name}\u2069`;
 
 /**
  * The roll call of the day: the worksite first — the last one chosen by this
@@ -81,7 +83,7 @@ function Chooser({ accountId }: { accountId: string }) {
   if (worksites.isPending) {
     return (
       <Screen>
-        <AppText variant="muted">Chargement de vos chantiers…</AppText>
+        <AppText variant="muted">{t('attendance.loadingWorksites')}</AppText>
       </Screen>
     );
   }
@@ -89,8 +91,8 @@ function Chooser({ accountId }: { accountId: string }) {
     return (
       <Screen>
         <Card style={styles.card}>
-          <AppText>{readError(worksites.error)}</AppText>
-          <Button onPress={() => void worksites.refetch()}>Réessayer</Button>
+          <AppText>{t(readError(worksites.error))}</AppText>
+          <Button onPress={() => void worksites.refetch()}>{t('attendance.retry')}</Button>
         </Card>
       </Screen>
     );
@@ -100,7 +102,7 @@ function Chooser({ accountId }: { accountId: string }) {
       <Screen>
         <Card style={styles.card}>
           <AppText variant="title">{t('attendance.title')}</AppText>
-          <AppText variant="muted">Aucun chantier en cours ou à venir ne vous est confié.</AppText>
+          <AppText variant="muted">{t('attendance.noWorksite')}</AppText>
         </Card>
       </Screen>
     );
@@ -109,7 +111,7 @@ function Chooser({ accountId }: { accountId: string }) {
   return (
     <Screen>
       {worksites.data.value.length > 1 ? (
-        <View style={styles.choices} accessibilityLabel="Chantier à pointer">
+        <View style={styles.choices} accessibilityLabel={t('attendance.worksiteToMark')}>
           {worksites.data.value.map((candidate) => (
             <Chip key={candidate.id} on={candidate.id === worksite?.id} label={candidate.name} onPress={() => choose(candidate.id)} />
           ))}
@@ -123,7 +125,7 @@ function Chooser({ accountId }: { accountId: string }) {
       ) : (
         <Card style={styles.card}>
           <AppText variant="title">{t('attendance.title')}</AppText>
-          <AppText variant="muted">Choisissez le chantier à pointer.</AppText>
+          <AppText variant="muted">{t('attendance.chooseWorksite')}</AppText>
         </Card>
       )}
     </Screen>
@@ -148,7 +150,7 @@ function Readable({ worksiteId, children }: { worksiteId: string; children: Reac
 }
 
 function RollCall({ accountId, worksite, date }: { accountId: string; worksite: KeptWorksite; date: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const colors = useColors();
   const online = useOnline();
   const day = useAttendanceDay(accountId, worksite.id, date);
@@ -164,13 +166,13 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const [correcting, setCorrecting] = useState<Entry | null>(null);
 
   if (day.isPending) {
-    return <AppText variant="muted">Chargement du pointage…</AppText>;
+    return <AppText variant="muted">{t('attendance.loadingDay')}</AppText>;
   }
   if (day.isError) {
     return (
       <Card style={styles.card}>
-        <AppText>{readError(day.error)}</AppText>
-        <Button onPress={() => void day.refetch()}>Réessayer</Button>
+        <AppText>{t(readError(day.error))}</AppText>
+        <Button onPress={() => void day.refetch()}>{t('attendance.retry')}</Button>
         {/* The day unknown, yesterday kept: still a gesture, said as such. */}
         {canRecord ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={null} /> : null}
       </Card>
@@ -213,7 +215,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       await validate.mutateAsync();
       setConfirming(false);
     } catch (error) {
-      setDayError(attendanceError(error));
+      setDayError(t(attendanceError(error)));
     }
   };
 
@@ -222,7 +224,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       await correct.mutateAsync({ workerId: entry.workerId, body });
       return null;
     } catch (error) {
-      return attendanceError(error);
+      return t(attendanceError(error));
     }
   };
 
@@ -232,14 +234,14 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         <View style={{ flex: 1 }}>
           <AppText variant="title">{t('attendance.title')}</AppText>
           <AppText variant="muted">
-            {worksite.name} · {dayLabel(date)}
+            {isolated(worksite.name)} · {dayLabel(date, locale)}
           </AppText>
         </View>
         <View style={{ alignItems: 'flex-end' }} accessibilityLiveRegion="polite">
           <AppText style={{ fontSize: text.xxl, fontWeight: '700', color: colors.success }}>
             {present} / {roll.entries.length}
           </AppText>
-          <AppText variant="small">présents</AppText>
+          <AppText variant="small">{t('attendance.presentUnder')}</AppText>
         </View>
       </View>
 
@@ -248,9 +250,9 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
           <CloudOff size={18} color={colors.signalOnSubtle} />
           <AppText style={{ flex: 1, color: colors.signalOnSubtle }}>
             {[
-              online ? null : 'Hors réseau.',
-              keptAt === null ? null : `Liste lue à ${clock(keptAt)}.`,
-              waiting > 0 ? `${waiting} pointage${waiting > 1 ? 's' : ''} en attente d'envoi${online ? '' : ' : ils partiront au retour du réseau'}.` : null,
+              online ? null : t('attendance.offline'),
+              keptAt === null ? null : t('attendance.keptAt', { time: siteTime(new Date(keptAt).toISOString(), locale) }),
+              waiting > 0 ? t(online ? 'attendance.waiting' : 'attendance.waitingOffline', { count: waiting }) : null,
             ]
               .filter(Boolean)
               .join(' ')}
@@ -262,30 +264,27 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         <View style={[styles.notice, { backgroundColor: colors.successSubtle }]}>
           <Lock size={18} color={colors.successOnSubtle} />
           <AppText style={{ flex: 1, color: colors.successOnSubtle }}>
-            Pointage validé.{' '}
-            {!canCorrect
-              ? 'Seul un chef de chantier ou un administrateur peut le corriger.'
-              : online
-                ? 'Touchez une personne pour corriger, avec un motif.'
-                : 'La correction se fait en ligne.'}
+            {t('attendance.validated')}{' '}
+            {t(!canCorrect ? 'attendance.correctOnlyForeman' : online ? 'attendance.correctByTap' : 'attendance.correctOnline')}
           </AppText>
         </View>
       ) : null}
 
-      {roll.entries.length === 0 ? <AppText variant="muted">Personne n&apos;est prévu sur ce chantier aujourd&apos;hui.</AppText> : null}
+      {roll.entries.length === 0 ? <AppText variant="muted">{t('attendance.nobody')}</AppText> : null}
 
       {!locked && canRecord && roll.entries.length > 0 ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={roll} /> : null}
 
       {!locked && canRecord && roll.entries.length > 0 ? (
         <Button onPress={everybody} disabled={present === roll.entries.length}>
-          Tous présents
+          {t('attendance.everybody')}
         </Button>
       ) : null}
 
       {roll.entries.map((entry) => {
         const here = shown(entry);
         const inQueue = queued(entry);
-        const state = here === true ? 'présent' : here === false ? 'absent' : 'pas encore pointé';
+        const said = here === true ? 'present' : here === false ? 'absent' : 'untapped';
+        const state = t(`attendance.state.${said}`);
         const editable = locked ? canCorrect && online : canRecord;
         const sending = inQueue !== undefined && inQueue.refused === undefined;
         const taskId = (sending ? inQueue.taskId : undefined) ?? entry.taskId;
@@ -295,7 +294,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <Pressable
               accessibilityRole={editable ? 'button' : undefined}
-              accessibilityLabel={`${entry.workerName}, ${state}${sending ? ', en attente d’envoi' : ''}`}
+              accessibilityLabel={`${entry.workerName}, ${state}${sending ? `, ${t('attendance.sending')}` : ''}`}
               accessibilityState={{ selected: here === true, disabled: !editable, busy: sending }}
               disabled={!editable}
               onPress={() => tap(entry)}
@@ -313,7 +312,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               <View style={{ flex: 1 }}>
                 <AppText style={{ fontWeight: '700' }}>{entry.workerName}</AppText>
                 <AppText variant="muted">
-                  {[entry.qualification, here === true ? task?.label : null, sending ? 'en attente d’envoi' : null].filter(Boolean).join(' · ') || ' '}
+                  {[entry.qualification, here === true && task ? isolated(task.label) : null, sending ? t('attendance.sending') : null].filter(Boolean).join(' · ') || ' '}
                 </AppText>
               </View>
               <View
@@ -326,14 +325,14 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
                   variant="muted"
                   style={{ fontWeight: '700', color: here === true ? colors.fgOnAccent : here === false ? colors.dangerOnSubtle : colors.fgMuted }}
                 >
-                  {here === true ? 'Présent' : here === false ? 'Absent' : 'À pointer'}
+                  {t(`attendance.pill.${said}`)}
                 </AppText>
               </View>
             </Pressable>
             {/* The worker's month: opened beside the row, so that it never records anything. */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Fiche de ${entry.workerName}`}
+              accessibilityLabel={t('attendance.sheetOf', { name: entry.workerName })}
               hitSlop={8}
               onPress={() => router.push({ pathname: '/team/[id]', params: { id: entry.workerId, worksite: worksite.id } })}
               style={styles.sheet}
@@ -343,7 +342,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
             </View>
             {/* Several tasks that day: the foreman says which one the day is costed on. */}
             {here === true && !locked && canRecord && entry.tasks.length > 1 ? (
-              <View style={styles.choices} accessibilityLabel={`Tâche de ${entry.workerName}`}>
+              <View style={styles.choices} accessibilityLabel={t('attendance.taskOf', { name: entry.workerName })}>
                 {entry.tasks.map((candidate) => (
                   <Chip key={candidate.id} on={candidate.id === taskId} label={candidate.label} onPress={() => tap(entry, candidate.id)} />
                 ))}
@@ -351,7 +350,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
             ) : null}
             {inQueue?.refused ? (
               <View accessibilityLiveRegion="polite">
-                <AppText style={{ color: colors.danger }}>{inQueue.refused}</AppText>
+                <AppText style={{ color: colors.danger }}>{t(inQueue.refused)}</AppText>
               </View>
             ) : null}
           </View>
@@ -361,30 +360,26 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       {!locked && canManage && roll.entries.length > 0 ? (
         !online || waiting > 0 ? (
           <AppText variant="muted">
-            {!online
-              ? 'La validation se fait en ligne : elle verrouille le jour.'
-              : 'La validation attend que les pointages en attente soient envoyés.'}
+            {t(!online ? 'attendance.validateOnline' : 'attendance.validateWaits')}
           </AppText>
         ) : confirming ? (
           <View style={[styles.confirm, { borderColor: colors.borderStrong }]}>
             <AppText>
-              {untapped > 0
-                ? `${untapped} personne${untapped > 1 ? 's' : ''} pas encore pointée${untapped > 1 ? 's' : ''} ${untapped > 1 ? 'seront marquées' : 'sera marquée'} absente${untapped > 1 ? 's' : ''}. `
-                : ''}
-              Une fois validé, le pointage ne se corrige plus qu&apos;avec un motif.
+              {untapped > 0 ? `${t('attendance.untappedBecomeAbsent', { count: untapped })} ` : ''}
+              {t('attendance.validateFinal')}
             </AppText>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               <Button style={{ flex: 1 }} onPress={() => setConfirming(false)} disabled={validate.isPending}>
-                Annuler
+                {t('attendance.cancel')}
               </Button>
               <Button variant="primary" style={{ flex: 1 }} onPress={() => void confirmValidation()} disabled={validate.isPending}>
-                Confirmer
+                {t('attendance.confirm')}
               </Button>
             </View>
           </View>
         ) : (
           <Button variant="primary" style={{ minHeight: 52 }} onPress={() => setConfirming(true)}>
-            Valider le pointage
+            {t('attendance.validate')}
           </Button>
         )
       ) : null}
@@ -393,7 +388,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         <View style={[styles.notice, { backgroundColor: colors.successSubtle }]}>
           <CircleCheck size={18} color={colors.successOnSubtle} />
           <AppText style={{ color: colors.successOnSubtle, fontWeight: '600' }}>
-            {present} présent{present > 1 ? 's' : ''} sur {roll.entries.length}.
+            {t('attendance.presentOf', { count: present, total: roll.entries.length })}
           </AppText>
         </View>
       ) : null}
@@ -423,6 +418,7 @@ function CorrectionDialog({
   onClose: () => void;
   onSend: (entry: Entry, body: IRecordAttendance) => Promise<string | null>;
 }) {
+  const { t } = useI18n();
   const colors = useColors();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -432,7 +428,7 @@ function CorrectionDialog({
   const submit = async () => {
     const refused = reasonError(reason);
     if (refused) {
-      setError(refused);
+      setError(t(refused, { max: MAX_REASON }));
       return;
     }
     setSending(true);
@@ -449,10 +445,8 @@ function CorrectionDialog({
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.scrim, { backgroundColor: colors.scrim }]}>
         <Card style={styles.card}>
-          <AppText variant="title">Corriger le pointage</AppText>
-          <AppText>
-            Marquer {entry.workerName} {target ? 'présent' : 'absent'}.
-          </AppText>
+          <AppText variant="title">{t('attendance.correction.title')}</AppText>
+          <AppText>{t(target ? 'attendance.correction.markPresent' : 'attendance.correction.markAbsent', { name: isolated(entry.workerName) })}</AppText>
           <TextInput
             value={reason}
             onChangeText={(value) => {
@@ -461,18 +455,18 @@ function CorrectionDialog({
             }}
             maxLength={MAX_REASON}
             multiline
-            placeholder="Motif (obligatoire)"
+            placeholder={t('attendance.correction.reasonPlaceholder')}
             placeholderTextColor={colors.fgSubtle}
-            accessibilityLabel="Motif de la correction"
+            accessibilityLabel={t('attendance.correction.reasonLabel')}
             style={[styles.input, { color: colors.fg, borderColor: colors.borderStrong }]}
           />
           {error ? <AppText style={{ color: colors.danger }}>{error}</AppText> : null}
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button style={{ flex: 1 }} onPress={onClose} disabled={sending}>
-              Annuler
+              {t('attendance.cancel')}
             </Button>
             <Button variant="primary" style={{ flex: 1 }} onPress={() => void submit()} disabled={sending}>
-              Corriger
+              {t('attendance.correction.send')}
             </Button>
           </View>
         </Card>
