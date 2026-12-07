@@ -717,7 +717,8 @@
     "progressByCheck": "Avancement donné par le contrôle sur le chantier : un contrôle accepté met la ligne à 100 %, un refus la remet à 0 %.",
     "checkAccepted": "Contrôle accepté",
     "checkRefused": "Contrôle refusé",
-    "checkBy": "par {name}, le {date}"
+    "checkBy": "par {name}, le {date}",
+    "progressChanged": "Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir."
   },
   "materials": {
     "title": "Matières",
