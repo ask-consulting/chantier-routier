@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ControlResult, Permission, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
@@ -137,6 +137,9 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   const update = useUpdateProgress();
   const [phaseIndex, setPhaseIndex] = useState(() => currentPhaseIndex(worksite));
   const [draft, setDraft] = useState<Record<string, number>>({});
+  // What was last sent for a line: released, then blurred, the same value goes once —
+  // sent twice from the same read, the second would be refused as changed by the first.
+  const sent = useRef<Record<string, number>>({});
 
   if (plan.isPending) {
     return <Skeleton className="h-40 w-full" />;
@@ -152,11 +155,31 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
     );
   }
   const phase: IWorksiteTask | undefined = phases[Math.min(phaseIndex, phases.length - 1)];
+  const forget = (lineId: string) => {
+    delete sent.current[lineId];
+    setDraft(({ [lineId]: _dropped, ...rest }) => rest);
+  };
   const save = (line: IWorksiteTask) => {
     const value = draft[line.id];
-    if (value !== undefined && value !== line.progress) {
-      update.mutate({ taskId: line.id, progress: value });
+    if (value === undefined || value === line.progress || sent.current[line.id] === value) {
+      return;
     }
+    sent.current[line.id] = value;
+    update.mutate(
+      { taskId: line.id, progress: value, previousProgress: line.progress },
+      {
+        // Read again by then: the line shows what the API holds.
+        onSuccess: () => forget(line.id),
+        onError: (error) => {
+          // Changed meanwhile by someone else: theirs is shown, read again — nothing of this one kept.
+          if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.progressChanged)) {
+            forget(line.id);
+          } else {
+            delete sent.current[line.id];
+          }
+        },
+      },
+    );
   };
 
   return (
@@ -179,6 +202,8 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
         <Alert tone="danger">
           {update.error instanceof ApiError && update.error.status === 404
             ? t('progressForbidden')
+            : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.progressChanged)
+              ? t('progressChanged')
             : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.controlByCheck)
               ? t('progressByCheck')
               : t('saveError')}

@@ -59,12 +59,18 @@ export const useAssignments = (worksiteId: string, enabled: boolean) =>
     enabled,
   });
 
+/**
+ * A line's progress, with the one read before (`previousProgress`): changed
+ * since by someone else, the API refuses it (409 `progressChanged`) rather than
+ * write over theirs. Whatever the answer, the worksite and its plan are read
+ * again — saved, to show the sums; refused, to start from what is there.
+ */
 export function useUpdateProgress() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ taskId, progress }: { taskId: string; progress: number }) =>
-      updateTaskProgress(taskId, progress),
-    onSuccess: () =>
+    mutationFn: ({ taskId, progress, previousProgress }: { taskId: string; progress: number; previousProgress: number }) =>
+      updateTaskProgress(taskId, { progress, previousProgress }),
+    onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ROOT }),
         queryClient.invalidateQueries({ queryKey: PLANNING }),

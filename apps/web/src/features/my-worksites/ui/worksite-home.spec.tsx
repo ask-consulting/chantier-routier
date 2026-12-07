@@ -144,11 +144,38 @@ describe("WorksiteHome", () => {
     const slider = await screen.findByLabelText("Mise en œuvre");
     fireEvent.change(slider, { target: { value: "80" } });
     fireEvent.keyUp(slider);
+    // Released, then left: the same value, from the same read, goes once.
+    fireEvent.pointerUp(slider);
+    fireEvent.blur(slider);
 
     await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    // With the progress read: changed since by someone else, the API refuses it.
     expect(JSON.parse(mock.history.patch[0]?.data as string)).toEqual({
       progress: 80,
+      previousProgress: 40,
     });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mock.history.patch).toHaveLength(1);
+  });
+
+  it("says a progress changed meanwhile (409 progressChanged), and shows the one read again", async () => {
+    let reads = 0;
+    mock.onGet(`/worksites/${ID}/plan`).reply(() => {
+      reads += 1;
+      return [200, reads === 1 ? plan : structuredClone(plan)];
+    });
+    mock.onPatch("/worksite-tasks/s2/progress").reply(409, { statusCode: 409, message: "x", errors: [{ field: "previousProgress", code: "planning.errors.progressChanged", message: "x" }] });
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    const slider = (await screen.findByLabelText("Mise en œuvre")) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: "80" } });
+    fireEvent.keyUp(slider);
+
+    expect(await screen.findByText(/a changé entre-temps/)).toBeTruthy();
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    // Nothing of the refused draft kept: the line shows what was read.
+    await waitFor(() => expect(slider.value).toBe("40"));
   });
 
   it("leaves a control to its check — no progress by hand — and says its last check", async () => {
