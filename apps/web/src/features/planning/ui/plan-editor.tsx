@@ -9,7 +9,7 @@ import { useAddWorksiteTask, useUpdateWorksiteTask, useWorksitePlan } from '../a
 import { editErrorKey } from '../model/plan-edit';
 
 /** A name inside a sentence: isolated, so a Latin label keeps its place in an Arabic one. */
-const isolated = (label: string) => `⁨${label}⁩`;
+const isolated = (label: string) => `\u2068${label}\u2069`;
 
 /** What is added under a line of this level; a subtask has nothing under it. */
 const CHILD_OF: Partial<Record<PlanNodeLevel, 'task' | 'subtask'>> = {
