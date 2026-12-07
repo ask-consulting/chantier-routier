@@ -1,0 +1,135 @@
+# 26 — Le fil d'activité du chantier
+
+Note de conception, **sans code**. **Validée sur le principe par le tech lead le 7 décembre 2026** : la table d'événements, un seul port d'écriture. **Le PO a tranché le même jour** : toute l'équipe voit tout le fil, avec le masquage du §1. Demande du PO, relayée par le tech lead le 7 décembre 2026 : **le fil d'activité devient la page d'accueil**, filtré par le chantier courant. Il n'y a pas d'API de publications : **le fil montre les événements réels** du chantier. Le front donne son avis ; le code vient après l'API des consommations.
+
+## 1. La règle
+
+**Décision du PO (7 décembre 2026) : toute l'équipe voit tout le fil.** Toute personne qui a `worksite:read` sur le chantier voit l'activité de tous, sans filtre par sorte. C'est une seule vérification, celle de la route, et il n'y a plus de calcul des sortes lisibles.
+
+**Ce qui reste masqué malgré tout, pour tout le monde :**
+
+- **Aucun montant**, pour personne. Les montants restent sur le tableau de bord des coûts (docs/20), sous `budget:read`. Le port d'écriture refuse un `params` qui en contient (`moneyKeysIn`).
+- **Rien de la paie** : ni taux, ni changement de taux, ni clôture de mois, ni avance (`expense.type = advance`), ni remboursement, ni correction ou validation de paie. Ces écritures n'appellent jamais `ActivityLog.record`, et un test le vérifie.
+- **Aucun texte libre** : ni le motif d'une correction de pointage, ni le motif d'une réouverture, ni le texte d'une note au journal. Un texte libre lu par toute l'équipe pourrait dire le type d'une absence ou un montant de paie (relecture du front). Le motif reste dans l'historique de sa source (correction du pointage, historique de la tâche, journal), sous les droits de cette source.
+- **Jamais le type d'une absence** (congé payé, sans solde, non justifiée, docs/21) : le fil dit seulement « absent », et les compteurs du pointage disent « N absents ».
+- **Les tiers extérieurs** (maître d'ouvrage, bureau de contrôle : un accès marqué extérieur) ne voient que **l'avancement et le planning** : les sortes `task.done`, `task.reopened`, `quantity.recorded`, `control.checked` et `plan.edited`. Cette liste est fixe dans le contrat (`ACTIVITY_OUTSIDE_KINDS`) ; elle ne dépend pas de leurs droits. Ranger `control.checked` dans l'avancement est **provisoire** : un contrôle dit où en est une ligne, pas ce qu'elle coûte.
+
+## 2. Les sources
+
+Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieurs » dit ce qu'un tiers extérieur en voit.
+
+| Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
+| --- | --- | --- | --- |
+| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
+| `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », **sans le motif**, jamais le type d'absence ni le taux | non | oui |
+| `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
+| `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | oui | oui (`entered_by_id`) |
+| `control.checked` | « Essai de plaque : accepté », avec le nombre de photos | oui (provisoire) | oui |
+| `expense.recorded` / `expense.cancelled` | « Dépense : Carburant, sur Terrassement » (catégorie et libellé, **sans montant** ; jamais une avance) | non | oui |
+| `consumption.recorded` | « 12 t de grave sur Couche de base » | non | oui, avec la future table |
+| `equipment.assigned` / `equipment.released` | « Pelle CAT 320 affectée du 8 au 20 déc. » | non | **non** : pas d'auteur sur `equipment_assignments` |
+| `plan.edited` | « Ligne ajoutée : Caniveaux », renommée, supprimée, dates déplacées | oui | **non** : les éditions (docs/22) ne gardent pas d'historique |
+| `delivery.received` | « Livraison reçue : 30 t de grave (BC 2026-0042) », sans prix | non | oui (`received_by_id`) |
+| `journal.noted` | « Note au journal du 7 déc. », **sans son texte** (qui l'ouvre la lit sous `journal:read`) | non | oui |
+
+Les journées non validées n'apparaissent pas : le fil dit ce qui est **acté**, pas les saisies en cours.
+
+## 3. La lecture : une table d'événements, alimentée à l'écriture
+
+Les deux façons possibles :
+
+- **A. Une union de requêtes**, une par source, fusionnées et triées à la lecture.
+- **B. Une table `activity_events`**, écrite dans la **même transaction** que la donnée source.
+
+**Je recommande B**, pour trois raisons :
+
+1. **A ne peut pas montrer quatre sources sur onze.** L'avancement, le planning et les affectations sont modifiés sur place, sans trace : il n'y a rien à relire. Il faudrait de toute façon leur ajouter un historique, c'est-à-dire déjà une table d'événements, mais une par source.
+2. **La pagination.** Un curseur stable sur l'union de onze requêtes, chacune avec ses droits, demande de relire chaque source à chaque page, puis de fusionner. B, c'est une seule requête indexée : `WHERE worksite_id = $1 AND kind = ANY($sortes_lisibles) AND (occurred_at, id) < $curseur ORDER BY occurred_at DESC, id DESC LIMIT $n`.
+3. **Le texte est figé au moment de l'événement**, comme les libellés d'auteur ailleurs (`*_by_label`). Une tâche renommée plus tard ne réécrit pas ce qui s'est passé.
+
+Ce que coûte B, et comment on le tient :
+
+- **Chaque écriture concernée ajoute une ligne**, dans sa transaction : environ onze points d'écriture, qui passent tous par **un seul port**, `ActivityLog.record(tx, event)` (`src/app/shared/activity/`). Chaque module l'appelle avec la transaction de son écriture. Un `prisma.activityEvent.create` ailleurs que dans son adaptateur est interdit, et une règle ESLint `no-restricted-syntax` le refuse. Le port vérifie que `params` ne contient aucun montant (`moneyKeysIn`) avant d'écrire.
+- **Un test d'intégration par sorte** vérifie que l'écriture produit son événement. **Un test de catalogue** s'appuie sur le port : il espionne `ActivityLog.record` pendant le parcours de chaque écriture et vérifie que chaque `kind` du contrat a été écrit au moins une fois, avec des `params` sans montant.
+- **La table démarre vide.** Une reprise unique, dans la migration, remplit le passé des sources datées et signées : dépenses, livraisons, journal, contrôles, quantités, pointages validés. Les quatre sources sans trace commencent au déploiement. C'est dit dans le fil (« L'activité est suivie depuis le 10 décembre »), par `trackedSince`.
+- **Une table figée**, comme les remboursements : un déclencheur refuse UPDATE et DELETE, sauf la purge de la démo. Une annulation est un nouvel événement, jamais une ligne réécrite.
+- **Colonnes** :
+  - `id`, `organization_id`, `worksite_id` ;
+  - `kind`, `occurred_at`, puis `actor_id` et `actor_label`, nullables ;
+  - `task_id` et `task_label`, nullables ;
+  - `subject_id`, l'identifiant de la donnée source, pour un lien ;
+  - `params jsonb`, ce que le client met en mots. **Jamais de montant** : un test de catalogue passe `moneyKeysIn` sur chaque `kind`.
+  - Index sur `(worksite_id, occurred_at DESC, id DESC)`. Clé étrangère composite `(worksite_id, organization_id)`.
+
+## 4. La route et le contrat
+
+`GET /worksites/:id/activity?cursor=&limit=` sous `worksite:read`, avec la garde habituelle : 404 pour un chantier hors de portée ou d'une autre entreprise.
+
+- **Du plus récent au plus ancien.** `limit` vaut 20 par défaut, 50 au plus, sinon 400 `invalid`.
+- **Le curseur est opaque** (`occurred_at` et `id`, encodés) ; `nextCursor` vaut `null` à la fin. Un curseur illisible donne 400 `invalid`.
+- **`subjectId`**, le lien vers la source, est donné seulement à qui peut l'ouvrir : `ACTIVITY_OPEN[kind]` sur le chantier (par exemple `expense:read` pour une dépense, `journal:read` pour une note). Sans ce droit, l'évènement reste visible, sans lien. C'est le seul calcul par lecteur, et il ne retire jamais un évènement.
+- **Une seule vérification** : `worksite:read` sur le chantier. Pour un accès extérieur, la requête prend `kind = ANY(ACTIVITY_OUTSIDE_KINDS)` ; sinon, toutes les sortes. Rien n'est filtré après coup : une page n'est jamais trouée.
+
+Dans shared (`activity.interface.ts`) :
+
+```ts
+export const ACTIVITY_KINDS = ['timesheet.validated', 'timesheet.corrected', 'task.done', 'task.reopened', /* … §2 */] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+
+/** The permission that opens each kind's source (the expense, the journal, the day…): `subjectId` is sent only with it. */
+export const ACTIVITY_OPEN: Record<ActivityKind, Permission>;
+
+/** Ce qu'un tiers extérieur voit : l'avancement et le planning (§1). */
+export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[];
+
+export interface IActivityItem {
+  id: string;
+  kind: ActivityKind;
+  /** ISO instant; the client shows it on the site's clock. */
+  occurredAt: string;
+  /** Null for what nobody signed (a reprise, a trigger). */
+  actor: { id: string | null; label: string } | null;
+  task: { id: string; label: string } | null;
+  /** The source, to open it: `null` unless the reader holds `ACTIVITY_OPEN[kind]` on the worksite, and the source still exists. */
+  subjectId: string | null;
+  /**
+   * What the client words `activity.<kind>` with, raw: days as `YYYY-MM-DD`,
+   * quantities as numbers, units as their codes, names as written. The client
+   * formats them (fr, ar, its clock). Never an amount, never a free text.
+   */
+  params: Readonly<Record<string, string | number | null>>;
+}
+
+export interface IActivityPage {
+  items: IActivityItem[];
+  nextCursor: string | null;
+  /** `YYYY-MM-DD`: the day the feed began for this worksite (the deployment, or its first reprise) — « suivie depuis le … ». */
+  trackedSince: string;
+}
+```
+
+Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle de `FieldError.params` (#384).
+
+## 5. Le résumé en tête du fil
+
+**Ce qui existe déjà**, sous `worksite:read` : `GET /my/worksites/:id` (`IMyWorksite`) donne l'avancement, l'avancement prévu à ce jour, le retard en jours, la santé (`ok`, `late`, `control`), les phases, les prochaines étapes et le nombre de membres. **C'est assez pour l'en-tête** : le front le compose sans nouvelle route.
+
+**Ce qui manque**, à ajouter plus tard sans casser `IMyWorksite` :
+
+- « **Aujourd'hui** » : présents pointés et jour validé ou non, sous `timesheet:read`. Les grandeurs (`gaps.unvalidatedDays`) le disent déjà en partie, sous `worksite:read`.
+- Les **alertes du planning** (retard, contrôle manquant ou refusé) : elles sont déjà dans `GET /worksites/:id/figures`, bloc `plan.alerts`. Le front peut en afficher le nombre.
+- **Le coût à date contre le budget** : seulement pour `budget:read`, depuis `GET /worksites/:id/finances`, dans une carte à part et jamais dans le fil. Le front ne l'appelle que si `grantedPermissions` contient `budget:read` sur le chantier.
+
+## 6. Découpage
+
+1. Contrat (shared) : `ACTIVITY_KINDS`, `ACTIVITY_OUTSIDE_KINDS`, `IActivityItem`, `IActivityPage`. Relu par le front et le mobile.
+2. API, première PR : la migration (table, déclencheur, reprise), le port `ActivityLog`, la route, et les écrivains des sources signées (pointage validé et corrigé, quantités, contrôles, dépenses, livraisons, journal).
+3. API, seconde PR : les sources sans trace (planning, affectations d'engins), la case « faite » une fois `task_completions` là (docs/27), et les consommations une fois leur table là.
+4. Web : la page d'accueil (en-tête et fil), puis le mobile.
+
+Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
+
+## 7. Questions ouvertes (décisions provisoires)
+
+1. **Le pointage** : un événement par jour validé (provisoire), ou aussi les saisies non validées ?
+2. **La rétention** : tout garder (provisoire). La table grossit d'environ une ligne par saisie actée.
