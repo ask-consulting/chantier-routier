@@ -4,6 +4,8 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  ProgressByCheckException,
+  ProgressChangedException,
   TaskProgressFromQuantitiesException,
   UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
@@ -30,7 +32,7 @@ const plans = {
   deleteAll: vi.fn(),
   findTaskShape: vi.fn(),
   updateDates: vi.fn(),
-  updateProgress: vi.fn(async (..._args: unknown[]) => true),
+  updateProgress: vi.fn(async (..._args: unknown[]): Promise<'done' | 'fromQuantities' | 'changed'> => 'done'),
 };
 const team = {
   listMembers: vi.fn(),
@@ -120,7 +122,7 @@ describe('entering progress', () => {
 
     await enter();
 
-    expect(plans.updateProgress).toHaveBeenCalledWith('t', 60);
+    expect(plans.updateProgress).toHaveBeenCalledWith('t', 60, undefined);
   });
 
   it('lets an admin enter it anywhere', async () => {
@@ -148,9 +150,25 @@ describe('entering progress', () => {
 
   it('refuses a line whose progress is its quantities’', async () => {
     plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws' });
-    plans.updateProgress.mockResolvedValueOnce(false);
+    plans.updateProgress.mockResolvedValueOnce('fromQuantities');
 
     await expect(enter()).rejects.toBeInstanceOf(TaskProgressFromQuantitiesException);
+  });
+
+  it('refuses a control line before writing: its progress is its checks’ — 400 controlByCheck', async () => {
+    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws', isControl: true });
+    plans.updateProgress.mockClear();
+
+    await expect(enter()).rejects.toBeInstanceOf(ProgressByCheckException);
+    expect(plans.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('writes on the value read, and says 409 when it changed meanwhile', async () => {
+    plans.findTaskShape.mockResolvedValue({ hasChildren: false, worksiteId: 'ws', isControl: false });
+    plans.updateProgress.mockResolvedValueOnce('changed');
+
+    await expect(update.execute(new UpdateTaskProgressCommand(FOREMAN, 't', 60, 40))).rejects.toBeInstanceOf(ProgressChangedException);
+    expect(plans.updateProgress).toHaveBeenLastCalledWith('t', 60, 40);
   });
 });
 

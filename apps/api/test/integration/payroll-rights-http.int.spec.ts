@@ -134,6 +134,19 @@ describe('the rates are the pay’s, through HTTP', () => {
     expect((await get(c.pay.token, `/workers/${zied.id}/rate-history`)).statusCode).toBe(200);
   });
 
+  it('never shows another company’s workers in the rates — either way', async () => {
+    const mine = await aCompany();
+    const theirs = await aCompany();
+    const ours = await mine.worker('Zied', 18_500n);
+    const other = await theirs.worker('Autre', 30_000n);
+    const read = async (c: Awaited<ReturnType<typeof aCompany>>) => ((await get(c.pay.token, '/payroll/rates')).json() as IWorkerRate[]).map((rate) => rate.workerId);
+
+    expect(await read(mine)).toEqual([ours.id]);
+    expect(await read(theirs)).toEqual([other.id]);
+    // Nor its history, by its id: another company's worker is nobody here.
+    expect((await get(mine.pay.token, `/workers/${other.id}/rate-history`)).statusCode).toBe(404);
+  });
+
   it('never puts the rate on the worker’s record, whoever reads it', async () => {
     const c = await aCompany();
     const zied = await c.worker('Zied', 18_500n);

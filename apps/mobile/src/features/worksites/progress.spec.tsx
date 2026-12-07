@@ -1,17 +1,24 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { resetMocks, router } from '@/test/mocks';
+import { files } from '@/test/file-system';
+import { picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { progressLines, stepped } from './model/progress';
+import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
+import { ControlQueueProvider } from './offline/control-queue-provider';
+import { keepChecks, readChecks } from './offline/control-storage';
 import { ProgressScreen } from './ui/progress-screen';
 import { WorksiteScreen } from './ui/worksite-screen';
 
+jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -73,7 +80,7 @@ async function open(ui: React.ReactElement, permissions: Permission[] = FOREMAN,
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          {ui}
+          <ControlQueueProvider>{ui}</ControlQueueProvider>
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -98,7 +105,7 @@ describe('the progress of a worksite’s tasks', () => {
     await fireEvent.press(screen.getAllByText('+10 %')[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 60 %'));
     expect(await screen.findByText('Avancement enregistré.')).toBeTruthy();
-    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60 } }]);
+    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60, previousProgress: 40 } }]);
     await waitFor(() => expect(plans()).toHaveLength(2));
     expect(screen.queryByText(/^Enregistrer/)).toBeNull();
   });
@@ -115,7 +122,7 @@ describe('the progress of a worksite’s tasks', () => {
 
     await fireEvent.press(screen.getByText('Terminée'));
     await fireEvent.press(screen.getByText('Enregistrer 100 %'));
-    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100 } }]));
+    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100, previousProgress: 40 } }]));
   });
 
   it('never offers to enter a line whose progress comes from its quantities, nor a control — its result sets it', async () => {
@@ -136,6 +143,29 @@ describe('the progress of a worksite’s tasks', () => {
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     expect(await screen.findByText('Cette tâche prend son avancement des quantités du métré : rien n’a été changé.')).toBeTruthy();
     await waitFor(() => expect(plans()).toHaveLength(2));
+  });
+
+  it('writes nothing over a value changed elsewhere since it was read — says so, and shows the value now', async () => {
+    const now = { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 70 }), ...PLAN.tasks[0]!.children.slice(1)] }] };
+    api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, now);
+    api.onPatch(progressOf('base')).reply(409, { message: 'x', errors: [{ field: 'previousProgress', code: 'planning.errors.progressChanged', message: 'x' }] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 50 %'));
+    expect(await screen.findByText('Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.')).toBeTruthy();
+    // Sent with the value it was read at, and read again: the line starts from the value now.
+    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 50, previousProgress: 40 } }]);
+    expect(await screen.findByText('70 %')).toBeTruthy();
+    expect(screen.queryByText(/^Enregistrer/)).toBeNull();
+  });
+
+  it('says so when the line became a control since it was read — its checks set it now', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPatch(progressOf('base')).reply(400, { message: 'x', errors: [{ field: 'progress', code: 'planning.errors.controlByCheck', message: 'x' }] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 50 %'));
+    expect(await screen.findByText('L’avancement d’un contrôle suit son résultat : rien n’a été changé.')).toBeTruthy();
   });
 
   it('asks nothing of one who does not record progress there, and nothing offline', async () => {
@@ -186,3 +216,208 @@ describe('the progress rules', () => {
     expect(stepped(5, -10)).toBe(0);
   });
 });
+
+describe('a control, checked on the site', () => {
+  const CONTROL_PLAN: IWorksitePlan = {
+    tasks: [
+      task('plaque', 'Essai de plaque', { isControl: true, lastCheck: null }),
+      task('compactage', 'Contrôle de compactage', {
+        isControl: true,
+        lastCheck: { result: ControlResult.REFUSED, checkedAt: '2026-12-05T09:30:00.000Z', checkedByLabel: 'Karim T.', comment: 'Densité insuffisante au PK 12.', photoCount: 2, clockAdjusted: false },
+      }),
+    ],
+  };
+  const CHECK_URL = /\/worksite-tasks\/plaque\/control-checks$/;
+  const FILES_URL = /\/worksites\/rn7\/files$/;
+  const checks = () => api.history.post.filter((call) => CHECK_URL.test(call.url ?? '')).map((call) => JSON.parse(call.data));
+  const uploads = () => api.history.post.filter((call) => FILES_URL.test(call.url ?? ''));
+  const photo = async () => {
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByLabelText('Photo 1');
+  };
+  const begin = async () => {
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('Valider le contrôle'))[0]!);
+  };
+  beforeEach(() => {
+    mockKeys = 0;
+    files.clear();
+  });
+
+  it('shows the latest check of each control line, or that none was made', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await open(<ProgressScreen worksiteId="rn7" />);
+    expect(await screen.findByText('Pas encore contrôlé.')).toBeTruthy();
+    expect(screen.getByText('Refusé le samedi 5 décembre 2026 à 10:30 par Karim T.')).toBeTruthy();
+    expect(screen.getByText('Densité insuffisante au PK 12.')).toBeTruthy();
+    expect(screen.getByText('2 photos')).toBeTruthy();
+  });
+
+  /** The queue waits `retryDelay` after a failure: the clock moved on, the network back. */
+  const later = async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps a check with its photo on the phone — never without one — sends it, and reads the plan again', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    expect(screen.getByText('Au moins une photo : c’est la preuve du contrôle.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(checks()).toEqual([]);
+
+    await photo();
+    // The camera's original, with its EXIF, is gone once prepared.
+    expect(files.has('file:///camera/a.jpg')).toBe(false);
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Contrôle gardé sur le téléphone : il part dès que possible.')).toBeTruthy();
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    expect(checks()[0]).toEqual({ result: 'accepted', comment: null, photoFileIds: ['11111111-1111-4111-8111-111111111111'], checkedAt: expect.stringMatching(/Z$/), clientId: expect.any(String) });
+    expect((uploads()[0]!.data as FormData).get('kind')).toBe('control_photo');
+    await waitFor(() => expect(plans()).toHaveLength(2));
+    // Sent: its photo leaves the phone too.
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('refuses only with a reason that says something', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Refusé'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await fireEvent.changeText(screen.getByLabelText('Commentaire'), ' … ');
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(checks()).toEqual([]);
+
+    await fireEvent.changeText(screen.getByLabelText('Commentaire'), ' Joint fissuré. ');
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    expect(checks()[0]).toMatchObject({ result: 'refused', comment: 'Joint fissuré.' });
+  });
+
+  it('keeps a check made offline, says it waits, and sends it once online', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    // Offline, the plan read stays: the check is still made — the progress waits for the network.
+    expect(screen.queryByText('+10 %')).toBeNull();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('1 contrôle pas encore envoyé')).toBeTruthy();
+    expect(checks()).toEqual([]);
+    expect(screen.getByText('Essai de plaque · Accepté')).toBeTruthy();
+    await act(async () => goOnline());
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
+  it('sends the same check under the same key after a server error, its photo not sent twice', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).replyOnce(500, {}).onPost(CHECK_URL).reply(200, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await later();
+    await waitFor(() => expect(checks()).toHaveLength(2));
+    // The very same check — its time, its words, its key: never another body under the same key.
+    expect(checks()[1]).toEqual(checks()[0]);
+    expect(uploads()).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
+  it('sends the photos again when the API no longer has them, and goes under a new key when its key was taken', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api
+      .onPost(CHECK_URL)
+      .replyOnce(400, { message: 'x', errors: [{ field: 'photoFileIds', code: 'controls.errors.photoGone', message: 'x' }] })
+      .onPost(CHECK_URL)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'controls.errors.clientIdTaken', message: 'x' }] })
+      .onPost(CHECK_URL)
+      .reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await later();
+    await waitFor(() => expect(checks()).toHaveLength(3));
+    expect(uploads()).toHaveLength(2);
+    const keys = checks().map((check) => check.clientId);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('holds a check whose photo left the phone — never sent without its proof — until the person gives it up', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.findByText('1 contrôle pas encore envoyé');
+    // iOS emptied its caches.
+    files.clear();
+    await act(async () => goOnline());
+    expect(await screen.findByText('Une photo a quitté le téléphone avant l’envoi : refaites le contrôle, la photo en est la preuve.')).toBeTruthy();
+    expect(checks()).toEqual([]);
+    expect(uploads()).toEqual([]);
+    await fireEvent.press(screen.getByText('Abandonner ce contrôle'));
+    expect(screen.queryByText(/pas encore envoyé/)).toBeNull();
+  });
+});
+
+describe('a check kept on the phone', () => {
+  const NOW = Date.UTC(2026, 11, 7, 9);
+  const kept = (more: Partial<QueuedCheck> = {}): QueuedCheck => ({
+    key: '00000000-0000-4000-8000-000000000101',
+    worksiteId: 'rn7',
+    taskId: 'plaque',
+    taskLabel: 'Essai de plaque',
+    result: ControlResult.ACCEPTED,
+    comment: null,
+    photos: [{ id: '00000000-0000-4000-8000-000000000201' }],
+    checkedAt: '2026-12-07T09:00:00.000Z',
+    queuedAt: NOW,
+    attempts: 0,
+    nextTryAt: NOW,
+    ...more,
+  });
+
+  it('is read back only as this app writes it — the route’s rules included', () => {
+    expect(isQueuedCheck(kept())).toBe(true);
+    expect(isQueuedCheck(kept({ result: ControlResult.REFUSED, comment: 'Joint fissuré.' }))).toBe(true);
+    expect(isQueuedCheck(kept({ result: ControlResult.REFUSED }))).toBe(false);
+    expect(isQueuedCheck(kept({ result: ControlResult.REFUSED, comment: ' … ' }))).toBe(false);
+    expect(isQueuedCheck(kept({ photos: [] }))).toBe(false);
+    expect(isQueuedCheck(kept({ checkedAt: 'hier' }))).toBe(false);
+    expect(isQueuedCheck(kept({ key: 'k-1' }))).toBe(false);
+    expect(isQueuedCheck(kept({ refused: 'Texte libre' }))).toBe(false);
+    expect(isQueuedCheck({ ...kept(), amount: 12 })).toBe(false);
+  });
+
+  it('goes past seven days, its photo with it, counted', async () => {
+    files.set('file:///caches/chantia-photos/u1/controls-00000000-0000-4000-8000-000000000201.jpg', { modificationTime: NOW });
+    await keepChecks('u1', [kept({ queuedAt: NOW - 8 * 86_400_000 })], NOW);
+    const read = await readChecks('u1', NOW);
+    expect(read.queue).toEqual([]);
+    expect(read.dropped).toBe(1);
+    expect([...files.keys()]).toEqual([]);
+  });
+});
+

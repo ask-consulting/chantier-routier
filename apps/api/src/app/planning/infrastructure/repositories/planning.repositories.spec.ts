@@ -90,9 +90,11 @@ describe('WorksitePlanRepository', () => {
     deleteMany: vi.fn(),
     updateMany: vi.fn(),
   };
+  const taskContractItem = { count: vi.fn() };
   const repository = new WorksitePlanRepository({
     worksite,
     worksiteTask,
+    taskContractItem,
     $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
   } as unknown as TenantPrismaClient);
   const line: NewTask = {
@@ -131,6 +133,18 @@ describe('WorksitePlanRepository', () => {
         plannedStart: null,
         plannedEnd: null,
         _count: { contractItems: 0 },
+        controlChecks: [],
+      },
+      {
+        id: 'c',
+        parentId: 'p',
+        level: 'task',
+        label: 'C',
+        isControl: true,
+        plannedStart: null,
+        plannedEnd: null,
+        _count: { contractItems: 0 },
+        controlChecks: [],
       },
       {
         id: 't',
@@ -141,18 +155,25 @@ describe('WorksitePlanRepository', () => {
         plannedStart: new Date('2026-02-01T00:00:00Z'),
         plannedEnd: new Date('2026-02-03T00:00:00Z'),
         _count: { contractItems: 2 },
+        controlChecks: [
+          { result: 'refused', checkedAt: new Date('2026-02-02T08:00:00Z'), checkedByLabel: 'Sami', comment: 'Plaque trop basse', clockAdjusted: true, _count: { photos: 3 } },
+        ],
       },
     ]);
 
     const [phase] = await repository.findTree('ws');
     expect(phase).toMatchObject({ progressFromQuantities: false });
 
-    expect(phase?.children[0]).toMatchObject({
+    expect(phase?.children[1]).toMatchObject({
       id: 't',
       plannedStart: '2026-02-01',
       plannedEnd: '2026-02-03',
       progressFromQuantities: true,
+      lastCheck: { result: 'refused', checkedAt: '2026-02-02T08:00:00.000Z', checkedByLabel: 'Sami', comment: 'Plaque trop basse', photoCount: 3, clockAdjusted: true },
     });
+    // A control never checked: null; a line that is no control: no field at all.
+    expect(phase?.children[0]?.lastCheck).toBeNull();
+    expect(phase).not.toHaveProperty('lastCheck');
   });
 
   it('writes the lines when the worksite has none', async () => {
@@ -237,6 +258,16 @@ describe('WorksitePlanRepository', () => {
 
   it('writes no entered progress on a line linked to contract items, in the same statement', async () => {
     worksiteTask.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(repository.updateProgress('t', 60)).resolves.toBe(false);
+    taskContractItem.count.mockResolvedValueOnce(2);
+    await expect(repository.updateProgress('t', 60)).resolves.toBe('fromQuantities');
+  });
+
+  it('writes on the value read only, and says when it is no longer the line’s', async () => {
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(repository.updateProgress('t', 60, 40)).resolves.toBe('done');
+    expect(worksiteTask.updateMany.mock.lastCall?.[0]).toEqual({ where: { id: 't', contractItems: { none: {} }, progress: 40 }, data: { progress: 60 } });
+    worksiteTask.updateMany.mockResolvedValueOnce({ count: 0 });
+    taskContractItem.count.mockResolvedValueOnce(0);
+    await expect(repository.updateProgress('t', 60, 40)).resolves.toBe('changed');
   });
 });

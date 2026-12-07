@@ -1,5 +1,6 @@
 import type {
   IAccessProfile,
+  IUpdateTaskProgress,
   IUpdateWorksiteMembers,
   IAssignTaskWorker,
   IEquipmentAssignment,
@@ -25,10 +26,11 @@ export function fetchPlan(worksiteId: string): Promise<IWorksitePlan> {
   return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`);
 }
 
-export function updateTaskProgress(taskId: string, progress: number): Promise<void> {
+/** With the progress read before the change: changed since by someone else, the API refuses it (409 `progressChanged`). */
+export function updateTaskProgress(taskId: string, update: IUpdateTaskProgress): Promise<void> {
   return apiFetch<void>(`/worksite-tasks/${taskId}/progress`, {
     method: 'PATCH',
-    data: { progress },
+    data: update,
   });
 }
 

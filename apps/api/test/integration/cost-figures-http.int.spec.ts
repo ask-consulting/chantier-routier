@@ -434,6 +434,15 @@ describe('the figures of a worksite, through HTTP', () => {
       expect(lines.find((line) => line.taskId === child.id)).toMatchObject({ budget: 30_000, budgetOnParent: false });
       // Each budget counted once at the worksite.
       expect(((await get(c.treasurer, c.first.id, 'finances')).json() as IWorksiteFinances).budget).toBe(100_000);
+
+      // Spread over the children, the parent's own is taken off: every post empty, at its version.
+      const empty = budget({}, 1);
+      expect((await put(c.admin, c.baseTaskId, empty)).statusCode).toBe(200);
+      const after = (await get(c.treasurer, c.first.id, 'finances/tasks')).json() as ITaskFinance[];
+      expect(after.find((line) => line.taskId === c.baseTaskId)).toMatchObject({ budget: 30_000, budgetOnParent: false });
+      expect(((await get(c.treasurer, c.first.id, 'finances')).json() as IWorksiteFinances).budget).toBe(30_000);
+      // At a version gone by: 409, as anywhere.
+      expect((await put(c.admin, c.baseTaskId, budget({}, 1))).statusCode).toBe(409);
     });
 
     it('wants every post, each whole and not negative', async () => {

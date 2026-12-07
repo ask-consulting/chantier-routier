@@ -296,6 +296,9 @@ describe('a worksite’s quantities, on the API', () => {
         { kind: FigureAlertKind.LATE, taskId: 't1', materialId: null, label: 'Couche de base' },
         { kind: FigureAlertKind.CONTROL_MISSING, taskId: 't2', materialId: null, label: null },
         { kind: FigureAlertKind.LATE, taskId: 'gone', materialId: null, label: null },
+        { kind: FigureAlertKind.CONTROL_REFUSED, taskId: 't2', materialId: null, label: 'Essai de plaque' },
+        // A kind from a newer API: left out, never said as « late ».
+        { kind: 'madeUp' as FigureAlertKind, taskId: 't1', materialId: null, label: 'Couche de base' },
       ],
     },
     materials: {
@@ -333,7 +336,8 @@ describe('a worksite’s quantities, on the API', () => {
   it('shows the plan against its dates and the materials against the needs — compared only in one unit, never an amount', async () => {
     api.onGet(`${BASE}${ONE}`).reply(200, RN7);
     api.onGet(`${BASE}${FIGURES_URL}`).reply(200, FULL);
-    await open(<WorksiteScreen id="rn7" />, [...FOREMAN, Permission.PLAN_READ, Permission.MATERIAL_READ]);
+    // The plan for whoever reads the worksite; the materials with purchase:read there (#280).
+    await open(<WorksiteScreen id="rn7" />, [...FOREMAN, Permission.PURCHASE_READ]);
     await fireEvent.press(await screen.findByText('Grandeurs'));
 
     expect(await screen.findByText('Rien ne manque.')).toBeTruthy();
@@ -345,6 +349,8 @@ describe('a worksite’s quantities, on the API', () => {
     expect(screen.getByText('Estimation fragile : l’avancement est encore faible.')).toBeTruthy();
     expect(screen.getByText('Couche de base : en retard')).toBeTruthy();
     expect(screen.getByText('Essai de plaque : contrôle pas fait')).toBeTruthy();
+    expect(screen.getByText('Essai de plaque : contrôle refusé')).toBeTruthy();
+    expect(screen.getAllByText('Couche de base : en retard')).toHaveLength(1);
     // A task gone from the plan read: its delay is still said, never hidden.
     expect(screen.getByText('Une tâche : en retard')).toBeTruthy();
     expect(screen.getAllByText(/en retard$/)).toHaveLength(2);
@@ -359,6 +365,18 @@ describe('a worksite’s quantities, on the API', () => {
     expect(screen.getByText('Unités différentes : pas comparé.')).toBeTruthy();
     expect(screen.getByText('Aucune tâche n’en a besoin.')).toBeTruthy();
     expect(screen.queryByText(/DT|د\.ت/)).toBeNull();
+  });
+
+  it('shows the plan to a foreman who does not see the purchases — and no materials, their block not served', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    const { materials: _absent, ...served } = FULL;
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, served);
+    await open(<WorksiteScreen id="rn7" />, FOREMAN);
+    await fireEvent.press(await screen.findByText('Grandeurs'));
+
+    expect(await screen.findByText('Avancement : 40 %')).toBeTruthy();
+    expect(screen.getByText('Essai de plaque : contrôle refusé')).toBeTruthy();
+    expect(screen.queryByText('Matériaux reçus')).toBeNull();
   });
 
   it('never says « more than needed » across two units, even if told so', async () => {

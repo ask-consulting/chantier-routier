@@ -14,6 +14,8 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   InvalidWorksiteMembersException,
   TaskProgressFromChildrenException,
+  ProgressByCheckException,
+  ProgressChangedException,
   TaskProgressFromQuantitiesException,
   UnknownAccessProfileException,
 } from '../domain/exceptions/worksite-plan.exceptions';
@@ -85,7 +87,7 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
     @Inject(WORKSITE_TEAM_PORT) private readonly team: WorksiteTeamPort,
   ) {}
 
-  async execute({ caller, id, progress }: UpdateTaskProgressCommand): Promise<void> {
+  async execute({ caller, id, progress, previousProgress }: UpdateTaskProgressCommand): Promise<void> {
     const shape = await this.plans.findTaskShape(id);
     const allowed = shape && grantAllows(caller.grant, Permission.PROGRESS_RECORD, shape.worksiteId);
     if (!shape || !allowed) {
@@ -94,8 +96,16 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
     if (shape.hasChildren) {
       throw new TaskProgressFromChildrenException();
     }
-    if (!(await this.plans.updateProgress(id, progress))) {
+    // A control line is closed by an accepted check, never by hand (docs/02 §6).
+    if (shape.isControl) {
+      throw new ProgressByCheckException();
+    }
+    const outcome = await this.plans.updateProgress(id, progress, previousProgress);
+    if (outcome === 'fromQuantities') {
       throw new TaskProgressFromQuantitiesException();
+    }
+    if (outcome === 'changed') {
+      throw new ProgressChangedException();
     }
   }
 }

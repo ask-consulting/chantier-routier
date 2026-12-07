@@ -1,7 +1,8 @@
-import { Permission } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, ControlResult, Permission } from '@chantia/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
@@ -11,6 +12,8 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
 import { fetchWorksitePlan, recordTaskProgress, worksiteKeys } from '../api';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
+import { useControlQueue } from '../offline/control-queue-provider';
+import { ControlForm } from './control-form';
 
 const STEP = 10;
 
@@ -43,25 +46,24 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  if (!online) {
+  // Offline, a plan already read stays: its controls can still be made, kept on the phone. Never read offline, nothing to show.
+  if (!online && !plan.data) {
     return (
       <Screen>
         <AppText variant="muted">{t('progress.offline')}</AppText>
+        <WaitingChecks worksiteId={worksiteId} />
       </Screen>
     );
   }
-  if (plan.isPending) {
-    return (
-      <Screen>
-        <AppText variant="muted">{t('progress.loading')}</AppText>
-      </Screen>
-    );
-  }
-  if (plan.isError) {
-    return (
+  if (!plan.data) {
+    return plan.isError ? (
       <Screen>
         <AppText variant="muted">{t('progress.failed')}</AppText>
         <Button onPress={() => void plan.refetch()}>{t('worksites.retry')}</Button>
+      </Screen>
+    ) : (
+      <Screen>
+        <AppText variant="muted">{t('progress.loading')}</AppText>
       </Screen>
     );
   }
@@ -76,17 +78,32 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   return (
     <Screen>
       {said && <AppText>{t(said)}</AppText>}
+      {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
+      <WaitingChecks worksiteId={worksiteId} />
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}`} line={line} onSettled={settled} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}`} worksiteId={worksiteId} line={line} online={online} onSettled={settled} onSaid={setSaid} />
       ))}
     </Screen>
   );
 }
 
-function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string) => void }) {
+function Line({
+  worksiteId,
+  line,
+  online,
+  onSettled,
+  onSaid,
+}: {
+  worksiteId: string;
+  line: ProgressLine;
+  online: boolean;
+  onSettled: (key: string) => void;
+  onSaid: (key: string) => void;
+}) {
   const { t } = useI18n();
+  const [checking, setChecking] = useState(false);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
   const [busy, setBusy] = useState(false);
@@ -95,7 +112,8 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
   async function save() {
     setBusy(true);
     try {
-      await recordTaskProgress(line.id, value);
+      // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
+      await recordTaskProgress(line.id, value, line.progress);
       onSettled('progress.saved');
     } catch (error) {
       onSettled(`progress.errors.${progressError(error)}`);
@@ -117,7 +135,7 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
         <AppText variant="small">{t('progress.fromCheck')}</AppText>
-      ) : (
+      ) : !online ? null : (
         <View style={styles.row}>
           <Button onPress={() => setValue(stepped(value, -STEP))} disabled={busy || value === 0}>
             {t('progress.less', { step: STEP })}
@@ -130,7 +148,25 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
           </Button>
         </View>
       )}
-      {changed && (
+      {line.isControl && <LastCheck line={line} />}
+      {line.isControl &&
+        (checking ? (
+          <ControlForm
+            worksiteId={worksiteId}
+            taskId={line.id}
+            taskLabel={line.label}
+            onSettled={(key, done) => {
+              if (done) {
+                setChecking(false);
+              }
+              // Kept, not yet sent: the queue reads the plan again once the API has it.
+              onSaid(key);
+            }}
+          />
+        ) : (
+          <Button onPress={() => setChecking(true)}>{t('controls.check')}</Button>
+        ))}
+      {changed && online && (
         <View style={styles.row}>
           <Button variant="primary" onPress={() => void save()} disabled={busy}>
             {t('progress.save', { value })}
@@ -141,6 +177,64 @@ function Line({ line, onSettled }: { line: ProgressLine; onSettled: (key: string
         </View>
       )}
     </Card>
+  );
+}
+
+/** This worksite's checks still on the phone: waiting to leave, held for a lost photo, or refused. */
+function WaitingChecks({ worksiteId }: { worksiteId: string }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const { checks, dropped, acknowledgeDropped, discard } = useControlQueue();
+  const here = checks.filter((check) => check.worksiteId === worksiteId);
+  if (here.length === 0 && dropped === 0) {
+    return null;
+  }
+  return (
+    <Card style={styles.card}>
+      {dropped > 0 && (
+        <>
+          <AppText>{t('controls.dropped', { count: dropped })}</AppText>
+          <Button onPress={acknowledgeDropped}>{t('controls.understood')}</Button>
+        </>
+      )}
+      {here.length > 0 && <AppText variant="title">{t('controls.waiting', { count: here.length })}</AppText>}
+      {here.map((check) => (
+        <View key={check.key} style={{ gap: 4 }}>
+          <AppText>
+            {check.taskLabel} · {CONTROL_RESULT_LABELS[check.result][locale]}
+          </AppText>
+          <AppText variant="small" style={check.refused || check.photoLost ? { color: colors.danger } : undefined}>
+            {t(check.refused ?? (check.photoLost ? 'controls.photoLost' : 'controls.keptCheck'))}
+          </AppText>
+          <Button onPress={() => discard(check.key)}>{t('controls.discard')}</Button>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/** The latest check of a control line, as the plan gives it: none yet, or who found what, when. */
+function LastCheck({ line }: { line: ProgressLine }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const check = line.lastCheck;
+  if (!check) {
+    return <AppText variant="small">{t('controls.none')}</AppText>;
+  }
+  const refused = check.result === ControlResult.REFUSED;
+  return (
+    <View style={{ gap: 2 }}>
+      <AppText style={refused ? { color: colors.danger, fontWeight: '600' } : { fontWeight: '600' }}>
+        {t('controls.last', {
+          result: CONTROL_RESULT_LABELS[check.result][locale],
+          day: formatDay(check.checkedAt.slice(0, 10), locale),
+          time: siteTime(check.checkedAt, locale),
+          name: check.checkedByLabel,
+        })}
+      </AppText>
+      {check.comment ? <AppText variant="small">{check.comment}</AppText> : null}
+      <AppText variant="small">{t('controls.photos', { count: check.photoCount })}</AppText>
+    </View>
   );
 }
 

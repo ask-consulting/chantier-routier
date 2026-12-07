@@ -1,4 +1,5 @@
-import type { IMyWorksite, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICreateControlCheck, IControlCheck, IMyWorksite, IStoredFile, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 
 /** By account: what one account read is never shown to the next. */
@@ -39,6 +40,22 @@ export async function fetchWorksitePlan(id: string): Promise<IWorksitePlan> {
 }
 
 /** A lowest line's progress, 0–100: `progress:record` on the worksite. Online only. */
-export async function recordTaskProgress(taskId: string, progress: number): Promise<void> {
-  await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, { progress });
+/** `previousProgress`: the value read — changed meanwhile by someone else, the API answers 409 `progressChanged`, nothing written. */
+export async function recordTaskProgress(taskId: string, progress: number, previousProgress: number): Promise<void> {
+  const body: IUpdateTaskProgress = { progress, previousProgress };
+  await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, body);
+}
+
+/** A photo of a check, sent to the worksite before the check that points at it — EXIF and GPS taken off by the API. */
+export async function uploadControlPhoto(worksiteId: string, photo: PreparedPhoto): Promise<string> {
+  const form = new FormData();
+  // The kind first: the API reads it before the file. A literal until the API names it (#274).
+  form.append('kind', 'control_photo');
+  form.append('file', { uri: photo.uri, name: photo.name, type: 'image/jpeg' } as unknown as Blob);
+  return (await apiClient.post<IStoredFile>(`/worksites/${encodeURIComponent(worksiteId)}/files`, form)).data.id;
+}
+
+/** Taken once per `clientId`: sent again after a lost answer, the same check comes back (200). */
+export async function recordControlCheck(taskId: string, check: ICreateControlCheck): Promise<IControlCheck> {
+  return (await apiClient.post<IControlCheck>(`/worksite-tasks/${encodeURIComponent(taskId)}/control-checks`, check)).data;
 }
