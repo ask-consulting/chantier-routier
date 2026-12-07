@@ -14,6 +14,7 @@ import {
   DeliveryIcon,
   DevicesIcon,
   EmailIcon,
+  ExpenseIcon,
   MaterialIcon,
   OrganizationIcon,
   PasswordIcon,
@@ -24,6 +25,7 @@ import {
 } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import { Can } from '@/features/auth';
+import { REIMBURSEMENTS_READY } from '@/features/reimbursements';
 
 interface Entry {
   href: string;
@@ -68,6 +70,8 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
       { href: '/settings/workers', key: 'workers', Icon: WorkerIcon, permission: Permission.WORKER_READ },
       // A company permission: budget:read on every worksite does not open it (docs/21).
       { href: '/settings/payroll', key: 'payroll', Icon: BudgetIcon, permission: Permission.PAYROLL_READ },
+      // What the company owes those who paid from their pocket: company-wide too (docs/21, step E).
+      ...(REIMBURSEMENTS_READY ? [{ href: '/settings/reimbursements', key: 'reimbursements', Icon: ExpenseIcon, permission: Permission.PAYROLL_READ }] : []),
       {
         href: '/settings/equipment',
         key: 'equipment',
