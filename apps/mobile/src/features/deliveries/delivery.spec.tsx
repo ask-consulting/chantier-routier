@@ -701,7 +701,8 @@ describe('DeliveryScreen, on the API', () => {
       .onGet(`${BASE}/deliveries/d2/note`)
       .replyOnce(500, {})
       .onGet(`${BASE}/deliveries/d2/note`)
-      .reply(200, { url: 'https://files.test/signed?x=2', expiresAt: '2026-12-05T10:05:00Z' });
+      .reply(() => new Promise((resolve) => (answer = resolve)));
+    let answer: (value: [number, object]) => void = () => undefined;
     await open();
     expect(await screen.findByText('Dernières réceptions')).toBeTruthy();
 
@@ -712,7 +713,14 @@ describe('DeliveryScreen, on the API', () => {
 
     await fireEvent.press(screen.getByText('Voir le bon'));
     expect(await screen.findByText('Le bon n’a pas pu être lu.', {}, { timeout: 5000 })).toBeTruthy();
+    const asked = () => api.history.get.filter((call) => call.url?.endsWith('/d2/note')).length;
+    const before = asked();
     await fireEvent.press(screen.getAllByText('Réessayer').at(-1)!);
+    await waitFor(() => expect(asked()).toBe(before + 1));
+    // On its way: said, and nothing to press twice.
+    expect(await screen.findByText('Lecture du bon…')).toBeTruthy();
+    expect(screen.queryByText('Le bon n’a pas pu être lu.')).toBeNull();
+    await act(async () => answer([200, { url: 'https://files.test/signed?x=2', expiresAt: '2026-12-05T10:05:00Z' }]));
     expect((await screen.findByLabelText('Photo du bon, BC-2026-0007')).props.source).toEqual({ uri: 'https://files.test/signed?x=2' });
   });
 
