@@ -32,8 +32,10 @@ export function DoneBox({ line, worksiteId, mode, busy }: { line: IWorksiteTask;
   const [asking, setAsking] = useState<'mark' | 'reopen' | null>(null);
   const [reason, setReason] = useState('');
   const [history, setHistory] = useState(false);
-  // One key per mark asked: sent again after a failure unanswered, the API takes it once.
-  const clientId = useRef<string | null>(null);
+  // One key per mark asked, with the event it was asked against: sent again after a failure
+  // unanswered, the API takes it once. Read again meanwhile on another event, the body would
+  // differ under the same key (409 `clientIdTaken`): a new key goes with it.
+  const key = useRef<{ clientId: string; basedOn: string | null } | null>(null);
   const name = (label: string | null) => isolate(label ?? t('takeover'));
 
   /** What a refusal says, in the reader's words: never one from the API. */
@@ -62,18 +64,21 @@ export function DoneBox({ line, worksiteId, mode, busy }: { line: IWorksiteTask;
   const final = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500;
 
   const confirmMark = () => {
-    clientId.current ??= crypto.randomUUID();
+    const basedOn = line.completionId ?? null;
+    if (key.current?.basedOn !== basedOn) {
+      key.current = { clientId: crypto.randomUUID(), basedOn };
+    }
     mark.mutate(
-      { taskId: line.id, clientId: clientId.current, basedOn: line.completionId ?? null },
+      { taskId: line.id, clientId: key.current.clientId, basedOn },
       {
         onSuccess: () => {
-          clientId.current = null;
+          key.current = null;
           setAsking(null);
           toast(t('marked', { task: isolate(line.label) }));
         },
         onError: (error) => {
           if (final(error)) {
-            clientId.current = null;
+            key.current = null;
             setAsking(null);
           }
         },

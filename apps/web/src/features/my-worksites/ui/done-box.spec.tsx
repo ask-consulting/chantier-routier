@@ -144,6 +144,23 @@ describe('the box « faite » (docs/27)', () => {
     expect(posted('/worksite-tasks/s1/done')[2].clientId).not.toBe(first.clientId);
   });
 
+  it('takes a new key when the plan read again names another event: never the same key with another body', async () => {
+    mock.onGet(PLAN_URL).replyOnce(200, plan()).onGet(PLAN_URL).reply(200, plan({ ...INSTALL, completionId: 'ev-9' }));
+    mock.onPost('/worksite-tasks/s1/done').replyOnce(503).onPost('/worksite-tasks/s1/done').reply(201);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Marquer faite : Installation' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Confirmer' }));
+    await waitFor(() => expect(posted('/worksite-tasks/s1/done')).toHaveLength(1));
+    // Read again after the failure: another event since.
+    await waitFor(() => expect((mock.history.get ?? []).filter((call) => call.url === PLAN_URL).length).toBeGreaterThan(1));
+    await within(dialog()).findByText('L’enregistrement a échoué. Réessayez.');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Confirmer' }));
+    await waitFor(() => expect(posted('/worksite-tasks/s1/done')).toHaveLength(2));
+    const [first, second] = posted('/worksite-tasks/s1/done');
+    expect(second.basedOn).toBe('ev-9');
+    expect(second.clientId).not.toBe(first.clientId);
+  });
+
   it('reopens with a reason for whoever holds progress:reopen — never a blank one', async () => {
     held.permissions.add(Permission.PROGRESS_REOPEN);
     mock.onGet(PLAN_URL).replyOnce(200, plan(DONE('Amel B.'))).onGet(PLAN_URL).reply(200, plan());
