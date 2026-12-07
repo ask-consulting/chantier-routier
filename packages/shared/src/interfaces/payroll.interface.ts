@@ -86,10 +86,10 @@ export interface IPayrollMonth {
 
 /**
  * Why a month may not be closed: closed already; not over yet on the site's
- * clock; a month before it still open, once one is closed; days of it not
- * validated or at no rate.
+ * clock; before the last month closed — never closed after it; a month before
+ * it still open, once one is closed; days of it not validated or at no rate.
  */
-export type PayrollNotClosable = 'alreadyClosed' | 'notOver' | 'previousOpen' | 'daysPending';
+export type PayrollNotClosable = 'alreadyClosed' | 'notOver' | 'beforeLastClosed' | 'previousOpen' | 'daysPending';
 
 export interface IPayrollClosable {
   ok: boolean;

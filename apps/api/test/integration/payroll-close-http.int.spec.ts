@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { monthOf, PAYROLL_ERRORS, Permission, UserRole, type IPayrollMonth, type IPayStatement } from '@chantia/shared';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { PAYROLL_HANDLERS } from '../../src/app/payroll/application/payroll.handlers';
-import { PAYROLL_PORT } from '../../src/app/payroll/domain/payroll.port';
+import { PAYROLL_PORT, type LumpSumPaid } from '../../src/app/payroll/domain/payroll.port';
 import { PayrollRepository } from '../../src/app/payroll/infrastructure/payroll.repository';
 import { PayrollController } from '../../src/app/payroll/presentation/payroll.controller';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
@@ -85,7 +85,7 @@ describe('closing a month of pay, through HTTP', () => {
 
   /** A company with a worksite, a worker, and tokens: who manages the pay, who only reads it. */
   async function aCompany() {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
     const site = await h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
     const holding = async (index: number, permissions: Permission[]) => {
       const account = accounts[index]!;
@@ -97,6 +97,7 @@ describe('closing a month of pay, through HTTP', () => {
     };
     const manager = await holding(1, [Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE]);
     const reader = await holding(2, [Permission.PAYROLL_READ]);
+    const managing = await holding(3, [Permission.PAYROLL_MANAGE]);
     const worker = await h.base.worker.create({ data: { organizationId, name: 'Zied' } });
     const day = (date: string, extra: object = {}) =>
       h.base.timesheet.create({
@@ -123,7 +124,7 @@ describe('closing a month of pay, through HTTP', () => {
         h.base.$executeRaw`SET LOCAL session_replication_role = replica`,
         h.base.worksiteTask.update({ where: { id: taskId }, data: { progress: doneOn ? 100 : 90, completedAt: doneOn ? new Date(`${doneOn}T10:00:00Z`) : null } }),
       ]);
-    return { organizationId, site, worker, manager, reader, day, advance, lumpTask, doneAt };
+    return { organizationId, site, worker, manager, reader, managing, day, advance, lumpTask, doneAt };
   }
 
   const call = (token: string, method: 'GET' | 'POST', url: string) => app.inject({ method, url, headers: { authorization: `Bearer ${token}` } });
@@ -216,11 +217,79 @@ describe('closing a month of pay, through HTTP', () => {
     expect(await h.base.payrollMonthLine.count({ where: { organizationId: c.organizationId } })).toBe(1);
   });
 
-  it('is closed by payroll:manage only — reading the pay is not enough — and never another company’s', async () => {
+  it('never freezes a month on a reading another closing changed — the month before closed meanwhile, or a lump sum frozen — 409, never a 500', async () => {
+    const c = await aCompany();
+    const task = await c.lumpTask('2026-10-20');
+    await c.advance('2026-10-06', 400_000n);
+    const repository = new PayrollRepository(h.prisma);
+    const closing = (month: string, seenLast: string | null, lumpSums: LumpSumPaid[] = []) =>
+      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast, lines: [], lumpSums }));
+
+    // November worked out while nothing was closed; October closed before its lock — what October
+    // leaves owed was not in November's reading: refused, never frozen without it.
+    expect((await close(c.manager, '2026-10')).json()).toMatchObject({ lines: [expect.objectContaining({ owedNext: 100_000 })] });
+    expect(await closing('2026-11', null)).toBe('changed');
+
+    // The same lump sum in November's reading as October froze: the database refuses it — a 409.
+    const lump: LumpSumPaid = { workerId: c.worker.id, workerName: 'Zied', taskId: task.id, taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: '2026-11-12', amount: 300_000 };
+    expect(await closing('2026-11', '2026-10', [lump])).toBe('changed');
+    expect(await h.base.payrollMonth.count({ where: { organizationId: c.organizationId } })).toBe(1);
+
+    // Before the last closed: said so, not as a month before still open.
+    const before = await close(c.manager, '2026-09');
+    expect(before.statusCode).toBe(409);
+    expect((await call(c.reader, 'GET', '/payroll/2026-09')).json()).toMatchObject({ closable: { ok: false, reason: 'beforeLastClosed' } });
+  });
+
+  it('keeps a closed month in the database itself: no row of it changes or goes, whatever writes', async () => {
+    const c = await aCompany();
+    await c.lumpTask('2026-10-20');
+    await close(c.manager, '2026-10');
+    const id = (await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId } })).id;
+    await expect(h.base.$executeRaw`UPDATE payroll_months SET closed_by_label = 'x' WHERE id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
+    await expect(h.base.$executeRaw`UPDATE payroll_month_lines SET net = 0 WHERE payroll_month_id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
+    await expect(h.base.$executeRaw`DELETE FROM payroll_month_lump_sums WHERE payroll_month_id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
+    // Another company's purge door opens nothing here.
+    await expect(
+      h.base.$transaction([
+        h.base.$executeRaw`SELECT set_config('chantia.purge_org', ${c.organizationId}, true)`,
+        h.base.$executeRaw`DELETE FROM payroll_month_lines WHERE payroll_month_id = ${id}::uuid`,
+      ]),
+    ).rejects.toThrow(/closed month cannot change/);
+    expect(await h.base.payrollMonthLine.count({ where: { payrollMonthId: id } })).toBe(1);
+  });
+
+  it('closes a month and the next at once without losing what the first leaves owed', async () => {
+    const c = await aCompany();
+    await c.day('2026-10-05');
+    await c.advance('2026-10-06', 100_000n);
+    await c.day('2026-11-03');
+    const answers = await atOnce([() => close(c.manager, '2026-10'), () => close(c.manager, '2026-11')]);
+    const [october, november] = answers.map((one) => (one.status === 'fulfilled' ? one.value.statusCode : 0));
+    const carried = async (month: string) =>
+      (await h.base.payrollMonthLine.findMany({ where: { organizationId: c.organizationId, payrollMonth: { month } } })).map((line) => Number(line.carriedOwed));
+    // Nothing closed yet, either may lock first — never November frozen without what October,
+    // closed before it, leaves owed.
+    if (october === 200 && november === 200) {
+      expect(await carried('2026-11')).toEqual([60_000]);
+    } else if (october === 200) {
+      expect(november).toBe(409);
+      expect(await carried('2026-11')).toEqual([]);
+    } else {
+      // November first: the first month closed, with nothing before it; October, read before, refused.
+      expect([october, november]).toEqual([409, 200]);
+      expect(await carried('2026-11')).toEqual([0]);
+      expect(await carried('2026-10')).toEqual([]);
+    }
+  });
+
+  it('is closed with payroll:manage and payroll:read, both company-wide — either alone is not enough — and never another company’s', async () => {
     const c = await aCompany();
     const theirs = await aCompany();
     await c.day('2026-10-05');
     expect((await close(c.reader, '2026-10')).statusCode).toBe(403);
+    // Closing answers the whole month: managing the pay without reading it is not enough either.
+    expect((await close(c.managing, '2026-10')).statusCode).toBe(403);
     expect((await close(theirs.manager, '2026-10')).statusCode).toBe(200);
     // Their closing is theirs: this company's October is still open.
     expect((await call(c.reader, 'GET', '/payroll/2026-10')).json()).toMatchObject({ closedAt: null, closable: { ok: true } });

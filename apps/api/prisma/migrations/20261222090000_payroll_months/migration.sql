@@ -69,3 +69,24 @@ ALTER TABLE "public"."payroll_month_lines" ADD CONSTRAINT "fk_payroll_month_line
 ALTER TABLE "public"."payroll_month_lump_sums" ADD CONSTRAINT "fk_payroll_month_lump_sums_payroll_months" FOREIGN KEY ("payroll_month_id") REFERENCES "public"."payroll_months"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "public"."payroll_month_lump_sums" ADD CONSTRAINT "fk_payroll_month_lump_sums_workers" FOREIGN KEY ("worker_id") REFERENCES "public"."workers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "public"."payroll_month_lump_sums" ADD CONSTRAINT "fk_payroll_month_lump_sums_worksite_tasks" FOREIGN KEY ("task_id") REFERENCES "public"."worksite_tasks"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- A closed month is frozen in the database itself, not only by the absence of
+-- a route: no row of it changes or goes. The demonstration's purge alone may
+-- delete them (`purging_organization`, as for a signed statement); what
+-- corrects a closed month is a regularization in the next one (docs/21, D2).
+CREATE FUNCTION "public"."payroll_month_frozen"() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND "public"."purging_organization"(OLD."organization_id") THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION '%: a closed month cannot change', TG_TABLE_NAME
+        USING ERRCODE = 'integrity_constraint_violation';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER "tg_payroll_months_frozen" BEFORE UPDATE OR DELETE ON "public"."payroll_months"
+    FOR EACH ROW EXECUTE FUNCTION "public"."payroll_month_frozen"();
+CREATE TRIGGER "tg_payroll_month_lines_frozen" BEFORE UPDATE OR DELETE ON "public"."payroll_month_lines"
+    FOR EACH ROW EXECUTE FUNCTION "public"."payroll_month_frozen"();
+CREATE TRIGGER "tg_payroll_month_lump_sums_frozen" BEFORE UPDATE OR DELETE ON "public"."payroll_month_lump_sums"
+    FOR EACH ROW EXECUTE FUNCTION "public"."payroll_month_frozen"();

@@ -43,12 +43,13 @@ export class PayrollController {
   }
 
   @Post(':month/close')
-  @RequirePermissions(Permission.PAYROLL_MANAGE)
+  // It answers the whole month, names and amounts: reading the pay is needed too.
+  @RequirePermissions(Permission.PAYROLL_MANAGE, Permission.PAYROLL_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Close the month: its lines and lump sums frozen, never opened again' })
   @ApiResponse({ status: 200, description: 'The month, closed' })
   @ApiResponse({ status: 400, description: '`payroll.errors.invalidMonth`: malformed, or not begun yet' })
-  @ApiResponse({ status: 403, description: 'Without `payroll:manage` on every worksite' })
+  @ApiResponse({ status: 403, description: 'Without `payroll:manage` and `payroll:read`, both on every worksite' })
   @ApiResponse({ status: 409, description: '`alreadyClosed`; `notReady`: not over, a month before still open, or days not validated or at no rate' })
   close(
     @Param('month') month: string,
@@ -57,6 +58,7 @@ export class PayrollController {
     @CurrentUser('grant') grant: IAccessGrant,
   ): Promise<IPayrollMonth> {
     this.companyWide(grant, Permission.PAYROLL_MANAGE);
+    this.companyWide(grant, Permission.PAYROLL_READ);
     return this.commandBus.execute(new ClosePayrollMonthCommand(organizationId, month, userId));
   }
 

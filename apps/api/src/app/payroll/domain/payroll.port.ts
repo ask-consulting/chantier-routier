@@ -59,7 +59,11 @@ export interface FrozenMonth {
   lumpSums: LumpSumPaid[];
 }
 
-export type ClosingOutcome = 'closed' | 'alreadyClosed' | 'outOfOrder';
+/**
+ * - `changed`: another month closed since the pay was worked out — what it
+ *   carries may differ: worked out again before closing, never frozen as is.
+ */
+export type ClosingOutcome = 'closed' | 'alreadyClosed' | 'outOfOrder' | 'changed';
 
 /**
  * What the month's pay is made of (docs/21). Scoped to the caller's company
@@ -86,7 +90,11 @@ export interface PayrollPort {
    */
   /** The latest month closed, `YYYY-MM`, or null when none is. */
   lastClosed(): Promise<string | null>;
-  close(month: string, closing: { organizationId: string; by: { id: string; label: string }; at: Date; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] }): Promise<ClosingOutcome>;
+  /** `seenLast`: the last month closed when the lines were worked out — checked again under the lock. */
+  close(
+    month: string,
+    closing: { organizationId: string; by: { id: string; label: string }; at: Date; seenLast: string | null; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
+  ): Promise<ClosingOutcome>;
 }
 
 export const PAYROLL_PORT = Symbol('PayrollPort');

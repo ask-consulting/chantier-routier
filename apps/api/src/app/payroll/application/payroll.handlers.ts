@@ -42,6 +42,9 @@ function closableOf(month: string, now: Date, frozen: FrozenMonth | null, lastCl
   if (month >= monthOf(now)) {
     return { ok: false, reason: 'notOver' };
   }
+  if (lastClosed !== null && month < lastClosed) {
+    return { ok: false, reason: 'beforeLastClosed' };
+  }
   if (lastClosed !== null && monthAfter(lastClosed) !== month) {
     return { ok: false, reason: 'previousOpen' };
   }
@@ -152,7 +155,10 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
   ) {}
 
   async execute({ organizationId, month, userId, now }: ClosePayrollMonthCommand): Promise<IPayrollMonth> {
-    const [{ frozen, lumps, lines }, lastClosed] = await Promise.all([workOut(this.payroll, month, now), this.payroll.lastClosed()]);
+    // The last closed first, then the pay: months are never reopened, so the same last under the
+    // lock means every closed month read since was already closed — the reading still holds.
+    const lastClosed = await this.payroll.lastClosed();
+    const { frozen, lumps, lines } = await workOut(this.payroll, month, now);
     const closable = closableOf(month, now, frozen, lastClosed, lines);
     if (closable.reason === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
@@ -162,12 +168,15 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     }
     // A lump sum waiting for its amount holds nothing: paid in the month of its date, once known.
     const lumpSums = lumps.filter((lump): lump is LumpSumPaid => lump.amount !== null);
-    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, lines, lumpSums });
+    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, seenLast: lastClosed, lines, lumpSums });
     if (outcome === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
     }
     if (outcome === 'outOfOrder') {
       throw new PayrollNotReadyException(NOT_READY.previousOpen);
+    }
+    if (outcome === 'changed') {
+      throw new PayrollNotReadyException(NOT_READY.changed);
     }
     return new GetPayrollMonthHandler(this.payroll).execute(new GetPayrollMonthQuery(month, now));
   }
@@ -175,8 +184,10 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
 
 const NOT_READY = {
   notOver: 'This month is not over yet: days may still come',
+  beforeLastClosed: 'A later month is closed already: a month before it is never closed after',
   previousOpen: 'The month before is still open: months close in order',
   daysPending: 'Days of this month are not validated, or at no rate',
+  changed: 'Another month was closed meanwhile: read the month again before closing it',
 } as const;
 
 export const PAYROLL_HANDLERS = [GetPayrollMonthHandler, GetPayStatementHandler, ClosePayrollMonthHandler];

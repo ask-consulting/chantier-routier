@@ -8,6 +8,18 @@ import { monthAfter } from '../domain/payroll-month';
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const DAY_MS = 86_400_000;
 
+/** A unique index, as Postgres names it and as the driver may give its columns instead. */
+const MONTH_KEY = ['uq_payroll_months_organization_id_month', 'organization_id,month', 'organizationId,month'];
+const LUMP_SUM_KEY = ['uq_payroll_month_lump_sums_organization_id_worker_id_task_id', 'organization_id,worker_id,task_id', 'organizationId,workerId,taskId'];
+
+function uniqueBroken(error: unknown, key: readonly string[]): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const target = error.meta?.target;
+  return key.includes(Array.isArray(target) ? target.join(',') : String(target ?? ''));
+}
+
 @Injectable()
 export class PayrollRepository implements PayrollPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
@@ -190,7 +202,14 @@ export class PayrollRepository implements PayrollPort {
 
   async close(
     month: string,
-    { organizationId, by, at, lines, lumpSums }: { organizationId: string; by: { id: string; label: string }; at: Date; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
+    {
+      organizationId,
+      by,
+      at,
+      seenLast,
+      lines,
+      lumpSums,
+    }: { organizationId: string; by: { id: string; label: string }; at: Date; seenLast: string | null; lines: IPayrollLine[]; lumpSums: LumpSumPaid[] },
   ): Promise<ClosingOutcome> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -200,6 +219,11 @@ export class PayrollRepository implements PayrollPort {
           return 'alreadyClosed';
         }
         const last = await tx.payrollMonth.findFirst({ orderBy: { month: 'desc' }, select: { month: true } });
+        // Another month closed since the lines were worked out: what they carry, or the lump sums
+        // still due, may no longer be so — never frozen on a reading the lock did not cover.
+        if ((last?.month ?? null) !== seenLast) {
+          return 'changed';
+        }
         if (last && monthAfter(last.month) !== month) {
           return 'outOfOrder';
         }
@@ -247,9 +271,14 @@ export class PayrollRepository implements PayrollPort {
         return 'closed';
       });
     } catch (error) {
-      // Closed by another request at the same moment, past the lock's read: one wins.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target ?? '').includes('month')) {
+      // Past the lock's reads, a key taken all the same: the month closed by another request —
+      // or a lump sum frozen by another closing. Either way a 409, never a 500. Named by their
+      // exact index: a line's own unique (one per worker) is a fault, and stays one.
+      if (uniqueBroken(error, MONTH_KEY)) {
         return 'alreadyClosed';
+      }
+      if (uniqueBroken(error, LUMP_SUM_KEY)) {
+        return 'changed';
       }
       throw error;
     }

@@ -199,7 +199,7 @@ describe('closing a month', () => {
   it('freezes the lines and the lump sums with an amount — one waiting holds nothing — named by who closed it', async () => {
     const port = aPort([aDay()], 0, [aLump(), aLump({ taskId: 't-10', amount: null })]);
     await close(port);
-    expect(port.close).toHaveBeenCalledWith('2026-11', expect.objectContaining({ organizationId: 'org-1', by: { id: 'u-1', label: 'Salma Admin' }, at: NOW }));
+    expect(port.close).toHaveBeenCalledWith('2026-11', expect.objectContaining({ organizationId: 'org-1', by: { id: 'u-1', label: 'Salma Admin' }, at: NOW, seenLast: null }));
     const [, closing] = port.close.mock.calls[0] as [string, { lines: { workerId: string; gross: number; lumpSums: number }[]; lumpSums: { taskId: string }[] }];
     expect(closing.lines).toEqual([expect.objectContaining({ workerId: 'w-zied', gross: 40_000, lumpSums: 300_000 })]);
     expect(closing.lumpSums.map((lump) => lump.taskId)).toEqual(['t-9']);
@@ -213,8 +213,9 @@ describe('closing a month', () => {
     await expect(close(aPort([aDay()], 0, [], [], { '2026-11': closedOn([]) }))).rejects.toBeInstanceOf(PayrollAlreadyClosedException);
     // Caught under the lock — another closing first: the same answers.
     const raced = aPort([aDay()]);
-    raced.close.mockResolvedValueOnce('alreadyClosed').mockResolvedValueOnce('outOfOrder');
+    raced.close.mockResolvedValueOnce('alreadyClosed').mockResolvedValueOnce('outOfOrder').mockResolvedValueOnce('changed');
     await expect(close(raced)).rejects.toBeInstanceOf(PayrollAlreadyClosedException);
+    await expect(close(raced)).rejects.toBeInstanceOf(PayrollNotReadyException);
     await expect(close(raced)).rejects.toBeInstanceOf(PayrollNotReadyException);
   });
 
@@ -224,6 +225,7 @@ describe('closing a month', () => {
     expect(await reason(aPort([aDay()], 0, [], [], { '2026-10': closedOn([]) }))).toEqual({ ok: true });
     expect(await reason(aPort([aDay()]), '2026-12')).toEqual({ ok: false, reason: 'notOver' });
     expect(await reason(aPort([aDay()], 0, [], [], { '2026-09': closedOn([]) }))).toEqual({ ok: false, reason: 'previousOpen' });
+    expect(await reason(aPort([aDay()], 0, [], [], { '2026-12': closedOn([]) }))).toEqual({ ok: false, reason: 'beforeLastClosed' });
     expect(await reason(aPort([aDay({ validated: false })]))).toEqual({ ok: false, reason: 'daysPending' });
     expect(await reason(aPort([aDay()], 0, [], [], { '2026-11': closedOn([frozenLine()]) }))).toEqual({ ok: false, reason: 'alreadyClosed' });
   });
