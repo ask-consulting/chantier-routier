@@ -37,10 +37,10 @@ Trois questions, dans cet ordre :
 - Le planning lu est **gardé par compte et par chantier, 7 jours au plus**, sur le modèle de `fromApiOrPhone` : « Hors réseau : planning lu le … à … ».
 - **Un 404 ou un 403** sur `GET …/plan` (chantier retiré de la portée) **efface** le planning gardé de ce chantier : il n'est pas affiché comme « hors réseau ».
 - Un planning gardé peut être périmé après une édition sur le web (ligne supprimée, sous-lignes ajoutées) : « lu le … » le dit. Si l'écran d'avancement le réutilise un jour, un contrôle saisi hors réseau sur une ligne devenue parent reçoit 409 `taskHasChildren` (#332) : refus sur la ligne de la file, jamais renvoyé. À citer dans cette PR-là.
-- On garde seulement `id`, `level`, `label`, `isControl`, `plannedStart`, `plannedEnd`, `progress`, `children`, et de `lastCheck` seulement `result` et `checkedAt`. **Pas le commentaire ni le nom de qui a contrôlé** : rien de nominatif au-delà du nécessaire. Un lecteur `isKeptPlan` refuse tout champ en plus.
+- On garde seulement `id`, `level`, `label`, `isControl`, `plannedStart`, `plannedEnd`, `progress`, `progressFromQuantities` (ajouté avec l'écran d'avancement : ni nominatif ni financier), `children`, et de `lastCheck` seulement `result` et `checkedAt`. **Pas le commentaire ni le nom de qui a contrôlé** : rien de nominatif au-delà du nécessaire. Un lecteur `isKeptPlan` refuse tout champ en plus.
 - **En ligne**, la ligne d'un contrôle montre aussi le nom de qui l'a fait (`checkedByLabel`). Hors réseau, seulement le résultat et le jour.
 - Le planning ne contient aucun montant aujourd'hui. Le lecteur strict empêchera qu'un champ financier ajouté plus tard au contrat soit gardé sans qu'on le voie.
-- L'écran d'avancement pourra réutiliser ce planning gardé (aujourd'hui, il ne le garde pas), dans une PR à part.
+- **L'écran d'avancement réutilise ce planning gardé** (PR à part, tech lead, 7 décembre 2026) : une seule copie, par `usePlanning`, avec le même lecteur strict. Hors réseau, il montre les lignes, et d'un contrôle seulement son résultat, son jour et son heure ; l'avancement reste à saisir en ligne, les contrôles restent dans leur file. Un contrôle saisi sur une ligne devenue parent depuis la lecture reçoit 409 `taskHasChildren` (#332, #339) : refus sur la ligne de la file, jamais renvoyé.
 
 ## 5. Accessibilité, arabe et RTL
 

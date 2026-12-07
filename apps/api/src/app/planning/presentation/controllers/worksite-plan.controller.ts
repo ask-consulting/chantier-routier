@@ -120,8 +120,8 @@ export class WorksiteTaskController {
   })
   @ApiResponse({ status: 404, description: 'Unknown line, deleted meanwhile, or another tenant’s' })
   @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates or a lump sum paid on it; `worksiteCompleted`' })
-  async remove(@Param('id', UuidPipe) id: string): Promise<void> {
-    await this.commandBus.execute(new DeleteWorksiteTaskCommand(id));
+  async remove(@Param('id', UuidPipe) id: string, @CurrentUser() caller: AuthenticatedUser): Promise<void> {
+    await this.commandBus.execute(new DeleteWorksiteTaskCommand(id, caller.id));
   }
 
   @Patch(':id/progress')

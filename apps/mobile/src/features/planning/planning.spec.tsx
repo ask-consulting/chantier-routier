@@ -179,6 +179,21 @@ describe('the planning, read (docs/24)', () => {
     expect(await screen.findByLabelText(/Contrôle : Accepté, mar\. 8, par Sami T\./)).toBeTruthy();
   });
 
+  it('says the full day where Intl cannot say it short (Hermes)', async () => {
+    const Real = Intl.DateTimeFormat;
+    jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(((locale: string, options?: Intl.DateTimeFormatOptions) => {
+      if (options?.weekday === 'short') {
+        throw new RangeError('weekday: short');
+      }
+      return new Real(locale, options);
+    }) as unknown as typeof Intl.DateTimeFormat);
+    api.onGet(PLAN).reply(200, { tasks: [task('Remblai', { plannedStart: day(2), plannedEnd: day(12) })] });
+    await open();
+    const full = new Real('fr-TN', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${day(2)}T00:00:00Z`));
+    expect(await screen.findByText(`commence le ${full}`)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
   it('speaks Arabic, the path separator kept as it is (U+203A)', async () => {
     api.onGet(PLAN).reply(200, { tasks: TREE });
     await open('ar');

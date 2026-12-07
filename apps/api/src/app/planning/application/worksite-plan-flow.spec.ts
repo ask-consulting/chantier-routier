@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -295,18 +296,21 @@ describe('adding a line, and changing one', () => {
 
 describe('deleting a line', () => {
   const remove = new DeleteWorksiteTaskHandler(repository);
-  const deleting = () => remove.execute(new DeleteWorksiteTaskCommand('t-1'));
+  const deleting = () => remove.execute(new DeleteWorksiteTaskCommand('t-1', 'u-1'));
 
-  it('deletes, or says why not', async () => {
-    repository.deleteLine.mockResolvedValueOnce('deleted');
+  it('deletes, leaving a trace of who and what — or says why not', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    repository.deleteLine.mockResolvedValueOnce({ kind: 'deleted', worksiteId: 'ws', linesBelow: 2 });
     await expect(deleting()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith({ event: 'worksiteTask.deleted', taskId: 't-1', worksiteId: 'ws', linesBelow: 2, by: 'u-1' });
+    log.mockRestore();
     const cases: [string, unknown][] = [
       ['unknown', ResourceNotFoundException],
       ['completed', PlanOfCompletedWorksiteException],
       ['records', TaskHasRecordsException],
     ];
     for (const [outcome, exception] of cases) {
-      repository.deleteLine.mockResolvedValueOnce(outcome);
+      repository.deleteLine.mockResolvedValueOnce({ kind: outcome });
       await expect(deleting()).rejects.toBeInstanceOf(exception);
     }
   });

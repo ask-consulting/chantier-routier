@@ -175,11 +175,12 @@ describe('the progress of a worksite’s tasks', () => {
     expect(plans()).toEqual([]);
     await screen.unmount();
 
+    // Offline, and no planning kept on the phone: nothing to enter, said so.
     goOffline();
-    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onGet(PLAN_URL).networkError();
     await open(<ProgressScreen worksiteId="rn7" />);
     expect(await screen.findByText('L’avancement se saisit en ligne : la valeur envoyée doit être celle que vous voyez.')).toBeTruthy();
-    expect(plans()).toEqual([]);
+    api.onGet(PLAN_URL).reply(200, PLAN);
     goOnline();
     await act(async () => undefined);
     expect(await screen.findByText('Chaussée › Couche de base')).toBeTruthy();
@@ -215,6 +216,41 @@ describe('the progress rules', () => {
     ]);
     expect(stepped(95, 10)).toBe(100);
     expect(stepped(5, -10)).toBe(0);
+  });
+});
+
+describe('the progress, offline (docs/24 §4)', () => {
+  const KEPT_PLAN: IWorksitePlan = {
+    tasks: [
+      ...PLAN.tasks,
+      task('compactage', 'Contrôle de compactage', {
+        isControl: true,
+        lastCheck: { result: ControlResult.REFUSED, checkedAt: '2026-12-05T09:30:00.000Z', checkedByLabel: 'Karim T.', comment: 'Densité insuffisante au PK 12.', photoCount: 2, clockAdjusted: false },
+      }),
+    ],
+  };
+
+  it('shows the planning kept for the planning screen: its lines, a check’s result and day — nobody named, nothing to enter but checks', async () => {
+    api.onGet(PLAN_URL).reply(200, KEPT_PLAN);
+    await open(<ProgressScreen worksiteId="rn7" />);
+    expect(await screen.findByText(/le samedi 5 décembre 2026 à 10:30 par Karim T\./)).toBeTruthy();
+    await screen.unmount();
+
+    goOffline();
+    api.onGet(PLAN_URL).networkError();
+    await open(<ProgressScreen worksiteId="rn7" />);
+    expect(await screen.findByText(/^Planning lu le /)).toBeTruthy();
+    expect(screen.getByText('Chaussée › Couche de base')).toBeTruthy();
+    // Its result and day, read from the phone: not who made it, not its comment, not its photos.
+    expect(screen.getByText('Refusé le samedi 5 décembre 2026 à 10:30')).toBeTruthy();
+    expect(screen.queryByText(/Karim/)).toBeNull();
+    expect(screen.queryByText(/Densité/)).toBeNull();
+    expect(screen.queryByText(/2 photos/)).toBeNull();
+    // A line whose progress comes from its quantities still says so; no progress entered offline.
+    expect(screen.getByText('Avancement calculé à partir des quantités du métré : il ne se saisit pas ici.')).toBeTruthy();
+    expect(screen.queryByText('+10 %')).toBeNull();
+    // A check can still be made, kept in its queue.
+    expect(screen.getAllByText('Valider le contrôle').length).toBeGreaterThan(0);
   });
 });
 

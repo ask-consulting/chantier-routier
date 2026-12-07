@@ -9,7 +9,10 @@ export interface PlanLine {
   plannedStart: string | null;
   plannedEnd: string | null;
   progress: number;
-  lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string } | null;
+  /** Its progress comes from the quantities recorded: entered there, never by hand. */
+  progressFromQuantities?: boolean;
+  /** Online, the whole check; from the phone, only its result and day. */
+  lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string; comment?: string | null; photoCount?: number } | null;
   children: PlanLine[];
 }
 
@@ -41,7 +44,7 @@ const plus = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00
 /** The days the screen looks ahead, today included: seven, rolling — no « week », Saturdays differ from site to site. */
 export const COMING_DAYS = 7;
 
-export type Coming = Leaf & { kind: 'starts' | 'ends'; on: string };
+export type Coming = Leaf & { kind: 'starts' | 'ends' | 'both'; on: string };
 
 /**
  * The lowest lines that start or end within the next seven days, by date. A
@@ -58,7 +61,8 @@ export function comingLines(lines: readonly PlanLine[], today: string): Coming[]
         return [];
       }
       if (within(plannedStart)) {
-        return [{ ...leaf, kind: 'starts', on: plannedStart }];
+        // Starts and ends within the seven days: both said.
+        return [{ ...leaf, kind: within(plannedEnd) ? 'both' : 'starts', on: plannedStart }];
       }
       return within(plannedEnd) ? [{ ...leaf, kind: 'ends', on: plannedEnd }] : [];
     })

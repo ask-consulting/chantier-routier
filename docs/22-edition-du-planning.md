@@ -96,6 +96,7 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 
 - Une ligne sans enfant affiche simplement « La tâche « Décapage » sera supprimée. », suivie de la même phrase sur ce qui part avec elle.
 - Les affectations, les matières, le budget et les articles sans quantité **ne bloquent pas** la suppression : ils partent avec la ligne. Seuls les faits enregistrés la bloquent (`taskHasRecords`, plus bas).
+- Chaque relation vers une ligne est classée, comptée ou partie avec elle : un test sur le modèle Prisma (`task-relations.sentinel.spec.ts`) échoue pour une relation nouvelle. Une suppression laisse une trace (qui, quelle ligne, combien de lignes dessous, par identifiants) ; une clé restrictive non comptée répond `taskHasRecords` et est journalisée par son nom.
 - Les nombres passent par ICU `plural`, en fr et en ar, avec les six formes de l'arabe : `zero`, `one`, `two`, `few`, `many` et `other`. La forme `zero` sert pour « et 0 sous-tâche » : la phrase ne nomme alors pas ce qui manque (« la phase et ses 2 tâches » plutôt que « … et 0 sous-tâche »). Un test vérifie chaque forme en arabe (0, 1, 2, 3, 11, 100).
 - Comme pour le retrait d'un ouvrier (#324), la fenêtre ne se ferme **qu'en cas de succès**. En cas de refus, elle reste ouverte et le dit.
 
@@ -104,7 +105,7 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 | Code (à confirmer) | Quand | Ce que l'écran dit |
 | --- | --- | --- |
 | `taskInUse` | **Ajout** sous une ligne du bas déjà utilisée : avancement, articles, pointages, affectations, matières, budget, dépenses, notes, contrôles | Sous le champ « Nouvelle tâche » ou « Nouvelle sous-tâche » : « « Déblai » est déjà utilisée : on ne peut plus y ajouter de ligne dessous. Ajoutez plutôt une ligne à côté, sous « Terrassement ». » Le champ d'ajout sous son parent s'ouvre d'un clic. |
-| `taskHasRecords` | **Suppression** d'une ligne qui porte des faits enregistrés, elle ou une ligne dessous : pointages, saisies de quantité, dépenses (même annulées), contrôles, notes, historique de taux, forfait figé dans un mois clos | Dans la fenêtre, qui reste ouverte : « Des saisies portent sur cette ligne : elle ne peut plus être supprimée. Vous pouvez la renommer. » |
+| `taskHasRecords` | **Suppression** d'une ligne qui porte des faits enregistrés, elle ou une ligne dessous : pointages, saisies de quantité, dépenses (même annulées), contrôles, notes, historique de taux, forfait figé dans un mois clos, et l'historique d'un pointage qui la nomme (corrigé ou déplacé, avant ou après : sans clé étrangère, il ne doit jamais nommer une ligne disparue) | Dans la fenêtre, qui reste ouverte : « Des saisies portent sur cette ligne : elle ne peut plus être supprimée. Vous pouvez la renommer. » |
 | `worksiteCompleted` | Tout geste d'édition sur un chantier terminé entre-temps | « Ce chantier est terminé : son planning ne se modifie plus. » Le mode édition se ferme et le chantier est relu. |
 | `planHasExpenses` / `planPaid` | Supprimer le planning entier | Les messages existants. `planPaid` : « Un forfait de ce planning a été payé dans un mois clos : le planning ne peut plus être supprimé. » |
 | `invalid` sur `label` | Libellé vide ou trop long | Sous le champ, relié par `aria-describedby`. |

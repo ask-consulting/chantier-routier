@@ -11,6 +11,7 @@ import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
 import { isolate } from '../model/isolate';
+import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
@@ -203,7 +204,7 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
                         <Badge tone="info" className="whitespace-nowrap">{t('pendingLumpSums', { count: line.pendingLumpSumTasks })}</Badge>
                       </Link>
                     )}
-                    {line.regularization !== 0 && <Badge tone="neutral" className="whitespace-nowrap">{t('regularization', { amount: money(line.regularization) })}</Badge>}
+                    {line.regularization !== 0 && <Badge tone="neutral" className="whitespace-nowrap">{t('regularization', { amount: signed(line.regularization, money) })}</Badge>}
                   </div>
                 </TD>
               </TRow>

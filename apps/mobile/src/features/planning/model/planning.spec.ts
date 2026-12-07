@@ -48,9 +48,11 @@ describe('the planning, read (docs/24)', () => {
       line('Finie à 100 %', { plannedStart: '2026-12-08', plannedEnd: '2026-12-09', progress: 100 }),
       line('Sans dates'),
       line('En cours, finit plus tard', { plannedStart: '2026-12-01', plannedEnd: '2026-12-31', progress: 40 }),
+      line('Commence et finit dans la fenêtre', { plannedStart: '2026-12-09', plannedEnd: '2026-12-11' }),
     ];
     expect(comingLines(plan, TODAY).map((one) => [one.line.label, one.kind, one.on])).toEqual([
       ['Commence aujourd’hui', 'starts', TODAY],
+      ['Commence et finit dans la fenêtre', 'both', '2026-12-09'],
       ['Finit dans six jours, jamais commencée', 'ends', '2026-12-13'],
     ]);
   });

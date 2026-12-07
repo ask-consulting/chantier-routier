@@ -1,14 +1,12 @@
 import { ApiError } from '@/shared/api/http-client';
 
 /**
- * Adding and renaming a line need `POST /worksites/:id/plan/tasks` and `label`
- * on `PATCH /worksite-tasks/:id`, served once the back's planning edit is
- * merged (docs/22). Until then the buttons would fail on develop, which also
- * carries the public demo: they are not shown.
- *
- * Retirée par la PR qui suit la fusion des routes du back, avec ses tests.
+ * The planning editor (docs/22): adding, renaming and deleting a line, served
+ * by the API since #338 and #345. Kept as a switch: should the editor misbehave
+ * on a worksite, one commit puts it back to `false` and hides every edit button,
+ * the chart and the restart untouched.
  */
-export const PLAN_EDIT_READY = false as boolean;
+export const PLAN_EDIT_READY = true as boolean;
 
 /**
  * Which message says why the API refused an edit, under `planning.editErrors`.

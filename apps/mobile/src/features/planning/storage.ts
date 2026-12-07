@@ -4,12 +4,13 @@ import type { PlanLine } from './model/planning';
 
 /**
  * The planning kept on the phone, by account and worksite, seven days at most
- * (docs/24 §4): labels, dates, progress, and of a control's last check only
+ * (docs/24 §4): labels, dates, progress — and whether it comes from the
+ * quantities — and of a control's last check only
  * its result and day — not its comment, not who made it.
  */
 const name = (worksiteId: string) => `planning.${worksiteId}`;
 
-const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'lastCheck', 'children']);
+const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'lastCheck', 'children']);
 const CHECK_FIELDS = new Set(['result', 'checkedAt']);
 const RESULTS = new Set<string>(Object.values(ControlResult));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +34,7 @@ export function isKeptLine(value: unknown, depth = 0): value is PlanLine {
     typeof value.progress === 'number' &&
     value.progress >= 0 &&
     value.progress <= 100 &&
+    (value.progressFromQuantities === undefined || value.progressFromQuantities === true) &&
     (check === undefined ||
       check === null ||
       (isRecord(check) && only(check, CHECK_FIELDS) && typeof check.result === 'string' && RESULTS.has(check.result) && typeof check.checkedAt === 'string')) &&
@@ -50,6 +52,7 @@ export const keptLine = (task: IWorksiteTask | PlanLine): PlanLine => ({
   plannedStart: task.plannedStart,
   plannedEnd: task.plannedEnd,
   progress: task.progress,
+  ...(task.progressFromQuantities === true ? { progressFromQuantities: true } : {}),
   ...(task.lastCheck === undefined ? {} : { lastCheck: task.lastCheck === null ? null : { result: task.lastCheck.result, checkedAt: task.lastCheck.checkedAt } }),
   children: task.children.map(keptLine),
 });
