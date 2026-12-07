@@ -275,6 +275,17 @@ describe("WorksiteHome", () => {
     ).toBeNull();
   });
 
+  it("opens on who works where for /#tasks — where the team screen sends who staffs it", async () => {
+    mock.onGet(`/worksites/${ID}/task-team`).reply(200, { workers: [], equipment: [], crew: [] });
+    window.location.hash = "#tasks";
+    try {
+      renderWithProviders(<WorksiteHome worksite={site()} />);
+      expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
   it("points to the planning when there is none", async () => {
     mock.onGet(`/worksites/${ID}/plan`).reply(200, { tasks: [] });
     renderWithProviders(<WorksiteHome worksite={site()} />);

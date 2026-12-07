@@ -305,6 +305,22 @@ describe('TeamPage', () => {
     expect(await screen.findByText('Personne à pointer sur ce chantier')).toBeTruthy();
   });
 
+  it('sends whoever staffs the worksite to where it is done, when nobody is on it (#312)', async () => {
+    api.onGet(dayUrl()).reply(200, day({ entries: [] }));
+    granted.add(Permission.WORKSITE_MANAGE);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
+
+    expect(await screen.findByText('Personne à pointer sur ce chantier')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Affecter des ouvriers' }).getAttribute('href')).toBe('/#tasks');
+    cleanup();
+
+    // Who only takes the roll call: told to wait, sent nowhere.
+    granted.delete(Permission.WORKSITE_MANAGE);
+    renderWithProviders(<TeamPage worksiteId={WS} />);
+    expect(await screen.findByText(/Dès qu'un conducteur affecte/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Affecter des ouvriers' })).toBeNull();
+  });
+
   it('says so when the save is refused', async () => {
     api.onGet(dayUrl()).reply(200, day());
     api.onPut(`${dayUrl()}/workers/karim`).reply(500, {});
