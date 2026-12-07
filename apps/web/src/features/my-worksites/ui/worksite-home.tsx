@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ControlResult, Permission, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
@@ -292,12 +292,29 @@ export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
   const [tab, setTab] = useState<Tab>(() =>
     typeof window !== 'undefined' && window.location.hash === '#tasks' ? 'tasks' : 'overview',
   );
+  // A `/#tasks` link followed while already here changes only the hash: no new page, the same state.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === '#tasks') {
+        setTab('tasks');
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // A tab chosen by hand drops `#tasks` from the address: the next `/#tasks` followed is a change again.
+  const go = (to: Tab) => {
+    if (window.location.hash !== '') {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    }
+    setTab(to);
+  };
 
   const next = worksite.nextSteps[0];
   // The same tone as its card in « Mes chantiers »: one worksite, one colour.
   const tone = toneFor(worksite.id);
   const enterProgress = (
-    <Button variant="primary" className="w-full sm:w-auto" onClick={() => setTab('progress')}>
+    <Button variant="primary" className="w-full sm:w-auto" onClick={() => go('progress')}>
       <ChecklistIcon className="size-4 shrink-0" aria-hidden />
       {t('enterProgress')}
     </Button>
@@ -375,7 +392,7 @@ export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
               type="button"
               role="tab"
               aria-selected={tab === key}
-              onClick={() => setTab(key)}
+              onClick={() => go(key)}
               className={cn(
                 'flex h-12 shrink-0 items-center gap-2 border-b-[3px] px-3 text-sm font-semibold',
                 tab === key

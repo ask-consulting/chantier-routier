@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import MockAdapter from "axios-mock-adapter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlResult, type IMyWorksite, type IWorksiteTask, Permission, PlanNodeLevel } from "@chantia/shared";
@@ -280,6 +280,32 @@ describe("WorksiteHome", () => {
     window.location.hash = "#tasks";
     try {
       renderWithProviders(<WorksiteHome worksite={site()} />);
+      expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
+  it("goes to who works where when /#tasks is followed while already on the page", async () => {
+    mock.onGet(`/worksites/${ID}/task-team`).reply(200, { workers: [], equipment: [], crew: [] });
+    try {
+      renderWithProviders(<WorksiteHome worksite={site()} />);
+      expect(screen.queryByRole("button", { name: "Rattacher un ouvrier" })).toBeNull();
+      // Only the hash changes: the same page, no new mount.
+      act(() => {
+        window.location.hash = "#tasks";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
+
+      // Another tab by hand, then the same link again: it opens the tab once more.
+      fireEvent.click(screen.getByRole("tab", { name: "Avancement" }));
+      expect(window.location.hash).toBe("");
+      expect(screen.queryByRole("button", { name: "Rattacher un ouvrier" })).toBeNull();
+      act(() => {
+        window.location.hash = "#tasks";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
       expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
     } finally {
       window.location.hash = "";
