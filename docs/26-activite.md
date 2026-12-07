@@ -10,6 +10,7 @@ Note de conception, **sans code**. **Validée sur le principe par le tech lead l
 
 - **Aucun montant**, pour personne. Les montants restent sur le tableau de bord des coûts (docs/20), sous `budget:read`. Le port d'écriture refuse un `params` qui en contient (`moneyKeysIn`).
 - **Rien de la paie** : ni taux, ni changement de taux, ni clôture de mois, ni avance (`expense.type = advance`), ni remboursement, ni correction ou validation de paie. Ces écritures n'appellent jamais `ActivityLog.record`, et un test le vérifie.
+- **Aucun texte libre** : ni le motif d'une correction de pointage, ni le motif d'une réouverture, ni le texte d'une note au journal. Un texte libre lu par toute l'équipe pourrait dire le type d'une absence ou un montant de paie (relecture du front). Le motif reste dans l'historique de sa source (correction du pointage, historique de la tâche, journal), sous les droits de cette source.
 - **Jamais le type d'une absence** (congé payé, sans solde, non justifiée, docs/21) : le fil dit seulement « absent », et les compteurs du pointage disent « N absents ».
 - **Les tiers extérieurs** (maître d'ouvrage, bureau de contrôle : un accès marqué extérieur) ne voient que **l'avancement et le planning** : les sortes `task.done`, `task.reopened`, `quantity.recorded`, `control.checked` et `plan.edited`. Cette liste est fixe dans le contrat (`ACTIVITY_OUTSIDE_KINDS`) ; elle ne dépend pas de leurs droits. Ranger `control.checked` dans l'avancement est **provisoire** : un contrôle dit où en est une ligne, pas ce qu'elle coûte.
 
@@ -20,7 +21,7 @@ Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieur
 | Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
 | --- | --- | --- | --- |
 | `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
-| `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », avec le motif, jamais le type d'absence ni le taux | non | oui |
+| `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », **sans le motif**, jamais le type d'absence ni le taux | non | oui |
 | `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
 | `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | oui | oui (`entered_by_id`) |
 | `control.checked` | « Essai de plaque : accepté », avec le nombre de photos | oui (provisoire) | oui |
@@ -29,7 +30,7 @@ Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieur
 | `equipment.assigned` / `equipment.released` | « Pelle CAT 320 affectée du 8 au 20 déc. » | non | **non** : pas d'auteur sur `equipment_assignments` |
 | `plan.edited` | « Ligne ajoutée : Caniveaux », renommée, supprimée, dates déplacées | oui | **non** : les éditions (docs/22) ne gardent pas d'historique |
 | `delivery.received` | « Livraison reçue : 30 t de grave (BC 2026-0042) », sans prix | non | oui (`received_by_id`) |
-| `journal.noted` | « Note au journal » et son début | non | oui |
+| `journal.noted` | « Note au journal du 7 déc. », **sans son texte** (qui l'ouvre la lit sous `journal:read`) | non | oui |
 
 Les journées non validées n'apparaissent pas : le fil dit ce qui est **acté**, pas les saisies en cours.
 
@@ -50,7 +51,7 @@ Ce que coûte B, et comment on le tient :
 
 - **Chaque écriture concernée ajoute une ligne**, dans sa transaction : environ onze points d'écriture, qui passent tous par **un seul port**, `ActivityLog.record(tx, event)` (`src/app/shared/activity/`). Chaque module l'appelle avec la transaction de son écriture. Un `prisma.activityEvent.create` ailleurs que dans son adaptateur est interdit, et une règle ESLint `no-restricted-syntax` le refuse. Le port vérifie que `params` ne contient aucun montant (`moneyKeysIn`) avant d'écrire.
 - **Un test d'intégration par sorte** vérifie que l'écriture produit son événement. **Un test de catalogue** s'appuie sur le port : il espionne `ActivityLog.record` pendant le parcours de chaque écriture et vérifie que chaque `kind` du contrat a été écrit au moins une fois, avec des `params` sans montant.
-- **La table démarre vide.** Une reprise unique, dans la migration, remplit le passé des sources datées et signées : dépenses, livraisons, journal, contrôles, quantités, pointages validés. Les quatre sources sans trace commencent au déploiement. C'est dit dans le fil (« L'activité est suivie depuis le 10 décembre »).
+- **La table démarre vide.** Une reprise unique, dans la migration, remplit le passé des sources datées et signées : dépenses, livraisons, journal, contrôles, quantités, pointages validés. Les quatre sources sans trace commencent au déploiement. C'est dit dans le fil (« L'activité est suivie depuis le 10 décembre »), par `trackedSince`.
 - **Une table figée**, comme les remboursements : un déclencheur refuse UPDATE et DELETE, sauf la purge de la démo. Une annulation est un nouvel événement, jamais une ligne réécrite.
 - **Colonnes** :
   - `id`, `organization_id`, `worksite_id` ;
@@ -66,6 +67,7 @@ Ce que coûte B, et comment on le tient :
 
 - **Du plus récent au plus ancien.** `limit` vaut 20 par défaut, 50 au plus, sinon 400 `invalid`.
 - **Le curseur est opaque** (`occurred_at` et `id`, encodés) ; `nextCursor` vaut `null` à la fin. Un curseur illisible donne 400 `invalid`.
+- **`subjectId`**, le lien vers la source, est donné seulement à qui peut l'ouvrir : `ACTIVITY_OPEN[kind]` sur le chantier (par exemple `expense:read` pour une dépense, `journal:read` pour une note). Sans ce droit, l'évènement reste visible, sans lien. C'est le seul calcul par lecteur, et il ne retire jamais un évènement.
 - **Une seule vérification** : `worksite:read` sur le chantier. Pour un accès extérieur, la requête prend `kind = ANY(ACTIVITY_OUTSIDE_KINDS)` ; sinon, toutes les sortes. Rien n'est filtré après coup : une page n'est jamais trouée.
 
 Dans shared (`activity.interface.ts`) :
@@ -74,7 +76,9 @@ Dans shared (`activity.interface.ts`) :
 export const ACTIVITY_KINDS = ['timesheet.validated', 'timesheet.corrected', 'task.done', 'task.reopened', /* … §2 */] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
-/** The permission each kind is read under, on the worksite (docs/26 §2): the API and the tests read the same table. */
+/** The permission that opens each kind's source (the expense, the journal, the day…): `subjectId` is sent only with it. */
+export const ACTIVITY_OPEN: Record<ActivityKind, Permission>;
+
 /** Ce qu'un tiers extérieur voit : l'avancement et le planning (§1). */
 export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[];
 
@@ -86,15 +90,21 @@ export interface IActivityItem {
   /** Null for what nobody signed (a reprise, a trigger). */
   actor: { id: string | null; label: string } | null;
   task: { id: string; label: string } | null;
-  /** The source, to open it — when it still exists and the reader may. */
+  /** The source, to open it: `null` unless the reader holds `ACTIVITY_OPEN[kind]` on the worksite, and the source still exists. */
   subjectId: string | null;
-  /** What the client words `activity.<kind>` with: names, days, quantities, units. Never an amount. */
+  /**
+   * What the client words `activity.<kind>` with, raw: days as `YYYY-MM-DD`,
+   * quantities as numbers, units as their codes, names as written. The client
+   * formats them (fr, ar, its clock). Never an amount, never a free text.
+   */
   params: Readonly<Record<string, string | number | null>>;
 }
 
 export interface IActivityPage {
   items: IActivityItem[];
   nextCursor: string | null;
+  /** `YYYY-MM-DD`: the day the feed began for this worksite (the deployment, or its first reprise) — « suivie depuis le … ». */
+  trackedSince: string;
 }
 ```
 
