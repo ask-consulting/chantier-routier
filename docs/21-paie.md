@@ -170,6 +170,15 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
 4. **Le mois clos et les corrections** : une correction d'un jour d'un mois clos s'ajoute en régularisation sur le premier mois ouvert. Le mois clos ne change jamais.
    - Le mois clos est une table `payroll_months` (entreprise, mois, `closed_at`, `closed_by`), avec les montants figés par ouvrier.
    - Une régularisation se calcule par différence avec ces montants figés.
+   - **Étape D1 (décisions du tech lead)** :
+     - **La clôture** (`POST /payroll/:month/close`) demande `payroll:manage` sur toute l'entreprise. Elle fige, pour chaque ouvrier, les totaux de sa ligne, les forfaits payés et le reste dû. Le nom de qui clôt est figé avec.
+     - **Clore dans l'ordre, sans trou** (décision provisoire). Le premier mois clos peut être n'importe lequel. Ensuite, clore un mois qui suit un mois encore ouvert donne 409 `notReady`, champ `month`.
+     - **Jamais le mois en cours** : un mois qui n'est pas fini sur l'horloge de Tunis donne 409 `notReady`. Des jours peuvent encore arriver.
+     - **Un forfait en attente** (montant inconnu) **ne bloque pas** la clôture. Il reste en attente et sera payé dans le mois de sa date, une fois connu.
+     - **Un forfait payé dans un mois clos ne l'est plus jamais** : une contrainte unique (entreprise, ouvrier, tâche) le garantit en base.
+     - **Le reste dû** d'un mois clos devient le `carriedOwed` du mois suivant.
+     - **Pas de réouverture** d'un mois clos, ni dans D ni plus tard sans décision du PO. Une correction passe par une régularisation (D2).
+     - **Limite temporaire, levée par D2** : un changement fait après la clôture (jour corrigé, avance annulée) ne touche pas le mois clos et n'est encore reporté nulle part. Le relevé d'un mois clos le signale (`recomputedDiffers`) quand son détail recalculé ne retombe plus sur les totaux figés.
 5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
 6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
 7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.

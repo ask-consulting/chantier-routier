@@ -17,9 +17,21 @@ import type { PayMode } from '../enums/plan.enums';
  * - `GET /payroll/:month/workers/:workerId`: `IPayStatement`; 404 for a worker
  *   of no line of the month and no advance.
  * - `POST /payroll/:month/close` (`payroll:manage`): 200 `IPayrollMonth`, closed;
- *   409 `notReady` while days are not validated or at no rate (docs/21, q. 10);
- *   409 `alreadyClosed`.
+ *   409 `alreadyClosed`; 409 `notReady`, field `month`:
+ *   - days of the month not validated, or at no rate (docs/21, q. 10);
+ *   - the month not over yet on the site's clock — days may still come;
+ *   - once a month is closed, the months close in order, no gap: one after
+ *     a month still open is refused (the first ever closed may be any).
+ *   A lump sum waiting for its amount does not hold it: it is paid in the
+ *   month of its date, once known. A closed month is never opened again.
  * A month not begun yet: 400 `invalidMonth`, as a malformed one.
+ *
+ * A closed month reads what was frozen when it closed: each line's totals,
+ * each lump sum paid — never paid again in another month — and what is owed
+ * carried to the next month (`carriedOwed`). Its statement's detail (days,
+ * advances) is worked out again; until the regularizations come (step D2), a
+ * change made after the closing is in no month, and `recomputedDiffers` says
+ * the detail no longer adds up to the frozen totals.
  */
 
 /** A worker's current rate, the one of their file — `null` while still to be set. */
@@ -95,11 +107,20 @@ export interface IPayStatement {
   closedAt: string | null;
   lines: IPayStatementLine[];
   lumpSums: { taskId: string; taskLabel: string; worksiteName: string; validatedOn: string; amount: number }[];
-  advances: { expenseId: string; date: string; amount: number; givenByLabel: string | null }[];
+  /** `worksiteName`: the worksite the advance was entered on — optional only so the fixtures from before still type; the API sends it. */
+  advances: { expenseId: string; date: string; amount: number; givenByLabel: string | null; worksiteName?: string }[];
   reimbursements: { expenseId: string; date: string; amount: number }[];
   regularizations: { month: string; amount: number }[];
   carriedOwed: number;
   gross: number;
   net: number;
   owedNext: number;
+  /**
+   * A closed month only: true when its detail, worked out again, no longer
+   * comes to the totals frozen when it closed — a day corrected, an advance
+   * cancelled since. The totals shown stay the frozen ones. False on an open
+   * month. Optional only so the fixtures from before still type; the API
+   * sends it.
+   */
+  recomputedDiffers?: boolean;
 }
