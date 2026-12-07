@@ -11,8 +11,11 @@ const authApi = vi.hoisted(() => ({
   signOut: vi.fn(),
   acceptInvitation: vi.fn(),
   acceptInvitationWithExistingAccount: vi.fn(),
+  enterDemo: vi.fn(),
 }));
 vi.mock('../api/auth.api', () => authApi);
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 const SESSION = { accessToken: 'access', expiresIn: 300, user: { id: 'a' }, currency: 'TND' };
 const assign = vi.fn();
@@ -138,5 +141,43 @@ describe('signing out', () => {
     } finally {
       api.restore();
     }
+  });
+});
+
+describe('opening a session (fewer calls when it starts)', () => {
+  it('signs in and goes on without a reload: the first page is not renewed again', async () => {
+    authApi.refreshSession.mockRejectedValue(new ApiError(401, 'none'));
+    authApi.signIn.mockResolvedValue(SESSION);
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(session?.loading).toBe(false));
+    const renewals = authApi.refreshSession.mock.calls.length;
+
+    await act(() => session!.signIn('a@b.tn', 'secret'));
+
+    expect(session?.user).toEqual(SESSION.user);
+    expect(router.replace).toHaveBeenCalledWith('/');
+    expect(router.refresh).toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    expect(authApi.refreshSession).toHaveBeenCalledTimes(renewals);
+  });
+
+  it('keeps a session opened while the page’s first check was still on its way', async () => {
+    let refuse!: () => void;
+    authApi.refreshSession.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new ApiError(401, 'none')); }));
+    authApi.enterDemo.mockResolvedValue(SESSION);
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+
+    await act(() => session!.enterDemo());
+    await act(async () => refuse());
+
+    expect(session?.user).toEqual(SESSION.user);
   });
 });

@@ -23,6 +23,7 @@ export { Can } from './ui/can';
 export { RequireSession } from './ui/require-session';
 export { UserMenu } from './ui/user-menu';
 export { LoginForm } from './ui/login-form';
+export { DemoEntry } from './ui/demo-entry';
 export { InvitationForm } from './ui/invitation-form';
 export { InvitationFromLink } from './ui/invitation-from-link';
 export { CompanySwitcher } from './ui/company-switcher';

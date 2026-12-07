@@ -28,6 +28,11 @@ export function signIn(email: string, password: string): Promise<SessionResponse
   return authFetch<SessionResponse>('login', { email, password });
 }
 
+/** « Essayer la démo »: the demonstration's session, for a browser that has none. */
+export function enterDemo(): Promise<SessionResponse> {
+  return authFetch<SessionResponse>('demo', {});
+}
+
 /** With the name the new person confirmed or corrected (#132): theirs from then on. */
 export function acceptInvitation(
   token: string,
