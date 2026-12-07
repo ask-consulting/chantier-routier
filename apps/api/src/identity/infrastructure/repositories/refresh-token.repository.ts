@@ -14,6 +14,11 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
     return row ? RefreshTokenMapper.toDomain(row) : null;
   }
 
+  async findById(id: string): Promise<RefreshToken | null> {
+    const row = await this.prisma.refreshToken.findUnique({ where: { id } });
+    return row ? RefreshTokenMapper.toDomain(row) : null;
+  }
+
   async save(token: RefreshToken): Promise<RefreshToken> {
     const data = RefreshTokenMapper.toPersistence(token);
     const row = await this.prisma.refreshToken.upsert({
@@ -41,11 +46,25 @@ export class RefreshTokenRepository implements RefreshTokenRepositoryPort {
     return RefreshTokenMapper.toDomain(row);
   }
 
+  /**
+   * As `revokeSession`: one pass does not see a token a renewal is writing in
+   * its own transaction; that renewal waits on the row it replaces, commits,
+   * and the next pass takes its token.
+   */
   async revokeAllForUser(userId: string, at: Date = new Date()): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: at },
-    });
+    for (let pass = 0; pass < 5; pass += 1) {
+      await this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: at },
+      });
+      const standing = await this.prisma.refreshToken.findFirst({
+        where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!standing) {
+        return;
+      }
+    }
   }
 
   async revokeSession(sessionId: string): Promise<void> {

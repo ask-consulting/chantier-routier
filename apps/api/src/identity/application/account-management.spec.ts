@@ -168,6 +168,10 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     return [...this.rows.values()].find((t) => t.tokenHash === tokenHash) ?? null;
   }
 
+  async findById(id: string): Promise<RefreshToken | null> {
+    return this.rows.get(id) ?? null;
+  }
+
   async save(token: RefreshToken): Promise<RefreshToken> {
     this.rows.set(token.id, token);
     return token;
