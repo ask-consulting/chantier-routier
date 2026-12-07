@@ -21,6 +21,8 @@ import { GetWorkerRatesHandler } from '../../src/app/worker/application/queries/
 import { WORKER_REPOSITORY_PORT } from '../../src/app/worker/domain/ports/worker-repository.port';
 import { WorkerRepository } from '../../src/app/worker/infrastructure/repositories/worker.repository';
 import { PayrollRatesController } from '../../src/app/worker/presentation/controllers/payroll-rates.controller';
+import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { harness } from './harness';
@@ -54,6 +56,7 @@ describe('the month’s pay, through HTTP', () => {
         { provide: WORKER_REPOSITORY_PORT, useValue: new WorkerRepository(h.prisma) },
         { provide: PAYROLL_PORT, useValue: new PayrollRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
@@ -207,7 +210,7 @@ describe('the month’s pay, through HTTP', () => {
       { workerName: 'Zied', gross: 40_000, advances: 60_000, net: 0, owedNext: 20_000 },
     ]);
     const statement = (await get(c.pay, `/payroll/2026-11/workers/${nour.id}`)).json() as IPayStatement;
-    expect(statement.advances).toEqual([{ expenseId: expect.any(String), date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim' }]);
+    expect(statement.advances).toEqual([{ expenseId: expect.any(String), date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim', worksiteName: 'RN7' }]);
   });
 
   it('refuses a month malformed or not begun: 400 invalidMonth', async () => {

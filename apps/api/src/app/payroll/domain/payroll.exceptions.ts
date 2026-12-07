@@ -18,3 +18,20 @@ export class NoPayStatementException extends DomainException {
     super('No pay of this worker in this month');
   }
 }
+
+/** 409, field `month`: not to be closed yet — said why in the message; the screen reads `closable`. */
+export class PayrollNotReadyException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor(message: string) {
+    super(message, [{ field: 'month', code: PAYROLL_ERRORS.notReady, message }]);
+  }
+}
+
+/** 409: the month is closed already — never opened again. */
+export class PayrollAlreadyClosedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'This month is closed already';
+    super(message, [{ field: 'month', code: PAYROLL_ERRORS.alreadyClosed, message }]);
+  }
+}

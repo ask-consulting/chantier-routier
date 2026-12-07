@@ -40,6 +40,16 @@ export class PlanHasExpensesException extends DomainException {
   }
 }
 
+/** 409: a lump sum on one of its tasks was paid in a closed month — what was paid keeps its task. */
+export class PlanPaidException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'A lump sum on one of its tasks was paid in a closed month';
+    super(message, [{ field: 'worksiteId', code: 'form.errors.planPaid', message }]);
+  }
+}
+
 /** Starting over is deliberate: the planning has to be deleted first. */
 export class WorksitePlanExistsException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

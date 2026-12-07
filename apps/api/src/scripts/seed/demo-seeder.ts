@@ -49,7 +49,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
   const inDemo = { organizationId: DEMO_ORGANIZATION_ID };
   await prisma.$transaction([
     // Opens, for this transaction and this company alone, the delete of what
-    // the database otherwise keeps frozen: a statement signed while testing.
+    // the database otherwise keeps frozen: a statement signed, a month of pay
+    // closed while testing.
     prisma.$executeRaw`SELECT set_config('chantia.purge_org', ${DEMO_ORGANIZATION_ID}, true)`,
     // First: the rate history points at the workers with no cascade — it must
     // outlive an assignment — so it would block their delete below.
@@ -57,6 +58,11 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     // Accesses refer to profiles with no cascade; their worksites go with them.
     prisma.userAccess.deleteMany({ where: inDemo }),
     prisma.accessProfile.deleteMany({ where: inDemo }),
+    // A month of pay closed while testing restricts the delete of its workers
+    // and tasks; frozen, it goes only under the purge's door above.
+    prisma.payrollMonthLumpSum.deleteMany({ where: inDemo }),
+    prisma.payrollMonthLine.deleteMany({ where: inDemo }),
+    prisma.payrollMonth.deleteMany({ where: inDemo }),
     prisma.equipmentAssignment.deleteMany({ where: inDemo }),
     prisma.equipment.deleteMany({ where: inDemo }),
     // The contract schedule restricts the delete of its tasks and worksites:
