@@ -23,10 +23,10 @@ describe('contract display', () => {
   it('gives each its phase, to list it under, and the rest of its path to name it by (#315)', () => {
     const lines = leafTasks([node('p', [node('t', [node('s')]), node('alone')]), node('bare')]);
     expect(lines.map((line) => [line.phase, line.within])).toEqual([
-      ['P', 'T › S'],
-      ['P', 'ALONE'],
-      // A phase with nothing under it is its own line.
-      ['BARE', 'BARE'],
+      [{ id: 'p', label: 'P' }, 'T › S'],
+      [{ id: 'p', label: 'P' }, 'ALONE'],
+      // A phase with nothing under it is its own line, under no heading.
+      [null, 'BARE'],
     ]);
   });
 
