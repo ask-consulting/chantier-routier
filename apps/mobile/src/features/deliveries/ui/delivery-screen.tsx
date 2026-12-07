@@ -30,7 +30,7 @@ import {
 } from '../model/delivery';
 import { useDeliveryQueue } from '../offline/queue-provider';
 import type { QueuedReception } from '../offline/queue';
-import { useLastWorksite, useNoteLink, useReceivableOrders, useRecentDeliveries } from '../queries';
+import { isGone, useLastWorksite, useNoteLink, useReceivableOrders, useRecentDeliveries } from '../queries';
 
 /**
  * A truck at the gate: which order it brings, how much of each line came off
@@ -410,7 +410,15 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
   const { t } = useI18n();
   const link = useNoteLink(accountId, delivery.id);
   if (link.isError) {
-    return <AppText variant="muted">{t('deliveries.noteFailed')}</AppText>;
+    // Gone: said once, nothing to retry. Anything else (network, server): offered again.
+    return isGone(link.error) ? (
+      <AppText variant="muted">{t('deliveries.noteGone')}</AppText>
+    ) : (
+      <View style={{ gap: space.xs }}>
+        <AppText variant="muted">{t('deliveries.noteFailed')}</AppText>
+        <Button onPress={() => void link.refetch()}>{t('deliveries.retry')}</Button>
+      </View>
+    );
   }
   if (!link.isSuccess) {
     return null;

@@ -528,6 +528,7 @@ export const fr = {
     showNote: 'Voir le bon',
     noteAlt: 'Photo du bon, {reference}',
     noteFailed: 'Le bon n’a pas pu être lu.',
+    noteGone: 'Photo du bon introuvable.',
     unit: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'l', bag: 'sac', piece: 'pce' },
   },
   member: {
