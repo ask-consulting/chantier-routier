@@ -715,6 +715,8 @@ export const ar = {
     over: 'أكثر من المطلوب',
     quantityOf: 'الكمية المستلمة: {name}',
     noteNumber: 'رقم وصل التسليم',
+    // As printed on the paper note, in Tunisia too.
+    noteNumberExample: 'BL 004512',
     notePhoto: 'صورة الوصل',
     notePhotoTaken: 'تم تصوير الوصل',
     notePhotoHint: 'دليل ما وصل',

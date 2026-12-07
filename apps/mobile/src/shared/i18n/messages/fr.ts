@@ -661,6 +661,7 @@ export const fr = {
     over: 'Plus que commandé',
     quantityOf: 'Quantité reçue : {name}',
     noteNumber: 'N° du bon de livraison',
+    noteNumberExample: 'BL 004512',
     notePhoto: 'Photo du bon',
     notePhotoTaken: 'Bon photographié',
     notePhotoHint: 'La preuve de ce qui est arrivé',
