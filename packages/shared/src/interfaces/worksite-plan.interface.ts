@@ -26,8 +26,9 @@ export interface IWorksiteTask {
   progressBy?: TaskProgressBy;
   /** Measured, in one unit: planned, done, unit. `null` otherwise — mixed units included (`progressBy` still says `quantities`). */
   measure?: ITaskMeasureFigures | null;
-  /** Marked done: when, and by whom — the latest `done` not followed by a `reopened`. */
+  /** Marked done: when — the latest `done` not followed by a `reopened`. `null`: not done. */
   doneAt?: string | null;
+  /** Who marked it; `null` with a `doneAt`: taken over from a percentage entered before (docs/27), said in words by the client. */
   doneByLabel?: string | null;
   /** The latest event of the box (`done` or `reopened`), `null` with none: the `basedOn` to send back. */
   completionId?: string | null;
@@ -52,7 +53,8 @@ export interface ITaskMeasureFigures {
 
 /** The `params` of a `doneChanged` refusal: the latest event, who made it, and what it was. */
 export interface IDoneChangedParams {
-  byLabel: string;
+  /** `null`: the takeover of a percentage entered before — the client says it in the reader's language. */
+  byLabel: string | null;
   kind: 'done' | 'reopened';
 }
 
@@ -83,7 +85,8 @@ export interface ICompletionEvent {
   id: string;
   kind: 'done' | 'reopened';
   at: string;
-  byLabel: string;
+  /** `null`: the takeover of a percentage entered before (docs/27) — never a word in one language from the API. */
+  byLabel: string | null;
   /** The reason of a reopening; `null` for a `done`. */
   reason: string | null;
 }
