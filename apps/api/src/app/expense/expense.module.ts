@@ -5,6 +5,7 @@ import {
   CancelExpenseHandler,
   GetExpenseReceiptHandler,
   GetExpensesHandler,
+  GetExpenseWorkersHandler,
   GetMyExpensesHandler,
   RecordExpenseHandler,
 } from './application/expense.handlers';
@@ -20,6 +21,7 @@ import { ExpenseController } from './presentation/expense.controller';
     CancelExpenseHandler,
     GetExpensesHandler,
     GetMyExpensesHandler,
+    GetExpenseWorkersHandler,
     GetExpenseReceiptHandler,
     { provide: EXPENSE_PORT, useClass: ExpenseRepository },
   ],

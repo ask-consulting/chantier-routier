@@ -1,6 +1,9 @@
 import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount, saysSomething } from '@chantia/shared';
 import { InvalidExpenseException } from './expense.exceptions';
 
+/** One refusal for any worker an advance may not go to here: it says nothing of who exists. */
+export const WORKER_REFUSED = 'Not a worker of this worksite';
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = new Set<string>(Object.values(ExpenseType));
 const PAID_FROM = new Set<string>(Object.values(ExpensePaidFrom));
@@ -8,8 +11,9 @@ const PAID_FROM = new Set<string>(Object.values(ExpensePaidFrom));
 /**
  * An expense about to be recorded on a worksite. Its rules live here: an
  * amount above zero, in whole millimes; a real day, a day of slack ahead at
- * most; a known kind and a known source of money. The task and the receipt
- * are checked against the worksite by the handler, which reads them.
+ * most; a known kind and a known source of money; a worker on an advance
+ * only. The task, the receipt and the worker are checked against the
+ * worksite by the handler, which reads them.
  */
 export class NewExpense {
   private constructor(
@@ -24,6 +28,7 @@ export class NewExpense {
     public readonly paidFrom: ExpensePaidFrom,
     public readonly taskId: string | null,
     public readonly receiptFileId: string | null,
+    public readonly workerId: string | null,
     public readonly clientId: string | null,
     public readonly recordedById: string,
     public readonly recordedByLabel: string,
@@ -62,6 +67,9 @@ export class NewExpense {
     if (!PAID_FROM.has(data.paidFrom)) {
       throw new InvalidExpenseException('paidFrom', 'Not a source of money');
     }
+    if (data.workerId && data.type !== ExpenseType.ADVANCE) {
+      throw new InvalidExpenseException('workerId', 'A worker on an advance only');
+    }
     return new NewExpense(
       props.id,
       props.organizationId,
@@ -74,6 +82,7 @@ export class NewExpense {
       data.paidFrom,
       data.taskId ?? null,
       data.receiptFileId ?? null,
+      data.workerId ?? null,
       data.clientId ?? null,
       props.recordedBy.id,
       props.recordedBy.label,
@@ -92,6 +101,7 @@ export interface RecordedExpense {
   paidFrom: string;
   taskId: string | null;
   receiptFileId: string | null;
+  workerId: string | null;
 }
 
 /** The same entry sent again — the phone did not hear the answer — rather than another one under a reused key. */
@@ -105,7 +115,8 @@ export function sameExpense(recorded: RecordedExpense, asked: RecordedExpense): 
     recorded.supplier === asked.supplier &&
     recorded.paidFrom === asked.paidFrom &&
     recorded.taskId === asked.taskId &&
-    recorded.receiptFileId === asked.receiptFileId
+    recorded.receiptFileId === asked.receiptFileId &&
+    recorded.workerId === asked.workerId
   );
 }
 
@@ -121,6 +132,7 @@ export function askedExpense(worksiteId: string, data: ICreateExpense): Recorded
     paidFrom: data.paidFrom,
     taskId: data.taskId ?? null,
     receiptFileId: data.receiptFileId ?? null,
+    workerId: data.workerId ?? null,
   };
 }
 

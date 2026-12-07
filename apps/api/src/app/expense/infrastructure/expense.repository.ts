@@ -1,13 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ExpensePaidFrom, ExpenseType, IExpense } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseWorker } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { NewExpense, RecordedExpense } from '../domain/expense';
+import { NewExpense, RecordedExpense, WORKER_REFUSED } from '../domain/expense';
 import { ExpenseClientIdTakenException, ExpenseReceiptTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
-/** Every read takes its task's label along. */
-const WITH_TASK = { task: { select: { label: true } } } satisfies Prisma.ExpenseInclude;
+/** Every read takes its task's label along, and an advance's worker's name. */
+const WITH_TASK = { task: { select: { label: true } }, worker: { select: { name: true } } } satisfies Prisma.ExpenseInclude;
 
 type Row = Prisma.ExpenseGetPayload<{ include: typeof WITH_TASK }>;
 
@@ -26,6 +26,8 @@ export function toExpense(row: Row): IExpense {
     taskId: row.taskId,
     taskLabel: row.task?.label ?? null,
     hasReceipt: row.receiptFileId !== null,
+    workerId: row.workerId,
+    workerName: row.worker?.name ?? null,
     recordedById: row.recordedById,
     recordedByLabel: row.recordedByLabel,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
@@ -46,6 +48,7 @@ function recordedOf(row: Row): RecordedExpense {
     paidFrom: row.paidFrom,
     taskId: row.taskId,
     receiptFileId: row.receiptFileId,
+    workerId: row.workerId,
   };
 }
 
@@ -90,6 +93,7 @@ export class ExpenseRepository implements ExpensePort {
           paidFrom: expense.paidFrom,
           taskId: expense.taskId,
           receiptFileId: expense.receiptFileId,
+          workerId: expense.workerId,
           clientId: expense.clientId,
           recordedById: expense.recordedById,
           recordedByLabel: expense.recordedByLabel,
@@ -113,6 +117,9 @@ export class ExpenseRepository implements ExpensePort {
       if (missing(error, 'fk_expenses_worksite_tasks')) {
         throw new InvalidExpenseException('taskId', 'Not a task of this worksite');
       }
+      if (missing(error, 'fk_expenses_workers')) {
+        throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+      }
       throw error;
     }
   }
@@ -135,6 +142,33 @@ export class ExpenseRepository implements ExpensePort {
 
   async taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean> {
     return (await this.prisma.worksiteTask.count({ where: { id: taskId, worksiteId } })) > 0;
+  }
+
+  async workerOnWorksite(workerId: string, worksiteId: string): Promise<boolean> {
+    const found = await this.prisma.worker.count({
+      where: {
+        id: workerId,
+        deletedAt: null,
+        OR: [
+          { worksiteWorkers: { some: { worksiteId } } },
+          { taskWorkers: { some: { task: { worksiteId } } } },
+          { timesheets: { some: { worksiteId } } },
+        ],
+      },
+    });
+    return found > 0;
+  }
+
+  async teamOf(worksiteId: string): Promise<IExpenseWorker[]> {
+    return this.prisma.worker.findMany({
+      where: {
+        active: true,
+        deletedAt: null,
+        OR: [{ worksiteWorkers: { some: { worksiteId } } }, { taskWorkers: { some: { task: { worksiteId } } } }],
+      },
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
   }
 
   async listForWorksite(worksiteId: string): Promise<IExpense[]> {

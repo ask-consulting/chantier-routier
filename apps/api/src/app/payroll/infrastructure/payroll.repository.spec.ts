@@ -60,7 +60,7 @@ describe('the sources of the pay', () => {
 
   it('sums the advances not cancelled, 0 when there is none', async () => {
     expect(await repository.unassignedAdvances('2026-11-01', '2026-11-30')).toBe(0);
-    expect(aggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ type: 'advance', cancelledAt: null }) }));
+    expect(aggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ type: 'advance', workerId: null, cancelledAt: null }) }));
   });
 
   it('gives each worker’s lump sum on the lowest tasks done in the month, on the site’s clock', async () => {

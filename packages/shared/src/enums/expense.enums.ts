@@ -10,8 +10,9 @@ export enum ExpenseType {
   FUEL = 'fuel',
   RENTAL = 'rental',
   /**
-   * An advance on a worker's pay. It names no worker yet and does not touch
-   * the pay: a plain cost of the worksite until the link to the pay (#203).
+   * An advance on a worker's pay (#203, docs/21 §3): given to `workerId`,
+   * it comes off their net of its month; one with no worker — those from
+   * before — stays out of the pay (`unassignedAdvances`).
    */
   ADVANCE = 'advance',
   REPAIR = 'repair',

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PayMode } from '@chantia/shared';
 import { InvalidPayrollMonthException, NoPayStatementException } from '../domain/payroll.exceptions';
-import type { LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import type { AdvanceGiven, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
 import { GetPayrollMonthHandler, GetPayrollMonthQuery, GetPayStatementHandler, GetPayStatementQuery } from './payroll.handlers';
 
 const NOW = new Date('2026-12-07T10:00:00Z');
@@ -29,8 +29,13 @@ function aLump(over: Partial<LumpSumDue> = {}): LumpSumDue {
   return { workerId: 'w-zied', workerName: 'Zied', taskId: 't-9', taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: '2026-11-20', amount: 300_000, ...over };
 }
 
-function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = []) {
+function anAdvance(over: Partial<AdvanceGiven> = {}): AdvanceGiven {
+  return { expenseId: 'e-1', workerId: 'w-zied', workerName: 'Zied', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim', ...over };
+}
+
+function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], given: AdvanceGiven[] = []) {
   return {
+    advancesGiven: vi.fn(async (_first: string, _last: string, workerId?: string) => given.filter((advance) => !workerId || advance.workerId === workerId)),
     presentDays: vi.fn(async (_first: string, _last: string, workerId?: string) => days.filter((day) => !workerId || day.workerId === workerId)),
     lumpSumsDue: vi.fn(async (_first: string, _last: string, workerId?: string) => lumps.filter((lump) => !workerId || lump.workerId === workerId)),
     unassignedAdvances: vi.fn(async () => unassigned),
@@ -143,6 +148,30 @@ describe('a worker’s statement', () => {
 
   it('answers 404 for a worker with no day in the month — or of another company, as nothing', async () => {
     await expect(new GetPayStatementHandler(aPort([aDay()])).execute(new GetPayStatementQuery('2026-11', 'w-nobody', NOW))).rejects.toBeInstanceOf(NoPayStatementException);
+  });
+
+  it('takes each worker’s advances off their net, the excess owed next month — and a worker with only an advance has a line', async () => {
+    const port = aPort([aDay()], 0, [], [
+      anAdvance(),
+      anAdvance({ expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null }),
+      anAdvance({ expenseId: 'e-3', workerId: 'w-nour', workerName: 'Nour', amount: 25_000 }),
+    ]);
+    const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
+    expect(port.advancesGiven).toHaveBeenCalledWith('2026-11-01', '2026-11-30');
+    expect(month.lines.map(({ workerName, gross, advances, net, owedNext }) => ({ workerName, gross, advances, net, owedNext }))).toEqual([
+      // No day in the month: a line all the same, the advance owed next month.
+      { workerName: 'Nour', gross: 0, advances: 25_000, net: 0, owedNext: 25_000 },
+      // 40 000 earned, 80 000 given: never a net below zero.
+      { workerName: 'Zied', gross: 40_000, advances: 80_000, net: 0, owedNext: 40_000 },
+    ]);
+
+    const statement = await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-nour', NOW));
+    expect(statement).toMatchObject({ workerName: 'Nour', lines: [], gross: 0, net: 0, owedNext: 25_000 });
+    expect(statement.advances).toEqual([{ expenseId: 'e-3', date: '2026-11-10', amount: 25_000, givenByLabel: 'Karim' }]);
+    expect((await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW))).advances).toEqual([
+      { expenseId: 'e-1', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim' },
+      { expenseId: 'e-2', date: '2026-11-20', amount: 50_000, givenByLabel: null },
+    ]);
   });
 
   it('refuses a month not begun', async () => {
