@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ControlResult, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
-import { AddWorksiteTaskHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
+import { AddWorksiteTaskHandler, DeleteWorksitePlanHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, InitializeWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
 import { PLAN_SOURCE_PORT } from '../../src/app/planning/domain/ports/plan-source.port';
 import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/ports/worksite-plan-repository.port';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
@@ -52,7 +52,8 @@ describe('editing a planning by hand, through HTTP', () => {
         { provide: ACCESS_GRANTS, useValue: h.access },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: WORKSITE_PLAN_REPOSITORY_PORT, useValue: new WorksitePlanRepository(h.prisma) },
-        { provide: PLAN_SOURCE_PORT, useValue: {} },
+        // One phase to start from: what a template gives, without its tables.
+        { provide: PLAN_SOURCE_PORT, useValue: { findTemplate: async () => ({ nodes: [{ label: 'Terrassement', isControl: false, code: null, startPercent: null, durationPercent: null, children: [] }] }) } },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -61,6 +62,8 @@ describe('editing a planning by hand, through HTTP', () => {
         AddWorksiteTaskHandler,
         UpdateWorksiteTaskHandler,
         DeleteWorksiteTaskHandler,
+        InitializeWorksitePlanHandler,
+        DeleteWorksitePlanHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -348,5 +351,29 @@ describe('editing a planning by hand, through HTTP', () => {
         expect([round, status]).toEqual([round, 204]);
       }
     }
+  });
+
+  it('starts no planning, nor deletes one, on a completed worksite — as every edit of it', async () => {
+    const c = await aCompany();
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { plannedStartDate: new Date('2026-01-05T00:00:00Z'), plannedEndDate: new Date('2026-06-30T00:00:00Z') } });
+    const start = (worksiteId: string) =>
+      app.inject({ method: 'POST', url: `/worksites/${worksiteId}/plan`, headers: { authorization: `Bearer ${c.manager}` }, payload: { templateId: randomUUID() } });
+    const drop = (worksiteId: string) => app.inject({ method: 'DELETE', url: `/worksites/${worksiteId}/plan`, headers: { authorization: `Bearer ${c.manager}` } });
+
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+    const refused = await start(c.first.id);
+    expect([refused.statusCode, codes(refused.json())]).toEqual([409, [PLAN_EDIT_ERRORS.worksiteCompleted]]);
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(0);
+
+    // Started while it was in progress, then completed: kept.
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'in_progress' } });
+    expect((await start(c.first.id)).statusCode).toBe(201);
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+    const kept = await drop(c.first.id);
+    expect([kept.statusCode, codes(kept.json())]).toEqual([409, [PLAN_EDIT_ERRORS.worksiteCompleted]]);
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(1);
+
+    await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'in_progress' } });
+    expect((await drop(c.first.id)).statusCode).toBe(204);
   });
 });

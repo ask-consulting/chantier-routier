@@ -79,7 +79,7 @@ beforeEach(() => {
 describe('starting a planning', () => {
   beforeEach(() => {
     repository.findPeriod.mockResolvedValue(PERIOD);
-    repository.createIfEmpty.mockResolvedValue(true);
+    repository.createIfEmpty.mockResolvedValue('created');
     sources.findTemplate.mockResolvedValue({
       nodes: [node('Fondations', [node('Fouilles'), node('Réception', [], true)])],
     });
@@ -147,9 +147,15 @@ describe('starting a planning', () => {
   });
 
   it('refuses to overwrite a planning', async () => {
-    repository.createIfEmpty.mockResolvedValue(false);
+    repository.createIfEmpty.mockResolvedValue('exists');
 
     await expect(start()).rejects.toBeInstanceOf(WorksitePlanExistsException);
+  });
+
+  it('starts no planning on a completed worksite', async () => {
+    repository.createIfEmpty.mockResolvedValue('completed');
+
+    await expect(start()).rejects.toBeInstanceOf(PlanOfCompletedWorksiteException);
   });
 });
 
@@ -205,6 +211,13 @@ describe('deleting a planning', () => {
     );
 
     expect(repository.deleteAll.mock.calls).toEqual([['ws-1']]);
+  });
+
+  it('keeps the planning of a completed worksite, and answers 404 for one gone meanwhile', async () => {
+    repository.findPeriod.mockResolvedValue(PERIOD);
+    repository.deleteAll.mockResolvedValueOnce('completed').mockResolvedValueOnce('unknown');
+    await expect(remove.execute(new DeleteWorksitePlanCommand('ws-1'))).rejects.toBeInstanceOf(PlanOfCompletedWorksiteException);
+    await expect(remove.execute(new DeleteWorksitePlanCommand('ws-1'))).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 });
 
