@@ -143,6 +143,7 @@ function Screens() {
           <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="planning" options={{ title: t('screens.planning'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />

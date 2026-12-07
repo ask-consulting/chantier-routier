@@ -1,0 +1,66 @@
+import { lateDays, rollUpSchedule, type ControlResult } from '@chantia/shared';
+
+/** A line of the planning as this screen reads it: online in full, from the phone only what is kept (docs/24 §4). */
+export interface PlanLine {
+  id: string;
+  level: string;
+  label: string;
+  isControl: boolean;
+  plannedStart: string | null;
+  plannedEnd: string | null;
+  progress: number;
+  lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string } | null;
+  children: PlanLine[];
+}
+
+/** A lowest line, with the labels of the lines above it, outermost first. */
+export interface Leaf {
+  line: PlanLine;
+  path: string[];
+}
+
+/** The lowest lines, in the planning's order; a parent's own dates come from its children (`rollUpSchedule`). */
+export function leavesOf(lines: readonly PlanLine[], above: readonly string[] = []): Leaf[] {
+  return lines.flatMap((line) => (line.children.length === 0 ? [{ line, path: [...above] }] : leavesOf(line.children, [...above, line.label])));
+}
+
+/** The planning with every parent dated by its children (#332: a parent's own dates go). */
+export const dated = (lines: readonly PlanLine[]): PlanLine[] => rollUpSchedule(lines);
+
+/** The lowest lines late on `today` (Tunis day), the latest first — the rule `summarizePlan` tells a delay by. */
+export function lateLines(lines: readonly PlanLine[], today: string): (Leaf & { days: number })[] {
+  return leavesOf(lines)
+    .map((leaf) => ({ ...leaf, days: lateDays(leaf.line, today) }))
+    .filter((leaf) => leaf.days > 0)
+    .sort((a, b) => b.days - a.days);
+}
+
+const DAY_MS = 86_400_000;
+const plus = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** The days the screen looks ahead, today included: seven, rolling — no « week », Saturdays differ from site to site. */
+export const COMING_DAYS = 7;
+
+export type Coming = Leaf & { kind: 'starts' | 'ends'; on: string };
+
+/**
+ * The lowest lines that start or end within the next seven days, by date. A
+ * line that ends in them shows even with no progress, started or not; a line
+ * done, or without dates, never does.
+ */
+export function comingLines(lines: readonly PlanLine[], today: string): Coming[] {
+  const last = plus(today, COMING_DAYS - 1);
+  const within = (day: string | null): day is string => day !== null && day >= today && day <= last;
+  return leavesOf(lines)
+    .flatMap((leaf): Coming[] => {
+      const { plannedStart, plannedEnd, progress } = leaf.line;
+      if (progress >= 100 || plannedStart === null || plannedEnd === null) {
+        return [];
+      }
+      if (within(plannedStart)) {
+        return [{ ...leaf, kind: 'starts', on: plannedStart }];
+      }
+      return within(plannedEnd) ? [{ ...leaf, kind: 'ends', on: plannedEnd }] : [];
+    })
+    .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+}

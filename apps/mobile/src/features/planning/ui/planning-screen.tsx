@@ -1,0 +1,155 @@
+import { CONTROL_RESULT_LABELS, siteToday, TASK_PATH_SEPARATOR, type ControlResult } from '@chantia/shared';
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { formatDay, siteTime } from '@/features/journal/model/day';
+import { useSession } from '@/features/session/session-provider';
+import { useWorksite } from '@/features/worksites/queries';
+import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useColors } from '@/shared/theme/use-colors';
+import { space } from '@/shared/theme/tokens';
+import { AppText, Badge, Card, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
+import { comingLines, dated, lateLines, type Leaf, type PlanLine } from '../model/planning';
+import { usePlanning } from '../queries';
+
+type T = (key: string, values?: Record<string, string | number>) => string;
+
+/** A name in a sentence shown: isolated, each label of a path apart — the separator itself never turned (docs/24 §5). */
+const isolated = (name: string) => `\u2068${name}\u2069`;
+/** « mar. 9 »: the weekday and the day, in the language. */
+const shortDay = (day: string, locale: string) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+
+/** Of a control, its last result — and who made it, online only (docs/24 §4). */
+function checkOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
+  if (!line.isControl) {
+    return null;
+  }
+  const check = line.lastCheck;
+  if (!check) {
+    return t('planning.control');
+  }
+  const result = CONTROL_RESULT_LABELS[check.result as ControlResult][locale];
+  // The day on the site's clock: a check made at 00:30 in Tunis is that day's, not the day before (UTC).
+  const day = shortDay(siteToday(new Date(check.checkedAt)), locale);
+  return check.checkedByLabel ? t('planning.checkedBy', { result, day, name: check.checkedByLabel }) : t('planning.checked', { result, day });
+}
+
+/** One lowest line: read in one go — « Déblai, dans Terrassement, 5 jours de retard, avancement 30 % ». */
+function LeafRow({ leaf, when }: { leaf: Leaf; when: string }) {
+  const colors = useColors();
+  const { t, locale } = useI18n();
+  const { line, path } = leaf;
+  const check = checkOf(line, t, locale);
+  const progress = t('planning.progress', { value: line.progress });
+  const said = [line.label, path.length > 0 ? t('planning.in', { path: path.join(', ') }) : null, when, check, progress].filter(Boolean).join(', ');
+  return (
+    <View accessible accessibilityLabel={said} style={{ gap: 4, paddingVertical: space.sm }}>
+      <AppText style={{ fontWeight: '600' }}>{line.label}</AppText>
+      {path.length > 0 ? <AppText variant="small">{path.map(isolated).join(TASK_PATH_SEPARATOR)}</AppText> : null}
+      <AppText variant="muted">{when}</AppText>
+      {check ? <Badge tone="signal">{check}</Badge> : null}
+      <ProgressBar value={line.progress} color={line.progress >= 100 ? colors.success : colors.primary} />
+    </View>
+  );
+}
+
+/** « Tout le planning »: the phases folded, three levels at most; a tap opens one. */
+function Branch({ line, depth }: { line: PlanLine; depth: number }) {
+  const colors = useColors();
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const dates = line.plannedStart && line.plannedEnd ? t('planning.dates', { start: shortDay(line.plannedStart, locale), end: shortDay(line.plannedEnd, locale) }) : t('planning.noDates');
+  const parent = line.children.length > 0 && depth < 2;
+  const said = `${line.label}, ${dates}, ${t('planning.progress', { value: line.progress })}`;
+  return (
+    <View style={{ paddingStart: depth * space.md }}>
+      <Pressable
+        accessibilityRole={parent ? 'button' : undefined}
+        accessibilityState={parent ? { expanded: open } : undefined}
+        accessibilityLabel={said}
+        disabled={!parent}
+        onPress={() => setOpen((was) => !was)}
+        style={{ gap: 4, paddingVertical: space.sm }}
+      >
+        <AppText style={{ fontWeight: depth === 0 ? '700' : '500' }}>{line.label}</AppText>
+        <AppText variant="small">{`${dates} · ${line.progress} %`}</AppText>
+        <ProgressBar value={line.progress} color={colors.primary} />
+      </Pressable>
+      {parent && open ? line.children.map((child) => <Branch key={child.id} line={child} depth={depth + 1} />) : null}
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Card style={{ padding: space.lg, gap: space.xs }}>
+      <View accessibilityRole="header">
+        <AppText variant="heading">{title}</AppText>
+      </View>
+      {children}
+    </Card>
+  );
+}
+
+/**
+ * The worksite's planning, to read (docs/24): what is late, what starts or
+ * ends in the next seven days, and every phase. No Gantt on a phone.
+ */
+export function PlanningScreen({ worksiteId }: { worksiteId: string }) {
+  const { t, locale } = useI18n();
+  const { user } = useSession();
+  const accountId = user?.id ?? '';
+  const worksite = useWorksite(accountId, worksiteId);
+  const planning = usePlanning(accountId, worksiteId);
+  const today = siteToday(new Date());
+  if (planning.isPending) {
+    return <Screen>{null}</Screen>;
+  }
+  if (planning.isError) {
+    return (
+      <Screen>
+        <AppText variant="muted">{t('planning.unreadable')}</AppText>
+      </Screen>
+    );
+  }
+  const lines = dated(planning.data.value);
+  const late = lateLines(lines, today);
+  const coming = comingLines(lines, today);
+  const keptAt = planning.data.keptAt;
+  const head = worksite.data?.value;
+  return (
+    <Screen>
+      {keptAt !== null ? (
+        <Notice>{t('planning.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</Notice>
+      ) : null}
+      {head ? (
+        <View style={{ gap: 2, paddingHorizontal: space.md }}>
+          <AppText>{t('planning.head', { progress: head.progress, planned: head.plannedProgress })}</AppText>
+          {head.delayDays > 0 ? <AppText variant="muted">{t('planning.lateBy', { count: head.delayDays })}</AppText> : null}
+        </View>
+      ) : null}
+      {lines.length === 0 ? <AppText variant="muted">{t('planning.empty')}</AppText> : null}
+      {late.length > 0 ? (
+        <Section title={t('planning.late')}>
+          {late.map((leaf) => (
+            <LeafRow key={leaf.line.id} leaf={leaf} when={t('planning.lateBy', { count: leaf.days })} />
+          ))}
+        </Section>
+      ) : null}
+      {coming.length > 0 ? (
+        <Section title={t('planning.coming')}>
+          {coming.map((one) => (
+            <LeafRow key={one.line.id} leaf={one} when={t(`planning.${one.kind}`, { day: shortDay(one.on, locale) })} />
+          ))}
+        </Section>
+      ) : null}
+      {lines.length > 0 ? (
+        <Section title={t('planning.all')}>
+          {lines.map((line) => (
+            <Branch key={line.id} line={line} depth={0} />
+          ))}
+        </Section>
+      ) : null}
+    </Screen>
+  );
+}
