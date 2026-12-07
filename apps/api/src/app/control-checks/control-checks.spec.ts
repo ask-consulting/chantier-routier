@@ -218,7 +218,7 @@ describe('the controls repository', () => {
     requestDigest: 'd',
     photos: [{ fileId: 'f1' }],
   };
-  const tx = { $queryRaw: vi.fn(), worksiteTask: { findUniqueOrThrow: vi.fn(), update: vi.fn() }, controlCheck: { create: vi.fn() } };
+  const tx = { $queryRaw: vi.fn(), worksiteTask: { findUniqueOrThrow: vi.fn(), update: vi.fn(), count: vi.fn(async () => 0) }, controlCheck: { create: vi.fn() } };
   const prisma = {
     worksiteTask: { findFirst: vi.fn() },
     controlCheck: { findFirst: vi.fn(), findMany: vi.fn() },
