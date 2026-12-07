@@ -297,6 +297,16 @@ describe("WorksiteHome", () => {
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       });
       expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
+
+      // Another tab by hand, then the same link again: it opens the tab once more.
+      fireEvent.click(screen.getByRole("tab", { name: "Avancement" }));
+      expect(window.location.hash).toBe("");
+      expect(screen.queryByRole("button", { name: "Rattacher un ouvrier" })).toBeNull();
+      act(() => {
+        window.location.hash = "#tasks";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      expect(await screen.findByRole("button", { name: "Rattacher un ouvrier" })).toBeTruthy();
     } finally {
       window.location.hash = "";
     }
