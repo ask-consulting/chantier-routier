@@ -75,6 +75,11 @@ Ouvert depuis la ligne de la paie du mois.
 
 - **Avance** : la dépense de type `advance` gagne un champ **`workerId`**, obligatoire pour une nouvelle avance (l'ouvrier qui la reçoit). Les avances déjà saisies n'en ont pas : elles restent hors paie, et l'écran les signale. Elle est déduite du net du mois où elle est versée. Une avance plus grande que le net laisse un **reste dû par l'ouvrier**, reporté sur le mois suivant et affiché.
   - Côté coût du chantier, elle reste exclue (docs/20, question 2), puisque le pointage la paie déjà.
+  - **Étape C (décision provisoire du tech lead)** : `workerId` est d'abord **facultatif**. Il devient obligatoire pour une nouvelle avance (400 `expenses.errors.workerRequired`, code déclaré dès le contrat) quand le web et le mobile l'envoient. Jusque-là, une avance sans ouvrier reste hors paie, comme les anciennes.
+  - L'ouvrier est **rattaché à ce chantier**, aujourd'hui ou avant, actif ou non : rattaché au chantier ou à l'une de ses tâches, ou pointé sur ce chantier (un rattachement retiré ne laisse que ses pointages). Ainsi, on peut verser une avance à quelqu'un qui vient de partir. Un ouvrier jamais rattaché au chantier, celui d'une autre entreprise, un id inconnu, ou un `workerId` sur un autre type de dépense reçoivent tous le **même 400 `invalid`**, champ `workerId`, et rien n'est écrit. Sans cette règle, viser un ouvrier par son id dirait s'il existe (règle du tech lead).
+  - Le sélecteur lit `GET /worksites/:worksiteId/expenses/workers` sous `expense:record` : `{ id, name }` des ouvriers actifs de l'équipe du chantier. Le chef qui verse l'avance n'a pas `worker:read`.
+  - **Le mois d'une avance** est celui de `spentOn`, pris comme un jour du calendrier, sans conversion de fuseau. Les avances annulées ne comptent pas. Un ouvrier qui n'a qu'une avance dans le mois, sans aucun jour, a quand même sa ligne, avec un reste dû.
+  - **Une dépense ne se modifie pas** : elle s'annule et se ressaisit. Changer l'ouvrier d'une avance reste donc **hors périmètre jusqu'à D** ; une fois le mois clos, une avance ne bouge plus.
 - **Argent avancé de sa poche** (`paid_from: own_pocket`) : un **solde par personne**, ce que l'entreprise lui doit. On le règle de deux façons :
   - par la **caisse du chantier**, avec une écriture de remboursement (qui, combien, quand) ;
   - par la **paie**, si la personne est aussi un ouvrier (compte lié à un ouvrier, `app_users.worker_id`) : ajouté à son net.
@@ -106,6 +111,7 @@ Dans Paramètres › Entreprise, sous `payroll:manage`.
 - **Deux permissions d'entreprise, sans portée par chantier** (relecture du back) : un profil limité à certains chantiers ne peut pas porter `payroll:read` ni `payroll:manage`. L'enregistrement d'un tel profil est refusé, avec un test.
 - **Règle de non-fuite** : la paie du mois et le relevé ne regardent **que** `payroll:read`, jamais un cumul de `budget:read`. Un test d'intégration le vérifie : une personne qui a `budget:read` sur tous les chantiers, mais pas `payroll:read`, reçoit 403.
 - **Le chef de chantier** ne voit aucun montant de paie, comme aujourd'hui.
+- **L'ouvrier d'une avance** (`workerId`, `workerName`) se lit avec la dépense, sous le droit de lecture des dépenses du chantier (`expense:read`, ou son auteur), et **non sous `payroll:read`** : l'avance est déjà une dépense visible de ce chantier, avec son montant. Seuls la paie et le relevé, qui rassemblent tous les chantiers, demandent `payroll:read`.
 - **L'ouvrier** ne voit pas sa paie dans cette étape (question 6).
 - **Les intervenants extérieurs** : rien, jamais (`02` §5).
 - **Le mobile** : rien de financier dans cette étape (même décision que docs/20), avec **une exception, déjà en place** : la fiche de l'ouvrier (#190) montre le montant du mois sur un chantier, seulement sous `budget:read` sur ce chantier. Ce montant est **lu en ligne seulement, jamais gardé** sur le téléphone.
