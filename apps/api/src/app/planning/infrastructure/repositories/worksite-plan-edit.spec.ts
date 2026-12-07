@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanNodeLevel } from '@chantia/shared';
@@ -16,6 +17,7 @@ describe('editing a planning by hand, the repository', () => {
     controlCheck: { count: vi.fn() },
     payrollMonthLumpSum: { count: vi.fn() },
     quantityEntry: { count: vi.fn() },
+    timesheetCorrection: { count: vi.fn() },
     taskContractItem: { deleteMany: vi.fn() },
   };
   const prisma = { worksiteTask: { findFirst: vi.fn() }, $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)) };
@@ -138,7 +140,7 @@ describe('editing a planning by hand, the repository', () => {
   });
 
   describe('deleting', () => {
-    const facts = [tx.timesheet, tx.expense, tx.journalEntry, tx.workerRateChange, tx.controlCheck, tx.payrollMonthLumpSum, tx.quantityEntry];
+    const facts = [tx.timesheet, tx.expense, tx.journalEntry, tx.workerRateChange, tx.controlCheck, tx.payrollMonthLumpSum, tx.quantityEntry, tx.timesheetCorrection];
     beforeEach(() => {
       prisma.worksiteTask.findFirst.mockResolvedValue({ organizationId: 'o', worksiteId: 'ws' });
       facts.forEach((model) => model.count.mockReset().mockResolvedValue(0));
@@ -146,19 +148,19 @@ describe('editing a planning by hand, the repository', () => {
 
     it('answers unknown, completed, gone meanwhile — and keeps a line any fact is on', async () => {
       prisma.worksiteTask.findFirst.mockResolvedValueOnce(null);
-      expect(await repository.deleteLine('t')).toBe('unknown');
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'unknown' });
       tx.$queryRaw.mockResolvedValueOnce([]);
-      expect(await repository.deleteLine('t')).toBe('unknown');
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'unknown' });
       site('completed');
-      expect(await repository.deleteLine('t')).toBe('completed');
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'completed' });
       site();
       tx.$queryRaw.mockResolvedValueOnce([]);
-      expect(await repository.deleteLine('t')).toBe('unknown');
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'unknown' });
       for (const model of facts) {
         site();
         tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }, { id: 'u' }]);
         model.count.mockResolvedValueOnce(1);
-        expect(await repository.deleteLine('t')).toBe('records');
+        expect(await repository.deleteLine('t')).toEqual({ kind: 'records' });
       }
       expect(tx.worksiteTask.deleteMany).not.toHaveBeenCalled();
     });
@@ -166,17 +168,21 @@ describe('editing a planning by hand, the repository', () => {
     it('takes its links to contract items off, then the line — its subtree going with it', async () => {
       site();
       tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }, { id: 'u' }]);
-      expect(await repository.deleteLine('t')).toBe('deleted');
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'deleted', worksiteId: 'ws', linesBelow: 1 });
       expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({ where: { taskId: { in: ['t', 'u'] } } });
       expect(tx.worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { id: 't' } });
     });
 
     it('turns a restricting key into records, and passes on anything else', async () => {
-      const restricted = new Prisma.PrismaClientKnownRequestError('fk', { code: 'P2003', clientVersion: 'test' });
+      const restricted = new Prisma.PrismaClientKnownRequestError('fk', { code: 'P2003', clientVersion: 'test', meta: { field_name: 'fk_new' } });
       site();
       tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }]);
       tx.worksiteTask.deleteMany.mockRejectedValueOnce(restricted);
-      expect(await repository.deleteLine('t')).toBe('records');
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      expect(await repository.deleteLine('t')).toEqual({ kind: 'records' });
+      // Said, by its name: a key the counts do not know.
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('fk_new'));
+      warn.mockRestore();
       const other = new Error('down');
       site();
       tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }]);
