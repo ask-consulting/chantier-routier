@@ -116,6 +116,18 @@ describe('« À rembourser » (docs/21, step E)', () => {
     await waitFor(() => expect(api.history.get.length).toBeGreaterThan(reads));
   });
 
+  it('says a paying back sent again after it was recorded is recorded already — never to be entered again', async () => {
+    state.held.add('payroll:manage');
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, DETAIL);
+    api.onPost('/reimbursements').reply(...refusal(409, 'clientId', 'reimbursements.errors.clientIdTaken'));
+    renderWithProviders(<ReimbursementsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }));
+    expect(await within(dialog).findByText(/déjà enregistré/)).toBeTruthy();
+  });
+
   it('offers « sur la paie » only for an account linked to a worker', async () => {
     state.held.add('payroll:manage');
     state.query = `person=${SAMI}`;

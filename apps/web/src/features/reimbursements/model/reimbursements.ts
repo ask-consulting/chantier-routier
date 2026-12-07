@@ -67,6 +67,3 @@ export function cancelRefusal(error: unknown): CancelRefusal {
   }
   return error.status === 404 ? 'gone' : 'failed';
 }
-
-/** Refusals after which what the screen shows is no longer so: the balance is read again. */
-export const READ_AGAIN: ReadonlySet<RecordRefusal | CancelRefusal> = new Set(['overOwed', 'monthClosed', 'notAWorker', 'alreadyCancelled', 'gone']);

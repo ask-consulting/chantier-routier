@@ -2074,7 +2074,7 @@
       "paidOnInFuture": "La date ne peut pas être dans le futur.",
       "amount": "Un montant au-dessus de zéro, jusqu’à 3 décimales.",
       "paidOn": "Une date valide.",
-      "clientIdTaken": "Cet envoi a été refusé : fermez la fenêtre et recommencez.",
+      "clientIdTaken": "Ce remboursement est déjà enregistré : la liste a été relue. Ne le ressaisissez pas.",
       "gone": "Cette personne n’a plus rien à rembourser ici : la liste a été relue.",
       "failed": "Le remboursement n’a pas pu être enregistré. Réessayez.",
       "alreadyCancelled": "Ce remboursement est déjà annulé : la liste a été relue.",
