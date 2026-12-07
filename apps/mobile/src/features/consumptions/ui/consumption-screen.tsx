@@ -1,0 +1,204 @@
+import { Permission } from '@chantia/shared';
+import { useQuery } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
+import { useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { siteDay } from '@/features/attendance/model/attendance';
+import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { formatDay, siteTime } from '@/features/journal/model/day';
+import { useSession } from '@/features/session/session-provider';
+import { usePermission } from '@/features/session/use-permission';
+import { useOnline } from '@/shared/api/online';
+import { useI18n } from '@/shared/i18n/i18n-provider';
+import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
+import { radius, space } from '@/shared/theme/tokens';
+import { useColors } from '@/shared/theme/use-colors';
+import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { consumptionKeys, fetchChoices } from '../api';
+import { daysOffered, materialName, quantityOf, type MaterialChoice } from '../model/consumption';
+import { useConsumptionQueue } from '../offline/queue-provider';
+import { keepChoices, readChoices } from '../offline/storage';
+
+/** A quantity with its unit: one left-to-right piece, in an Arabic sentence too. */
+export const amountOf = (quantity: number, unit: string) => `\u2066${formatQuantity(quantity)} ${unit}\u2069`;
+/** A name in a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
+const isolated = (name: string) => `\u2068${name}\u2069`;
+
+/**
+ * What a task used of a material, today or on one of the days the API still
+ * takes (docs/25 §6) — online or not: every entry is kept on the phone under
+ * its key and sent from there. The materials are kept as read, to enter
+ * without network. Quantities only, never a price.
+ */
+export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteId: string; taskId: string; taskLabel: string }) {
+  const { t } = useI18n();
+  const { user } = useSession();
+  const accountId = user?.id ?? '';
+  const online = useOnline();
+  const records = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
+  const choices = useQuery({
+    queryKey: consumptionKeys.choices(accountId, worksiteId, taskId),
+    queryFn: (): Promise<Read<MaterialChoice[]>> =>
+      fromApiOrPhone(
+        () => fetchChoices(worksiteId, taskId),
+        (read) => keepChoices(accountId, worksiteId, taskId, read),
+        (read) => read,
+        () => readChoices(accountId, worksiteId, taskId),
+      ),
+    enabled: Boolean(accountId) && records,
+    networkMode: 'always',
+    gcTime: 60_000,
+  });
+
+  if (!records) {
+    return (
+      <Screen>
+        <AppText variant="muted">{t('consumptions.notAllowed')}</AppText>
+      </Screen>
+    );
+  }
+  if (!choices.data) {
+    return (
+      <Screen>
+        <AppText variant="title">{taskLabel}</AppText>
+        {!online ? (
+          <AppText variant="muted">{t('consumptions.offline')}</AppText>
+        ) : choices.isError ? (
+          <>
+            <AppText variant="muted">{t('consumptions.failed')}</AppText>
+            <Button onPress={() => void choices.refetch()}>{t('worksites.retry')}</Button>
+          </>
+        ) : (
+          <AppText variant="muted">{t('consumptions.loading')}</AppText>
+        )}
+      </Screen>
+    );
+  }
+  const { value: list, keptAt } = choices.data;
+  return (
+    <Screen>
+      <AppText variant="title">{taskLabel}</AppText>
+      {keptAt !== null && <KeptOn at={keptAt} />}
+      <Waiting taskId={taskId} />
+      {list.length === 0 ? (
+        <AppText variant="muted">{t('consumptions.noMaterial')}</AppText>
+      ) : (
+        <Entry worksiteId={worksiteId} taskId={taskId} taskLabel={taskLabel} choices={list} />
+      )}
+    </Screen>
+  );
+}
+
+function KeptOn({ at }: { at: number }) {
+  const { t, locale } = useI18n();
+  return <AppText variant="muted">{t('consumptions.keptOn', { day: formatDay(siteDay(new Date(at)), locale), time: siteTime(new Date(at).toISOString(), locale) })}</AppText>;
+}
+
+function Entry({ worksiteId, taskId, taskLabel, choices }: { worksiteId: string; taskId: string; taskLabel: string; choices: readonly MaterialChoice[] }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const queue = useConsumptionQueue();
+  // The site's days as the screen opened: what a chip means does not change under the finger.
+  const [days] = useState(() => daysOffered(siteDay()));
+  const [usedOn, setUsedOn] = useState(days[0]!);
+  const [materialId, setMaterialId] = useState<string | null>(choices.length === 1 ? choices[0]!.materialId : null);
+  const [typed, setTyped] = useState('');
+  const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const chosen = choices.find((choice) => choice.materialId === materialId);
+  const unit = chosen ? t(`units.${chosen.unit}`) : '';
+
+  async function send() {
+    const quantity = quantityOf(typed);
+    if (!chosen || quantity === null) {
+      setSaid({ key: chosen ? 'consumptions.problems.quantity' : 'consumptions.problems.material', error: true });
+      return;
+    }
+    setBusy(true);
+    try {
+      // Its key made now, once: however many times it leaves, the API records it once.
+      await queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, materialId: chosen.materialId, materialName: materialName(chosen, locale), unit: chosen.unit, quantity, usedOn });
+      setTyped('');
+      setSaid({ key: 'consumptions.kept', error: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card style={styles.card}>
+      <AppText variant="muted">{t('consumptions.material')}</AppText>
+      <View style={styles.row}>
+        {choices.map((choice) => (
+          <Chip key={choice.materialId} on={choice.materialId === materialId} label={materialName(choice, locale)} onPress={() => (setMaterialId(choice.materialId), setSaid(null))} />
+        ))}
+      </View>
+      {chosen?.planned != null && <AppText variant="small">{t('consumptions.planned', { amount: amountOf(chosen.planned, unit) })}</AppText>}
+      <AppText variant="muted">{t('consumptions.day')}</AppText>
+      <View style={styles.row}>
+        {days.map((day, index) => (
+          <Chip key={day} on={day === usedOn} label={index === 0 ? t('consumptions.today') : index === 1 ? t('consumptions.yesterday') : formatDay(day, locale)} onPress={() => setUsedOn(day)} />
+        ))}
+      </View>
+      {/* The API counts its seven days from when the entry arrives: the oldest one, kept offline past midnight, may come back refused. */}
+      {usedOn === days[days.length - 1] && <AppText variant="small">{t('consumptions.oldestDay')}</AppText>}
+      <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+        <TextInput
+          value={typed}
+          onChangeText={(value) => (setTyped(value), setSaid(null))}
+          keyboardType="decimal-pad"
+          placeholder="0"
+          placeholderTextColor={colors.fgSubtle}
+          accessibilityLabel={chosen ? t('consumptions.quantityOf', { unit, material: materialName(chosen, locale) }) : t('consumptions.quantity')}
+          style={[styles.field, { color: colors.fg, borderColor: colors.border, flex: 1 }]}
+        />
+        <AppText variant="muted">{unit}</AppText>
+      </View>
+      {said && (
+        <View accessibilityRole={said.error ? 'alert' : undefined}>
+          <AppText style={said.error ? { color: colors.danger } : undefined}>{t(said.key)}</AppText>
+        </View>
+      )}
+      <Button variant="primary" onPress={() => void send()} disabled={busy}>
+        {t('consumptions.record')}
+      </Button>
+    </Card>
+  );
+}
+
+/** This task's entries still on the phone: waiting to leave, or refused — and those given up for age. */
+function Waiting({ taskId }: { taskId: string }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const { entries, dropped, acknowledgeDropped, discard } = useConsumptionQueue();
+  const here = entries.filter((entry) => entry.taskId === taskId);
+  if (here.length === 0 && dropped === 0) {
+    return null;
+  }
+  return (
+    <Card style={styles.card}>
+      {dropped > 0 && (
+        <>
+          <AppText>{t('consumptions.dropped', { count: dropped })}</AppText>
+          <Button onPress={acknowledgeDropped}>{t('consumptions.understood')}</Button>
+        </>
+      )}
+      {here.length > 0 && <AppText variant="title">{t('consumptions.waiting', { count: here.length })}</AppText>}
+      {here.map((entry) => (
+        <View key={entry.key} style={{ gap: 4 }}>
+          <AppText>{t('consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, t(`units.${entry.unit}`)), day: formatDay(entry.usedOn, locale) })}</AppText>
+          <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>
+            {t(entry.refused ? `consumptions.errors.${entry.refused}` : 'consumptions.notYetSent')}
+          </AppText>
+          {entry.refused && <Button onPress={() => discard(entry.key)}>{t('consumptions.discard')}</Button>}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { padding: space.lg, gap: space.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.control, padding: space.sm, fontSize: 16, textAlign: 'auto', minHeight: 44 },
+});

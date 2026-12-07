@@ -12,6 +12,7 @@ import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
 import { JournalQueueProvider } from '@/features/journal/offline/queue-provider';
 import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
+import { ConsumptionQueueProvider } from '@/features/consumptions/offline/queue-provider';
 import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
 import { DroppedNotesBanner } from '@/features/journal/ui/dropped-banner';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
@@ -70,9 +71,11 @@ export default function RootLayout() {
                 <JournalQueueProvider>
                   <QuantityQueueProvider>
                     <ControlQueueProvider>
-                      <Speaking>
-                        <Screens />
-                      </Speaking>
+                      <ConsumptionQueueProvider>
+                        <Speaking>
+                          <Screens />
+                        </Speaking>
+                      </ConsumptionQueueProvider>
                     </ControlQueueProvider>
                   </QuantityQueueProvider>
                 </JournalQueueProvider>
@@ -139,6 +142,7 @@ function Screens() {
           <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
