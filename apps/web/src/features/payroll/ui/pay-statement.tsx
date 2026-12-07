@@ -8,6 +8,7 @@ import { forbidden } from './payroll-month';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePayStatement } from '../api/payroll.queries';
+import { isolate } from '../model/isolate';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /**
@@ -43,9 +44,9 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
   // never parts them; with no author known, nobody is named rather than « — ».
   const off = (value: number) => `\u2066−\u00a0${money(value)}\u2069`;
   const advanceLine = (advance: (typeof s.advances)[number]) => {
-    const values = { date: formatDate(advance.date, locale), amount: off(advance.amount), worksite: advance.worksiteName ?? '' };
+    const values = { date: formatDate(advance.date, locale), amount: off(advance.amount), worksite: isolate(advance.worksiteName ?? '') };
     if (advance.givenByLabel) {
-      return advance.worksiteName ? t('advanceOn', { ...values, name: advance.givenByLabel }) : t('advance', { ...values, name: advance.givenByLabel });
+      return advance.worksiteName ? t('advanceOn', { ...values, name: isolate(advance.givenByLabel) }) : t('advance', { ...values, name: isolate(advance.givenByLabel) });
     }
     return advance.worksiteName ? t('advanceOnNoAuthor', values) : t('advanceNoAuthor', values);
   };
@@ -61,7 +62,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
           {t('print')}
         </Button>
       </div>
-      <h3 className="text-lg font-semibold">{t('statementTitle', { name: s.workerName, month: monthLabel(s.month, locale) })}</h3>
+      <h3 className="text-lg font-semibold">{t('statementTitle', { name: isolate(s.workerName), month: monthLabel(s.month, locale) })}</h3>
       <Alert tone="info">{t('notAPayslip')}</Alert>
       {/* Closed, its totals are those frozen; the detail below is read again now (docs/21, D1). */}
       {s.recomputedDiffers && <Alert tone="signal">{t('recomputedDiffers')}</Alert>}
@@ -112,7 +113,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
       <Card>
         <CardBody className="flex flex-col gap-1 text-sm">
           {s.lumpSums.map((lump) => (
-            <p key={lump.taskId}>{t('lumpSum', { task: lump.taskLabel, worksite: lump.worksiteName, date: formatDate(lump.validatedOn, locale), amount: money(lump.amount) })}</p>
+            <p key={lump.taskId}>{t('lumpSum', { task: isolate(lump.taskLabel), worksite: isolate(lump.worksiteName), date: formatDate(lump.validatedOn, locale), amount: money(lump.amount) })}</p>
           ))}
           {s.reimbursements.map((back) => (
             <p key={back.expenseId}>{t('reimbursement', { date: formatDate(back.date, locale), amount: money(back.amount) })}</p>

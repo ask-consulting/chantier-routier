@@ -123,7 +123,7 @@ describe('the month’s pay', () => {
     // The first closing sets where the pay starts: said before it is done.
     expect(screen.getByText(/fixe le point de départ/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
-    expect(await screen.findByText(/Clos par Admin/)).toBeTruthy();
+    expect(await screen.findByText(/Clos par .Admin./)).toBeTruthy();
     expect(api.history.post).toHaveLength(1);
     view.unmount();
 
@@ -177,13 +177,13 @@ describe('a worker’s statement', () => {
   it('lays the month out worksite by worksite, says a day at no rate, the lump sums and the advances — and that it is not a payslip', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, STATEMENT);
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    expect(await screen.findByText(/^Relevé de Karim Benali/)).toBeTruthy();
+    expect(await screen.findByText(/^Relevé de .Karim Benali/)).toBeTruthy();
     expect(screen.getByText(/pas un bulletin de paie/)).toBeTruthy();
     const villa = screen.getByText('Villa').closest('tr')!;
     expect(within(villa).getByText('Sans taux')).toBeTruthy();
     expect(within(villa).getByText('Sur le chantier')).toBeTruthy();
-    expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
-    expect(screen.getByText(/Avance du .*versée par Sami T\./)).toBeTruthy();
+    expect(screen.getByText(/Forfait « .Bordures. » \(.RN7 nord.\)/)).toBeTruthy();
+    expect(screen.getByText(/Avance du .*versée par .Sami T\../)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy());
     // Every line validated: nothing said apart.
     expect(screen.queryByText('À valider')).toBeNull();
@@ -198,14 +198,16 @@ describe('a worker’s statement', () => {
       advances: [{ ...STATEMENT.advances[0], worksiteName: 'RN7 nord' }],
     });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    expect(await screen.findByText(/Avance du .* sur RN7 nord, versée par Sami T\./)).toBeTruthy();
+    expect(await screen.findByText(/Avance du .* sur .RN7 nord., versée par .Sami T\../)).toBeTruthy();
     expect(screen.getByText(/l'écart sera régularisé sur un mois suivant/)).toBeTruthy();
   });
 
   it('names nobody for an advance with no author, the sign kept with its figure', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, advances: [{ ...STATEMENT.advances[0], givenByLabel: null, worksiteName: 'RN7 nord' }] });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    const said = await screen.findByText(/^Avance du .* sur RN7 nord : /);
+    const said = await screen.findByText(/^Avance du .* sur .RN7 nord. : /);
+    // Its worksite isolated: a Latin name keeps the colon where the Arabic sentence puts it.
+    expect(said.textContent).toContain(String.fromCharCode(0x2068) + 'RN7 nord' + String.fromCharCode(0x2069));
     expect(said.textContent).not.toContain('versée par');
     expect(said.textContent).not.toContain('—');
     // One left-to-right piece: the minus never parts from its figure in an Arabic sentence.
@@ -215,7 +217,7 @@ describe('a worker’s statement', () => {
   it('says nothing of a difference while the detail still comes to the totals', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, recomputedDiffers: false });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    await screen.findByText(/^Relevé de Karim Benali/);
+    await screen.findByText(/^Relevé de .Karim Benali/);
     expect(screen.queryByText(/régularisé sur un mois suivant/)).toBeNull();
   });
 
@@ -225,8 +227,8 @@ describe('a worker’s statement', () => {
 
     expect(await screen.findByText(/^Aucun jour pointé ce mois-ci/)).toBeTruthy();
     // What the month holds all the same: its lump sums, its advances, its net.
-    expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
-    expect(screen.getByText(/Avance du .*versée par Sami T\./)).toBeTruthy();
+    expect(screen.getByText(/Forfait « .Bordures. » \(.RN7 nord.\)/)).toBeTruthy();
+    expect(screen.getByText(/Avance du .*versée par .Sami T\../)).toBeTruthy();
     expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy();
   });
 
@@ -241,7 +243,7 @@ describe('a worker’s statement', () => {
     });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
 
-    expect(await screen.findByText(/^Relevé de Karim Benali/)).toBeTruthy();
+    expect(await screen.findByText(/^Relevé de .Karim Benali/)).toBeTruthy();
     expect(screen.getAllByText('À valider')).toHaveLength(2);
     // The same task, validated and not: two lines, the one waiting marked.
     const rows = screen.getAllByText('Terrassement').map((cell) => cell.closest('tr')!);
