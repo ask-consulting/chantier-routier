@@ -1,11 +1,12 @@
 import type { ITaskMeasureFigures, IWorksiteTask } from '@chantia/shared';
+import { ALL_READY } from '@/shared/config/readiness';
 
 /**
  * The box « faite » on the web (docs/27): mark a lowest line done, reopen it
  * with a reason, read its history. Its routes come with the back's second PR:
  * until they are served on dev, the progress is entered as before.
  */
-export const DONE_READY = false as boolean;
+export const DONE_READY: boolean = ALL_READY || false;
 
 /**
  * How a lowest line's progress is entered here:
