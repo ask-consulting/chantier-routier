@@ -824,7 +824,15 @@
       "deliveredOn": "لا يمكن أن يكون تاريخ التسليم بعد الغد.",
       "receivedLine": "أحد الأسطر غير صالح: كمية أكبر من الصفر، بثلاثة أرقام عشرية على الأكثر."
     },
-    "allTheRest": "وصل كل الباقي"
+    "allTheRest": "وصل كل الباقي",
+    "deliveries": "التسليمات",
+    "deliveredOnDate": "تسلّم نهار {date}",
+    "noteNumbered": "وصل رقم",
+    "noNotePhoto": "ما فماش تصويرة للوصل",
+    "notePhoto": "تصويرة الوصل",
+    "openNotePhoto": "حلّ تصويرة الوصل",
+    "notePhotoFailed": "التصويرة ما تحلّتش، عاود",
+    "notePhotoGone": "تصويرة الوصل مش موجودة"
   },
   "feed": {
     "title": "آخر الأخبار",
