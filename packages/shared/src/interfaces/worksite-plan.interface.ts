@@ -1,4 +1,5 @@
 import { PayMode, PlanNodeLevel } from '../enums/plan.enums';
+import type { ILastControlCheck } from './control-check.interface';
 
 /** One line of a worksite's planning. A line with children takes their dates. */
 export interface IWorksiteTask {
@@ -15,6 +16,8 @@ export interface IWorksiteTask {
    * quantities recorded, and is not entered by hand. Absent otherwise.
    */
   progressFromQuantities?: boolean;
+  /** A control line's latest check, `null` while none was made. Absent on a line that is not a control. */
+  lastCheck?: ILastControlCheck | null;
   children: IWorksiteTask[];
 }
 
@@ -38,7 +41,21 @@ export interface IUpdateWorksiteTask {
 export interface IUpdateTaskProgress {
   /** 0 to 100, on a lowest line. */
   progress: number;
+  /**
+   * The progress read before the change. Sent, and no longer the line's:
+   * 409 `progressChanged`, to read again — what a phone sending from its
+   * offline queue needs. Left out, the change is made as before.
+   */
+  previousProgress?: number;
 }
+
+/** The codes of the progress's refusals. */
+export const PROGRESS_ERRORS = {
+  /** 409: the progress changed since it was read. */
+  progressChanged: 'planning.errors.progressChanged',
+  /** 400: a control line takes its progress from its checks only. */
+  controlByCheck: 'planning.errors.controlByCheck',
+} as const;
 
 /** How a worksite is doing, in one word: what the cards and the badges show. */
 export type WorksiteHealth = 'late' | 'control' | 'ok';

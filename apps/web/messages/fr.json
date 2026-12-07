@@ -1848,6 +1848,7 @@
     "alerts": {
       "late": "Retard",
       "controlMissing": "Contrôle manquant",
+      "controlRefused": "Contrôle refusé",
       "overconsumption": "Surconsommation",
       "overrun": "Dépassement",
       "drift": "Dépense plus vite que l’avancement",

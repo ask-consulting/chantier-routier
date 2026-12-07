@@ -1,3 +1,4 @@
+import { ControlResult } from '../enums/control.enums';
 import { describe, expect, it } from 'vitest';
 import { FigureAlertKind } from '../enums/cost.enums';
 import { MaterialUnit } from '../enums/material.enums';
@@ -50,6 +51,17 @@ describe('the plan block', () => {
       { kind: FigureAlertKind.LATE, taskId: 'check', materialId: null, label: 'check' },
       { kind: FigureAlertKind.CONTROL_MISSING, taskId: 'check', materialId: null, label: 'check' },
     ]);
+  });
+
+  it('says a control refused at its latest check as refused — not as missing — and nothing once accepted after', () => {
+    const check = (result: ControlResult, progress: number) =>
+      line('check', { isControl: true, plannedStart: '2026-12-03', plannedEnd: '2026-12-20', progress, lastCheck: { result, checkedAt: '2026-12-08T09:00:00Z', checkedByLabel: 'Sami', comment: null, photoCount: 1, clockAdjusted: false } });
+    expect(planFigures([check(ControlResult.REFUSED, 0)], '2026-12-10').alerts).toEqual([
+      { kind: FigureAlertKind.CONTROL_REFUSED, taskId: 'check', materialId: null, label: 'check' },
+    ]);
+    expect(planFigures([check(ControlResult.ACCEPTED, 100)], '2026-12-10').alerts).toEqual([]);
+    // A line that is no control raises nothing from a check.
+    expect(planFigures([{ ...check(ControlResult.REFUSED, 50), isControl: false }], '2026-12-10').alerts).toEqual([]);
   });
 
   it('is empty for a worksite with no plan', () => {
