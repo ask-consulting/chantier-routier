@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useOnline } from '@/shared/api/online';
 import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from './outbox';
-import { retryDelay } from './retry';
+import { MAX_RETRY_DELAY_MS, retryDelay } from './retry';
 
 /** What every queued write carries: its key, its tries, and a refusal once the API said no. */
 export interface QueuedWrite {
@@ -228,7 +228,9 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
     if (waits.length === 0) {
       return;
     }
-    const timer = setTimeout(() => void flush(), Math.max(0, Math.min(...waits) - Date.now()));
+    // Never longer than any wait can be: the clock set back while the app is open, a wait read
+    // ahead of it is over within that much (`isDue`), and nothing else would call for it.
+    const timer = setTimeout(() => void flush(), Math.min(MAX_RETRY_DELAY_MS, Math.max(0, Math.min(...waits) - Date.now())));
     return () => clearTimeout(timer);
   }, [items, flush]);
 

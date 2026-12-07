@@ -96,7 +96,9 @@ function AssignDialog({
   const proposed =
     seesWorkerRates && worker ? defaultFrom(payMode, rateOf(workerRates, worker.id)) : null;
   const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
-  const rateOk = typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0;
+  // No rate field to fill (no budget:read): nothing here to wait for — the API decides, and its
+  // refusal (`rateToSet`) is said under the button rather than a button that never wakes.
+  const rateOk = !seesMoney || (typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0);
 
   const saving = task ? changes.assignWorker : changes.attachWorker;
   const addWorker = () => {
@@ -172,7 +174,12 @@ function AssignDialog({
             )}
           </div>
           {!seesMoney && <p className="text-sm text-fg-muted">{t('teamErrors.rateNeedsBudget')}</p>}
-          {saving.isError && <Alert tone="danger">{t(errorKey(saving.error))}</Alert>}
+          {saving.isError && (
+            <Alert tone="danger">
+              {/* « Indiquez le tarif » to one with no field to type it in: who sets it, instead. */}
+              {t(!seesMoney && errorKey(saving.error) === 'teamErrors.rateToSet' ? 'teamErrors.rateNeedsBudget' : errorKey(saving.error))}
+            </Alert>
+          )}
           <div>
             <Button
               variant="primary"

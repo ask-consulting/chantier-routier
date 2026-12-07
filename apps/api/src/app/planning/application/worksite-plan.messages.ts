@@ -33,7 +33,8 @@ export class AddWorksiteTaskCommand {
 export class UpdateWorksiteTaskCommand {
   constructor(
     public readonly id: string,
-    public readonly data: IUpdateWorksiteTask,
+    // The dates only, both required by its DTO, until the label comes with the planning's edit.
+    public readonly data: Required<Pick<IUpdateWorksiteTask, 'plannedStart' | 'plannedEnd'>>,
   ) {}
 }
 

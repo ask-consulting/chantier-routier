@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { goOnline } from '@/test/network';
+import { MAX_RETRY_DELAY_MS } from './retry';
 import { tryLater, useWriteQueue, type QueuedWrite, type WriteQueueSpec } from './use-write-queue';
 
 interface Item extends QueuedWrite {
@@ -58,4 +59,25 @@ describe('useWriteQueue', () => {
     expect(answers.map((one) => one.key)).toEqual(['a']);
     await unmount();
   });
+
+  it('the clock set back an hour while the app is open: its next try is called for within the longest wait, not an hour on', async () => {
+    const delays: number[] = [];
+    const real = globalThis.setTimeout;
+    const spy = jest.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      delays.push(ms ?? 0);
+      return real(handler, ms);
+    }) as typeof setTimeout);
+    try {
+      // Tried once, its wait read an hour ahead of the phone.
+      const { spec } = queueOf([{ ...item('a'), attempts: 1, nextTryAt: Date.now() + 3_600_000 }]);
+      spec.nextDue = () => undefined;
+      const { unmount } = await renderHook(() => useWriteQueue('u1', spec));
+      await waitFor(() => expect(delays.some((ms) => ms === MAX_RETRY_DELAY_MS)).toBe(true));
+      expect(Math.max(...delays)).toBeLessThanOrEqual(MAX_RETRY_DELAY_MS);
+      await unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
+
