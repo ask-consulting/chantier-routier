@@ -55,7 +55,7 @@ export function PostScreen({ id }: { id: string }) {
             {comments.length} commentaire{comments.length > 1 ? 's' : ''}
           </AppText>
           {comments.map((comment) => (
-            <View key={comment.id} style={[styles.comment, comment.reply && { marginLeft: 44 }]}>
+            <View key={comment.id} style={[styles.comment, comment.reply && { marginStart: 44 }]}>
               <Avatar name={comment.author.name} tone={comment.author.tone} size={comment.reply ? 'sm' : 'md'} decorative />
               <View style={{ flex: 1, gap: 4 }}>
                 <View style={[styles.bubble, { backgroundColor: colors.surfaceMuted }]}>
