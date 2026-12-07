@@ -6,7 +6,6 @@ import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
 import { PayrollMonth } from './payroll-month';
-import { PAYROLL_CLOSING_READY } from '../model/closing';
 
 /** The company permissions held: the screens read them themselves. */
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -74,29 +73,37 @@ describe('the month’s pay', () => {
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     expect((await screen.findByText('2 jours à valider')).closest('a')?.getAttribute('href')).toBe('/team');
     expect(screen.getByText('1 forfait en attente').closest('a')?.getAttribute('href')).toBe('/planning');
-    if (PAYROLL_CLOSING_READY) {
-      expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
-    }
+    expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/ne peut pas être clos/)).toBeTruthy();
   });
 
-  // Until the API's step D: the PR that serves the closing flips the constant, and this test with it.
-  it.skipIf(PAYROLL_CLOSING_READY)('offers no closing before the API closes a month — not even to one who manages the pay', async () => {
-    api.onGet(MONTH_URL).reply(200, month([line({})]));
-    rights.held.add('payroll:manage');
-    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
-
-    expect(await screen.findByText('Karim Benali')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Clore le mois' })).toBeNull();
+  it('says why the API will not close the month, on its button — whatever the lines look like', async () => {
+    for (const [reason, said] of [
+      ['notOver', /n'est pas terminé/],
+      ['beforeLastClosed', /Un mois plus récent est déjà clos/],
+      ['previousOpen', /les mois se closent dans l'ordre/],
+      ['daysPending', /restent à valider ou sans taux/],
+    ] as const) {
+      api.reset();
+      api.onGet(MONTH_URL).reply(200, { ...month([line({})]), closable: { ok: false, reason } });
+      rights.held = new Set(['payroll:read', 'payroll:manage']);
+      const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+      const button = (await screen.findByRole('button', { name: 'Clore le mois' })) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(said);
+      view.unmount();
+    }
   });
 
-  it.skipIf(!PAYROLL_CLOSING_READY)('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
+  it('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
     api.onGet(MONTH_URL).replyOnce(200, month([line({})])).onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     api.onPost(`${MONTH_URL}/close`).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     rights.held.add('payroll:manage');
     const view = renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Clore le mois' }));
     expect(api.history.post).toHaveLength(0);
+    // The first closing sets where the pay starts: said before it is done.
+    expect(screen.getByText(/fixe le point de départ/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
     expect(await screen.findByText(/Clos par Admin/)).toBeTruthy();
     expect(api.history.post).toHaveLength(1);
@@ -165,6 +172,25 @@ describe('a worker’s statement', () => {
     expect(screen.queryByText(/encore à valider/)).toBeNull();
   });
 
+  it('says where an advance was given, and — closed — when the detail no longer comes to the frozen totals', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, {
+      ...STATEMENT,
+      closedAt: '2026-12-02T09:00:00.000Z',
+      recomputedDiffers: true,
+      advances: [{ ...STATEMENT.advances[0], worksiteName: 'RN7 nord' }],
+    });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    expect(await screen.findByText(/Avance du .* sur RN7 nord, versée par Sami T\./)).toBeTruthy();
+    expect(screen.getByText(/l'écart sera régularisé sur un mois suivant/)).toBeTruthy();
+  });
+
+  it('says nothing of a difference while the detail still comes to the totals', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, recomputedDiffers: false });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    await screen.findByText(/^Relevé de Karim Benali/);
+    expect(screen.queryByText(/régularisé sur un mois suivant/)).toBeNull();
+  });
+
   it('says a month of lump sums only, with no day, rather than an empty table', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, lines: [] });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
@@ -224,9 +250,9 @@ describe('the pay’s right', () => {
     expect((await screen.findByText('1 jour sans taux')).closest('a')?.getAttribute('href')).toBe('/team/k-1');
   });
 
-  it.skipIf(!PAYROLL_CLOSING_READY)('tells the two refusals of a closing apart — not ready, or closed by someone else meanwhile — and reads the month again', async () => {
+  it('tells the two refusals of a closing apart — not ready, or closed by someone else meanwhile — and reads the month again', async () => {
     for (const [code, said] of [
-      ['payroll.errors.notReady', /un jour reste à valider ou sans taux/],
+      ['payroll.errors.notReady', /quelque chose a changé depuis la lecture/],
       ['payroll.errors.alreadyClosed', /clos entre-temps par quelqu’un d’autre/],
     ] as const) {
       rights.held = new Set(['payroll:read', 'payroll:manage']);

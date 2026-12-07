@@ -3,14 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { monthOf, nextMonth, Permission, previousMonth, type IPayrollLine } from '@chantia/shared';
+import { monthOf, nextMonth, Permission, previousMonth, type IPayrollLine, type PayrollNotClosable } from '@chantia/shared';
 import { Alert, Badge, Button, ButtonLink, ConfirmDialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
-import { PAYROLL_CLOSING_READY } from '../model/closing';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
@@ -18,9 +17,9 @@ export const forbidden = (error: unknown) => error instanceof ApiError && error.
 
 /**
  * Why a closing was refused, as a message key. The server checks again when it
- * closes: a day left to validate or to rate since the page was read
- * (`notReady`), or someone who closed it first (`alreadyClosed`). The month is
- * read again either way.
+ * closes: something changed since the page was read — a day to validate, a
+ * month closed meanwhile (`notReady`) — or someone closed it first
+ * (`alreadyClosed`). The month is read again either way, and says why.
  */
 function closeRefusal(error: unknown): string {
   const codes = error instanceof ApiError ? (error.fields ?? []).map((field) => field.code) : [];
@@ -54,8 +53,8 @@ export function PayrollMonth(props: { month: string; onMonth: (month: string) =>
 function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
   const t = useTranslations('payroll');
   const managesPay = usePermission(Permission.PAYROLL_MANAGE);
-  // Not before the API closes a month: a button that always fails is not offered.
-  const canClose = PAYROLL_CLOSING_READY && managesPay;
+  // Both company-wide, as the API asks (docs/21): this screen is only reached with `payroll:read`.
+  const canClose = managesPay;
   const locale = useLocale() as Locale;
   const payroll = usePayrollMonth(month);
   const close = useClosePayrollMonth(month);
@@ -93,8 +92,15 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
       </div>
     );
   }
-  const { lines, closedAt, closedByLabel, unassignedAdvances } = payroll.data;
-  const blocked = lines.some((line) => issuesOf(line) > 0);
+  const { lines, closedAt, closedByLabel, unassignedAdvances, closable } = payroll.data;
+  // The API says why not (`closable`); from before it did, the days are all this screen knows.
+  const why: PayrollNotClosable | null = closable
+    ? closable.ok
+      ? null
+      : (closable.reason ?? 'daysPending')
+    : lines.some((line) => issuesOf(line) > 0)
+      ? 'daysPending'
+      : null;
   return (
     <div className="flex flex-col gap-section">
       {moves}
@@ -105,14 +111,26 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
           <>
             <Badge tone="neutral">{t('open')}</Badge>
             {canClose && (
-              <Button variant="primary" disabled={blocked || lines.length === 0} onClick={() => setConfirming(true)}>
+              <Button
+                variant="primary"
+                disabled={why !== null || lines.length === 0}
+                aria-describedby={why !== null ? 'payroll-not-closable' : undefined}
+                onClick={() => {
+                  close.reset();
+                  setConfirming(true);
+                }}
+              >
                 {t('close')}
               </Button>
             )}
           </>
         )}
       </div>
-      {!closedAt && blocked && <Alert tone="info">{t('blocked')}</Alert>}
+      {!closedAt && why !== null && why !== 'alreadyClosed' && (
+        <Alert tone="info">
+          <span id="payroll-not-closable">{t(`notClosable.${why}`)}</span>
+        </Alert>
+      )}
       {unassignedAdvances > 0 && (
         <Alert tone="info">
           <span className="flex flex-wrap items-center gap-2">
@@ -187,7 +205,11 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
       <ConfirmDialog
         open={confirming}
         title={t('closeTitle', { month: monthLabel(month, locale) })}
-        description={t('closeDescription')}
+        description={
+          <>
+            {t('closeDescription')} {t('closeFirst')}
+          </>
+        }
         confirmLabel={t('close')}
         cancelLabel={t('keepOpen')}
         pending={close.isPending}
