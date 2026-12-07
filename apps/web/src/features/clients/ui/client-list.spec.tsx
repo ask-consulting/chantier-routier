@@ -223,6 +223,26 @@ describe('ClientSelect', () => {
     expect(screen.queryByLabelText('Raison sociale')).toBeNull();
   });
 
+  it('never stops the worksite’s form for a client left empty, and forgets a refusal once the name is typed again', async () => {
+    mock.reset();
+    mock.onGet(/\/clients/).reply(200, listBody([sousse]));
+    mock.onPost('/clients').reply(500);
+    renderWithProviders(
+      <form>
+        <ClientSelect label="Client" value="" onChange={() => {}} />
+      </form>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+    const box = screen.getByLabelText('Raison sociale') as HTMLInputElement;
+    expect(box.required).toBe(false);
+    expect(box.closest('form')!.checkValidity()).toBe(true);
+    fireEvent.change(box, { target: { value: 'Commune' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+    expect(await screen.findByText(/n’a pas pu être créé/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'Commune de Nabeul' } });
+    await waitFor(() => expect(screen.queryByText(/n’a pas pu être créé/)).toBeNull());
+  });
+
   it('offers no creation without client:manage', async () => {
     granted = new Set([Permission.CLIENT_READ]);
     renderWithProviders(<ClientSelect label="Client" value="" onChange={() => {}} />);

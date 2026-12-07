@@ -95,6 +95,13 @@ function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) =>
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
   const isPerson = type === ClientType.INDIVIDUAL;
+  /** A name typed again: the last refusal no longer stands. */
+  const typed = (set: (value: string) => void, value: string) => {
+    create.reset();
+    set(value);
+  };
+  // Never `required`: these boxes sit inside the worksite's form, and a box
+  // left empty here must not stop the worksite from being sent.
   const ready = isPerson ? lastName.trim() !== '' : legalName.trim() !== '';
 
   const send = () => {
@@ -125,11 +132,11 @@ function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) =>
       />
       {isPerson ? (
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label={t('lastName')} required maxLength={100} value={lastName} onChange={(event) => setLastName(event.target.value)} onKeyDown={onEnter} />
-          <Field label={t('firstName')} maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} onKeyDown={onEnter} />
+          <Field label={t('lastName')} aria-required maxLength={100} value={lastName} onChange={(event) => typed(setLastName, event.target.value)} onKeyDown={onEnter} />
+          <Field label={t('firstName')} maxLength={100} value={firstName} onChange={(event) => typed(setFirstName, event.target.value)} onKeyDown={onEnter} />
         </div>
       ) : (
-        <Field label={t('legalName')} required maxLength={200} value={legalName} onChange={(event) => setLegalName(event.target.value)} onKeyDown={onEnter} />
+        <Field label={t('legalName')} aria-required maxLength={200} value={legalName} onChange={(event) => typed(setLegalName, event.target.value)} onKeyDown={onEnter} />
       )}
       {create.isError && <Alert tone="danger">{t('quickCreateFailed')}</Alert>}
       <div className="flex justify-end gap-2">
