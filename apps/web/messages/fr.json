@@ -1909,7 +1909,8 @@
     "recomputedDiffers": "Le détail a changé depuis la clôture ; l'écart sera régularisé sur un mois suivant. Les totaux restent ceux du mois clos.",
     "advanceOn": "Avance du {date} sur {worksite}, versée par {name} : {amount}",
     "advanceNoAuthor": "Avance du {date} : {amount}",
-    "advanceOnNoAuthor": "Avance du {date} sur {worksite} : {amount}"
+    "advanceOnNoAuthor": "Avance du {date} sur {worksite} : {amount}",
+    "closedNoAuthor": "Clos le {date}"
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",

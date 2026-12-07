@@ -43,12 +43,17 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
   // Taken off: its sign kept with its figure, one left-to-right piece, so an Arabic sentence
   // never parts them; with no author known, nobody is named rather than « — ».
   const off = (value: number) => `\u2066−\u00a0${money(value)}\u2069`;
+  // A sum added, one left-to-right piece too: the figure and its currency never parted by an Arabic sentence.
+  const sum = (value: number) => `\u2066${money(value)}\u2069`;
   const advanceLine = (advance: (typeof s.advances)[number]) => {
-    const values = { date: formatDate(advance.date, locale), amount: off(advance.amount), worksite: isolate(advance.worksiteName ?? '') };
+    const values = { date: formatDate(advance.date, locale), amount: off(advance.amount) };
+    // Each name isolated only where its sentence says it.
+    const on = advance.worksiteName ? { ...values, worksite: isolate(advance.worksiteName) } : null;
     if (advance.givenByLabel) {
-      return advance.worksiteName ? t('advanceOn', { ...values, name: isolate(advance.givenByLabel) }) : t('advance', { ...values, name: isolate(advance.givenByLabel) });
+      const name = isolate(advance.givenByLabel);
+      return on ? t('advanceOn', { ...on, name }) : t('advance', { ...values, name });
     }
-    return advance.worksiteName ? t('advanceOnNoAuthor', values) : t('advanceNoAuthor', values);
+    return on ? t('advanceOnNoAuthor', on) : t('advanceNoAuthor', values);
   };
   // What the days not validated yet are worth: listed above, not in the due — said, so the lines add up.
   const waiting = s.lines.filter((line) => !line.validated).reduce((sum, line) => sum + line.amount, 0);
@@ -113,7 +118,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
       <Card>
         <CardBody className="flex flex-col gap-1 text-sm">
           {s.lumpSums.map((lump) => (
-            <p key={lump.taskId}>{t('lumpSum', { task: isolate(lump.taskLabel), worksite: isolate(lump.worksiteName), date: formatDate(lump.validatedOn, locale), amount: money(lump.amount) })}</p>
+            <p key={lump.taskId}>{t('lumpSum', { task: isolate(lump.taskLabel), worksite: isolate(lump.worksiteName), date: formatDate(lump.validatedOn, locale), amount: sum(lump.amount) })}</p>
           ))}
           {s.reimbursements.map((back) => (
             <p key={back.expenseId}>{t('reimbursement', { date: formatDate(back.date, locale), amount: money(back.amount) })}</p>

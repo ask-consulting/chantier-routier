@@ -107,7 +107,9 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
       {moves}
       <div className="flex flex-wrap items-center gap-2">
         {closedAt ? (
-          <Badge tone="success">{t('closed', { name: isolate(closedByLabel ?? ''), date: formatDate(closedAt, locale) })}</Badge>
+          <Badge tone="success">{closedByLabel
+              ? t('closed', { name: isolate(closedByLabel), date: formatDate(closedAt, locale) })
+              : t('closedNoAuthor', { date: formatDate(closedAt, locale) })}</Badge>
         ) : (
           <>
             <Badge tone="neutral">{t('open')}</Badge>

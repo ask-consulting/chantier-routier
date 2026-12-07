@@ -113,6 +113,13 @@ describe('the month’s pay', () => {
     await waitFor(() => expect(api.history.post).toHaveLength(1));
   });
 
+  it('says a month closed by no one known without an empty name', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: null }));
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    const said = await screen.findByText(/^Clos le /);
+    expect([...said.textContent!].some((c) => c.charCodeAt(0) >= 0x2066 && c.charCodeAt(0) <= 0x2069)).toBe(false);
+  });
+
   it('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
     api.onGet(MONTH_URL).replyOnce(200, month([line({})])).onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     api.onPost(`${MONTH_URL}/close`).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
@@ -182,7 +189,9 @@ describe('a worker’s statement', () => {
     const villa = screen.getByText('Villa').closest('tr')!;
     expect(within(villa).getByText('Sans taux')).toBeTruthy();
     expect(within(villa).getByText('Sur le chantier')).toBeTruthy();
-    expect(screen.getByText(/Forfait « .Bordures. » \(.RN7 nord.\)/)).toBeTruthy();
+    const lump = screen.getByText(/Forfait « .Bordures. » \(.RN7 nord.\)/);
+    // Its sum one left-to-right piece, as the advances'.
+    expect(lump.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '100,000'));
     expect(screen.getByText(/Avance du .*versée par .Sami T\../)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy());
     // Every line validated: nothing said apart.

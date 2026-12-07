@@ -1909,7 +1909,8 @@
     "recomputedDiffers": "التفاصيل تبدّلت من بعد التسكير؛ الفرق يتسوّى في شهر جاي. المجاميع تبقى متاع الشهر المسكّر.",
     "advanceOn": "تسبقة نهار {date} في {worksite}، عطاها {name}: {amount}",
     "advanceNoAuthor": "تسبقة {date}: {amount}",
-    "advanceOnNoAuthor": "تسبقة نهار {date} في {worksite}: {amount}"
+    "advanceOnNoAuthor": "تسبقة نهار {date} في {worksite}: {amount}",
+    "closedNoAuthor": "تسكّر في {date}"
   },
   "costDashboard": {
     "loadError": "ما نجمناش نقراو الأرقام هذي. عاود.",
