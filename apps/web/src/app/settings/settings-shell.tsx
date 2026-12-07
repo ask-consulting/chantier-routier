@@ -9,6 +9,7 @@ import {
   AccountIcon,
   BackIcon,
   ClientIcon,
+  CostIcon,
   DeliveryIcon,
   DevicesIcon,
   EmailIcon,
@@ -49,6 +50,8 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
         permission: Permission.ORGANIZATION_READ,
       },
       { href: '/settings/worksites', key: 'worksites', Icon: WorksiteIcon },
+      // The worksites' money, side by side: shown to one who holds budget:read somewhere; the list holds only those.
+      { href: '/settings/direction', key: 'direction', Icon: CostIcon, permission: Permission.BUDGET_READ },
       { href: '/settings/clients', key: 'clients', Icon: ClientIcon, permission: Permission.CLIENT_READ },
       {
         href: '/settings/suppliers',

@@ -1,3 +1,4 @@
+import { PROGRESS_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** The dates of a planning are proposed over the worksite's period: it needs one. */
@@ -221,5 +222,23 @@ export class TeamRateWithoutBudgetException extends DomainException {
   constructor() {
     const message = 'Setting a rate needs budget:read on the worksite';
     super(message, [{ field: 'rate', code: 'form.errors.rateNeedsBudget', message }]);
+  }
+}
+
+/** 400: a control line takes its progress from its checks only. */
+export class ProgressByCheckException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor() {
+    const message = 'A control line takes its progress from its checks';
+    super(message, [{ field: 'progress', code: PROGRESS_ERRORS.controlByCheck, message }]);
+  }
+}
+
+/** 409: the progress changed since it was read — read it again. */
+export class ProgressChangedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'The progress changed since it was read';
+    super(message, [{ field: 'previousProgress', code: PROGRESS_ERRORS.progressChanged, message }]);
   }
 }

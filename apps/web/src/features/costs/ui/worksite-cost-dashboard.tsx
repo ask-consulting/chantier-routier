@@ -97,7 +97,7 @@ function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWo
   }
   return (
     <span>
-      <Badge tone={alert.kind === FigureAlertKind.LATE ? 'danger' : 'signal'}>{t(`alerts.${alert.kind}`)}</Badge> {where}
+      <Badge tone={alert.kind === FigureAlertKind.LATE || alert.kind === FigureAlertKind.CONTROL_REFUSED ? 'danger' : 'signal'}>{t(`alerts.${alert.kind}`)}</Badge> {where}
     </span>
   );
 }

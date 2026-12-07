@@ -1,12 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import MockAdapter from "axios-mock-adapter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  Permission,
-  PlanNodeLevel,
-  type IMyWorksite,
-  type IWorksiteTask,
-} from "@chantia/shared";
+import { ControlResult, type IMyWorksite, type IWorksiteTask, Permission, PlanNodeLevel } from "@chantia/shared";
 import { apiClient } from "@/shared/api/http-client";
 import { renderWithProviders } from "@/test/render";
 import { WorksiteHome } from "./worksite-home";
@@ -154,6 +149,43 @@ describe("WorksiteHome", () => {
     expect(JSON.parse(mock.history.patch[0]?.data as string)).toEqual({
       progress: 80,
     });
+  });
+
+  it("leaves a control to its check — no progress by hand — and says its last check", async () => {
+    const withControl = structuredClone(plan);
+    const essai = withControl.tasks[1]!.children[0]!.children[1]!;
+    essai.isControl = true;
+    essai.lastCheck = {
+      result: ControlResult.REFUSED,
+      checkedAt: "2026-01-15T09:00:00.000Z",
+      checkedByLabel: "Sami T.",
+      comment: "Compacité insuffisante",
+      photoCount: 2,
+      clockAdjusted: false,
+    };
+    mock.onGet(`/worksites/${ID}/plan`).reply(200, withControl);
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    expect((await screen.findByLabelText(/^Essai/)).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/un contrôle accepté met la ligne à 100 %/)).toBeTruthy();
+    expect(screen.getByText("Contrôle refusé")).toBeTruthy();
+    // On the site's clock, with the time: 09:00 UTC is 10:00 in Tunis.
+    expect(screen.getByText(/par Sami T\., le .*10:00/)).toBeTruthy();
+    expect(screen.getByText(/Compacité insuffisante/)).toBeTruthy();
+    // The line beside it, not a control, is entered as before.
+    expect((screen.getByLabelText("Mise en œuvre") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("says why the API refused a progress by hand on a control", async () => {
+    mock.onPatch("/worksite-tasks/s2/progress").reply(400, { statusCode: 400, message: "x", errors: [{ field: "progress", code: "planning.errors.controlByCheck", message: "x" }] });
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    const slider = await screen.findByLabelText("Mise en œuvre");
+    fireEvent.change(slider, { target: { value: "80" } });
+    fireEvent.keyUp(slider);
+    expect(await screen.findByText(/un contrôle accepté met la ligne à 100 %/)).toBeTruthy();
   });
 
   it("says why progress cannot be saved on someone else’s worksite", async () => {
@@ -367,6 +399,15 @@ describe("WorksiteMembers", () => {
 
     await waitFor(() => expect(mock.history.put).toHaveLength(1));
     expect(JSON.parse(mock.history.put[0]?.data as string)).toEqual({ members: [] });
+  });
+
+  it("leaves the team as it is for one who manages another worksite only", async () => {
+    onlyOn = "another-worksite";
+    mock.onGet(`/worksites/${ID}/members`).reply(200, []);
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
+
+    expect(await screen.findByText("Personne n'est encore affecté à ce chantier.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Modifier l'équipe" })).toBeNull();
   });
 
   it("leaves the team as it is for whoever may not manage it", async () => {

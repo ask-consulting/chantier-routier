@@ -7,7 +7,9 @@ import { renderWithProviders } from '@/test/render';
 import { WorksitePlanning } from './worksite-planning';
 
 let canManage = true;
-vi.mock('@/features/auth', () => ({ usePermission: () => canManage }));
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
+vi.mock('@/features/auth', () => ({ usePermission: (_permission: unknown, worksiteId?: string) => canManage && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn) }));
 
 const subtask: IWorksiteTask = {
   id: 'sub-1',
@@ -57,6 +59,7 @@ function serveSources() {
 }
 
 beforeEach(() => {
+  onlyOn = null;
   canManage = true;
   mock = new MockAdapter(apiClient);
   // jsdom has no modal dialog.
@@ -199,6 +202,16 @@ describe('WorksitePlanning, the chart', () => {
 
   it('gives a reader the chart without any action', async () => {
     canManage = false;
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+
+    await screen.findByText('Gros œuvre');
+
+    expect(screen.queryByRole('button', { name: /Modifier les dates/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Recommencer le planning' })).toBeNull();
+  });
+
+  it('gives one who manages another worksite only the chart here', async () => {
+    onlyOn = 'another-worksite';
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
 
     await screen.findByText('Gros œuvre');

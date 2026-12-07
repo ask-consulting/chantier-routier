@@ -22,7 +22,7 @@ import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { WorksitePage } from '@/features/worksites';
-import { WorksiteCostDashboard } from '@/features/costs';
+import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
 /**
  * The pages of the current worksite, composed.
@@ -318,7 +318,11 @@ export function CostsScreen() {
       {(worksite) => (
         <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
           <Section title={t('costs')} name={worksite.name}>
-            <WorksiteCostDashboard worksiteId={worksite.id} />
+            <div className="flex flex-col gap-section">
+              <WorksiteCostDashboard worksiteId={worksite.id} />
+              {/* Shown only with budget:read on the worksite: it reads that right itself. */}
+              <TaskBudgets worksiteId={worksite.id} />
+            </div>
           </Section>
         </Allowed>
       )}

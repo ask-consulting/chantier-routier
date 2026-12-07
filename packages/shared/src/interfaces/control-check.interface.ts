@@ -16,7 +16,8 @@ import { ControlResult } from '../enums/control.enums';
  * 2. a line that is not a control: 400 `notAControl`;
  * 3. the photos: CONTROL_PHOTOS_MIN to CONTROL_PHOTOS_MAX, files sent beforehand
  *    as `control_photo` (images only), to the task's worksite, by the author.
- *    Unknown or purged: 400 `photoGone`; already on another check or note: 409 `photoTaken`.
+ *    Unknown, purged, or not the author's `control_photo` of this worksite — a
+ *    journal photo included: 400 `photoGone`; already on another check: 409 `photoTaken`.
  *    Unclaimed, such a file is purged after 8 days;
  * 4. the comment: required and saying something when refused, CONTROL_COMMENT_MAX at most.
  * `checkedAt` is never refused unless it is not a date: brought within bounds

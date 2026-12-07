@@ -713,7 +713,11 @@
     "profileOf": "Profil de {name}",
     "progressFromQuantities": "Vient des quantités saisies au bordereau.",
     "itsYou": "C'est vous : un autre change votre ligne.",
-    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur."
+    "notYours": "Vous ne pouvez pas faire ce changement : votre propre ligne, ou un profil réservé à un administrateur.",
+    "progressByCheck": "Avancement donné par le contrôle sur le chantier : un contrôle accepté met la ligne à 100 %, un refus la remet à 0 %.",
+    "checkAccepted": "Contrôle accepté",
+    "checkRefused": "Contrôle refusé",
+    "checkBy": "par {name}, le {date}"
   },
   "materials": {
     "title": "Matières",
@@ -1044,7 +1048,8 @@
       "organization": "Organisation",
       "externals": "Intervenants",
       "devices": "Mes appareils",
-      "password": "Mot de passe"
+      "password": "Mot de passe",
+      "direction": "Vue direction"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -1060,7 +1065,8 @@
       "organization": "Le nom, la raison sociale, le matricule fiscal, et l'assistant IA",
       "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez",
       "devices": "Où votre compte est connecté, et les déconnecter",
-      "password": "Changer votre mot de passe"
+      "password": "Changer votre mot de passe",
+      "direction": "Les chantiers en cours dont vous voyez le budget, côte à côte, les plus à risque d’abord"
     }
   },
   "access": {
@@ -1868,5 +1874,58 @@
     "errors": {
       "budgetChanged": "Le budget de cette tâche a changé entre-temps : la page a été relue, vérifiez puis recommencez."
     }
+  },
+  "direction": {
+    "loadError": "La vue direction n’a pas pu être lue. Réessayez.",
+    "emptyTitle": "Aucun chantier à montrer",
+    "emptyDescription": "Cette vue montre les chantiers en cours dont vous pouvez voir le budget.",
+    "scope": "{count, plural, one {# chantier en cours dont vous voyez le budget} other {# chantiers en cours dont vous voyez le budget}} : les totaux ne portent que sur eux.",
+    "worksite": "Chantier",
+    "budget": "Budget",
+    "costToDate": "Coût à date",
+    "progress": "Avancement",
+    "expectedMargin": "Marge attendue",
+    "end": "Fin prévue",
+    "alerts": "Alertes",
+    "noBudget": "Pas de budget",
+    "share": "{share} % du budget",
+    "forecast": "au rythme actuel : {date}",
+    "alertCount": "{count, plural, one {# alerte} other {# alertes}}",
+    "total": "Total",
+    "risk": {
+      "overrun": "Dépassement",
+      "drift": "Dépense plus vite que l’avancement",
+      "late": "Retard"
+    },
+    "totalOn": "sur {counted, plural, one {# chantier} other {# chantiers}} sur {of}"
+  },
+  "taskBudgets": {
+    "title": "Budget par tâche",
+    "materialsNote": "Les matières d’une tâche montrent leur seul budget : leur coût est compté au chantier, il reste hors du budget, de l’écart et de la prévision de la tâche.",
+    "loadError": "Les budgets n’ont pas pu être lus. Réessayez.",
+    "budgetChanged": "Le budget de cette tâche a changé entre-temps : les lignes ont été relues, recommencez sur la valeur à jour.",
+    "task": "Tâche",
+    "progress": "Avancement",
+    "costToDate": "Coût à date",
+    "budget": "Budget",
+    "variance": "Écart",
+    "forecast": "Prévision",
+    "unassigned": "Non affecté",
+    "noBudget": "Pas de budget",
+    "edit": "Budget de {task}",
+    "dialogTitle": "Budget de « {task} »",
+    "cancel": "Annuler",
+    "save": "Enregistrer le budget",
+    "saveFailed": "L’enregistrement a échoué. Réessayez.",
+    "notAnAmount": "Un montant en dinars, au plus trois décimales après la virgule, sans séparateur de milliers. Vide : pas de budget pour ce poste.",
+    "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier.",
+    "budgetOnParent": "Budget saisi avant ses sous-tâches : à répartir sur elles",
+    "budgetOnParentRefused": "Cette ligne a désormais des sous-tâches : son budget est leur somme. Les lignes ont été relues ; saisissez le budget sur les sous-tâches.",
+    "amountTooLarge": "Montant trop élevé : un poste ne dépasse pas un milliard de dinars.",
+    "remove": "Retirer le budget de {task}",
+    "removeTitle": "Retirer le budget de « {task} » ?",
+    "removeDescription": "Ce budget a été saisi avant les sous-tâches. Une fois retiré, la ligne vaut la somme des budgets de ses sous-tâches et rien n’est compté deux fois. Répartissez-le d’abord sur elles si ce n’est pas fait.",
+    "removeConfirm": "Retirer ce budget",
+    "removeFailed": "Le budget n’a pas pu être retiré. Réessayez."
   }
 }
