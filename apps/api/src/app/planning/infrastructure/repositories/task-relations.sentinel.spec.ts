@@ -15,6 +15,7 @@ const COUNTED = [
   'ControlCheck.task',
   'Expense.task',
   'JournalEntry.task',
+  'MaterialConsumption.task',
   'PayrollMonthLumpSum.task',
   'Timesheet.task',
   'TimesheetCorrection.previousTask',

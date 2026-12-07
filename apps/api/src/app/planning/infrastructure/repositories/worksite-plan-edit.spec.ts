@@ -17,6 +17,7 @@ describe('editing a planning by hand, the repository', () => {
     controlCheck: { count: vi.fn() },
     payrollMonthLumpSum: { count: vi.fn() },
     quantityEntry: { count: vi.fn() },
+    materialConsumption: { count: vi.fn() },
     timesheetCorrection: { count: vi.fn() },
     taskContractItem: { deleteMany: vi.fn() },
   };
@@ -24,7 +25,7 @@ describe('editing a planning by hand, the repository', () => {
   const repository = new WorksitePlanRepository(prisma as unknown as TenantPrismaClient);
   const site = (status = 'in_progress') => tx.$queryRaw.mockResolvedValueOnce([{ status }]);
   const blank = { id: 'p', level: PlanNodeLevel.TASK, isControl: false, progress: 0, plannedStart: new Date('2026-03-02T00:00:00Z'), plannedEnd: new Date('2026-03-20T00:00:00Z'), budget: null };
-  const uses = { children: 0, workers: 0, equipment: 0, materials: 0, timesheets: 0, expenses: 0, journalEntries: 0, rateChanges: 0, contractItems: 0, controlChecks: 0, paidLumpSums: 0 };
+  const uses = { children: 0, workers: 0, equipment: 0, materials: 0, timesheets: 0, expenses: 0, journalEntries: 0, rateChanges: 0, contractItems: 0, controlChecks: 0, paidLumpSums: 0, consumptions: 0 };
   const line = { parentId: 'p', label: 'Décapage', afterId: null, plannedStart: null, plannedEnd: null };
 
   beforeEach(() => {

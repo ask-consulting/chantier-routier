@@ -76,6 +76,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     // The statements restrict the delete of their worksite and items; their
     // lines go with them.
     prisma.measurementStatement.deleteMany({ where: inDemo }),
+    // What the tasks used of the materials holds them: one statement, a correction and its line together.
+    prisma.materialConsumption.deleteMany({ where: inDemo }),
     prisma.quantityEntry.deleteMany({ where: inDemo }),
     prisma.taskContractItem.deleteMany({ where: inDemo }),
     prisma.contractItem.deleteMany({ where: inDemo }),

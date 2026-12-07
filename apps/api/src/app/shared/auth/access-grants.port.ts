@@ -133,6 +133,7 @@ export type WorksiteResource =
   | 'taskWorker'
   | 'taskEquipment'
   | 'worksiteWorker'
+  | 'materialConsumption'
   | 'file';
 
 export const WORKSITE_LOCATOR = Symbol('WorksiteLocator');

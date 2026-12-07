@@ -24,9 +24,11 @@ export const CONSUMPTION_PERIOD_MAX_DAYS = 31;
 /**
  * `POST /worksites/:id/material-consumptions`, and the body of
  * `POST /material-consumptions/:id/replace`. Idempotent by `clientId` and the
- * body's print: the same body sent again after a cut records nothing more and
- * answers the same line (201); another body under that key is `clientIdTaken`.
- * On a replace, the key is the **new** line's `clientId`.
+ * body's print: 201 the first time; the same body sent again after a cut
+ * records nothing more and answers the same line with 200; another body, or
+ * another author, under that key is `clientIdTaken`. Looked at before
+ * anything else. On a replace, the key is the **new** line's `clientId`, and
+ * its replay answers 200 even though the old line is cancelled by then.
  */
 export interface IRecordConsumption {
   /** UUID v4: the key of the phone's queue. */
