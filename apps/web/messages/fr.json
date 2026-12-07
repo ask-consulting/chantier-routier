@@ -1048,7 +1048,8 @@
     "loadError": "Impossible de charger le chantier.",
     "noneTitle": "Aucun chantier pour l'instant",
     "noneDescription": "Dès qu'un responsable vous ajoute à l'équipe d'un chantier, il s'ouvre ici.",
-    "create": "Créer un chantier"
+    "create": "Créer un chantier",
+    "noneDescriptionCreate": "Créez votre premier chantier : vous importerez ensuite son bordereau et choisirez un modèle de planning."
   },
   "settingsNav": {
     "title": "Paramètres",

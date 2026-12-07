@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, type IMyWorksite } from '@chantia/shared';
 import { Alert, Button, ButtonLink, EmptyState, Skeleton } from '@/shared/ui';
-import { Can } from '@/features/auth';
+import { usePermissionEverywhere } from '@/features/auth';
 import { storedWorksiteId } from '../model/current-worksite';
 import { useCurrentWorksite } from '../model/current-worksite-provider';
 
@@ -20,6 +20,8 @@ import { useCurrentWorksite } from '../model/current-worksite-provider';
 export function CurrentWorksite({ children }: { children: (worksite: IMyWorksite) => ReactNode }) {
   const t = useTranslations('currentWorksite');
   const { worksite, isPending, isMissing, isError, reset } = useCurrentWorksite();
+  // A new worksite is the company's: whoever manages every worksite creates one — the API's rule, and the list's.
+  const mayCreate = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
 
   if (worksite) {
     return <>{children(worksite)}</>;
@@ -43,13 +45,13 @@ export function CurrentWorksite({ children }: { children: (worksite: IMyWorksite
   return (
     <EmptyState
       title={t('noneTitle')}
-      description={t('noneDescription')}
+      description={t(mayCreate ? 'noneDescriptionCreate' : 'noneDescription')}
       action={
-        <Can permission={Permission.WORKSITE_MANAGE}>
-          <ButtonLink href="/settings/worksites" variant="primary">
+        mayCreate ? (
+          <ButtonLink href="/settings/worksites#new" variant="primary">
             {t('create')}
           </ButtonLink>
-        </Can>
+        ) : undefined
       }
     />
   );
