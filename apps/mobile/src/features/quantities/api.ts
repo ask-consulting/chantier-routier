@@ -21,7 +21,7 @@ export async function fetchRecentQuantities(worksiteId: string, taskId: string):
   return (await apiClient.get<IQuantityEntry[]>(`/worksites/${encodeURIComponent(worksiteId)}/quantities`, { params: { taskId } })).data;
 }
 
-/** Recorded once, never changed afterwards: the task's progress follows. */
-export async function recordQuantity(shareId: string, entry: IRecordQuantity): Promise<IQuantityEntry> {
-  return (await apiClient.post<IQuantityEntry>(`/task-contract-items/${encodeURIComponent(shareId)}/quantities`, entry)).data;
+/** Recorded once, never changed afterwards: the task's progress follows. Sent again under its `clientId`, the same entry comes back (200). */
+export async function recordQuantity(shareId: string, entry: IRecordQuantity, signal?: AbortSignal): Promise<IQuantityEntry> {
+  return (await apiClient.post<IQuantityEntry>(`/task-contract-items/${encodeURIComponent(shareId)}/quantities`, entry, { signal })).data;
 }

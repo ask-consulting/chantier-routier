@@ -178,8 +178,14 @@ export const fr = {
   quantities: {
     enter: 'Saisir une quantité',
     notAllowed: 'Vous ne saisissez pas les quantités de ce chantier.',
-    offline: 'Hors réseau : les articles de cette tâche n’ont pas été lus. Les quantités se saisissent en ligne pour l’instant.',
-    offlineSend: 'Hors réseau : la quantité partira une fois en ligne. Pour l’instant, elle ne se garde pas sur le téléphone.',
+    offline: 'Hors réseau, et les articles de cette tâche n’ont pas encore été lus sur ce téléphone. Réessayez une fois en ligne.',
+    keptOn: 'Hors réseau : articles lus le {day} à {time}.',
+    kept: 'Quantité gardée sur le téléphone : elle part dès que le réseau le permet.',
+    waiting: { one: '{count} quantité pas encore envoyée', other: '{count} quantités pas encore envoyées' },
+    notYetSent: 'Pas encore envoyée : elle part dès que le réseau le permet.',
+    discard: 'Abandonner cette saisie',
+    dropped: { one: '{count} quantité saisie il y a plus de 7 jours n’a pas pu être envoyée : elle est perdue. Saisissez-la de nouveau.', other: '{count} quantités saisies il y a plus de 7 jours n’ont pas pu être envoyées : elles sont perdues. Saisissez-les de nouveau.' },
+    understood: 'Compris',
     loading: 'Lecture des articles…',
     failed: 'Les articles de cette tâche n’ont pas pu être lus.',
     noItem: 'Cette tâche ne porte aucun article du bordereau.',
@@ -194,7 +200,6 @@ export const fr = {
     pkEnd: 'PK de fin',
     note: 'Remarque (facultative)',
     record: 'Enregistrer la quantité',
-    saved: 'Quantité enregistrée. L’avancement de la tâche suit.',
     enteredToday: { one: 'Saisi aujourd’hui', other: 'Saisi aujourd’hui ({count} saisies)' },
     problems: {
       quantity: 'Une quantité au-dessus de zéro, trois décimales au plus.',
@@ -203,6 +208,7 @@ export const fr = {
       pkOrder: 'Le PK de fin ne peut pas être avant celui du début.',
     },
     errors: {
+      taken: 'Cette saisie a déjà servi pour une autre quantité : elle n’a pas été enregistrée. Saisissez-la de nouveau si elle manque.',
       dayInFuture: 'Ce jour n’est pas encore passé : rien n’a été enregistré.',
       dayTooEarly: 'Ce jour est avant le début du chantier : rien n’a été enregistré.',
       worksiteCompleted: 'Ce chantier est terminé : il ne prend plus de quantités.',
@@ -210,8 +216,6 @@ export const fr = {
       pkOrder: 'Le PK de fin ne peut pas être avant celui du début.',
       notYours: 'Vous ne pouvez plus saisir de quantité sur cette tâche.',
       invalid: 'La saisie a été refusée : vérifiez la quantité et les PK.',
-      offline: 'Pas de réseau : rien n’a été envoyé. Réessayez une fois en ligne.',
-      failed: 'Pas de réponse : la quantité a peut-être été enregistrée. Regardez « Saisi aujourd’hui » avant de la refaire.',
     },
   },
   progress: {
