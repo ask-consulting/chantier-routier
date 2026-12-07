@@ -5,7 +5,7 @@ import { COST_ERRORS, CostPost, type ITaskFinance } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import { budgetField, parseBudgetAmount } from '../model/budget-entry';
+import { budgetField, parseBudgetAmount, readBudgetAmount } from '../model/budget-entry';
 import { TaskBudgets } from './task-budgets';
 
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -61,6 +61,11 @@ describe('a budget amount, as typed', () => {
     expect(parseBudgetAmount('')).toBeNull();
     expect(parseBudgetAmount('12 500')).toBeUndefined();
     expect(parseBudgetAmount('1,2345')).toBeUndefined();
+    // The API's bound: a billion dinars per post, and not a millime more.
+    expect(parseBudgetAmount('1000000000')).toBe(1_000_000_000_000);
+    expect(parseBudgetAmount('1000000000,001')).toBeUndefined();
+    expect(readBudgetAmount('1000000000,001')).toBe('tooLarge');
+    expect(readBudgetAmount('12 500')).toBe('notAnAmount');
     expect(budgetField(12_500_500)).toBe('12500,5');
     expect(budgetField(12_000_000)).toBe('12000');
     expect(budgetField(null)).toBe('');
@@ -109,6 +114,15 @@ describe('budget against actual, task by task', () => {
       posts: { labor: 55_000_250, materials: null, equipment: null, subcontracting: null, other: null },
       version: 3,
     });
+  });
+
+  it('says an amount past the API’s bound in its own words, and sends nothing', async () => {
+    renderWithProviders(<TaskBudgets worksiteId="w-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Budget de Couche de base' }));
+    fireEvent.change(screen.getByLabelText('Main-d’œuvre'), { target: { value: '1000000001' } });
+    expect(screen.getByText(/Montant trop élevé/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Enregistrer le budget' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.history.put).toHaveLength(0);
   });
 
   it('says a budget changed meanwhile (409), closes, and reads the lines again', async () => {

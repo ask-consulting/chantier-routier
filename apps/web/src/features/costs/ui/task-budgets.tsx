@@ -9,7 +9,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useSetTaskBudget, useTaskFinances } from '../api/cost.queries';
-import { budgetField, COST_POSTS_IN_ORDER, depthOf, isLowest, parseBudgetAmount } from '../model/budget-entry';
+import { budgetField, COST_POSTS_IN_ORDER, depthOf, isLowest, parseBudgetAmount, readBudgetAmount } from '../model/budget-entry';
 import { spentShare } from '../model/cost-view';
 
 /**
@@ -167,7 +167,7 @@ function BudgetDialog({
             autoComplete="off"
             value={fields[post]}
             onChange={(event) => setFields((current) => ({ ...current, [post]: event.target.value }))}
-            error={parsed[post] === undefined ? t('notAnAmount') : undefined}
+            error={parsed[post] === undefined ? t(readBudgetAmount(fields[post]) === 'tooLarge' ? 'amountTooLarge' : 'notAnAmount') : undefined}
             hint={post === CostPost.MATERIALS ? t('materialsHint') : undefined}
           />
         ))}
