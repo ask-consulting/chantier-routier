@@ -93,7 +93,7 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 
 - Une ligne sans enfant affiche simplement « La tâche « Décapage » sera supprimée. », suivie de la même phrase sur ce qui part avec elle.
 - Les affectations, les matières, le budget et les articles sans quantité **ne bloquent pas** la suppression : ils partent avec la ligne. Seuls les faits enregistrés la bloquent (`taskHasRecords`, plus bas).
-- Les nombres passent par ICU `plural`, en fr et en ar (les formes `one`, `two`, `few`, `many` et `other` de l'arabe).
+- Les nombres passent par ICU `plural`, en fr et en ar, avec les six formes de l'arabe : `zero`, `one`, `two`, `few`, `many` et `other`. La forme `zero` sert pour « et 0 sous-tâche » : la phrase ne nomme alors pas ce qui manque (« la phase et ses 2 tâches » plutôt que « … et 0 sous-tâche »). Un test vérifie chaque forme en arabe (0, 1, 2, 3, 11, 100).
 - Comme pour le retrait d'un ouvrier (#324), la fenêtre ne se ferme **qu'en cas de succès**. En cas de refus, elle reste ouverte et le dit.
 
 ### Les refus, dits à l'écran
