@@ -2089,7 +2089,9 @@
     "fromPayroll": "À rembourser",
     "owedFromPayroll": "Dû hors paie : {amount}",
     "overpaidFromPayroll": "Trop remboursé : {amount}",
-    "cancelledMeanwhile": "Ce remboursement avait déjà été enregistré, puis annulé entre-temps : rien n’est payé de nouveau. La liste a été relue."
+    "cancelledMeanwhile": "Ce remboursement avait déjà été enregistré, puis annulé entre-temps : rien n’est payé de nouveau. La liste a été relue.",
+    "personGone": "Rien à rembourser ici pour cette personne. Revenez à la liste.",
+    "noExpenses": "Aucune dépense en cours : celles avancées ont été annulées."
   },
   "consumptions": {
     "title": "Consommé",

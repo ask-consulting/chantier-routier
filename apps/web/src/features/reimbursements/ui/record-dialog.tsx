@@ -7,7 +7,7 @@ import { Alert, Button, Dialog, Field } from '@/shared/ui';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useRecordReimbursement } from '../api/reimbursements.queries';
-import { isolate, recordRefusal } from '../model/reimbursements';
+import { isolate, recordRefusal, REIMBURSE_VIA_PAYROLL_READY } from '../model/reimbursements';
 
 /** « 35.000 »: what is owed, as the field takes it — millimes written out. */
 const asTyped = (millimes: number) => `${Math.trunc(millimes / 1000)}.${String(millimes % 1000).padStart(3, '0')}`;
@@ -43,7 +43,17 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
     }
     record.mutate(
       { userId: person.userId, amount: millimes, paidOn, via, clientId: clientId.current },
-      { onSuccess: (recorded) => (recorded.cancelledAt ? setCancelledMeanwhile(true) : onClose()) },
+      {
+        onSuccess: (recorded) => {
+          if (!recorded.cancelledAt) {
+            onClose();
+            return;
+          }
+          // That key names a cancelled one now: a new click is a new paying back, with its own key.
+          clientId.current = crypto.randomUUID();
+          setCancelledMeanwhile(true);
+        },
+      },
     );
   };
 
@@ -82,8 +92,8 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
             <input type="radio" name="via" value="hand" checked={via === 'hand'} onChange={() => setVia('hand')} />
             {t('viaHand')}
           </label>
-          {/* On the pay only for an account linked to a worker (question 9). */}
-          {person.workerId ? (
+          {/* On the pay only for an account linked to a worker (question 9), and once the statement shows it (E2). */}
+          {!REIMBURSE_VIA_PAYROLL_READY ? null : person.workerId ? (
             <label className="flex items-center gap-2 text-sm">
               <input type="radio" name="via" value="payroll" checked={via === 'payroll'} onChange={() => setVia('payroll')} />
               {t('viaPayroll')}

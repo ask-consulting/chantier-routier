@@ -6,7 +6,17 @@ import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
 
-const state = vi.hoisted(() => ({ held: new Set<string>(), query: '', push: vi.fn() }));
+const state = vi.hoisted(() => ({ held: new Set<string>(), query: '', push: vi.fn(), viaPayroll: undefined as boolean | undefined }));
+/** « Sur la paie » waits for E2: a test turns it on, otherwise the real value holds. */
+vi.mock('../model/reimbursements', async (actual) => {
+  const real = await actual<typeof import('../model/reimbursements')>();
+  return {
+    ...real,
+    get REIMBURSE_VIA_PAYROLL_READY() {
+      return state.viaPayroll ?? real.REIMBURSE_VIA_PAYROLL_READY;
+    },
+  };
+});
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: string) => state.held.has(permission),
 }));
@@ -29,6 +39,7 @@ const refusal = (status: number, field: string, code: string) => [status, { mess
 
 let api: MockAdapter;
 beforeEach(() => {
+  state.viaPayroll = undefined;
   state.held = new Set(['payroll:read']);
   state.query = '';
   state.push.mockReset();
@@ -77,6 +88,7 @@ describe('« À rembourser » (docs/21, step E)', () => {
 
   it('pays back what is owed, one key kept for every try: a refused try sent again pays once', async () => {
     state.held.add('payroll:manage');
+    state.viaPayroll = true;
     state.query = `person=${SAMI}`;
     api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, DETAIL);
     api.onPost('/reimbursements').replyOnce(503).onPost('/reimbursements').reply(201, { ...DETAIL.reimbursements[0], id: 'r-2', amount: 35_000 });
@@ -139,6 +151,26 @@ describe('« À rembourser » (docs/21, step E)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }));
     expect(await within(dialog).findByText(/annulé entre-temps/)).toBeTruthy();
     expect(screen.getByRole('dialog')).toBe(dialog);
+    // A new click is a new paying back: never the cancelled one's key again.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    const [first, second] = api.history.post!.map((r) => JSON.parse(r.data as string).clientId);
+    expect(second).not.toBe(first);
+  });
+
+  it('says there is nothing to pay back here for one the API does not know — the same 404 for all', async () => {
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(404, { message: 'Not found' });
+    renderWithProviders(<ReimbursementsScreen />);
+    expect(await screen.findByText(/Rien à rembourser ici/)).toBeTruthy();
+    expect(screen.queryByText(/n’ont pas pu|n'ont pas pu/)).toBeNull();
+  });
+
+  it('says why a person once owed has no expense listed, rather than an empty table', async () => {
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, { ...DETAIL, expenses: [], ownPocketTotal: 0, owed: -DETAIL.reimbursedTotal, since: null });
+    renderWithProviders(<ReimbursementsScreen />);
+    expect(await screen.findByText(/Aucune dépense en cours/)).toBeTruthy();
   });
 
   it('offers no day before the earliest one the API takes', async () => {
@@ -154,8 +186,22 @@ describe('« À rembourser » (docs/21, step E)', () => {
     expect((within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('offers only « de la main à la main » until the statement shows a paying back (E2)', async () => {
+    state.held.add('payroll:manage');
+    state.query = `person=${SAMI}`;
+    api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, DETAIL);
+    renderWithProviders(<ReimbursementsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(DETAIL.workerId).not.toBeNull();
+    expect(within(dialog).queryByLabelText('Sur la paie du mois')).toBeNull();
+    expect(within(dialog).queryByText(/remboursement à la main seulement/)).toBeNull();
+    expect((within(dialog).getByRole('radio') as HTMLInputElement).value).toBe('hand');
+  });
+
   it('offers « sur la paie » only for an account linked to a worker', async () => {
     state.held.add('payroll:manage');
+    state.viaPayroll = true;
     state.query = `person=${SAMI}`;
     api.onGet(`/reimbursements/balances/${SAMI}`).reply(200, { ...DETAIL, workerId: null });
     renderWithProviders(<ReimbursementsScreen />);
