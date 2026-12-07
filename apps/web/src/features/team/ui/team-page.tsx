@@ -8,7 +8,9 @@ import {
   hasReason,
   Permission,
   type IAttendanceEntry,
-  type IRecordAttendance, siteToday } from '@chantia/shared';
+  type IRecordAttendance,
+  siteToday,
+} from '@chantia/shared';
 import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';

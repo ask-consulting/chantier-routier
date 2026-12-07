@@ -92,7 +92,6 @@ describe('the roll call rules', () => {
     expect(describeState({ present: true, taskId: 'gone' }, tasks, words)).toBe('tâche supprimée');
   });
 
-
   it('says where a present day is costed: a task, the worksite, or still to pick', () => {
     expect(placementOf(entry({ present: true }))).toEqual({ kind: 'task', label: 'Couche de base' });
     expect(placementOf(entry({ present: true, taskId: null, tasks: [] }))).toEqual({ kind: 'worksite' });
@@ -115,17 +114,25 @@ describe('TeamPage', () => {
     }
   });
 
-  it('opens on the site’s day, wherever the browser is: 23:30 in UTC is already tomorrow in Tunis', async () => {
-    // Telling only where the browser is not on Tunis's day at that instant: the CI runs in UTC.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-02T23:30:00.000Z'));
-    try {
-      api.onGet(dayUrl(WS, '2026-12-03')).reply(200, day({ date: '2026-12-03' }));
-      renderWithProviders(<TeamPage worksiteId={WS} />);
-      await waitFor(() => expect(api.history.get).toHaveLength(1));
-      expect(api.history.get[0]?.url).toBe(dayUrl(WS, '2026-12-03'));
-    } finally {
-      vi.useRealTimers();
+  it('opens on the site’s day, wherever the browser is — Tunis keeps UTC+1 all year', async () => {
+    // Winter: 23:30 in UTC is already the 3rd in Tunis. Summer: 22:30 in UTC is still the 2nd in
+    // Tunis, already the 3rd in summer time. Between them, a browser's day fails in UTC as in Europe.
+    for (const [instant, expected] of [
+      ['2026-12-02T23:30:00.000Z', '2026-12-03'],
+      ['2026-07-02T22:30:00.000Z', '2026-07-02'],
+    ] as const) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(instant));
+      try {
+        api.reset();
+        api.onGet(dayUrl(WS, expected)).reply(200, day({ date: expected }));
+        renderWithProviders(<TeamPage worksiteId={WS} />);
+        await waitFor(() => expect(api.history.get).toHaveLength(1));
+        expect(api.history.get[0]?.url).toBe(dayUrl(WS, expected));
+        cleanup();
+      } finally {
+        vi.useRealTimers();
+      }
     }
   });
 
