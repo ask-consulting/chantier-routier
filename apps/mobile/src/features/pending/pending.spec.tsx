@@ -3,14 +3,14 @@ import { ControlResult, ExpensePaidFrom, ExpenseType, Permission, type IMyWorksi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Text } from 'react-native';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
 import type { QueuedTap } from '@/features/attendance/offline/queue';
-import { keepDay, keepQueue as keepTaps } from '@/features/attendance/offline/storage';
+import { keepDay, keepQueue as keepTaps, readQueue as readTaps } from '@/features/attendance/offline/storage';
 import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
 import type { QueuedExpense } from '@/features/expenses/offline/queue';
 import { keepQueue, readQueue } from '@/features/expenses/offline/storage';
-import { SessionProvider } from '@/features/session/session-provider';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
 import type { QueuedCheck } from '@/features/worksites/offline/control-queue';
 import { keepChecks } from '@/features/worksites/offline/control-storage';
@@ -104,6 +104,12 @@ afterEach(() => {
   renewals.restore();
 });
 
+/** Signs out from within the screen's own tree: the providers stay mounted, the account changes under them. */
+function Leaver() {
+  const { signOut } = useSession();
+  return <Text onPress={() => void signOut()}>Partir</Text>;
+}
+
 async function open(locale: string | null = null) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
@@ -114,6 +120,7 @@ async function open(locale: string | null = null) {
             <ControlQueueProvider>
               <I18nProvider accountLocale={locale} known>
                 <PendingScreen />
+                <Leaver />
               </I18nProvider>
             </ControlQueueProvider>
           </ExpenseQueueProvider>
@@ -233,6 +240,20 @@ describe('« Envois en attente » (docs/23)', () => {
       await view.unmount();
       // Not a name, not a day of the account left behind, for whoever opens the list next.
       expect(pendingRows().filter((row) => row.source === 'attendance')).toEqual([]);
+    });
+
+    it('takes its rows away when the account signs out, the providers still mounted', async () => {
+      renewals.onPost(`${BASE}/auth/logout`).reply(204);
+      await keepDay('u1', day);
+      await keepTaps('u1', [tap({ refused: 'Ce pointage n’est pas modifiable depuis votre compte.' })]);
+      await open();
+      await screen.findByText(/Zied Hammami/);
+
+      await fireEvent.press(screen.getByText('Partir'));
+      await waitFor(() => expect(pendingRows().filter((row) => row.source === 'attendance')).toEqual([]));
+      expect(screen.queryByText(/Zied Hammami/)).toBeNull();
+      // Still on the phone, under its own account: given back once it signs in again.
+      expect((await readTaps('u1')).queue).toHaveLength(1);
     });
 
     it('names the worker from the day kept, says a refusal, and gives up only a refused tap — after the person confirms', async () => {

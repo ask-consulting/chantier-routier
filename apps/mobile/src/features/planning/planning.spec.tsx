@@ -87,6 +87,8 @@ beforeEach(async () => {
   api.onGet(`${BASE}/my-worksites/rn7`).reply(200, WORKSITE);
 });
 afterEach(() => {
+  // A spy left behind (Intl, above) never reaches the next test, even when this one fails.
+  jest.restoreAllMocks();
   api.restore();
   renewals.restore();
 });
@@ -191,7 +193,6 @@ describe('the planning, read (docs/24)', () => {
     await open();
     const full = new Real('fr-TN', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${day(2)}T00:00:00Z`));
     expect(await screen.findByText(`commence le ${full}`)).toBeTruthy();
-    jest.restoreAllMocks();
   });
 
   it('speaks Arabic, the path separator kept as it is (U+203A)', async () => {
