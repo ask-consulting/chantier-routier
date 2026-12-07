@@ -1,4 +1,4 @@
-import { ApiError, CONTROL_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, CONTROL_ERRORS, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
 export interface ProgressLine {
@@ -54,7 +54,7 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
  * a known key first: a photo refused means nothing was taken under this key —
  * the photos go again; a key taken means the check starts again under a new one.
  */
-export function controlError(error: unknown): 'photos' | 'clientIdTaken' | 'notAControl' | 'notYours' | 'invalid' | 'failed' {
+export function controlError(error: unknown): 'photos' | 'clientIdTaken' | 'notAControl' | 'taskHasChildren' | 'notYours' | 'invalid' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
@@ -67,6 +67,10 @@ export function controlError(error: unknown): 'photos' | 'clientIdTaken' | 'notA
   }
   if (codes.includes(CONTROL_ERRORS.notAControl)) {
     return 'notAControl';
+  }
+  // Lines added under it since the check was made (offline): nothing written, never sent again.
+  if (codes.includes(PLAN_EDIT_ERRORS.taskHasChildren)) {
+    return 'taskHasChildren';
   }
   if (error.status === 403 || error.status === 404) {
     return 'notYours';

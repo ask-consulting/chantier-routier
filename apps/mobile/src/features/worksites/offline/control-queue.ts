@@ -38,7 +38,7 @@ export interface QueuedCheck {
   refused?: string;
 }
 
-export const CONTROL_REFUSALS: ReadonlySet<string> = new Set(['notAControl', 'notYours', 'invalid', 'failed', 'photos', 'app'].map((key) => `controls.errors.${key}`));
+export const CONTROL_REFUSALS: ReadonlySet<string> = new Set(['notAControl', 'taskHasChildren', 'notYours', 'invalid', 'failed', 'photos', 'app'].map((key) => `controls.errors.${key}`));
 export const LOCAL_ERROR_TRIES = 5;
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID = /^[A-Za-z0-9-]{1,64}$/;

@@ -341,6 +341,33 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
   });
 
+  it('says a check refused for lines added under its task since (409 taskHasChildren) on its row, and never sends it again', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(409, { message: 'x', errors: [{ field: 'taskId', code: 'form.errors.taskHasChildren', message: 'x' }] });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/Des lignes ont été ajoutées sous cette tâche depuis le contrôle/)).toBeTruthy();
+    await later();
+    await later();
+    expect(checks()).toHaveLength(1);
+  });
+
+  it('says a check whose task is gone (404) on its row — gone or out of reach, nothing recorded', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(404, { message: 'x' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('Cette tâche n’existe plus, ou vous n’y avez plus accès : rien n’a été enregistré.')).toBeTruthy();
+    await later();
+    expect(checks()).toHaveLength(1);
+  });
+
   it('sends the photos again when the API no longer has them, and goes under a new key when its key was taken', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
     api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
@@ -449,6 +476,8 @@ describe('a check kept on the phone', () => {
   it('is read back only as this app writes it — the route’s rules included', () => {
     expect(isQueuedCheck(kept())).toBe(true);
     expect(isQueuedCheck(kept({ result: ControlResult.REFUSED, comment: 'Joint fissuré.' }))).toBe(true);
+    // Refused for lines added under its task: read back, so it stays on its row — never sent again.
+    expect(isQueuedCheck(kept({ refused: 'controls.errors.taskHasChildren' }))).toBe(true);
     expect(isQueuedCheck(kept({ result: ControlResult.REFUSED }))).toBe(false);
     expect(isQueuedCheck(kept({ result: ControlResult.REFUSED, comment: ' … ' }))).toBe(false);
     expect(isQueuedCheck(kept({ photos: [] }))).toBe(false);
