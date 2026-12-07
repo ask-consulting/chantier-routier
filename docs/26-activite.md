@@ -1,6 +1,6 @@
 # 26 — Le fil d'activité du chantier
 
-Note de conception, **sans code**. Demande du PO, relayée par le tech lead le 7 décembre 2026 : **le fil d'activité devient la page d'accueil**, filtré par le chantier courant. Il n'y a pas d'API de publications : **le fil montre les événements réels** du chantier. Le front donne son avis ; le code vient après l'API des consommations.
+Note de conception, **sans code**. **Validée sur le principe par le tech lead le 7 décembre 2026** : la table d'événements, aucun montant dans le fil (provisoire, le PO peut le changer), un seul port d'écriture. Demande du PO, relayée par le tech lead le 7 décembre 2026 : **le fil d'activité devient la page d'accueil**, filtré par le chantier courant. Il n'y a pas d'API de publications : **le fil montre les événements réels** du chantier. Le front donne son avis ; le code vient après l'API des consommations.
 
 ## 1. La règle
 
@@ -43,7 +43,8 @@ Les deux façons possibles :
 
 Ce que coûte B, et comment on le tient :
 
-- **Chaque écriture concernée ajoute une ligne**, dans sa transaction : environ onze points d'écriture. Un test d'intégration par sorte vérifie que l'écriture produit son événement. Un test de catalogue vérifie que chaque `kind` du contrat a au moins un écrivain.
+- **Chaque écriture concernée ajoute une ligne**, dans sa transaction : environ onze points d'écriture, qui passent tous par **un seul port**, `ActivityLog.record(tx, event)` (`src/app/shared/activity/`). Chaque module l'appelle avec la transaction de son écriture. Un `prisma.activityEvent.create` ailleurs que dans son adaptateur est interdit, et une règle ESLint `no-restricted-syntax` le refuse. Le port vérifie que `params` ne contient aucun montant (`moneyKeysIn`) avant d'écrire.
+- **Un test d'intégration par sorte** vérifie que l'écriture produit son événement. **Un test de catalogue** s'appuie sur le port : il espionne `ActivityLog.record` pendant le parcours de chaque écriture et vérifie que chaque `kind` du contrat a été écrit au moins une fois, avec des `params` sans montant.
 - **La table démarre vide.** Une reprise unique, dans la migration, remplit le passé des sources datées et signées : dépenses, livraisons, journal, contrôles, quantités, pointages validés. Les quatre sources sans trace commencent au déploiement. C'est dit dans le fil (« L'activité est suivie depuis le 10 décembre »).
 - **Une table figée**, comme les remboursements : un déclencheur refuse UPDATE et DELETE, sauf la purge de la démo. Une annulation est un nouvel événement, jamais une ligne réécrite.
 - **Colonnes** :
@@ -106,7 +107,7 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 ## 6. Découpage
 
 1. Contrat (shared) : `ACTIVITY_KINDS`, `ACTIVITY_READ`, `IActivityItem`, `IActivityPage`. Relu par le front et le mobile.
-2. API, première PR : la migration (table, déclencheur, reprise), la route, et les écrivains des sources signées (pointage validé et corrigé, quantités, contrôles, dépenses, livraisons, journal).
+2. API, première PR : la migration (table, déclencheur, reprise), le port `ActivityLog`, la route, et les écrivains des sources signées (pointage validé et corrigé, quantités, contrôles, dépenses, livraisons, journal).
 3. API, seconde PR : les quatre sources sans trace (avancement, planning, affectations d'engins) et les consommations, une fois leur table là.
 4. Web : la page d'accueil (en-tête et fil), puis le mobile.
 
