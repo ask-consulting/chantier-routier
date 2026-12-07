@@ -15,9 +15,14 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 
 /** A name in a sentence shown: isolated, each label of a path apart — the separator itself never turned (docs/24 §5). */
 const isolated = (name: string) => `\u2068${name}\u2069`;
-/** « mar. 9 »: the weekday and the day, in the language. */
-const shortDay = (day: string, locale: string) =>
-  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+/** « mar. 9 »: the weekday and the day, in the language — the full day where Intl cannot say it short (Hermes, to be seen on a phone). */
+function shortDay(day: string, locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+  } catch {
+    return formatDay(day, locale);
+  }
+}
 
 /** Of a control, its last result — and who made it, online only (docs/24 §4). */
 function checkOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
@@ -139,7 +144,11 @@ export function PlanningScreen({ worksiteId }: { worksiteId: string }) {
       {coming.length > 0 ? (
         <Section title={t('planning.coming')}>
           {coming.map((one) => (
-            <LeafRow key={one.line.id} leaf={one} when={t(`planning.${one.kind}`, { day: shortDay(one.on, locale) })} />
+            <LeafRow
+              key={one.line.id}
+              leaf={one}
+              when={one.kind === 'both' ? t('planning.both', { start: shortDay(one.line.plannedStart!, locale), end: shortDay(one.line.plannedEnd!, locale) }) : t(`planning.${one.kind}`, { day: shortDay(one.on, locale) })}
+            />
           ))}
         </Section>
       ) : null}

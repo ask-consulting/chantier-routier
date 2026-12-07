@@ -40,6 +40,7 @@ export const ar = {
     all: 'التخطيط كاملًا',
     starts: 'يبدأ {day}',
     ends: 'ينتهي {day}',
+    both: 'يبدأ {start}، ينتهي {end}',
     dates: 'من {start} إلى {end}',
     noDates: 'بلا تواريخ',
     in: 'ضمن {path}',
