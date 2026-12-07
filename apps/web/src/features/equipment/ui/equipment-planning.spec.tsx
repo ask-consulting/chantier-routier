@@ -255,6 +255,21 @@ describe('EquipmentPlanning, booking', () => {
     expect(await screen.findByText(/déjà affecté à un autre chantier du/)).toBeTruthy();
   });
 
+  it('says the overlap without days when the days it gives are not days — never « undefined »', async () => {
+    serve([atSousse], [
+      409,
+      { message: 'x', errors: [{ field: 'startDate', code: 'equipment.errors.alreadyAssigned', message: 'x', params: { worksite: 'SS-01 Sousse', to: 'demain' } }] },
+    ]);
+    open();
+    await screen.findByText('RN1 · Réfection RN1');
+    change('Chantier', 'ws-2');
+    change('Du', '2026-04-05');
+    change('Au (inclus)', '2026-04-15');
+    fireEvent.click(screen.getByRole('button', { name: 'Affecter' }));
+    expect(await screen.findByText('Cet engin est déjà affecté sur une partie de ces jours. Choisissez d’autres jours ou déplacez cette affectation.')).toBeTruthy();
+    expect(screen.queryByText(/undefined|Invalid/)).toBeNull();
+  });
+
   it('puts an unknown worksite under the picker, and anything else in a general alert', async () => {
     serve([atSousse], [400, { message: 'x', errors: [{ field: 'worksiteId', code: 'form.errors.unknownWorksite', message: 'x' }] }]);
     open();

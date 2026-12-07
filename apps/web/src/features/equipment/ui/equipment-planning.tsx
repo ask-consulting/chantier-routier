@@ -287,7 +287,9 @@ function AssignmentForm({
 
       {form.conflict && (
         <Alert tone="danger">
-          {form.conflict.worksite
+          {form.conflict.from === null
+            ? t('alreadyAssignedNoDates')
+            : form.conflict.worksite
             ? t('alreadyAssigned', {
                 worksite: isolate(form.conflict.worksite),
                 from: isolate(formatDate(form.conflict.from, locale)),

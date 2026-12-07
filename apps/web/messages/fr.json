@@ -564,6 +564,7 @@
     "moneyLaterHint": "L'engin est enregistré comme acheté, prix à saisir : la personne qui gère le budget complétera son mode d'acquisition et ses prix.",
     "alreadyAssigned": "Cet engin est déjà affecté à {worksite} du {from} au {to}. Choisissez d’autres jours ou déplacez cette affectation.",
     "alreadyAssignedElsewhere": "Cet engin est déjà affecté à un autre chantier du {from} au {to}. Choisissez d’autres jours.",
+    "alreadyAssignedNoDates": "Cet engin est déjà affecté sur une partie de ces jours. Choisissez d’autres jours ou déplacez cette affectation.",
     "assignmentPages": "Pages des affectations",
     "previousPage": "Précédentes",
     "nextPage": "Suivantes",
