@@ -95,6 +95,19 @@ describe('the month’s pay', () => {
     }
   });
 
+  it('closes a month with nobody paid in it — a month of leave must not hold the next ones', async () => {
+    api.onGet(MONTH_URL).reply(200, { ...month([]), closable: { ok: true } });
+    api.onPost(`${MONTH_URL}/close`).reply(200, { ...month([], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }), closable: { ok: false, reason: 'alreadyClosed' } });
+    rights.held = new Set(['payroll:read', 'payroll:manage']);
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    expect(await screen.findByText('Aucun ouvrier payé ce mois-ci')).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clore le mois' }).at(-1)!);
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+
   it('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
     api.onGet(MONTH_URL).replyOnce(200, month([line({})])).onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     api.onPost(`${MONTH_URL}/close`).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));

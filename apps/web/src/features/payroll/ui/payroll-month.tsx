@@ -113,7 +113,8 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
             {canClose && (
               <Button
                 variant="primary"
-                disabled={why !== null || lines.length === 0}
+                // An empty month closes too: months close in order, and one with no pay must not hold the next.
+                disabled={why !== null}
                 aria-describedby={why !== null ? 'payroll-not-closable' : undefined}
                 onClick={() => {
                   close.reset();
