@@ -6,7 +6,7 @@
 -- photo is: NO ACTION, as for the journal.
 --
 -- Composite keys: a check is of its task's company and worksite, a photo of
--- its check's company — and a task's budget of its task's company, a key
+-- its check's company and a file of that company — and a task's budget of its task's company, a key
 -- `task_budgets` lacked (20261217090000).
 
 -- CreateEnum
@@ -68,6 +68,12 @@ CREATE UNIQUE INDEX "uq_control_check_photos_file_id" ON "public"."control_check
 CREATE UNIQUE INDEX "uq_control_check_photos_check_id_position" ON "public"."control_check_photos"("check_id", "position");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "uq_control_check_photos_file_id_organization_id" ON "public"."control_check_photos"("file_id", "organization_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "uq_files_id_organization_id" ON "public"."files"("id", "organization_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "uq_task_budgets_task_id_organization_id" ON "public"."task_budgets"("task_id", "organization_id");
 
 -- CreateIndex
@@ -86,4 +92,4 @@ ALTER TABLE "public"."control_checks" ADD CONSTRAINT "fk_control_checks_worksite
 ALTER TABLE "public"."control_check_photos" ADD CONSTRAINT "fk_control_check_photos_control_checks" FOREIGN KEY ("check_id", "organization_id") REFERENCES "public"."control_checks"("id", "organization_id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "public"."control_check_photos" ADD CONSTRAINT "fk_control_check_photos_files" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+ALTER TABLE "public"."control_check_photos" ADD CONSTRAINT "fk_control_check_photos_files" FOREIGN KEY ("file_id", "organization_id") REFERENCES "public"."files"("id", "organization_id") ON DELETE NO ACTION ON UPDATE CASCADE;

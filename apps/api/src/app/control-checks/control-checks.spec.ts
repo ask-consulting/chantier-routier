@@ -189,7 +189,7 @@ describe('the controls repository', () => {
     requestDigest: 'd',
     photos: [{ fileId: 'f1' }],
   };
-  const tx = { worksiteTask: { findUniqueOrThrow: vi.fn(), update: vi.fn() }, controlCheck: { create: vi.fn() } };
+  const tx = { $queryRaw: vi.fn(), worksiteTask: { findUniqueOrThrow: vi.fn(), update: vi.fn() }, controlCheck: { create: vi.fn() } };
   const prisma = {
     worksiteTask: { findFirst: vi.fn() },
     controlCheck: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -206,9 +206,7 @@ describe('the controls repository', () => {
     comment: null,
     photoFileIds: ['f1'],
     author: { id: 'me', label: 'Sami' },
-    checkedAt: new Date(),
-    clockAdjusted: false,
-    receivedAt: new Date(),
+    sentAt: new Date(Date.now() - 60_000),
     clientId: 'k',
     requestDigest: 'd',
   };
@@ -217,6 +215,27 @@ describe('the controls repository', () => {
     vi.clearAllMocks();
     tx.worksiteTask.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-row', worksiteId: 'ws-row', _count: { contractItems: 0 } });
     tx.controlCheck.create.mockResolvedValue(stored);
+    tx.$queryRaw.mockResolvedValue([{ id: 't' }]);
+  });
+
+  it('locks the line first, naming the company, and takes the time once it holds it', async () => {
+    const before = Date.now();
+    await repository.create({ ...newCheck, sentAt: new Date(before + DAY) });
+    const [sql, ...args] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toContain('"organization_id" = ?::uuid');
+    expect(sql.join('?')).toContain('FOR UPDATE');
+    expect(args).toEqual(['t', 'org']);
+    const data = tx.controlCheck.create.mock.calls[0]![0].data;
+    expect(data.receivedAt.getTime()).toBeGreaterThanOrEqual(before);
+    // A phone ahead of the server: brought back to the reception, and said.
+    expect(data).toMatchObject({ checkedAt: data.receivedAt, clockAdjusted: true });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(tx.controlCheck.create.mock.invocationCallOrder[0]!);
+  });
+
+  it('answers 404 for a line gone before the lock, and writes nothing', async () => {
+    tx.$queryRaw.mockResolvedValueOnce([]);
+    await expect(repository.create(newCheck)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(tx.controlCheck.create).not.toHaveBeenCalled();
   });
 
   it('reads a line’s facts on a live worksite, a key’s check, and the history newest first', async () => {

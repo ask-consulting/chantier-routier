@@ -172,6 +172,11 @@ pour iOS et Android.
 > réception et huit jours avant, sans refus. L'historique (`GET`, `worksite:read`) et le
 > dernier contrôle de chaque ligne dans le planning (`lastCheck`) suffisent au MVP ; les
 > listes de contrôle et le passage outre de l'admin viendront après.
+>
+> **Décision provisoire (tech lead, décembre 2026)** : les intervenants extérieurs invités sur
+> le chantier (maître d'œuvre, bureau de contrôle, laboratoire…) lisent l'historique des
+> contrôles, photos comprises, sous `worksite:read` : c'est leur métier. Ils n'en enregistrent
+> pas sans `progress:record`.
 
 ### 3.8 Dépenses, matières, achats, stock
 

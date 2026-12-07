@@ -1432,6 +1432,8 @@ model StoredFile {
   controlPhoto ControlCheckPhoto?
 
   @@unique([storageKey], map: "uq_files_storage_key")
+  /// The target of a control photo's composite key: a photo is a file of its check's company.
+  @@unique([id, organizationId], map: "uq_files_id_organization_id")
   @@index([organizationId], map: "ix_files_organization_id")
   @@index([worksiteId], map: "ix_files_worksite_id")
   @@map("files")
@@ -2064,9 +2066,11 @@ model ControlCheckPhoto {
   createdAt      DateTime @default(now()) @map("created_at")
 
   check ControlCheck @relation(fields: [checkId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
-  file  StoredFile   @relation(fields: [fileId], references: [id], onDelete: NoAction, map: "fk_control_check_photos_files")
+  file  StoredFile   @relation(fields: [fileId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_control_check_photos_files")
 
   @@unique([fileId], map: "uq_control_check_photos_file_id")
+  /// The key a one-to-one on the composite needs.
+  @@unique([fileId, organizationId], map: "uq_control_check_photos_file_id_organization_id")
   @@unique([checkId, position], map: "uq_control_check_photos_check_id_position")
   @@index([organizationId], map: "ix_control_check_photos_organization_id")
   @@map("control_check_photos")

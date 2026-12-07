@@ -184,6 +184,21 @@ describe('the controls of a task, through HTTP', () => {
     expect(codes(other.json())).toEqual([CONTROL_ERRORS.clientIdTaken]);
   });
 
+  it('takes two checks of one line at once one after the other: the progress follows the check the planning shows', async () => {
+    const c = await aCompany();
+    for (let round = 0; round < 6; round++) {
+      const line = await c.task(true, c.first.id, 50);
+      const [a, b] = [await c.photo(), await c.photo()];
+      const results = await atOnce([
+        () => post(c.foreman.token, line.id, body([a.id])),
+        () => post(c.foreman.token, line.id, body([b.id], { result: ControlResult.REFUSED, comment: 'Plaque sous le seuil' })),
+      ]);
+      expect(results.map((one) => (one.status === 'fulfilled' ? one.value.statusCode : 0))).toEqual([201, 201]);
+      const last = (await lastCheckOf(c.organizationId, c.first.id, line.id))?.lastCheck;
+      expect(await progressOf(line.id)).toBe(last?.result === ControlResult.ACCEPTED ? 100 : 0);
+    }
+  });
+
   it('refuses a line that is no control, and the photos that are not the author’s control photos of this worksite', async () => {
     const c = await aCompany();
     const plain = await c.task(false);

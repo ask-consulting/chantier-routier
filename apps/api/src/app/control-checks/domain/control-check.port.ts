@@ -12,9 +12,8 @@ export interface NewControlCheck {
   comment: string | null;
   photoFileIds: string[];
   author: NamedAuthor;
-  checkedAt: Date;
-  clockAdjusted: boolean;
-  receivedAt: Date;
+  /** The phone's time as sent: brought within bounds of the reception, which is taken once the line is locked. */
+  sentAt: Date;
   clientId: string;
   requestDigest: string;
 }
@@ -27,7 +26,8 @@ export interface ControlCheckPort {
   /** The author's control photos of this worksite among `ids`, and whether a check took each already. */
   photoFiles(ids: readonly string[], worksiteId: string, authorId: string): Promise<{ id: string; taken: boolean }[]>;
   /**
-   * Records the check and, in the same transaction, sets the task's progress
+   * Locks the task, takes the reception time, records the check and, in the
+   * same transaction, sets the task's progress
    * — 100 accepted, 0 refused — unless it comes from the quantities.
    * Throws `ControlPhotoTakenException` or `ControlClientIdTakenException` on a clash.
    */

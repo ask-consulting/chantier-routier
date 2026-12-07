@@ -5,7 +5,7 @@ import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-di
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
-import { boundCheckedAt, checkDigest } from '../domain/control-check-rules';
+import { checkDigest } from '../domain/control-check-rules';
 import {
   ControlClientIdTakenException,
   ControlPhotoGoneException,
@@ -88,8 +88,6 @@ export class RecordControlCheckHandler implements ICommandHandler<RecordControlC
       throw new InvalidControlCheckException('comment', 'A refusal says why');
     }
 
-    const receivedAt = new Date();
-    const checked = boundCheckedAt(new Date(data.checkedAt), receivedAt);
     const author = await namedAuthor(this.accounts, userId);
     try {
       const row = await this.checks.create({
@@ -100,9 +98,7 @@ export class RecordControlCheckHandler implements ICommandHandler<RecordControlC
         comment: said,
         photoFileIds: data.photoFileIds,
         author,
-        checkedAt: checked.checkedAt,
-        clockAdjusted: checked.adjusted,
-        receivedAt,
+        sentAt: new Date(data.checkedAt),
         clientId: data.clientId,
         requestDigest: digest,
       });

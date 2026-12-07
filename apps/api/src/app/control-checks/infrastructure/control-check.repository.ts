@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ControlResult } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { boundCheckedAt } from '../domain/control-check-rules';
 import { ControlClientIdTakenException, ControlPhotoTakenException } from '../domain/control-check.exceptions';
 import { ControlCheckPort, ControlCheckRow, NewControlCheck } from '../domain/control-check.port';
 
@@ -55,6 +57,19 @@ export class ControlCheckRepository implements ControlCheckPort {
   async create(check: NewControlCheck): Promise<ControlCheckRow> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // The task locked first: two checks of one line at once are taken one
+        // after the other, so the progress follows the check `lastCheck` shows.
+        // Raw SQL escapes the tenant filter: the lock names the company.
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "public"."worksite_tasks"
+          WHERE "id" = ${check.taskId}::uuid AND "organization_id" = ${check.organizationId}::uuid
+          FOR UPDATE`;
+        if (locked.length === 0) {
+          throw new ResourceNotFoundException('WorksiteTask', check.taskId);
+        }
+        // Received once the line is held: the later check is the later one.
+        const receivedAt = new Date();
+        const checked = boundCheckedAt(check.sentAt, receivedAt);
         // The task read inside: its company and worksite are the row's, never the request's.
         const task = await tx.worksiteTask.findUniqueOrThrow({
           where: { id: check.taskId },
@@ -69,9 +84,9 @@ export class ControlCheckRepository implements ControlCheckPort {
             comment: check.comment,
             checkedById: check.author.id,
             checkedByLabel: check.author.label,
-            checkedAt: check.checkedAt,
-            clockAdjusted: check.clockAdjusted,
-            receivedAt: check.receivedAt,
+            checkedAt: checked.checkedAt,
+            clockAdjusted: checked.adjusted,
+            receivedAt,
             clientId: check.clientId,
             requestDigest: check.requestDigest,
             // The photos take their company from the check: the composite key carries it.
