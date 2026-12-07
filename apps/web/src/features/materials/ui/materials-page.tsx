@@ -17,7 +17,7 @@ import { CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
 import { Can, usePermission } from '@/features/auth';
 import { useMaterialCatalog, useOwnMaterialChanges, useOwnMaterials } from '../api/materials.queries';
 import { labelOf } from '../model/materials';
-import { MaterialDialog } from './material-dialog';
+import { MaterialDrawer } from './material-drawer';
 
 /**
  * The material catalog: the common one, the same for every company, and the
@@ -112,7 +112,7 @@ export function MaterialsPage() {
       {categories.length === 0 && <EmptyState title={t('emptyTitle')} />}
 
       {editing !== null && (
-        <MaterialDialog
+        <MaterialDrawer
           key={editing === 'new' ? 'new' : editing.id}
           catalog={categories}
           material={editing === 'new' ? null : editing}
