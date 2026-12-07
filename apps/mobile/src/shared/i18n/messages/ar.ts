@@ -213,6 +213,7 @@ export const ar = {
     errors: {
       fromQuantities: 'هذه المهمة تأخذ تقدّمها من كميات القياس: لم يتغيّر شيء.',
       fromChildren: 'هذا السطر يأخذ تقدّمه من المهام التي تحته: لم يتغيّر شيء.',
+      controlByCheck: 'تقدّم المراقبة يتبع نتيجتها: لم يتغيّر شيء.',
       notYours: 'لم يعد بإمكانك إدخال تقدّم هذه المهمة.',
       failed: 'لا ردّ: ربما لم يُحفظ التقدّم. تُعاد القراءة.',
     },
@@ -430,6 +431,7 @@ export const ar = {
         fragile: 'تقدير هشّ: التقدّم ما زال ضعيفاً.',
         late: '{task}: متأخّر',
         controlMissing: '{task}: المراقبة لم تُجرَ',
+        controlRefused: '{task}: المراقبة مرفوضة',
         wholeWorksite: 'الورشة',
         someTask: 'مهمة',
         materials: 'المواد المستلمة',

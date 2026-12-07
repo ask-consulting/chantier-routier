@@ -296,6 +296,9 @@ describe('a worksite’s quantities, on the API', () => {
         { kind: FigureAlertKind.LATE, taskId: 't1', materialId: null, label: 'Couche de base' },
         { kind: FigureAlertKind.CONTROL_MISSING, taskId: 't2', materialId: null, label: null },
         { kind: FigureAlertKind.LATE, taskId: 'gone', materialId: null, label: null },
+        { kind: FigureAlertKind.CONTROL_REFUSED, taskId: 't2', materialId: null, label: 'Essai de plaque' },
+        // A kind from a newer API: left out, never said as « late ».
+        { kind: 'madeUp' as FigureAlertKind, taskId: 't1', materialId: null, label: 'Couche de base' },
       ],
     },
     materials: {
@@ -345,6 +348,8 @@ describe('a worksite’s quantities, on the API', () => {
     expect(screen.getByText('Estimation fragile : l’avancement est encore faible.')).toBeTruthy();
     expect(screen.getByText('Couche de base : en retard')).toBeTruthy();
     expect(screen.getByText('Essai de plaque : contrôle pas fait')).toBeTruthy();
+    expect(screen.getByText('Essai de plaque : contrôle refusé')).toBeTruthy();
+    expect(screen.getAllByText('Couche de base : en retard')).toHaveLength(1);
     // A task gone from the plan read: its delay is still said, never hidden.
     expect(screen.getByText('Une tâche : en retard')).toBeTruthy();
     expect(screen.getAllByText(/en retard$/)).toHaveLength(2);

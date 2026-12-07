@@ -184,6 +184,7 @@ export const fr = {
     errors: {
       fromQuantities: 'Cette tâche prend son avancement des quantités du métré : rien n’a été changé.',
       fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',
+      controlByCheck: 'L’avancement d’un contrôle suit son résultat : rien n’a été changé.',
       notYours: 'Vous ne pouvez plus saisir l’avancement de cette tâche.',
       failed: 'Pas de réponse : l’avancement n’a peut-être pas été enregistré. Il est relu.',
     },
@@ -402,6 +403,7 @@ export const fr = {
         fragile: 'Estimation fragile : l’avancement est encore faible.',
         late: '{task} : en retard',
         controlMissing: '{task} : contrôle pas fait',
+        controlRefused: '{task} : contrôle refusé',
         wholeWorksite: 'Le chantier',
         someTask: 'Une tâche',
         materials: 'Matériaux reçus',
