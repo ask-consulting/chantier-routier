@@ -20,7 +20,7 @@ export class CostReportController {
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({
     summary: 'Progress, delays, controls, quantities against needs, what was not entered — no amount',
-    description: '`plan` only with `plan:read` on the worksite, `materials` only with `material:read`: a block without its right is absent.',
+    description: '`plan` always; `materials` only with `purchase:read` on the worksite — absent without it.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   figures(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('grant') grant: IAccessGrant): Promise<IWorksiteFigures> {

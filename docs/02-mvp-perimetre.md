@@ -200,6 +200,7 @@ pour iOS et Android.
 - **Prévision de fin** : au rythme actuel, date et coût finaux, marge attendue.
 - Alertes : retard, dépassement, surconsommation, contrôle manquant ou refusé.
 - Tableau de bord par chantier et pour la direction.
+- **Droits** (docs/20) : les grandeurs (avancement, retards, contrôles) se lisent avec l'accès au chantier ; les quantités reçues, avec la lecture des achats du chantier ; les montants, avec `budget:read`. Les droits des catalogues (bibliothèque de plans, catalogue de matières) sont ceux de l'entreprise et n'ouvrent rien sur un chantier.
 
 ### 3.12 Argent client
 

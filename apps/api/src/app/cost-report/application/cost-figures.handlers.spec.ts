@@ -18,20 +18,18 @@ const holding = (permissions: Permission[]): IAccessGrant => ({ accesses: [{ per
 describe('the figures of a worksite', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('reads no block without its right: what is not read cannot be shown', async () => {
+  it('gives the plan with worksite:read alone, and reads no material without purchase:read', async () => {
     const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([])));
-    expect(Object.keys(figures).sort()).toEqual(['asOf', 'gaps', 'worksiteId']);
-    expect(port.planTree).not.toHaveBeenCalled();
+    expect(Object.keys(figures).sort()).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
     expect(port.received).not.toHaveBeenCalled();
     expect(port.needed).not.toHaveBeenCalled();
   });
 
-  it('reads each block with its own right, on this worksite only', async () => {
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PLAN_READ]))))).toContain('plan');
-    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ])));
-    expect(Object.keys(materials).sort()).toEqual(['asOf', 'gaps', 'materials', 'worksiteId']);
-    // The right on another worksite opens nothing here.
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PLAN_READ]))))).not.toContain('plan');
+  it('reads the materials with purchase:read on this worksite only — the catalogue’s right opens nothing', async () => {
+    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PURCHASE_READ])));
+    expect(Object.keys(materials).sort()).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ]))))).not.toContain('materials');
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PURCHASE_READ]))))).not.toContain('materials');
   });
 
   it('gives an admin both blocks, and no amount', async () => {
