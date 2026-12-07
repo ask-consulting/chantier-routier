@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAccessGrant, IExpense, IExpenseReceipt, Permission } from '@chantia/shared';
+import { IAccessGrant, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import type { RecordedExpenseResult } from '../application/expense.handlers';
@@ -10,6 +10,7 @@ import {
   CancelExpenseCommand,
   GetExpenseReceiptQuery,
   GetExpensesQuery,
+  GetExpenseWorkersQuery,
   GetMyExpensesQuery,
   RecordExpenseCommand,
 } from '../application/expense.messages';
@@ -39,6 +40,17 @@ export class ExpenseController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   mine(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('id') userId: string): Promise<IExpense[]> {
     return this.queryBus.execute(new GetMyExpensesQuery(worksiteId, userId));
+  }
+
+  @Get('worksites/:worksiteId/expenses/workers')
+  @RequirePermissions(Permission.EXPENSE_RECORD)
+  @ApiOperation({
+    summary: 'Who an advance may be given to: the active workers of the worksite’s team, by name',
+    description: 'Names only — no rate, no contact: who records an expense does not hold `worker:read`.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  workers(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IExpenseWorker[]> {
+    return this.queryBus.execute(new GetExpenseWorkersQuery(worksiteId));
   }
 
   @Get('expenses/:id/receipt')

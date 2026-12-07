@@ -26,6 +26,19 @@ export interface LumpSumDue {
   amount: number | null;
 }
 
+/** An advance given to a worker in the period (docs/21 §3), not cancelled: off their net. */
+export interface AdvanceGiven {
+  expenseId: string;
+  workerId: string;
+  workerName: string;
+  /** `YYYY-MM-DD`, the day it was given: a day of the calendar, as entered. */
+  date: string;
+  /** Millimes. */
+  amount: number;
+  /** Who entered it, named as then; null on the rows from before. */
+  givenByLabel: string | null;
+}
+
 /**
  * What the month's pay is made of (docs/21). Scoped to the caller's company
  * by the tenant filter; every worksite of it, whoever's they are.
@@ -35,7 +48,9 @@ export interface PayrollPort {
   presentDays(first: string, last: string, workerId?: string): Promise<PayrollDayRow[]>;
   /** The lump sums falling due in the period: lowest tasks done in it, one per worker paid by the task on it. */
   lumpSumsDue(first: string, last: string, workerId?: string): Promise<LumpSumDue[]>;
-  /** Advances of the period with no worker, not cancelled, in millimes. Every advance has none yet. */
+  /** The advances given in the period to a worker — of one worker, or of all — not cancelled, by day. */
+  advancesGiven(first: string, last: string, workerId?: string): Promise<AdvanceGiven[]>;
+  /** Advances of the period with no worker — those from before step C — not cancelled, in millimes. */
   unassignedAdvances(first: string, last: string): Promise<number>;
 }
 

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PayMode, siteToday } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import { AdvanceGiven, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const DAY_MS = 86_400_000;
@@ -97,9 +97,31 @@ export class PayrollRepository implements PayrollPort {
     return due;
   }
 
+  /** A worker deleted since keeps the advances they were given, as the days they worked. */
+  async advancesGiven(first: string, last: string, workerId?: string): Promise<AdvanceGiven[]> {
+    const rows = await this.prisma.expense.findMany({
+      where: {
+        type: 'advance',
+        cancelledAt: null,
+        date: { gte: day(first), lte: day(last) },
+        ...(workerId ? { workerId } : { workerId: { not: null } }),
+      },
+      select: { id: true, workerId: true, date: true, amount: true, recordedByLabel: true, worker: { select: { name: true } } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => ({
+      expenseId: row.id,
+      workerId: row.workerId!,
+      workerName: row.worker!.name,
+      date: row.date.toISOString().slice(0, 10),
+      amount: Number(row.amount),
+      givenByLabel: row.recordedByLabel,
+    }));
+  }
+
   async unassignedAdvances(first: string, last: string): Promise<number> {
     const sum = await this.prisma.expense.aggregate({
-      where: { type: 'advance', cancelledAt: null, date: { gte: day(first), lte: day(last) } },
+      where: { type: 'advance', workerId: null, cancelledAt: null, date: { gte: day(first), lte: day(last) } },
       _sum: { amount: true },
     });
     return Number(sum._sum.amount ?? 0n);

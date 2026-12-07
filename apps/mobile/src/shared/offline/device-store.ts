@@ -63,12 +63,12 @@ export function isClosed(accountId: string): boolean {
 const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
 /**
- * Whether a date kept on the phone is a real one, and recent: a date to come
- * is not — a clock set back, or a value written by hand — and is thrown away
- * like an old one.
+ * Whether a date kept on the phone is a real one, and recent. A date to come
+ * is recent: the phone's clock was set back since — a network or hand
+ * correction — and what was kept before is not thrown away for it.
  */
 export function withinAge(at: unknown, now: number): boolean {
-  return typeof at === 'number' && Number.isFinite(at) && at <= now && now - at <= MAX_AGE_MS;
+  return typeof at === 'number' && Number.isFinite(at) && now - at <= MAX_AGE_MS;
 }
 
 export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {

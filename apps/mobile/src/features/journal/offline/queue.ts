@@ -1,6 +1,7 @@
 import { ApiError, saysSomething, JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
+import { isDue, settled } from '@/shared/offline/retry';
 
 /** A photo of a note waiting: on the « journal » shelf under its own id, then on the worksite. */
 export interface QueuedPhoto {
@@ -105,7 +106,11 @@ export function splitByAge(queue: readonly QueuedNote[], now: number): { fresh: 
   const fresh: QueuedNote[] = [];
   const dropped: QueuedNote[] = [];
   for (const note of queue) {
-    (withinAge(note.queuedAt, now) ? fresh : dropped).push(note);
+    if (withinAge(note.queuedAt, now)) {
+      fresh.push(settled(note, now));
+    } else {
+      dropped.push(note);
+    }
   }
   return { fresh, dropped };
 }
@@ -117,7 +122,7 @@ export const heldPhoto = (photo: QueuedPhoto) => photo.lost === true || photo.re
 export const held = (note: QueuedNote) => note.photos.some(heldPhoto);
 
 /** The next to send, in the order they were taken: none refused, none waiting, none held. */
-export const nextDue = (queue: readonly QueuedNote[], now: number) => queue.find((note) => note.refused === undefined && !held(note) && note.nextTryAt <= now);
+export const nextDue = (queue: readonly QueuedNote[], now: number) => queue.find((note) => note.refused === undefined && !held(note) && isDue(note, now));
 
 /** Waiting to leave: not refused. */
 export const waiting = (queue: readonly QueuedNote[]) => queue.filter((note) => note.refused === undefined);

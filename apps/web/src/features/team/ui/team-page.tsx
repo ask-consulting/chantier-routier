@@ -10,7 +10,7 @@ import {
   type IAttendanceEntry,
   type IRecordAttendance,
 } from '@chantia/shared';
-import { Alert, Avatar, Button, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
+import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
@@ -56,6 +56,8 @@ export function TeamPage({ worksiteId }: TeamPageProps) {
   // On this worksite: a right on another one validates or corrects nothing here.
   const mayValidate = usePermission(Permission.TIMESHEET_MANAGE, worksiteId);
   const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksiteId);
+  // Who puts people on this worksite: sent to where that is done, the home page's « Tâches ».
+  const mayStaff = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
 
   const entries = day.data?.entries ?? [];
   const locked = Boolean(day.data?.validatedAt);
@@ -140,7 +142,11 @@ export function TeamPage({ worksiteId }: TeamPageProps) {
         ) : day.isError ? (
           <Alert tone="danger">{t('loadError')}</Alert>
         ) : entries.length === 0 ? (
-          <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
+          <EmptyState
+            title={t('emptyTitle')}
+            description={t(mayStaff ? 'emptyDescription' : 'emptyDescriptionAsk')}
+            action={mayStaff ? <ButtonLink href="/#tasks">{t('emptyAction')}</ButtonLink> : undefined}
+          />
         ) : (
           <>
             {editable && <p className="text-sm text-fg-muted">{t('hint')}</p>}

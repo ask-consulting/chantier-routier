@@ -33,6 +33,7 @@ const FUEL: ICreateExpense = {
   paidFrom: ExpensePaidFrom.WORKSITE_CASH,
   label: '  Gasoil niveleuse ',
 };
+const ADVANCE: ICreateExpense = { type: ExpenseType.ADVANCE, amount: 50_000, spentOn: '2026-12-05', paidFrom: ExpensePaidFrom.WORKSITE_CASH, workerId: 'w-1' };
 const NOW = new Date('2026-12-06T10:00:00Z');
 const make = (data: Partial<ICreateExpense>) =>
   NewExpense.create({ id: 'e-1', organizationId: 'org-1', worksiteId: 'ws-1', recordedBy: { id: 'u-1', label: 'Ali Ben Salah' }, data: { ...FUEL, ...data }, now: NOW });
@@ -70,6 +71,17 @@ describe('an expense, as entered', () => {
     expect(sameExpense(recorded, askedExpense('ws-2', FUEL))).toBe(false);
     expect(sameExpense(recorded, askedExpense('ws-1', { ...FUEL, receiptFileId: 'f-1' }))).toBe(false);
     expect(sameExpense(recorded, askedExpense('ws-1', { ...FUEL, paidFrom: ExpensePaidFrom.OWN_POCKET }))).toBe(false);
+    // The worker an advance goes to is part of what was asked: another one, another request.
+    const advance = askedExpense('ws-1', ADVANCE);
+    expect(sameExpense(advance, askedExpense('ws-1', { ...ADVANCE }))).toBe(true);
+    expect(sameExpense(advance, askedExpense('ws-1', { ...ADVANCE, workerId: 'w-2' }))).toBe(false);
+    expect(sameExpense(advance, askedExpense('ws-1', { ...ADVANCE, workerId: null }))).toBe(false);
+  });
+
+  it('names a worker on an advance only', () => {
+    expect(make(ADVANCE).workerId).toBe('w-1');
+    expect(make({ ...ADVANCE, workerId: undefined }).workerId).toBeNull();
+    expect(() => make({ workerId: 'w-1' })).toThrow(InvalidExpenseException);
   });
 });
 
@@ -81,6 +93,8 @@ function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof Expen
     findByClientId: vi.fn(async () => null),
     factsOf: vi.fn(async () => null),
     taskOnWorksite: vi.fn(async () => true),
+    workerOnWorksite: vi.fn(async () => true),
+    teamOf: vi.fn(async () => []),
     listForWorksite: vi.fn(async () => []),
     findMine: vi.fn(async () => []),
     cancel: vi.fn(async () => EXPENSE),
@@ -159,6 +173,17 @@ describe('RecordExpenseHandler', () => {
     await expect(record(expenses, { ...FUEL, taskId: 't-elsewhere' })).rejects.toThrow(InvalidExpenseException);
     expect(expenses.taskOnWorksite).toHaveBeenCalledWith('t-elsewhere', 'ws-1');
     expect(expenses.record).not.toHaveBeenCalled();
+  });
+
+  it('gives an advance only to a worker ever on this worksite — any other, the same 400, nothing written', async () => {
+    const expenses = port();
+    await record(expenses, ADVANCE);
+    expect(expenses.workerOnWorksite).toHaveBeenCalledWith('w-1', 'ws-1');
+    expect(expenses.record).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'w-1' }));
+
+    const elsewhere = port({ workerOnWorksite: vi.fn(async () => false) });
+    await expect(record(elsewhere, ADVANCE)).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'workerId', code: 'form.errors.invalid' })] });
+    expect(elsewhere.record).not.toHaveBeenCalled();
   });
 
   it('takes as receipt only a photo or a PDF sent to this worksite as one', async () => {
@@ -265,6 +290,8 @@ describe('ExpenseController', () => {
   it('asks what each route does, on the worksite concerned', () => {
     expect(meta('list', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_READ]);
     expect(meta('mine', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
+    // Who an advance may go to: names, for whoever records — not `worker:read`.
+    expect(meta('workers', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
     expect(meta('record', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
     expect(meta('cancel', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_MANAGE]);
     expect(meta('cancel', WORKSITE_OF_KEY)).toEqual({ resource: 'expense', param: 'id' });

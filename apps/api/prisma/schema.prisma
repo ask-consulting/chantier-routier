@@ -383,6 +383,7 @@ model Worker {
   taskWorkers     TaskWorker[]
   worksiteWorkers WorksiteWorker[]
   rateChanges     WorkerRateChange[]
+  advances        Expense[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -449,6 +450,8 @@ model Expense {
   taskId         String?         @map("task_id") @db.Uuid
   /// A photo of the receipt: a `files` row of kind `expense_receipt`.
   receiptFileId  String?         @unique(map: "uq_expenses_receipt_file_id") @map("receipt_file_id") @db.Uuid
+  /// An advance's worker: who received it, whose pay it comes off (docs/21 §3). Null otherwise, and on the advances from before.
+  workerId       String?         @map("worker_id") @db.Uuid
   /// The entry's key, made on the phone: one expense however many times it is sent.
   clientId       String?         @map("client_id") @db.Uuid
   /// Soft reference to `identity.app_users.id`, like other authors. Null on the rows from before.
@@ -465,11 +468,13 @@ model Expense {
   worksite    Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
   task        WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_expenses_worksite_tasks")
   receiptFile StoredFile?   @relation(fields: [receiptFileId], references: [id], onDelete: Restrict, map: "fk_expenses_files")
+  worker      Worker?       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_expenses_workers")
 
   @@unique([organizationId, clientId], map: "uq_expenses_organization_id_client_id")
   @@index([organizationId], map: "ix_expenses_organization_id")
   @@index([worksiteId], map: "ix_expenses_worksite_id")
   @@index([taskId], map: "ix_expenses_task_id")
+  @@index([workerId], map: "ix_expenses_worker_id")
   @@map("expenses")
   @@schema("public")
 }

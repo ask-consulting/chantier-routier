@@ -30,6 +30,11 @@ export class GetMyExpensesQuery {
   ) {}
 }
 
+/** Who an advance may be given to on the worksite: its active team, `{ id, name }` only (`expense:record`). */
+export class GetExpenseWorkersQuery {
+  constructor(public readonly worksiteId: string) {}
+}
+
 /** A short-lived link to the receipt: for `expense:read` on its worksite, or whoever entered it. */
 export class GetExpenseReceiptQuery {
   constructor(

@@ -13,6 +13,7 @@ import {
   CancelExpenseHandler,
   GetExpenseReceiptHandler,
   GetExpensesHandler,
+  GetExpenseWorkersHandler,
   GetMyExpensesHandler,
   RecordExpenseHandler,
 } from '../../src/app/expense/application/expense.handlers';
@@ -80,6 +81,7 @@ describe('the expenses, through HTTP', () => {
         GetExpensesHandler,
         GetMyExpensesHandler,
         GetExpenseReceiptHandler,
+        GetExpenseWorkersHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -325,5 +327,118 @@ describe('the expenses, through HTTP', () => {
       await expect(row(amount)).rejects.toThrow(/ck_expenses_amount/);
     }
     await expect(row(1_000_000_000n)).resolves.toMatchObject({ amount: 1_000_000_000n });
+  });
+  describe('an advance and its worker (docs/21 §3)', () => {
+    /** A worker of the company, put on the first worksite as said — or nowhere. */
+    async function aWorker(c: Awaited<ReturnType<typeof aCompany>>, name: string, on: 'worksite' | 'task' | 'day' | 'nowhere', extra: { active?: boolean } = {}) {
+      const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name, ...extra } });
+      if (on === 'worksite') {
+        await h.base.worksiteWorker.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: worker.id, payMode: 'day', rate: 40_000n } });
+      }
+      if (on === 'task') {
+        const task = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, level: 'task', label: 'Bordures', sortOrder: 1 } });
+        await h.base.taskWorker.create({ data: { organizationId: c.organizationId, worksiteTaskId: task.id, workerId: worker.id, payMode: 'day', rate: 40_000n } });
+      }
+      if (on === 'day') {
+        // Taken off since: only their day on it is left.
+        await h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: worker.id, date: new Date('2026-11-20T00:00:00Z'), hoursWorked: 8, present: true } });
+      }
+      return worker;
+    }
+    const advance = (workerId: string | null, extra: Partial<ICreateExpense> = {}): ICreateExpense => ({
+      type: ExpenseType.ADVANCE,
+      amount: 50_000,
+      spentOn: '2026-12-05',
+      paidFrom: ExpensePaidFrom.WORKSITE_CASH,
+      workerId,
+      ...extra,
+    });
+    const rows = (organizationId: string) => h.base.expense.count({ where: { organizationId } });
+
+    it('gives an advance to a worker ever on the worksite — attached, on a task, or with a day there, active or not', async () => {
+      const c = await aCompany();
+      for (const [name, on, active] of [['Zied', 'worksite', true], ['Amel', 'task', true], ['Nour', 'day', false]] as const) {
+        const worker = await aWorker(c, name, on, { active });
+        const sent = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(worker.id));
+        expect(sent.statusCode).toBe(201);
+        expect(sent.json()).toMatchObject({ type: 'advance', workerId: worker.id, workerName: name });
+      }
+      // Read back with the worksite's expenses: the worker named, under expense:read.
+      const listed = (await call(c.reader.token, 'GET', `/worksites/${c.first.id}/expenses`)).json() as IExpense[];
+      expect(listed.map((expense) => expense.workerName).sort()).toEqual(['Amel', 'Nour', 'Zied']);
+    });
+
+    it('refuses any other worker with the same 400 — never on this worksite, another company’s, unknown — and on another kind; nothing written', async () => {
+      const c = await aCompany();
+      const theirs = await aCompany();
+      const never = await aWorker(c, 'Hédi', 'nowhere');
+      const onSecond = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Sami' } });
+      await h.base.worksiteWorker.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, workerId: onSecond.id, payMode: 'day', rate: 40_000n } });
+      const foreign = await aWorker(theirs, 'Zied', 'worksite');
+      const here = await aWorker(c, 'Amel', 'worksite');
+      const before = await rows(c.organizationId);
+      for (const body of [advance(never.id), advance(onSecond.id), advance(foreign.id), advance(randomUUID()), { ...FUEL, workerId: here.id }]) {
+        const refused = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, body);
+        expect(refused.statusCode).toBe(400);
+        expect((refused.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'workerId', code: EXPENSE_ERRORS.invalid })]);
+      }
+      expect(await rows(c.organizationId)).toBe(before);
+      expect(await rows(theirs.organizationId)).toBe(0);
+    });
+
+    it('answers alike whoever the worker is, when the body is wrong elsewhere or the kind is not an advance', async () => {
+      const c = await aCompany();
+      const here = await aWorker(c, 'Zied', 'worksite');
+      const strangers = [randomUUID(), (await aWorker(c, 'Hédi', 'nowhere')).id];
+      const post = (body: ICreateExpense) => call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, body);
+      const said = async (body: ICreateExpense) => {
+        const reply = await post(body);
+        return { status: reply.statusCode, body: reply.json() as unknown };
+      };
+      for (const wrong of [(workerId: string) => advance(workerId, { amount: 0 }), (workerId: string) => ({ ...FUEL, workerId })]) {
+        const known = await said(wrong(here.id));
+        expect(known.status).toBe(400);
+        for (const stranger of strangers) {
+          expect(await said(wrong(stranger))).toEqual(known);
+        }
+      }
+      expect(await rows(c.organizationId)).toBe(0);
+    });
+
+    it('still takes an advance without a worker — out of the pay, as before', async () => {
+      const c = await aCompany();
+      const sent = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(null));
+      expect(sent.statusCode).toBe(201);
+      expect(sent.json()).toMatchObject({ workerId: null, workerName: null });
+    });
+
+    it('takes the worker into its key: the same advance again is 200, to another worker 409', async () => {
+      const c = await aCompany();
+      const [zied, amel] = [await aWorker(c, 'Zied', 'worksite'), await aWorker(c, 'Amel', 'worksite')];
+      const clientId = randomUUID();
+      expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(zied.id, { clientId }))).statusCode).toBe(201);
+      expect((await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(zied.id, { clientId }))).statusCode).toBe(200);
+      const other = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, advance(amel.id, { clientId }));
+      expect(other.statusCode).toBe(409);
+      expect((other.json() as { errors: { code: string }[] }).errors[0]!.code).toBe(EXPENSE_ERRORS.clientIdTaken);
+    });
+
+    it('lists who an advance may go to — the active team, names only — to one who records, on their worksite only', async () => {
+      const c = await aCompany();
+      await aWorker(c, 'Zied', 'worksite');
+      await aWorker(c, 'Amel', 'task');
+      await aWorker(c, 'Nour', 'worksite', { active: false });
+      await aWorker(c, 'Hédi', 'day');
+      await aWorker(c, 'Sami', 'nowhere');
+      const team = await call(c.recorder.token, 'GET', `/worksites/${c.first.id}/expenses/workers`);
+      expect(team.statusCode).toBe(200);
+      const listed = team.json() as { id: string; name: string }[];
+      expect(listed.map((worker) => worker.name)).toEqual(['Amel', 'Zied']);
+      expect(Object.keys(listed[0]!).sort()).toEqual(['id', 'name']);
+      // Another worksite: out of the recorder's scope.
+      expect((await call(c.recorder.token, 'GET', `/worksites/${c.second.id}/expenses/workers`)).statusCode).toBe(404);
+      // A reader who does not record: not theirs.
+      expect((await call(c.reader.token, 'GET', `/worksites/${c.first.id}/expenses/workers`)).statusCode).toBe(403);
+    });
   });
 });
