@@ -253,7 +253,9 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     max={100}
                     step={5}
                     value={value}
-                    disabled={!canRecord || measured || byCheck}
+                    // Held while a value goes and the plan is read again: moved meanwhile, it would
+                    // go with the progress read before, and be refused as changed by its own.
+                    disabled={!canRecord || measured || byCheck || update.isPending || plan.isFetching}
                     onChange={(event) =>
                       setDraft((current) => ({ ...current, [line.id]: Number(event.target.value) }))
                     }

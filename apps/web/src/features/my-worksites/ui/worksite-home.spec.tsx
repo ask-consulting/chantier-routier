@@ -162,7 +162,11 @@ describe("WorksiteHome", () => {
     let reads = 0;
     mock.onGet(`/worksites/${ID}/plan`).reply(() => {
       reads += 1;
-      return [200, reads === 1 ? plan : structuredClone(plan)];
+      if (reads === 1) return [200, plan];
+      // Changed by someone else: the line must show theirs, not the one first read.
+      const changed = structuredClone(plan);
+      changed.tasks[1]!.children[0]!.children[0]!.progress = 70;
+      return [200, changed];
     });
     mock.onPatch("/worksite-tasks/s2/progress").reply(409, { statusCode: 409, message: "x", errors: [{ field: "previousProgress", code: "planning.errors.progressChanged", message: "x" }] });
     renderWithProviders(<WorksiteHome worksite={site()} />);
@@ -174,8 +178,25 @@ describe("WorksiteHome", () => {
 
     expect(await screen.findByText(/a changé cet avancement entre-temps : rien n’a été écrit/)).toBeTruthy();
     await waitFor(() => expect(reads).toBeGreaterThan(1));
-    // Nothing of the refused draft kept: the line shows what was read.
-    await waitFor(() => expect(slider.value).toBe("40"));
+    // Nothing of the refused draft kept: the line shows what is there now.
+    await waitFor(() => expect(slider.value).toBe("70"));
+  });
+
+  it("holds the slider while a progress goes, so it is never sent against its own", async () => {
+    let release: () => void = () => undefined;
+    mock.onPatch("/worksite-tasks/s2/progress").reply(
+      () => new Promise((resolve) => { release = () => resolve([204]); }),
+    );
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    const slider = (await screen.findByLabelText("Mise en œuvre")) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: "80" } });
+    fireEvent.keyUp(slider);
+
+    await waitFor(() => expect(slider.disabled).toBe(true));
+    release();
+    await waitFor(() => expect(slider.disabled).toBe(false));
   });
 
   it("leaves a control to its check — no progress by hand — and says its last check", async () => {
