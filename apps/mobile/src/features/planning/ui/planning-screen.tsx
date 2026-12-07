@@ -102,10 +102,8 @@ function stateOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
     return t('planning.requalify', { value: line.progress });
   }
   if (line.measure) {
-    // A unit the app knows is said in the language; one of the schedule's own (« ml », « U ») as written.
-    const key = `units.${line.measure.unit}`;
-    const unit = t(key) === key ? line.measure.unit : t(key);
-    return t('planning.measured', { figures: doneOverPlanned(line.measure, unit) });
+    // The unit as the schedule writes it, in every language: the one the site reads on its documents.
+    return t('planning.measured', { figures: doneOverPlanned(line.measure, line.measure.unit) });
   }
   return null;
 }

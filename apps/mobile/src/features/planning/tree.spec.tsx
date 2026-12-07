@@ -146,7 +146,10 @@ describe('the whole planning, as a tree (behind PLANNING_TREE_READY)', () => {
     await open('ar');
     await screen.findByRole('button', { name: /^Chaussée/ });
     await fireEvent.press(screen.getByText('حِلّ الكل'));
-    expect(screen.getByText(`تعمل ${isolatedLtr('360.46 / 1200 طن')}`)).toBeTruthy();
+    // The unit as the schedule writes it — never turned into the app's words, in Arabic either.
+    expect(screen.getByText(`تعمل ${isolatedLtr('360.46 / 1200 t')}`)).toBeTruthy();
+    expect(screen.getByText(`تعمل ${isolatedLtr('80 / 800 ml')}`)).toBeTruthy();
+    expect(screen.queryByText(/طن/)).toBeNull();
     expect(screen.getByText('باقية')).toBeTruthy();
   });
 });
