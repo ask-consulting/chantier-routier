@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { monthOf, nextMonth, Permission, previousMonth, type IPayrollLine, type PayrollNotClosable } from '@chantia/shared';
@@ -42,7 +42,7 @@ const issuesOf = (line: IPayrollLine) => line.unvalidatedDays + line.unratedDays
  * worksites together, what is due and what is taken off. Closing freezes it;
  * not while a day is still to validate or to rate.
  */
-export function PayrollMonth(props: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
+export function PayrollMonth(props: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void; owed?: ReactNode }) {
   const t = useTranslations('payroll');
   // A company permission, read here: `budget:read` on every worksite does not open it (docs/21).
   const reads = usePermission(Permission.PAYROLL_READ);
@@ -52,7 +52,7 @@ export function PayrollMonth(props: { month: string; onMonth: (month: string) =>
   return <Month {...props} />;
 }
 
-function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
+function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void; owed?: ReactNode }) {
   const t = useTranslations('payroll');
   const managesPay = usePermission(Permission.PAYROLL_MANAGE);
   // Both company-wide, as the API asks (docs/21): this screen is only reached with `payroll:read`.
@@ -135,6 +135,7 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
             )}
           </>
         )}
+        {owed}
       </div>
       {!closedAt && why !== null && why !== 'alreadyClosed' && (
         <Alert tone="info">
