@@ -1,16 +1,13 @@
-import { type IStoredFile, type ICreateJournalEntry, type IJournalDay, type IJournalEntry, type IJournalWeatherUpdate, type IWithdrawJournalEntry, type IWorksitePlan } from '@chantia/shared';
+import { type ICreateJournalEntry, type IJournalDay, type IJournalEntry, type IJournalWeatherUpdate, type IWithdrawJournalEntry, type IWorksitePlan } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 
 const site = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}`;
 
 /** A photo of a note, sent to the worksite before the note that points at it — EXIF and GPS taken off by the API. */
 export async function uploadJournalPhoto(worksiteId: string, photo: PreparedPhoto, signal?: AbortSignal): Promise<string> {
-  const form = new FormData();
-  // The kind first: the API reads it before the file.
-  form.append('kind', 'journal_photo');
-  form.append('file', { uri: photo.uri, name: photo.name, type: 'image/jpeg' } as unknown as Blob);
-  return (await apiClient.post<IStoredFile>(`${site(worksiteId)}/files`, form, { signal })).data.id;
+  return uploadWorksitePhoto(worksiteId, 'journal_photo', photo, signal);
 }
 
 /** Taken once per `clientId`: sent again after a lost answer, the same note comes back (200). */

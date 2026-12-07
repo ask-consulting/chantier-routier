@@ -8,6 +8,7 @@ import { Permission } from '@chantia/shared';
 import {
   AccountIcon,
   BackIcon,
+  BudgetIcon,
   ClientIcon,
   CostIcon,
   DeliveryIcon,
@@ -65,6 +66,8 @@ export const SETTINGS: readonly { group: string; entries: readonly Entry[] }[] =
     group: 'resources',
     entries: [
       { href: '/settings/workers', key: 'workers', Icon: WorkerIcon, permission: Permission.WORKER_READ },
+      // A company permission: budget:read on every worksite does not open it (docs/21).
+      { href: '/settings/payroll', key: 'payroll', Icon: BudgetIcon, permission: Permission.PAYROLL_READ },
       {
         href: '/settings/equipment',
         key: 'equipment',

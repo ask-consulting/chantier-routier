@@ -110,7 +110,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
               await update(owner, next.key, (check) => ({ ...check, photoLost: true }));
               continue checks;
             }
-            const fileId = await uploadControlPhoto(next.worksiteId, { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` });
+            const fileId = await uploadControlPhoto(next.worksiteId, { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` }, ticket.signal);
             await update(owner, next.key, (check) => ({ ...check, photos: check.photos.map((one) => (one.id === photo.id ? { ...one, fileId } : one)) }));
           }
           // The photos took their time: the account may have been left, or the check given up meanwhile.
@@ -121,7 +121,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           if (!ready) {
             continue;
           }
-          await recordControlCheck(ready.taskId, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))));
+          await recordControlCheck(ready.taskId, bodyOf(ready, ready.photos.flatMap((photo) => (photo.fileId ? [photo.fileId] : []))), ticket.signal);
           ready.photos.forEach((photo) => forgetPhoto(owner, photo.id, SHELF));
           await update(owner, next.key, () => null);
           if (current.current.accountId === owner) {

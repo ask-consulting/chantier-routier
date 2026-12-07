@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PayMode } from '@chantia/shared';
 import { InvalidPayrollMonthException, NoPayStatementException } from '../domain/payroll.exceptions';
-import type { PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import type { LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
 import { GetPayrollMonthHandler, GetPayrollMonthQuery, GetPayStatementHandler, GetPayStatementQuery } from './payroll.handlers';
 
 const NOW = new Date('2026-12-07T10:00:00Z');
@@ -20,13 +20,19 @@ function aDay(over: Partial<PayrollDayRow> = {}): PayrollDayRow {
     payMode: PayMode.DAY,
     rate: 40_000,
     validated: true,
+    taskCompleted: false,
     ...over,
   };
 }
 
-function aPort(days: PayrollDayRow[], unassigned = 0) {
+function aLump(over: Partial<LumpSumDue> = {}): LumpSumDue {
+  return { workerId: 'w-zied', workerName: 'Zied', taskId: 't-9', taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: '2026-11-20', amount: 300_000, ...over };
+}
+
+function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = []) {
   return {
     presentDays: vi.fn(async (_first: string, _last: string, workerId?: string) => days.filter((day) => !workerId || day.workerId === workerId)),
+    lumpSumsDue: vi.fn(async (_first: string, _last: string, workerId?: string) => lumps.filter((lump) => !workerId || lump.workerId === workerId)),
     unassignedAdvances: vi.fn(async () => unassigned),
   } satisfies PayrollPort;
 }
@@ -69,6 +75,40 @@ describe('the month’s pay', () => {
   it('takes the month of the site’s clock: 31 December at 23:30 UTC is already January in Tunis', async () => {
     const month = await new GetPayrollMonthHandler(aPort([])).execute(new GetPayrollMonthQuery('2027-01', new Date('2026-12-31T23:30:00Z')));
     expect(month.month).toBe('2027-01');
+  });
+});
+
+describe('the lump sums of tasks done (docs/21, question 3)', () => {
+  it('pays each worker their own lump sum whole, a worker with no day in the month included', async () => {
+    const port = aPort([aDay()], 0, [aLump(), aLump({ workerId: 'w-amel', workerName: 'Amel', amount: 250_000 })]);
+    const month = await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW));
+    expect(month.lines.map((line) => [line.workerName, line.gross, line.lumpSums, line.net, line.presentDays])).toEqual([
+      ['Amel', 0, 250_000, 250_000, 0],
+      ['Zied', 40_000, 300_000, 340_000, 1],
+    ]);
+  });
+
+  it('counts a task by the lump sum worked on and not done as pending — done, no longer; done with no rate known, pending still', async () => {
+    const port = aPort(
+      [
+        aDay({ payMode: PayMode.TASK, rate: 300_000, taskId: 't-open' }),
+        aDay({ date: '2026-11-04', payMode: PayMode.TASK, rate: 300_000, taskId: 't-done', taskCompleted: true }),
+      ],
+      0,
+      [aLump({ taskId: 't-done' }), aLump({ taskId: 't-unknown', amount: null })],
+    );
+    const [line] = (await new GetPayrollMonthHandler(port).execute(new GetPayrollMonthQuery('2026-11', NOW))).lines;
+    expect(line).toMatchObject({ lumpSums: 300_000, pendingLumpSumTasks: 2 });
+  });
+
+  it('lists the lump sums with an amount on the statement, by the day they fell due', async () => {
+    const port = aPort([], 0, [aLump({ taskId: 't-b', completedOn: '2026-11-25' }), aLump({ taskId: 't-a', completedOn: '2026-11-02', amount: 10 }), aLump({ taskId: 't-x', amount: null })]);
+    const statement = await new GetPayStatementHandler(port).execute(new GetPayStatementQuery('2026-11', 'w-zied', NOW));
+    expect(statement.lumpSums).toEqual([
+      { taskId: 't-a', taskLabel: 'Bordures', worksiteName: 'RN7', validatedOn: '2026-11-02', amount: 10 },
+      { taskId: 't-b', taskLabel: 'Bordures', worksiteName: 'RN7', validatedOn: '2026-11-25', amount: 300_000 },
+    ]);
+    expect(statement).toMatchObject({ gross: 0, net: 300_010, lines: [] });
   });
 });
 

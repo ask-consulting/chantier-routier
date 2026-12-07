@@ -10,6 +10,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
+import { PAYROLL_CLOSING_READY } from '../model/closing';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
@@ -52,7 +53,9 @@ export function PayrollMonth(props: { month: string; onMonth: (month: string) =>
 
 function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: string) => void; onWorker: (workerId: string) => void }) {
   const t = useTranslations('payroll');
-  const canClose = usePermission(Permission.PAYROLL_MANAGE);
+  const managesPay = usePermission(Permission.PAYROLL_MANAGE);
+  // Not before the API closes a month: a button that always fails is not offered.
+  const canClose = PAYROLL_CLOSING_READY && managesPay;
   const locale = useLocale() as Locale;
   const payroll = usePayrollMonth(month);
   const close = useClosePayrollMonth(month);

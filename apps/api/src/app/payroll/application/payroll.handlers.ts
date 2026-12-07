@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { IPayrollMonth, IPayStatement, isMonth, monthBounds, monthOf } from '@chantia/shared';
-import { payrollLines, statementLines } from '../domain/payroll-month';
+import { payrollLines, statementLines, statementLumpSums } from '../domain/payroll-month';
 import { InvalidPayrollMonthException, NoPayStatementException } from '../domain/payroll.exceptions';
 import { PAYROLL_PORT, PayrollPort } from '../domain/payroll.port';
 
@@ -27,8 +27,12 @@ export class GetPayrollMonthHandler implements IQueryHandler<GetPayrollMonthQuer
 
   async execute({ month, now }: GetPayrollMonthQuery): Promise<IPayrollMonth> {
     const { first, last } = boundsOf(month, now);
-    const [days, unassignedAdvances] = await Promise.all([this.payroll.presentDays(first, last), this.payroll.unassignedAdvances(first, last)]);
-    return { month, closedAt: null, closedByLabel: null, lines: payrollLines(days), unassignedAdvances };
+    const [days, lumps, unassignedAdvances] = await Promise.all([
+      this.payroll.presentDays(first, last),
+      this.payroll.lumpSumsDue(first, last),
+      this.payroll.unassignedAdvances(first, last),
+    ]);
+    return { month, closedAt: null, closedByLabel: null, lines: payrollLines(days, lumps), unassignedAdvances };
   }
 }
 
@@ -40,32 +44,32 @@ export class GetPayStatementQuery {
   ) {}
 }
 
-/** A worker's month, line by line (docs/21). 404 for a worker with no day in it, or of another company. */
+/** A worker's month, line by line (docs/21). 404 for a worker with no day nor lump sum in it, or of another company. */
 @QueryHandler(GetPayStatementQuery)
 export class GetPayStatementHandler implements IQueryHandler<GetPayStatementQuery> {
   constructor(@Inject(PAYROLL_PORT) private readonly payroll: PayrollPort) {}
 
   async execute({ month, workerId, now }: GetPayStatementQuery): Promise<IPayStatement> {
     const { first, last } = boundsOf(month, now);
-    const days = await this.payroll.presentDays(first, last, workerId);
-    if (days.length === 0) {
+    const [days, lumps] = await Promise.all([this.payroll.presentDays(first, last, workerId), this.payroll.lumpSumsDue(first, last, workerId)]);
+    const [line] = payrollLines(days, lumps);
+    if (!line) {
       throw new NoPayStatementException();
     }
-    const [line] = payrollLines(days);
     return {
       workerId,
-      workerName: days[0]!.workerName,
+      workerName: line.workerName,
       month,
       closedAt: null,
       lines: statementLines(days),
-      lumpSums: [],
+      lumpSums: statementLumpSums(lumps),
       advances: [],
       reimbursements: [],
       regularizations: [],
-      carriedOwed: line!.carriedOwed,
-      gross: line!.gross,
-      net: line!.net,
-      owedNext: line!.owedNext,
+      carriedOwed: line.carriedOwed,
+      gross: line.gross,
+      net: line.net,
+      owedNext: line.owedNext,
     };
   }
 }

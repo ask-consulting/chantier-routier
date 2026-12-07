@@ -1,6 +1,7 @@
-import type { ICreateControlCheck, IControlCheck, IMyWorksite, IStoredFile, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICreateControlCheck, IControlCheck, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
+import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 
 /** By account: what one account read is never shown to the next. */
 export const worksiteKeys = {
@@ -47,15 +48,11 @@ export async function recordTaskProgress(taskId: string, progress: number, previ
 }
 
 /** A photo of a check, sent to the worksite before the check that points at it — EXIF and GPS taken off by the API. */
-export async function uploadControlPhoto(worksiteId: string, photo: PreparedPhoto): Promise<string> {
-  const form = new FormData();
-  // The kind first: the API reads it before the file. A literal until the API names it (#274).
-  form.append('kind', 'control_photo');
-  form.append('file', { uri: photo.uri, name: photo.name, type: 'image/jpeg' } as unknown as Blob);
-  return (await apiClient.post<IStoredFile>(`/worksites/${encodeURIComponent(worksiteId)}/files`, form)).data.id;
+export async function uploadControlPhoto(worksiteId: string, photo: PreparedPhoto, signal?: AbortSignal): Promise<string> {
+  return uploadWorksitePhoto(worksiteId, 'control_photo', photo, signal);
 }
 
 /** Taken once per `clientId`: sent again after a lost answer, the same check comes back (200). */
-export async function recordControlCheck(taskId: string, check: ICreateControlCheck): Promise<IControlCheck> {
-  return (await apiClient.post<IControlCheck>(`/worksite-tasks/${encodeURIComponent(taskId)}/control-checks`, check)).data;
+export async function recordControlCheck(taskId: string, check: ICreateControlCheck, signal?: AbortSignal): Promise<IControlCheck> {
+  return (await apiClient.post<IControlCheck>(`/worksite-tasks/${encodeURIComponent(taskId)}/control-checks`, check, { signal })).data;
 }

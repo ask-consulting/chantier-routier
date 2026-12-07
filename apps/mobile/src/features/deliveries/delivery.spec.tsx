@@ -692,6 +692,30 @@ describe('DeliveryScreen, on the API', () => {
     expect(photo.props.cachePolicy).toBe('none');
   });
 
+  it('says a note’s photo gone, asked once — and offers to try again on any other failure', async () => {
+    api.onGet(DELIVERIES_URL).reply(200, [delivered('d1'), delivered('d2', { noteNumber: 'BL 2' })]);
+    api.onGet(`${BASE}/deliveries/d1/note`).reply(404, { statusCode: 404, message: 'x' });
+    api
+      .onGet(`${BASE}/deliveries/d2/note`)
+      .replyOnce(500, {})
+      .onGet(`${BASE}/deliveries/d2/note`)
+      .replyOnce(500, {})
+      .onGet(`${BASE}/deliveries/d2/note`)
+      .reply(200, { url: 'https://files.test/signed?x=2', expiresAt: '2026-12-05T10:05:00Z' });
+    await open();
+    expect(await screen.findByText('Dernières réceptions')).toBeTruthy();
+
+    await fireEvent.press(screen.getAllByText('Voir le bon')[0]!);
+    expect(await screen.findByText('Photo du bon introuvable.')).toBeTruthy();
+    // Gone is the answer: never asked twice, nothing to retry.
+    expect(api.history.get.filter((call) => call.url?.endsWith('/d1/note'))).toHaveLength(1);
+
+    await fireEvent.press(screen.getByText('Voir le bon'));
+    expect(await screen.findByText('Le bon n’a pas pu être lu.', {}, { timeout: 5000 })).toBeTruthy();
+    await fireEvent.press(screen.getAllByText('Réessayer').at(-1)!);
+    expect((await screen.findByLabelText('Photo du bon, BC-2026-0007')).props.source).toEqual({ uri: 'https://files.test/signed?x=2' });
+  });
+
   it('speaks Arabic: units, materials and plurals', async () => {
     const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
     api.onGet(DELIVERIES_URL).reply(200, [delivered('d1', { lines: [] }), delivered('d2', { id: 'd2', hasNotePhoto: false })]);

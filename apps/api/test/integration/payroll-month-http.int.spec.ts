@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, UserRole, type IPayrollMonth, type IPayStatement } from '@chantia/shared';
+import { monthOf, Permission, UserRole, type IPayrollMonth, type IPayStatement } from '@chantia/shared';
 import { PAYROLL_HANDLERS } from '../../src/app/payroll/application/payroll.handlers';
 import { PAYROLL_PORT } from '../../src/app/payroll/domain/payroll.port';
 import { PayrollRepository } from '../../src/app/payroll/infrastructure/payroll.repository';
@@ -154,6 +154,32 @@ describe('the month’s pay, through HTTP', () => {
     const month = (await get(mine.pay, '/payroll/2026-11')).json() as IPayrollMonth;
     expect(month.lines.map((line) => line.workerId)).toEqual([mine.worker.id]);
     expect((await get(mine.pay, `/payroll/2026-11/workers/${theirs.worker.id}`)).statusCode).toBe(404);
+  });
+
+  it('pays a lump sum whole in the month its lowest task is done — never a parent’s, never a task not done', async () => {
+    const c = await aCompany();
+    const task = (label: string, extra: object = {}) =>
+      h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.site.id, level: 'task', label, sortOrder: 1, ...extra } });
+    const done = await task('Bordures');
+    const open = await task('Caniveaux');
+    const parent = await task('Lot 2');
+    await task('Sous-tâche', { parentId: parent.id });
+    for (const [line, rate] of [[done, 300_000n], [open, 200_000n], [parent, 900_000n]] as const) {
+      await h.base.taskWorker.create({ data: { organizationId: c.organizationId, worksiteTaskId: line.id, workerId: c.worker.id, payMode: 'task', rate } });
+    }
+    // The site's month: the trigger dates the task done now, so its lump sum falls in this month.
+    const month = monthOf(new Date());
+    // Both on the 1st — never a day still to come, whatever day the suite runs — the second on another worksite.
+    const elsewhere = await h.base.worksite.create({ data: { organizationId: c.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'Villa', status: 'in_progress' } });
+    await c.day(`${month}-01`, { taskId: done.id, payMode: 'task', rate: 300_000n });
+    await c.day(`${month}-01`, { worksiteId: elsewhere.id, taskId: open.id, payMode: 'task', rate: 200_000n });
+    // Done now: the trigger dates them — the parent too, which pays nothing itself.
+    await h.base.worksiteTask.updateMany({ where: { id: { in: [done.id, parent.id] } }, data: { progress: 100 } });
+
+    const [line] = ((await get(c.pay, `/payroll/${month}`)).json() as IPayrollMonth).lines;
+    expect(line).toMatchObject({ workerId: c.worker.id, gross: 0, lumpSums: 300_000, net: 300_000, pendingLumpSumTasks: 1 });
+    const statement = (await get(c.pay, `/payroll/${month}/workers/${c.worker.id}`)).json() as IPayStatement;
+    expect(statement.lumpSums.map((lump) => [lump.taskLabel, lump.amount])).toEqual([['Bordures', 300_000]]);
   });
 
   it('refuses a month malformed or not begun: 400 invalidMonth', async () => {

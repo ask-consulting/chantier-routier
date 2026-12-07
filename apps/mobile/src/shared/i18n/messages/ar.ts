@@ -571,6 +571,7 @@ export const ar = {
     showNote: 'عرض الوصل',
     noteAlt: 'صورة الوصل، {reference}',
     noteFailed: 'تعذّرت قراءة الوصل.',
+    noteGone: 'صورة الوصل غير موجودة.',
     unit: { t: 'طن', m3: 'م³', m2: 'م²', m: 'م', kg: 'كغ', l: 'ل', bag: 'كيس', piece: 'قطعة' },
   },
   member: {
