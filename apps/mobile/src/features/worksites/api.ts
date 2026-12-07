@@ -1,4 +1,4 @@
-import type { IMyWorksite, IWorksiteCosts, IWorksiteFigures } from '@chantia/shared';
+import type { IMyWorksite, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 /** By account: what one account read is never shown to the next. */
@@ -7,6 +7,7 @@ export const worksiteKeys = {
   one: (accountId: string, id: string) => ['worksites', 'one', accountId, id] as const,
   costs: (accountId: string, id: string) => ['worksites', 'costs', accountId, id] as const,
   figures: (accountId: string, id: string) => ['worksites', 'figures', accountId, id] as const,
+  plan: (accountId: string, id: string) => ['worksites', 'plan', accountId, id] as const,
 };
 
 /** The worksites under way or upcoming the person works on, their figures from the planning. */
@@ -30,4 +31,14 @@ export async function fetchWorksiteCosts(id: string): Promise<IWorksiteCosts> {
  */
 export async function fetchWorksiteFigures(id: string): Promise<IWorksiteFigures> {
   return (await apiClient.get<IWorksiteFigures>(`/worksites/${encodeURIComponent(id)}/figures`)).data;
+}
+
+/** The worksite's plan — labels, dates, progress; no amount. */
+export async function fetchWorksitePlan(id: string): Promise<IWorksitePlan> {
+  return (await apiClient.get<IWorksitePlan>(`/worksites/${encodeURIComponent(id)}/plan`)).data;
+}
+
+/** A lowest line's progress, 0–100: `progress:record` on the worksite. Online only. */
+export async function recordTaskProgress(taskId: string, progress: number): Promise<void> {
+  await apiClient.patch(`/worksite-tasks/${encodeURIComponent(taskId)}/progress`, { progress });
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, type IAccessGrant, moneyKeysIn, Permission, UserRole } from '@chantia/shared';
-import { GetWorksiteFiguresHandler, GetWorksiteFiguresQuery } from './cost-figures.handlers';
+import { OutsidePartyMoneyException } from '../domain/cost-report.exceptions';
+import { GetWorksiteFiguresHandler, GetWorksiteFiguresQuery, GetWorksiteFinancesHandler, GetWorksiteFinancesQuery } from './cost-figures.handlers';
 
 const WS = 'ws-1';
 const port = {
@@ -17,20 +18,18 @@ const holding = (permissions: Permission[]): IAccessGrant => ({ accesses: [{ per
 describe('the figures of a worksite', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('reads no block without its right: what is not read cannot be shown', async () => {
+  it('gives the plan with worksite:read alone, and reads no material without purchase:read', async () => {
     const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([])));
-    expect(Object.keys(figures).sort()).toEqual(['asOf', 'gaps', 'worksiteId']);
-    expect(port.planTree).not.toHaveBeenCalled();
+    expect(Object.keys(figures).sort()).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
     expect(port.received).not.toHaveBeenCalled();
     expect(port.needed).not.toHaveBeenCalled();
   });
 
-  it('reads each block with its own right, on this worksite only', async () => {
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PLAN_READ]))))).toContain('plan');
-    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ])));
-    expect(Object.keys(materials).sort()).toEqual(['asOf', 'gaps', 'materials', 'worksiteId']);
-    // The right on another worksite opens nothing here.
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PLAN_READ]))))).not.toContain('plan');
+  it('reads the materials with purchase:read on this worksite only — the catalogue’s right opens nothing', async () => {
+    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PURCHASE_READ])));
+    expect(Object.keys(materials).sort()).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ]))))).not.toContain('materials');
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PURCHASE_READ]))))).not.toContain('materials');
   });
 
   it('gives an admin both blocks, and no amount', async () => {
@@ -38,5 +37,14 @@ describe('the figures of a worksite', () => {
     expect(figures).toHaveProperty('plan');
     expect(figures).toHaveProperty('materials');
     expect(moneyKeysIn(figures)).toEqual([]);
+  });
+});
+
+describe('the finances of a worksite', () => {
+  it('gives no money to an outside party, whatever its profile — before reading anything', async () => {
+    const finances = { inputs: vi.fn() };
+    const money = new GetWorksiteFinancesHandler(port, finances);
+    await expect(money.execute(new GetWorksiteFinancesQuery(WS, true))).rejects.toBeInstanceOf(OutsidePartyMoneyException);
+    expect(finances.inputs).not.toHaveBeenCalled();
   });
 });

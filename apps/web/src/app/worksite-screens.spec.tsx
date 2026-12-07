@@ -26,12 +26,15 @@ vi.mock('@/features/contract', () => ({
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
 }));
+vi.mock('@/features/costs', () => ({
+  WorksiteCostDashboard: () => <p>les coûts</p>,
+}));
 vi.mock('@/features/journal', () => ({
   WorksiteJournal: () => <p>le journal</p>,
   JournalTodayCard: () => <p>journal du jour</p>,
 }));
 vi.mock('@/features/worksites', () => ({
-  WorksiteCosts: () => <p>les coûts</p>,
+  WorksiteCosts: () => null,
   WorksitePage: () => null,
 }));
 
@@ -42,7 +45,7 @@ describe('worksite screens reached without the right', () => {
     ['the linear view, without contract:read', LinearScreen, [Permission.WORKSITE_READ]],
     ['the linear view, without worksite:read', LinearScreen, [Permission.CONTRACT_READ]],
     ['the schedule, without contract:read', ContractScreen, [Permission.WORKSITE_READ]],
-    ['the costs, without budget:read', CostsScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ]],
+    ['the costs, without worksite:read', CostsScreen, [Permission.BUDGET_READ, Permission.CONTRACT_READ]],
     ['the journal, without journal:read', JournalScreen, [Permission.WORKSITE_READ, Permission.EXPENSE_READ]],
   ] as const)('says access is refused: %s', (_case, Screen, permissions) => {
     held = [...permissions];
@@ -54,7 +57,8 @@ describe('worksite screens reached without the right', () => {
   it.each([
     [LinearScreen, [Permission.WORKSITE_READ, Permission.CONTRACT_READ], 'la route'],
     [ContractScreen, [Permission.CONTRACT_READ], 'bordereau'],
-    [CostsScreen, [Permission.BUDGET_READ], 'les coûts'],
+    // The figures for whoever reads the worksite: the dashboard itself shows the money only with budget:read.
+    [CostsScreen, [Permission.WORKSITE_READ], 'les coûts'],
     [JournalScreen, [Permission.JOURNAL_READ], 'le journal'],
   ] as const)('draws the page with the right', (Screen, permissions, content) => {
     held = [...permissions];
