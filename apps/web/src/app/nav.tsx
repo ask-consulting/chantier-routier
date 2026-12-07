@@ -54,7 +54,8 @@ export const NAV = [
     Icon: LinearIcon,
     permission: [Permission.WORKSITE_READ, Permission.CONTRACT_READ],
   },
-  { href: '/costs', key: 'costs', Icon: CostIcon, permission: Permission.BUDGET_READ },
+  // The figures for whoever reads the worksite; the money inside, only with budget:read.
+  { href: '/costs', key: 'costs', Icon: CostIcon, permission: Permission.WORKSITE_READ },
   { href: '/worksite', key: 'worksite', Icon: WorksiteIcon },
   { href: '/feed', key: 'feed', Icon: PhotoIcon },
   { href: '/notifications', key: 'notifications', Icon: NotificationIcon },
