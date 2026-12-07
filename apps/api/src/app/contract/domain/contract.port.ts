@@ -12,6 +12,12 @@ import {
 import { QuantityCorrectionData, QuantityEntryData } from './quantity-entry';
 
 /** A task's share of an item, as a quantity is recorded against it. */
+/** A queued entry's key and what its request said: one entry however many times it is sent. */
+export interface QuantityKey {
+  clientId: string;
+  requestDigest: string;
+}
+
 export interface ShareRef {
   id: string;
   taskId: string;
@@ -89,7 +95,9 @@ export interface ContractPort {
    * Records the quantity and recomputes the task's progress, in one
    * transaction, the task locked: two entries at once count each other.
    */
-  recordQuantity(organizationId: string, share: ShareRef, entry: QuantityEntryData, enteredById: string): Promise<IQuantityEntry>;
+  recordQuantity(organizationId: string, share: ShareRef, entry: QuantityEntryData, enteredById: string, key?: QuantityKey): Promise<IQuantityEntry>;
+  /** The entry recorded under this key in the caller's company, with who entered it and what the request said — `null` for none. */
+  findQuantityByClientId(clientId: string): Promise<{ entry: IQuantityEntry; enteredById: string; requestDigest: string | null } | null>;
   /** The worksite's entries, newest first, narrowed to a task or an item. */
   listQuantities(worksiteId: string, filter: { taskId?: string; contractItemId?: string }): Promise<IQuantityEntry[]>;
 

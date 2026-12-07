@@ -4,6 +4,7 @@ import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission, EXTERNAL_PERMISSIONS, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { quantityDigest } from '../domain/quantity-entry';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import { AUTH_USER_KEY } from '@shared/auth/authenticated-user';
 import { PermissionsGuard } from '@shared/auth/permissions.guard';
@@ -40,6 +41,7 @@ import {
   DuplicateContractItemShareException,
   InvalidQuantityEntryException,
   PriceWithoutBudgetException,
+  QuantityClientIdTakenException,
   TaskNotLeafException,
   InvalidShareStretchException,
   UnknownContractItemException,
@@ -124,7 +126,8 @@ const port = {
   taskShares: vi.fn(async (..._args: unknown[]) => [share]),
   replaceShares: vi.fn(async (..._args: unknown[]) => [share]),
   findShare: vi.fn(async (..._args: unknown[]): Promise<typeof shareRef | null> => shareRef),
-  recordQuantity: vi.fn(async (..._args: unknown[]) => entry),
+  recordQuantity: vi.fn(async (..._args: unknown[]): Promise<IQuantityEntry> => entry),
+  findQuantityByClientId: vi.fn(async (..._args: unknown[]): Promise<{ entry: IQuantityEntry; enteredById: string; requestDigest: string | null } | null> => null),
   listQuantities: vi.fn(async (..._args: unknown[]) => [entry]),
   itemNumbers: vi.fn(async (..._args: unknown[]) => new Set<string>()),
   createItems: vi.fn(async (..._args: unknown[]) => 0),
@@ -165,6 +168,11 @@ function controller(): ContractController {
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
   return new ContractController(bus as unknown as QueryBus, bus as unknown as CommandBus);
 }
+
+/** The reply, as Fastify hands it: its status set to 200 for an entry given back. */
+const reply = { status: vi.fn() };
+const record = (organizationId: string, userId: string, shareId: string, data: Parameters<ContractController['record']>[3]) =>
+  controller().record(organizationId, userId, shareId, data, reply as never);
 
 const grant = (permissions: Permission[]): IAccessGrant => ({
   accesses: [{ permissions, allWorksites: false, worksiteIds: ['ws-1'] }],
@@ -336,19 +344,64 @@ describe('ContractController — rules', () => {
 
   it('records a quantity on a share, by who entered it; 404 on a share that is not there', async () => {
     const done = { doneOn: '2026-12-04', quantity: 230, pkStartM: 1200, pkEndM: 1650 };
-    await expect(controller().record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
-    expect(port.recordQuantity).toHaveBeenCalledWith('org-1', shareRef, { ...done, note: null }, 'u-1');
+    await expect(record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
+    expect(port.recordQuantity).toHaveBeenCalledWith('org-1', shareRef, { ...done, note: null }, 'u-1', undefined);
+    expect(reply.status).not.toHaveBeenCalled();
 
-    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, pkEndM: 100 })).rejects.toBeInstanceOf(
+    await expect(record('org-1', 'u-1', 's-1', { ...done, pkEndM: 100 })).rejects.toBeInstanceOf(
       InvalidQuantityEntryException,
     );
     port.findShare.mockResolvedValueOnce({ ...shareRef, worksiteCompleted: true });
-    await expect(controller().record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
-    await expect(controller().record('org-1', 'u-1', 's-1', { ...done, doneOn: '2020-01-01' })).rejects.toBeInstanceOf(
+    await expect(record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(WorksiteCompletedException);
+    await expect(record('org-1', 'u-1', 's-1', { ...done, doneOn: '2020-01-01' })).rejects.toBeInstanceOf(
       InvalidQuantityEntryException,
     );
     port.findShare.mockResolvedValueOnce(null);
-    await expect(controller().record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(record('org-1', 'u-1', 'x', done)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  describe('sent under its clientId (IRecordQuantity)', () => {
+    const KEY = 'a1b2c3d4-0000-4000-8000-000000000001';
+    const done = { doneOn: '2026-12-04', quantity: 230, pkStartM: 1200, pkEndM: 1650, clientId: KEY };
+    const digest = quantityDigest('s-1', done);
+    beforeEach(() => reply.status.mockClear());
+
+    it('records it once with its key and what the request said: 201', async () => {
+      await expect(record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
+      expect(port.recordQuantity).toHaveBeenLastCalledWith('org-1', shareRef, expect.objectContaining({ quantity: 230 }), 'u-1', { clientId: KEY, requestDigest: digest });
+      expect(reply.status).not.toHaveBeenCalled();
+    });
+
+    it('gives the same request back before any business check — a worksite completed since included: 200', async () => {
+      port.findQuantityByClientId.mockResolvedValueOnce({ entry, enteredById: 'u-1', requestDigest: digest });
+      port.findShare.mockClear();
+      port.recordQuantity.mockClear();
+      await expect(record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
+      expect(reply.status).toHaveBeenCalledWith(200);
+      expect(port.findShare).not.toHaveBeenCalled();
+      expect(port.recordQuantity).not.toHaveBeenCalled();
+    });
+
+    it('refuses the key used by another author, on another share or with another body — 409, nothing of that entry said', async () => {
+      for (const [userId, shareId, body] of [
+        ['u-2', 's-1', done],
+        ['u-1', 's-2', done],
+        ['u-1', 's-1', { ...done, quantity: 231 }],
+      ] as const) {
+        port.findQuantityByClientId.mockResolvedValueOnce({ entry, enteredById: 'u-1', requestDigest: digest });
+        await expect(record('org-1', userId, shareId, body)).rejects.toBeInstanceOf(QuantityClientIdTakenException);
+      }
+    });
+
+    it('gives back the entry another send of the same request wrote at the same time, and passes the clash on otherwise', async () => {
+      port.recordQuantity.mockRejectedValueOnce(new QuantityClientIdTakenException());
+      port.findQuantityByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ entry, enteredById: 'u-1', requestDigest: digest });
+      await expect(record('org-1', 'u-1', 's-1', done)).resolves.toBe(entry);
+      expect(reply.status).toHaveBeenCalledWith(200);
+
+      port.recordQuantity.mockRejectedValueOnce(new QuantityClientIdTakenException());
+      await expect(record('org-1', 'u-1', 's-1', done)).rejects.toBeInstanceOf(QuantityClientIdTakenException);
+    });
   });
 
   it('corrects an entry with its reason and who did it, cancels at 0, and keeps the rules of a new one', async () => {

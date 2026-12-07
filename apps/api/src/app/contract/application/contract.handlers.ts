@@ -9,13 +9,14 @@ import {
   ContractItemInUseException,
   ContractItemInStatementException,
   ContractItemMeasuredException,
+  QuantityClientIdTakenException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
-import { quantityCorrection, quantityEntry } from '../domain/quantity-entry';
+import { quantityCorrection, quantityDigest, quantityEntry } from '../domain/quantity-entry';
 import {
   CorrectQuantityCommand,
   CreateContractItemCommand,
@@ -161,7 +162,19 @@ export class SetTaskContractItemsHandler implements ICommandHandler<SetTaskContr
 export class RecordQuantityHandler implements ICommandHandler<RecordQuantityCommand> {
   constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
 
-  async execute({ organizationId, shareId, userId, data }: RecordQuantityCommand): Promise<IQuantityEntry> {
+  /**
+   * Under a `clientId`, recorded once (`IRecordQuantity`): the same request
+   * sent again is given back before any business check — the guards ran
+   * already — and the key used for another request is refused.
+   */
+  async execute({ organizationId, shareId, userId, data }: RecordQuantityCommand): Promise<RecordedQuantity> {
+    const key = data.clientId ? { clientId: data.clientId, requestDigest: quantityDigest(shareId, data) } : undefined;
+    if (key) {
+      const replay = await this.replayOf(key.clientId, userId, key.requestDigest);
+      if (replay) {
+        return replay;
+      }
+    }
     const share = await this.contract.findShare(shareId);
     if (!share) {
       throw new ResourceNotFoundException('TaskContractItem', shareId);
@@ -169,8 +182,37 @@ export class RecordQuantityHandler implements ICommandHandler<RecordQuantityComm
     if (share.worksiteCompleted) {
       throw new WorksiteCompletedException();
     }
-    return this.contract.recordQuantity(organizationId, share, quantityEntry(data, share.worksiteStartsOn), userId);
+    try {
+      return { entry: await this.contract.recordQuantity(organizationId, share, quantityEntry(data, share.worksiteStartsOn), userId, key), replayed: false };
+    } catch (error) {
+      // Sent twice at once: the other send took the key first — the same request is given back.
+      if (key && error instanceof QuantityClientIdTakenException) {
+        const raced = await this.replayOf(key.clientId, userId, key.requestDigest);
+        if (raced) {
+          return raced;
+        }
+      }
+      throw error;
+    }
   }
+
+  /** The entry already taken under this key: the same request by the same author, given back; any other use, 409 — and nothing of it said. */
+  private async replayOf(clientId: string, userId: string, digest: string): Promise<RecordedQuantity | null> {
+    const found = await this.contract.findQuantityByClientId(clientId);
+    if (!found) {
+      return null;
+    }
+    if (found.enteredById !== userId || found.requestDigest !== digest) {
+      throw new QuantityClientIdTakenException();
+    }
+    return { entry: found.entry, replayed: true };
+  }
+}
+
+/** An entry, and whether it was recorded before — 200 then, 201 otherwise. */
+export interface RecordedQuantity {
+  entry: IQuantityEntry;
+  replayed: boolean;
 }
 
 @QueryHandler(GetQuantitiesQuery)

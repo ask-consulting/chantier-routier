@@ -26,14 +26,24 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
 import {
   ContractItemNumberTakenException,
   ContractItemRemovedException,
+  QuantityClientIdTakenException,
   ShareMeasuredException,
   ShareRemovedException,
   ScheduleClosedException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
-import { ContractPort, Corrector, EntryRef, ShareRef } from '../domain/contract.port';
+import { ContractPort, Corrector, EntryRef, QuantityKey, ShareRef } from '../domain/contract.port';
 import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
+
+/** The entry's key taken meanwhile: another request with the same key, written first. */
+function isClientIdClash(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const target = error.meta?.target;
+  return Array.isArray(target) ? target.some((name) => String(name).includes('client_id') || name === 'clientId') : String(target).includes('client_id');
+}
 
 /** The partial unique index on the number — named or by its columns, as the driver reports it. */
 function isNumberClash(error: unknown): boolean {
@@ -577,7 +587,25 @@ export class ContractRepository implements ContractPort {
     share: ShareRef,
     entry: QuantityEntryData,
     enteredById: string,
+    key?: QuantityKey,
   ): Promise<IQuantityEntry> {
+    try {
+      return await this.recordUnderLocks(organizationId, share, entry, enteredById, key);
+    } catch (error) {
+      // Under the task's lock, the other send of the same key was written first.
+      if (isClientIdClash(error)) {
+        throw new QuantityClientIdTakenException();
+      }
+      throw error;
+    }
+  }
+
+  async findQuantityByClientId(clientId: string): Promise<{ entry: IQuantityEntry; enteredById: string; requestDigest: string | null } | null> {
+    const row = await this.prisma.quantityEntry.findFirst({ where: { clientId }, include: entryInclude });
+    return row ? { entry: toEntry(row), enteredById: row.enteredById, requestDigest: row.requestDigest } : null;
+  }
+
+  private recordUnderLocks(organizationId: string, share: ShareRef, entry: QuantityEntryData, enteredById: string, key?: QuantityKey): Promise<IQuantityEntry> {
     return this.prisma.$transaction(async (tx) => {
       // Read again under its lock: the share's status was read before it.
       if (await isCompleted(tx, organizationId, share.worksiteId)) {
@@ -603,6 +631,8 @@ export class ContractRepository implements ContractPort {
           pkEndM: entry.pkEndM,
           note: entry.note,
           enteredById,
+          clientId: key?.clientId ?? null,
+          requestDigest: key?.requestDigest ?? null,
         },
         include: entryInclude,
       });
