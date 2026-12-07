@@ -175,7 +175,12 @@
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "Le client n’a pas pu être enregistré."
     },
-    "contactsError": "Impossible de charger les contacts."
+    "contactsError": "Impossible de charger les contacts.",
+    "quickCreate": "+ Nouveau client",
+    "quickCreateTitle": "Nouveau client",
+    "quickCreateSave": "Créer et choisir",
+    "quickCreateFailed": "Le client n’a pas pu être créé. Réessayez.",
+    "noClientYetCreate": "Aucune fiche client pour l’instant — créez-en une ici."
   },
   "suppliers": {
     "title": "Fournisseurs",
