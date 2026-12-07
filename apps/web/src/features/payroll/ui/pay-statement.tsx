@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission } from '@chantia/shared';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
@@ -18,7 +19,7 @@ import { formatHours, monthLabel } from '../model/month-label';
  * advances, what is paid back, the regularizations. A statement — not a legal
  * payslip until the accountant has said what one holds; the page says so.
  */
-export function PayStatement(props: { month: string; workerId: string; onBack: () => void }) {
+export function PayStatement(props: { month: string; workerId: string; onBack: () => void; owed?: ReactNode }) {
   const t = useTranslations('payroll');
   // A company permission, read here: no statement is asked without it.
   if (!usePermission(Permission.PAYROLL_READ)) {
@@ -27,7 +28,7 @@ export function PayStatement(props: { month: string; workerId: string; onBack: (
   return <Statement {...props} />;
 }
 
-function Statement({ month, workerId, onBack }: { month: string; workerId: string; onBack: () => void }) {
+function Statement({ month, workerId, onBack, owed }: { month: string; workerId: string; onBack: () => void; owed?: ReactNode }) {
   const t = useTranslations('payroll');
   const modes = useTranslations('payroll.modes');
   const locale = useLocale() as Locale;
@@ -67,6 +68,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
         <Button variant="secondary" onClick={() => window.print()}>
           {t('print')}
         </Button>
+        {owed}
       </div>
       <h3 className="text-lg font-semibold">{t('statementTitle', { name: isolate(s.workerName), month: monthLabel(s.month, locale) })}</h3>
       <Alert tone="info">{t('notAPayslip')}</Alert>
