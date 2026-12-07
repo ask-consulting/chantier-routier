@@ -357,6 +357,16 @@ export const fr = {
       invalid: 'La saisie a été refusée : vérifiez la quantité et les PK.',
     },
   },
+  done: {
+    errors: {
+      doneChanged: 'Quelqu’un a coché ou rouvert cette tâche entre-temps : rien n’a été changé. Voyez le planning.',
+      measured: 'Cette tâche avance par ses quantités : elle ne se coche pas.',
+      notMarkable: 'Cette ligne ne se coche pas : c’est un contrôle, ou des lignes ont été ajoutées dessous.',
+      worksiteCompleted: 'Le chantier est terminé : rien n’a été changé.',
+      notYours: 'Cette tâche n’existe plus, ou vous n’y avez plus accès.',
+      invalid: 'La coche a été refusée : rien n’a été changé.',
+    },
+  },
   progress: {
     notAllowed: 'Vous ne saisissez pas l’avancement de ce chantier.',
     offline: 'L’avancement se saisit en ligne : la valeur envoyée doit être celle que vous voyez.',

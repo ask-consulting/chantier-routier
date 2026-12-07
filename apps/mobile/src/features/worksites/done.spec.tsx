@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Permission, PlanNodeLevel, PROGRESS_ERRORS, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, Locale, Permission, PlanNodeLevel, PROGRESS_ERRORS, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -9,7 +9,8 @@ import { isKeptLine, keptLine } from '@/features/planning/storage';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { isQueuedDone, outcomeOf, type QueuedDone } from './offline/done-queue';
+import { DONE_REFUSALS, isQueuedDone, outcomeOf, type QueuedDone } from './offline/done-queue';
+import { translate } from '@/shared/i18n/i18n';
 import { DoneQueueProvider } from './offline/done-queue-provider';
 import { readDoneQueue } from './offline/done-storage';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -220,5 +221,16 @@ describe('the planning kept, with the box (docs/24 §4)', () => {
     expect(isKeptLine({ ...kept, doneByLabel: 'Amel B.' })).toBe(false);
     expect(isKeptLine({ ...kept, progressBy: 'manual' })).toBe(false);
     expect(isKeptLine({ ...kept, completionId: 'ev 2' })).toBe(false);
+  });
+});
+
+describe('a mark refused, said', () => {
+  it('has its words in French and in Arabic for every refusal — never its key', () => {
+    for (const locale of Object.values(Locale)) {
+      for (const reason of DONE_REFUSALS) {
+        const key = `done.errors.${reason}`;
+        expect({ locale, key, said: translate(locale, key) !== key }).toEqual({ locale, key, said: true });
+      }
+    }
   });
 });
