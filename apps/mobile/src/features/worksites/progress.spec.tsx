@@ -218,6 +218,17 @@ describe('the progress of a worksite’s tasks', () => {
 });
 
 describe('the progress rules', () => {
+  it('takes where progress comes from in progressBy once the API says it — the old flag only before', () => {
+    const line = (more: Partial<IWorksiteTask>) => progressLines([task('t', 'Tâche', more)])[0]!.fromQuantities;
+    expect(line({ progressBy: 'quantities' })).toBe(true);
+    // progressBy decides: a stale old flag says nothing more.
+    expect(line({ progressBy: 'done', progressFromQuantities: true })).toBe(false);
+    expect(line({ progressBy: 'quantities', progressFromQuantities: false })).toBe(true);
+    // An API that does not say progressBy yet: the old flag.
+    expect(line({ progressFromQuantities: true })).toBe(true);
+    expect(line({})).toBe(false);
+  });
+
   it('offers the lowest lines only, named with those above, and keeps a step within 0–100', () => {
     expect(progressLines(PLAN.tasks).map((line) => [line.label, line.fromQuantities])).toEqual([
       ['Chaussée › Couche de base', false],

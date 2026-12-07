@@ -1,5 +1,5 @@
 import { ApiError, CONTROL_ERRORS, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR } from '@chantia/shared';
-import type { PlanLine } from '@/features/planning/model/planning';
+import { measuredByQuantities, type PlanLine } from '@/features/planning/model/planning';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
 export interface ProgressLine {
@@ -32,7 +32,7 @@ export function progressLines(tasks: readonly PlanLine[], above: readonly string
         label: path.join(TASK_PATH_SEPARATOR),
         progress: task.progress,
         isControl: task.isControl,
-        fromQuantities: task.progressFromQuantities === true || task.progressBy === 'quantities',
+        fromQuantities: measuredByQuantities(task),
         lastCheck: task.lastCheck ?? null,
         ...(task.progressBy === undefined ? {} : { progressBy: task.progressBy }),
         completionId: task.completionId ?? null,
