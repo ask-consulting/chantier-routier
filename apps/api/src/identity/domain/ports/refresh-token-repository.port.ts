@@ -2,6 +2,8 @@ import { RefreshToken } from '../entities/refresh-token.entity';
 
 export interface RefreshTokenRepositoryPort {
   findByTokenHash(tokenHash: string): Promise<RefreshToken | null>;
+  /** The token a rotation went to — its successor, by the id it keeps. */
+  findById(id: string): Promise<RefreshToken | null>;
   save(token: RefreshToken): Promise<RefreshToken>;
   /**
    * The new token stored and the old one revoked (pointing at it) together, or
@@ -10,7 +12,8 @@ export interface RefreshTokenRepositoryPort {
   replace(old: RefreshToken, next: RefreshToken): Promise<RefreshToken>;
   /**
    * Revokes every live token of a user. Used on logout-everywhere, on password
-   * change, and on refresh-token reuse detection.
+   * change, and on refresh-token reuse detection. Repeated while one still
+   * stands: a renewal committed meanwhile is revoked too.
    */
   revokeAllForUser(userId: string, at?: Date): Promise<void>;
   /**

@@ -212,6 +212,10 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
     return [...this.rows.values()].find((t) => t.tokenHash === tokenHash) ?? null;
   }
 
+  async findById(id: string): Promise<RefreshToken | null> {
+    return this.rows.get(id) ?? null;
+  }
+
   async save(token: RefreshToken): Promise<RefreshToken> {
     this.rows.set(token.id, token);
     this.writes.push(token);
@@ -667,19 +671,106 @@ describe('rotating a session', () => {
     ).rejects.toThrow(InvalidRefreshTokenException);
   });
 
-  it('takes a token rotated just now, presented again, for a late tab — a 401, nothing else ends', async () => {
-    const first = await signIn();
-    const honest = await h.refresh.execute(new RefreshSessionCommand(first, null));
+  /** Moments after: within the grace, on the server's clock. */
+  const soon = () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + ROTATION_GRACE_MS - 1_000);
+  };
+  const tokenOf = async (clear: string) => (await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(clear)))!;
+
+  it('renews again a token rotated just now whose successor never served — from that successor, in the same session', async () => {
+    const first = await signIn();
+    const lost = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
 
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
-    await expect(h.refresh.execute(new RefreshSessionCommand(honest.refreshToken, null))).resolves.toBeDefined();
-    // Said, by ids only — never the token.
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/within the grace: account user-1, session /));
-    expect(String(warn.mock.calls[0]?.[0])).not.toContain(first);
+    const again = await h.refresh.execute(new RefreshSessionCommand(first, 'phone'));
+    const [t0, t1, t2] = [await tokenOf(first), await tokenOf(lost.refreshToken), await tokenOf(again.refreshToken)];
+    expect(t2).toMatchObject({ userId: t1.userId, sessionId: t1.sessionId, revokedAt: null });
+    expect(t1).toMatchObject({ replacedBy: t2.id });
+    expect(t1.isRevoked()).toBe(true);
+    // The token presented stays as it was: revoked, pointing at its successor.
+    expect(t0).toMatchObject({ replacedBy: t1.id });
+    expect(h.refreshTokens.live('user-1').map((token) => token.id)).toEqual([t2.id]);
+    // Said, by ids only — never a token.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/renewed again within the grace: account user-1, session .*, from /));
+    expect(warn.mock.calls.flat().join(' ')).not.toContain(first);
     warn.mockRestore();
+  });
+
+  it('ends every session when the successor already served — or when the token comes back after its renewal', async () => {
+    const first = await signIn();
+    const served = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    await h.refresh.execute(new RefreshSessionCommand(served.refreshToken, null));
+    soon();
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+
+    vi.useRealTimers();
+    const second = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(second, null));
+    soon();
+    await h.refresh.execute(new RefreshSessionCommand(second, null));
+    await expect(h.refresh.execute(new RefreshSessionCommand(second, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('renews the successor itself within its own grace, and ends every session past it', async () => {
+    const first = await signIn();
+    const lost = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    soon();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    await expect(h.refresh.execute(new RefreshSessionCommand(lost.refreshToken, null))).resolves.toBeDefined();
+
+    vi.setSystemTime(Date.now() + ROTATION_GRACE_MS + 1_000);
+    await expect(h.refresh.execute(new RefreshSessionCommand(lost.refreshToken, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('answers the same 401, and ends nothing else, for a successor ended without serving, or another account’s', async () => {
+    const kept = await signIn();
+    const first = await signIn();
+    const lost = await h.refresh.execute(new RefreshSessionCommand(first, null));
+    await h.refreshTokens.revokeSession((await tokenOf(lost.refreshToken)).sessionId);
+    soon();
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    await expect(h.refresh.execute(new RefreshSessionCommand(kept, null))).resolves.toBeDefined();
+
+    // A successor of another account — what a switch of company leaves: never carried over.
+    vi.useRealTimers();
+    const switched = await signIn();
+    const t0 = await tokenOf(switched);
+    const elsewhere = RefreshToken.issue({ id: 'elsewhere', userId: 'user-2', sessionId: t0.sessionId, tokenHash: 'h-elsewhere', expiresAt: new Date(Date.now() + 60_000) });
+    await h.refreshTokens.replace(t0, elsewhere);
+    soon();
+    await expect(h.refresh.execute(new RefreshSessionCommand(switched, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.rows.get('elsewhere')?.isRevoked()).toBe(false);
+    expect([...h.refreshTokens.rows.values()].filter((token) => token.userId === 'user-2')).toHaveLength(1);
+  });
+
+  it('renews nothing for a token expired, nor past the grace by a millisecond', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    const t0 = await tokenOf(first);
+    await h.refreshTokens.save(RefreshToken.issue({ ...t0, expiresAt: new Date(Date.now() - 1), revokedAt: t0.revokedAt, replacedBy: t0.replacedBy }));
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(1);
+
+    const second = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(second, null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime((await tokenOf(second)).revokedAt!.getTime() + ROTATION_GRACE_MS);
+    await expect(h.refresh.execute(new RefreshSessionCommand(second, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
+  });
+
+  it('renews nothing for an account disabled meanwhile — and ends its sessions', async () => {
+    const first = await signIn();
+    await h.refresh.execute(new RefreshSessionCommand(first, null));
+    h.users.rows.set('user-1', anAccount(h, { active: false }));
+    soon();
+    await expect(h.refresh.execute(new RefreshSessionCommand(first, null))).rejects.toThrow(InvalidRefreshTokenException);
+    expect(h.refreshTokens.live('user-1')).toHaveLength(0);
   });
 
   it('takes a token ended without a successor (signed out, « Mes appareils ») for what it is — over, not stolen', async () => {

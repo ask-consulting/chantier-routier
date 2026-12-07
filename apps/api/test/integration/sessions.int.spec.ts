@@ -130,6 +130,101 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveness.isLive(first.sessionId)).toBe(false);
   });
 
+  it('renews nothing, within the grace, from a token a switch of company replaced — no token written', async () => {
+    const { a, atA, atB } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const switching = new SwitchAccountHandler(h.users, tokens, issuer as never, issuing);
+    const first = await signedIn(atA.id);
+    await h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, first.tokenHash, null)));
+    const before = await h.base.refreshToken.count({ where: { sessionId: first.sessionId } });
+
+    await expect(refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    expect(await h.base.refreshToken.count({ where: { sessionId: first.sessionId } })).toBe(before);
+    // The session switched to stands: a 401, nothing else.
+    expect(await liveRows(first.sessionId)).toBe(1);
+  });
+
+  it('ends every session of the person when a token comes back within the grace after its renewal committed', async () => {
+    const { atA, atB } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const elsewhere = await signedIn(atB);
+    const first = await signedIn(atA.id);
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+
+    await expect(refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    expect(await liveRows(first.sessionId)).toBe(0);
+    // The person's, in every company.
+    expect(await liveRows(elsewhere.sessionId)).toBe(0);
+  });
+
+  it('renews a token presented twice at once within the grace no more than once — never two live tokens', async () => {
+    const { atA } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    for (let round = 0; round < 5; round += 1) {
+      const first = await signedIn(atA.id);
+      await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+      const both = await Promise.allSettled([1, 2].map(() => refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))));
+      expect(both.filter((one) => one.status === 'fulfilled').length).toBeLessThanOrEqual(1);
+      for (const one of both) {
+        if (one.status === 'rejected') {
+          expect(one.reason).toBeInstanceOf(InvalidRefreshTokenException);
+        }
+      }
+      expect(await liveRows(first.sessionId)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('a renewal committed during a revoke-all does not survive it', async () => {
+    const { atA } = await personInTwoCompanies();
+    const held = await signedIn(atA.id);
+    const nextId = randomUUID();
+    let release!: () => void;
+    let written!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const wrote = new Promise<void>((resolve) => (written = resolve));
+    // A renewal in its transaction: its token written, the one it replaces locked — not committed yet.
+    const renewal = h.base.$transaction(
+      async (tx) => {
+        await tx.refreshToken.create({
+          data: { id: nextId, userId: atA.id, sessionId: held.sessionId, tokenHash: `t-${randomUUID()}`, expiresAt: new Date(Date.now() + 3_600_000) },
+        });
+        await tx.refreshToken.updateMany({ where: { id: held.id, revokedAt: null }, data: { revokedAt: new Date(), replacedBy: nextId } });
+        written();
+        await gate;
+      },
+      { timeout: 20_000 },
+    );
+    await wrote;
+    // The new password's revocation: released only once the database shows it waiting on the row the renewal holds.
+    const revoking = tokens.revokeAllForUser(atA.id);
+    const waiting = async () =>
+      (
+        await h.base.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%UPDATE%refresh_tokens%'`
+      )[0]!.n > 0;
+    const deadline = Date.now() + 10_000;
+    while (!(await waiting())) {
+      if (Date.now() > deadline) {
+        release();
+        throw new Error('the revocation never waited on the renewal');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    release();
+    await renewal;
+    await revoking;
+
+    expect(await h.base.refreshToken.count({ where: { userId: atA.id, revokedAt: null } })).toBe(0);
+  });
+
   it('lists the person’s live sessions in every company — chosen fields, the device from the list only, this one marked', async () => {
     const { b, atA, atB } = await personInTwoCompanies();
     const here = await signedIn(atA.id, CHROME_WINDOWS);
