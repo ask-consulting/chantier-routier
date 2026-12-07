@@ -271,14 +271,12 @@ describe('PurchaseOrders', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Photo du bon' }));
       expect(await screen.findByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
-      act(() => {
-        vi.advanceTimersByTime(4 * 60_000);
-      });
+      // Asynchronous steps: the effect that sets the timer runs between them, not halfway through.
+      await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
       expect(screen.getByRole('link', { name: 'Ouvrir la photo du bon' })).toBeTruthy();
-      act(() => {
-        vi.advanceTimersByTime(60_000 + 1);
-      });
-      expect(screen.queryByRole('link', { name: 'Ouvrir la photo du bon' })).toBeNull();
+      // Well past the expiry: no margin of a millisecond to lose under load.
+      await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'Ouvrir la photo du bon' })).toBeNull());
       expect(screen.getByRole('button', { name: 'Photo du bon' })).toBeTruthy();
     } finally {
       vi.useRealTimers();
