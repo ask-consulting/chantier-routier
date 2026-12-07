@@ -1014,6 +1014,10 @@ model WorksiteTask {
   sourceCode     String?       @map("source_code")
   plannedStart   DateTime?     @map("planned_start") @db.Date
   plannedEnd     DateTime?     @map("planned_end") @db.Date
+  /// When the progress reached 100 — the day a lump sum falls due (docs/21).
+  /// Set and cleared by the trigger `tg_worksite_tasks_completed_at`, never by
+  /// the code: whatever writes the progress, the date follows.
+  completedAt    DateTime?     @map("completed_at")
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
@@ -1041,6 +1045,7 @@ model WorksiteTask {
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
   @@index([parentId], map: "ix_worksite_tasks_parent_id")
+  @@index([organizationId, completedAt], map: "ix_worksite_tasks_organization_id_completed_at")
   @@map("worksite_tasks")
   @@schema("public")
 }

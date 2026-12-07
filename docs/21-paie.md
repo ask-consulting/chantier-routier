@@ -141,14 +141,24 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
 - Le montant se calcule toujours sur le taux **figé sur la journée** (`timesheets.rate`), jamais sur celui de la fiche. Le mois est celui de l'horloge du chantier (Africa/Tunis).
 - `payroll:read` montre le **nom de tous les chantiers et de toutes les tâches** du relevé, même ceux que l'appelant ne voit pas autrement (décision du tech lead) : c'est un privilège de toute l'entreprise, et payer quelqu'un demande de savoir où il a travaillé. L'historique des taux, qui ne nomme un chantier invisible que par son identifiant, pourra s'aligner plus tard.
 - Une ligne du relevé porte `validated` : les jours non validés y figurent avec leur montant, mais n'entrent pas dans le brut. Un jour présent sans mode de paie a `payMode: null` et un taux nul ; il compte 0.
-- **Première étape (lecture seule)** : forfaits, avances et remboursements d'un ouvrier, report et régularisations valent 0, et `closedAt` vaut `null`, tant que les étapes suivantes ne les apportent pas (date de validation d'une tâche, ouvrier sur une avance, mois clos). Chaque tâche au forfait pointée dans le mois compte dans `pendingLumpSumTasks`.
+- **Première étape (lecture seule)** : avances et remboursements d'un ouvrier, report et régularisations valent 0, et `closedAt` vaut `null`, tant que les étapes suivantes ne les apportent pas (ouvrier sur une avance, mois clos). Les forfaits sont payés depuis la deuxième étape (question 3). `pendingLumpSumTasks` compte les tâches au forfait pointées dans le mois et pas encore à 100 %, ainsi que celles qui sont validées mais dont le montant n'est pas connu.
 - Les calculs et la table `payroll_months` arrivent avec l'API du mois.
 
 ## Questions ouvertes (décisions provisoires)
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
 2. **Les heures au-delà de la journée normale** : comptées et affichées, **sans majoration** tant que l'expert n'a pas confirmé les règles applicables (seuils et taux). Le réglage existe, désactivé.
-3. **Le forfait à la tâche dans ce qui est dû** : dû en entier le jour où la tâche est **validée** (`02` §7, question 3). S'il est partagé entre plusieurs ouvriers, il est réparti **au prorata des jours pointés** sur la tâche ; la somme des parts arrondies redonne le forfait exact (méthode du plus fort reste, dans `shared/pay`). Une tâche jamais validée ne doit rien, et l'écran le signale.
+3. **Le forfait à la tâche dans ce qui est dû** : dû en entier le jour où la tâche est **validée** (`02` §7, question 3). Une tâche jamais validée ne doit rien, et l'écran le signale.
+   - **Une tâche validée est une tâche à 100 %** (décision provisoire du tech lead). La date est `worksite_tasks.completed_at`, tenue par un trigger SQL, quel que soit ce qui écrit l'avancement : saisie, quantités ou contrôle. À 100, la date est posée une fois ; sous 100, elle est effacée (un contrôle refusé remet à 0) ; un retour à 100 la repose. Le mois du forfait est celui de cette date, sur l'horloge du chantier.
+   - **Chaque ouvrier reçoit son propre forfait, en entier** (décision provisoire du tech lead, **à confirmer par le PO**). Le forfait est stocké par affectation, pas par tâche. Son montant est le taux de l'affectation en mode « à la tâche ». Si l'affectation a été retirée, c'est le dernier taux figé de ses jours à la tâche. Sans aucun des deux, le forfait reste « en attente » et n'est jamais inventé. Seules les tâches du plus bas niveau paient un forfait.
+   - Un forfait **commun** à plusieurs ouvriers, réparti au prorata des jours pointés (`lumpSumShares`, méthode du plus fort reste, dans `shared/pay`), attend que le modèle sache le dire. La fonction reste dans `shared`, inutilisée d'ici là.
+   - Un forfait déjà payé dans un **mois clos** ne bouge plus si la tâche redescend sous 100 : les lignes figées du mois clos le gardent.
+   - **Condition pour la clôture (étape D)** : un forfait (ouvrier, tâche) déjà payé dans un mois clos n'est **jamais repayé**, même si la tâche redescend puis revient à 100 % un mois suivant. D l'exclut, avec un test.
+   - La date est celle de la **réception** par le serveur, pas l'heure du téléphone. Un contrôle gardé hors réseau ne tombe ainsi jamais dans un mois déjà clos.
+   - **Reprise des données** pour les tâches déjà à 100 % avant la colonne : une date approchée, jamais nulle. C'est le dernier contrôle accepté (à sa réception, comme le trigger), sinon la dernière saisie de quantité, sinon la dernière écriture de la ligne (`updated_at`).
+   - Limites connues, jusqu'au mois clos (étape D) :
+     - `pendingLumpSumTasks` d'un mois passé regarde l'état des tâches **d'aujourd'hui** ;
+     - une affectation au forfait sur une tâche parente, sans jour pointé, ne paie rien et n'apparaît pas en attente (ses jours pointés, eux, y apparaissent).
 4. **Le mois clos et les corrections** : une correction d'un jour d'un mois clos s'ajoute en régularisation sur le premier mois ouvert. Le mois clos ne change jamais.
    - Le mois clos est une table `payroll_months` (entreprise, mois, `closed_at`, `closed_by`), avec les montants figés par ouvrier.
    - Une régularisation se calcule par différence avec ces montants figés.
