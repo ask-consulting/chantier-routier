@@ -8,8 +8,10 @@ import { describeState, localToday, nextPresence, placementOf, shiftDay } from '
 import { TeamPage } from './team-page';
 
 let granted = new Set<Permission>();
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) => granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
 }));
 
 const WS = '11111111-1111-4111-8111-111111111111';
@@ -53,6 +55,7 @@ const day = (over: Partial<IAttendanceDay> = {}): IAttendanceDay => ({
 
 let api: MockAdapter;
 beforeEach(() => {
+  onlyOn = null;
   // jsdom has no modal dialogs: open them as the browser would, minus the focus trap.
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
@@ -263,6 +266,15 @@ describe('TeamPage', () => {
     expect(trace.textContent).toContain('par conducteur@chantia.test');
     expect(trace.textContent).toContain('Couche de base → Absent');
     expect(trace.textContent).toContain('« Absent, oublié le matin »');
+  });
+
+  it('hides the validation from one who validates on another worksite only', async () => {
+    onlyOn = 'another-worksite';
+    api.onGet(dayUrl()).reply(200, day());
+    renderWithProviders(<TeamPage worksiteId={WS} />);
+
+    await screen.findByText('Karim Ben Salah');
+    expect(screen.queryByRole('button', { name: 'Valider le pointage' })).toBeNull();
   });
 
   it('hides the validation from whoever may not validate', async () => {

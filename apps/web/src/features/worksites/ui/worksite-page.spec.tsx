@@ -16,10 +16,12 @@ import { WorksitePage } from './worksite-page';
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
   Can: ({ permission, children }: { permission: Permission; children: React.ReactNode }) =>
     granted.has(permission) ? children : null,
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) => granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
 }));
 
 vi.mock('next/link', () => ({
@@ -49,6 +51,7 @@ const rn1: IWorksite = {
 let mock: MockAdapter;
 
 beforeEach(() => {
+  onlyOn = null;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-05T10:00:00Z'));
   granted = new Set(Object.values(Permission));
@@ -104,6 +107,14 @@ describe('WorksitePage — one worksite', () => {
 
     expect(await screen.findByText('members of ws-1')).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  it('shows no budget to one who reads budgets on another worksite only', async () => {
+    onlyOn = 'another-worksite';
+    renderWithProviders(<WorksitePage id="ws-1" />);
+
+    await screen.findByRole('heading', { name: 'Réfection RN1' });
+    expect(screen.queryByText('Budget')).toBeNull();
   });
 
   it('gives a foreman neither the budget nor the edit button', async () => {

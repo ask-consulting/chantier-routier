@@ -53,8 +53,9 @@ export function TeamPage({ worksiteId }: TeamPageProps) {
   const day = useAttendanceDay(worksiteId, date);
   const record = useRecordAttendance(worksiteId, date);
   const validate = useValidateAttendanceDay(worksiteId, date);
-  const mayValidate = usePermission(Permission.TIMESHEET_MANAGE);
-  const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT);
+  // On this worksite: a right on another one validates or corrects nothing here.
+  const mayValidate = usePermission(Permission.TIMESHEET_MANAGE, worksiteId);
+  const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksiteId);
 
   const entries = day.data?.entries ?? [];
   const locked = Boolean(day.data?.validatedAt);
