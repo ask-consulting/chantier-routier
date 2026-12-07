@@ -68,6 +68,14 @@ function Gaps({ gaps }: { gaps: IWorksiteFigures['gaps'] }) {
   );
 }
 
+/** Each kind its own words: a kind added to the contract fails the typecheck here, never said as another. */
+const PLAN_ALERT: Record<Exclude<FigureAlertKind, FigureAlertKind.OVERCONSUMPTION>, string> = {
+  [FigureAlertKind.LATE]: 'worksites.detail.figures.late',
+  [FigureAlertKind.CONTROL_MISSING]: 'worksites.detail.figures.controlMissing',
+  [FigureAlertKind.CONTROL_REFUSED]: 'worksites.detail.figures.controlRefused',
+};
+const planAlert = (kind: FigureAlertKind) => (kind === FigureAlertKind.OVERCONSUMPTION ? null : PLAN_ALERT[kind]);
+
 function Plan({ plan }: { plan: IPlanFigures }) {
   const { t, locale } = useI18n();
   const colors = useColors();
@@ -83,11 +91,15 @@ function Plan({ plan }: { plan: IPlanFigures }) {
       {plan.plannedEnd ? <AppText variant="muted">{t('worksites.detail.figures.plannedEnd', { date: formatDay(plan.plannedEnd, locale) })}</AppText> : null}
       {plan.forecastEnd ? <AppText variant="muted">{t('worksites.detail.figures.forecastEnd', { date: formatDay(plan.forecastEnd, locale) })}</AppText> : null}
       {plan.fragile ? <AppText variant="small">{t('worksites.detail.figures.fragile')}</AppText> : null}
-      {plan.alerts.map((alert, at) => (
-        <Badge key={`${alert.kind}-${alert.taskId ?? 'all'}-${at}`} tone="danger">
-          {t(alert.kind === FigureAlertKind.CONTROL_MISSING ? 'worksites.detail.figures.controlMissing' : 'worksites.detail.figures.late', { task: about(alert) })}
-        </Badge>
-      ))}
+      {plan.alerts.map((alert, at) => {
+        const words = planAlert(alert.kind);
+        // A kind this app does not know (a newer API): left out, never said as another.
+        return words ? (
+          <Badge key={`${alert.kind}-${alert.taskId ?? 'all'}-${at}`} tone="danger">
+            {t(words, { task: about(alert) })}
+          </Badge>
+        ) : null;
+      })}
     </Card>
   );
 }

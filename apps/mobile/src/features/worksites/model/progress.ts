@@ -1,4 +1,4 @@
-import { ApiError, TASK_PATH_SEPARATOR, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, CONTROL_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR, type ILastControlCheck, type IWorksiteTask } from '@chantia/shared';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
 export interface ProgressLine {
@@ -8,6 +8,8 @@ export interface ProgressLine {
   isControl: boolean;
   /** Its progress comes from the quantities recorded: shown, never entered by hand. */
   fromQuantities: boolean;
+  /** A control line's latest check; null while none was made. */
+  lastCheck: ILastControlCheck | null;
 }
 
 /** The plan's lowest lines, in its order: only they take a progress entered by hand. */
@@ -17,7 +19,7 @@ export function progressLines(tasks: readonly IWorksiteTask[], above: readonly s
     if (task.children.length > 0) {
       return progressLines(task.children, path);
     }
-    return [{ id: task.id, label: path.join(TASK_PATH_SEPARATOR), progress: task.progress, isControl: task.isControl, fromQuantities: task.progressFromQuantities === true }];
+    return [{ id: task.id, label: path.join(TASK_PATH_SEPARATOR), progress: task.progress, isControl: task.isControl, fromQuantities: task.progressFromQuantities === true, lastCheck: task.lastCheck ?? null }];
   });
 }
 
@@ -25,7 +27,7 @@ export function progressLines(tasks: readonly IWorksiteTask[], above: readonly s
 export const stepped = (value: number, step: number) => Math.min(100, Math.max(0, value + step));
 
 /** Why a progress was refused, as a key under `progress.errors` — never the API's own words. */
-export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'notYours' | 'failed' {
+export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'notYours' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
@@ -36,5 +38,34 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
   if (codes.includes('form.errors.taskProgressFromChildren')) {
     return 'fromChildren';
   }
+  // A control line, set by its checks: the screen never offers it — a plan read before it became one.
+  if (codes.includes(PROGRESS_ERRORS.controlByCheck)) {
+    return 'controlByCheck';
+  }
   return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
+}
+
+/**
+ * Why a check was refused, as a key under `controls.errors`. The API answers
+ * a known key first: a photo refused means nothing was taken under this key —
+ * the photos go again; a key taken means the check starts again under a new one.
+ */
+export function controlError(error: unknown): 'photos' | 'clientIdTaken' | 'notAControl' | 'notYours' | 'invalid' | 'failed' {
+  if (!(error instanceof ApiError)) {
+    return 'failed';
+  }
+  const codes = (error.fields ?? []).map((field) => field.code);
+  if (codes.includes(CONTROL_ERRORS.photoGone) || codes.includes(CONTROL_ERRORS.photoTaken)) {
+    return 'photos';
+  }
+  if (codes.includes(CONTROL_ERRORS.clientIdTaken)) {
+    return 'clientIdTaken';
+  }
+  if (codes.includes(CONTROL_ERRORS.notAControl)) {
+    return 'notAControl';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'notYours';
+  }
+  return error.status === 400 ? 'invalid' : 'failed';
 }
