@@ -223,7 +223,7 @@ function TaskRow({
 }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const changes = useTaskTeamChanges(worksiteId);
   const workers = team.workers.filter((w) => w.taskId === task.id);
   const machines = team.equipment.filter((m) => m.taskId === task.id);

@@ -13,6 +13,7 @@ export {
   useAccountTitle,
   useEveryPermission,
   useIsAdministrator,
+  useAllows,
   usePermission,
   usePermissionEverywhere,
   usePermissions,

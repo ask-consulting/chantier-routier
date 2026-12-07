@@ -34,8 +34,10 @@ function StubClientPicker({ label, value, onChange, error, current }: ClientPick
  */
 
 let canManageBudget = true;
+/** Set: the rights are held on that worksite only — an unscoped check still sees them, one on another worksite does not. */
+let onlyOn: string | null = null;
 vi.mock('@/features/auth', () => ({
-  usePermission: () => canManageBudget,
+  usePermission: (_permission: unknown, worksiteId?: string) => canManageBudget && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
 }));
 
 const existing: IWorksite = {
@@ -73,6 +75,7 @@ function save(): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  onlyOn = null;
   canManageBudget = true;
   mock = new MockAdapter(apiClient);
   mockReply(200, { id: 'worksite-9' });
@@ -226,6 +229,18 @@ describe('WorksiteDrawer, editing', () => {
 
     await waitFor(() => {
       expect(JSON.parse(mock.history.patch[0]?.data as string).totalBudget).toBeNull();
+    });
+  });
+
+  it('editing a worksite, neither shows nor sends the budget of one who manages budgets on another one only', async () => {
+    onlyOn = 'another-worksite';
+    renderWithProviders(<WorksiteDrawer open worksite={existing} onClose={() => {}} />);
+
+    expect(screen.queryByLabelText('Budget')).toBeNull();
+    fireEvent.click(save());
+
+    await waitFor(() => {
+      expect(JSON.parse(mock.history.patch[0]?.data as string)).not.toHaveProperty('totalBudget');
     });
   });
 

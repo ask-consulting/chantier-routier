@@ -6,7 +6,7 @@ import { Permission, type IWorksite } from '@chantia/shared';
 import { Badge, Card, CardBody, TD, TH, THead, TRow, Table } from '@/shared/ui';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { usePermission } from '@/features/auth';
+import { useAllows } from '@/features/auth';
 import { WORKSITE_STATUS_TONE } from '../model/worksite-display';
 import { WorksiteActions } from './worksite-actions';
 
@@ -46,8 +46,10 @@ function WorksiteTable({ worksites, onEdit }: RowsProps) {
   // tone that goes with them stays in `model/worksite-display.ts`.
   const tStatus = useTranslations('worksiteStatus');
   const locale = useLocale() as Locale;
-  const showsBudget = usePermission(Permission.BUDGET_READ);
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  // Each row is its own worksite: its money and its actions by the rights held there.
+  const allows = useAllows();
+  const showsBudget = worksites.some((worksite) => allows(Permission.BUDGET_READ, worksite.id));
+  const canManage = worksites.some((worksite) => allows(Permission.WORKSITE_MANAGE, worksite.id));
 
   return (
     <Table>
@@ -80,11 +82,9 @@ function WorksiteTable({ worksites, onEdit }: RowsProps) {
                 {tStatus(worksite.status)}
               </Badge>
             </TD>
-            {showsBudget && <TD numeric>{formatAmount(worksite.totalBudget, locale)}</TD>}
+            {showsBudget && <TD numeric>{allows(Permission.BUDGET_READ, worksite.id) ? formatAmount(worksite.totalBudget, locale) : ''}</TD>}
             {canManage && (
-              <TD>
-                <WorksiteActions worksite={worksite} onEdit={() => onEdit(worksite)} />
-              </TD>
+              <TD>{allows(Permission.WORKSITE_MANAGE, worksite.id) && <WorksiteActions worksite={worksite} onEdit={() => onEdit(worksite)} />}</TD>
             )}
           </TRow>
         ))}
@@ -97,8 +97,7 @@ function WorksiteCards({ worksites, onEdit }: RowsProps) {
   const t = useTranslations('worksites');
   const tStatus = useTranslations('worksiteStatus');
   const locale = useLocale() as Locale;
-  const showsBudget = usePermission(Permission.BUDGET_READ);
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  const allows = useAllows();
 
   return (
     <ul className="flex flex-col gap-2">
@@ -124,13 +123,13 @@ function WorksiteCards({ worksites, onEdit }: RowsProps) {
                 </Badge>
               </div>
 
-              {showsBudget && (
+              {allows(Permission.BUDGET_READ, worksite.id) && (
                 <p className="text-xs text-fg-muted">
                   {t('budgetValue', { amount: formatAmount(worksite.totalBudget, locale) })}
                 </p>
               )}
 
-              {canManage && (
+              {allows(Permission.WORKSITE_MANAGE, worksite.id) && (
                 <WorksiteActions worksite={worksite} onEdit={() => onEdit(worksite)} compact />
               )}
             </CardBody>
