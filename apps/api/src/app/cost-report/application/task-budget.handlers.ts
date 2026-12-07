@@ -71,7 +71,6 @@ export class SetTaskBudgetHandler implements ICommandHandler<SetTaskBudgetComman
     if (shape === null) {
       throw new TaskNotFoundException();
     }
-    // A lowest line only: a parent is the sum of its children, nothing counted twice.
     // A line with children is their sum: no budget is entered there — but the
     // one it held before they came may be taken off, every post empty, so
     // that, spread over them, it is not counted twice.
