@@ -6,10 +6,12 @@ import { useSession } from '@/features/session/session-provider';
 import { useOnline } from '@/shared/api/online';
 import { reopen } from '@/shared/offline/device-store';
 import { onWritesResumed, resumeWrites, setPendingWrites, stillOpen, writeTicket } from '@/shared/offline/outbox';
+import { setPendingRows, type PendingRow } from '@/shared/offline/pending-rows';
+import { MAX_RETRY_DELAY_MS } from '@/shared/offline/retry';
 import { recordAttendance } from '../api';
 import { useShowDay } from '../queries';
 import { merged, nextDue, outcomeOf, retryDelay, sameTap, type QueuedTap } from './queue';
-import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
+import { acknowledgeDropped as forgetDropped, keepQueue, readDay, readQueue } from './storage';
 
 type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & { taskId?: string };
 
@@ -74,6 +76,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const current = useRef<{ accountId: string | null; taps: QueuedTap[] }>({ accountId, taps: [] });
   const flushing = useRef(false);
   const again = useRef(false);
+  // `flushing` as « Envois en attente » sees it: no « Réessayer maintenant » while a tap is on its way.
+  const [busy, setBusy] = useState(false);
 
   const commit = useCallback(async (owner: string, next: QueuedTap[]) => {
     if (current.current.accountId !== owner) {
@@ -97,6 +101,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       return;
     }
     flushing.current = true;
+    setBusy(true);
     try {
       for (;;) {
         const next = nextDue(current.current.taps, Date.now());
@@ -138,6 +143,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       }
     } finally {
       flushing.current = false;
+      setBusy(false);
       if (again.current) {
         again.current = false;
         void flush();
@@ -170,6 +176,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       live = false;
       // This account is no longer the one in memory: its late sends write nothing.
       mine.accountId = null;
+      setPendingRows('attendance', []);
     };
   }, [accountId, commit, flush]);
 
@@ -199,6 +206,68 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     const timer = setTimeout(() => void flush(), Math.max(0, Math.min(...waits) - Date.now()));
     return () => clearTimeout(timer);
   }, [taps, flush]);
+
+  const retryNow = useCallback(
+    async (tapped: QueuedTap) => {
+      const owner = current.current.accountId;
+      if (!owner || flushing.current || !onlineManager.isOnline() || tapped.refused !== undefined || tapped.attempts === 0) {
+        return;
+      }
+      // Its wait cut short, its tries kept: the same tap, sent again.
+      await commit(owner, current.current.taps.map((queued) => (sameTap(queued, tapped) ? { ...queued, nextTryAt: Date.now() } : queued)));
+      await flush();
+    },
+    [commit, flush],
+  );
+
+  // « Envois en attente » (docs/23): who, present or not, which day — the worker's name from the day kept on the phone.
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (!accountId) {
+      return;
+    }
+    let live = true;
+    const days = [...new Set(taps.map((one) => `${one.worksiteId}/${one.date}`))];
+    void Promise.all(days.map((day) => readDay(accountId, day.split('/')[0]!, day.split('/')[1]!))).then((read) => {
+      if (live) {
+        setNames(new Map(read.flatMap((day) => (day?.value.entries ?? []).map((entry) => [`${day!.value.worksiteId}/${day!.value.date}/${entry.workerId}`, entry.workerName] as const))));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [accountId, taps]);
+  useEffect(() => {
+    if (!accountId || current.current.accountId !== accountId) {
+      setPendingRows('attendance', []);
+      return;
+    }
+    const now = Date.now();
+    const rows = current.current.taps.map((one): PendingRow => {
+      const key = `${one.worksiteId}/${one.date}/${one.workerId}`;
+      const timed = one.refused === undefined && one.attempts > 0;
+      return {
+        source: 'attendance',
+        key,
+        queuedAt: one.queuedAt,
+        worksiteId: one.worksiteId,
+        what: 'pending.what.tap',
+        detail: { key: names.has(key) ? 'pending.detail.tap' : 'pending.detail.tapSomeone', values: { worker: names.get(key) ?? '', presence: one.present ? 'present' : 'absent', day: one.date } },
+        state:
+          one.refused !== undefined
+            ? { kind: 'refused', reason: one.refused }
+            : online && timed && one.nextTryAt > now
+              ? { kind: 'later', at: Math.min(one.nextTryAt, now + MAX_RETRY_DELAY_MS) }
+              : { kind: 'waiting' },
+        ...(online && !busy && timed ? { retryNow: () => void retryNow(one) } : {}),
+        // A tap still on its way is corrected by tapping again on the roll call; only a refused one is given up here.
+        ...(one.refused === undefined
+          ? {}
+          : { discard: () => void commit(accountId, current.current.taps.filter((queued) => !sameTap(queued, one))) }),
+      };
+    });
+    setPendingRows('attendance', rows);
+  }, [accountId, taps, names, online, busy, retryNow, commit]);
 
   const tap = useCallback(
     (made: NewTap) => {

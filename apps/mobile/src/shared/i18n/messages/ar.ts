@@ -43,7 +43,10 @@ export const ar = {
       noteBare: '{kind}، {day}',
       note: { zero: '{kind}، {day}', one: '{kind}، {day} — صورة واحدة', two: '{kind}، {day} — صورتان', few: '{kind}، {day} — {count} صور', many: '{kind}، {day} — {count} صورة', other: '{kind}، {day} — {count} صورة' },
       check: '{task}: {result}',
+      tap: '{worker}: {presence}، {day}',
+      tapSomeone: 'عامل: {presence}، {day}',
     },
+    presence: { present: 'حاضر', absent: 'غائب' },
     state: {
       waiting: 'في انتظار الشبكة',
       later: 'محاولة جديدة على الساعة {time}',
