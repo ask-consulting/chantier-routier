@@ -15,16 +15,17 @@ export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month'];
 /** How wide a day is drawn, in pixels: a day can be read, a week shows its days, a month a season. */
 export const DAY_PX: Record<Zoom, number> = { day: 32, week: 12, month: 4 };
 
-export interface Window {
+/** The days a chart spans — not the browser's `Window`. */
+export interface PlanWindow {
   start: string;
   end: string;
 }
 
 /** Where a day starts on the chart, in pixels from its start. */
-export const dayOffset = (window: Window, day: string, zoom: Zoom) => (planDays(window.start, day) - 1) * DAY_PX[zoom];
+export const dayOffset = (window: PlanWindow, day: string, zoom: Zoom) => (planDays(window.start, day) - 1) * DAY_PX[zoom];
 
 /** A period drawn: from the start of its first day to the end of its last. */
-export function barPixels(window: Window, start: string, end: string, zoom: Zoom): { left: number; width: number } {
+export function barPixels(window: PlanWindow, start: string, end: string, zoom: Zoom): { left: number; width: number } {
   return { left: dayOffset(window, start, zoom), width: planDays(start, end) * DAY_PX[zoom] };
 }
 
@@ -35,7 +36,7 @@ const shift = (day: string, days: number) => {
 };
 
 /** The marks of the scale: each day, each Monday, or each first of the month — inside the window. */
-export function ticks(window: Window, zoom: Zoom): string[] {
+export function ticks(window: PlanWindow, zoom: Zoom): string[] {
   const days: string[] = [];
   for (let day = window.start; day <= window.end; day = shift(day, 1)) {
     const date = new Date(`${day}T12:00:00.000Z`);

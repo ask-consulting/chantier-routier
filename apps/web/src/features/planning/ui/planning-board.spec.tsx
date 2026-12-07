@@ -68,6 +68,12 @@ describe('the planning board (behind PLANNING_V2_READY)', () => {
     expect(treeWidth()).toBe(296);
   });
 
+  it('brings a width kept on a wider screen back within half of this one', () => {
+    window.sessionStorage.setItem('chantia.planning.tree', JSON.stringify({ width: 1000, hidden: false }));
+    open();
+    expect(treeWidth()).toBe(600);
+  });
+
   it('sets the tree’s width by keyboard and by pointer — readable, never past half the board', () => {
     open();
     fireEvent.keyDown(separator(), { key: 'Home' });

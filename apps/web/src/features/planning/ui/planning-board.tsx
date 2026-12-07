@@ -42,7 +42,11 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
   const rows = useMemo(() => visibleRows(tasks, collapsed), [tasks, collapsed]);
   const parents = useMemo(() => parentIds(tasks), [tasks]);
 
-  useEffect(() => setLayout(readLayout(session())), []);
+  useEffect(() => {
+    // Kept on a wider screen: brought back within half of this one.
+    const kept = readLayout(session());
+    setLayout({ ...kept, width: clampTree(kept.width, frame.current?.getBoundingClientRect().width ?? 0) });
+  }, []);
   useEffect(() => {
     if (layout) {
       keepLayout(session(), layout);
