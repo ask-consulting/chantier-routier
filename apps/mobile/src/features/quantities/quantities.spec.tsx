@@ -430,8 +430,9 @@ describe('the entries kept on the phone', () => {
 
   it('gives up what was entered more than seven days ago, and counts it to say so', async () => {
     const now = Date.now();
-    await keepQueue('u1', [queued({ key: '00000000-0000-4000-8000-0000000000aa', queuedAt: now - 8 * 24 * 3600 * 1000 }), queued()], now);
-    const read = await readQueue('u1', now);
+    // An account no screen test signs in with: a provider not yet gone from the test before never writes over it.
+    await keepQueue('kept-only', [queued({ key: '00000000-0000-4000-8000-0000000000aa', queuedAt: now - 8 * 24 * 3600 * 1000 }), queued()], now);
+    const read = await readQueue('kept-only', now);
     expect(read.queue.map((entry) => entry.key)).toEqual(['00000000-0000-4000-8000-000000000001']);
     expect(read.dropped).toBe(1);
     // Another account sees none of it.
