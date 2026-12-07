@@ -182,7 +182,7 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 **Les règles.**
 - **Le montant** est un entier strictement positif en millimes, plafonné comme celui des dépenses (`EXPENSE_AMOUNT_MAX`).
 - **La date** `paidOn` n'est jamais dans le futur, à l'heure de Tunis : sinon 400 `paidOnInFuture`.
-- **`userId`** : une personne inconnue, d'une autre entreprise, ou sans dépense `own_pocket` reçoit la **même** réponse, 400 `invalid`. Elle ne dit jamais si la personne existe.
+- **`userId`** : une personne inconnue, d'une autre entreprise, ou sans dépense `own_pocket` reçoit la **même** réponse, 400 `invalid`. Elle ne dit jamais si la personne existe. Une personne dont toutes les dépenses ont été annulées a été due un jour : elle reste dans les soldes, et un remboursement de plus reçoit 409 `overOwed`, pas `invalid`.
 - **L'idempotence** passe par `clientId`, avec l'empreinte de la requête, comme pour les dépenses. La même clé avec un autre corps donne 409 `clientIdTaken`. Un refus n'enregistre rien : la même clé repasse après une correction. Un rejeu qui retrouve un remboursement **annulé entre-temps** répond quand même 200 avec ce remboursement, tel qu'il est maintenant (`cancelledAt` renseigné) : la requête a bien été enregistrée une fois, et l'écran le montre annulé.
 - **La date** `paidOn` n'est pas avant `REIMBURSEMENT_EARLIEST_DAY` (2020-01-01), sinon 400 `invalid` sur `paidOn`. Le même CHECK est posé en base.
 - **En base** (E1) : un remboursement ne change jamais, sauf son annulation, une seule fois, et il n'est jamais supprimé (déclencheur `tg_expense_reimbursements_frozen` ; seule la purge de la démo passe). `via = 'payroll'` porte toujours l'ouvrier du compte tel qu'il était (`worker_id`).

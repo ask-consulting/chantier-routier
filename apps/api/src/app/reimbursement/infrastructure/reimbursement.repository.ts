@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ExpenseReimbursement } from '@prisma/client';
 import type { IReimbursement } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AskedReimbursement, sameAsked } from '../domain/reimbursement';
+import { AskedReimbursement, OwnPocketExpense, sameAsked } from '../domain/reimbursement';
 import { Cancelled, Recorded, ReimbursementPort } from '../domain/reimbursement.port';
 
 type Tx = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
@@ -30,6 +30,21 @@ export class ReimbursementRepository implements ReimbursementPort {
   // The tenant-filtered client, by its token: its reads by id and by key count on the filter.
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
+  async ownPocket(userId?: string): Promise<OwnPocketExpense[]> {
+    const rows = await this.prisma.expense.findMany({
+      where: { ...OWN_POCKET, ...(userId ? { recordedById: userId } : {}) },
+      select: { id: true, recordedById: true, date: true, label: true, amount: true, worksite: { select: { name: true } } },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.recordedById,
+      spentOn: day(row.date),
+      label: row.label,
+      amount: Number(row.amount),
+      worksiteName: row.worksite.name,
+    }));
+  }
+
   async people(userId?: string): Promise<{ userId: string; label: string }[]> {
     const rows = await this.prisma.expense.findMany({
       where: { paidFrom: 'own_pocket', recordedById: userId ?? { not: null } },
@@ -38,6 +53,14 @@ export class ReimbursementRepository implements ReimbursementPort {
       select: { recordedById: true, recordedByLabel: true },
     });
     return rows.map((row) => ({ userId: row.recordedById!, label: row.recordedByLabel ?? '' }));
+  }
+
+  async reimbursements(userId?: string): Promise<IReimbursement[]> {
+    const rows = await this.prisma.expenseReimbursement.findMany({
+      where: userId ? { userId } : {},
+      orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map(toReimbursement);
   }
 
   record(
