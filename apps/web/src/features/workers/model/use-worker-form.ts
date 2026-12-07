@@ -100,10 +100,14 @@ export function useWorkerForm(worker: IWorker | null = null, currentRate?: numbe
     }
     setError(null);
 
+    // The rate goes only when it changed: sent as it was read, an old copy of
+    // it would come back in silence, with a line of history nobody asked for.
+    const rate = rateBlank ? undefined : toStoredAmount(parsedRate);
+    const rateChanged = rate !== undefined && !(isEditing && rate === currentRate);
     const payload = {
       name: values.name.trim(),
       qualification: values.qualification.trim() || null,
-      ...(rateBlank ? {} : { hourlyRate: toStoredAmount(parsedRate) }),
+      ...(rateChanged ? { hourlyRate: rate } : {}),
       active: values.active,
     };
 

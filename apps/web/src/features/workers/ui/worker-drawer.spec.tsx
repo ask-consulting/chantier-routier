@@ -194,6 +194,31 @@ describe('WorkerDrawer, editing', () => {
     });
   });
 
+  it('sends no rate when only the name changed — an old copy of it never comes back', async () => {
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    await screen.findByLabelText('Nom');
+
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    const sent = JSON.parse(mock.history.patch[0]?.data as string) as Record<string, unknown>;
+    expect(sent.name).toBe('Karim B.');
+    expect(sent).not.toHaveProperty('hourlyRate');
+  });
+
+  it('reads the rates again once a worker is saved, so a drawer reopened starts on the new one', async () => {
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    await screen.findByLabelText('Nom');
+    const ratesRead = () => mock.history.get.filter((request) => request.url === '/payroll/rates').length;
+    expect(ratesRead()).toBe(1);
+
+    fireEvent.change(screen.getByLabelText('Taux horaire'), { target: { value: '21' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(ratesRead()).toBe(2));
+  });
+
   it('says the worker was changed meanwhile, and stays open', async () => {
     mockReply(409, {
       message: 'This worker was changed meanwhile',
