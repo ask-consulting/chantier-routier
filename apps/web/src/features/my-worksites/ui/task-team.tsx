@@ -272,7 +272,11 @@ function TaskRow({
                 <button
                   type="button"
                   aria-label={t('removeFrom', { name: w.workerName, label: task.label })}
-                  onClick={() => setRemoving({ id: w.id, name: w.workerName })}
+                  onClick={() => {
+                    // A refusal of an earlier try is not this one's.
+                    changes.removeWorker.reset();
+                    setRemoving({ id: w.id, name: w.workerName });
+                  }}
                 >
                   <CloseIcon className="size-3.5" aria-hidden />
                 </button>
@@ -300,12 +304,18 @@ function TaskRow({
         open={removing !== null}
         tone="danger"
         title={t('removeTitle', { name: removing?.name ?? '' })}
-        description={t('removeTaskDescription', { name: removing?.name ?? '', label: task.label })}
+        description={
+          <>
+            {t('removeTaskDescription', { name: removing?.name ?? '', label: task.label })}
+            {changes.removeWorker.isError && <Alert tone="danger">{t('saveError')}</Alert>}
+          </>
+        }
         confirmLabel={t('removeConfirm')}
         cancelLabel={t('cancel')}
         pending={changes.removeWorker.isPending}
         onCancel={() => setRemoving(null)}
-        onConfirm={() => removing && changes.removeWorker.mutate(removing.id, { onSettled: () => setRemoving(null) })}
+        // Closed once done; refused, it stays open and says so.
+        onConfirm={() => removing && changes.removeWorker.mutate(removing.id, { onSuccess: () => setRemoving(null) })}
       />
     </li>
   );
@@ -353,7 +363,11 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
                 <button
                   type="button"
                   aria-label={t('crewDetach', { name: w.workerName })}
-                  onClick={() => setRemoving({ id: w.id, name: w.workerName })}
+                  onClick={() => {
+                    // A refusal of an earlier try is not this one's.
+                    changes.detachWorker.reset();
+                    setRemoving({ id: w.id, name: w.workerName });
+                  }}
                 >
                   <CloseIcon className="size-3.5" aria-hidden />
                 </button>
@@ -362,17 +376,21 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
           ))}
         </ul>
       )}
-      {changes.detachWorker.isError && <Alert tone="danger">{t('saveError')}</Alert>}
       <ConfirmDialog
         open={removing !== null}
         tone="danger"
         title={t('removeTitle', { name: removing?.name ?? '' })}
-        description={t('removeCrewDescription', { name: removing?.name ?? '' })}
+        description={
+          <>
+            {t('removeCrewDescription', { name: removing?.name ?? '' })}
+            {changes.detachWorker.isError && <Alert tone="danger">{t('saveError')}</Alert>}
+          </>
+        }
         confirmLabel={t('removeConfirm')}
         cancelLabel={t('cancel')}
         pending={changes.detachWorker.isPending}
         onCancel={() => setRemoving(null)}
-        onConfirm={() => removing && changes.detachWorker.mutate(removing.id, { onSettled: () => setRemoving(null) })}
+        onConfirm={() => removing && changes.detachWorker.mutate(removing.id, { onSuccess: () => setRemoving(null) })}
       />
     </section>
   );

@@ -727,8 +727,8 @@
     "crewAttach": "Rattacher un ouvrier",
     "crewDetach": "Retirer {name} du chantier",
     "removeTitle": "Retirer {name} ?",
-    "removeTaskDescription": "{name} ne sera plus affecté à « {label} ». Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sur cette tâche sera à indiquer de nouveau.",
-    "removeCrewDescription": "{name} ne sera plus sur ce chantier hors tâche. Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sera à indiquer de nouveau.",
+    "removeTaskDescription": "{name} ne sera plus affecté à « {label} ». Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sur cette tâche sera à revoir.",
+    "removeCrewDescription": "{name} ne sera plus sur ce chantier hors tâche. Ses journées déjà pointées restent, à leur tarif ; s'il revient, son tarif sera à revoir.",
     "removeConfirm": "Retirer"
   },
   "materials": {

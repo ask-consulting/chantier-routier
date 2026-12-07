@@ -288,6 +288,21 @@ describe('TaskTeam', () => {
     expect(screen.getByRole('button', { name: 'Rattacher un ouvrier' })).toBeTruthy();
   });
 
+  it('keeps the question open and says so when taking a worker off fails — then goes once it works', async () => {
+    mock.onDelete('/task-workers/a').replyOnce(500).onDelete('/task-workers/a').replyOnce(204);
+    renderWithProviders(<TaskTeam worksite={worksite} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer Karim de Fondations' }));
+    const asked = await screen.findByRole('dialog', { name: 'Retirer Karim ?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Retirer' }));
+
+    expect(await within(asked).findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Retirer Karim ?' })).toBe(asked);
+
+    fireEvent.click(within(asked).getByRole('button', { name: 'Retirer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mock.history.delete).toHaveLength(2);
+  });
+
   describe('on the worksite itself, on no task (#312)', () => {
     it('shows who is there, with the pay, and takes them off', async () => {
       mock.onGet(`/worksites/${ID}/task-team`).reply(200, { ...team, crew: [guard] });
