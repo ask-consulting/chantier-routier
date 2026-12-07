@@ -10,9 +10,11 @@ import { clearRefreshToken, readRefreshToken, setRefreshToken } from '@/shared/a
  * reload — and whenever an API call comes back 401.
  *
  * The API rotates on every refresh, so the new token replaces the old in the
- * cookie. On failure the cookie is cleared rather than left behind: a token the
- * API has rejected is only going to fail again, and keeping it would make every
- * page load carry a doomed round-trip.
+ * cookie. The cookie is cleared only when the API refuses the token (401): a
+ * token it has rejected is only going to fail again. Anything else — a limit
+ * reached, the API out of reach, the browser giving up on the call (its timeout,
+ * a page closed) — says nothing of the token: it is kept, and the next try
+ * presents it again.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const refused = refuseCrossSite(request);
@@ -39,8 +41,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       currency: session.currency,
     });
   } catch (error) {
-    await clearRefreshToken();
     if (error instanceof ApiCallError) {
+      if (error.status === 401) {
+        await clearRefreshToken();
+      }
       return NextResponse.json(error.body, { status: error.status });
     }
     throw error;
