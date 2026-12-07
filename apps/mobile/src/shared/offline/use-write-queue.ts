@@ -289,7 +289,8 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
       return;
     }
     const now = Date.now();
-    const rows = items.map((item): PendingRow => {
+    // From the queue as it is now, not the last render's: right after an account switch, that one is still the old account's.
+    const rows = current.current.items.map((item): PendingRow => {
       const { refusal, photoLost, ...shown } = describe(item);
       const timed = rules.current.timed(item);
       const state: PendingState =

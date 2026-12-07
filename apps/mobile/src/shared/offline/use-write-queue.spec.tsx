@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { goOffline, goOnline } from '@/test/network';
 import { resumeWrites, stopWrites } from './outbox';
-import { pendingRows } from './pending-rows';
+import { pendingRows, usePendingRows, type PendingRow } from './pending-rows';
 import { MAX_RETRY_DELAY_MS } from './retry';
 import { tryLater, useWriteQueue, type QueuedWrite, type WriteQueueSpec } from './use-write-queue';
 
@@ -171,12 +171,23 @@ describe('useWriteQueue', () => {
       const first = await renderHook(({ account }: { account: string }) => useWriteQueue(account, one.spec), { initialProps: { account: 'u1' } });
       const second = await renderHook(({ account }: { account: string }) => useWriteQueue(account, two.spec), { initialProps: { account: 'u1' } });
       await waitFor(() => expect(pendingRows().map((row) => row.key)).toEqual(['e1', 'j1']));
+      // Every value the screen would render from here on.
+      const seen: (readonly PendingRow[])[] = [];
+      const screenRows = await renderHook(() => {
+        const rows = usePendingRows();
+        seen.push(rows);
+        return rows;
+      });
+      seen.length = 0;
 
       await first.rerender({ account: 'u2' });
+      // Its queue switched: none of its rows, not even for one render — the journal's go with its own switch.
+      expect(seen.flat().filter((row) => row.source === 'expenses')).toEqual([]);
       await second.rerender({ account: 'u2' });
       await waitFor(() => expect(pendingRows()).toEqual([]));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(pendingRows()).toEqual([]);
+      await screenRows.unmount();
       await first.unmount();
       await second.unmount();
     });
