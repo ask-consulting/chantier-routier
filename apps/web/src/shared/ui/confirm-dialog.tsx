@@ -70,7 +70,8 @@ export function ConfirmDialog({
         </div>
       }
     >
-      <p className="text-sm text-fg-muted">{description}</p>
+      {/* A div: a description may hold blocks of its own (an alert), never valid inside a <p>. */}
+      <div className="text-sm text-fg-muted">{description}</div>
     </Dialog>
   );
 }

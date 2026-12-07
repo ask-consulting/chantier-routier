@@ -13,12 +13,13 @@ export const PLAN_EDIT_READY = true as boolean;
  * `changed`: what the screen built no longer fits the planning — another
  * person edited it meanwhile; the planning is read again.
  */
-export function editErrorKey(error: unknown): 'label' | 'taskInUse' | 'hasRecords' | 'completed' | 'changed' | 'failed' {
+export function editErrorKey(error: unknown): 'label' | 'taskInUse' | 'hasRecords' | 'completed' | 'gone' | 'changed' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
+  // Deleted meanwhile — the line, or the one it was added under.
   if (error.status === 404) {
-    return 'changed';
+    return 'gone';
   }
   const field = error.fields?.[0];
   // The DTO's own refusals come as `form.errors.label.<rule>`: any of them on the label says the same.

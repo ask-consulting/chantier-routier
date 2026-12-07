@@ -33,6 +33,10 @@ function errorKey(error: unknown): string {
   if (code === 'form.errors.taskEndBeforeStart') {
     return 'errorDates';
   }
+  // Completed since the screen was read: its planning no longer changes.
+  if (code === 'form.errors.worksiteCompleted') {
+    return 'editErrors.completed';
+  }
   return 'errorUnknown';
 }
 
@@ -176,6 +180,8 @@ export function WorksitePlanning({
   // Not before the API adds and renames a line (docs/22); never on a completed worksite, whose
   // planning no longer changes (409 `worksiteCompleted`).
   const canEdit = PLAN_EDIT_READY && canManage && !completed;
+  // Started, restarted or dated: none of it on a completed worksite either.
+  const canChange = canManage && !completed;
   const [editMode, setEditMode] = useState<'off' | 'on' | 'fromScratch'>('off');
   const [completedMeanwhile, setCompletedMeanwhile] = useState(false);
   const endOnCompleted = () => {
@@ -212,7 +218,7 @@ export function WorksitePlanning({
     if (notice) {
       return notice;
     }
-    return canManage ? (
+    return canChange ? (
       // Clicking « Partir de zéro » sends nothing: the first phase added starts the planning.
       <StartPlan worksiteId={worksiteId} onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined} />
     ) : (
@@ -223,17 +229,23 @@ export function WorksitePlanning({
   return (
     <div className="flex flex-col gap-3">
       {notice}
-      {canManage && <p className="text-sm text-fg-muted">{t('proposedHint')}</p>}
+      {canChange && <p className="text-sm text-fg-muted">{t('proposedHint')}</p>}
       {/* Keyed by shape: a restarted planning opens collapsed again. */}
-      <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canManage ? setEditing : undefined} />
-      {canManage && (
+      <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+      {canChange && (
         <div className="flex flex-wrap gap-2">
           {canEdit && (
             <Button size="sm" variant="primary" onClick={() => setEditMode('on')}>
               {t('edit.open')}
             </Button>
           )}
-          <Button size="sm" onClick={() => setConfirming(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              remove.reset();
+              setConfirming(true);
+            }}
+          >
             {t('restart')}
           </Button>
         </div>
@@ -244,7 +256,17 @@ export function WorksitePlanning({
       <ConfirmDialog
         open={confirming}
         title={t('restartTitle')}
-        description={t('restartDescription')}
+        description={
+          <>
+            {t('restartDescription')}
+            {/* Refused — completed meanwhile, or anything else: said in the dialog, which stays open. */}
+            {remove.isError && (
+              <Alert tone="danger" className="mt-2">
+                {t(errorKey(remove.error))}
+              </Alert>
+            )}
+          </>
+        }
         confirmLabel={t('restartConfirm')}
         cancelLabel={t('cancel')}
         tone="danger"
