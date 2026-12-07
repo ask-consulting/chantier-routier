@@ -1219,6 +1219,7 @@
       "plan_read": "Voir le planning",
       "plan_manage": "Modifier le planning",
       "progress_record": "Saisir l'avancement",
+      "progress_reopen": "Rouvrir une tâche faite",
       "consumption_record": "Saisir les consommations de matériaux",
       "timesheet_read": "Voir le pointage",
       "timesheet_record": "Pointer",
