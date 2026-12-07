@@ -104,8 +104,8 @@ export class RecordDeliveryHandler implements ICommandHandler<RecordDeliveryComm
 export class GetDeliveriesHandler implements IQueryHandler<GetDeliveriesQuery> {
   constructor(@Inject(DELIVERY_PORT) private readonly deliveries: DeliveryPort) {}
 
-  execute({ worksiteId }: GetDeliveriesQuery): Promise<IDelivery[]> {
-    return this.deliveries.listForWorksite(worksiteId);
+  execute({ worksiteId, purchaseOrderId }: GetDeliveriesQuery): Promise<IDelivery[]> {
+    return this.deliveries.listForWorksite(worksiteId, purchaseOrderId);
   }
 }
 
