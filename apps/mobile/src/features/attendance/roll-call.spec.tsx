@@ -74,7 +74,7 @@ afterEach(() => {
   renewals.restore();
 });
 
-async function open(permissions: Permission[] = FOREMAN, worksites = [WS1]) {
+async function open(permissions: Permission[] = FOREMAN, worksites = [WS1], locale: 'fr' | 'ar' = 'fr') {
   api.onGet(`${BASE}/me/access`).reply(200, grant(permissions));
   api.onGet(`${BASE}/my-worksites`).reply(200, worksites);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -82,7 +82,7 @@ async function open(permissions: Permission[] = FOREMAN, worksites = [WS1]) {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <AttendanceQueueProvider>
-          <I18nProvider accountLocale="fr" known>
+          <I18nProvider accountLocale={locale} known>
             <RollCallScreen />
           </I18nProvider>
         </AttendanceQueueProvider>
@@ -123,7 +123,15 @@ describe('the roll call, on the API', () => {
   it('asks nothing of one who marks without reading the roll call — the route wants timesheet:read', async () => {
     await open([Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
     expect(await screen.findByText('Vous n’avez pas le droit de lire le pointage de ce chantier. Demandez-le au bureau.')).toBeTruthy();
+    expect(screen.getByText('Pointage du jour')).toBeTruthy();
     expect(api.history.get.some((call) => (call.url ?? '').includes('/attendance/'))).toBe(false);
+  });
+
+  it('says it in Arabic in the Arabic app — the title too', async () => {
+    await open([Permission.TIMESHEET_RECORD], [WS1], 'ar');
+    expect(await screen.findByText('ليس لديك الحق في قراءة تسجيل الحضور لهذه الورشة. اطلبه من المكتب.')).toBeTruthy();
+    expect(screen.getByText('تسجيل الحضور اليوم')).toBeTruthy();
+    expect(screen.queryByText('Pointage du jour')).toBeNull();
   });
 
   it('opens a worker’s month beside the row, without recording anything', async () => {

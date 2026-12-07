@@ -36,6 +36,7 @@ export function RollCallScreen() {
 }
 
 function Chooser({ accountId }: { accountId: string }) {
+  const { t } = useI18n();
   const worksites = useMyWorksites(accountId);
   const today = useSiteDay();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -98,7 +99,7 @@ function Chooser({ accountId }: { accountId: string }) {
     return (
       <Screen>
         <Card style={styles.card}>
-          <AppText variant="title">Pointage du jour</AppText>
+          <AppText variant="title">{t('attendance.title')}</AppText>
           <AppText variant="muted">Aucun chantier en cours ou à venir ne vous est confié.</AppText>
         </Card>
       </Screen>
@@ -121,7 +122,7 @@ function Chooser({ accountId }: { accountId: string }) {
         </Readable>
       ) : (
         <Card style={styles.card}>
-          <AppText variant="title">Pointage du jour</AppText>
+          <AppText variant="title">{t('attendance.title')}</AppText>
           <AppText variant="muted">Choisissez le chantier à pointer.</AppText>
         </Card>
       )}
@@ -140,13 +141,14 @@ function Readable({ worksiteId, children }: { worksiteId: string; children: Reac
     <>{children}</>
   ) : (
     <Card style={styles.card}>
-      <AppText variant="title">Pointage du jour</AppText>
+      <AppText variant="title">{t('attendance.title')}</AppText>
       <AppText variant="muted">{t('attendance.notReadable')}</AppText>
     </Card>
   );
 }
 
 function RollCall({ accountId, worksite, date }: { accountId: string; worksite: KeptWorksite; date: string }) {
+  const { t } = useI18n();
   const colors = useColors();
   const online = useOnline();
   const day = useAttendanceDay(accountId, worksite.id, date);
@@ -228,7 +230,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     <Card style={styles.card}>
       <View style={styles.between}>
         <View style={{ flex: 1 }}>
-          <AppText variant="title">Pointage du jour</AppText>
+          <AppText variant="title">{t('attendance.title')}</AppText>
           <AppText variant="muted">
             {worksite.name} · {dayLabel(date)}
           </AppText>
