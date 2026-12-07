@@ -271,6 +271,19 @@
     border-color: var(--color-border);
   }
 
+  /*
+   * Tailwind 4 gives buttons the default cursor. A hand on anything that acts,
+   * once, here — not on each list's buttons one by one. Not on a disabled one.
+   */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled),
+  input:is([type='checkbox'], [type='radio']):not(:disabled),
+  label:has(> input:is([type='checkbox'], [type='radio']):not(:disabled)),
+  summary {
+    cursor: pointer;
+  }
+
   body {
     background-color: var(--color-surface);
     color: var(--color-fg);

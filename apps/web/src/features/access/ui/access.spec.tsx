@@ -274,6 +274,16 @@ describe('UsersPage', () => {
     expect(screen.getAllByRole('button', { name: 'Réactiver' })).toHaveLength(1);
   });
 
+  it('draws every filter’s label, so the four boxes line up', async () => {
+    renderWithProviders(<UsersPage />);
+    const bar = await screen.findByRole('search');
+    for (const name of ['Rechercher', 'État', 'Profil', 'Chantier']) {
+      const label = within(bar).getByText(name, { selector: 'label' });
+      expect(label.className).not.toMatch(/sr-only/);
+    }
+    expect(bar.className).toMatch(/items-end/);
+  });
+
   it('filters by name, profile and worksite — an access to every worksite covers each one', async () => {
     renderWithProviders(<UsersPage />);
     await screen.findByText('Leila Trabelsi');
