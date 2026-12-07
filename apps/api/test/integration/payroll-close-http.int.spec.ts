@@ -223,7 +223,7 @@ describe('closing a month of pay, through HTTP', () => {
     await c.advance('2026-10-06', 400_000n);
     const repository = new PayrollRepository(h.prisma);
     const closing = (month: string, seenLast: string | null, lumpSums: LumpSumPaid[] = []) =>
-      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast, lines: [], lumpSums }));
+      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast, lines: [], lumpSums, regularizations: [] }));
 
     // November worked out while nothing was closed; October closed before its lock — what October
     // leaves owed was not in November's reading: refused, never frozen without it.
@@ -293,5 +293,151 @@ describe('closing a month of pay, through HTTP', () => {
     expect((await close(theirs.manager, '2026-10')).statusCode).toBe(200);
     // Their closing is theirs: this company's October is still open.
     expect((await call(c.reader, 'GET', '/payroll/2026-10')).json()).toMatchObject({ closedAt: null, closable: { ok: true } });
+  });
+
+  describe('regularizations (step D2)', () => {
+    const month = async (token: string, of: string) => (await call(token, 'GET', `/payroll/${of}`)).json() as IPayrollMonth;
+    const lineOf = (pay: IPayrollMonth, workerId: string) => pay.lines.find((line) => line.workerId === workerId);
+    /** What a day of the closed month became since: its hours, or its validation. */
+    const correct = (id: string, data: object) => h.base.timesheet.update({ where: { id }, data });
+    const frozenCorrections = (organizationId: string) =>
+      h.base.payrollMonthRegularization.findMany({ where: { organizationId }, select: { sourceMonth: true, amount: true, payrollMonth: { select: { month: true } } }, orderBy: { sourceMonth: 'asc' } });
+
+    it('pays on the next month what a closed one comes to now, more or less — then once only, frozen with it', async () => {
+      const c = await aCompany();
+      const theirs = await aCompany();
+      const fifth = await c.day('2026-10-05');
+      expect((await close(c.manager, '2026-10')).statusCode).toBe(200);
+      // After the closing: a day added (+40 000), another halved (−20 000).
+      await c.day('2026-10-06');
+      await correct(fifth.id, { hoursWorked: 4 });
+
+      const november = await month(c.reader, '2026-11');
+      expect(lineOf(november, c.worker.id)).toMatchObject({ presentDays: 0, gross: 0, regularization: 20_000, net: 20_000 });
+      const statement = (await call(c.reader, 'GET', `/payroll/2026-11/workers/${c.worker.id}`)).json() as IPayStatement;
+      expect(statement).toMatchObject({ regularizations: [{ month: '2026-10', amount: 20_000 }], net: 20_000 });
+      // October itself never changes.
+      expect(lineOf(await month(c.reader, '2026-10'), c.worker.id)).toMatchObject({ gross: 40_000, regularization: 0 });
+      // Another company: nothing of this.
+      expect((await month(theirs.reader, '2026-11')).lines).toEqual([]);
+
+      expect((await close(c.manager, '2026-11')).statusCode).toBe(200);
+      expect(await frozenCorrections(c.organizationId)).toEqual([{ sourceMonth: '2026-10', amount: 20_000n, payrollMonth: { month: '2026-11' } }]);
+      expect((await call(c.reader, 'GET', `/payroll/2026-11/workers/${c.worker.id}`)).json()).toMatchObject({ regularizations: [{ month: '2026-10', amount: 20_000 }], recomputedDiffers: false });
+      // Settled: the month after pays it no more.
+      expect(lineOf(await month(c.reader, '2026-12'), c.worker.id)).toBeUndefined();
+
+      // And a correction after that one: only the new difference.
+      await correct(fifth.id, { hoursWorked: 8 });
+      expect(lineOf(await month(c.reader, '2026-12'), c.worker.id)).toMatchObject({ regularization: 20_000 });
+    });
+
+    it('gives back an advance cancelled after its month closed; takes back what was paid too much, never below zero', async () => {
+      const c = await aCompany();
+      const fifth = await c.day('2026-10-05');
+      const advance = await c.advance('2026-10-10', 10_000n);
+      expect((await close(c.manager, '2026-10')).json()).toMatchObject({ lines: [expect.objectContaining({ net: 30_000 })] });
+      await h.base.expense.update({ where: { id: advance.id }, data: { cancelledAt: new Date() } });
+      expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ regularization: 10_000, net: 10_000 });
+
+      // The day was not worked after all: −40 000, more than the month pays — owed next, never a net below zero.
+      await correct(fifth.id, { present: false });
+      expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ regularization: -30_000, net: 0, owedNext: 30_000 });
+    });
+
+    it('reports a day the closing missed — validated as it closed — on the next month', async () => {
+      const c = await aCompany();
+      await c.day('2026-10-05');
+      // Frozen on a reading from before the day was validated: what the lock let through.
+      const repository = new PayrollRepository(h.prisma);
+      await h.as(c.organizationId, () =>
+        repository.close('2026-10', { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+      );
+      expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ workerName: 'Zied', regularization: 40_000 });
+    });
+
+    it('keeps the line of a worker deleted since, when only a regularization is left to them', async () => {
+      const c = await aCompany();
+      const fifth = await c.day('2026-10-05');
+      expect((await close(c.manager, '2026-10')).statusCode).toBe(200);
+      await correct(fifth.id, { hoursWorked: 4 });
+      await h.base.worker.update({ where: { id: c.worker.id }, data: { deletedAt: new Date() } });
+      expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ workerName: 'Zied', regularization: -20_000, owedNext: 20_000 });
+      expect((await close(c.manager, '2026-11')).statusCode).toBe(200);
+      expect(await frozenCorrections(c.organizationId)).toEqual([{ sourceMonth: '2026-10', amount: -20_000n, payrollMonth: { month: '2026-11' } }]);
+    });
+
+    it('pays a lump sum a closing missed as a lump sum, once — never as a regularization, never again two closings later', async () => {
+      const c = await aCompany();
+      const task = await c.lumpTask('2026-08-20');
+      // August frozen without it: done as August closed.
+      const repository = new PayrollRepository(h.prisma);
+      await h.as(c.organizationId, () =>
+        repository.close('2026-08', { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+      );
+      expect(lineOf(await month(c.reader, '2026-09'), c.worker.id)).toMatchObject({ lumpSums: 300_000, regularization: 0, net: 300_000 });
+      expect((await close(c.manager, '2026-09')).statusCode).toBe(200);
+      expect(await h.base.payrollMonthLumpSum.findMany({ where: { taskId: task.id }, select: { completedOn: true, payrollMonth: { select: { month: true } } } })).toEqual([
+        { completedOn: new Date('2026-08-20T00:00:00Z'), payrollMonth: { month: '2026-09' } },
+      ]);
+      expect(lineOf(await month(c.reader, '2026-10'), c.worker.id)).toBeUndefined();
+      expect((await close(c.manager, '2026-10')).statusCode).toBe(200);
+      expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toBeUndefined();
+      expect(await frozenCorrections(c.organizationId)).toEqual([]);
+    });
+
+    it('keeps a regularization frozen with its month: it neither changes nor goes', async () => {
+      const c = await aCompany();
+      const fifth = await c.day('2026-10-05');
+      await close(c.manager, '2026-10');
+      await correct(fifth.id, { hoursWorked: 4 });
+      await close(c.manager, '2026-11');
+      await expect(h.base.$executeRaw`UPDATE payroll_month_regularizations SET amount = 0 WHERE organization_id = ${c.organizationId}::uuid`).rejects.toThrow(/closed month cannot change/);
+      await expect(h.base.$executeRaw`DELETE FROM payroll_month_regularizations WHERE organization_id = ${c.organizationId}::uuid`).rejects.toThrow(/closed month cannot change/);
+    });
+
+    it('loses nothing and pays nothing twice: over four months closed, each one’s base frozen and corrected comes to its base now', async () => {
+      const c = await aCompany();
+      const aug = [await c.day('2026-08-03'), await c.day('2026-08-04')];
+      await close(c.manager, '2026-08');
+      await correct(aug[0]!.id, { hoursWorked: 6 });
+      await c.day('2026-09-01');
+      // More than September pays: owed next — carried, never counted in a base.
+      const sepAdvance = await c.advance('2026-09-15', 90_000n);
+      await close(c.manager, '2026-09');
+      await correct(aug[1]!.id, { present: false });
+      await h.base.expense.update({ where: { id: sepAdvance.id }, data: { cancelledAt: new Date() } });
+      await c.day('2026-10-02');
+      await close(c.manager, '2026-10');
+      await c.day('2026-09-02');
+      await correct(aug[0]!.id, { hoursWorked: 8 });
+      await c.advance('2026-10-20', 5_000n);
+      await c.day('2026-11-03');
+      await close(c.manager, '2026-11');
+
+      const frozen = await h.base.payrollMonthLine.findMany({ where: { organizationId: c.organizationId }, select: { gross: true, lumpSums: true, reimbursements: true, advances: true, payrollMonth: { select: { month: true } } } });
+      const corrections = await frozenCorrections(c.organizationId);
+      const days = await h.base.timesheet.findMany({ where: { organizationId: c.organizationId, present: true, validatedAt: { not: null } }, select: { date: true, hoursWorked: true } });
+      const advances = await h.base.expense.findMany({ where: { organizationId: c.organizationId, type: 'advance', cancelledAt: null }, select: { date: true, amount: true } });
+      for (const of of ['2026-08', '2026-09', '2026-10', '2026-11']) {
+        const line = frozen.find((one) => one.payrollMonth.month === of);
+        const base = line ? Number(line.gross + line.lumpSums + line.reimbursements - line.advances) : 0;
+        const corrected = corrections.filter((one) => one.sourceMonth === of).reduce((sum, one) => sum + Number(one.amount), 0);
+        const now =
+          days.filter((one) => one.date.toISOString().startsWith(of)).reduce((sum, one) => sum + (40_000 * one.hoursWorked.toNumber()) / 8, 0) -
+          advances.filter((one) => one.date.toISOString().startsWith(of)).reduce((sum, one) => sum + Number(one.amount), 0);
+        expect([of, base + corrected]).toEqual([of, now]);
+      }
+      // Something corrected each time, so the check is not empty.
+      expect(corrections.map((one) => `${one.sourceMonth}>${one.payrollMonth.month}:${one.amount}`).sort()).toEqual([
+        '2026-08>2026-09:-10000', // 6 hours, not 8
+        '2026-08>2026-10:-40000', // a day not worked after all
+        '2026-08>2026-11:10000', // 8 hours after all
+        '2026-09>2026-10:90000', // the advance cancelled
+        '2026-09>2026-11:40000', // a day added
+        '2026-10>2026-11:-5000', // an advance entered late
+      ]);
+      expect(lineOf(await month(c.reader, '2026-12'), c.worker.id)).toBeUndefined();
+    });
   });
 });

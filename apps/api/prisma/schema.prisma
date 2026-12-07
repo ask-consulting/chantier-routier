@@ -386,6 +386,7 @@ model Worker {
   advances        Expense[]
   payrollLines    PayrollMonthLine[]
   paidLumpSums    PayrollMonthLumpSum[]
+  payrollRegularizations PayrollMonthRegularization[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -2112,8 +2113,9 @@ model PayrollMonth {
   /// Who closed it, named as then.
   closedByLabel  String   @map("closed_by_label")
 
-  lines    PayrollMonthLine[]
-  lumpSums PayrollMonthLumpSum[]
+  lines           PayrollMonthLine[]
+  lumpSums        PayrollMonthLumpSum[]
+  regularizations PayrollMonthRegularization[]
 
   @@unique([organizationId, month], map: "uq_payroll_months_organization_id_month")
   @@map("payroll_months")
@@ -2172,5 +2174,28 @@ model PayrollMonthLumpSum {
   @@index([payrollMonthId], map: "ix_payroll_month_lump_sums_payroll_month_id")
   @@index([taskId], map: "ix_payroll_month_lump_sums_task_id")
   @@map("payroll_month_lump_sums")
+  @@schema("public")
+}
+
+/// What a closed month paid to correct an earlier closed one (docs/21, D2): by
+/// worker and by the month it corrects. Frozen with its month: what part of
+/// a month was settled already, so a difference is never paid twice.
+model PayrollMonthRegularization {
+  id             String @id(map: "pk_payroll_month_regularizations") @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  payrollMonthId String @map("payroll_month_id") @db.Uuid
+  workerId       String @map("worker_id") @db.Uuid
+  /// `YYYY-MM`: the closed month it corrects.
+  sourceMonth    String @map("source_month") @db.Char(7)
+  /// Millimes; negative when that month had paid too much.
+  amount         BigInt
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_regularizations_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_regularizations_workers")
+
+  @@unique([payrollMonthId, workerId, sourceMonth], map: "uq_payroll_month_regularizations_month_worker_source")
+  @@index([organizationId], map: "ix_payroll_month_regularizations_organization_id")
+  @@index([workerId], map: "ix_payroll_month_regularizations_worker_id")
+  @@map("payroll_month_regularizations")
   @@schema("public")
 }
