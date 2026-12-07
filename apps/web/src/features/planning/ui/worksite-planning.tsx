@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, translated, type IWorksiteTask } from '@chantia/shared';
+import { PLAN_EDIT_ERRORS, Permission, translated, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button, ConfirmDialog, Dialog, Field, Select, Skeleton } from '@/shared/ui';
 import type { Locale } from '@/shared/i18n/config';
@@ -36,6 +36,10 @@ function errorKey(error: unknown): string {
   // Completed since the screen was read: its planning no longer changes.
   if (code === 'form.errors.worksiteCompleted') {
     return 'editErrors.completed';
+  }
+  // A day's history (a correction, a move) names one of its lines: kept whole, edited line by line (docs/22).
+  if (code === PLAN_EDIT_ERRORS.planHasRecords) {
+    return 'editErrors.planHasRecords';
   }
   return 'errorUnknown';
 }
