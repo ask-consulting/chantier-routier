@@ -6,12 +6,6 @@ import type { IAttendanceEntry, IAttendanceState, IAttendanceTask } from '@chant
  * these only decide what a tap does and which day comes next.
  */
 
-/** `YYYY-MM-DD` of today, in the browser's own day. */
-export function localToday(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 /** The day `delta` days away, as `YYYY-MM-DD`. */
 export function shiftDay(day: string, delta: number): string {
   const date = new Date(`${day}T12:00:00.000Z`);

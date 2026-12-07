@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
+import { Permission, siteToday, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
+import { describeState, nextPresence, placementOf, shiftDay } from '../model/team';
 import { TeamPage } from './team-page';
 
 let granted = new Set<Permission>();
@@ -16,7 +16,7 @@ vi.mock('@/features/auth', () => ({
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
-const TODAY = localToday();
+const TODAY = siteToday(new Date());
 const dayUrl = (worksite = WS, date = TODAY) => `/worksites/${worksite}/attendance/${date}`;
 
 const entry = (over: Partial<IAttendanceEntry>): IAttendanceEntry => ({
@@ -92,9 +92,6 @@ describe('the roll call rules', () => {
     expect(describeState({ present: true, taskId: 'gone' }, tasks, words)).toBe('tâche supprimée');
   });
 
-  it('reads today in the local calendar', () => {
-    expect(localToday(new Date(2026, 11, 2, 23, 30))).toBe('2026-12-02');
-  });
 
   it('says where a present day is costed: a task, the worksite, or still to pick', () => {
     expect(placementOf(entry({ present: true }))).toEqual({ kind: 'task', label: 'Couche de base' });
@@ -115,6 +112,20 @@ describe('TeamPage', () => {
       await waitFor(() => expect(api.history.get).toHaveLength(1));
       expect(api.history.get[0]?.url).toBe(dayUrl(WS, expected));
       cleanup();
+    }
+  });
+
+  it('opens on the site’s day, wherever the browser is: 23:30 in UTC is already tomorrow in Tunis', async () => {
+    // Telling only where the browser is not on Tunis's day at that instant: the CI runs in UTC.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T23:30:00.000Z'));
+    try {
+      api.onGet(dayUrl(WS, '2026-12-03')).reply(200, day({ date: '2026-12-03' }));
+      renderWithProviders(<TeamPage worksiteId={WS} />);
+      await waitFor(() => expect(api.history.get).toHaveLength(1));
+      expect(api.history.get[0]?.url).toBe(dayUrl(WS, '2026-12-03'));
+    } finally {
+      vi.useRealTimers();
     }
   });
 
