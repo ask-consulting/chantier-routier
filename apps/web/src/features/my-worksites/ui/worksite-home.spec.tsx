@@ -170,7 +170,8 @@ describe("WorksiteHome", () => {
     expect((await screen.findByLabelText(/^Essai/)).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(/un contrôle accepté met la ligne à 100 %/)).toBeTruthy();
     expect(screen.getByText("Contrôle refusé")).toBeTruthy();
-    expect(screen.getByText(/par Sami T\./)).toBeTruthy();
+    // On the site's clock, with the time: 09:00 UTC is 10:00 in Tunis.
+    expect(screen.getByText(/par Sami T\., le .*10:00/)).toBeTruthy();
     expect(screen.getByText(/Compacité insuffisante/)).toBeTruthy();
     // The line beside it, not a control, is entered as before.
     expect((screen.getByLabelText("Mise en œuvre") as HTMLInputElement).disabled).toBe(false);

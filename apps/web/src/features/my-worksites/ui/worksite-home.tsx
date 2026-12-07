@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ControlResult, Permission, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, Permission, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import {
   Alert,
@@ -124,6 +124,10 @@ function NextSteps({ worksite }: { worksite: IMyWorksite }) {
   );
 }
 
+/** A moment on the site's clock, day and time: « 15 janv. 2026, 10:00 » — the check's, wherever the browser is. */
+const siteDateTime = (instant: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+
 function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
@@ -175,7 +179,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
         <Alert tone="danger">
           {update.error instanceof ApiError && update.error.status === 404
             ? t('progressForbidden')
-            : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === 'planning.errors.controlByCheck')
+            : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.controlByCheck)
               ? t('progressByCheck')
               : t('saveError')}
         </Alert>
@@ -213,7 +217,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                       <Badge tone={line.lastCheck.result === ControlResult.ACCEPTED ? 'success' : 'danger'}>
                         {t(line.lastCheck.result === ControlResult.ACCEPTED ? 'checkAccepted' : 'checkRefused')}
                       </Badge>{' '}
-                      {t('checkBy', { name: line.lastCheck.checkedByLabel, date: formatDate(line.lastCheck.checkedAt, locale) })}
+                      {t('checkBy', { name: line.lastCheck.checkedByLabel, date: siteDateTime(line.lastCheck.checkedAt, locale) })}
                       {line.lastCheck.comment && <span className="text-fg-muted"> — {line.lastCheck.comment}</span>}
                     </p>
                   )}
