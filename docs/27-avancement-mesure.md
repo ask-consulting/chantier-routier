@@ -33,7 +33,7 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
 **Les tables :**
 - une table `task_completions`, en ajout seul, qui garde l'**historique** et pas seulement le dernier état :
   - `kind` (`done` ou `reopened`), `at`, `by_id`, `by_label` ;
-  - `reason`, obligatoire pour `reopened` (1 à 500 caractères) ;
+  - `reason`, obligatoire pour `reopened` : 1 à `PROGRESS_REASON_MAX` = 500 caractères, après suppression des espaces aux bords ;
   - `client_id` et `request_digest`, pour `done` ;
 - l'état courant est le dernier évènement. `worksite_tasks.progress` est écrit à 100 ou à 0 dans la même transaction, ce qui garde le planning, le coût et la paie tels qu'ils lisent aujourd'hui.
 
@@ -46,12 +46,18 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
   - **Déjà faite par un évènement plus récent que `basedOn`** : 409 `doneChanged`, comme ci-dessus. Le téléphone dit « déjà marquée faite par {nom} ».
 - **Décocher** (rouvrir) : `POST /worksite-tasks/:id/reopen`, `{ reason, basedOn }`, sous le nouveau droit **`progress:reopen`**. **En ligne seulement** : pas de clé client, et le mobile ne la met pas en file. Un `basedOn` qui n'est plus le dernier évènement donne 409 `doneChanged`.
   - Pas faite : 409 `progress.errors.notDone`.
+  - Un motif vide ou blanc : 400 `progress.errors.reasonRequired`, champ `reason`. Un motif trop long : 400 `progress.errors.reasonTooLong`, champ `reason`, avec `params: { max: 500 }`.
   - Elle peut être recochée ensuite. L'historique garde chaque passage.
 - **Les refus communs** :
   - sur une tâche mesurable : 400 `progress.errors.measured` ;
   - sur un contrôle : 400 `planning.errors.controlByCheck` (existant) ;
   - sur un parent : 400 ;
   - sur un chantier terminé : 409 `form.errors.worksiteCompleted`.
+
+- **L'historique** : `GET /worksite-tasks/:id/completions` renvoie `ICompletionEvent[]`, du plus récent au plus ancien : `{ id, kind: 'done' | 'reopened', at, byLabel, reason }`, où `reason` vaut `null` pour un `done`.
+  - Il passe sous le droit qui protège déjà le détail de la tâche : `worksite:read` sur son chantier (`@WorksiteOf('worksiteTask')`). Toute personne qui voit la tâche voit qui l'a cochée ou rouverte, et pourquoi.
+  - **Qui voit le motif** : les mêmes. Un motif de réouverture est une information de chantier, pas de paie. Le fil d'activité, lui, ne le montre pas (voir plus bas).
+  - Le web s'en sert pour le détail « fait par… / rouvert par… » voulu par le PO.
 
 ## Les contrôles : un mécanisme à part (recommandation)
 
@@ -96,19 +102,27 @@ interface IWorksiteTask {
   measure: { planned: number; done: number; unit: string } | null;
   /** À cocher, faite : quand et par qui (dernier `done` non suivi d'un `reopened`). */
   doneAt: string | null;
+  doneByLabel: string | null;
   /** Le dernier évènement de la case (`done` ou `reopened`), `null` sans aucun : le `basedOn` à renvoyer. */
   completionId: string | null;
-  doneByLabel: string | null;
-  /** Reprise : un pourcentage d'avant, en lecture seule, à rattacher à des quantités ou à cocher. */
-  requalify: boolean;
+  /**
+   * D'où vient l'avancement, dit en toutes lettres : jamais déduit de `measure`.
+   * - `quantities` : mesurable (bordereau ou quantité propre), même à unités mêlées (`measure` null) ;
+   * - `done` : à cocher ;
+   * - `control` : une ligne de contrôle, d'après son dernier contrôle ;
+   * - `children` : un parent, la moyenne de ses lignes ;
+   * - `requalify` : reprise, un pourcentage d'avant en lecture seule, à rattacher à des quantités ou à cocher.
+   */
+  progressBy: 'quantities' | 'done' | 'control' | 'children' | 'requalify';
 }
 ```
 
 - **Une tâche rattachée à plusieurs articles** :
   - si les unités sont les mêmes, `measure` les additionne ;
   - si elles diffèrent, `measure` vaut `null`, et l'avancement calculé suffit (le web affiche le pourcentage).
-- **`progressFromQuantities`** devient redondant avec `measure !== null`. Il reste une version, puis il part.
-- **Nouveaux codes** : `progress.errors.doneChanged` (champ `basedOn`), `notDone`, `measured` et `manualRemoved`, plus `form.errors.taskMeasureMixed`.
+- **`progressBy`** est la seule source de vérité pour l'écran (relecture du front et du tech lead). Une tâche mesurable à unités mêlées a `measure: null` mais `progressBy: 'quantities'` : elle ne ressemble jamais à une tâche à cocher. `progressFromQuantities` reste une version (`progressBy === 'quantities'`), puis il part. La colonne `requalify` n'est pas exposée telle quelle : elle donne `progressBy: 'requalify'`. J'ajoute `control` à la liste du tech lead, puisque les contrôles restent à part.
+- **Nouveaux codes** : `progress.errors.doneChanged` (champ `basedOn`), `notDone`, `measured`, `manualRemoved`, `reasonRequired` et `reasonTooLong` (champ `reason`), plus `form.errors.taskMeasureMixed`.
+- **Nouveaux types** : `ICompletionEvent`, `PROGRESS_REASON_MAX`, `TaskProgressBy`.
 - **`Permission.PROGRESS_REOPEN`** s'ajoute au catalogue, dans la rubrique `planning`, et aux profils par défaut.
 
 ## Le fil d'activité (docs/26)
@@ -132,7 +146,7 @@ Deux sortes s'ajoutent : « {tâche} marquée faite » et « {tâche} rouverte �
 ## L'ordre des PR (back)
 
 1. **Contrat et migration** : `progress:reopen`, l'origine `task`, `task_completions`, `requalify`, et la reprise de l'existant. Une seule migration ouverte, après celle des consommations.
-2. **Les routes** `done` et `reopen`, et la lecture de `measure`, `doneAt`, `doneByLabel` et `requalify`. `PATCH …/progress` reste servi.
+2. **Les routes** `done`, `reopen` et `completions`, et la lecture de `measure`, `doneAt`, `doneByLabel`, `completionId` et `progressBy`. `PATCH …/progress` reste servi.
 3. **La quantité propre** (`POST`/`PATCH …/measure`), avec le refus du mélange.
 4. **Après** les versions web et mobile qui savent cocher : `PATCH …/progress` passe à 410 `manualRemoved`.
 
