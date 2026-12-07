@@ -13,6 +13,7 @@ export class RefreshTokenMapper {
       userAgent: row.userAgent,
       sessionId: row.sessionId,
       createdAt: row.createdAt,
+      replacedInGrace: row.replacedInGrace,
     });
   }
 
@@ -26,6 +27,7 @@ export class RefreshTokenMapper {
       replacedBy: token.replacedBy,
       userAgent: token.userAgent,
       sessionId: token.sessionId,
+      replacedInGrace: token.replacedInGrace,
     };
   }
 }

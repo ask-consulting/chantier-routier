@@ -146,7 +146,22 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveRows(first.sessionId)).toBe(1);
   });
 
-  it('ends every session of the person when a token comes back within the grace after its renewal committed', async () => {
+  it('keeps the session through renewals whose answers were lost, the flag written with the replacement', async () => {
+    const { atA } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const first = await signedIn(atA.id);
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    const kept = await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+
+    const chain = await h.base.refreshToken.findMany({ where: { sessionId: first.sessionId }, orderBy: { createdAt: 'asc' } });
+    expect(chain.map((row) => row.replacedInGrace)).toEqual([false, true, true, false]);
+    expect(chain.filter((row) => row.revokedAt === null).map((row) => row.tokenHash)).toEqual([kept.refreshToken]);
+  });
+
+  it('ends every session of the person when a link renewed within the grace then served the client itself', async () => {
     const { atA, atB } = await personInTwoCompanies();
     const issuer = mintingIssuer();
     const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
@@ -154,12 +169,29 @@ describe('my devices — the person’s sessions', () => {
     const elsewhere = await signedIn(atB);
     const first = await signedIn(atA.id);
     await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
-    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    const middle = await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    await refreshing.execute(new RefreshSessionCommand(middle.refreshToken, null));
 
     await expect(refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
     expect(await liveRows(first.sessionId)).toBe(0);
     // The person's, in every company.
     expect(await liveRows(elsewhere.sessionId)).toBe(0);
+  });
+
+  it('renews a token presented three times at once, after two answers lost, no more than once — never two live tokens', async () => {
+    const { atA } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    for (let round = 0; round < 5; round += 1) {
+      const first = await signedIn(atA.id);
+      for (let lost = 0; lost < 3; lost += 1) {
+        await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+      }
+      const all = await Promise.allSettled([1, 2, 3].map(() => refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))));
+      expect(all.filter((one) => one.status === 'fulfilled').length).toBeLessThanOrEqual(1);
+      expect(await liveRows(first.sessionId)).toBeLessThanOrEqual(1);
+    }
   });
 
   it('renews a token presented twice at once within the grace no more than once — never two live tokens', async () => {

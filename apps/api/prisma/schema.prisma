@@ -203,6 +203,9 @@ model RefreshToken {
   /// no session id); a later migration drops it.
   sessionId  String    @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
   createdAt  DateTime  @default(now()) @map("created_at")
+  /// Replaced by a renewal within the grace on behalf of another token presented,
+  /// never served itself: written with `revoked_at` and `replaced_by`, in one step.
+  replacedInGrace Boolean @default(false) @map("replaced_in_grace")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_refresh_tokens_app_users")
 
