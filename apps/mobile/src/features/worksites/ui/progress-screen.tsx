@@ -7,6 +7,7 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import { planningKey, usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
+import { CONSUMPTION_READY } from '@/features/consumptions/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -115,6 +116,7 @@ function Line({
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
   const enters = usePermission(Permission.QUANTITY_RECORD, worksiteId);
+  const consumes = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
   const [busy, setBusy] = useState(false);
@@ -165,6 +167,15 @@ function Line({
             {t('progress.done')}
           </Button>
         </View>
+      )}
+      {/* What the task used: kept on the phone, sent from there (docs/25), once the API has the routes. */}
+      {CONSUMPTION_READY && consumes && (
+        <Button
+          accessibilityLabel={t('consumptions.enterNamed', { task: line.label })}
+          onPress={() => router.push({ pathname: '/consumption', params: { worksite: worksiteId, task: line.id, label: line.label } })}
+        >
+          {t('consumptions.enter')}
+        </Button>
       )}
       {line.isControl && <LastCheck line={line} />}
       {line.isControl &&
