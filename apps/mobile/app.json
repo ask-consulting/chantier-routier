@@ -55,7 +55,12 @@
         }
       ],
       "./plugins/with-device-transfer-rules",
-      "expo-localization",
+      [
+        "expo-localization",
+        {
+          "supportsRTL": true
+        }
+      ],
       "expo-image"
     ],
     "experiments": {
