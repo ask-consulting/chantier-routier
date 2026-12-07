@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordControlCheck, uploadControlPhoto } from '../api';
 import { bodyOf, isQueuedCheck, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedCheck } from './control-queue';
@@ -51,6 +52,16 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const queryClient = useQueryClient();
   const queue = useWriteQueue<QueuedCheck>(accountId, {
     source: SOURCE,
+    describe: (check): PendingDescription => ({
+      queuedAt: check.queuedAt,
+      worksiteId: check.worksiteId,
+      what: 'pending.what.check',
+      detail: { key: 'pending.detail.check', values: { task: check.taskLabel, result: check.result } },
+      refusal: check.refused,
+      photoLost: check.photoLost === true,
+      openHref: `/progress?worksite=${encodeURIComponent(check.worksiteId)}`,
+    }),
+    discard: (_owner, key) => discard(key),
     read: readChecks,
     keep: keepChecks,
     nextDue,

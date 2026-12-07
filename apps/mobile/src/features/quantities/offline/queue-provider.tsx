@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
+import { formatQuantity } from '@/features/deliveries/model/delivery';
+import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordQuantity } from '../api';
 import { bodyOf, nextDue, outcomeOf, waiting, type QueuedQuantity } from './queue';
@@ -49,6 +51,14 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const queryClient = useQueryClient();
   const queue = useWriteQueue<QueuedQuantity>(accountId, {
     source: SOURCE,
+    describe: (entry): PendingDescription => ({
+      queuedAt: entry.queuedAt,
+      worksiteId: entry.worksiteId,
+      what: 'pending.what.quantity',
+      detail: { key: 'pending.detail.quantity', values: { task: entry.taskLabel, quantity: formatQuantity(entry.quantity), unit: entry.unit, day: entry.doneOn } },
+      ...(entry.refused === undefined ? {} : { refusal: `quantities.errors.${entry.refused}` }),
+    }),
+    discard: (_owner, key) => discard(key),
     read: readQueue,
     keep: keepQueue,
     forgetDropped,

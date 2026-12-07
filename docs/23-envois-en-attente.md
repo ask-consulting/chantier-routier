@@ -10,7 +10,7 @@
 
 **Comment on y arrive.** Le compteur `usePendingWrites()` sert aujourd'hui seulement aux confirmations avant de quitter un compte. Il devient visible à deux endroits :
 - dans le **menu**, une ligne « Envois en attente » avec le nombre ; elle n'apparaît que s'il y a au moins une ligne, refus compris ;
-- dans le **bandeau hors réseau** existant, un lien « Voir » (dès la PR 2).
+- ~~dans le bandeau hors réseau existant, un lien « Voir »~~ : **écart** (PR 2) — l'app n'a pas de bandeau hors réseau global ; la ligne du menu suffit tant qu'il n'y en a pas (tech lead, 7 décembre 2026).
 
 **Une seule liste** pour les six files : pointage, quantités, dépenses, réceptions, journal, contrôles. Elle est triée par **date de saisie** (`queuedAt`, que les six files gardent, la tape de pointage comprise : la dernière tape d'un même ouvrier et d'un même jour), la plus ancienne en haut. Le compteur ne compte que ce qui attend un envoi, alors que l'écran montre aussi les refus. Une ligne refusée reste visible jusqu'à ce que la personne l'abandonne ou la reprenne.
 
@@ -82,7 +82,7 @@ interface PendingRow {
 - Les boutons ont chacun un nom complet (« Abandonner la dépense Carburant du 7 décembre »). La date y passe par `formatDay`, dans la locale, jamais `2026-12-07`.
 - **Le label lu n'a pas d'isolats bidi**, qui sont parfois prononcés. Ils restent dans le texte affiché.
 - **Le résultat de « Réessayer maintenant »** est annoncé (`AccessibilityInfo.announceForAccessibility`) : « Envoi fait » ou le nouvel état. Le texte d'état porte aussi `accessibilityLiveRegion="polite"` (Android), pour dire un changement qui arrive après l'annonce.
-- **La confirmation** d'abandon est une vraie fenêtre, le focus y entre. Le bouton qui détruit est nommé, jamais « OK ».
+- **La confirmation** d'abandon s'affiche **dans la ligne** (`accessibilityRole="alert"`), comme `UnsentConfirm`, et non dans une fenêtre à part : **écart** de la PR 2, accepté par le tech lead (7 décembre 2026). Elle est annoncée (`announceForAccessibility`) et le focus du lecteur d'écran y va (`sendAccessibilityEvent(…, 'focus')`). Le bouton qui détruit est nommé, jamais « OK ».
 - **Les noms** (ouvrier, chantier, tâche, fournisseur) sont entourés d'isolats bidi (U+2068 … U+2069), pour qu'un nom latin dans une phrase arabe ne déplace pas la ponctuation.
 - **La mise en page** utilise start/end, jamais left/right. Le chevron d'« Ouvrir » est retourné en RTL.
 - **L'heure** passe par `siteTime`, dans la locale.
@@ -101,5 +101,5 @@ interface PendingRow {
 ## 6. Décisions
 
 - **Pas de montant** sur une dépense en attente (tech lead, 7 décembre 2026). La nature, le libellé, le chantier et le jour suffisent à la reconnaître.
-- **Le lien « Voir » dans le bandeau hors réseau** est ajouté dès la PR 2 (tech lead, 7 décembre 2026).
+- **Le lien « Voir » dans le bandeau hors réseau** : prévu dès la PR 2, puis abandonné faute de bandeau global (voir §1) ; la ligne du menu en tient lieu.
 - **Les remarques de la relecture du front** (états neutres, hors réseau d'abord, bloc lu frère des boutons, label sans isolats, région vivante, date du bouton d'abandon, chevron en RTL, date de tri du pointage) sont reprises ci-dessus.
