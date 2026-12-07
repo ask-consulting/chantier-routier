@@ -135,6 +135,7 @@ function Screens() {
           <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
           <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />

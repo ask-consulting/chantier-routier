@@ -421,7 +421,8 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
     );
   }
   if (!link.isSuccess) {
-    return null;
+    // Asked, again too: an empty space would read as nothing coming.
+    return <AppText variant="muted">{t('deliveries.noteLoading')}</AppText>;
   }
   return (
     <RemoteImage

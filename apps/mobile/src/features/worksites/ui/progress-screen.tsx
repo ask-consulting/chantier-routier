@@ -1,5 +1,6 @@
 import { CONTROL_RESULT_LABELS, ControlResult, Permission } from '@chantia/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { formatDay, siteTime } from '@/features/journal/model/day';
@@ -104,6 +105,7 @@ function Line({
 }) {
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
+  const enters = usePermission(Permission.QUANTITY_RECORD, worksiteId);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
   const [busy, setBusy] = useState(false);
@@ -131,7 +133,14 @@ function Line({
       <AppText>{`${value} %`}</AppText>
       <ProgressBar value={value} color={value >= 100 ? colors.success : colors.primary} />
       {line.fromQuantities ? (
-        <AppText variant="small">{t('progress.fromQuantities')}</AppText>
+        <>
+          <AppText variant="small">{t('progress.fromQuantities')}</AppText>
+          {enters && (
+            <Button onPress={() => router.push({ pathname: '/quantities', params: { worksite: worksiteId, task: line.id, label: line.label } })}>
+              {t('quantities.enter')}
+            </Button>
+          )}
+        </>
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
         <AppText variant="small">{t('progress.fromCheck')}</AppText>

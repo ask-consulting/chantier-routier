@@ -85,6 +85,10 @@ export interface IDeliveryLine {
 /**
  * What arrived on site, against an order — counted by whoever received it.
  * The supplier's delivery note (« bon de livraison ») is its paper trail.
+ *
+ * `GET /worksites/:id/deliveries` (`purchase:read`): the worksite's, latest
+ * first; with `?purchaseOrderId=<uuid>`, that order's only — an order of
+ * another worksite gives an empty list (400 for a value that is no UUID).
  */
 export interface IDelivery {
   id: string;
