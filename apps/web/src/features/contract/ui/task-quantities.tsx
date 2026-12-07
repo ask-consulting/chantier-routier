@@ -59,7 +59,9 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
           // Isolated: a Latin label in an Arabic page must not carry the « % » away.
           options={leaves.map((leaf) => ({
             value: leaf.task.id,
-            group: leaf.phase,
+            // By the phase's id: two phases of the same name stay two groups.
+            group: leaf.phase?.label,
+            groupId: leaf.phase?.id,
             label: `\u2068${leaf.within}\u2069 · ${leaf.task.progress} %`,
           }))}
           value={chosen.task.id}

@@ -1,4 +1,4 @@
-import type { ICreateExpense, IExpense } from '@chantia/shared';
+import type { ICreateExpense, IExpense, IExpenseWorker } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
@@ -6,6 +6,7 @@ import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 /** Per account and worksite; in memory only, and not for long: amounts are never kept on the phone. */
 export const expenseKeys = {
   mine: (accountId: string, worksiteId: string) => ['expenses', accountId, 'mine', worksiteId] as const,
+  workers: (accountId: string, worksiteId: string) => ['expenses', accountId, 'workers', worksiteId] as const,
 };
 
 /** The receipt's photo, sent to the worksite before the expense that points at it. */
@@ -21,4 +22,11 @@ export async function recordExpense(worksiteId: string, expense: ICreateExpense,
 /** The caller's own expenses on the worksite. */
 export async function fetchMyExpenses(worksiteId: string): Promise<IExpense[]> {
   return (await apiClient.get<IExpense[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/mine`)).data;
+}
+
+/** Who an advance may go to: the worksite's active team, by name — nothing else of them. */
+export async function fetchExpenseWorkers(worksiteId: string): Promise<IExpenseWorker[]> {
+  const read = (await apiClient.get<IExpenseWorker[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/workers`)).data;
+  // Only what the picker shows: should the API ever say more of them, none of it is kept.
+  return read.map(({ id, name }) => ({ id, name }));
 }

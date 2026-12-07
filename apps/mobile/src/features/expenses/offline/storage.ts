@@ -1,6 +1,7 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
 import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
+import type { IExpenseWorker } from '@chantia/shared';
 import { isQueuedExpense, KEY, splitByAge, type QueuedExpense } from './queue';
 
 const QUEUE = 'expenses.queue';
@@ -35,3 +36,22 @@ export async function readQueue(accountId: string, now: number = Date.now()): Pr
 
 export const acknowledgeDropped = (accountId: string) => dropped.acknowledge(accountId);
 export const keepQueue = (accountId: string, queue: readonly QueuedExpense[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
+
+const workersName = (worksiteId: string) => `expenses.workers.${worksiteId}`;
+
+/** A worker as the picker keeps it: an id and a name, nothing more. */
+export function isKeptWorker(value: unknown): value is IExpenseWorker {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const worker = value as Record<string, unknown>;
+  return Object.keys(worker).sort().join(',') === 'id,name' && typeof worker.id === 'string' && KEY.test(worker.id) && typeof worker.name === 'string' && worker.name.length > 0 && worker.name.length <= 200;
+}
+
+/** The worksite's team, for an advance entered without network: per account, seven days at most. */
+export const keepWorkers = (accountId: string, worksiteId: string, workers: readonly IExpenseWorker[]) => keep(accountId, workersName(worksiteId), workers);
+
+export async function readWorkers(accountId: string, worksiteId: string): Promise<{ value: IExpenseWorker[]; savedAt: number } | null> {
+  const stored = await read<unknown>(accountId, workersName(worksiteId));
+  return stored && Array.isArray(stored.value) && stored.value.every(isKeptWorker) ? { value: stored.value, savedAt: stored.savedAt } : null;
+}

@@ -1702,7 +1702,8 @@
     "chooseWorker": "Choisir l'ouvrier…",
     "workerHint": "Elle sera déduite de sa paie du mois.",
     "noTeam": "Personne dans l'équipe de ce chantier : affectez d'abord l'ouvrier à une tâche ou au chantier.",
-    "teamError": "Impossible de charger l'équipe du chantier."
+    "teamError": "Impossible de charger l'équipe du chantier.",
+    "teamRetry": "Réessayer"
   },
   "journal": {
     "loadError": "Le journal n’a pas pu être lu. Réessayez.",

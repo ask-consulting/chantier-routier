@@ -566,6 +566,115 @@ describe('an expense, online', () => {
     expect(screen.getByText('Annulée')).toBeTruthy();
   });
 
+  describe('an advance and its worker (docs/21 §3)', () => {
+    const ZIED = '00000000-0000-4000-8000-0000000000a7';
+    const WORKERS_URL = `${BASE}/worksites/rn7/expenses/workers`;
+    async function advance(amount = '50') {
+      await fireEvent.changeText(await screen.findByLabelText('Montant'), amount);
+      await fireEvent.press(screen.getByText('Avance'));
+    }
+
+    it('asks who receives it, from the worksite’s team, and sends their id — the team read only for an advance', async () => {
+      api.onGet(WORKERS_URL).reply(200, [{ id: ZIED, name: 'Zied Hammami', rate: 35_000 }]);
+      api.onPost(EXPENSES_URL).reply(201, recorded({ type: ExpenseType.ADVANCE, workerId: ZIED, workerName: 'Zied Hammami' }));
+      await open();
+      await screen.findByText('RN7 nord');
+      await fill('12');
+      expect(screen.queryByText('Ouvrier qui reçoit l’avance')).toBeNull();
+      expect(api.history.get.filter((request) => request.url?.endsWith('/expenses/workers'))).toHaveLength(0);
+
+      await advance();
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect(await screen.findByText('Choisissez l’ouvrier qui reçoit l’avance.')).toBeTruthy();
+      expect(posted()).toHaveLength(0);
+
+      await fireEvent.press(await screen.findByText('Zied Hammami'));
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(posted()[0]).toMatchObject({ type: 'advance', amount: 50_000, workerId: ZIED });
+      // The team kept for the road: names only, never what else the API might say of them.
+      const onPhone = await keptOnPhone();
+      expect(onPhone).toContain('Zied Hammami');
+      expect(onPhone).not.toContain('35000');
+    });
+
+    it('sends no worker on any other kind, one chosen first notwithstanding', async () => {
+      api.onGet(WORKERS_URL).reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+      api.onPost(EXPENSES_URL).reply(201, recorded());
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      await fireEvent.press(await screen.findByText('Zied Hammami'));
+      await fireEvent.press(screen.getByText('Carburant'));
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(posted()[0]).not.toHaveProperty('workerId');
+    });
+
+    it('without network, picks from the team read before, says when, and sends the advance as kept once the network is back', async () => {
+      api.onGet(WORKERS_URL).reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+      api.onPost(EXPENSES_URL).reply(201, recorded({ type: ExpenseType.ADVANCE }));
+      const first = await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      await screen.findByText('Zied Hammami');
+      await first.unmount();
+
+      api.onGet(WORKERS_URL).networkError();
+      await open();
+      await screen.findByText('RN7 nord');
+      await act(async () => goOffline());
+      await advance();
+      expect(await screen.findByText(/Hors réseau : équipe lue le/)).toBeTruthy();
+      await fireEvent.press(screen.getByText('Zied Hammami'));
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect(await screen.findByText(/gardée sur le téléphone : Avance/)).toBeTruthy();
+      expect(posted()).toHaveLength(0);
+
+      await act(async () => goOnline());
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(posted()[0]).toMatchObject({ type: 'advance', workerId: ZIED });
+    });
+
+    it('says a worker refused on its row, and never sends it again', async () => {
+      api.onGet(WORKERS_URL).reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+      api.onPost(EXPENSES_URL).reply(400, { message: 'x', errors: [{ field: 'workerId', code: 'expenses.errors.invalid', message: 'x' }] });
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      await fireEvent.press(await screen.findByText('Zied Hammami'));
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect(await screen.findByText(/Cet ouvrier ne peut pas recevoir d’avance sur ce chantier/)).toBeTruthy();
+      await networkBack();
+      later(10 * 60_000);
+      await networkBack();
+      expect(posted()).toHaveLength(1);
+    });
+
+    it('sends no worker gone from the team since it was chosen — asks again', async () => {
+      const SAMI = '00000000-0000-4000-8000-0000000000a8';
+      api.onGet(WORKERS_URL).replyOnce(200, [{ id: ZIED, name: 'Zied Hammami' }, { id: SAMI, name: 'Sami Trabelsi' }]).onGet(WORKERS_URL).reply(200, [{ id: SAMI, name: 'Sami Trabelsi' }]);
+      api.onPost(EXPENSES_URL).reply(201, recorded({ type: ExpenseType.ADVANCE }));
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      await fireEvent.press(await screen.findByText('Zied Hammami'));
+      await act(async () => void (await queries.refetchQueries({ queryKey: ['expenses', 'u1', 'workers', 'rn7'] })));
+      await waitFor(() => expect(screen.queryByText('Zied Hammami')).toBeNull());
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect(await screen.findByText('Choisissez l’ouvrier qui reçoit l’avance.')).toBeTruthy();
+      expect(posted()).toHaveLength(0);
+    });
+
+    it('says when the worksite has nobody to give it to', async () => {
+      api.onGet(WORKERS_URL).reply(200, []);
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      expect(await screen.findByText(/Personne dans l’équipe de ce chantier/)).toBeTruthy();
+    });
+  });
+
   it('speaks Arabic, the shared labels included', async () => {
     await open('ar');
     expect(await screen.findByText('المحروقات')).toBeTruthy();

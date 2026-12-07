@@ -126,7 +126,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses'> {
+  async deleteAll(worksiteId: string): Promise<'deleted' | 'contractItems' | 'expenses' | 'paid'> {
     try {
       await this.prisma.worksiteTask.deleteMany({ where: { worksiteId } });
       return 'deleted';
@@ -143,6 +143,10 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         }
         if (constraint.includes('fk_expenses_worksite_tasks')) {
           return 'expenses';
+        }
+        // A lump sum paid in a closed month holds its task (docs/21, step D1).
+        if (constraint.includes('fk_payroll_month_lump_sums_worksite_tasks')) {
+          return 'paid';
         }
       }
       throw error;

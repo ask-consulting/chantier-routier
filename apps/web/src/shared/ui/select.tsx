@@ -12,17 +12,23 @@ export interface SelectOption {
    * headings, the browser's own way, on a phone too.
    */
   group?: string;
+  /**
+   * What tells one group from the next when two headings read the same — two
+   * phases both named « Terrassement ». Defaults to the heading.
+   */
+  groupId?: string;
 }
 
 /** Runs of options under the same heading, in order; options with none stand alone. */
-function grouped(options: readonly SelectOption[]): { group: string | undefined; options: SelectOption[] }[] {
-  const runs: { group: string | undefined; options: SelectOption[] }[] = [];
+function grouped(options: readonly SelectOption[]): { group: string | undefined; id: string | undefined; options: SelectOption[] }[] {
+  const runs: { group: string | undefined; id: string | undefined; options: SelectOption[] }[] = [];
   for (const option of options) {
     const last = runs[runs.length - 1];
-    if (last && last.group !== undefined && last.group === option.group) {
+    const id = option.group === undefined ? undefined : (option.groupId ?? option.group);
+    if (last && last.id !== undefined && last.id === id) {
       last.options.push(option);
     } else {
-      runs.push({ group: option.group, options: [option] });
+      runs.push({ group: option.group, id, options: [option] });
     }
   }
   return runs;
@@ -93,7 +99,7 @@ export function Select({
           return run.group === undefined ? (
             items
           ) : (
-            <optgroup key={`${index}-${run.group}`} label={run.group}>
+            <optgroup key={`${index}-${run.id}`} label={run.group}>
               {items}
             </optgroup>
           );

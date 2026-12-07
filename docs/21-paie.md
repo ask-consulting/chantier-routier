@@ -142,8 +142,8 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
 
 - `GET /payroll/:month` : `IPayrollMonth`, avec `unassignedAdvances` pour les avances anciennes sans ouvrier.
 - `GET /payroll/:month/workers/:workerId` : `IPayStatement`.
-- `POST /payroll/:month/close` (`payroll:manage`) :
-  - 409 `payroll.errors.notReady` tant qu'il reste des jours non validés ou sans taux ;
+- `POST /payroll/:month/close` (`payroll:manage` et `payroll:read`, sur toute l'entreprise) :
+  - 409 `payroll.errors.notReady` : mois pas fini, mois précédent ouvert, jours non validés ou sans taux, ou un autre mois clos entre la lecture et le verrou ;
   - 409 `payroll.errors.alreadyClosed` si le mois est déjà clos.
 - Un mois mal formé ou pas encore commencé : 400 `payroll.errors.invalidMonth`.
 - Le montant se calcule toujours sur le taux **figé sur la journée** (`timesheets.rate`), jamais sur celui de la fiche. Le mois est celui de l'horloge du chantier (Africa/Tunis).
@@ -171,8 +171,13 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
    - Le mois clos est une table `payroll_months` (entreprise, mois, `closed_at`, `closed_by`), avec les montants figés par ouvrier.
    - Une régularisation se calcule par différence avec ces montants figés.
    - **Étape D1 (décisions du tech lead)** :
-     - **La clôture** (`POST /payroll/:month/close`) demande `payroll:manage` sur toute l'entreprise. Elle fige, pour chaque ouvrier, les totaux de sa ligne, les forfaits payés et le reste dû. Le nom de qui clôt est figé avec.
+     - **La clôture** (`POST /payroll/:month/close`) demande `payroll:manage` **et** `payroll:read` sur toute l'entreprise : elle renvoie tout le mois, noms et montants compris. Elle fige, pour chaque ouvrier, les totaux de sa ligne, les forfaits payés et le reste dû. Le nom de qui clôt est figé avec.
      - **Clore dans l'ordre, sans trou** (décision provisoire). Le premier mois clos peut être n'importe lequel. Ensuite, clore un mois qui suit un mois encore ouvert donne 409 `notReady`, champ `month`.
+       - **La première clôture fixe le point de départ** : rien d'antérieur ne sera plus jamais clos, ni reporté. L'écran la fait confirmer.
+       - Un mois antérieur au dernier mois clos ne se clôt jamais : `closable.reason` vaut `beforeLastClosed` (et `previousOpen` quand un mois entre les deux reste ouvert).
+       - **Deux clôtures presque simultanées** : le dernier mois clos vu au calcul est revérifié sous le verrou. S'il a changé, 409 `notReady`, rien n'est écrit, et il faut relire le mois avant de le clore.
+       - **Un jour validé entre la lecture et le verrou** n'est pas dans le mois figé. Ce cas est accepté : D2 le reporte en régularisation, et `recomputedDiffers` le signale d'ici là.
+       - **Le mois figé l'est en base** : un déclencheur refuse toute modification et toute suppression de ses trois tables, sauf la purge de la démonstration.
      - **Jamais le mois en cours** : un mois qui n'est pas fini sur l'horloge de Tunis donne 409 `notReady`. Des jours peuvent encore arriver.
      - **Un forfait en attente** (montant inconnu) **ne bloque pas** la clôture. Il reste en attente et sera payé dans le mois de sa date, une fois connu.
      - **Un forfait payé dans un mois clos ne l'est plus jamais** : une contrainte unique (entreprise, ouvrier, tâche) le garantit en base.

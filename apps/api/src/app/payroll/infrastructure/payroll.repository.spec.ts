@@ -30,6 +30,7 @@ describe('the sources of the pay', () => {
       worksite: { name: 'RN7' },
       workers: [],
       timesheets: [],
+      paidLumpSums: [],
     },
     {
       id: 't2',
@@ -43,7 +44,10 @@ describe('the sources of the pay', () => {
         { workerId: 'amel', rate: null, worker: { name: 'Amel' } },
         { workerId: 'amel', rate: 250_000n, worker: { name: 'Amel' } },
         { workerId: 'nour', rate: null, worker: { name: 'Nour' } },
+        // Paid in a closed month already: never again.
+        { workerId: 'hedi', rate: 200_000n, worker: { name: 'Hédi' } },
       ],
+      paidLumpSums: [{ workerId: 'hedi' }],
     },
   ]);
   const repository = new PayrollRepository({ timesheet: { findMany }, expense: { aggregate }, worksiteTask: { findMany: tasks } } as unknown as TenantPrismaClient);

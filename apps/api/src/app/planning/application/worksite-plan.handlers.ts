@@ -22,6 +22,7 @@ import {
   WorksitePeriodRequiredException,
   PlanHasContractItemsException,
   PlanHasExpensesException,
+  PlanPaidException,
   WorksitePlanExistsException,
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { NewTask, SourceNode, SourcePlan } from '../domain/plan-tree';
@@ -156,6 +157,9 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
     }
     if (outcome === 'expenses') {
       throw new PlanHasExpensesException();
+    }
+    if (outcome === 'paid') {
+      throw new PlanPaidException();
     }
   }
 }

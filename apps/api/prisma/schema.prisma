@@ -384,6 +384,8 @@ model Worker {
   worksiteWorkers WorksiteWorker[]
   rateChanges     WorkerRateChange[]
   advances        Expense[]
+  payrollLines    PayrollMonthLine[]
+  paidLumpSums    PayrollMonthLumpSum[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -1036,6 +1038,8 @@ model WorksiteTask {
   expenses      Expense[]
   journalEntries JournalEntry[]
   rateChanges   WorkerRateChange[]
+  /// Its lump sums paid in a closed month (docs/21): they hold it — RESTRICT.
+  paidLumpSums  PayrollMonthLumpSum[]
   /// A task linked to contract items must stay a leaf: its quantities, and
   /// soon its progress, are its own. A route that adds a line under a task
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
@@ -2089,5 +2093,84 @@ model ControlCheckPhoto {
   @@unique([checkId, position], map: "uq_control_check_photos_check_id_position")
   @@index([organizationId], map: "ix_control_check_photos_organization_id")
   @@map("control_check_photos")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Payroll — a month of pay closed, and what it froze (docs/21, step D1).
+// Never updated nor deleted by any route: a correction made after a month is
+// closed is a regularization of a later month (step D2). Amounts in millimes.
+// ---------------------------------------------------------------------------
+
+model PayrollMonth {
+  id             String   @id(map: "pk_payroll_months") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// `YYYY-MM`, on the site's clock.
+  month          String   @db.Char(7)
+  closedAt       DateTime @map("closed_at")
+  closedById     String   @map("closed_by_id") @db.Uuid
+  /// Who closed it, named as then.
+  closedByLabel  String   @map("closed_by_label")
+
+  lines    PayrollMonthLine[]
+  lumpSums PayrollMonthLumpSum[]
+
+  @@unique([organizationId, month], map: "uq_payroll_months_organization_id_month")
+  @@map("payroll_months")
+  @@schema("public")
+}
+
+/// One worker's line of a closed month, as it read when it closed.
+model PayrollMonthLine {
+  id                  String  @id(map: "pk_payroll_month_lines") @default(uuid()) @db.Uuid
+  organizationId      String  @map("organization_id") @db.Uuid
+  payrollMonthId      String  @map("payroll_month_id") @db.Uuid
+  workerId            String  @map("worker_id") @db.Uuid
+  workerName          String  @map("worker_name")
+  presentDays         Int     @map("present_days")
+  hours               Decimal @db.Decimal(8, 2)
+  extraHours          Decimal @map("extra_hours") @db.Decimal(8, 2)
+  gross               BigInt
+  lumpSums            BigInt  @map("lump_sums")
+  reimbursements      BigInt
+  advances            BigInt
+  carriedOwed         BigInt  @map("carried_owed")
+  regularization      BigInt
+  net                 BigInt
+  owedNext            BigInt  @map("owed_next")
+  unvalidatedDays     Int     @map("unvalidated_days")
+  unratedDays         Int     @map("unrated_days")
+  pendingLumpSumTasks Int     @map("pending_lump_sum_tasks")
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lines_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lines_workers")
+
+  @@unique([payrollMonthId, workerId], map: "uq_payroll_month_lines_payroll_month_id_worker_id")
+  @@index([organizationId], map: "ix_payroll_month_lines_organization_id")
+  @@index([workerId], map: "ix_payroll_month_lines_worker_id")
+  @@map("payroll_month_lines")
+  @@schema("public")
+}
+
+/// A lump sum paid in a closed month: never paid again — the unique key holds it.
+model PayrollMonthLumpSum {
+  id             String   @id(map: "pk_payroll_month_lump_sums") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  payrollMonthId String   @map("payroll_month_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  taskId         String   @map("task_id") @db.Uuid
+  taskLabel      String   @map("task_label")
+  worksiteName   String   @map("worksite_name")
+  completedOn    DateTime @map("completed_on") @db.Date
+  amount         BigInt
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_workers")
+  task         WorksiteTask @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_worksite_tasks")
+
+  @@unique([organizationId, workerId, taskId], map: "uq_payroll_month_lump_sums_organization_id_worker_id_task_id")
+  @@index([payrollMonthId], map: "ix_payroll_month_lump_sums_payroll_month_id")
+  @@index([taskId], map: "ix_payroll_month_lump_sums_task_id")
+  @@map("payroll_month_lump_sums")
   @@schema("public")
 }

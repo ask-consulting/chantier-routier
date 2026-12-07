@@ -366,8 +366,25 @@ describe('measurement statements, on a real database', () => {
     const demo = await aSite(DEMO_ORGANIZATION_ID);
     const signed = await demo.signed('2026-11-15');
     await demo.as(() => statements.create(demo.organizationId, demo.worksite.id, '2026-11-30', demo.writer));
+    // A month of pay closed while testing: frozen, and holding its worker and its task.
+    const org = DEMO_ORGANIZATION_ID;
+    const worker = await h.base.worker.create({ data: { organizationId: org, name: 'Zied' } });
+    const task = await h.base.worksiteTask.create({ data: { organizationId: org, worksiteId: demo.worksite.id, level: 'task', label: 'Bordures', sortOrder: 99 } });
+    await h.base.payrollMonth.create({
+      data: {
+        organizationId: org,
+        month: '2026-10',
+        closedAt: new Date(),
+        closedById: demo.writer.id,
+        closedByLabel: 'Demo',
+        lines: { create: [{ organizationId: org, workerId: worker.id, workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 1n, lumpSums: 0n, reimbursements: 0n, advances: 0n, carriedOwed: 0n, regularization: 0n, net: 1n, owedNext: 0n, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0 }] },
+        lumpSums: { create: [{ organizationId: org, workerId: worker.id, taskId: task.id, taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: new Date('2026-10-20T00:00:00Z'), amount: 1n }] },
+      },
+    });
 
     await reset(h.base);
+
+    expect(await h.base.payrollMonth.count({ where: { organizationId: org } })).toBe(0);
 
     expect(await h.base.measurementStatement.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
     expect(await h.base.measurementLine.count({ where: { statementId: signed.id } })).toBe(0);

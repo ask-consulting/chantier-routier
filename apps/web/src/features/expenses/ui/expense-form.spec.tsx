@@ -340,7 +340,13 @@ describe('an advance and its worker (docs/21 §3)', () => {
     advance();
     await screen.findByRole('option', { name: 'Zied Hammami' });
     send();
-    expect(await screen.findByText("Choisissez l'ouvrier qui reçoit l'avance.")).toBeTruthy();
+    // Said at the top, and under the field — tied to it for a screen reader.
+    expect(await screen.findAllByText("Choisissez l'ouvrier qui reçoit l'avance.")).toHaveLength(2);
+    const picker = screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ });
+    expect(picker.getAttribute('aria-invalid')).toBe('true');
+    expect(picker.getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent)).toContain(
+      "Choisissez l'ouvrier qui reçoit l'avance.",
+    );
     expect(posted()).toHaveLength(0);
 
     // Chosen, then the kind changed: the worker stays behind.
@@ -349,6 +355,17 @@ describe('an advance and its worker (docs/21 §3)', () => {
     send();
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]?.body).not.toHaveProperty('workerId');
+  });
+
+  it('says when the team could not be read, and reads it again on « Réessayer »', async () => {
+    api.onGet('/worksites/w-1/expenses/workers').replyOnce(500).onGet('/worksites/w-1/expenses/workers').reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    advance();
+    expect(await screen.findByText("Impossible de charger l'équipe du chantier.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('option', { name: 'Zied Hammami' })).toBeTruthy();
+    expect(screen.queryByText("Impossible de charger l'équipe du chantier.")).toBeNull();
   });
 
   it('says when the worksite has nobody to give it to', async () => {
@@ -367,7 +384,7 @@ describe('an advance and its worker (docs/21 §3)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ }), { target: { value: ZIED } });
     send();
 
-    expect(await screen.findByText(/ne peut pas recevoir d'avance sur ce chantier/)).toBeTruthy();
+    expect(await screen.findAllByText(/ne peut pas recevoir d'avance sur ce chantier/)).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' })).toBeTruthy();
   });
 });
