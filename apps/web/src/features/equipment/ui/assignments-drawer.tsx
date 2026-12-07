@@ -31,6 +31,7 @@ import {
   useDeleteAssignment,
   useUpdateAssignment,
 } from '../api/equipment.queries';
+import { isolate } from '../model/equipment-display';
 import { useAssignmentForm } from '../model/use-assignment-form';
 
 /**
@@ -294,7 +295,18 @@ function AssignmentForm({
     >
       <h3 className="text-sm font-semibold">{editing ? t('moveTitle') : t('assignTitle')}</h3>
 
-      {form.conflict && <Alert tone="danger">{form.conflict}</Alert>}
+      {form.conflict && (
+        <Alert tone="danger">
+          {form.conflict.worksite
+            ? t('alreadyAssigned', {
+                worksite: isolate(form.conflict.worksite),
+                from: isolate(formatDate(form.conflict.from, locale)),
+                to: isolate(formatDate(form.conflict.to, locale)),
+              })
+            : // A worksite the company no longer has: when, without where.
+              t('alreadyAssignedElsewhere', { from: isolate(formatDate(form.conflict.from, locale)), to: isolate(formatDate(form.conflict.to, locale)) })}
+        </Alert>
+      )}
       {form.failed && <Alert tone="danger">{t('assignmentFailed')}</Alert>}
       {form.locked && <p className="text-xs text-fg-muted">{t('frozenHint')}</p>}
 

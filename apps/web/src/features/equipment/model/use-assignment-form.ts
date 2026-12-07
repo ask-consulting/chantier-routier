@@ -7,7 +7,9 @@ import {
   equipmentCostOverPeriod,
   frozenFieldTouched,
   type EquipmentCostInput,
+  EQUIPMENT_ERRORS,
   type IEquipment,
+  type IEquipmentAlreadyAssigned,
   type IEquipmentAssignment,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
@@ -19,7 +21,6 @@ export type AssignmentFieldErrorKey =
   | 'beforeEquipmentAvailable'
   | 'afterEquipmentAvailable'
   | 'unknownWorksite'
-  | 'equipmentAlreadyAssigned'
   | 'assignmentHistoryLocked';
 
 export interface AssignmentFormValues {
@@ -91,7 +92,7 @@ export function useAssignmentForm(
 ) {
   const [values, setValues] = useState<AssignmentFormValues>(() => valuesOf(editing));
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({});
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<IEquipmentAlreadyAssigned | null>(null);
   const [failed, setFailed] = useState(false);
   const create = useCreateAssignment();
   const update = useUpdateAssignment();
@@ -170,8 +171,9 @@ export function useAssignmentForm(
       }
       return true;
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        setConflict(caught.message);
+      const taken = alreadyAssigned(caught);
+      if (taken) {
+        setConflict(taken);
       } else {
         const onFields = toFieldErrors(caught);
         if (Object.keys(onFields).length > 0) {
@@ -209,6 +211,15 @@ const KNOWN: Record<string, AssignmentFieldErrorKey> = {
   'form.errors.unknownWorksite': 'unknownWorksite',
   'form.errors.assignmentHistoryLocked': 'assignmentHistoryLocked',
 };
+
+/** The machine is elsewhere on one of the days: where, and when — worded by the client, never the server's sentence. */
+function alreadyAssigned(caught: unknown): IEquipmentAlreadyAssigned | null {
+  if (!(caught instanceof ApiError)) {
+    return null;
+  }
+  const found = caught.fields?.find((field) => field.code === EQUIPMENT_ERRORS.alreadyAssigned);
+  return found?.params ? (found.params as unknown as IEquipmentAlreadyAssigned) : null;
+}
 
 function toFieldErrors(caught: unknown): FieldErrors {
   if (!(caught instanceof ApiError) || !caught.fields) {

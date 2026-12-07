@@ -217,8 +217,14 @@ describe('AssignmentsDrawer, booking', () => {
     expect(screen.getByText('La fin prévue ne peut pas précéder le début')).toBeTruthy();
   });
 
-  it('shows the API’s overlap as it names it', async () => {
-    serve([atSousse], [409, { message: 'The machine is already assigned to RN1 Réfection RN1 from 2026-04-01 to 2026-04-10' }]);
+  it('words the overlap itself, from the code and its params — never the server’s sentence', async () => {
+    serve([atSousse], [
+      409,
+      {
+        message: 'The machine is already assigned to RN1 Réfection RN1 from 2026-04-01 to 2026-04-10',
+        errors: [{ field: 'startDate', code: 'equipment.errors.alreadyAssigned', message: 'x', params: { worksite: 'RN1 Réfection RN1', from: '2026-04-01', to: '2026-04-10' } }],
+      },
+    ]);
     open();
     await screen.findByText('RN1 · Réfection RN1');
 
@@ -227,7 +233,26 @@ describe('AssignmentsDrawer, booking', () => {
     change('Au (inclus)', '2026-04-15');
     fireEvent.click(screen.getByRole('button', { name: 'Affecter' }));
 
-    expect(await screen.findByText(/already assigned to RN1/)).toBeTruthy();
+    const alert = await screen.findByText(/Cet engin est déjà affecté à/);
+    // The name and each date isolated, so they keep their place in an Arabic sentence.
+    expect(alert.textContent!.replace(/\s/g, ' ')).toBe(
+      'Cet engin est déjà affecté à \u2068RN1 Réfection RN1\u2069 du \u20681 avr. 2026\u2069 au \u206810 avr. 2026\u2069. Choisissez d’autres jours ou déplacez cette affectation.',
+    );
+    expect(screen.queryByText(/already assigned/)).toBeNull();
+  });
+
+  it('says when, without where, for a worksite the company no longer has', async () => {
+    serve([atSousse], [
+      409,
+      { message: 'x', errors: [{ field: 'startDate', code: 'equipment.errors.alreadyAssigned', message: 'x', params: { worksite: null, from: '2026-04-01', to: '2026-04-10' } }] },
+    ]);
+    open();
+    await screen.findByText('RN1 · Réfection RN1');
+    change('Chantier', 'ws-2');
+    change('Du', '2026-04-05');
+    change('Au (inclus)', '2026-04-15');
+    fireEvent.click(screen.getByRole('button', { name: 'Affecter' }));
+    expect(await screen.findByText(/déjà affecté à un autre chantier du/)).toBeTruthy();
   });
 
   it('puts an unknown worksite under the picker, and anything else in a general alert', async () => {

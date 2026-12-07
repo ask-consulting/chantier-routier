@@ -56,3 +56,6 @@ export function findType(
   }
   return undefined;
 }
+
+/** A name or a date in a sentence: isolated, so it keeps its place in an Arabic one. */
+export const isolate = (text: string) => `\u2068${text}\u2069`;
