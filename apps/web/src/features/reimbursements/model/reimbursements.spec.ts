@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from 'next-intl';
+import { EXPENSE_REASON_MAX } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import fr from '../../../../messages/fr.json';
 import ar from '../../../../messages/ar.json';
@@ -21,11 +22,19 @@ describe('the refusals of a paying back (REIMBURSEMENT_ERRORS)', () => {
     expect(cancelRefusal(refused(400, 'reason', 'form.errors.reason.isNotEmpty'))).toBe('reason');
   });
 
+  it('says the reason’s bound from the contract, never written in the message', () => {
+    for (const messages of [fr, ar]) {
+      const t = createTranslator({ locale: 'fr', messages, namespace: 'reimbursements.errors' });
+      expect(t('reason', { max: EXPENSE_REASON_MAX })).toContain(String(EXPENSE_REASON_MAX));
+      expect(messages.reimbursements.errors.reason).not.toMatch(/500/);
+    }
+  });
+
   it('has every message in French and in Arabic', () => {
     for (const messages of [fr, ar]) {
       const t = createTranslator({ locale: 'fr', messages, namespace: 'reimbursements.errors' });
       for (const key of ['overOwed', 'monthClosed', 'notAWorker', 'paidOnInFuture', 'amount', 'paidOn', 'clientIdTaken', 'gone', 'failed', 'alreadyCancelled', 'reason'] as const) {
-        expect(t(key)).not.toMatch(/^reimbursements\./);
+        expect(t(key, { max: 500 })).not.toMatch(/^reimbursements\./);
       }
     }
   });

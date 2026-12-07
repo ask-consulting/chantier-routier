@@ -2078,7 +2078,7 @@
       "gone": "Cette personne n’a plus rien à rembourser ici : la liste a été relue.",
       "failed": "Le remboursement n’a pas pu être enregistré. Réessayez.",
       "alreadyCancelled": "Ce remboursement est déjà annulé : la liste a été relue.",
-      "reason": "Un motif de 1 à 500 caractères."
+      "reason": "Un motif de 1 à {max} caractères."
     }
   }
 }

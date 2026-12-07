@@ -43,7 +43,7 @@ export function CancelDialog({ reimbursement, onClose }: { reimbursement: IReimb
       <div className="flex flex-col gap-stack">
         <p className="text-sm text-fg-muted">{t('cancelHint')}</p>
         <Field label={t('reason')} required maxLength={EXPENSE_REASON_MAX} value={reason} onChange={(event) => setReason(event.target.value)} />
-        {refusal && <Alert tone="danger">{t(`errors.${refusal}`)}</Alert>}
+        {refusal && <Alert tone="danger">{t(`errors.${refusal}`, { max: EXPENSE_REASON_MAX })}</Alert>}
       </div>
     </Dialog>
   );
