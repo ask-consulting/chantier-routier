@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllows, IAttendanceDay, IWorkerAttendanceMonth, Permission } from '@chantia/shared';
+import { grantAllows, grantAllowsCompanyWide, IAttendanceDay, IWorkerAttendanceMonth, Permission } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
@@ -115,7 +115,7 @@ export class WorkerAttendanceController {
     summary: 'A worker’s days on the worksite over one month, and what they come to',
     description:
       '`month` is `YYYY-MM`, the current month on the site’s clock when left out. `pay` is absent without ' +
-      '`budget:read` on the worksite, and always for an outside party.',
+      '`payroll:read` on the whole company, and always for an outside party.',
   })
   @ApiQuery({ name: 'month', required: false, example: '2026-12' })
   @ApiResponse({ status: 400, description: 'Not a month, or outside 2000-2100' })
@@ -127,7 +127,8 @@ export class WorkerAttendanceController {
     @Param('workerId', UuidPipe) workerId: string,
     @Query('month', ParseMonthPipe) month: string,
   ): Promise<IWorkerAttendanceMonth> {
-    const withPay = !external && grantAllows(user.grant, Permission.BUDGET_READ, worksiteId);
+    // The pay is the pay's (docs/21): company-wide `payroll:read`, never a worksite's budget right.
+    const withPay = !external && grantAllowsCompanyWide(user.grant, Permission.PAYROLL_READ);
     return this.queryBus.execute<GetWorkerAttendanceMonthQuery, IWorkerAttendanceMonth>(
       new GetWorkerAttendanceMonthQuery({ id: user.id, grant: user.grant }, worksiteId, workerId, month, withPay),
     );

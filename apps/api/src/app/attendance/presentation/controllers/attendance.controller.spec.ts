@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserRole, baseGrant, monthOf } from '@chantia/shared';
+import { Permission, UserRole, baseGrant, monthOf } from '@chantia/shared';
 import type { AuthenticatedUser } from '@shared/auth';
 import {
   GetAttendanceDayQuery,
@@ -105,11 +105,21 @@ describe('the route of a worker’s month', () => {
     return (query.mock.calls[0]?.[0] as GetWorkerAttendanceMonthQuery).withPay;
   };
 
-  it('asks for the amounts only for who sees pay on that worksite, and never for an outside party', async () => {
-    expect(await withPay(caller(UserRole.SITE_MANAGER))).toBe(true);
-    expect(await withPay(caller(UserRole.ADMIN))).toBe(true);
+  const holding = (permissions: Permission[], allWorksites: boolean): AuthenticatedUser => ({
+    ...caller(UserRole.WORKER),
+    grant: { accesses: [{ permissions, allWorksites, worksiteIds: allWorksites ? [] : ['ws'] }] },
+  });
+
+  it('asks for the amounts only for who reads the pay of the whole company, and never for an outside party', async () => {
+    expect(await withPay(holding([Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.PAYROLL_READ], true))).toBe(true);
+    expect(await withPay({ ...caller(UserRole.ADMIN), grant: baseGrant(UserRole.ADMIN, 'all') })).toBe(true);
+    // The worksite's budget is not the pay: a site manager sees no amount here any more.
+    expect(await withPay(caller(UserRole.SITE_MANAGER))).toBe(false);
+    expect(await withPay(holding([Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.BUDGET_READ], true))).toBe(false);
+    // The pay's right on a list of worksites is not the company's.
+    expect(await withPay(holding([Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.PAYROLL_READ], false))).toBe(false);
     expect(await withPay(caller(UserRole.FOREMAN))).toBe(false);
-    expect(await withPay(caller(UserRole.SITE_MANAGER, true))).toBe(false);
+    expect(await withPay({ ...holding([Permission.PAYROLL_READ], true), external: true })).toBe(false);
   });
 });
 

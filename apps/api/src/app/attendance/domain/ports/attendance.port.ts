@@ -61,6 +61,8 @@ export interface WorksiteWorker {
   workerId: string;
   workerName: string;
   qualification: string | null;
+  /** The first day known on this worksite, `YYYY-MM-DD`: put on it or on one of its tasks, or first pointed there. `null`: none. */
+  onWorksiteFrom: string | null;
 }
 
 /** One day of a worker on a worksite, with the rate frozen on it. */

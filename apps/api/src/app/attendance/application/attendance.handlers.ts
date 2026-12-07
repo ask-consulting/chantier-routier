@@ -11,6 +11,7 @@ import {
   isoDay,
   IWorkerAttendanceMonth,
   monthBounds,
+  extraHoursOf,
   monthPay,
   rateOn,
   grantAllows,
@@ -99,7 +100,7 @@ export class GetWorkerAttendanceMonthHandler implements IQueryHandler<GetWorkerA
       ...worker,
       worksiteId,
       month,
-      days: rows.map(({ date, present, task, validated }) => ({ date, present, task, validated })),
+      days: rows.map(({ date, present, task, validated, hours }) => ({ date, present, task, validated, hours: present ? hours : 0, extraHours: present ? extraHoursOf(hours) : 0 })),
       ...(withPay ? { pay: monthPay(rows) } : {}),
     };
   }

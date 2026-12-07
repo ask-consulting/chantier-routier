@@ -38,6 +38,14 @@ export interface MonthDays {
 }
 
 /**
+ * The hours of one date past the normal day: the one rule of extra hours, for
+ * the month's pay and for the calendar of a worker's month alike (docs/21).
+ */
+export function extraHoursOf(hours: number, normalDayHours: number = HOURS_PER_DAY): number {
+  return Math.max(0, hours - normalDayHours);
+}
+
+/**
  * The month of one worker, all worksites together. Several lines on one date
  * (two tasks, two worksites) make one day present; their hours add up before
  * the normal day is taken off.
@@ -53,7 +61,7 @@ export function monthDays(days: readonly PayrollDay[], normalDayHours: number = 
   }
   let extraHours = 0;
   for (const hours of hoursByDate.values()) {
-    extraHours += Math.max(0, hours - normalDayHours);
+    extraHours += extraHoursOf(hours, normalDayHours);
   }
   return {
     presentDays: hoursByDate.size,

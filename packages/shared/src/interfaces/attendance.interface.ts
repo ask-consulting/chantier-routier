@@ -86,6 +86,15 @@ export interface IWorkerAttendanceDay {
   task: IAttendanceTask | null;
   /** Whether the day is validated: from then on, only the office corrects it. */
   validated: boolean;
+  /** Hours worked that day on this worksite; 0 when absent. Optional for the previous API. */
+  hours?: number;
+  /**
+   * Hours past the normal day, by `extraHoursOf` — the pay's own rule, never
+   * computed by a client. On this worksite's line: the pay adds up a date's
+   * lines on every worksite before taking the normal day off. Counted whether
+   * validated or not; paid only once validated.
+   */
+  extraHours?: number;
 }
 
 /** A worker's month on one worksite: the days recorded, and — to those who see pay — what they come to. */
@@ -94,13 +103,21 @@ export interface IWorkerAttendanceMonth {
   workerName: string;
   qualification: string | null;
   worksiteId: string;
+  /**
+   * The worker's first day known on this worksite, `YYYY-MM-DD`: the earliest
+   * of the day they were put on it or on one of its tasks and their first day
+   * pointed there. `null` when none is known. A day before it is no day
+   * missed. Optional for the previous API.
+   */
+  onWorksiteFrom?: string | null;
   /** `YYYY-MM`. */
   month: string;
   /** The days recorded on this worksite that month, in order. */
   days: IWorkerAttendanceDay[];
   /**
    * In the smallest unit, at the rates frozen on the days. Absent without
-   * `budget:read` on the worksite, and always for an outside party.
+   * `payroll:read` on the whole company (docs/21), and always for an outside
+   * party: `budget:read` alone no longer shows it.
    */
   pay?: {
     total: number;
