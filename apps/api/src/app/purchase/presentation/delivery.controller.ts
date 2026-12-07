@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -6,7 +6,7 @@ import { IDelivery, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import type { RecordedDeliveryResult } from '../application/delivery.handlers';
 import { GetDeliveriesQuery, GetDeliveryNoteQuery, RecordDeliveryCommand } from '../application/delivery.messages';
-import { RecordDeliveryDto } from './delivery.dto';
+import { DeliveriesQueryDto, RecordDeliveryDto } from './delivery.dto';
 import { UuidPipe } from '@shared/validation/uuid';
 
 /** What arrives on a worksite against its orders. Quantities only: no money here. */
@@ -21,10 +21,14 @@ export class DeliveryController {
 
   @Get('worksites/:worksiteId/deliveries')
   @RequirePermissions(Permission.PURCHASE_READ)
-  @ApiOperation({ summary: 'The deliveries of a worksite, latest first' })
+  @ApiOperation({
+    summary: 'The deliveries of a worksite, latest first',
+    description: 'With `purchaseOrderId`, that order’s only — an order of another worksite gives an empty list.',
+  })
+  @ApiResponse({ status: 400, description: '`purchaseOrderId` is not a UUID' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  list(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IDelivery[]> {
-    return this.queryBus.execute(new GetDeliveriesQuery(worksiteId));
+  list(@Param('worksiteId', UuidPipe) worksiteId: string, @Query() query: DeliveriesQueryDto): Promise<IDelivery[]> {
+    return this.queryBus.execute(new GetDeliveriesQuery(worksiteId, query.purchaseOrderId));
   }
 
   @Get('deliveries/:id/note')

@@ -66,3 +66,11 @@ export class RecordDeliveryDto implements ICreateDelivery {
   @Type(() => DeliveryLineDto)
   lines: DeliveryLineDto[];
 }
+
+/** `GET /worksites/:id/deliveries`: one order's, when named. */
+export class DeliveriesQueryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Only this order’s deliveries.' })
+  @IsOptional()
+  @IsUuid()
+  purchaseOrderId?: string;
+}

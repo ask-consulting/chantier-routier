@@ -74,3 +74,15 @@ describe('DeliveryRepository.record', () => {
     await expect(repo.record(delivery)).rejects.toThrow(Prisma.PrismaClientKnownRequestError);
   });
 });
+
+describe('DeliveryRepository.listForWorksite', () => {
+  const findMany = vi.fn(async (..._args: unknown[]) => [row]);
+  const repo = new DeliveryRepository({ delivery: { findMany } } as unknown as TenantPrismaClient);
+
+  it('reads the worksite’s deliveries, latest first — one order’s only when named, still within the worksite', async () => {
+    expect((await repo.listForWorksite('ws-1')).map((one) => one.id)).toEqual(['d-1']);
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { worksiteId: 'ws-1' }, orderBy: [{ deliveredOn: 'desc' }, { createdAt: 'desc' }] }));
+    await repo.listForWorksite('ws-1', 'po-1');
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { worksiteId: 'ws-1', purchaseOrderId: 'po-1' } }));
+  });
+});
