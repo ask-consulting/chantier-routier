@@ -66,15 +66,22 @@ export interface IPayrollMonth {
   unassignedAdvances: number;
 }
 
-/** One line of a statement: a worker's days on a task of a worksite, at one way and rate. */
+/**
+ * One line of a statement: a worker's days on a task of a worksite, at one way
+ * and rate, validated or not. `amount` is what the days are worth at the frozen
+ * rate; only validated lines enter the gross — the others wait for the foreman.
+ */
 export interface IPayStatementLine {
   worksiteId: string;
   worksiteName: string;
   taskId: string | null;
   taskLabel: string | null;
-  payMode: PayMode;
+  /** Null for a day present recorded with no way of paying: at no rate, counted 0. */
+  payMode: PayMode | null;
   /** Null for days at no rate: counted 0, never an invented one. */
   rate: number | null;
+  /** False: days not validated yet — shown, not paid until they are. */
+  validated: boolean;
   days: number;
   hours: number;
   amount: number;
