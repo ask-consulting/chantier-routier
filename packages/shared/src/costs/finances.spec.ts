@@ -123,7 +123,7 @@ describe('the budget by task', () => {
 describe('the finances by task', () => {
   const task = (id: string, progress: number, children: IWorksiteTask[] = []): IWorksiteTask =>
     ({ id, level: 'task', label: `Tâche ${id}`, isControl: false, plannedStart: null, plannedEnd: null, progress, children }) as unknown as IWorksiteTask;
-  const tree = [{ ...task('lot', 0, [task('a', 50), task('b', 0)]), level: 'lot' } as IWorksiteTask];
+  const tree = [{ ...task('lot', 0, [task('a', 50), task('b', 0)]), level: 'lot' } as unknown as IWorksiteTask];
   const posts = (over: Partial<Record<CostPost, number | null>>) => ({ labor: null, materials: null, equipment: null, subcontracting: null, other: null, ...over });
   const rows = taskFinances({
     ...inputs({
