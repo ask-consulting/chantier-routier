@@ -1787,6 +1787,7 @@
     "alerts": {
       "late": "تأخير",
       "controlMissing": "مراقبة ناقصة",
+      "controlRefused": "مراقبة مرفوضة",
       "overconsumption": "استهلاك زايد",
       "overrun": "تجاوز",
       "drift": "المصروف أسرع من التقدّم",

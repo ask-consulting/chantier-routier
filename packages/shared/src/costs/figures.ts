@@ -5,7 +5,7 @@ import type { Translations } from '../interfaces/equipment.interface';
 import type { IWorksiteTask } from '../interfaces/worksite-plan.interface';
 import { rollUpSchedule } from '../planning/schedule';
 import { rollUpProgress, summarizePlan } from '../planning/summary';
-import { FRAGILE_PROGRESS, isControlMissing, isLate, overconsumption, taskForecast } from './cost-rules';
+import { FRAGILE_PROGRESS, isControlMissing, isControlRefused, isLate, overconsumption, taskForecast } from './cost-rules';
 
 /**
  * The figures of a worksite (docs/20), assembled from what the API reads —
@@ -53,7 +53,10 @@ export function planFigures(tree: readonly IWorksiteTask[], today: string): IPla
         if (isLate({ plannedEnd: line.plannedEnd, forecastEnd, progress: line.progress }, today)) {
           alerts.push({ kind: FigureAlertKind.LATE, taskId: line.id, materialId: null, label: line.label });
         }
-        if (isControlMissing(line, today)) {
+        // The latest check holds: refused, it is said as such — not as a control still to make.
+        if (isControlRefused(line)) {
+          alerts.push({ kind: FigureAlertKind.CONTROL_REFUSED, taskId: line.id, materialId: null, label: line.label });
+        } else if (isControlMissing(line, today)) {
           alerts.push({ kind: FigureAlertKind.CONTROL_MISSING, taskId: line.id, materialId: null, label: line.label });
         }
       }
