@@ -13,13 +13,15 @@ import { useRateHistory, useWorker } from '../api/team.queries';
 /**
  * A worker's file, as a profile: the face, the trade, the rate — and the
  * history of every rate they have had, on their file, a worksite or a task,
- * with the day each started and why. Rates are money: the history is shown
- * to whoever may read budgets, and to nobody else.
+ * with the day each started and why. Rates are pay: the rate and its history
+ * are shown to whoever may read the pay (`payroll:read`), and to nobody else.
  */
 export function MemberPage({ memberId }: { memberId: string }) {
   const t = useTranslations('member');
   const locale = useLocale() as Locale;
-  const seesMoney = usePermission(Permission.BUDGET_READ);
+  // A worker's rates span every worksite they were on: that is the pay, a company permission —
+  // never `budget:read` on some worksite, which would show rates paid elsewhere (docs/21).
+  const seesMoney = usePermission(Permission.PAYROLL_READ);
   const worker = useWorker(memberId);
   const history = useRateHistory(memberId, seesMoney);
 

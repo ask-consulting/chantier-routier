@@ -965,7 +965,7 @@
     "inactive": "Inactif",
     "hourlyRate": "{rate} de l'heure",
     "historyTitle": "Historique des tarifs",
-    "historyHidden": "Les tarifs sont réservés à qui consulte les budgets.",
+    "historyHidden": "Les tarifs sont réservés à qui voit la paie.",
     "historyEmpty": "Aucun tarif enregistré.",
     "from": "à partir du {date}",
     "started": "Début :",
