@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
   IWorksitePlan,
@@ -178,8 +178,16 @@ export class DeleteWorksiteTaskHandler implements ICommandHandler<DeleteWorksite
     private readonly repository: WorksitePlanRepositoryPort,
   ) {}
 
-  async execute({ id }: DeleteWorksiteTaskCommand): Promise<void> {
-    const outcome = await this.repository.deleteLine(id);
+  private readonly logger = new Logger(DeleteWorksiteTaskHandler.name);
+
+  async execute({ id, by }: DeleteWorksiteTaskCommand): Promise<void> {
+    const deleted = await this.repository.deleteLine(id);
+    const outcome = deleted.kind;
+    if (outcome === 'deleted') {
+      // What cannot be undone leaves a trace: who, which line, how much went with it — ids only, never a label.
+      this.logger.log({ event: 'worksiteTask.deleted', taskId: id, worksiteId: deleted.worksiteId, linesBelow: deleted.linesBelow, by });
+      return;
+    }
     if (outcome === 'unknown') {
       // Deleted meanwhile, or never the caller's: as unknown.
       throw new ResourceNotFoundException('WorksiteTask', id);

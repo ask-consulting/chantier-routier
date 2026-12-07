@@ -278,6 +278,13 @@ describe('editing a planning by hand, through HTTP', () => {
         const share = await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId: id, contractItemId: item.id, plannedQuantity: 10 } });
         return h.base.quantityEntry.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, taskContractItemId: share.id, doneOn: new Date('2026-11-02T00:00:00Z'), quantity: 1, enteredById: randomUUID() } });
       }],
+      // A day moved off the line since: only its history still names it, with no key to keep it.
+      ['a day moved away', async (id) => {
+        const moved = await h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: null, date: new Date('2026-11-03T00:00:00Z'), hoursWorked: 8, present: true } });
+        return h.base.timesheetCorrection.create({
+          data: { organizationId: c.organizationId, timesheetId: moved.id, correctedById: randomUUID(), correctedByLabel: 'x', previousPresent: true, previousHours: 8, previousTaskId: id, present: true, hours: 8, taskId: null, reason: 'mauvaise ligne' },
+        });
+      }],
     ];
     for (const [what, fact] of facts) {
       const phase = await added(c.manager, c.first.id, { label: `P ${what}` });

@@ -31,7 +31,11 @@ export class AddWorksiteTaskCommand {
 }
 
 export class DeleteWorksiteTaskCommand {
-  constructor(public readonly id: string) {}
+  constructor(
+    public readonly id: string,
+    /** Who deletes it: named in the trace. */
+    public readonly by: string,
+  ) {}
 }
 
 export class UpdateWorksiteTaskCommand {

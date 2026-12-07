@@ -38,6 +38,9 @@ export interface WorksitePeriod {
 }
 
 /** No tenant in any signature: the Prisma layer scopes these to the caller. */
+/** A line deleted, and what went with it — for the trace; or why not. */
+export type DeletedLine = { kind: 'deleted'; worksiteId: string; linesBelow: number } | { kind: 'unknown' | 'completed' | 'records' };
+
 export interface WorksitePlanRepositoryPort {
   /** `null` when the worksite does not exist for the caller. */
   findPeriod(worksiteId: string): Promise<WorksitePeriod | null>;
@@ -60,7 +63,7 @@ export interface WorksitePlanRepositoryPort {
    * Deletes a line and its subtree, with what only describes them — unless a
    * fact is recorded on one (`records`), under the worksite's lock.
    */
-  deleteLine(id: string): Promise<'deleted' | 'unknown' | 'completed' | 'records'>;
+  deleteLine(id: string): Promise<DeletedLine>;
   /**
    * Writes an entered progress, unless the line is linked to contract items —
    * checked in the same statement: `false` then, its progress being its

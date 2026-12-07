@@ -43,6 +43,7 @@ export const fr = {
     all: 'Tout le planning',
     starts: 'commence le {day}',
     ends: 'finit le {day}',
+    both: 'commence le {start}, finit le {end}',
     dates: 'du {start} au {end}',
     noDates: 'sans dates',
     in: 'dans {path}',
