@@ -1,6 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import type { IUser } from '@chantia/shared';
 import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
@@ -16,6 +18,8 @@ interface SessionContextValue {
   /** False only while the first refresh is in flight, on page load. */
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  /** « Essayer la démo »: a session on the demonstration's account, for a browser with none. */
+  enterDemo: () => Promise<void>;
   /** `code`: the one sent to the invited address (#126). */
   acceptInvitation: (token: string, code: string, password: string, name: { firstName: string; lastName: string }) => Promise<void>;
   /** With the password the person already has: the invitation's address is sent back. */
@@ -75,6 +79,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   /** A switch of company under way: no password change starts meanwhile. */
   const switching = useRef(false);
 
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  /**
+   * Counts the sessions opened here (sign-in, invitation, demonstration). A
+   * renewal that started before one of them must not undo it when it answers.
+   */
+  const opened = useRef(0);
+
   const apply = useCallback((session: SessionResponse | null) => {
     setAccessToken(session?.accessToken ?? null, session?.expiresIn);
     setCurrency(session?.currency);
@@ -85,16 +97,19 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (inFlight.current) {
       return inFlight.current;
     }
+    const before = opened.current;
     inFlight.current = authApi
       .refreshSession()
       .then((session) => {
-        apply(session);
+        if (opened.current === before) {
+          apply(session);
+        }
         return session.accessToken;
       })
       .catch(() => {
         // Leaving: the session ended at the API on purpose — kept here until
-        // the sign-out, which says why.
-        if (leaving.current === null) {
+        // the sign-out, which says why. A session opened meanwhile stays.
+        if (leaving.current === null && opened.current === before) {
           apply(null);
         }
         return null;
@@ -119,30 +134,48 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
 
+  /**
+   * A session just opened: its access token is already here, in memory. The
+   * first page is reached without a reload, so it is not renewed at once — one
+   * call fewer when a session starts. `refresh()` re-renders the server's part
+   * with the language cookie the sign-in may have set.
+   */
+  const enter = useCallback(
+    (session: SessionResponse) => {
+      opened.current += 1;
+      // Nothing read under another session stays: the cache starts empty
+      // before the new one is in place.
+      queryClient.clear();
+      apply(session);
+      router.replace('/');
+      router.refresh();
+    },
+    [apply, router, queryClient],
+  );
+
   const signIn = useCallback(
     async (email: string, password: string) => {
-      apply(await authApi.signIn(email, password));
-      // The server also set the language cookie from the profile; a reload is
-      // what makes the next render pick it up.
-      window.location.assign('/');
+      enter(await authApi.signIn(email, password));
     },
-    [apply],
+    [enter],
   );
+
+  const enterDemo = useCallback(async () => {
+    enter(await authApi.enterDemo());
+  }, [enter]);
 
   const acceptInvitation = useCallback(
     async (token: string, code: string, password: string, name: { firstName: string; lastName: string }) => {
-      apply(await authApi.acceptInvitation(token, code, password, name));
-      window.location.assign('/');
+      enter(await authApi.acceptInvitation(token, code, password, name));
     },
-    [apply],
+    [enter],
   );
 
   const acceptInvitationWithExistingAccount = useCallback(
     async (token: string, code: string, email: string, password: string) => {
-      apply(await authApi.acceptInvitationWithExistingAccount(token, code, email, password));
-      window.location.assign('/');
+      enter(await authApi.acceptInvitationWithExistingAccount(token, code, email, password));
     },
-    [apply],
+    [enter],
   );
 
   /** Aborted when this session ends here, then renewed for the next. */
@@ -180,11 +213,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         switching.current = false;
         throw error;
       }
+      queryClient.clear();
       apply(session);
-      // A full load: nothing of the other company's data stays in memory.
+      // A full load as well: nothing of the other company's data stays in memory.
       window.location.assign('/');
     },
-    [apply, refresh],
+    [apply, refresh, queryClient],
   );
 
   const leave = useCallback((): number | null => {
@@ -213,12 +247,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // The way out first, then the session forgotten: the guard of the page
     // must not send to /login without what the sign-in screen is to say.
     window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');
+    queryClient.clear();
     apply(null);
-  }, [apply]);
+  }, [apply, queryClient]);
 
   return (
     <SessionContext.Provider
-      value={{ user, loading, signIn, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, sessionSignal, leave, stay }}
+      value={{ user, loading, signIn, enterDemo, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, sessionSignal, leave, stay }}
     >
       {children}
     </SessionContext.Provider>
