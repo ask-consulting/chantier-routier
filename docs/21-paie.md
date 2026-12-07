@@ -128,6 +128,7 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
 - `GET /workers/:id/rate-history` passe sous `payroll:read`. L'historique couvre tous les chantiers ; un chantier que l'appelant ne voit pas reste nommé par son seul identifiant.
 - Fixer un taux (`hourlyRate` à la création ou en `PATCH`) demande `payroll:manage`. Sans ce droit : 403 `form.errors.rateNeedsPayroll`.
 - Le taux de la fiche proposé par défaut à l'affectation d'une tâche ou d'un chantier ne revient qu'à qui a `payroll:read`. Les autres donnent un taux, sous `budget:read` sur ce chantier, ou on le leur demande.
+- Une fois copié sur une ligne d'équipe (tâche ou chantier), ce taux devient le taux de ce chantier : il est lisible sous `budget:read` de ce chantier, et c'est voulu. La paie protège le taux de la fiche et l'historique tous chantiers, pas le coût d'un chantier.
 
 **Le mois de paie** :
 
@@ -137,6 +138,10 @@ Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.t
   - 409 `payroll.errors.notReady` tant qu'il reste des jours non validés ou sans taux ;
   - 409 `payroll.errors.alreadyClosed` si le mois est déjà clos.
 - Un mois mal formé ou pas encore commencé : 400 `payroll.errors.invalidMonth`.
+- Le montant se calcule toujours sur le taux **figé sur la journée** (`timesheets.rate`), jamais sur celui de la fiche. Le mois est celui de l'horloge du chantier (Africa/Tunis).
+- `payroll:read` montre le **nom de tous les chantiers et de toutes les tâches** du relevé, même ceux que l'appelant ne voit pas autrement (décision du tech lead) : c'est un privilège de toute l'entreprise, et payer quelqu'un demande de savoir où il a travaillé. L'historique des taux, qui ne nomme un chantier invisible que par son identifiant, pourra s'aligner plus tard.
+- Une ligne du relevé porte `validated` : les jours non validés y figurent avec leur montant, mais n'entrent pas dans le brut. Un jour présent sans mode de paie a `payMode: null` et un taux nul ; il compte 0.
+- **Première étape (lecture seule)** : forfaits, avances et remboursements d'un ouvrier, report et régularisations valent 0, et `closedAt` vaut `null`, tant que les étapes suivantes ne les apportent pas (date de validation d'une tâche, ouvrier sur une avance, mois clos). Chaque tâche au forfait pointée dans le mois compte dans `pendingLumpSumTasks`.
 - Les calculs et la table `payroll_months` arrivent avec l'API du mois.
 
 ## Questions ouvertes (décisions provisoires)
