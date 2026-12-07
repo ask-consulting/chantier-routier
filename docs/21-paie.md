@@ -203,6 +203,115 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 
 **Découpage.** Ce contrat d'abord, puis E1 (la table `expense_reimbursements`, sa migration, les soldes, le remboursement et l'annulation), puis E2 (la paie, le relevé, le filet de D2). La migration de E1 vient après celle des clés composites. La sécurité relit E1 et E2.
 
+## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026, à valider par le PO avant tout code)
+
+Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour ou **au mois**. Pour un salarié au mois, ce qui compte n'est pas un prorata des jours pointés. Ce sont les **congés payés ou sans solde** et les **absences non justifiées**. Le montant calculé n'est qu'une **base** : le comptable **valide** chaque ligne du mois, en la corrigeant au besoin.
+
+### Ce qui existe déjà, et ce que la note garde
+
+- **L'heure et le jour existent déjà**, par ouvrier et par affectation : `worksite_workers.pay_mode` et `task_workers.pay_mode` valent `hour`, `day` ou `task`. Les taux ont un historique (`worker_rate_changes`) et le mode et le taux sont **figés sur chaque jour pointé** (`timesheets.pay_mode`, `rate`).
+- **Au jour, rien ne change.** `dayCost` paie le taux journalier **au prorata des heures** sur 8 (`HOURS_PER_DAY`) : une journée de 4 h vaut la moitié. **Confirmé par le PO** : c'est le calcul de base, et la validation permet de le corriger.
+- `workers.hourly_rate` n'est que le taux proposé par défaut sur la fiche. Le taux payé est celui de l'affectation. La note le remplace par une base et un montant (ci-dessous).
+
+### Ce qui s'ajoute
+
+1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
+   - `workers.pay_basis` (`hour` | `day` | `month`) et `workers.rate`, qui remplacent `hourly_rate` ;
+   - pour `month`, `rate` est le **salaire mensuel**, et ses changements vont dans `worker_rate_changes` avec la portée de la fiche, déjà prévue (`RateChangeScope`) ;
+   - une affectation d'un salarié au mois prend `pay_mode = month` et le salaire de la fiche ; elle ne peut pas porter un autre mode ;
+   - un salarié au mois n'est **jamais payé à la tâche** : le forfait ne s'applique pas à lui ;
+   - un autre mode demandé pour un salarié au mois (heure, jour, tâche), sur une affectation au chantier ou à une tâche : 400 `payroll.errors.monthlyWorkerMode`, champ `payMode`.
+2. **L'absence typée, à la journée ou à la demi-journée, posée sur le pointage** :
+   - `timesheets.absence`, un enum `absence_kind` (`paid_leave`, `unpaid_leave`, `unjustified`), nullable ;
+   - `timesheets.absence_part`, un enum `absence_part` (`full`, `half`), présent si et seulement si `absence` l'est ;
+   - CHECK : `absence IS NULL OR absence_part = 'half' OR present = false`. Une demi-journée d'absence peut accompagner une demi-journée pointée présente ; une journée entière, non.
+   - Elle se saisit **là où l'on pointe déjà « absent »**, sur le web et le mobile : un choix de plus sous « Absent » (« Congé payé », « Congé sans solde », « Absence non justifiée »), puis « Journée » ou « Demi-journée ». Il n'y a ni table ni écran de congés à part : le pointage reste la seule vérité du jour.
+3. **Un réglage d'entreprise, `salaryChangeRule`**, dans Paramétrage, rubrique Paie, sous `payroll:manage` :
+   - `prorata` (par défaut) : l'ancien salaire jusqu'à la veille du changement, le nouveau à partir de sa date, sur la base de 26 jours ;
+   - `wholeMonth` : le nouveau salaire sur tout le mois où il prend effet.
+   - Le réglage en vigueur est **figé avec le mois** à sa clôture.
+4. **La validation par le comptable**, obligatoire (ci-dessous), avec un nouveau droit **`payroll:validate`**.
+
+### Le calcul du mois
+
+- **À l'heure** : inchangé (heures × taux).
+- **Au jour** : inchangé (taux × heures / 8, jour par jour).
+- **Au mois** : salaire − retenues, avec **retenue = salaire × min(jours retenus, 26) / 26**, arrondie au millime.
+  - Un **jour retenu** vaut 1 pour une date du mois où l'ouvrier a une absence `unpaid_leave` ou `unjustified` sur la journée entière et n'est présent nulle part (un ouvrier peut avoir une ligne par chantier). Il vaut **0,5** pour une telle absence sur une demi-journée.
+  - Un **congé payé** ne retire rien. Un **jour férié** ne retire rien. Un **jour sans aucune ligne de pointage** ne retire rien : le salaire est dû en entier sauf absence posée.
+  - Une **absence sans type** ne retire rien. Elle est comptée et montrée sur la paie du mois (« N absences à qualifier »), comme les jours non validés : on ne retient jamais sans le dire, et le comptable tranche en validant la ligne.
+  - Le diviseur **26** est fixe, quel que soit le mois : c'est la pratique tunisienne des 26 jours ouvrables. À faire confirmer par l'expert-comptable.
+  - **Un salaire changé en cours de mois**, selon `salaryChangeRule` :
+    - `prorata` : salaire du mois = ancien × j / 26 + nouveau × (26 − j) / 26, où j est le nombre de jours ouvrables (lundi à samedi) du mois avant la date du changement, plafonné à 26 ;
+    - `wholeMonth` : le nouveau salaire.
+    - Dans les deux cas, une retenue se calcule sur le salaire en vigueur **le jour de l'absence**.
+- **Les heures supplémentaires valent pour tous les modes**, avec les mêmes majorations qu'à l'heure. Le taux horaire de référence est le taux journalier / 8 au jour, et le salaire mensuel / (26 × 8) au mois. Le comptable confirmera.
+
+### La validation de la paie par le comptable
+
+- Chaque **ligne de paie du mois** (une personne, un mois) a un état : **proposée**, puis **validée**.
+- **Valider** (`payroll:validate`) enregistre le **montant retenu** : soit le montant calculé tel quel, soit un montant corrigé, avec un **motif obligatoire**. La correction fait partie de la validation : il n'y a pas de second mécanisme. La trace garde qui a validé, quand, le montant calculé, le montant retenu et le motif.
+- **Le corps de la validation**, `POST /payroll/:month/lines/:workerId/validate` : `{ computedAmount, retainedAmount, reason? }`.
+  - `computedAmount` est le montant calculé **que le comptable a vu**. L'API le recalcule sous le verrou du mois ; s'il a changé entre-temps (un jour validé, un taux corrigé), elle répond 409 `payroll.errors.computedChanged`, champ `computedAmount`, avec `params: { computed }`, le nouveau montant. Rien n'est écrit, et l'écran relit la ligne (relecture du front).
+  - `retainedAmount` différent de `computedAmount` sans motif : 400 `payroll.errors.reasonRequired`, champ `reason`. Un motif plus long que 500 caractères : 400 `payroll.errors.reasonTooLong`, avec `params: { max: 500 }`.
+  - Un mois clos : 409 `payroll.errors.monthClosed` (existant).
+- **Si le calcul change après la validation** (un pointage corrigé, un taux modifié), la ligne **revient à « proposée »**. La correction reste proposée en suggestion, et l'écart entre l'ancien et le nouveau calcul est affiché.
+- **La clôture du mois est refusée** tant qu'une ligne reste proposée : 409 `payroll.errors.linesToValidate`, champ `month`, avec `params: { workers: { workerId, workerName }[] }`, dans l'ordre des noms.
+- **Les régularisations de D2** portent sur le **montant retenu** des mois clos, plus sur le montant calculé.
+- **La migration** donne `payroll:validate` aux profils existants qui ont `payroll:manage`, pour ne bloquer aucune clôture le jour du déploiement. Le profil comptable et l'admin l'ont par défaut.
+
+### Le coût du chantier (docs/20)
+
+Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26** au chantier où il est pointé : `dayCost` en mode `month`. La différence entre ce que les chantiers portent et le salaire versé (congés payés, jours fériés, jours sans pointage, correction du comptable) n'est imputée à aucun chantier. La paie du mois la montre sur une ligne « non imputé », comme la main-d'œuvre sans tâche. Aucune répartition cachée.
+
+### Ce qui reste figé
+
+- **Un mois clos garde tout** :
+  - la base, le montant calculé, le montant retenu et la trace de la validation ;
+  - le réglage `salaryChangeRule` en vigueur ;
+  - les jours, avec leurs `pay_mode` et `rate` ;
+  - l'**absence d'un jour d'un mois clos**, qui ne se modifie plus. Une correction passe par une régularisation, comme aujourd'hui.
+- **La migration** :
+  - reprend `hourly_rate` en `pay_basis = 'hour'` et `rate = hourly_rate` ;
+  - laisse sans base une fiche qui n'avait pas de taux (`rate` null) ;
+  - ajoute `month` à `pay_mode`, puis `timesheets.absence` et `absence_part`, vides pour tous les jours existants ;
+  - ajoute le réglage `salaryChangeRule` (`prorata`), l'état des lignes de paie et `payroll:validate` ;
+  - **garde `hourly_rate` une version** (relecture du front : le web le lit dans six fichiers). L'API l'écrit en même temps que `rate`, égal à `rate` pour une base `hour` et `null` sinon, et `IWorker.hourlyRate` reste dans le contrat, marqué déprécié. Une migration suivante le supprime, une fois que le web lit `payBasis` et `rate`. On évite ainsi une fusion conjointe contrat et web.
+  - Les mois déjà clos sont considérés comme validés au montant calculé.
+- La migration passe **après celle des consommations**, puisqu'une seule migration est ouverte à la fois.
+
+### Découpage, une fois la note validée
+
+1. **Contrat (shared)**, relu par le front et le mobile :
+   - `PayMode.MONTH`, `AbsenceKind` et `AbsencePart` ;
+   - `payBasis` et `rate` sur `IWorker`, à côté de `hourlyRate` (déprécié, une version) ;
+   - les codes `payroll.errors.monthlyWorkerMode`, `computedChanged`, `reasonRequired`, `reasonTooLong` et `linesToValidate`, avec leurs `params` ;
+   - `SalaryChangeRule` ;
+   - `Permission.PAYROLL_VALIDATE` ;
+   - l'état, le montant retenu et la trace sur la ligne de paie ;
+   - le compteur `untypedAbsences` ;
+   - les règles `monthlyPay`, `dayCost` en mode mois et le taux horaire de référence.
+2. **API** :
+   - la migration, la fiche et l'absence au pointage ;
+   - le réglage ;
+   - la validation (`POST /payroll/:month/lines/:workerId/validate`) ;
+   - le refus de clôture ;
+   - les régularisations sur le montant retenu.
+3. **Web** : la fiche ouvrier, le choix sous « Absent », le réglage, la validation ligne par ligne et la ligne « non imputé ».
+4. **Mobile** : le choix sous « Absent », à la journée ou à la demi-journée.
+
+### Décisions du PO (7 décembre 2026)
+
+Toutes les questions de la première version sont tranchées :
+1. Le jour au prorata des heures sur 8 reste le calcul de base.
+2. Une absence sans type : rien retenu, signalé, et le comptable tranche à la validation.
+3. Un salaire changé en cours de mois : le réglage `salaryChangeRule`, `prorata` par défaut.
+4. Les demi-journées d'absence comptent dès maintenant (0,5 jour).
+5. Les heures supplémentaires valent pour tous les modes.
+6. Le comptable valide chaque ligne, avec une correction motivée au besoin.
+
+Le front relit la note, puis le PO la valide. Aucune ligne de code avant.
+
 ## Questions ouvertes (décisions provisoires)
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.
@@ -254,6 +363,9 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 10. **Un ouvrier sans taux** : ses jours comptent 0 et le mois ne peut pas être clos tant qu'ils restent sans taux. On peut fermer en les excluant explicitement, avec un motif.
 
 ## À faire confirmer par l'expert-comptable (`02` §7, question 4)
+
+- **Salarié au mois** : le diviseur de 26 jours pour une retenue de congé sans solde ou d'absence non justifiée, quel que soit le mois, et la demi-journée comptée 0,5.
+- **Heures supplémentaires de tous les modes** : le taux horaire de référence (taux journalier / 8, salaire mensuel / (26 × 8)) et les mêmes majorations qu'à l'heure.
 
 Rien de cette liste n'est codé avant sa réponse :
 
