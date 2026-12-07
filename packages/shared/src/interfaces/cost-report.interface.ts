@@ -200,7 +200,9 @@ export interface ITaskFinance {
   version: number;
   /**
    * The line was given children after it held a budget of its own: that
-   * budget still counts, and the screen says so — to move it to the children.
+   * budget still counts, and the screen says so — to move it to the children,
+   * then take it off: a `PUT` with every post `null`, at this `version`, the
+   * only one a line with children takes.
    */
   budgetOnParent: boolean;
 }
@@ -231,6 +233,6 @@ export const COST_ERRORS = {
   invalid: 'form.errors.invalid',
   /** 409: the task's budget changed since it was read. */
   budgetChanged: 'costs.errors.budgetChanged',
-  /** 400: a budget is entered on a lowest line only; a line with children is their sum. */
+  /** 400: a budget is entered on a lowest line only; a line with children is their sum — it takes only every post `null`, to take off the one it held before. */
   budgetOnParent: 'costs.errors.budgetOnParent',
 } as const;
