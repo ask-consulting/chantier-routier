@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlanNodeLevel } from '../enums/plan.enums';
-import { rollUpProgress, summarizePlan, type SummaryLine } from './summary';
+import { lateDays, rollUpProgress, summarizePlan, type SummaryLine } from './summary';
 
 const sub = (
   label: string,
@@ -101,3 +101,26 @@ describe('summarizePlan', () => {
     });
   });
 });
+
+describe('lateDays', () => {
+  const line = (plannedEnd: string | null, progress: number) => ({ plannedEnd, progress });
+
+  it('counts the days since a past end on a line not done', () => {
+    expect(lateDays(line('2026-12-01', 40), '2026-12-07')).toBe(6);
+  });
+
+  it('is on time on its last day, and late the day after', () => {
+    expect(lateDays(line('2026-12-07', 40), '2026-12-07')).toBe(0);
+    expect(lateDays(line('2026-12-07', 40), '2026-12-08')).toBe(1);
+  });
+
+  it('is never late without dates, nor once done', () => {
+    expect(lateDays(line(null, 0), '2026-12-07')).toBe(0);
+    expect(lateDays(line('2026-12-01', 100), '2026-12-07')).toBe(0);
+  });
+
+  it('is on time before its end', () => {
+    expect(lateDays(line('2026-12-20', 10), '2026-12-07')).toBe(0);
+  });
+});
+
