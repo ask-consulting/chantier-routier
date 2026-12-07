@@ -280,7 +280,8 @@ export function UsersPage() {
         )}
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="search">
+      {/* Every filter with its label drawn, and lined up on the boxes: as the other lists of Paramètres. */}
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4" role="search">
         <Field
           label={t('searchLabel')}
           type="search"
@@ -290,7 +291,6 @@ export function UsersPage() {
         />
         <Select
           label={t('stateLabel')}
-          labelHidden
           value={filters.state}
           onChange={(event) => filter({ state: event.target.value as AccountState })}
           options={[
@@ -301,7 +301,6 @@ export function UsersPage() {
         />
         <Select
           label={t('profileFilter')}
-          labelHidden
           value={filters.profileId}
           onChange={(event) => filter({ profileId: event.target.value })}
           options={[
@@ -311,7 +310,6 @@ export function UsersPage() {
         />
         <Select
           label={t('worksiteFilter')}
-          labelHidden
           value={filters.worksiteId}
           onChange={(event) => filter({ worksiteId: event.target.value })}
           options={[
