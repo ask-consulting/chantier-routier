@@ -37,4 +37,4 @@ CREATE TRIGGER "tg_worksite_tasks_completed_at"
     BEFORE INSERT OR UPDATE OF "progress", "completed_at" ON "public"."worksite_tasks"
     FOR EACH ROW EXECUTE FUNCTION "public"."worksite_tasks_completed_at"();
 
-CREATE INDEX "ix_worksite_tasks_completed_at" ON "public"."worksite_tasks"("completed_at");
+CREATE INDEX "ix_worksite_tasks_organization_id_completed_at" ON "public"."worksite_tasks"("organization_id", "completed_at");

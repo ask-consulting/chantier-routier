@@ -167,10 +167,12 @@ describe('the month’s pay, through HTTP', () => {
     for (const [line, rate] of [[done, 300_000n], [open, 200_000n], [parent, 900_000n]] as const) {
       await h.base.taskWorker.create({ data: { organizationId: c.organizationId, worksiteTaskId: line.id, workerId: c.worker.id, payMode: 'task', rate } });
     }
-    // The site's month: the trigger dates now, and the pay reads Tunis days.
+    // The site's month: the trigger dates the task done now, so its lump sum falls in this month.
     const month = monthOf(new Date());
+    // Both on the 1st — never a day still to come, whatever day the suite runs — the second on another worksite.
+    const elsewhere = await h.base.worksite.create({ data: { organizationId: c.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'Villa', status: 'in_progress' } });
     await c.day(`${month}-01`, { taskId: done.id, payMode: 'task', rate: 300_000n });
-    await c.day(`${month}-02`, { taskId: open.id, payMode: 'task', rate: 200_000n });
+    await c.day(`${month}-01`, { worksiteId: elsewhere.id, taskId: open.id, payMode: 'task', rate: 200_000n });
     // Done now: the trigger dates them — the parent too, which pays nothing itself.
     await h.base.worksiteTask.updateMany({ where: { id: { in: [done.id, parent.id] } }, data: { progress: 100 } });
 
