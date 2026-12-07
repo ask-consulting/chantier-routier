@@ -219,6 +219,18 @@ describe('editing the planning (docs/22)', () => {
     expect(screen.getByRole('dialog')).toBe(asked);
   });
 
+  it('closes the question on a line already deleted meanwhile, once the planning is read again', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onDelete('/worksite-tasks/sub-1').reply(404, { message: 'x' });
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    const reads = mock.history.get.filter((request) => request.url === PLAN_URL).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Décapage' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
+  });
+
   it('reads the planning again after a rename refused as unknown — a line deleted meanwhile', async () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
     mock.onPatch('/worksite-tasks/task-1').reply(404, { message: 'x' });

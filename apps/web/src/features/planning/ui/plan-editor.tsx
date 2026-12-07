@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { PLAN_LABEL_MAX, PlanNodeLevel, type IWorksiteTask } from '@chantia/shared';
+import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button, ConfirmDialog, Field } from '@/shared/ui';
 import { CalendarIcon, CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
 import { useAddWorksiteTask, useDeleteWorksiteTask, useUpdateWorksiteTask, useWorksitePlan } from '../api/planning.queries';
@@ -306,7 +307,13 @@ export function PlanEditor({
           removing &&
           remove.mutate(removing.id, {
             onSuccess: () => setRemoving(null),
-            onError: (refused) => afterRefusal(refused, plan.refetch, onCompleted),
+            onError: (refused) => {
+              afterRefusal(refused, plan.refetch, onCompleted);
+              // Gone already, deleted meanwhile: what was asked is done — nothing left to ask, once the plan is read again.
+              if (refused instanceof ApiError && refused.status === 404) {
+                setRemoving(null);
+              }
+            },
           })
         }
         onCancel={() => setRemoving(null)}
