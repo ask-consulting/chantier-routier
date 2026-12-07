@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MaterialUnit, Permission, PurchaseOrderStatus, type IPurchaseOrder } from '@chantia/shared';
+import { MaterialUnit, Permission, PurchaseOrderStatus, type IDelivery, type IPurchaseOrder } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders';
@@ -67,6 +67,20 @@ const order: IPurchaseOrder = {
   receiptStatus: 'partial',
 };
 
+const delivery = (over: Partial<IDelivery>): IDelivery => ({
+  id: 'd-1',
+  worksiteId: 'ws-1',
+  purchaseOrderId: 'po-1',
+  orderReference: 'BC-2026-0007',
+  supplierName: 'Carrière Ben Arous',
+  deliveredOn: '2026-12-05',
+  noteNumber: 'BL 4512',
+  hasNotePhoto: true,
+  notes: null,
+  lines: [{ id: 'dl-1', orderLineId: 'l-1', labels: { fr: 'Gravier' }, label: null, unit: MaterialUnit.TONNE, quantity: 5 }],
+  ...over,
+});
+
 let mock: MockAdapter;
 
 beforeEach(() => {
@@ -74,6 +88,7 @@ beforeEach(() => {
   asked = [];
   mock = new MockAdapter(apiClient);
   mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [order]);
+  mock.onGet('/worksites/ws-1/deliveries').reply(200, []);
   mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }], total: 1, page: 1, limit: 1 });
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
@@ -201,5 +216,48 @@ describe('PurchaseOrders', () => {
     fireEvent.click(receive);
 
     expect(await dialog.findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
+  });
+
+  it('shows what came against each order, under its own — note number, quantities', async () => {
+    mock.onGet('/worksites/ws-1/deliveries').reply(200, [
+      delivery({}),
+      delivery({ id: 'd-9', purchaseOrderId: 'po-other', noteNumber: 'BL 9999' }),
+    ]);
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+
+    const section = await screen.findByRole('region', { name: 'Livraisons' });
+    expect(within(section).getByText(/Livré le/)).toBeTruthy();
+    expect(within(section).getByText('BL 4512')).toBeTruthy();
+    expect(within(section).getByText('Gravier : 5 t')).toBeTruthy();
+    // Another order's delivery is not this one's.
+    expect(screen.queryByText('BL 9999')).toBeNull();
+  });
+
+  it('opens the note’s photo by a link asked for on the click — none asked before', async () => {
+    mock.onGet('/worksites/ws-1/deliveries').reply(200, [delivery({})]);
+    mock.onGet('/deliveries/d-1/note').reply(200, { url: 'https://files.test/signed?x=1', expiresAt: '2026-12-05T10:05:00Z' });
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+
+    const button = await screen.findByRole('button', { name: 'Photo du bon' });
+    expect(mock.history.get.some((call) => call.url?.endsWith('/note'))).toBe(false);
+    fireEvent.click(button);
+
+    const link = await screen.findByRole('link', { name: 'Ouvrir la photo du bon' });
+    expect(link.getAttribute('href')).toBe('https://files.test/signed?x=1');
+    expect(link.getAttribute('rel')).toContain('noopener');
+  });
+
+  it('says a note with no photo, or one gone, rather than a link that fails', async () => {
+    mock.onGet('/worksites/ws-1/deliveries').reply(200, [
+      delivery({}),
+      delivery({ id: 'd-2', noteNumber: 'BL 2', hasNotePhoto: false }),
+    ]);
+    mock.onGet('/deliveries/d-1/note').reply(404, { statusCode: 404, message: 'x' });
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+
+    expect(await screen.findByText('Pas de photo du bon')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Photo du bon' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Photo du bon' }));
+    expect(await screen.findByText('Photo du bon introuvable')).toBeTruthy();
   });
 });

@@ -823,7 +823,15 @@
       "deliveredOn": "La date de livraison ne peut pas être après demain.",
       "receivedLine": "Une ligne n’est pas valable : une quantité au-dessus de zéro, trois décimales au plus."
     },
-    "allTheRest": "Tout le reste est arrivé"
+    "allTheRest": "Tout le reste est arrivé",
+    "deliveries": "Livraisons",
+    "deliveredOnDate": "Livré le {date}",
+    "noteNumbered": "bon n°",
+    "noNotePhoto": "Pas de photo du bon",
+    "notePhoto": "Photo du bon",
+    "openNotePhoto": "Ouvrir la photo du bon",
+    "notePhotoFailed": "Photo indisponible, réessayer",
+    "notePhotoGone": "Photo du bon introuvable"
   },
   "feed": {
     "title": "Fil d'activité",

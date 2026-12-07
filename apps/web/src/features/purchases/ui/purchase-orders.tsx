@@ -9,7 +9,8 @@ import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
-import { useEndPurchaseOrder, usePurchaseOrders } from '../api/purchase.queries';
+import { useDeliveries, useEndPurchaseOrder, usePurchaseOrders } from '../api/purchase.queries';
+import { OrderDeliveries } from './order-deliveries';
 import { PurchaseOrderDrawer, type MaterialPickerComponent } from './purchase-order-drawer';
 import { ReceiveDeliveryDialog } from './receive-delivery-dialog';
 
@@ -33,6 +34,7 @@ export function PurchaseOrders({
   const t = useTranslations('purchases');
   const locale = useLocale() as Locale;
   const orders = usePurchaseOrders(worksiteId);
+  const deliveries = useDeliveries(worksiteId);
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState<IPurchaseOrder | null>(null);
   // On this worksite, not anywhere: a profile may order on one site and only read on another.
@@ -114,6 +116,7 @@ export function PurchaseOrders({
                       </li>
                     ))}
                   </ul>
+                  <OrderDeliveries deliveries={deliveries.data?.filter((delivery) => delivery.purchaseOrderId === order.id) ?? []} />
                   {cancelled ? (
                     <p className="text-sm text-danger">{t('cancelledBecause', { reason: order.cancelReason ?? '' })}</p>
                   ) : !open ? (

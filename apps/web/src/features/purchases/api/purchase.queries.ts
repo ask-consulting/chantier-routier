@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
   endPurchaseOrder,
+  fetchDeliveries,
   fetchPurchaseOrders,
   fetchSupplierOptions,
   issuePurchaseOrder,
@@ -13,6 +14,11 @@ import {
 
 export function usePurchaseOrders(worksiteId: string) {
   return useQuery({ queryKey: purchaseKeys.forWorksite(worksiteId), queryFn: () => fetchPurchaseOrders(worksiteId) });
+}
+
+/** One read for the worksite; each order shows its own. */
+export function useDeliveries(worksiteId: string) {
+  return useQuery({ queryKey: purchaseKeys.deliveries(worksiteId), queryFn: () => fetchDeliveries(worksiteId) });
 }
 
 export function useSupplierOptions() {
