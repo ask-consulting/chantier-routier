@@ -4,12 +4,15 @@
  * - a `Pressable` says what it is (`accessibilityRole`);
  * - one with no text to read says its name (`accessibilityLabel`) — an icon alone is silent;
  * - nothing pressable inside what is read in one go: on iOS an `accessible`
- *   parent — a `View accessible`, a `Pressable` — hides the buttons it holds (#342).
+ *   parent — a `View accessible`, a `Pressable`, anything pressed — hides the
+ *   buttons it holds (#342). Pressable: the kit's controls, and any tag given
+ *   `onPress` (a `WorksiteChoice`, a `Text onPress`).
  *
- * Exceptions are listed by hand, each with why, and each must still point at
- * a line that exists — emptied PR after PR, never added to lightly.
+ * The JSX is read by the TypeScript compiler, JSX given to a prop included
+ * (`action={<Button />}`). Exceptions are listed by hand, each with why, and
+ * each must still point at a line that exists — emptied PR after PR.
  */
-// Node's own modules, typed here only: the app's tsconfig leaves Node's types out.
+// Node's and TypeScript's own modules, typed here only: the app's tsconfig leaves Node's types out.
 const { readdirSync, readFileSync, statSync } = jest.requireActual<{
   readdirSync(path: string): string[];
   readFileSync(path: string, encoding: 'utf8'): string;
@@ -18,9 +21,32 @@ const { readdirSync, readFileSync, statSync } = jest.requireActual<{
 const { join, relative } = jest.requireActual<{ join(...parts: string[]): string; relative(from: string, to: string): string }>('path');
 declare const __dirname: string;
 
+interface Node {
+  kind: number;
+  name?: Node;
+  tagName?: Node;
+  openingElement?: Node;
+  attributes?: Node;
+  properties?: readonly Node[];
+  initializer?: Node;
+  expression?: Node;
+  getStart(file?: SourceFile): number;
+  getText(file?: SourceFile): string;
+}
+interface SourceFile extends Node {
+  getLineAndCharacterOfPosition(at: number): { line: number };
+}
+const ts = jest.requireActual<{
+  createSourceFile(name: string, text: string, target: number, setParents: boolean, kind: number): SourceFile;
+  forEachChild(node: Node, visit: (child: Node) => void): void;
+  ScriptTarget: { Latest: number };
+  ScriptKind: { TSX: number };
+  SyntaxKind: { JsxElement: number; JsxSelfClosingElement: number; JsxAttribute: number; JsxExpression: number; FalseKeyword: number; CallExpression: number; Identifier: number };
+}>('typescript');
+
 const SRC = join(__dirname, '..', '..');
-/** What a finger presses, by the names the app gives them. */
-const PRESSABLE = ['Pressable', 'Button', 'Switch', 'TextInput', 'Field', 'Chip'];
+/** What a finger presses, by the names the app gives them — and any tag given `onPress`. */
+const PRESSABLE = new Set(['Pressable', 'Button', 'Switch', 'TextInput', 'Field', 'Chip']);
 
 const ALLOWED: { file: string; line: RegExp; why: string }[] = [];
 
@@ -34,81 +60,64 @@ function sources(dir: string): string[] {
   });
 }
 
-interface Tag {
-  name: string;
-  attributes: string;
-  closing: boolean;
-  selfClosing: boolean;
-  start: number;
-  end: number;
-}
-
-/** The JSX tags of a file, in order: braces and quotes skipped, so `{a > b}` never ends a tag. */
-function tagsOf(source: string): Tag[] {
-  const tags: Tag[] = [];
-  const open = /<(\/?)([A-Z][\w.]*)/g;
-  let found: RegExpExecArray | null;
-  while ((found = open.exec(source))) {
-    let index = open.lastIndex;
-    let depth = 0;
-    let quote: string | null = null;
-    for (; index < source.length; index += 1) {
-      const c = source[index]!;
-      if (quote) {
-        quote = c === quote ? null : quote;
-      } else if (c === '"' || c === "'" || c === '`') {
-        quote = c;
-      } else if (c === '{') {
-        depth += 1;
-      } else if (c === '}') {
-        depth -= 1;
-      } else if (c === '>' && depth === 0) {
-        break;
-      }
-    }
-    const attributes = source.slice(open.lastIndex, index);
-    tags.push({ name: found[2]!, attributes, closing: found[1] === '/', selfClosing: attributes.trimEnd().endsWith('/'), start: found.index, end: index + 1 });
-    open.lastIndex = index + 1;
-  }
-  return tags;
-}
-
-const lineOf = (source: string, at: number) => source.slice(0, at).split('\n').length;
-const has = (attributes: string, name: string) => new RegExp(`\\b${name}\\b`).test(attributes);
-/** Read in one go: a View made `accessible`, or a Pressable (accessible by default). */
-const grouping = (tag: Tag) => (tag.name === 'View' && /\baccessible(\s|=\{true\}|$)/.test(tag.attributes)) || tag.name === 'Pressable';
-
-function problems(file: string, source: string): string[] {
+export function problems(file: string, source: string): string[] {
+  const tree = ts.createSourceFile('x.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const lines = source.split('\n');
   const found: string[] = [];
-  const say = (at: number, what: string) => {
-    const line = lineOf(source, at);
-    const text = source.split('\n')[line - 1]!;
-    if (!ALLOWED.some((allowed) => allowed.file === file && allowed.line.test(text))) {
+  const say = (node: Node, what: string) => {
+    const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+    if (!ALLOWED.some((allowed) => allowed.file === file && allowed.line.test(lines[line - 1] ?? ''))) {
       found.push(`${file}:${line}  ${what}`);
     }
   };
-  const stack: { tag: Tag; groups: boolean }[] = [];
-  for (const tag of tagsOf(source)) {
-    if (tag.closing) {
-      const at = stack.map((open) => open.tag.name).lastIndexOf(tag.name);
-      if (at !== -1) {
-        const opened = stack.splice(at)[0]!.tag;
-        if (opened.name === 'Pressable' && !has(opened.attributes, 'accessibilityLabel') && !/<(AppText|Text)\b|\{t\(/.test(source.slice(opened.end, tag.start))) {
-          say(opened.start, 'a Pressable with no text to read, and no accessibilityLabel');
-        }
+  const opening = (node: Node) => (node.kind === ts.SyntaxKind.JsxElement ? node.openingElement! : node);
+  const attribute = (node: Node, name: string) =>
+    opening(node).attributes?.properties?.find((property) => property.kind === ts.SyntaxKind.JsxAttribute && property.name?.getText(tree) === name);
+  /** `accessible`, `accessible={true}` — never `accessible={false}`. */
+  const isSet = (node: Node, name: string) => {
+    const found = attribute(node, name);
+    return found !== undefined && found.initializer?.expression?.kind !== ts.SyntaxKind.FalseKeyword;
+  };
+  /** A text to read inside: an `AppText`, a `Text`, a `t(…)`. */
+  const holdsText = (node: Node): boolean => {
+    let text = false;
+    const look = (child: Node) => {
+      if (text) {
+        return;
       }
-      continue;
+      if (child.kind === ts.SyntaxKind.JsxElement || child.kind === ts.SyntaxKind.JsxSelfClosingElement) {
+        const tag = opening(child).tagName!.getText(tree);
+        text = tag === 'AppText' || tag === 'Text';
+      }
+      if (child.kind === ts.SyntaxKind.CallExpression && child.expression?.getText(tree) === 't') {
+        text = true;
+      }
+      ts.forEachChild(child, look);
+    };
+    ts.forEachChild(node, look);
+    return text;
+  };
+
+  const visit = (node: Node, grouped: boolean) => {
+    if (node.kind !== ts.SyntaxKind.JsxElement && node.kind !== ts.SyntaxKind.JsxSelfClosingElement) {
+      ts.forEachChild(node, (child) => visit(child, grouped));
+      return;
     }
-    if (tag.name === 'Pressable' && !has(tag.attributes, 'accessibilityRole')) {
-      say(tag.start, 'a Pressable with no accessibilityRole');
+    const tag = opening(node).tagName!.getText(tree);
+    const pressable = PRESSABLE.has(tag) || attribute(node, 'onPress') !== undefined;
+    if (tag === 'Pressable' && !attribute(node, 'accessibilityRole')) {
+      say(node, 'a Pressable with no accessibilityRole');
     }
-    if (PRESSABLE.includes(tag.name) && stack.some((open) => open.groups)) {
-      say(tag.start, `a ${tag.name} inside what is read in one go: hidden on iOS`);
+    if (tag === 'Pressable' && !attribute(node, 'accessibilityLabel') && !holdsText(node)) {
+      say(node, 'a Pressable with no text to read, and no accessibilityLabel');
     }
-    if (!tag.selfClosing) {
-      stack.push({ tag, groups: grouping(tag) });
+    if (pressable && grouped) {
+      say(node, `a ${tag} inside what is read in one go: hidden on iOS`);
     }
-  }
+    const groups = grouped || tag === 'Pressable' || attribute(node, 'onPress') !== undefined || (tag === 'View' && isSet(node, 'accessible'));
+    ts.forEachChild(node, (child) => visit(child, groups));
+  };
+  visit(tree, false);
   return found;
 }
 
@@ -126,12 +135,19 @@ describe('accessibility (the guard)', () => {
 
   it('sees what it is meant to see', () => {
     // No role, and an icon alone: two.
-    expect(problems('x.tsx', '<Pressable onPress={go}><Icon /></Pressable>')).toHaveLength(2);
-    expect(problems('x.tsx', '<Pressable accessibilityRole="button" onPress={go}><AppText>{t("a")}</AppText></Pressable>')).toEqual([]);
+    expect(problems('x.tsx', 'const a = <Pressable onPress={go}><Icon /></Pressable>;')).toHaveLength(2);
+    expect(problems('x.tsx', 'const a = <Pressable accessibilityRole="button" onPress={go}><AppText>{t("a")}</AppText></Pressable>;')).toEqual([]);
     // A button in the block read in one go — and beside it, as it should be.
-    expect(problems('x.tsx', '<View accessible accessibilityLabel="a"><AppText>a</AppText><Button onPress={go}>b</Button></View>')).toHaveLength(1);
-    expect(problems('x.tsx', '<View accessible accessibilityLabel="a"><AppText>a</AppText></View><Button onPress={go}>b</Button>')).toEqual([]);
+    expect(problems('x.tsx', 'const a = <View accessible accessibilityLabel="a"><AppText>a</AppText><Button onPress={go}>b</Button></View>;')).toHaveLength(1);
+    expect(problems('x.tsx', 'const a = <><View accessible accessibilityLabel="a"><AppText>a</AppText></View><Button onPress={go}>b</Button></>;')).toEqual([]);
+    expect(problems('x.tsx', 'const a = <View accessible={false}><Button onPress={go}>b</Button></View>;')).toEqual([]);
     // A `>` inside an attribute never ends the tag.
-    expect(problems('x.tsx', '<Pressable accessibilityRole="button" accessibilityLabel="a" onPress={() => a > b}><Button>c</Button></Pressable>')).toHaveLength(1);
+    expect(problems('x.tsx', 'const a = <Pressable accessibilityRole="button" accessibilityLabel="a" onPress={() => a > b}><Button>c</Button></Pressable>;')).toHaveLength(1);
+    // JSX given to a prop is read too.
+    expect(problems('x.tsx', 'const a = <Card action={<View accessible><Button onPress={go}>b</Button></View>} />;')).toHaveLength(1);
+    // Anything given onPress is pressed: inside a group, and as a group.
+    expect(problems('x.tsx', 'const a = <View accessible><WorksiteChoice onPress={go} /></View>;')).toHaveLength(1);
+    expect(problems('x.tsx', 'const a = <View accessible><Text onPress={go}>b</Text></View>;')).toHaveLength(1);
+    expect(problems('x.tsx', 'const a = <Row onPress={go}><Chip label="b" /></Row>;')).toHaveLength(1);
   });
 });
