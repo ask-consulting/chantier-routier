@@ -6,6 +6,7 @@ import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
 import { PayrollMonth } from './payroll-month';
+import { PAYROLL_CLOSING_READY } from '../model/closing';
 
 /** The company permissions held: the screens read them themselves. */
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -73,11 +74,23 @@ describe('the month’s pay', () => {
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
     expect((await screen.findByText('2 jours à valider')).closest('a')?.getAttribute('href')).toBe('/team');
     expect(screen.getByText('1 forfait en attente').closest('a')?.getAttribute('href')).toBe('/planning');
-    expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
+    if (PAYROLL_CLOSING_READY) {
+      expect((screen.getByRole('button', { name: 'Clore le mois' }) as HTMLButtonElement).disabled).toBe(true);
+    }
     expect(screen.getByText(/ne peut pas être clos/)).toBeTruthy();
   });
 
-  it('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
+  // Until the API's step D: the PR that serves the closing flips the constant, and this test with it.
+  it.skipIf(PAYROLL_CLOSING_READY)('offers no closing before the API closes a month — not even to one who manages the pay', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({})]));
+    rights.held.add('payroll:manage');
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+
+    expect(await screen.findByText('Karim Benali')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clore le mois' })).toBeNull();
+  });
+
+  it.skipIf(!PAYROLL_CLOSING_READY)('closes the month once confirmed, then reads it again — and offers no closing to one who may not', async () => {
     api.onGet(MONTH_URL).replyOnce(200, month([line({})])).onGet(MONTH_URL).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     api.onPost(`${MONTH_URL}/close`).reply(200, month([line({})], { closedAt: '2026-12-07T10:00:00.000Z', closedByLabel: 'Admin' }));
     rights.held.add('payroll:manage');
@@ -157,7 +170,10 @@ describe('a worker’s statement', () => {
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
 
     expect(await screen.findByText(/^Aucun jour pointé ce mois-ci/)).toBeTruthy();
+    // What the month holds all the same: its lump sums, its advances, its net.
     expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
+    expect(screen.getByText(/Avance du .*versée par Sami T\./)).toBeTruthy();
+    expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy();
   });
 
   it('shows days not validated apart — marked, struck, and their worth said outside the due', async () => {
@@ -208,7 +224,7 @@ describe('the pay’s right', () => {
     expect((await screen.findByText('1 jour sans taux')).closest('a')?.getAttribute('href')).toBe('/team/k-1');
   });
 
-  it('tells the two refusals of a closing apart — not ready, or closed by someone else meanwhile — and reads the month again', async () => {
+  it.skipIf(!PAYROLL_CLOSING_READY)('tells the two refusals of a closing apart — not ready, or closed by someone else meanwhile — and reads the month again', async () => {
     for (const [code, said] of [
       ['payroll.errors.notReady', /un jour reste à valider ou sans taux/],
       ['payroll.errors.alreadyClosed', /clos entre-temps par quelqu’un d’autre/],
