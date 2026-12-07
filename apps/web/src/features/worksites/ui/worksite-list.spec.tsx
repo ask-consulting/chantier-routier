@@ -213,6 +213,34 @@ describe('WorksiteListPage', () => {
     expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('');
   });
 
+  it('opens on the create drawer for #new — the home page\'s « Créer un chantier » — and forgets it once closed (#313)', async () => {
+    window.history.replaceState(null, '', '/settings/worksites#new');
+    try {
+      renderWithProviders(<WorksiteListPage />);
+      expect(await screen.findByRole('dialog', { name: 'Créer un chantier' })).toBeTruthy();
+      expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(window.location.hash).toBe('');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('opens nothing for #new to whoever may not create', async () => {
+    granted = new Set([Permission.WORKSITE_READ]);
+    window.history.replaceState(null, '', '/settings/worksites#new');
+    try {
+      renderWithProviders(<WorksiteListPage />);
+      await screen.findAllByText('Réfection RN7');
+      // The drawer stays mounted, closed: nothing of it is shown.
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('opens the edit drawer on the row, prefilled', async () => {
     renderWithProviders(<WorksiteListPage />);
     await screen.findAllByText('Réfection RN7');
