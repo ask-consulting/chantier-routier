@@ -13,10 +13,13 @@ import { WorksiteHome } from "./worksite-home";
 import { WorksiteMembers } from "./worksite-members";
 
 let granted = new Set<Permission>();
+/** Set: the rights granted are held on that worksite only — an unscoped check still sees them, a scoped one on another worksite does not. */
+let onlyOn: string | null = null;
 /** Who is signed in: by default somebody not on the team edited. */
 let meId = "me-not-on-the-team";
 vi.mock("@/features/auth", () => ({
-  usePermission: (permission: Permission) => granted.has(permission),
+  usePermission: (permission: Permission, worksiteId?: string) =>
+    granted.has(permission) && (onlyOn === null || worksiteId === undefined || worksiteId === onlyOn),
   // Signed in as somebody who is not on the team edited.
   useSession: () => ({ user: { id: meId } }),
 }));
@@ -98,6 +101,7 @@ const plan = {
 
 let mock: MockAdapter;
 beforeEach(() => {
+  onlyOn = null;
   granted = new Set([
     Permission.PROGRESS_RECORD,
     Permission.WORKSITE_MANAGE,
@@ -166,6 +170,20 @@ describe("WorksiteHome", () => {
 
   it("lets whoever cannot enter progress only read it", async () => {
     granted = new Set();
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    expect(
+      (await screen.findByLabelText("Mise en œuvre")).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "Saisir l'avancement" }),
+    ).toBeNull();
+  });
+
+  it("lets a right to record progress on another worksite only read it here", async () => {
+    granted = new Set([Permission.PROGRESS_RECORD]);
+    onlyOn = "another-worksite";
     renderWithProviders(<WorksiteHome worksite={site()} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
 
@@ -349,6 +367,15 @@ describe("WorksiteMembers", () => {
 
     await waitFor(() => expect(mock.history.put).toHaveLength(1));
     expect(JSON.parse(mock.history.put[0]?.data as string)).toEqual({ members: [] });
+  });
+
+  it("leaves the team as it is for one who manages another worksite only", async () => {
+    onlyOn = "another-worksite";
+    mock.onGet(`/worksites/${ID}/members`).reply(200, []);
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
+
+    expect(await screen.findByText("Personne n'est encore affecté à ce chantier.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Modifier l'équipe" })).toBeNull();
   });
 
   it("leaves the team as it is for whoever may not manage it", async () => {

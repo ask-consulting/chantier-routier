@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   grantAllows,
@@ -62,6 +62,19 @@ export function usePermission(permission: Permission, worksiteId?: string): bool
     return grantAllows(grant, permission, worksiteId);
   }
   return held.includes(permission);
+}
+
+/**
+ * The same answer as `usePermission`, for many worksites at once — a list
+ * where each row is its own worksite: hooks are not called in a loop.
+ */
+export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
+  const held = usePermissions();
+  const grant = useAccessGrant();
+  return useCallback(
+    (permission: Permission, worksiteId?: string) => (worksiteId !== undefined && grant ? grantAllows(grant, permission, worksiteId) : held.includes(permission)),
+    [grant, held],
+  );
 }
 
 /**

@@ -1,9 +1,11 @@
-import { ApiError, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { ApiError, Permission, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
+import { useAllows } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
+import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { dayOf } from '@/shared/lib/site-day';
 import { radius, space, type Tone } from '@/shared/theme/tokens';
@@ -11,6 +13,7 @@ import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
 import { forgetDay, keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
 import { correctedBy, formatDay, nextDay, siteTime } from '../model/day';
+import { WeatherForm, WithdrawEntry } from './day-actions';
 
 type Shown = KeptEntry & { photos?: IJournalEntry['photos'] };
 
@@ -85,6 +88,21 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
   };
   const closedAt = day.data?.closedAt ?? kept?.day.closedAt ?? null;
 
+  // Weather and withdrawals: online, on the page as just read, the day open —
+  // never on a page kept on the phone, never offline.
+  const online = useOnline();
+  const allows = useAllows();
+  const queryClient = useQueryClient();
+  const [said, setSaid] = useState<{ of: string; key: string } | null>(null);
+  const shown = day.data && day.data.date === date ? day.data : null;
+  const open = online && shown !== null && shown.closedAt === null;
+  const writes = allows(Permission.JOURNAL_WRITE, worksiteId);
+  const closes = allows(Permission.JOURNAL_CLOSE, worksiteId);
+  const readAgain = () => void queryClient.invalidateQueries({ queryKey: journalDayKey(accountId ?? '', worksiteId, date) });
+  // The author is read from the page online only: a kept page holds no author id, and offers nothing.
+  const mine = (entry: Shown) => shown?.entries.some((one) => one.id === entry.id && one.authorId === accountId) ?? false;
+  const withdrawable = (entry: Shown) => open && writes && entry.withdrawnAt === null && (mine(entry) || closes);
+
   return (
     <Screen>
       <View style={styles.row}>
@@ -99,8 +117,34 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
           {day.data?.closedByLabel ? t('journal.closedBy', { name: day.data.closedByLabel, time: siteTime(closedAt, locale) }) : t('journal.closed')}
         </Badge>
       )}
+      {said?.of === date && <AppText>{t(said.key)}</AppText>}
+      {open && writes && shown && (
+        <WeatherForm
+          key={`${date}-${shown.version}`}
+          worksiteId={worksiteId}
+          day={shown}
+          onSaved={(next) => {
+            queryClient.setQueryData(journalDayKey(accountId ?? '', worksiteId, date), next);
+            setSaid({ of: date, key: 'journal.weatherSaved' });
+          }}
+          onRefused={(reason) => {
+            setSaid({ of: date, key: `journal.dayErrors.${reason}` });
+            readAgain();
+          }}
+        />
+      )}
       {day.data ? (
-        <DayPage weather={day.data} facts={day.data.facts} entries={day.data.entries} onPhotoError={refreshPhotos} />
+        <DayPage
+          weather={day.data}
+          facts={day.data.facts}
+          entries={day.data.entries}
+          onPhotoError={refreshPhotos}
+          withdrawable={withdrawable}
+          onWithdrawn={(refused) => {
+            setSaid({ of: date, key: refused ? `journal.dayErrors.${refused}` : 'journal.withdrawnDone' });
+            readAgain();
+          }}
+        />
       ) : kept ? (
         <>
           <AppText variant="muted">{keptAt(kept.savedAt)}</AppText>
@@ -121,11 +165,15 @@ function DayPage({
   facts,
   entries,
   onPhotoError,
+  withdrawable = () => false,
+  onWithdrawn = () => undefined,
 }: {
   weather: IJournalWeather | null;
   facts: IJournalFacts;
   entries: readonly Shown[];
   onPhotoError: () => void;
+  withdrawable?: (entry: Shown) => boolean;
+  onWithdrawn?: (refused: string | null) => void;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -158,6 +206,7 @@ function DayPage({
             corrects={correctedBy(entries, entry)}
             correctedIn={entries.filter((other) => other.correctsEntryId === entry.id)}
             onPhotoError={onPhotoError}
+            withdraw={withdrawable(entry) ? <WithdrawEntry entryId={entry.id} onDone={onWithdrawn} /> : null}
           />
         ))
       )}
@@ -166,7 +215,19 @@ function DayPage({
 }
 
 /** `correctedIn`: the notes on the page that correct this one — said on it, so it is not read as it stands. */
-function Entry({ entry, corrects, correctedIn, onPhotoError }: { entry: Shown; corrects: Shown | null; correctedIn: readonly Shown[]; onPhotoError: () => void }) {
+function Entry({
+  entry,
+  corrects,
+  correctedIn,
+  onPhotoError,
+  withdraw,
+}: {
+  entry: Shown;
+  corrects: Shown | null;
+  correctedIn: readonly Shown[];
+  onPhotoError: () => void;
+  withdraw: ReactNode;
+}) {
   const { t, locale } = useI18n();
   const withdrawn = entry.withdrawnAt !== null;
   return (
@@ -201,6 +262,7 @@ function Entry({ entry, corrects, correctedIn, onPhotoError }: { entry: Shown; c
           ))}
         </View>
       )}
+      {withdraw}
     </Card>
   );
 }

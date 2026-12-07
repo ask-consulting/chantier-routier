@@ -121,6 +121,15 @@ export enum Permission {
   BUDGET_READ = 'budget:read',
   BUDGET_MANAGE = 'budget:manage',
 
+  /**
+   * The month's pay and a worker's statement (docs/21): every worksite of a
+   * worker together — so a company permission, never a sum of `budget:read`.
+   * A profile scoped to some worksites may not hold it (checked by the API).
+   */
+  PAYROLL_READ = 'payroll:read',
+  /** Close a month of pay; set the charges coefficient and the normal day. */
+  PAYROLL_MANAGE = 'payroll:manage',
+
   /** Send a photo or a document to a worksite. Reading one needs only `worksite:read`. */
   FILE_UPLOAD = 'file:upload',
 }
