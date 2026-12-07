@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -77,6 +77,9 @@ export function ExpenseForm({
   const millimes = parseExpenseAmount(amount);
   const advance = type === ExpenseType.ADVANCE;
   const team = useExpenseWorkers(worksiteId, advance);
+  const workerField = useId();
+  // The worker's own refusal is said under its field too, where a screen reader looks.
+  const workerFailure = failure === 'worker' || failure === 'workerId' ? failure : null;
   // From the first send, what was sent is held: an answer lost, the same key
   // must carry the same content — changed, it would be refused as another
   // expense's key, and « start again » would record a second one. Only
@@ -238,13 +241,23 @@ export function ExpenseForm({
           </label>
 
           {advance && (
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
-              {t('worker')}
+            <div className="flex flex-col gap-1.5 text-sm font-medium">
+              <label htmlFor={workerField}>{t('worker')}</label>
               <select
+                id={workerField}
                 value={workerId}
                 onChange={(event) => setWorkerId(event.target.value)}
                 // Checked on send, with its own message: not the browser's bubble.
                 aria-required
+                aria-invalid={workerFailure ? true : undefined}
+                aria-describedby={[
+                  workerFailure ? `${workerField}-error` : null,
+                  team.data?.length === 0 ? `${workerField}-empty` : null,
+                  team.isError ? `${workerField}-load` : null,
+                  `${workerField}-hint`,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 disabled={held || team.isPending}
                 className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
               >
@@ -257,10 +270,28 @@ export function ExpenseForm({
                   </option>
                 ))}
               </select>
-              {team.data?.length === 0 && <span className="text-xs font-normal text-fg-muted">{t('noTeam')}</span>}
-              {team.isError && <span className="text-xs font-normal text-danger">{t('teamError')}</span>}
-              <span className="text-xs font-normal text-fg-muted">{t('workerHint')}</span>
-            </label>
+              {workerFailure && (
+                <span id={`${workerField}-error`} className="text-xs font-normal text-danger">
+                  {t(`errors.${workerFailure}`)}
+                </span>
+              )}
+              {team.data?.length === 0 && (
+                <span id={`${workerField}-empty`} className="text-xs font-normal text-fg-muted">
+                  {t('noTeam')}
+                </span>
+              )}
+              {team.isError && (
+                <span className="flex flex-wrap items-center gap-2 text-xs font-normal text-danger">
+                  <span id={`${workerField}-load`}>{t('teamError')}</span>
+                  <Button variant="secondary" size="sm" loading={team.isFetching} onClick={() => void team.refetch()}>
+                    {t('teamRetry')}
+                  </Button>
+                </span>
+              )}
+              <span id={`${workerField}-hint`} className="text-xs font-normal text-fg-muted">
+                {t('workerHint')}
+              </span>
+            </div>
           )}
 
           <Field

@@ -11,15 +11,22 @@ export function formatQuantity(value: number, locale: Locale): string {
 export function leafTasks(
   tasks: readonly IWorksiteTask[],
   path: readonly string[] = [],
-): { task: IWorksiteTask; path: string; phase: string; within: string }[] {
+  top: IWorksiteTask | null = null,
+): { task: IWorksiteTask; path: string; phase: { id: string; label: string } | null; within: string }[] {
   return tasks.flatMap((task) => {
     const here = [...path, task.label];
+    // The top line it sits under: its phase.
+    const phase = top ?? task;
     if (task.children.length > 0) {
-      return leafTasks(task.children, here);
+      return leafTasks(task.children, here, phase);
     }
-    // Its phase heads the list it is chosen from; the rest says which one it is.
-    const [phase = task.label, ...rest] = here;
-    return [{ task, path: here.join(' › '), phase, within: rest.length > 0 ? rest.join(' › ') : task.label }];
+    // Under a phase: listed under it, named by the rest of its path. A phase with
+    // nothing under it is a line of its own, under no heading — not a group of one.
+    return [
+      top === null
+        ? { task, path: here.join(' › '), phase: null, within: task.label }
+        : { task, path: here.join(' › '), phase: { id: phase.id, label: phase.label }, within: here.slice(1).join(' › ') },
+    ];
   });
 }
 

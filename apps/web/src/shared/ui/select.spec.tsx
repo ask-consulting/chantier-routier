@@ -27,6 +27,19 @@ describe('Select', () => {
     expect([...select.options].map((option) => option.value)).toEqual(['', 'a', 'b', 'c']);
   });
 
+  it('keeps two neighbouring groups of the same heading apart by their id', () => {
+    render(
+      <Select
+        label="Tâche"
+        options={[
+          { value: 'a', label: 'Déblai', group: 'Terrassement', groupId: 'p1' },
+          { value: 'b', label: 'Remblai', group: 'Terrassement', groupId: 'p2' },
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole('group').map((group) => group.getAttribute('label'))).toEqual(['Terrassement', 'Terrassement']);
+  });
+
   it('draws no group at all when no option names one', () => {
     render(<Select label="Statut" options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
     expect(screen.queryAllByRole('group')).toHaveLength(0);
