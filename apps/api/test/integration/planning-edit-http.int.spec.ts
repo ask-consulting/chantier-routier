@@ -378,4 +378,34 @@ describe('editing a planning by hand, through HTTP', () => {
       h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, parentId: phase.id, level: 'task', label: 'Ailleurs', sortOrder: 1 } }),
     ).rejects.toThrow(/fk_worksite_tasks_parent|Foreign key/);
   });
+
+  it('lets a worksite go with the history of its days — the keys judged once the cascade is done — and keeps a line of its own company only', async () => {
+    const c = await aCompany();
+    const theirs = await aCompany();
+    const line = await added(c.manager, c.first.id, { label: 'Déblai' });
+    const other = await added(c.manager, c.first.id, { label: 'Remblai' });
+    const day = await h.base.timesheet.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: c.worker.id, taskId: other.id, date: new Date('2026-11-03T00:00:00Z'), hoursWorked: 8, present: true } });
+    const correction = (organizationId: string, previousTaskId: string, taskId: string) =>
+      h.base.timesheetCorrection.create({
+        data: { organizationId, timesheetId: day.id, correctedById: randomUUID(), correctedByLabel: 'x', previousPresent: true, previousHours: 8, previousTaskId, present: true, hours: 8, taskId, reason: 'mauvaise ligne' },
+      });
+    await correction(c.organizationId, line.id, other.id);
+    // Another company's correction naming this line: refused by the key, its company in it.
+    await expect(correction(theirs.organizationId, line.id, other.id)).rejects.toThrow(/fk_timesheet_corrections|Foreign key/);
+
+    // The worksite deleted for good: its lines, its days and their history go together.
+    await h.base.worksite.delete({ where: { id: c.first.id } });
+    expect(await h.base.timesheetCorrection.count({ where: { timesheetId: day.id } })).toBe(0);
+    expect(await h.base.worksiteTask.count({ where: { id: { in: [line.id, other.id] } } })).toBe(0);
+  });
+
+  it('judges the keys of a day’s history at the end of the statement (NO ACTION), never at once', async () => {
+    // The cascade above passes with RESTRICT too, on today's order of the cascades: the catalog says which it is.
+    const keys = await h.base.$queryRaw<{ conname: string; confdeltype: string }[]>`
+      SELECT conname, confdeltype FROM pg_constraint WHERE conname IN ('fk_timesheet_corrections_task', 'fk_timesheet_corrections_previous_task') ORDER BY conname`;
+    expect(keys).toEqual([
+      { conname: 'fk_timesheet_corrections_previous_task', confdeltype: 'a' },
+      { conname: 'fk_timesheet_corrections_task', confdeltype: 'a' },
+    ]);
+  });
 });

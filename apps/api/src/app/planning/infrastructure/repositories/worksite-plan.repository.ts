@@ -156,6 +156,9 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         if (constraint.includes('fk_timesheet_corrections_')) {
           return 'records';
         }
+        // A key none of the above knows: a record holds the planning all the same — never a 500, and said by its name.
+        this.logger.warn(`A planning kept by a key not known: ${constraint || 'unnamed'}`);
+        return 'records';
       }
       throw error;
     }

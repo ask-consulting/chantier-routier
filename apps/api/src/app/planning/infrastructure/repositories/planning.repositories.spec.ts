@@ -217,7 +217,7 @@ describe('WorksitePlanRepository', () => {
     await expect(repository.findTaskShape('c')).resolves.toBeNull();
   });
 
-  it('keeps a planning the contract holds on to, and rethrows anything else', async () => {
+  it('keeps a planning the contract holds on to — any key holding it a 409 too — and rethrows anything else', async () => {
     const restricted = new Prisma.PrismaClientKnownRequestError('restrict', {
       code: 'P2003',
       clientVersion: 'test',
@@ -241,7 +241,11 @@ describe('WorksitePlanRepository', () => {
       meta: { modelName: 'WorksiteTask', constraint: 'fk_something_else' },
     });
     worksiteTask.deleteMany.mockRejectedValueOnce(other);
-    await expect(repository.deleteAll('ws')).rejects.toBe(other);
+    await expect(repository.deleteAll('ws')).resolves.toBe('records');
+
+    const broken = new Error('connection lost');
+    worksiteTask.deleteMany.mockRejectedValueOnce(broken);
+    await expect(repository.deleteAll('ws')).rejects.toBe(broken);
   });
 
   // A line's label and dates change under the worksite's lock: planning-edit-http.int.

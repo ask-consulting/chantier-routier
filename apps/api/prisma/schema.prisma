@@ -1188,8 +1188,9 @@ model TimesheetCorrection {
   createdAt        DateTime @default(now()) @map("created_at")
 
   timesheet    Timesheet     @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
-  task         WorksiteTask? @relation("CorrectionTask", fields: [taskId], references: [id], onDelete: Restrict, map: "fk_timesheet_corrections_task")
-  previousTask WorksiteTask? @relation("CorrectionPreviousTask", fields: [previousTaskId], references: [id], onDelete: Restrict, map: "fk_timesheet_corrections_previous_task")
+  /// Of its company too (fk on the two columns); checked at the end of the statement (NO ACTION), so a cascade from a worksite never trips on its order.
+  task         WorksiteTask? @relation("CorrectionTask", fields: [taskId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_timesheet_corrections_task")
+  previousTask WorksiteTask? @relation("CorrectionPreviousTask", fields: [previousTaskId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_timesheet_corrections_previous_task")
 
   @@index([organizationId], map: "ix_timesheet_corrections_organization_id")
   @@index([timesheetId], map: "ix_timesheet_corrections_timesheet_id")

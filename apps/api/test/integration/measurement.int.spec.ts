@@ -383,10 +383,17 @@ describe('measurement statements, on a real database', () => {
       },
     });
 
+    // A day of the demonstration corrected: its history names a line — the purge takes it all the same.
+    const corrected = await h.base.timesheet.create({ data: { organizationId: org, worksiteId: demo.worksite.id, workerId: worker.id, taskId: task.id, date: new Date('2026-10-20T00:00:00Z'), hoursWorked: 8, present: true } });
+    await h.base.timesheetCorrection.create({
+      data: { organizationId: org, timesheetId: corrected.id, correctedById: demo.writer.id, correctedByLabel: 'Demo', previousPresent: true, previousHours: 4, previousTaskId: task.id, present: true, hours: 8, taskId: task.id, reason: 'x' },
+    });
+
     await reset(h.base);
 
     expect(await h.base.payrollMonth.count({ where: { organizationId: org } })).toBe(0);
     expect(await h.base.payrollMonthRegularization.count({ where: { organizationId: org } })).toBe(0);
+    expect(await h.base.timesheetCorrection.count({ where: { organizationId: org } })).toBe(0);
 
     expect(await h.base.measurementStatement.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
     expect(await h.base.measurementLine.count({ where: { statementId: signed.id } })).toBe(0);
