@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { I18nManager } from 'react-native';
-import { Permission, type IMyWorksite, type IWorksiteCosts } from '@chantia/shared';
+import { FigureAlertKind, MaterialUnit, Permission, type IMyWorksite, type IWorksiteCosts, type IWorksiteFigures } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -198,7 +198,7 @@ describe('a worksite, on the API', () => {
     expect(screen.getByText('personnes affectées')).toBeTruthy();
     expect(screen.getByText('Du 2026-10-01 au 2027-03-31')).toBeTruthy();
     expect(screen.getByText('Couche de base')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([true, false]);
+    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([true, false, false]);
     expect(screen.queryByText('Coûts')).toBeNull();
 
     // The next step names the delay's tile, then is listed under « À venir ».
@@ -272,6 +272,112 @@ describe('a worksite, on the API', () => {
     expect(await screen.findByText('Le chantier n’a pas pu être lu.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
     expect(await screen.findByText('RN7 nord')).toBeTruthy();
+  });
+});
+
+describe('a worksite’s quantities, on the API', () => {
+  const ONE = `/my-worksites/rn7`;
+  const FIGURES_URL = `/worksites/rn7/figures`;
+  const GAPS_ONLY: IWorksiteFigures = { worksiteId: 'rn7', asOf: '2026-12-06', gaps: { unvalidatedDays: 3, unassignedDays: 1, unassignedExpenses: 0 } };
+  const FULL: IWorksiteFigures = {
+    worksiteId: 'rn7',
+    asOf: '2026-12-06',
+    gaps: { unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 },
+    plan: {
+      progress: 40,
+      plannedEnd: '2027-03-01',
+      forecastEnd: '2027-03-20',
+      fragile: true,
+      tasks: [
+        { taskId: 't1', parentId: null, label: 'Couche de base', isControl: false, progress: 40, plannedStart: null, plannedEnd: '2027-03-01', forecastEnd: '2027-03-20', fragile: true },
+        { taskId: 't2', parentId: null, label: 'Essai de plaque', isControl: true, progress: 0, plannedStart: '2026-12-01', plannedEnd: null, forecastEnd: null, fragile: false },
+      ],
+      alerts: [
+        { kind: FigureAlertKind.LATE, taskId: 't1', materialId: null, label: 'Couche de base' },
+        { kind: FigureAlertKind.CONTROL_MISSING, taskId: 't2', materialId: null, label: null },
+        { kind: FigureAlertKind.LATE, taskId: 'gone', materialId: null, label: null },
+      ],
+    },
+    materials: {
+      materials: [
+        { materialId: 'm1', labels: { fr: 'Grave 0/31,5', ar: 'حصى 0/31,5' }, label: null, unit: MaterialUnit.TONNE, received: 42.5, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
+        { materialId: 'm2', labels: { fr: 'Sable', ar: 'رمل' }, label: null, unit: MaterialUnit.CUBIC_METRE, received: 12, needed: 20, neededUnit: MaterialUnit.TONNE, comparable: false, overconsumed: false },
+        { materialId: 'm3', labels: {}, label: 'Bordures T2 de la société', unit: MaterialUnit.PIECE, received: 80, needed: null, neededUnit: null, comparable: false, overconsumed: false },
+      ],
+      alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm1', label: null }],
+    },
+  };
+
+  it('shows what is missing, in numbers, and nothing of a block the API left out — online, never on the phone', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
+    await open(<WorksiteScreen id="rn7" />);
+    await screen.findByText('RN7 nord');
+    expect(gets(FIGURES_URL)).toEqual([]);
+
+    await fireEvent.press(screen.getByText('Grandeurs'));
+    // Days to validate: dates; days on no task: one per worker (#269).
+    expect(await screen.findByText('3 jours à valider')).toBeTruthy();
+    expect(screen.getByText('1 journée-ouvrier sans tâche')).toBeTruthy();
+    expect(screen.queryByText(/dépense/)).toBeNull();
+    expect(screen.queryByText('Planning')).toBeNull();
+    expect(screen.queryByText('Matériaux reçus')).toBeNull();
+    expect(await keptText()).not.toMatch(/unvalidatedDays|figures/);
+
+    goOffline();
+    await act(async () => undefined);
+    expect(await screen.findByText('Les grandeurs se lisent en ligne.')).toBeTruthy();
+    expect(screen.queryByText(/à valider/)).toBeNull();
+  });
+
+  it('shows the plan against its dates and the materials against the needs — compared only in one unit, never an amount', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, FULL);
+    await open(<WorksiteScreen id="rn7" />, [...FOREMAN, Permission.PLAN_READ, Permission.MATERIAL_READ]);
+    await fireEvent.press(await screen.findByText('Grandeurs'));
+
+    expect(await screen.findByText('Rien ne manque.')).toBeTruthy();
+    expect(screen.getByText('Avancement : 40 %')).toBeTruthy();
+    expect(screen.getByText('Au dimanche 6 décembre 2026')).toBeTruthy();
+    expect(screen.getByText('Fin prévue : lundi 1 mars 2027')).toBeTruthy();
+    expect(screen.getByText('Fin estimée au rythme actuel : samedi 20 mars 2027')).toBeTruthy();
+    expect(screen.queryByText(/^(Au|Fin).*\d{4}-\d{2}-\d{2}/)).toBeNull();
+    expect(screen.getByText('Estimation fragile : l’avancement est encore faible.')).toBeTruthy();
+    expect(screen.getByText('Couche de base : en retard')).toBeTruthy();
+    expect(screen.getByText('Essai de plaque : contrôle pas fait')).toBeTruthy();
+    // A task gone from the plan read: its delay is still said, never hidden.
+    expect(screen.getByText('Une tâche : en retard')).toBeTruthy();
+    expect(screen.getAllByText(/en retard$/)).toHaveLength(2);
+
+    // A catalog material by its labels, an organization's own by its label.
+    expect(screen.getByText('Grave 0/31,5')).toBeTruthy();
+    expect(screen.getByText('Bordures T2 de la société')).toBeTruthy();
+    expect(screen.getByText('Reçu : 42,5 t')).toBeTruthy();
+    expect(screen.getAllByText('Plus reçu que nécessaire')).toHaveLength(1);
+    // m³ received, t needed: said, not compared.
+    expect(screen.getByText('Besoin des tâches : 20 t')).toBeTruthy();
+    expect(screen.getByText('Unités différentes : pas comparé.')).toBeTruthy();
+    expect(screen.getByText('Aucune tâche n’en a besoin.')).toBeTruthy();
+    expect(screen.queryByText(/DT|د\.ت/)).toBeNull();
+  });
+
+  it('never says « more than needed » across two units, even if told so', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    const odd = { ...FULL, materials: { materials: [{ ...FULL.materials!.materials[1], overconsumed: true }], alerts: [] } };
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, odd);
+    await open(<WorksiteScreen id="rn7" />);
+    await fireEvent.press(await screen.findByText('Grandeurs'));
+    expect(await screen.findByText('Unités différentes : pas comparé.')).toBeTruthy();
+    expect(screen.queryByText('Plus reçu que nécessaire')).toBeNull();
+  });
+
+  it('speaks Arabic, plurals included', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
+    await open(<WorksiteScreen id="rn7" />, FOREMAN, 'ar');
+    await fireEvent.press(await screen.findByText('الكميات'));
+    expect(await screen.findByText('3 أيام للمصادقة')).toBeTruthy();
+    expect(screen.getByText('يوم عمل عامل واحد دون مهمة')).toBeTruthy();
   });
 });
 
