@@ -235,6 +235,12 @@ describe('a worker’s statement', () => {
     expect(said.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '−' + String.fromCharCode(0xa0) + '200,000'));
   });
 
+  it('says what the pay pays back, by the day it was paid (step E)', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, reimbursements: [{ id: 'r-1', paidOn: '2026-11-20', amount: 35_000 }] });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+    expect(await screen.findByText(/^Remboursement de l’argent avancé, du .*20.*: 35,000/)).toBeTruthy();
+  });
+
   it('says each regularization by the month it corrects, with its sign', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, regularizations: [{ month: '2026-10', amount: 20_000 }, { month: '2026-09', amount: -1_000 }] });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);

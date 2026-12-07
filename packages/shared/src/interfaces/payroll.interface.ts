@@ -129,7 +129,8 @@ export interface IPayStatement {
   lumpSums: { taskId: string; taskLabel: string; worksiteName: string; validatedOn: string; amount: number }[];
   /** `worksiteName`: the worksite the advance was entered on — optional only so the fixtures from before still type; the API sends it. */
   advances: { expenseId: string; date: string; amount: number; givenByLabel: string | null; worksiteName?: string }[];
-  reimbursements: { expenseId: string; date: string; amount: number }[];
+  /** Paid back through this month's pay (`via: payroll`, step E), not cancelled — by the day paid. */
+  reimbursements: { id: string; paidOn: string; amount: number }[];
   regularizations: { month: string; amount: number }[];
   carriedOwed: number;
   gross: number;

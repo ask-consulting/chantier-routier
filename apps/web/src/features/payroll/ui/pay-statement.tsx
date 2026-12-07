@@ -122,7 +122,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
             <p key={lump.taskId}>{t('lumpSum', { task: isolate(lump.taskLabel), worksite: isolate(lump.worksiteName), date: formatDate(lump.validatedOn, locale), amount: sum(lump.amount) })}</p>
           ))}
           {s.reimbursements.map((back) => (
-            <p key={back.expenseId}>{t('reimbursement', { date: formatDate(back.date, locale), amount: money(back.amount) })}</p>
+            <p key={back.id}>{t('reimbursement', { date: formatDate(back.paidOn, locale), amount: money(back.amount) })}</p>
           ))}
           {s.regularizations.map((reg) => (
             <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: signed(reg.amount, money) })}</p>
