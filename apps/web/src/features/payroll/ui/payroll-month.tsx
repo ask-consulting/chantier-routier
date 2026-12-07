@@ -10,6 +10,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
+import { isolate } from '../model/isolate';
 import { formatHours, monthLabel } from '../model/month-label';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
@@ -106,7 +107,7 @@ function Month({ month, onMonth, onWorker }: { month: string; onMonth: (month: s
       {moves}
       <div className="flex flex-wrap items-center gap-2">
         {closedAt ? (
-          <Badge tone="success">{t('closed', { name: closedByLabel ?? '', date: formatDate(closedAt, locale) })}</Badge>
+          <Badge tone="success">{t('closed', { name: isolate(closedByLabel ?? ''), date: formatDate(closedAt, locale) })}</Badge>
         ) : (
           <>
             <Badge tone="neutral">{t('open')}</Badge>
