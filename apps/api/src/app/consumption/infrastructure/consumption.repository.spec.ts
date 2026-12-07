@@ -150,6 +150,20 @@ describe('the consumptions, the repository', () => {
     expect(tx.materialConsumption.create).toHaveBeenCalledTimes(1);
   });
 
+  it('names the company on every table its locks read, raw SQL escaping the tenant filter', async () => {
+    tx.$queryRaw.mockResolvedValueOnce([{ status: 'in_progress' }]);
+    await repository.record(line);
+    tx.$queryRaw.mockResolvedValueOnce([{ cancelled: false, status: 'in_progress' }]);
+    await repository.cancel('l1', 'o', { id: 'u', label: 'Ali B.' });
+    for (const [strings, ...values] of tx.$queryRaw.mock.calls as [TemplateStringsArray, ...unknown[]][]) {
+      const sql = strings.join('?');
+      for (const alias of sql.match(/"public"\."[a-z_]+" "([a-z])"/g)!.map((table) => table.slice(-2, -1))) {
+        expect(sql).toContain(`"${alias}"."organization_id" = ?`);
+      }
+      expect(values).toContain('o');
+    }
+  });
+
   it('lists a period, one task’s if named, the cancelled ones too', async () => {
     prisma.materialConsumption.findMany.mockResolvedValue([row({ cancelledAt: new Date('2026-12-07T09:00:00Z'), material: { unit: MaterialUnit.TONNE, label: 'x' }, catalogMaterial: null, catalogMaterialId: null, materialId: 'm' })]);
     expect(await repository.list('w', '2026-12-01', '2026-12-07', 't')).toEqual([expect.objectContaining({ materialId: 'm', label: 'x', labels: {}, cancelledAt: '2026-12-07T09:00:00.000Z' })]);

@@ -129,7 +129,7 @@ export class ConsumptionRepository implements ConsumptionPort {
   private async lockTask(tx: Tx, line: NewConsumption): Promise<TaskRefusal | null> {
     const held = await tx.$queryRaw<{ status: string }[]>`
       SELECT "w"."status" FROM "public"."worksite_tasks" "t"
-      JOIN "public"."worksites" "w" ON "w"."id" = "t"."worksite_id"
+      JOIN "public"."worksites" "w" ON "w"."id" = "t"."worksite_id" AND "w"."organization_id" = ${line.organizationId}::uuid
       WHERE "t"."id" = ${line.taskId}::uuid AND "t"."worksite_id" = ${line.worksiteId}::uuid
         AND "t"."organization_id" = ${line.organizationId}::uuid AND "w"."deleted_at" IS NULL
       FOR NO KEY UPDATE OF "t"`;
@@ -150,7 +150,7 @@ export class ConsumptionRepository implements ConsumptionPort {
   private async lockLine(tx: Tx, id: string, organizationId: string): Promise<LineRefusal | null> {
     const held = await tx.$queryRaw<{ cancelled: boolean; status: string }[]>`
       SELECT "c"."cancelled_at" IS NOT NULL AS "cancelled", "w"."status" FROM "public"."material_consumptions" "c"
-      JOIN "public"."worksites" "w" ON "w"."id" = "c"."worksite_id"
+      JOIN "public"."worksites" "w" ON "w"."id" = "c"."worksite_id" AND "w"."organization_id" = ${organizationId}::uuid
       WHERE "c"."id" = ${id}::uuid AND "c"."organization_id" = ${organizationId}::uuid AND "w"."deleted_at" IS NULL
       FOR UPDATE OF "c"`;
     if (held.length === 0) {
