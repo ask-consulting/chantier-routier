@@ -66,6 +66,9 @@ function AccessesEditor({
   };
   const lastAdmin = save.error instanceof ApiError && save.error.status === 409;
   const adminsOnly = save.error instanceof ApiError && save.error.status === 403;
+  // A profile holding a company permission (workers, clients, fleet, pay…) given on a list of worksites.
+  const companyWideProfile =
+    save.error instanceof ApiError && (save.error.fields ?? []).some((field) => field.code === 'access.errors.companyWideProfile');
   const permissionsOf = (profileId: string) =>
     profiles.find((profile) => profile.id === profileId)?.permissions ?? [];
   const incomplete = accesses.some((access) => needsWorksite(permissionsOf(access.profileId), access));
@@ -177,7 +180,9 @@ function AccessesEditor({
         </Button>
         <p className="text-xs text-fg-muted">{t('companyWide')}</p>
         {save.isError && (
-          <Alert tone="danger">{lastAdmin ? t('lastAdmin') : adminsOnly ? t('adminsOnly') : t('saveError')}</Alert>
+          <Alert tone="danger">
+            {lastAdmin ? t('lastAdmin') : adminsOnly ? t('adminsOnly') : companyWideProfile ? t('companyWideProfile') : t('saveError')}
+          </Alert>
         )}
       </div>
     </Dialog>
