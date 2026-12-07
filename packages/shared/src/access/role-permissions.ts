@@ -46,6 +46,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.PLAN_READ,
     Permission.PLAN_MANAGE,
     Permission.PROGRESS_RECORD,
+    // Reopens a task marked done, with a reason; the foreman marks, not reopens (docs/27).
+    Permission.PROGRESS_REOPEN,
     Permission.WORKER_READ,
     Permission.WORKER_MANAGE,
     Permission.TIMESHEET_READ,

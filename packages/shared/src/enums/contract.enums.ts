@@ -6,4 +6,9 @@
 export enum ContractItemOrigin {
   CONTRACT = 'contract',
   AMENDMENT = 'amendment',
+  /**
+   * A task's own quantity, for a task with no item of the schedule (docs/27):
+   * price 0, never on the schedule, a statement, the cost or an export.
+   */
+  TASK = 'task',
 }

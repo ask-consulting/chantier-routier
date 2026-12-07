@@ -92,6 +92,8 @@ export enum Permission {
 
   /** Enter the progress of a planning's lowest lines, on one's own worksites. */
   PROGRESS_RECORD = 'progress:record',
+  /** Reopen a task marked done, with a reason (docs/27): the site manager's, not the foreman's. */
+  PROGRESS_REOPEN = 'progress:reopen',
 
   WORKER_READ = 'worker:read',
   WORKER_MANAGE = 'worker:manage',

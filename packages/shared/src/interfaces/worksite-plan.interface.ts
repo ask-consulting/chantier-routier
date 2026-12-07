@@ -18,7 +18,74 @@ export interface IWorksiteTask {
   progressFromQuantities?: boolean;
   /** A control line's latest check, `null` while none was made. Absent on a line that is not a control. */
   lastCheck?: ILastControlCheck | null;
+  /*
+   * The progress measured or marked (docs/27). Optional until the API sends
+   * them (its second PR); then required, and `progressFromQuantities` goes.
+   */
+  /** Where the progress comes from, said outright: never inferred from `measure`. */
+  progressBy?: TaskProgressBy;
+  /** Measured, in one unit: planned, done, unit. `null` otherwise — mixed units included (`progressBy` still says `quantities`). */
+  measure?: ITaskMeasureFigures | null;
+  /** Marked done: when, and by whom — the latest `done` not followed by a `reopened`. */
+  doneAt?: string | null;
+  doneByLabel?: string | null;
+  /** The latest event of the box (`done` or `reopened`), `null` with none: the `basedOn` to send back. */
+  completionId?: string | null;
   children: IWorksiteTask[];
+}
+
+/**
+ * Where a line's progress comes from (docs/27):
+ * - `quantities`: measured — items of the schedule, or the task's own quantity;
+ * - `done`: a box, 0 or 100;
+ * - `control`: a control line, from its latest check;
+ * - `children`: a parent, the weighted average of its lines;
+ * - `requalify`: a percentage entered before, read only, until measured or marked done.
+ */
+export type TaskProgressBy = 'quantities' | 'done' | 'control' | 'children' | 'requalify';
+
+export interface ITaskMeasureFigures {
+  planned: number;
+  done: number;
+  unit: string;
+}
+
+/** The most a reopening's reason holds, trimmed. */
+export const PROGRESS_REASON_MAX = 500;
+
+/**
+ * `POST /worksite-tasks/:id/done` — idempotent by `clientId` and the body's
+ * print: 201, then 200 for the same body again; checked against `basedOn`
+ * only after the key.
+ */
+export interface IMarkTaskDone {
+  /** UUID v4: the key of the phone's queue. */
+  clientId: string;
+  /** The task's latest event as read (`completionId`), `null` for none. Another since: 409 `doneChanged`. */
+  basedOn: string | null;
+}
+
+/** `POST /worksite-tasks/:id/reopen` — online only, under `progress:reopen`. */
+export interface IReopenTask {
+  /** 1 to `PROGRESS_REASON_MAX` characters, trimmed. */
+  reason: string;
+  basedOn: string | null;
+}
+
+/** `GET /worksite-tasks/:id/completions`, the most recent first. */
+export interface ICompletionEvent {
+  id: string;
+  kind: 'done' | 'reopened';
+  at: string;
+  byLabel: string;
+  /** The reason of a reopening; `null` for a `done`. */
+  reason: string | null;
+}
+
+/** `POST` / `PATCH /worksite-tasks/:id/measure`: a task's own quantity, for a task with no item of the schedule. */
+export interface ITaskOwnMeasure {
+  unit: string;
+  plannedQuantity: number;
 }
 
 export interface IWorksitePlan {
@@ -119,6 +186,8 @@ export const PLAN_EDIT_ERRORS = {
   planHasRecords: 'form.errors.planHasRecords',
   /** 409: the worksite is completed — its planning no longer changes. */
   worksiteCompleted: 'form.errors.worksiteCompleted',
+  /** 409: a task has items of the schedule or its own quantity, never both (docs/27). */
+  taskMeasureMixed: 'form.errors.taskMeasureMixed',
   /** 400: the start after the end. */
   taskEndBeforeStart: 'form.errors.taskEndBeforeStart',
   /** 400: dates on a line with children — it takes theirs. */
@@ -142,6 +211,21 @@ export const PROGRESS_ERRORS = {
   progressChanged: 'planning.errors.progressChanged',
   /** 400: a control line takes its progress from its checks only. */
   controlByCheck: 'planning.errors.controlByCheck',
+  /**
+   * 409, field `basedOn`: another event since the one read — final on the
+   * phone; `params.byLabel` names who made the latest.
+   */
+  doneChanged: 'progress.errors.doneChanged',
+  /** 409: reopening a task that is not done. */
+  notDone: 'progress.errors.notDone',
+  /** 400: the box on a measured task — its progress is its quantities'. */
+  measured: 'progress.errors.measured',
+  /** 410: a percentage entered by hand — removed; an older app shows it as final. */
+  manualRemoved: 'progress.errors.manualRemoved',
+  /** 400, field `reason`: empty or blank. */
+  reasonRequired: 'progress.errors.reasonRequired',
+  /** 400, field `reason`: longer than `PROGRESS_REASON_MAX` (`params.max`). */
+  reasonTooLong: 'progress.errors.reasonTooLong',
 } as const;
 
 /** How a worksite is doing, in one word: what the cards and the badges show. */
