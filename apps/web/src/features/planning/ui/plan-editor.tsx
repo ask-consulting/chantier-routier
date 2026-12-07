@@ -316,6 +316,13 @@ export function PlanEditor({
   const [removing, setRemoving] = useState<IWorksiteTask | null>(null);
   const [gone, setGone] = useState(false);
   const sayGone = () => setGone(true);
+  const goneSaid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The line the focus was on may be gone with the planning read again: the focus goes to what says so.
+    if (gone) {
+      goneSaid.current?.focus();
+    }
+  }, [gone]);
   const remove = useDeleteWorksiteTask(worksiteId);
   const plan = useWorksitePlan(worksiteId);
   const removeError = remove.isError ? editErrorKey(remove.error) : null;
@@ -338,11 +345,15 @@ export function PlanEditor({
           {t('edit.done')}
         </Button>
       </div>
-      {gone && (
-        <Alert tone="info" role="status">
-          {t('editErrors.gone')}
-        </Alert>
-      )}
+      {/* Mounted empty, then filled: a live region already full when it appears is often not read. */}
+      <div ref={goneSaid} role="status" tabIndex={-1} className="outline-none">
+        {/* No status of its own inside this one: one region, said once. */}
+        {gone && (
+          <Alert tone="info" role="none">
+            {t('editErrors.gone')}
+          </Alert>
+        )}
+      </div>
       {tasks.length === 0 && <Alert tone="info">{t('edit.emptyHint')}</Alert>}
       {tasks.length > 0 && (
         <ul className="flex flex-col gap-3">

@@ -249,8 +249,10 @@ describe('editing the planning (docs/22)', () => {
     const field = screen.getByLabelText(/Nouveau nom de/);
     fireEvent.change(field, { target: { value: 'X' } });
     fireEvent.submit(field.closest('form')!);
-    expect((await screen.findByRole('status')).textContent).toBe("Cette ligne n'existe plus : le planning a été relu.");
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Cette ligne n'existe plus : le planning a été relu."));
     expect(screen.queryByLabelText(/Nouveau nom de/)).toBeNull();
+    // The focus on what says it, not on the row the planning read again may take away.
+    expect(document.activeElement).toBe(screen.getByRole('status'));
     await waitFor(() => expect(mock.history.get.filter((request) => request.url === PLAN_URL).length).toBeGreaterThan(reads));
   });
 
@@ -258,6 +260,8 @@ describe('editing the planning (docs/22)', () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    // The live region is there, empty, before anything is said in it.
+    expect(screen.getByRole('status').textContent).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Renommer Déblai' }));
     fireEvent.keyDown(screen.getByLabelText(/Nouveau nom de/), { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Renommer Déblai' })));
@@ -305,9 +309,20 @@ describe('editing the planning (docs/22)', () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [dated] });
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" completed />);
     await screen.findByText('Terrassement');
-    expect(screen.queryByRole('button', { name: 'Recommencer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Recommencer le planning' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Modifier le planning' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: /Modifier les dates/ })).toEqual([]);
+  });
+
+  it('says why a restart is refused, in the dialog that stays open', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [{ ...terrassement, plannedStart: '2026-12-01', plannedEnd: '2026-12-20' }] });
+    mock.onDelete(PLAN_URL).reply(...refusal(409, 'worksiteId', 'form.errors.worksiteCompleted'));
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer le planning' }));
+    const asked = await screen.findByRole('dialog');
+    fireEvent.click(within(asked).getByRole('button', { name: 'Supprimer le planning' }));
+    expect(await within(asked).findByText('Ce chantier est terminé : son planning ne se modifie plus.')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBe(asked);
   });
 
   it('says a worksite completed meanwhile in the dates window', async () => {

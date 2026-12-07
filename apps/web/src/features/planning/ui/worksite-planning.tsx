@@ -239,7 +239,13 @@ export function WorksitePlanning({
               {t('edit.open')}
             </Button>
           )}
-          <Button size="sm" onClick={() => setConfirming(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              remove.reset();
+              setConfirming(true);
+            }}
+          >
             {t('restart')}
           </Button>
         </div>
@@ -250,7 +256,17 @@ export function WorksitePlanning({
       <ConfirmDialog
         open={confirming}
         title={t('restartTitle')}
-        description={t('restartDescription')}
+        description={
+          <>
+            {t('restartDescription')}
+            {/* Refused — completed meanwhile, or anything else: said in the dialog, which stays open. */}
+            {remove.isError && (
+              <Alert tone="danger" className="mt-2">
+                {t(errorKey(remove.error))}
+              </Alert>
+            )}
+          </>
+        }
         confirmLabel={t('restartConfirm')}
         cancelLabel={t('cancel')}
         tone="danger"
