@@ -1,3 +1,4 @@
+import { EQUIPMENT_ERRORS, IEquipmentAlreadyAssigned } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** An assignment that cannot be — a period backwards, a machine or worksite that is not there. */
@@ -16,11 +17,13 @@ export class InvalidAssignmentException extends DomainException {
 export class EquipmentAlreadyAssignedException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
-  constructor(conflict: { worksite: string; startDate: string; endDate: string }) {
+  constructor(conflict: { worksite: string | null; startDate: string; endDate: string }) {
     const message =
-      `The machine is already assigned to ${conflict.worksite} ` +
+      `The machine is already assigned to ${conflict.worksite ?? 'another worksite'} ` +
       `from ${conflict.startDate} to ${conflict.endDate}`;
-    super(message, [{ field: 'startDate', code: 'form.errors.equipmentAlreadyAssigned', message }]);
+    // The sentence is for the logs; the client words the code with its params.
+    const params: IEquipmentAlreadyAssigned = { worksite: conflict.worksite, from: conflict.startDate, to: conflict.endDate };
+    super(message, [{ field: 'startDate', code: EQUIPMENT_ERRORS.alreadyAssigned, message, params }]);
   }
 }
 

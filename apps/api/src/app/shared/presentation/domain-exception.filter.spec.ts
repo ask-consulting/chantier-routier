@@ -95,6 +95,8 @@ describe('DomainExceptionFilter', () => {
     const fieldErrors: FieldError[] = [
       { field: 'password', code: 'form.errors.password.minLength', message: 'too short' },
       { field: 'password', code: 'form.errors.password.uppercase', message: 'needs uppercase' },
+      // With what the client needs to word it: kept as given.
+      { field: 'startDate', code: 'equipment.errors.alreadyAssigned', message: 'taken', params: { worksite: null, from: '2026-04-01', to: '2026-04-10' } },
     ];
 
     const { body } = capture(new Fake('invalid-input', 'too short', fieldErrors));

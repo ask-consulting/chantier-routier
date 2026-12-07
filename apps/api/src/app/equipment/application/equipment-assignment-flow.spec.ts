@@ -161,6 +161,10 @@ describe('CreateEquipmentAssignmentHandler', () => {
 
     await expect(attempt).rejects.toBeInstanceOf(EquipmentAlreadyAssignedException);
     await expect(attempt).rejects.toThrow(/RN1-2026 Réfection RN1 from 2026-04-01 to 2026-04-10/);
+    // A code and its params, for the client to word in its own language.
+    await expect(attempt).rejects.toMatchObject({
+      fieldErrors: [{ field: 'startDate', code: 'equipment.errors.alreadyAssigned', params: { worksite: 'RN1-2026 Réfection RN1', from: '2026-04-01', to: '2026-04-10' } }],
+    });
     expect(assignments.save).not.toHaveBeenCalled();
   });
 
