@@ -79,6 +79,11 @@ export enum Permission {
   MATERIAL_READ = 'material:read',
   /** Add the organization's own materials, rename or remove them. */
   MATERIAL_MANAGE = 'material:manage',
+  /**
+   * Record what a task used of a material, on a worksite — cancel or replace
+   * such a line within its days (docs/25). Quantities only, never a price.
+   */
+  CONSUMPTION_RECORD = 'consumption:record',
 
   /** The reference project plans and the organization's own plans. */
   PLAN_READ = 'plan:read',

@@ -1210,6 +1210,7 @@
       "plan_read": "يشوف التخطيط",
       "plan_manage": "يبدّل التخطيط",
       "progress_record": "يسجّل التقدّم",
+      "consumption_record": "يسجّل استهلاك المواد",
       "timesheet_read": "يشوف الحضور",
       "timesheet_record": "يسجّل الحضور",
       "timesheet_manage": "يصادق على النهار",
