@@ -39,6 +39,16 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
     return <Alert tone="danger">{t(forbidden(statement.error) ? 'forbidden' : 'loadError')}</Alert>;
   }
   const s = statement.data;
+  // Taken off: its sign kept with its figure, one left-to-right piece, so an Arabic sentence
+  // never parts them; with no author known, nobody is named rather than « — ».
+  const off = (value: number) => `\u2066−\u00a0${money(value)}\u2069`;
+  const advanceLine = (advance: (typeof s.advances)[number]) => {
+    const values = { date: formatDate(advance.date, locale), amount: off(advance.amount), worksite: advance.worksiteName ?? '' };
+    if (advance.givenByLabel) {
+      return advance.worksiteName ? t('advanceOn', { ...values, name: advance.givenByLabel }) : t('advance', { ...values, name: advance.givenByLabel });
+    }
+    return advance.worksiteName ? t('advanceOnNoAuthor', values) : t('advanceNoAuthor', values);
+  };
   // What the days not validated yet are worth: listed above, not in the due — said, so the lines add up.
   const waiting = s.lines.filter((line) => !line.validated).reduce((sum, line) => sum + line.amount, 0);
   return (
@@ -53,6 +63,8 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
       </div>
       <h3 className="text-lg font-semibold">{t('statementTitle', { name: s.workerName, month: monthLabel(s.month, locale) })}</h3>
       <Alert tone="info">{t('notAPayslip')}</Alert>
+      {/* Closed, its totals are those frozen; the detail below is read again now (docs/21, D1). */}
+      {s.recomputedDiffers && <Alert tone="signal">{t('recomputedDiffers')}</Alert>}
       <Table>
         <THead>
           <tr>
@@ -109,7 +121,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
             <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: money(reg.amount) })}</p>
           ))}
           {s.advances.map((advance) => (
-            <p key={advance.expenseId}>{t('advance', { date: formatDate(advance.date, locale), amount: money(advance.amount), name: advance.givenByLabel ?? '—' })}</p>
+            <p key={advance.expenseId}>{advanceLine(advance)}</p>
           ))}
           {waiting > 0 && <p className="text-fg-muted">{t('unvalidatedAmount', { amount: money(waiting) })}</p>}
           {s.carriedOwed > 0 && <p>{t('carriedOwed', { amount: money(s.carriedOwed) })}</p>}

@@ -73,8 +73,9 @@ L'édition se fait **sur l'écran Planning existant**, pas sur un écran à part
 
 - **✎ Renommer** : le libellé devient un champ, avec Entrée pour enregistrer et Échap pour annuler. Un libellé vide n'est pas envoyé.
 - **＋ Ajouter dessous** : sur une phase, ouvre « Nouvelle tâche » à la fin de ses enfants ; sur une tâche, « Nouvelle sous-tâche ». Il n'y en a pas sur une sous-tâche.
-- **Ajouter** envoie `label` et `parentId`, plus `afterId` égal à la dernière ligne du même parent, pour ajouter à la fin. Le champ reste ouvert et vide après succès, pour saisir plusieurs lignes à la suite.
-- Les dates ne se saisissent pas ici. Une ligne neuve n'a pas de dates, et « Modifier les dates », qui existe déjà, les donne ensuite. On évite ainsi un deuxième formulaire de dates.
+- **Ajouter** envoie `label` et `parentId`, sans `afterId` : laissé de côté, la ligne va à la fin de ses sœurs (#332). Le champ reste ouvert et vide après succès, pour saisir plusieurs lignes à la suite.
+- Les dates ne se saisissent pas dans le champ d'ajout. Une ligne neuve n'a pas de dates : un bouton **📅 Dates** sur chaque ligne du bas ouvre la fenêtre « Modifier les dates » qui existe déjà. Il le faut dans l'éditeur, car un planning parti de zéro n'a aucune ligne datée, donc aucune ligne dans le Gantt pour l'atteindre.
+- **Héritage (#332)** : la première sous-ligne ajoutée sans dates sous une ligne du bas reprend les dates de son parent, qui les perd. Le Gantt garde ainsi la période. Une sous-ligne envoyée avec ses dates garde les siennes, et les suivantes sans dates restent sans dates.
 - Chaque bouton a un nom accessible complet, par exemple « Renommer Déblai » ou « Supprimer Terrassement ». Les libellés passent entre `⁨…⁩` dans les phrases, comme ailleurs.
 - **Terminé** quitte le mode édition. Il n'y a rien à enregistrer en bloc : chaque geste est déjà envoyé.
 
