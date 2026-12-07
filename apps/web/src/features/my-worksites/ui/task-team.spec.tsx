@@ -94,11 +94,13 @@ beforeEach(() => {
   granted = new Set([
     Permission.WORKSITE_MANAGE,
     Permission.BUDGET_READ,
+    Permission.PAYROLL_READ,
     Permission.EQUIPMENT_READ,
   ]);
   mock = new MockAdapter(apiClient);
   mock.onGet(`/worksites/${ID}/plan`).reply(200, plan);
   mock.onGet(`/worksites/${ID}/task-team`).reply(200, team);
+  mock.onGet('/payroll/rates').reply(200, [{ workerId: 'w2', hourlyRate: 6500 }]);
   mock.onGet(/\/workers/).reply(200, {
     items: [{ id: 'w2', name: 'Slim', qualification: null, hourlyRate: 6500 }],
     total: 1,
@@ -176,8 +178,8 @@ describe('TaskTeam', () => {
     });
   });
 
-  it('offers no default rate to whoever reads this worksite’s budget only: one is typed', async () => {
-    everywhere = false;
+  it('offers no default rate to whoever does not read the pay — budget:read everywhere is not enough: one is typed', async () => {
+    granted.delete(Permission.PAYROLL_READ);
     mock.onPost('/worksite-tasks/t/workers').reply(201, {});
     renderWithProviders(<TaskTeam worksite={worksite} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Affecter à Fondations' }));
@@ -194,6 +196,7 @@ describe('TaskTeam', () => {
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({ workerId: 'w2', payMode: 'day', rate: 55000 });
+    expect(mock.history.get.some((request) => request.url === '/payroll/rates')).toBe(false);
   });
 
   it('wants an amount for a lump sum, in millimes once sent', async () => {

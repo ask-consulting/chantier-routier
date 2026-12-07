@@ -41,7 +41,7 @@ const line = (over: Partial<IRateChange>): IRateChange => ({
 let api: MockAdapter;
 beforeEach(() => {
   api = new MockAdapter(apiClient);
-  granted = new Set([Permission.BUDGET_READ]);
+  granted = new Set([Permission.PAYROLL_READ]);
 });
 afterEach(() => {
   api.restore();
@@ -51,6 +51,8 @@ afterEach(() => {
 describe('MemberPage', () => {
   it('shows the worker, their rate and the history of their rates, latest first', async () => {
     api.onGet(`/workers/${ID}`).reply(200, WORKER);
+    // The rate comes from the pay, not the worker.
+    api.onGet('/payroll/rates').reply(200, [{ workerId: ID, hourlyRate: 16_000 }]);
     api.onGet(`/workers/${ID}/rate-history`).reply(200, [
       line({}),
       line({
@@ -87,14 +89,24 @@ describe('MemberPage', () => {
     expect(screen.getAllByText('Début :')).toHaveLength(2);
   });
 
-  it('keeps the rates from whoever may not read budgets — and does not even ask', async () => {
+  it('keeps the rates from whoever may not read the pay — and does not even ask', async () => {
     granted = new Set();
     api.onGet(`/workers/${ID}`).reply(200, WORKER);
     renderWithProviders(<MemberPage memberId={ID} />);
 
-    expect(await screen.findByText('Les tarifs sont réservés à qui consulte les budgets.')).toBeTruthy();
+    expect(await screen.findByText(/réservés à qui voit la paie/)).toBeTruthy();
     expect(screen.queryAllByText(/de l'heure$/)).toHaveLength(0);
-    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history'))).toBe(false);
+    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history') || call.url === '/payroll/rates')).toBe(false);
+  });
+
+  it('keeps the rates from one who reads budgets but not the pay — budget:read is a worksite’s, the rates span them all', async () => {
+    granted = new Set([Permission.BUDGET_READ]);
+    api.onGet(`/workers/${ID}`).reply(200, WORKER);
+    renderWithProviders(<MemberPage memberId={ID} />);
+
+    expect(await screen.findByText(/réservés à qui voit la paie/)).toBeTruthy();
+    expect(screen.queryAllByText(/de l'heure$/)).toHaveLength(0);
+    expect(api.history.get.some((call) => call.url?.endsWith('/rate-history') || call.url === '/payroll/rates')).toBe(false);
   });
 
   it('says so when there is no history, or the worker does not exist', async () => {

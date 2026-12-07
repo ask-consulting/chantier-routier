@@ -361,6 +361,21 @@ describe('UsersPage', () => {
     });
   });
 
+  it('says why a company profile cannot go on a list of worksites (400 companyWideProfile)', async () => {
+    api.onPut('/users/leila/accesses').reply(400, {
+      statusCode: 400,
+      message: 'x',
+      errors: [{ field: 'accesses', code: 'access.errors.companyWideProfile', message: 'x' }],
+    });
+    renderWithProviders(<UsersPage />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Modifier les accès' }))[0]!);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await screen.findByText(/il se donne sur tous les chantiers, pas sur une liste/)).toBeTruthy();
+    expect(screen.queryByText(/n’ont pas pu être enregistrés|n'ont pas pu être enregistrés/)).toBeNull();
+  });
+
   it('will not save an access that works on worksites but covers none', async () => {
     renderWithProviders(<UsersPage />);
 

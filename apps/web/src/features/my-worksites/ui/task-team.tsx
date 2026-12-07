@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  grantAllowsCompanyWide,
   defaultTaskRate,
   PayMode,
   Permission,
@@ -27,7 +26,7 @@ import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
-import { useAccessGrant, usePermission } from '@/features/auth';
+import { usePermission } from '@/features/auth';
 import {
   useActiveWorkers,
   useAssignments,
@@ -36,6 +35,7 @@ import {
   useTaskTeamChanges,
 } from '../api/my-worksites.queries';
 import { currentPhaseIndex } from '../model/my-worksites';
+import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 
 const PAY_MODES = [PayMode.TASK, PayMode.DAY, PayMode.HOUR];
 
@@ -57,6 +57,9 @@ function errorKey(error: unknown): string {
   }
 }
 
+/** The default a worker's own rate proposes for a task, when there is one. */
+const defaultFrom = (payMode: PayMode, hourlyRate: number | null | undefined) => (hourlyRate == null ? null : defaultTaskRate(payMode, hourlyRate));
+
 function AssignDialog({
   worksiteId,
   task,
@@ -69,8 +72,9 @@ function AssignDialog({
   const t = useTranslations('myWorksites');
   // A rate on this worksite is its money; the worker's own rate, the company's.
   const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
-  const grant = useAccessGrant();
-  const seesWorkerRates = grant !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
+  // The worker's own rate is pay (docs/21): proposed as a default only to one who reads the pay.
+  const seesWorkerRates = usePermission(Permission.PAYROLL_READ);
+  const workerRates = usePayrollRates(seesWorkerRates).data;
   const seesEquipment = usePermission(Permission.EQUIPMENT_READ);
   const workers = useActiveWorkers(true);
   const bookings = useAssignments(worksiteId, seesEquipment);
@@ -83,7 +87,7 @@ function AssignDialog({
   const worker = workers.data?.find((candidate) => candidate.id === workerId);
   // The worker's rate is a default only for whoever reads it — the API's rule.
   const proposed =
-    seesWorkerRates && worker?.hourlyRate != null ? defaultTaskRate(payMode, worker.hourlyRate) : null;
+    seesWorkerRates && worker ? defaultFrom(payMode, rateOf(workerRates, worker.id)) : null;
   const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
   const rateOk = typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0;
 
