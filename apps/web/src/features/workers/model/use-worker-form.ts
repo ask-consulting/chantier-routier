@@ -14,7 +14,7 @@ import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
  * A key rather than a sentence, like `use-invite-form`: the hook decides *what
  * happened*, the component decides *how it reads*.
  */
-export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale';
+export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'rateNeedsPayroll';
 
 export interface WorkerFormValues {
   name: string;
@@ -24,14 +24,14 @@ export interface WorkerFormValues {
   active: boolean;
 }
 
-function valuesOf(worker: IWorker | null): WorkerFormValues {
+function valuesOf(worker: IWorker | null, currentRate: number | null | undefined): WorkerFormValues {
   return worker
     ? {
         name: worker.name,
         qualification: worker.qualification ?? '',
-        // Absent for whoever does not read the budget everywhere, null while
-        // still to be set: blank either way.
-        hourlyRate: worker.hourlyRate == null ? '' : String(fromStoredAmount(worker.hourlyRate)),
+        // The rate comes from the pay (`GET /payroll/rates`), not the worker:
+        // not read, or still to be set — blank either way, « unchanged ».
+        hourlyRate: currentRate == null ? '' : String(fromStoredAmount(currentRate)),
         active: worker.active,
       }
     : { name: '', qualification: '', hourlyRate: '', active: true };
@@ -52,8 +52,8 @@ function valuesOf(worker: IWorker | null): WorkerFormValues {
  * zero or a blank is refused before it ever reaches the network — but the API
  * remains the only source of truth for anything past that.
  */
-export function useWorkerForm(worker: IWorker | null = null) {
-  const [values, setValues] = useState<WorkerFormValues>(() => valuesOf(worker));
+export function useWorkerForm(worker: IWorker | null = null, currentRate?: number | null) {
+  const [values, setValues] = useState<WorkerFormValues>(() => valuesOf(worker, currentRate));
   const [error, setError] = useState<WorkerErrorKey | null>(null);
   const create = useCreateWorker();
   const update = useUpdateWorker();
@@ -71,17 +71,17 @@ export function useWorkerForm(worker: IWorker | null = null) {
   }, []);
 
   const reset = useCallback(() => {
-    setValues(valuesOf(worker));
+    setValues(valuesOf(worker, currentRate));
     setError(null);
     create.reset();
     update.reset();
-  }, [worker, create, update]);
+  }, [worker, currentRate, create, update]);
 
   const grant = useAccessGrant();
-  // A rate is the company's money: set by whoever reads the budget everywhere.
-  // Anybody else adds or edits the person, and the rate stays as it is — still
-  // to be set, for a new one.
-  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.BUDGET_READ);
+  // A rate is pay (docs/21): set by whoever manages the pay. Anybody else adds
+  // or edits the person, and the rate stays as it is — still to be set, for a
+  // new one.
+  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE);
   const parsedRate = Number(values.hourlyRate);
   const rateBlank = !maySetRate || values.hourlyRate.trim().length === 0;
   // Blank is « unchanged » on an edit, « still to be set » on a creation by
@@ -100,10 +100,14 @@ export function useWorkerForm(worker: IWorker | null = null) {
     }
     setError(null);
 
+    // The rate goes only when it changed: sent as it was read, an old copy of
+    // it would come back in silence, with a line of history nobody asked for.
+    const rate = rateBlank ? undefined : toStoredAmount(parsedRate);
+    const rateChanged = rate !== undefined && !(isEditing && rate === currentRate);
     const payload = {
       name: values.name.trim(),
       qualification: values.qualification.trim() || null,
-      ...(rateBlank ? {} : { hourlyRate: toStoredAmount(parsedRate) }),
+      ...(rateChanged ? { hourlyRate: rate } : {}),
       active: values.active,
     };
 
@@ -129,6 +133,9 @@ export function useWorkerForm(worker: IWorker | null = null) {
 function toErrorKey(caught: unknown): WorkerErrorKey {
   if (isStaleEdit(caught)) {
     return 'stale';
+  }
+  if (caught instanceof ApiError && (caught.fields ?? []).some((field) => field.code === 'form.errors.rateNeedsPayroll')) {
+    return 'rateNeedsPayroll';
   }
   return caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown';
 }

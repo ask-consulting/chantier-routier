@@ -1,10 +1,12 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import type { IWorker } from '@chantia/shared';
+import { Permission, type IWorker } from '@chantia/shared';
 import { Badge, Card, CardBody, TD, TH, THead, TRow, Table } from '@/shared/ui';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
+import { usePermission } from '@/features/auth';
+import { rateOf, usePayrollRates, type PayrollRate } from '@/shared/api/payroll-rates';
 import { workerStatusTone } from '../model/worker-display';
 import { WorkerActions } from './worker-actions';
 
@@ -20,24 +22,43 @@ export function WorkerList({
   workers: IWorker[];
   onEdit: (worker: IWorker) => void;
 }) {
+  // The rates are pay (docs/21): read from the pay, by one who reads it — none asked otherwise.
+  const seesRates = usePermission(Permission.PAYROLL_READ);
+  const rates = usePayrollRates(seesRates).data;
   return (
     <>
       <div className="md:hidden">
-        <WorkerCards workers={workers} onEdit={onEdit} />
+        <WorkerCards workers={workers} onEdit={onEdit} rates={seesRates ? (rates ?? []) : null} />
       </div>
       <div className="hidden md:block">
-        <WorkerTable workers={workers} onEdit={onEdit} />
+        <WorkerTable workers={workers} onEdit={onEdit} rates={seesRates ? (rates ?? []) : null} />
       </div>
     </>
   );
 }
 
+/** A worker's rate where it shows: a figure, « to set », or nothing while it is not read. */
+function Rate({ rates, workerId, locale, format }: { rates: readonly PayrollRate[]; workerId: string; locale: Locale; format: 'cell' | 'line' }) {
+  const t = useTranslations('workers');
+  const rate = rateOf(rates, workerId);
+  if (rate === null) {
+    return <Badge tone="signal">{t('rateToSet')}</Badge>;
+  }
+  if (rate === undefined) {
+    return null;
+  }
+  return format === 'cell' ? <>{formatAmount(rate, locale, 3)}</> : <p className="text-xs text-fg-muted">{t('hourlyRateValue', { amount: formatAmount(rate, locale, 3) })}</p>;
+}
+
 function WorkerTable({
   workers,
   onEdit,
+  rates,
 }: {
   workers: IWorker[];
   onEdit: (worker: IWorker) => void;
+  /** Null: the rates are not the reader's to see — no column at all. */
+  rates: readonly PayrollRate[] | null;
 }) {
   const t = useTranslations('workers');
   const locale = useLocale() as Locale;
@@ -48,7 +69,7 @@ function WorkerTable({
         <tr>
           <TH>{t('name')}</TH>
           <TH>{t('qualification')}</TH>
-          <TH numeric>{t('hourlyRate')}</TH>
+          {rates !== null && <TH numeric>{t('hourlyRate')}</TH>}
           <TH>{t('status')}</TH>
           {/* The header of an actions column says nothing useful out loud, and
             * an empty `<th>` is announced as "blank". */}
@@ -62,13 +83,11 @@ function WorkerTable({
           <TRow key={worker.id}>
             <TD className="font-medium">{worker.name}</TD>
             <TD className="text-fg-muted">{worker.qualification ?? '—'}</TD>
-            <TD numeric>
-              {worker.hourlyRate === null ? (
-                <Badge tone="signal">{t('rateToSet')}</Badge>
-              ) : (
-                formatAmount(worker.hourlyRate, locale, 3)
-              )}
-            </TD>
+            {rates !== null && (
+              <TD numeric>
+                <Rate rates={rates} workerId={worker.id} locale={locale} format="cell" />
+              </TD>
+            )}
             <TD>
               <Badge tone={workerStatusTone(worker.active)} dot>
                 {t(worker.active ? 'active' : 'inactive')}
@@ -87,9 +106,11 @@ function WorkerTable({
 function WorkerCards({
   workers,
   onEdit,
+  rates,
 }: {
   workers: IWorker[];
   onEdit: (worker: IWorker) => void;
+  rates: readonly PayrollRate[] | null;
 }) {
   const t = useTranslations('workers');
   const locale = useLocale() as Locale;
@@ -112,16 +133,8 @@ function WorkerCards({
                 </Badge>
               </div>
 
-              {/* Absent for whoever does not read the budget everywhere: nothing said. */}
-              {worker.hourlyRate === null ? (
-                <Badge tone="signal">{t('rateToSet')}</Badge>
-              ) : (
-                worker.hourlyRate !== undefined && (
-                  <p className="text-xs text-fg-muted">
-                    {t('hourlyRateValue', { amount: formatAmount(worker.hourlyRate, locale, 3) })}
-                  </p>
-                )
-              )}
+              {/* Only for whoever reads the pay: nothing said otherwise. */}
+              {rates !== null && <Rate rates={rates} workerId={worker.id} locale={locale} format="line" />}
 
               <WorkerActions worker={worker} onEdit={() => onEdit(worker)} compact />
             </CardBody>

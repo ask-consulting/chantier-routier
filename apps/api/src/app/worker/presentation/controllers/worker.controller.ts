@@ -29,7 +29,7 @@ import { PaginatedWorkerResponseDto } from '../dto/paginated-worker-response.dto
 import { UpdateWorkerDto } from '../dto/update-worker.dto';
 import { WorkerResponseDto } from '../dto/worker-response.dto';
 import { UuidPipe } from '@shared/validation/uuid';
-import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without-budget.exception';
+import { RateWithoutPayrollException } from '../../domain/exceptions/rate-without-payroll.exception';
 
 /**
  * The payroll: the people whose hours cost money, whether or not they can sign
@@ -40,13 +40,10 @@ import { RateWithoutBudgetException } from '../../domain/exceptions/rate-without
  * organization from the verified token (see docs/09-multi-tenant.md). Only the
  * creation names it, because the row itself has to hold one.
  */
-/** A worker's rate is the company's money: read with `budget:read` on every worksite. */
-const money = (grant: IAccessGrant) => ({ includeMoney: grantAllowsCompanyWide(grant, Permission.BUDGET_READ) });
-
-/** Writing a rate takes reading it: a creation always does, an update when it sends one. */
+/** A rate is the pay's: setting one takes `payroll:manage` (docs/21), a creation or an update that sends one. */
 function assertMaySetRate(grant: IAccessGrant, hourlyRate: number | undefined): void {
-  if (hourlyRate !== undefined && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
-    throw new RateWithoutBudgetException();
+  if (hourlyRate !== undefined && !grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE)) {
+    throw new RateWithoutPayrollException();
   }
 }
 
@@ -66,10 +63,7 @@ export class WorkerController {
     description: 'Alphabetical by default — a payroll is read by name, not by arrival date.',
   })
   @ApiResponse({ status: 200, type: PaginatedWorkerResponseDto })
-  async findAll(
-    @CurrentUser('grant') grant: IAccessGrant,
-    @Query() dto: GetWorkersDto,
-  ): Promise<PaginatedWorkerResponseDto> {
+  async findAll(@Query() dto: GetWorkersDto): Promise<PaginatedWorkerResponseDto> {
     const result = await this.queryBus.execute<GetWorkersQuery, SearchResult<Worker>>(
       new GetWorkersQuery({
         page: dto.page,
@@ -81,7 +75,7 @@ export class WorkerController {
     );
 
     return {
-      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker, money(grant))),
+      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker)),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -92,14 +86,11 @@ export class WorkerController {
   @RequirePermissions(Permission.WORKER_READ)
   @ApiOperation({ summary: 'Get one worker' })
   @ApiResponse({ status: 200, type: WorkerResponseDto })
-  async findOne(
-    @CurrentUser('grant') grant: IAccessGrant,
-    @Param('id', UuidPipe) id: string,
-  ): Promise<WorkerResponseDto> {
+  async findOne(@Param('id', UuidPipe) id: string): Promise<WorkerResponseDto> {
     const worker = await this.queryBus.execute<GetWorkerByIdQuery, Worker>(
       new GetWorkerByIdQuery(id),
     );
-    return WorkerResponseDto.fromDomain(worker, money(grant));
+    return WorkerResponseDto.fromDomain(worker);
   }
 
   @Post()
@@ -121,7 +112,7 @@ export class WorkerController {
     const worker = await this.commandBus.execute<CreateWorkerCommand, Worker>(
       new CreateWorkerCommand(organizationId, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker, money(grant));
+    return WorkerResponseDto.fromDomain(worker);
   }
 
   @Patch(':id')
@@ -144,25 +135,25 @@ export class WorkerController {
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
       new UpdateWorkerCommand(id, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker, money(grant));
+    return WorkerResponseDto.fromDomain(worker);
   }
 
   @Get(':id/rate-history')
-  @RequirePermissions(Permission.BUDGET_READ)
+  @RequirePermissions(Permission.PAYROLL_READ)
   @ApiOperation({
     summary: 'The history of a worker’s rates — their file, worksites and tasks, latest first',
     description:
-      'Rates are money, and this history spans every worksite: `budget:read` on every worksite, ' +
-      'not on one.',
+      'Rates are the pay, and this history spans every worksite: `payroll:read`, never the budget.',
   })
-  @ApiResponse({ status: 403, description: '`budget:read` held on some worksites only' })
+  @ApiResponse({ status: 403, description: 'Without `payroll:read`, whatever budget is held' })
   @ApiResponse({ status: 404, description: 'Unknown worker, or another tenant’s' })
   async rateHistory(
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('id', UuidPipe) id: string,
   ): Promise<IRateChange[]> {
-    if (!grantAllowsCompanyWide(grant, Permission.BUDGET_READ)) {
-      throw new ForbiddenException(`Requires ${Permission.BUDGET_READ} on every worksite`);
+    // A list access never carries it (COMPANY_PRIVILEGES): a second barrier all the same.
+    if (!grantAllowsCompanyWide(grant, Permission.PAYROLL_READ)) {
+      throw new ForbiddenException(`Requires ${Permission.PAYROLL_READ}`);
     }
     const history = await this.queryBus.execute<GetWorkerRateHistoryQuery, IRateChange[]>(
       new GetWorkerRateHistoryQuery(id),

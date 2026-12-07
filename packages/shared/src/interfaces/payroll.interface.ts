@@ -1,6 +1,38 @@
 import type { PayMode } from '../enums/plan.enums';
 
-/** The month's pay and a worker's statement (docs/21). Amounts in millimes; days `YYYY-MM-DD`, months `YYYY-MM`. */
+/**
+ * The month's pay and a worker's statement (docs/21). Amounts in millimes;
+ * days `YYYY-MM-DD`, months `YYYY-MM` on the site's clock (Africa/Tunis).
+ *
+ * The routes — each under `payroll:read` alone, never a sum of `budget:read`
+ * (a caller with the budget of every worksite and no `payroll:read`: 403).
+ * `payroll:read` and `payroll:manage` are company privileges: held on every
+ * worksite only; a profile on a list carrying one is refused (400
+ * `access.errors.companyWideProfile`), and a list access never grants them.
+ *
+ * - `GET /payroll/rates`: `IWorkerRate[]`, every worker not deleted, active or
+ *   not, by name. The only place a worker's current rate is read.
+ * - `GET /workers/:id/rate-history`: `IRateChange[]`, every worksite.
+ * - `GET /payroll/:month`: `IPayrollMonth`.
+ * - `GET /payroll/:month/workers/:workerId`: `IPayStatement`; 404 for a worker
+ *   of no line of the month and no advance.
+ * - `POST /payroll/:month/close` (`payroll:manage`): 200 `IPayrollMonth`, closed;
+ *   409 `notReady` while days are not validated or at no rate (docs/21, q. 10);
+ *   409 `alreadyClosed`.
+ * A month not begun yet: 400 `invalidMonth`, as a malformed one.
+ */
+
+/** A worker's current rate, the one of their file — `null` while still to be set. */
+export interface IWorkerRate {
+  workerId: string;
+  hourlyRate: number | null;
+}
+
+export const PAYROLL_ERRORS = {
+  invalidMonth: 'payroll.errors.invalidMonth',
+  notReady: 'payroll.errors.notReady',
+  alreadyClosed: 'payroll.errors.alreadyClosed',
+} as const;
 
 /** A line of the month's pay: one worker, all worksites. `payroll:read`. */
 export interface IPayrollLine {
@@ -34,15 +66,22 @@ export interface IPayrollMonth {
   unassignedAdvances: number;
 }
 
-/** One line of a statement: a worker's days on a task of a worksite, at one way and rate. */
+/**
+ * One line of a statement: a worker's days on a task of a worksite, at one way
+ * and rate, validated or not. `amount` is what the days are worth at the frozen
+ * rate; only validated lines enter the gross — the others wait for the foreman.
+ */
 export interface IPayStatementLine {
   worksiteId: string;
   worksiteName: string;
   taskId: string | null;
   taskLabel: string | null;
-  payMode: PayMode;
+  /** Null for a day present recorded with no way of paying: at no rate, counted 0. */
+  payMode: PayMode | null;
   /** Null for days at no rate: counted 0, never an invented one. */
   rate: number | null;
+  /** False: days not validated yet — shown, not paid until they are. */
+  validated: boolean;
   days: number;
   hours: number;
   amount: number;

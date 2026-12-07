@@ -65,10 +65,10 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
         </THead>
         <tbody>
           {s.lines.map((line) => (
-            <TRow key={`${line.worksiteId}-${line.taskId ?? 'site'}-${line.payMode}-${line.rate ?? 'none'}`}>
+            <TRow key={`${line.worksiteId}-${line.taskId ?? 'site'}-${line.payMode ?? 'none'}-${line.rate ?? 'none'}-${line.validated}`}>
               <TD>{line.worksiteName}</TD>
               <TD>{line.taskLabel ?? t('noTask')}</TD>
-              <TD>{modes(line.payMode)}</TD>
+              <TD>{line.payMode === null ? '—' : modes(line.payMode)}</TD>
               <TD className="text-end tabular-nums">{line.rate === null ? <span className="text-danger">{t('noRate')}</span> : money(line.rate)}</TD>
               <TD className="text-end tabular-nums">{line.days}</TD>
               <TD className="text-end tabular-nums">{formatHours(line.hours, locale)}</TD>

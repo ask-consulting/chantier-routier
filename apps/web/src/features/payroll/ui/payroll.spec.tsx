@@ -123,8 +123,8 @@ describe('a worker’s statement', () => {
     month: MONTH,
     closedAt: null,
     lines: [
-      { worksiteId: 'w-1', worksiteName: 'RN7 nord', taskId: 't-1', taskLabel: 'Terrassement', payMode: PayMode.DAY, rate: 40_000, days: 15, hours: 120, amount: 600_000 },
-      { worksiteId: 'w-2', worksiteName: 'Villa', taskId: null, taskLabel: null, payMode: PayMode.HOUR, rate: null, days: 2, hours: 16, amount: 0 },
+      { worksiteId: 'w-1', worksiteName: 'RN7 nord', taskId: 't-1', taskLabel: 'Terrassement', payMode: PayMode.DAY, rate: 40_000, validated: true, days: 15, hours: 120, amount: 600_000 },
+      { worksiteId: 'w-2', worksiteName: 'Villa', taskId: null, taskLabel: null, payMode: PayMode.HOUR, rate: null, validated: true, days: 2, hours: 16, amount: 0 },
     ],
     lumpSums: [{ taskId: 't-9', taskLabel: 'Bordures', worksiteName: 'RN7 nord', validatedOn: '2026-11-28', amount: 100_000 }],
     advances: [{ expenseId: 'e-1', date: '2026-11-10', amount: 200_000, givenByLabel: 'Sami T.' }],

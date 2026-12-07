@@ -105,7 +105,7 @@ describe('the progress of a worksite’s tasks', () => {
     await fireEvent.press(screen.getAllByText('+10 %')[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 60 %'));
     expect(await screen.findByText('Avancement enregistré.')).toBeTruthy();
-    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60 } }]);
+    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60, previousProgress: 40 } }]);
     await waitFor(() => expect(plans()).toHaveLength(2));
     expect(screen.queryByText(/^Enregistrer/)).toBeNull();
   });
@@ -122,7 +122,7 @@ describe('the progress of a worksite’s tasks', () => {
 
     await fireEvent.press(screen.getByText('Terminée'));
     await fireEvent.press(screen.getByText('Enregistrer 100 %'));
-    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100 } }]));
+    await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100, previousProgress: 40 } }]));
   });
 
   it('never offers to enter a line whose progress comes from its quantities, nor a control — its result sets it', async () => {
@@ -143,6 +143,20 @@ describe('the progress of a worksite’s tasks', () => {
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     expect(await screen.findByText('Cette tâche prend son avancement des quantités du métré : rien n’a été changé.')).toBeTruthy();
     await waitFor(() => expect(plans()).toHaveLength(2));
+  });
+
+  it('writes nothing over a value changed elsewhere since it was read — says so, and shows the value now', async () => {
+    const now = { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 70 }), ...PLAN.tasks[0]!.children.slice(1)] }] };
+    api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, now);
+    api.onPatch(progressOf('base')).reply(409, { message: 'x', errors: [{ field: 'previousProgress', code: 'planning.errors.progressChanged', message: 'x' }] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 50 %'));
+    expect(await screen.findByText('Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.')).toBeTruthy();
+    // Sent with the value it was read at, and read again: the line starts from the value now.
+    expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 50, previousProgress: 40 } }]);
+    expect(await screen.findByText('70 %')).toBeTruthy();
+    expect(screen.queryByText(/^Enregistrer/)).toBeNull();
   });
 
   it('says so when the line became a control since it was read — its checks set it now', async () => {

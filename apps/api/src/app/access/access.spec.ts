@@ -156,13 +156,21 @@ describe('AccessRepository', () => {
         profile: { isAdmin: false, name: 'Plans', permissions: ['plan:manage', 'plan:read', 'worksite:read'] },
         worksites: [{ worksiteId: 'B' }],
       },
+      // The pay of every worksite, given on a list: dropped, read as it is (docs/21).
+      {
+        allWorksites: false,
+        profile: { isAdmin: false, name: 'Paie', permissions: ['payroll:read', 'payroll:manage', 'budget:read', 'worksite:read'] },
+        worksites: [{ worksiteId: 'C' }],
+      },
     ]);
     prisma.user.findFirst.mockResolvedValue({ active: true, joinedAt: new Date('2026-11-01'), person: { passwordHash: 'scrypt$x' } });
 
     const { grant } = await repository.loadStanding('u');
 
-    const [onList, everywhere, plans] = grant.accesses;
+    const [onList, everywhere, plans, pay] = grant.accesses;
     expect(plans?.permissions).toEqual([Permission.WORKSITE_READ, Permission.PLAN_READ]);
+    expect(pay?.permissions).toEqual([Permission.WORKSITE_READ, Permission.BUDGET_READ]);
+    expect(onList?.permissions).not.toContain(Permission.PAYROLL_READ);
     expect(onList?.permissions).not.toContain(Permission.USER_MANAGE);
     expect(onList?.permissions).not.toContain(Permission.ORGANIZATION_MANAGE);
     expect(onList?.permissions).toContain(Permission.WORKSITE_READ);
@@ -853,6 +861,8 @@ describe('profiles and accesses, the rules', () => {
         profile({ id: 'chef', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_MANAGE] }),
         // Changes the company: workers' records.
         profile({ id: 'hr', permissions: [Permission.WORKSITE_READ, Permission.WORKER_MANAGE] }),
+        // Reads the pay of every worksite: a privilege though a read.
+        profile({ id: 'payReader', permissions: [Permission.WORKSITE_READ, Permission.PAYROLL_READ] }),
       ]);
     });
 
@@ -867,6 +877,18 @@ describe('profiles and accesses, the rules', () => {
       );
       expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
 
+      await service.setUserAccesses(admin, 'u', everywhere);
+      expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives a profile reading the pay on every worksite only, and only as an administrator', async () => {
+      const onAList = [{ profileId: 'payReader', allWorksites: false, worksiteIds: ['A'] }];
+      await expect(service.setUserAccesses(admin, 'u', onAList)).rejects.toBeInstanceOf(CompanyWideProfileException);
+      const everywhere = [{ profileId: 'payReader', allWorksites: true, worksiteIds: [] }];
+      await expect(service.setUserAccesses({ id: 'sec', organizationId: 'org' }, 'u', everywhere)).rejects.toBeInstanceOf(
+        AdministratorsOnlyException,
+      );
+      expect(repo.replaceUserAccesses).not.toHaveBeenCalled();
       await service.setUserAccesses(admin, 'u', everywhere);
       expect(repo.replaceUserAccesses).toHaveBeenCalledTimes(1);
     });

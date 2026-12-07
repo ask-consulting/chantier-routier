@@ -112,6 +112,40 @@ Dans Paramètres › Entreprise, sous `payroll:manage`.
 - **L'exception historique au principe de docs/20** (« jamais une réponse unique avec des champs masqués selon le rôle ») : la route du mois d'un ouvrier (`GET /worksites/:id/workers/:id/attendance`, #189) renvoie `pay` ou non selon le droit (`withPay`, dans `attendance.controller`). Elle reste telle quelle, mais **aucune nouvelle route ne la prend pour modèle** : la paie du mois et le relevé ont leurs propres routes, sous `payroll:read`.
 - **Hors réseau** : aucun montant de paie n'est gardé sur un appareil (docs/20, Droits).
 
+## Contrat (back, décembre 2026)
+
+Le contrat partagé est dans `packages/shared/src/interfaces/payroll.interface.ts` (types, routes et codes d'erreur), et les calculs purs dans `shared/pay`.
+
+**Droits.**
+
+- `payroll:read` et `payroll:manage` sont des **privilèges d'entreprise** (`COMPANY_PRIVILEGES`). `payroll:read` est la **seule lecture** de cette liste. Il y entre explicitement, parce que la paie rassemble tous les chantiers d'un ouvrier.
+- Un profil qui en porte un ne se donne que sur **tous les chantiers**, et seulement par un administrateur.
+- Un accès limité à une liste de chantiers est refusé à l'enregistrement (400 `access.errors.companyWideProfile`). Si une ligne en base le porte quand même, l'autorisation le retire.
+- **Non-fuite** : `budget:read` sur tous les chantiers sans `payroll:read` donne 403 sur chaque route de la paie. Un test d'intégration le vérifie.
+
+**Le taux d'un ouvrier**, celui de sa fiche, est de la paie (décision du tech lead) :
+
+- `GET /workers` et `GET /workers/:id` ne l'envoient plus, quels que soient les droits de l'appelant. Le principe de docs/20 s'applique : une route à part plutôt qu'un champ masqué selon le droit. `IWorker.hourlyRate` reste dans le type, marqué déprécié, le temps que le web passe à la nouvelle route. Il sera retiré à l'étape suivante.
+- `GET /payroll/rates` (`payroll:read`) renvoie `IWorkerRate[]` : tous les ouvriers non supprimés, actifs ou non, triés par nom. `null` veut dire « à fixer ». Un ouvrier absent de la liste n'est pas un ouvrier de l'entreprise.
+- `GET /workers/:id/rate-history` passe sous `payroll:read`. L'historique couvre tous les chantiers ; un chantier que l'appelant ne voit pas reste nommé par son seul identifiant.
+- Fixer un taux (`hourlyRate` à la création ou en `PATCH`) demande `payroll:manage`. Sans ce droit : 403 `form.errors.rateNeedsPayroll`.
+- Le taux de la fiche proposé par défaut à l'affectation d'une tâche ou d'un chantier ne revient qu'à qui a `payroll:read`. Les autres donnent un taux, sous `budget:read` sur ce chantier, ou on le leur demande.
+- Une fois copié sur une ligne d'équipe (tâche ou chantier), ce taux devient le taux de ce chantier : il est lisible sous `budget:read` de ce chantier, et c'est voulu. La paie protège le taux de la fiche et l'historique tous chantiers, pas le coût d'un chantier.
+
+**Le mois de paie** :
+
+- `GET /payroll/:month` : `IPayrollMonth`, avec `unassignedAdvances` pour les avances anciennes sans ouvrier.
+- `GET /payroll/:month/workers/:workerId` : `IPayStatement`.
+- `POST /payroll/:month/close` (`payroll:manage`) :
+  - 409 `payroll.errors.notReady` tant qu'il reste des jours non validés ou sans taux ;
+  - 409 `payroll.errors.alreadyClosed` si le mois est déjà clos.
+- Un mois mal formé ou pas encore commencé : 400 `payroll.errors.invalidMonth`.
+- Le montant se calcule toujours sur le taux **figé sur la journée** (`timesheets.rate`), jamais sur celui de la fiche. Le mois est celui de l'horloge du chantier (Africa/Tunis).
+- `payroll:read` montre le **nom de tous les chantiers et de toutes les tâches** du relevé, même ceux que l'appelant ne voit pas autrement (décision du tech lead) : c'est un privilège de toute l'entreprise, et payer quelqu'un demande de savoir où il a travaillé. L'historique des taux, qui ne nomme un chantier invisible que par son identifiant, pourra s'aligner plus tard.
+- Une ligne du relevé porte `validated` : les jours non validés y figurent avec leur montant, mais n'entrent pas dans le brut. Un jour présent sans mode de paie a `payMode: null` et un taux nul ; il compte 0.
+- **Première étape (lecture seule)** : forfaits, avances et remboursements d'un ouvrier, report et régularisations valent 0, et `closedAt` vaut `null`, tant que les étapes suivantes ne les apportent pas (date de validation d'une tâche, ouvrier sur une avance, mois clos). Chaque tâche au forfait pointée dans le mois compte dans `pendingLumpSumTasks`.
+- Les calculs et la table `payroll_months` arrivent avec l'API du mois.
+
 ## Questions ouvertes (décisions provisoires)
 
 1. **La période** : le mois civil, au jour du chantier (Africa/Tunis). Une quinzaine ou une semaine, courantes pour les journaliers, viendront ensuite par un réglage d'entreprise.

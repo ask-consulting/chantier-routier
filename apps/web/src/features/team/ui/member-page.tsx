@@ -7,19 +7,23 @@ import { BackIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
+import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
 import { usePermission } from '@/features/auth';
 import { useRateHistory, useWorker } from '../api/team.queries';
 
 /**
  * A worker's file, as a profile: the face, the trade, the rate — and the
  * history of every rate they have had, on their file, a worksite or a task,
- * with the day each started and why. Rates are money: the history is shown
- * to whoever may read budgets, and to nobody else.
+ * with the day each started and why. Rates are pay: the rate and its history
+ * are shown to whoever may read the pay (`payroll:read`), and to nobody else.
  */
 export function MemberPage({ memberId }: { memberId: string }) {
   const t = useTranslations('member');
   const locale = useLocale() as Locale;
-  const seesMoney = usePermission(Permission.BUDGET_READ);
+  // A worker's rates span every worksite they were on: that is the pay, a company permission —
+  // never `budget:read` on some worksite, which would show rates paid elsewhere (docs/21).
+  const seesMoney = usePermission(Permission.PAYROLL_READ);
+  const rate = rateOf(usePayrollRates(seesMoney).data, memberId);
   const worker = useWorker(memberId);
   const history = useRateHistory(memberId, seesMoney);
 
@@ -70,9 +74,7 @@ export function MemberPage({ memberId }: { memberId: string }) {
           <Badge tone={member.active ? 'success' : 'neutral'} dot>
             {member.active ? t('active') : t('inactive')}
           </Badge>
-          {seesMoney && (
-            <Badge tone="info">{t('hourlyRate', { rate: formatAmount(member.hourlyRate, locale, 3) })}</Badge>
-          )}
+          {seesMoney && rate != null && <Badge tone="info">{t('hourlyRate', { rate: formatAmount(rate, locale, 3) })}</Badge>}
         </div>
       </Card>
 

@@ -6,13 +6,14 @@ import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { WorkerDrawer } from './worker-drawer';
 
-/** The budget read on every worksite by default: the rate is shown and set. */
+/** The pay read and managed by default: the rate is shown and set. */
 const EVERYWHERE: IAccessGrant = {
-  accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }],
+  accesses: [{ permissions: [Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE], allWorksites: true, worksiteIds: [] }],
 };
 let grant: IAccessGrant | null = EVERYWHERE;
 vi.mock('@/features/auth', () => ({
-  usePermission: () => true,
+  // As the grant says: the pay read reads the rates, and only that.
+  usePermission: (permission: Permission) => grant?.accesses.some((access) => access.permissions.includes(permission)) ?? false,
   useAccessGrant: () => grant,
 }));
 
@@ -40,6 +41,8 @@ let mock: MockAdapter;
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
 function mockReply(status: number, body?: unknown): void {
   mock.reset();
+  // The worker's rate comes from the pay, whatever else is answered.
+  mock.onGet('/payroll/rates').reply(200, [{ workerId: 'worker-1', hourlyRate: 18500 }]);
   mock.onAny().reply(status, body);
 }
 
@@ -161,8 +164,10 @@ describe('WorkerDrawer, creating', () => {
 });
 
 describe('WorkerDrawer, editing', () => {
-  it('prefills every field from the worker, active state included', () => {
+  it('prefills every field from the worker, active state included', async () => {
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     expect((screen.getByLabelText('Nom') as HTMLInputElement).value).toBe('Karim Benali');
     expect((screen.getByLabelText('Qualification') as HTMLInputElement).value).toBe('Maçon');
@@ -172,6 +177,8 @@ describe('WorkerDrawer, editing', () => {
 
   it('edits through PATCH on the worker’s own id', async () => {
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     fireEvent.change(screen.getByLabelText('Taux horaire'), { target: { value: '21' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
@@ -187,6 +194,31 @@ describe('WorkerDrawer, editing', () => {
     });
   });
 
+  it('sends no rate when only the name changed — an old copy of it never comes back', async () => {
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    await screen.findByLabelText('Nom');
+
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    const sent = JSON.parse(mock.history.patch[0]?.data as string) as Record<string, unknown>;
+    expect(sent.name).toBe('Karim B.');
+    expect(sent).not.toHaveProperty('hourlyRate');
+  });
+
+  it('reads the rates again once a worker is saved, so a drawer reopened starts on the new one', async () => {
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    await screen.findByLabelText('Nom');
+    const ratesRead = () => mock.history.get.filter((request) => request.url === '/payroll/rates').length;
+    expect(ratesRead()).toBe(1);
+
+    fireEvent.change(screen.getByLabelText('Taux horaire'), { target: { value: '21' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(ratesRead()).toBe(2));
+  });
+
   it('says the worker was changed meanwhile, and stays open', async () => {
     mockReply(409, {
       message: 'This worker was changed meanwhile',
@@ -194,6 +226,8 @@ describe('WorkerDrawer, editing', () => {
     });
     const onClose = vi.fn();
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={onClose} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
@@ -203,6 +237,8 @@ describe('WorkerDrawer, editing', () => {
 
   it('unchecking Actif sends active: false — the reversible, voluntary state', async () => {
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     fireEvent.click(screen.getByLabelText('Actif'));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
@@ -213,17 +249,21 @@ describe('WorkerDrawer, editing', () => {
     });
   });
 
-  it('titles itself for editing, not creating', () => {
+  it('titles itself for editing, not creating', async () => {
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     expect(screen.getByText('Modifier l’ouvrier')).toBeTruthy();
     expect(screen.queryByText('Ajouter un ouvrier')).toBeNull();
   });
 
-  it('keeps a rate it may not set: the field is locked, and nothing is sent', async () => {
-    grant = { accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['ws-1'] }] };
+  it('keeps the rate from one who reads every budget but not the pay: neither read nor set, nothing sent', async () => {
+    grant = { accesses: [{ permissions: [Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }] };
     const { hourlyRate: _hidden, ...withoutRate } = existing;
     renderWithProviders(<WorkerDrawer open worker={withoutRate} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     const field = screen.getByLabelText('Taux horaire') as HTMLInputElement;
     expect(field.value).toBe('');
@@ -236,11 +276,14 @@ describe('WorkerDrawer, editing', () => {
       expect(sent.name).toBe('Karim B.');
       expect(sent).not.toHaveProperty('hourlyRate');
     });
+    expect(mock.history.get.some((request) => request.url === '/payroll/rates')).toBe(false);
   });
 
   it('adds a worker whose rate is still to be set, for whoever may not set it', async () => {
     grant = null;
     renderWithProviders(<WorkerDrawer open worker={null} onClose={() => {}} />);
+    // The current rate is read from the pay first: the form opens once it is there.
+    await screen.findByLabelText('Nom');
 
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Amina Cherif' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
