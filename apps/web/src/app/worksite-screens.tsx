@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
@@ -117,7 +118,9 @@ export function PlanningScreen() {
 }
 
 export function TeamScreen() {
-  return <CurrentWorksite>{(worksite) => <TeamPage worksiteId={worksite.id} />}</CurrentWorksite>;
+  // A day opened from a worker's month comes as `?date=`.
+  const date = useSearchParams().get('date');
+  return <CurrentWorksite>{(worksite) => <TeamPage worksiteId={worksite.id} initialDate={date} />}</CurrentWorksite>;
 }
 
 /** A worker's month on the current worksite: read with the roll call's permission. */

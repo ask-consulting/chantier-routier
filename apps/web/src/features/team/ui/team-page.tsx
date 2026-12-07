@@ -27,6 +27,8 @@ import { describeState, localToday, nextPresence, placementOf, shiftDay } from '
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
   worksiteId: string;
+  /** A day asked for in the address (`?date=`), from a worker's month: kept if it is one, gone by or today. */
+  initialDate?: string | null;
 }
 
 /**
@@ -39,11 +41,11 @@ export interface TeamPageProps {
  * answering, except for somebody allowed to correct it — and then each change
  * asks why, and stays written under the worker with who made it and when.
  */
-export function TeamPage({ worksiteId }: TeamPageProps) {
+export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
   const today = localToday();
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(() => (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today));
   const [correcting, setCorrecting] = useState<{
     entry: IAttendanceEntry;
     payload: IRecordAttendance;

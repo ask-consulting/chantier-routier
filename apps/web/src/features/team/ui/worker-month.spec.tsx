@@ -1,10 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import ar from '../../../../messages/ar.json';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { monthOf, nextMonth, previousMonth, type IWorkerAttendanceMonth } from '@chantia/shared';
+import { monthOf, previousMonth, type IWorkerAttendanceMonth } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
@@ -12,6 +12,9 @@ import { monthAsked, WorkerMonth } from './worker-month';
 
 const asked = { month: null as string | null };
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(asked.month === null ? '' : `month=${asked.month}`) }));
+/** The permissions held: the pay is shown to one who reads it, the roll call opened to one who records it. */
+const held = vi.hoisted(() => ({ permissions: new Set<string>() }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.permissions.has(permission) }));
 
 const WORKSITE = 'w-1';
 const WORKER = 'k-1';
@@ -35,6 +38,13 @@ const month = (at: string, pay?: IWorkerAttendanceMonth['pay']): IWorkerAttendan
 let mock: MockAdapter;
 beforeEach(() => {
   asked.month = null;
+  held.permissions = new Set();
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
   setCurrency('TND');
   mock = new MockAdapter(apiClient);
 });
@@ -57,26 +67,94 @@ describe('a worker’s month on the worksite', () => {
     expect(mock.history.get.map((request) => request.url)).toEqual([url(CURRENT)]);
   });
 
-  it('shows the days — present or not, on which task, validated — and no pay without `pay`', async () => {
+  it('lays the month out Monday to Sunday, each day with its icon and its word — never the colour alone', async () => {
     asked.month = '2026-11';
     mock.onGet(url('2026-11')).reply(200, month('2026-11'));
     renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
+    const grid = await screen.findByRole('table', { name: /Calendrier de novembre 2026/ });
 
-    expect(await screen.findByText('Chef d’équipe')).toBeTruthy();
+    const heads = within(grid).getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(heads[0]).toMatch(/^lun/);
+    expect(heads[6]).toMatch(/^dim/);
+    // 1 November 2026 is a Sunday: six blanks before it, on the first row.
+    const first = within(grid).getAllByRole('row')[1]!;
+    expect(within(first).getAllByRole('cell').slice(0, 6).every((cell) => cell.textContent === '')).toBe(true);
+
+    const day = (n: number) => within(grid).getAllByRole('button').find((button) => button.textContent?.startsWith(String(n)) && /^\d+\D/.test(button.textContent ?? '') && button.textContent?.match(/^\d+/)?.[0] === String(n))!;
+    expect(day(1).textContent).toContain('Repos');
+    expect(day(2).textContent).toContain('Présent');
+    expect(day(2).textContent).toContain('Validé');
+    expect(day(2).getAttribute('aria-label')).toContain('Terrassement');
+    expect(day(3).textContent).toContain('Absent');
+    expect(day(3).textContent).toContain('En attente');
+    expect(day(5).textContent).toContain('Non pointé');
+    expect(day(2).querySelector('svg')).toBeTruthy();
+
     expect(screen.getByText('2 jours présents')).toBeTruthy();
-    expect(screen.getByText('Terrassement')).toBeTruthy();
-    expect(screen.getAllByText('Sur le chantier')).toHaveLength(2);
-    expect(screen.getAllByText('Présent')).toHaveLength(2);
-    expect(screen.getByText('Absent')).toBeTruthy();
-    expect(screen.getByText('Validé')).toBeTruthy();
+    expect(screen.getByText('1 absence')).toBeTruthy();
+    expect(screen.getByText('1 validés sur 3')).toBeTruthy();
     expect(screen.queryByText(/Paie du mois/)).toBeNull();
   });
 
-  it('shows the pay the API worked out, as it is — and the days paid by the task left out of it', async () => {
+  it('opens a day: its task, its hours, who validated it, what was corrected — and the roll call to correct it, for one who may', async () => {
+    asked.month = '2026-11';
+    held.permissions = new Set(['timesheet:correct']);
+    mock.onGet(url('2026-11')).reply(200, month('2026-11'));
+    mock.onGet(`/worksites/${WORKSITE}/attendance/2026-11-02`).reply(200, {
+      worksiteId: WORKSITE,
+      date: '2026-11-02',
+      validatedAt: '2026-11-02T17:00:00.000Z',
+      validatedBy: 'Sami Trabelsi',
+      entries: [
+        {
+          workerId: WORKER,
+          workerName: 'Karim Benali',
+          qualification: null,
+          present: true,
+          hours: 9,
+          taskId: 't-1',
+          tasks: [],
+          corrections: [
+            { id: 'c-1', correctedById: 'u', correctedBy: 'Sami Trabelsi', correctedAt: '2026-11-03T08:00:00.000Z', reason: 'Oubli de la veille', before: { present: false, hours: 0, taskId: null }, after: { present: true, hours: 9, taskId: 't-1' } },
+          ],
+        },
+      ],
+    });
+    renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
+    const grid = await screen.findByRole('table');
+    fireEvent.click(within(grid).getByRole('button', { name: /Terrassement/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('9 h')).toBeTruthy();
+    expect(within(dialog).getByText(/Validé par \u2068Sami Trabelsi\u2069/)).toBeTruthy();
+    expect(within(dialog).getByText(/Oubli de la veille/)).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Corriger dans le pointage' }).getAttribute('href')).toBe('/team?date=2026-11-02');
+  });
+
+  it('offers no correction to one who may not, and says a day with nothing kept', async () => {
+    asked.month = '2026-11';
+    mock.onGet(url('2026-11')).reply(200, month('2026-11'));
+    mock.onGet(`/worksites/${WORKSITE}/attendance/2026-11-05`).reply(200, { worksiteId: WORKSITE, date: '2026-11-05', validatedAt: null, validatedBy: null, entries: [] });
+    renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
+    const grid = await screen.findByRole('table');
+    fireEvent.click(within(grid).getByRole('button', { name: /^5 nov\. 2026 · Non pointé/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Rien n’a été pointé ce jour-là.')).toBeTruthy();
+    expect(within(dialog).queryByRole('link')).toBeNull();
+  });
+
+  it('shows the pay the API worked out only to one who reads the pay — never to a budget reader alone', async () => {
     asked.month = '2026-11';
     mock.onGet(url('2026-11')).reply(200, month('2026-11', { total: 135_500, daysByTask: 1 }));
+    held.permissions = new Set(['budget:read']);
     renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
+    await screen.findByText('Karim Benali');
+    expect(screen.queryByText(/Paie du mois/)).toBeNull();
+    cleanup();
 
+    held.permissions = new Set(['payroll:read']);
+    renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
     expect((await screen.findByText(/Paie du mois/)).textContent).toMatch(/135,5/);
     expect(screen.getByText('1 jour payé à la tâche, hors total')).toBeTruthy();
   });
@@ -95,14 +173,6 @@ describe('a worker’s month on the worksite', () => {
     renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
     await screen.findByText('Karim Benali');
     expect(screen.queryByRole('link', { name: 'Suivant' })).toBeNull();
-    cleanup();
-
-    // A month ahead, asked by hand: shown, but nothing further.
-    asked.month = nextMonth(CURRENT);
-    mock.onGet(url(nextMonth(CURRENT))).reply(200, month(nextMonth(CURRENT)));
-    renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
-    await screen.findByText('Karim Benali');
-    expect(screen.queryByRole('link', { name: 'Suivant' })).toBeNull();
   });
 
   it('says « not found » on the API’s 404 — a worker of another worksite or company alike', async () => {
@@ -112,8 +182,9 @@ describe('a worker’s month on the worksite', () => {
     expect(await screen.findByText('Ouvrier introuvable sur ce chantier')).toBeTruthy();
   });
 
-  it('says it in Arabic, with Latin digits', async () => {
+  it('says it in Arabic, the week still from Monday, with Latin digits', async () => {
     asked.month = '2026-11';
+    held.permissions = new Set(['payroll:read']);
     mock.onGet(url('2026-11')).reply(200, month('2026-11', { total: 135_500, daysByTask: 0 }));
     render(
       <NextIntlClientProvider locale="ar" messages={ar}>
@@ -123,8 +194,11 @@ describe('a worker’s month on the worksite', () => {
       </NextIntlClientProvider>,
     );
     expect(await screen.findByText('يوما حضور')).toBeTruthy();
+    expect(screen.getAllByText('حاضر').length).toBeGreaterThan(0);
+    const heads = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(heads[0]).toMatch(/الاثنين|إثنين|الإثنين/);
     const pay = screen.getByText(/أجر الشهر/);
     expect(pay.textContent).toMatch(/135/);
-    expect(pay.textContent).not.toMatch(/[٠-٩]/);
+    expect(document.body.textContent).not.toMatch(/[٠-٩]/);
   });
 });

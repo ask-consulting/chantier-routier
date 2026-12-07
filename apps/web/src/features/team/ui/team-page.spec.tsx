@@ -106,6 +106,18 @@ describe('the roll call rules', () => {
 });
 
 describe('TeamPage', () => {
+  it('opens on the day asked in the address from a worker’s month — if it is one, and not to come', async () => {
+    const past = shiftDay(TODAY, -5);
+    for (const [asked, expected] of [[past, past], [shiftDay(TODAY, 1), TODAY], ['n%27importe', TODAY], [null, TODAY]] as const) {
+      api.reset();
+      api.onGet(dayUrl(WS, expected)).reply(200, day({ date: expected }));
+      renderWithProviders(<TeamPage worksiteId={WS} initialDate={asked} />);
+      await waitFor(() => expect(api.history.get).toHaveLength(1));
+      expect(api.history.get[0]?.url).toBe(dayUrl(WS, expected));
+      cleanup();
+    }
+  });
+
   const row = (name: RegExp) => screen.getByRole('button', { name });
 
   it('shows the roll call of the first worksite today, with the count', async () => {

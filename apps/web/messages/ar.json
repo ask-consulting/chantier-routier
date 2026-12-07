@@ -1672,7 +1672,28 @@
     "absent": "غائب",
     "validated": "مصادق عليه",
     "notFound": "العامل غير موجود في هذه الورشة",
-    "loadError": "تعذر تحميل الشهر."
+    "loadError": "تعذر تحميل الشهر.",
+    "daysAbsent": "{count, plural, =0 {حتى غياب} one {غياب واحد} two {غيابين} few {# غيابات} many {# غياب} other {# غياب}}",
+    "daysUnrecorded": "{count, plural, one {نهار ما تسجّلش} two {نهارين ما تسجّلوش} few {# نهارات ما تسجّلوش} many {# نهار ما تسجّلش} other {# نهار ما تسجّلش}}",
+    "validatedOf": "{validated} مصادق عليهم من {recorded}",
+    "calendar": "روزنامة {month}",
+    "status": {
+      "present": "حاضر",
+      "absent": "غايب",
+      "unrecorded": "ما تسجّلش",
+      "nonWorking": "راحة",
+      "upcoming": "جاي"
+    },
+    "pending": "يستنّى",
+    "close": "سكّر",
+    "hours": "{hours, number} س",
+    "validatedBy": "صادق عليه {name} نهار {at}",
+    "notValidated": "مازال ما تصادقش",
+    "corrections": "التصليحات",
+    "correction": "{name}، نهار {at}: {reason}",
+    "nothingKept": "حتى شي ما تسجّل النهار هاذاكا.",
+    "openRollCall": "حلّ تسجيل الحضور متاع النهار هاذا",
+    "correctInRollCall": "صلّح في تسجيل الحضور"
   },
   "changePassword": {
     "everywhere": "تغيير كلمة المرور يفصل كل أجهزتك، بما فيها هذا الجهاز. ستسجل الدخول من جديد بالكلمة الجديدة.",

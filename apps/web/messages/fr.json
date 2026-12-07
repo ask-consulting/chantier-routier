@@ -1672,7 +1672,28 @@
     "absent": "Absent",
     "validated": "Validé",
     "notFound": "Ouvrier introuvable sur ce chantier",
-    "loadError": "Le mois n’a pas pu être chargé."
+    "loadError": "Le mois n’a pas pu être chargé.",
+    "daysAbsent": "{count, plural, =0 {Aucune absence} one {# absence} other {# absences}}",
+    "daysUnrecorded": "{count, plural, one {# jour non pointé} other {# jours non pointés}}",
+    "validatedOf": "{validated} validés sur {recorded}",
+    "calendar": "Calendrier de {month}",
+    "status": {
+      "present": "Présent",
+      "absent": "Absent",
+      "unrecorded": "Non pointé",
+      "nonWorking": "Repos",
+      "upcoming": "À venir"
+    },
+    "pending": "En attente",
+    "close": "Fermer",
+    "hours": "{hours, number} h",
+    "validatedBy": "Validé par {name}, le {at}",
+    "notValidated": "Pas encore validé",
+    "corrections": "Corrections",
+    "correction": "{name}, le {at} : {reason}",
+    "nothingKept": "Rien n’a été pointé ce jour-là.",
+    "openRollCall": "Ouvrir le pointage de ce jour",
+    "correctInRollCall": "Corriger dans le pointage"
   },
   "changePassword": {
     "everywhere": "Changer de mot de passe déconnecte tous vos appareils, celui-ci compris. Vous vous reconnecterez avec le nouveau.",
