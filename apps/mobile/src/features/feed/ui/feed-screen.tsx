@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Camera, Receipt, UserCheck, X } from 'lucide-react-native';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ME, POSTS, WORKSITES } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
@@ -15,7 +15,7 @@ import { PostCard } from './post-card';
  * The home tab: a row of round worksites, a box to post into, then the posts.
  * A bubble narrows the feed to one worksite; tapping it again widens it back.
  */
-export function FeedScreen() {
+export function FeedScreen({ header }: { header?: ReactNode } = {}) {
   const colors = useColors();
   const [worksiteId, setWorksiteId] = useState<string | null>(null);
   const [liked, setLiked] = useState<ReadonlySet<string>>(() => new Set());
@@ -27,6 +27,7 @@ export function FeedScreen() {
 
   return (
     <Screen>
+      {header}
       <PreviewBanner>Ces publications sont fictives, en attendant l&apos;API.</PreviewBanner>
 
       <Card>

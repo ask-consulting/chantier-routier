@@ -528,6 +528,7 @@ describe('FileStoreService — for the modules of business documents', () => {
       expect(files.findUnclaimed.mock.calls).toEqual([
         ['expense_receipt', new Date(NOW.getTime() - 7 * DAY), PURGE_BATCH],
         ['journal_photo', new Date(NOW.getTime() - 8 * DAY), PURGE_BATCH],
+        ['control_photo', new Date(NOW.getTime() - 8 * DAY), PURGE_BATCH],
       ]);
       expect(files.deleteIfUnclaimed.mock.calls).toEqual([['a', 'expense_receipt'], ['b', 'expense_receipt']]);
       expect(blobs.delete.mock.calls).toEqual([[`${ORG}/${WS}/a`], [`${ORG}/${WS}/b`]]);

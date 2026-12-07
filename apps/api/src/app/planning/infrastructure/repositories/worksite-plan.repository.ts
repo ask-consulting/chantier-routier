@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
+import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
 import {
@@ -11,6 +11,22 @@ import {
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
 const date = (value: string | null): Date | null =>
   value === null ? null : new Date(`${value}T00:00:00.000Z`);
+
+/** A control line's latest check, as the planning shows it; `null` while none was made. */
+function lastCheckOf(
+  check: { result: string; checkedAt: Date; checkedByLabel: string; comment: string | null; clockAdjusted: boolean; _count: { photos: number } } | undefined,
+): ILastControlCheck | null {
+  return check
+    ? {
+        result: check.result as ControlResult,
+        checkedAt: check.checkedAt.toISOString(),
+        checkedByLabel: check.checkedByLabel,
+        comment: check.comment,
+        photoCount: check._count.photos,
+        clockAdjusted: check.clockAdjusted,
+      }
+    : null;
+}
 
 @Injectable()
 export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
@@ -28,7 +44,15 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     const rows = await this.prisma.worksiteTask.findMany({
       where: { worksiteId },
       orderBy: { sortOrder: 'asc' },
-      include: { _count: { select: { contractItems: true } } },
+      include: {
+        _count: { select: { contractItems: true } },
+        // The latest check of a control line: a summary, no link — the photos are the history's.
+        controlChecks: {
+          orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { result: true, checkedAt: true, checkedByLabel: true, comment: true, clockAdjusted: true, _count: { select: { photos: true } } },
+        },
+      },
     });
     return treeOf<(typeof rows)[number], IWorksiteTask>(
       rows,
@@ -43,6 +67,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         plannedEnd: day(row.plannedEnd),
         progress: row.progress,
         progressFromQuantities: row._count.contractItems > 0,
+        ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
         children,
       }),
     );
@@ -97,12 +122,12 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     }
   }
 
-  async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string } | null> {
+  async findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean } | null> {
     const row = await this.prisma.worksiteTask.findFirst({
       where: { id },
-      select: { worksiteId: true, _count: { select: { children: true } } },
+      select: { worksiteId: true, isControl: true, _count: { select: { children: true } } },
     });
-    return row ? { hasChildren: row._count.children > 0, worksiteId: row.worksiteId } : null;
+    return row ? { hasChildren: row._count.children > 0, worksiteId: row.worksiteId, isControl: row.isControl } : null;
   }
 
   async updateDates(id: string, plannedStart: string, plannedEnd: string): Promise<void> {
@@ -112,11 +137,15 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async updateProgress(id: string, progress: number): Promise<boolean> {
+  async updateProgress(id: string, progress: number, previous?: number): Promise<'done' | 'fromQuantities' | 'changed'> {
     const { count } = await this.prisma.worksiteTask.updateMany({
-      where: { id, contractItems: { none: {} } },
+      where: { id, contractItems: { none: {} }, ...(previous === undefined ? {} : { progress: previous }) },
       data: { progress },
     });
-    return count === 1;
+    if (count === 1) {
+      return 'done';
+    }
+    // Which condition failed: the quantities say, or the value read is no longer the line's.
+    return (await this.prisma.taskContractItem.count({ where: { taskId: id } })) > 0 ? 'fromQuantities' : 'changed';
   }
 }

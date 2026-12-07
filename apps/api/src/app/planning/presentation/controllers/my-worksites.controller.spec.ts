@@ -59,7 +59,7 @@ describe('the « mes chantiers » routes', () => {
     await controller.updateProgress(caller, 't', { progress: 60 });
 
     expect(execute.mock.calls[0]?.[0]).toEqual(
-      new UpdateTaskProgressCommand({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') }, 't', 60),
+      new UpdateTaskProgressCommand({ id: 'u', grant: baseGrant(UserRole.FOREMAN, 'all') }, 't', 60, undefined),
     );
   });
 });

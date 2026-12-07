@@ -25,6 +25,7 @@ import { PurchaseModule } from './purchase/purchase.module';
 import { CostReportModule } from './cost-report/cost-report.module';
 import { ExpenseModule } from './expense/expense.module';
 import { JournalModule } from './journal/journal.module';
+import { ControlChecksModule } from './control-checks/control-checks.module';
 import { ContractModule } from './contract/contract.module';
 import { MeasurementModule } from './measurement/measurement.module';
 import { EquipmentModule } from './equipment/equipment.module';
@@ -68,6 +69,7 @@ const ENV = process.env.NODE_ENV;
     ExpenseModule,
     CostReportModule,
     JournalModule,
+    ControlChecksModule,
     ContractModule,
     MeasurementModule,
     EquipmentModule,
