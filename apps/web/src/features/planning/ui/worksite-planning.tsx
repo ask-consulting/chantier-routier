@@ -14,7 +14,9 @@ import {
   useUpdateWorksiteTask,
   useWorksitePlan,
 } from '../api/planning.queries';
+import { PLAN_EDIT_READY } from '../model/plan-edit';
 import { GanttChart } from './gantt-chart';
+import { PlanEditor } from './plan-editor';
 
 const TEMPLATE = 'template:';
 const OWN_PLAN = 'plan:';
@@ -34,7 +36,7 @@ function errorKey(error: unknown): string {
   return 'errorUnknown';
 }
 
-function StartPlan({ worksiteId }: { worksiteId: string }) {
+function StartPlan({ worksiteId, onFromScratch }: { worksiteId: string; onFromScratch?: () => void }) {
   const t = useTranslations('planning');
   const locale = useLocale() as Locale;
   const { templates, organizationPlans } = usePlanSources(true);
@@ -78,6 +80,13 @@ function StartPlan({ worksiteId }: { worksiteId: string }) {
           {t('start')}
         </Button>
       </div>
+      {onFromScratch && (
+        // Its own button, beside the list: a template stays the way in, starting bare a choice made on purpose.
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <Button onClick={onFromScratch}>{t('edit.fromScratch')}</Button>
+          <span className="text-sm text-fg-muted">{t('edit.fromScratchHint')}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -154,6 +163,9 @@ export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
   const remove = useDeleteWorksitePlan(worksiteId);
   const [editing, setEditing] = useState<IWorksiteTask | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Not before the API adds and renames a line (docs/22).
+  const canEdit = PLAN_EDIT_READY && canManage;
+  const [editMode, setEditMode] = useState<'off' | 'on' | 'fromScratch'>('off');
 
   if (plan.isLoading) {
     return <Skeleton className="h-40 w-full" />;
@@ -162,9 +174,18 @@ export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
     return <Alert tone="danger">{t('loadError')}</Alert>;
   }
   const tasks = plan.data?.tasks ?? [];
+  if (canEdit && editMode !== 'off') {
+    return (
+      <>
+        <PlanEditor worksiteId={worksiteId} tasks={tasks} startEmpty={editMode === 'fromScratch'} onDates={setEditing} onDone={() => setEditMode('off')} />
+        {editing && <EditDates worksiteId={worksiteId} task={editing} onClose={() => setEditing(null)} />}
+      </>
+    );
+  }
   if (tasks.length === 0) {
     return canManage ? (
-      <StartPlan worksiteId={worksiteId} />
+      // Clicking « Partir de zéro » sends nothing: the first phase added starts the planning.
+      <StartPlan worksiteId={worksiteId} onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined} />
     ) : (
       <p className="text-sm text-fg-muted">{t('empty')}</p>
     );
@@ -176,7 +197,12 @@ export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
       {/* Keyed by shape: a restarted planning opens collapsed again. */}
       <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canManage ? setEditing : undefined} />
       {canManage && (
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditMode('on')}>
+              {t('edit.open')}
+            </Button>
+          )}
           <Button size="sm" onClick={() => setConfirming(true)}>
             {t('restart')}
           </Button>

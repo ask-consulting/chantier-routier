@@ -614,7 +614,34 @@
     "errorPeriod": "Renseignez d'abord les dates de début et de fin prévues du chantier.",
     "errorExists": "Ce chantier a déjà un planning.",
     "errorDates": "La fin ne peut pas précéder le début.",
-    "errorUnknown": "L'opération a échoué. Réessayez."
+    "errorUnknown": "L'opération a échoué. Réessayez.",
+    "edit": {
+      "open": "Modifier le planning",
+      "title": "Modifier le planning",
+      "done": "Terminé",
+      "fromScratch": "Partir de zéro",
+      "fromScratchHint": "Un planning vide, à remplir phase par phase.",
+      "emptyHint": "Ajoutez la première phase : elle crée le planning.",
+      "add": "Ajouter",
+      "rename": "Renommer {label}",
+      "renameLabel": "Nouveau nom de {label}",
+      "addUnder": {
+        "task": "Ajouter une tâche sous {label}",
+        "subtask": "Ajouter une sous-tâche sous {label}"
+      },
+      "new": {
+        "phase": "Nouvelle phase",
+        "taskUnder": "Nouvelle tâche sous {parent}",
+        "subtaskUnder": "Nouvelle sous-tâche sous {parent}"
+      }
+    },
+    "editErrors": {
+      "label": "Un nom de 1 à 200 caractères.",
+      "taskInUse": "{label} est déjà utilisée : on ne peut plus rien ajouter dessous. Ajoutez plutôt une ligne à côté.",
+      "completed": "Ce chantier est terminé : son planning ne se modifie plus.",
+      "changed": "Le planning a changé entre-temps : il a été relu.",
+      "failed": "La modification n'a pas pu être enregistrée. Réessayez."
+    }
   },
   "myWorksites": {
     "loadError": "Impossible de charger vos chantiers.",
