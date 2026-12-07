@@ -53,6 +53,8 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
       </div>
       <h3 className="text-lg font-semibold">{t('statementTitle', { name: s.workerName, month: monthLabel(s.month, locale) })}</h3>
       <Alert tone="info">{t('notAPayslip')}</Alert>
+      {/* Closed, its totals are those frozen; the detail below is read again now (docs/21, D1). */}
+      {s.recomputedDiffers && <Alert tone="signal">{t('recomputedDiffers')}</Alert>}
       <Table>
         <THead>
           <tr>
@@ -109,7 +111,11 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
             <p key={reg.month}>{t('regularizationOf', { month: monthLabel(reg.month, locale), amount: money(reg.amount) })}</p>
           ))}
           {s.advances.map((advance) => (
-            <p key={advance.expenseId}>{t('advance', { date: formatDate(advance.date, locale), amount: money(advance.amount), name: advance.givenByLabel ?? '—' })}</p>
+            <p key={advance.expenseId}>
+              {advance.worksiteName
+                ? t('advanceOn', { date: formatDate(advance.date, locale), worksite: advance.worksiteName, amount: money(advance.amount), name: advance.givenByLabel ?? '—' })
+                : t('advance', { date: formatDate(advance.date, locale), amount: money(advance.amount), name: advance.givenByLabel ?? '—' })}
+            </p>
           ))}
           {waiting > 0 && <p className="text-fg-muted">{t('unvalidatedAmount', { amount: money(waiting) })}</p>}
           {s.carriedOwed > 0 && <p>{t('carriedOwed', { amount: money(s.carriedOwed) })}</p>}

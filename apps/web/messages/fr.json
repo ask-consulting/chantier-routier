@@ -283,7 +283,8 @@
       "measurementBelowZero": "Avec cette quantité, les attachements retiendraient moins que rien de cet article.",
       "offlineSignatureAdminOnly": "Seul un administrateur de l'entreprise enregistre un visa papier.",
       "signatureNotAllowed": "Seul le maître d'œuvre, avec son propre compte, vise un attachement.",
-      "planHasExpenses": "Des dépenses, même annulées, sont imputées à ses tâches : il ne peut pas être supprimé."
+      "planHasExpenses": "Des dépenses, même annulées, sont imputées à ses tâches : il ne peut pas être supprimé.",
+      "planPaid": "Un forfait de ce planning a été payé dans un mois clos : le planning ne peut plus être supprimé."
     }
   },
   "login": {
@@ -1821,7 +1822,6 @@
     "closed": "Clos par {name} le {date}",
     "closeTitle": "Clore la paie de {month} ?",
     "closeDescription": "Les montants seront figés. Une correction de pointage arrivée ensuite passera en régularisation sur le mois suivant. On ne rouvre pas un mois clos.",
-    "blocked": "Le mois ne peut pas être clos tant que des jours restent à valider ou sans taux.",
     "closeFailed": "La clôture a échoué. La page a été relue.",
     "emptyTitle": "Aucun ouvrier payé ce mois-ci",
     "emptyDescription": "Les ouvriers pointés et validés apparaîtront ici.",
@@ -1865,12 +1865,22 @@
     "toExpenses": "Voir les dépenses",
     "forbidden": "Vous n’avez plus accès à la paie : le droit « Voir la paie du mois et les relevés » vous a été retiré.",
     "errors": {
-      "notReady": "Le mois ne peut pas encore être clos : un jour reste à valider ou sans taux. La page a été relue.",
+      "notReady": "Le mois ne peut pas être clos maintenant : quelque chose a changé depuis la lecture. La page a été relue et dit pourquoi.",
       "alreadyClosed": "Le mois a été clos entre-temps par quelqu’un d’autre. La page a été relue."
     },
     "toValidate": "À valider",
     "unvalidatedAmount": "Jours encore à valider, pas encore dus : {amount}",
-    "noDays": "Aucun jour pointé ce mois-ci : seulement ce qui suit."
+    "noDays": "Aucun jour pointé ce mois-ci : seulement ce qui suit.",
+    "notClosable": {
+      "notOver": "Le mois n'est pas terminé : des jours peuvent encore arriver.",
+      "beforeLastClosed": "Un mois plus récent est déjà clos : ce mois-ci ne peut plus l'être. Une correction passera en régularisation.",
+      "previousOpen": "Un mois précédent est encore ouvert : les mois se closent dans l'ordre.",
+      "daysPending": "Le mois ne peut pas être clos tant que des jours restent à valider ou sans taux.",
+      "alreadyClosed": "Ce mois est déjà clos."
+    },
+    "closeFirst": "Si aucun mois n'est encore clos, celui-ci fixe le point de départ : les mois d'avant ne pourront plus l'être.",
+    "recomputedDiffers": "Le détail a changé depuis la clôture ; l'écart sera régularisé sur un mois suivant. Les totaux restent ceux du mois clos.",
+    "advanceOn": "Avance du {date} sur {worksite}, versée par {name} : − {amount}"
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",
