@@ -150,7 +150,7 @@ function EditDates({
 export function WorksitePlanning({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('planning');
   const plan = useWorksitePlan(worksiteId);
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const remove = useDeleteWorksitePlan(worksiteId);
   const [editing, setEditing] = useState<IWorksiteTask | null>(null);
   const [confirming, setConfirming] = useState(false);

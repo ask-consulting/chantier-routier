@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CostPost } from '@chantia/shared';
-import { BudgetChangedException, OutsidePartyMoneyException, TaskNotFoundException } from '../domain/cost-report.exceptions';
+import { BudgetChangedException, BudgetOnParentException, OutsidePartyMoneyException, TaskNotFoundException } from '../domain/cost-report.exceptions';
 import { GetTaskFinancesHandler, GetTaskFinancesQuery, SetTaskBudgetCommand, SetTaskBudgetHandler } from './task-budget.handlers';
 
 const posts: Record<CostPost, number | null> = { labor: 100, materials: null, equipment: null, subcontracting: null, other: null };
 const caller = (external = false) => ({ id: 'u', organizationId: 'o', external });
-const ports = (worksiteId: string | null, saved: 'done' | 'changed' = 'done') => {
+const ports = (worksiteId: string | null, saved: 'done' | 'changed' = 'done', hasChildren = false) => {
   const figures = { planTree: vi.fn(async () => []), gaps: vi.fn(async () => ({ unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 })), received: vi.fn(), needed: vi.fn() };
   const finances = {
     inputs: vi.fn(async () => ({ worksiteId: 'w', totalBudget: null, timesheets: [], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [], taskBudgets: [] })),
-    worksiteOfTask: vi.fn(async () => worksiteId),
+    taskShape: vi.fn(async () => (worksiteId === null ? null : { worksiteId, hasChildren })),
     saveBudget: vi.fn(async () => saved),
   };
   return { figures, finances };
@@ -25,6 +25,12 @@ describe('entering a task’s budget', () => {
   it('answers an unknown task as nothing', async () => {
     const { figures, finances } = ports(null);
     await expect(new SetTaskBudgetHandler(figures, finances).execute(new SetTaskBudgetCommand('t', posts, 0, caller()))).rejects.toBeInstanceOf(TaskNotFoundException);
+    expect(finances.saveBudget).not.toHaveBeenCalled();
+  });
+
+  it('refuses a line with children before writing — 400 budgetOnParent', async () => {
+    const { figures, finances } = ports('w', 'done', true);
+    await expect(new SetTaskBudgetHandler(figures, finances).execute(new SetTaskBudgetCommand('t', posts, 0, caller()))).rejects.toBeInstanceOf(BudgetOnParentException);
     expect(finances.saveBudget).not.toHaveBeenCalled();
   });
 

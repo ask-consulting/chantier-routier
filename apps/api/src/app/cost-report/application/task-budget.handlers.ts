@@ -3,7 +3,7 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import { CostPost, ITaskFinance, siteToday, summarizePlan, taskFinances } from '@chantia/shared';
 import { COST_FIGURES_PORT, CostFiguresPort } from '../domain/cost-figures.port';
 import { COST_FINANCES_PORT, CostFinancesPort } from '../domain/cost-finances.port';
-import { BudgetChangedException, OutsidePartyMoneyException, TaskNotFoundException } from '../domain/cost-report.exceptions';
+import { BudgetChangedException, BudgetOnParentException, OutsidePartyMoneyException, TaskNotFoundException } from '../domain/cost-report.exceptions';
 
 export class GetTaskFinancesQuery {
   constructor(
@@ -52,8 +52,9 @@ export class SetTaskBudgetCommand {
 
 /**
  * Enters a task's budget, by post, on the version read (docs/20, question 1);
- * `budget:manage` on its worksite, which the guard checked. Changed meanwhile:
- * 409 `budgetChanged`, to read again. Gives back the task's line.
+ * `budget:manage` on its worksite, which the guard checked. A lowest line
+ * only: 400 `budgetOnParent` otherwise. Changed meanwhile: 409
+ * `budgetChanged`, to read again. Gives back the task's line.
  */
 @CommandHandler(SetTaskBudgetCommand)
 export class SetTaskBudgetHandler implements ICommandHandler<SetTaskBudgetCommand> {
@@ -66,10 +67,15 @@ export class SetTaskBudgetHandler implements ICommandHandler<SetTaskBudgetComman
     if (caller.external) {
       throw new OutsidePartyMoneyException();
     }
-    const worksiteId = await this.finances.worksiteOfTask(taskId);
-    if (worksiteId === null) {
+    const shape = await this.finances.taskShape(taskId);
+    if (shape === null) {
       throw new TaskNotFoundException();
     }
+    // A lowest line only: a parent is the sum of its children, nothing counted twice.
+    if (shape.hasChildren) {
+      throw new BudgetOnParentException();
+    }
+    const { worksiteId } = shape;
     if ((await this.finances.saveBudget(caller.organizationId, taskId, posts, version, caller.id)) === 'changed') {
       throw new BudgetChangedException();
     }

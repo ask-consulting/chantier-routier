@@ -180,6 +180,30 @@ describe('the figures of a worksite, through HTTP', () => {
     };
   }
 
+  /** A worker who reads worksites A and B, and holds `money` on B alone. */
+  async function split(c: Awaited<ReturnType<typeof aCompany>>, money: Permission[]) {
+    const [account] = await h.base.user.findMany({ where: { organizationId: c.organizationId, role: UserRole.WORKER }, take: 1 });
+    const profile = (permissions: Permission[]) =>
+      h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+    await h.base.userAccess.deleteMany({ where: { userId: account!.id } });
+    for (const [permissions, worksiteId] of [
+      [[Permission.WORKSITE_READ], c.first.id],
+      [[Permission.WORKSITE_READ, ...money], c.second.id],
+    ] as const) {
+      await h.base.userAccess.create({
+        data: {
+          organizationId: c.organizationId,
+          userId: account!.id,
+          profileId: (await profile([...permissions])).id,
+          allWorksites: false,
+          worksites: { create: [{ organizationId: c.organizationId, worksiteId }] },
+        },
+      });
+    }
+    h.access.changed();
+    return c.token(account!.id, UserRole.WORKER);
+  }
+
   const put = (token: string, taskId: string, payload: unknown) =>
     app.inject({ method: 'PUT', url: `/worksite-tasks/${taskId}/budget`, headers: { authorization: `Bearer ${token}` }, payload: payload as object });
   const budget = (over: Partial<Record<CostPost, number | null>>, version: number) => ({
@@ -280,28 +304,8 @@ describe('the figures of a worksite, through HTTP', () => {
 
     it('refuses budget:read held on another worksite only: 403 on this one', async () => {
       const c = await aCompany();
-      const { accounts } = { accounts: await h.base.user.findMany({ where: { organizationId: c.organizationId, role: UserRole.WORKER }, take: 1 }) };
-      const account = accounts[0]!;
-      const profile = (permissions: Permission[]) =>
-        h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
-      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
       // Reads worksite A; holds the money of worksite B alone.
-      for (const [permissions, worksiteId] of [
-        [[Permission.WORKSITE_READ], c.first.id],
-        [[Permission.WORKSITE_READ, Permission.BUDGET_READ], c.second.id],
-      ] as const) {
-        await h.base.userAccess.create({
-          data: {
-            organizationId: c.organizationId,
-            userId: account.id,
-            profileId: (await profile([...permissions])).id,
-            allWorksites: false,
-            worksites: { create: [{ organizationId: c.organizationId, worksiteId }] },
-          },
-        });
-      }
-      h.access.changed();
-      const token = await c.token(account.id, UserRole.WORKER);
+      const token = await split(c, [Permission.BUDGET_READ]);
       expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);
       expect((await get(token, c.second.id, 'finances')).statusCode).toBe(200);
     });
@@ -365,12 +369,13 @@ describe('the figures of a worksite, through HTTP', () => {
       const c = await aCompany();
       const first = await put(c.admin, c.baseTaskId, budget({ labor: 500_000, materials: 1_575_000 }, 0));
       expect(first.statusCode).toBe(200);
-      expect(first.json()).toMatchObject({ taskId: c.baseTaskId, budget: 2_075_000, version: 1 });
+      // The task's budget leaves its materials out; its materials post still shows them.
+      expect(first.json()).toMatchObject({ taskId: c.baseTaskId, budget: 500_000, version: 1 });
       // Somebody else saved meanwhile: the version read is stale.
       const stale = await put(c.admin, c.baseTaskId, budget({ labor: 1 }, 0));
       expect(stale.statusCode).toBe(409);
       expect(JSON.stringify(stale.json())).toContain(COST_ERRORS.budgetChanged);
-      expect((await put(c.admin, c.baseTaskId, budget({ labor: 600_000, materials: 1_575_000 }, 1))).json()).toMatchObject({ budget: 2_175_000, version: 2 });
+      expect((await put(c.admin, c.baseTaskId, budget({ labor: 600_000, materials: 1_575_000 }, 1))).json()).toMatchObject({ budget: 600_000, version: 2 });
       // And a stale version on an existing budget: refused, nothing written.
       expect((await put(c.admin, c.baseTaskId, budget({ labor: 1 }, 1))).statusCode).toBe(409);
 
@@ -397,12 +402,38 @@ describe('the figures of a worksite, through HTTP', () => {
 
     it('refuses the lines without budget:read, and a budget without budget:manage — 403; another company’s task, 404', async () => {
       const c = await aCompany();
-      expect((await get(c.planner, c.first.id, 'finances/tasks')).statusCode).toBe(403);
+      expect((await get(c.reader, c.first.id, 'finances/tasks')).statusCode).toBe(403);
       expect((await put(c.treasurer, c.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(403);
       const theirs = await aCompany();
       expect((await put(c.admin, theirs.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(404);
       expect((await get(c.admin, theirs.first.id, 'finances/tasks')).statusCode).toBe(404);
       expect(await h.base.taskBudget.count({ where: { taskId: { in: [c.baseTaskId, theirs.baseTaskId] } } })).toBe(0);
+    });
+
+    it('refuses budget:manage held on another worksite only: 403 on this one’s task', async () => {
+      const c = await aCompany();
+      const token = await split(c, [Permission.BUDGET_MANAGE]);
+      expect((await put(token, c.baseTaskId, budget({ labor: 1 }, 0))).statusCode).toBe(403);
+      const theirs = await h.base.worksiteTask.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, level: 'task', sortOrder: 1, label: 'Bordures' } });
+      expect((await put(token, theirs.id, budget({ labor: 1 }, 0))).statusCode).toBe(200);
+      expect(await h.base.taskBudget.count({ where: { taskId: c.baseTaskId } })).toBe(0);
+    });
+
+    it('takes a budget on a lowest line only — 400 budgetOnParent — and keeps, and flags, one a line held before its children came', async () => {
+      const c = await aCompany();
+      expect((await put(c.admin, c.baseTaskId, budget({ labor: 70_000 }, 0))).statusCode).toBe(200);
+      const child = await h.base.worksiteTask.create({
+        data: { organizationId: c.organizationId, worksiteId: c.first.id, parentId: c.baseTaskId, level: 'task', sortOrder: 1, label: 'Réglage' },
+      });
+      const refused = await put(c.admin, c.baseTaskId, budget({ labor: 1 }, 1));
+      expect(refused.statusCode).toBe(400);
+      expect(JSON.stringify(refused.json())).toContain(COST_ERRORS.budgetOnParent);
+      expect((await put(c.admin, child.id, budget({ labor: 30_000 }, 0))).statusCode).toBe(200);
+      const lines = (await get(c.treasurer, c.first.id, 'finances/tasks')).json() as ITaskFinance[];
+      expect(lines.find((line) => line.taskId === c.baseTaskId)).toMatchObject({ budget: 100_000, budgetOnParent: true });
+      expect(lines.find((line) => line.taskId === child.id)).toMatchObject({ budget: 30_000, budgetOnParent: false });
+      // Each budget counted once at the worksite.
+      expect(((await get(c.treasurer, c.first.id, 'finances')).json() as IWorksiteFinances).budget).toBe(100_000);
     });
 
     it('wants every post, each whole and not negative', async () => {

@@ -369,6 +369,15 @@ describe("WorksiteMembers", () => {
     expect(JSON.parse(mock.history.put[0]?.data as string)).toEqual({ members: [] });
   });
 
+  it("leaves the team as it is for one who manages another worksite only", async () => {
+    onlyOn = "another-worksite";
+    mock.onGet(`/worksites/${ID}/members`).reply(200, []);
+    renderWithProviders(<WorksiteMembers worksiteId={ID} />);
+
+    expect(await screen.findByText("Personne n'est encore affecté à ce chantier.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Modifier l'équipe" })).toBeNull();
+  });
+
   it("leaves the team as it is for whoever may not manage it", async () => {
     granted = new Set();
     mock.onGet(`/worksites/${ID}/members`).reply(200, []);
