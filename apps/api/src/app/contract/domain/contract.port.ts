@@ -11,13 +11,13 @@ import {
 } from '@chantia/shared';
 import { QuantityCorrectionData, QuantityEntryData } from './quantity-entry';
 
-/** A task's share of an item, as a quantity is recorded against it. */
 /** A queued entry's key and what its request said: one entry however many times it is sent. */
 export interface QuantityKey {
   clientId: string;
   requestDigest: string;
 }
 
+/** A task's share of an item, as a quantity is recorded against it. */
 export interface ShareRef {
   id: string;
   taskId: string;
