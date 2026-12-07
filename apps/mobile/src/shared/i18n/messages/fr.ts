@@ -157,7 +157,14 @@ export const fr = {
     photoRequired: 'Au moins une photo : c’est la preuve du contrôle.',
     addPhoto: 'Prendre une photo',
     save: 'Enregistrer le contrôle',
-    saved: 'Contrôle enregistré.',
+    kept: 'Contrôle gardé sur le téléphone : il part dès que possible.',
+    notKept: 'Le contrôle n’a pas pu être gardé sur le téléphone. Libérez de la place, puis réessayez.',
+    waiting: { one: '{count} contrôle pas encore envoyé', other: '{count} contrôles pas encore envoyés' },
+    keptCheck: 'Gardé sur le téléphone : part dès que possible.',
+    photoLost: 'Une photo a quitté le téléphone avant l’envoi : refaites le contrôle, la photo en est la preuve.',
+    discard: 'Abandonner ce contrôle',
+    dropped: { one: '{count} contrôle de plus de 7 jours n’a pas pu être envoyé : il a été retiré du téléphone.', other: '{count} contrôles de plus de 7 jours n’ont pas pu être envoyés : ils ont été retirés du téléphone.' },
+    understood: 'Compris',
     errors: {
       photos: 'Les photos n’ont pas été prises par le serveur : elles repartiront au prochain essai. Rien n’a été enregistré.',
       clientIdTaken: 'Ce contrôle a été refusé tel quel : réessayez, il partira comme un nouveau contrôle.',
@@ -170,6 +177,7 @@ export const fr = {
   progress: {
     notAllowed: 'Vous ne saisissez pas l’avancement de ce chantier.',
     offline: 'L’avancement se saisit en ligne : la valeur envoyée doit être celle que vous voyez.',
+    offlineChecks: 'Hors réseau : l’avancement attend le retour du réseau, les contrôles sont gardés sur le téléphone.',
     loading: 'Lecture du planning…',
     failed: 'Le planning n’a pas pu être lu.',
     noPlan: 'Ce chantier n’a pas encore de planning.',
