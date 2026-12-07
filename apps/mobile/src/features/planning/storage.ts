@@ -10,8 +10,21 @@ import type { PlanLine } from './model/planning';
  */
 const name = (worksiteId: string) => `planning.${worksiteId}`;
 
-const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'completionId', 'doneAt', 'lastCheck', 'children']);
+const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'measure', 'completionId', 'doneAt', 'lastCheck', 'children']);
 const CHECK_FIELDS = new Set(['result', 'checkedAt']);
+const MEASURE_FIELDS = new Set(['planned', 'done', 'unit']);
+const figure = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+/** Quantities and a unit as the schedule writes it — nothing else, never a price. */
+const measureOrNull = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((key) => MEASURE_FIELDS.has(key)) &&
+    figure((value as Record<string, unknown>).planned) &&
+    figure((value as Record<string, unknown>).done) &&
+    typeof (value as Record<string, unknown>).unit === 'string' &&
+    ((value as Record<string, unknown>).unit as string).length <= 20);
 const RESULTS = new Set<string>(Object.values(ControlResult));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const BY = new Set<string>(['quantities', 'done', 'control', 'children', 'requalify']);
@@ -40,6 +53,7 @@ export function isKeptLine(value: unknown, depth = 0): value is PlanLine {
     value.progress <= 100 &&
     (value.progressFromQuantities === undefined || value.progressFromQuantities === true) &&
     (value.progressBy === undefined || (typeof value.progressBy === 'string' && BY.has(value.progressBy))) &&
+    measureOrNull(value.measure) &&
     idOrNull(value.completionId) &&
     instantOrNull(value.doneAt) &&
     (check === undefined ||
@@ -61,6 +75,7 @@ export const keptLine = (task: IWorksiteTask | PlanLine): PlanLine => ({
   progress: task.progress,
   ...(task.progressFromQuantities === true ? { progressFromQuantities: true } : {}),
   ...(task.progressBy === undefined ? {} : { progressBy: task.progressBy }),
+  ...(task.measure === undefined ? {} : { measure: task.measure === null ? null : { planned: task.measure.planned, done: task.measure.done, unit: task.measure.unit } }),
   ...(task.completionId === undefined ? {} : { completionId: task.completionId }),
   ...(task.doneAt === undefined ? {} : { doneAt: task.doneAt }),
   ...(task.lastCheck === undefined ? {} : { lastCheck: task.lastCheck === null ? null : { result: task.lastCheck.result, checkedAt: task.lastCheck.checkedAt } }),

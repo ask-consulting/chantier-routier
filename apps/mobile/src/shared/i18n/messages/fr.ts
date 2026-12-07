@@ -55,6 +55,12 @@ export const fr = {
     keptAt: 'Hors réseau : planning lu le {day} à {time}.',
     empty: 'Ce chantier n’a pas encore de planning.',
     unreadable: 'Le planning n’a pas pu être lu.',
+    expandAll: 'Tout déplier',
+    collapseAll: 'Tout replier',
+    doneOn: 'Faite le {day}',
+    toDo: 'À faire',
+    requalify: 'À requalifier : {value} % saisi avant',
+    measured: 'Réalisé {figures}',
   },
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',

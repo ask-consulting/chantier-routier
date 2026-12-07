@@ -1,14 +1,16 @@
 import { CONTROL_RESULT_LABELS, siteToday, TASK_PATH_SEPARATOR, type ControlResult } from '@chantia/shared';
+import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { I18nManager, Pressable, View } from 'react-native';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useWorksite } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { space } from '@/shared/theme/tokens';
-import { AppText, Badge, Card, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
-import { comingLines, dated, lateLines, type Leaf, type PlanLine } from '../model/planning';
+import { AppText, Badge, Button, Card, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
+import { comingLines, dated, doneOverPlanned, lateLines, parentIds, type Leaf, type PlanLine } from '../model/planning';
+import { PLANNING_TREE_READY } from '../tree-ready';
 import { usePlanning } from '../queries';
 
 type T = (key: string, values?: Record<string, string | number>) => string;
@@ -85,6 +87,103 @@ function Branch({ line, depth }: { line: PlanLine; depth: number }) {
   );
 }
 
+/** What a lowest line has to say for itself (docs/27): a control's result, done or to do, done over planned, or a percentage to requalify. */
+function stateOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
+  if (line.isControl) {
+    return checkOf(line, t, locale);
+  }
+  if (line.doneAt) {
+    return t('planning.doneOn', { day: shortDay(siteToday(new Date(line.doneAt)), locale) });
+  }
+  if (line.progressBy === 'done') {
+    return t('planning.toDo');
+  }
+  if (line.progressBy === 'requalify') {
+    return t('planning.requalify', { value: line.progress });
+  }
+  if (line.measure) {
+    // The unit as the schedule writes it, in every language: the one the site reads on its documents.
+    return t('planning.measured', { figures: doneOverPlanned(line.measure, line.measure.unit) });
+  }
+  return null;
+}
+
+/** One line of the whole tree: a parent opens and closes, every level down; a lowest line says its state. */
+function TreeLine({ line, depth, open, toggle }: { line: PlanLine; depth: number; open: ReadonlySet<string>; toggle: (id: string) => void }) {
+  const colors = useColors();
+  const { t, locale } = useI18n();
+  const dates = line.plannedStart && line.plannedEnd ? t('planning.dates', { start: shortDay(line.plannedStart, locale), end: shortDay(line.plannedEnd, locale) }) : t('planning.noDates');
+  const parent = line.children.length > 0;
+  const expanded = parent && open.has(line.id);
+  const state = parent ? null : stateOf(line, t, locale);
+  // Said without the isolates: a reader reads the words, not the marks.
+  const said = [line.label, dates, state?.replace(/[\u2066-\u2069]/g, ''), t('planning.progress', { value: line.progress })].filter(Boolean).join(', ');
+  const body = (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+        {parent ? (
+          // Down once open; closed, it points forward in the reading direction — flipped right to left.
+          expanded ? (
+            <ChevronDown size={18} color={colors.fgMuted} />
+          ) : (
+            <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
+          )
+        ) : null}
+        <AppText style={{ flex: 1, fontWeight: depth === 0 ? '700' : parent ? '600' : '400' }}>{line.label}</AppText>
+      </View>
+      <AppText variant="small">{`${dates} · ${line.progress} %`}</AppText>
+      {state ? <AppText variant="small" style={line.doneAt ? { color: colors.success } : undefined}>{state}</AppText> : null}
+      <ProgressBar value={line.progress} color={line.progress >= 100 ? colors.success : colors.primary} />
+    </>
+  );
+  return (
+    <View style={{ paddingStart: Math.min(depth, 3) * space.md }}>
+      {parent ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={said} onPress={() => toggle(line.id)} style={{ gap: 4, paddingVertical: space.sm, minHeight: 44 }}>
+          {body}
+        </Pressable>
+      ) : (
+        <View accessible accessibilityLabel={said} style={{ gap: 4, paddingVertical: space.sm }}>
+          {body}
+        </View>
+      )}
+      {expanded ? line.children.map((child) => <TreeLine key={child.id} line={child} depth={depth + 1} open={open} toggle={toggle} />) : null}
+    </View>
+  );
+}
+
+/** The whole planning, folded at first: every level opens, all at once too. */
+function Tree({ lines }: { lines: readonly PlanLine[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const all = parentIds(lines);
+  const toggle = (id: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  return (
+    <>
+      {all.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+          <Button onPress={() => setOpen(new Set(all))} disabled={open.size === all.length}>
+            {t('planning.expandAll')}
+          </Button>
+          <Button onPress={() => setOpen(new Set())} disabled={open.size === 0}>
+            {t('planning.collapseAll')}
+          </Button>
+        </View>
+      ) : null}
+      {lines.map((line) => (
+        <TreeLine key={line.id} line={line} depth={0} open={open} toggle={toggle} />
+      ))}
+    </>
+  );
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Card style={{ padding: space.lg, gap: space.xs }}>
@@ -154,9 +253,11 @@ export function PlanningScreen({ worksiteId }: { worksiteId: string }) {
       ) : null}
       {lines.length > 0 ? (
         <Section title={t('planning.all')}>
-          {lines.map((line) => (
-            <Branch key={line.id} line={line} depth={0} />
-          ))}
+          {PLANNING_TREE_READY ? (
+            <Tree lines={lines} />
+          ) : (
+            lines.map((line) => <Branch key={line.id} line={line} depth={0} />)
+          )}
         </Section>
       ) : null}
     </Screen>

@@ -34,6 +34,12 @@ export const ar = {
     add: 'إضافة',
   },
   planning: {
+    expandAll: 'حِلّ الكل',
+    collapseAll: 'سَكّر الكل',
+    doneOn: 'كمّلت في {day}',
+    toDo: 'باقية',
+    requalify: 'لازمها تتعاود: {value} % تكتبت قبل',
+    measured: 'تعمل {figures}',
     head: 'التقدّم {progress} % — المتوقَّع {planned} % اليوم',
     lateBy: { zero: 'لا تأخير', one: 'تأخير يوم واحد', two: 'تأخير يومين', few: 'تأخير {count} أيام', many: 'تأخير {count} يومًا', other: 'تأخير {count} يوم' },
     late: 'متأخّر',
