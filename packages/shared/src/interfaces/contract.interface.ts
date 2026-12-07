@@ -128,13 +128,38 @@ export interface ICorrectQuantity {
   reason: string;
 }
 
+/**
+ * `POST /task-contract-items/:id/quantities` (`quantity:record` on the
+ * worksite): 201 with the entry recorded.
+ *
+ * Sent with a `clientId`, the entry is recorded once however many times it is
+ * sent — a phone's queue sends again after a lost answer:
+ * - the same key, by the same author of the same company, for the same share
+ *   (the `:id` of the URL) and the same body: 200 with the entry already
+ *   recorded, before any business check (a worksite completed since included);
+ * - the key used by another author, on another share or with another body:
+ *   409 `quantities.errors.clientIdTaken`, and nothing of that entry is sent;
+ * - two sends at once: one records (201), the other gives it back (200).
+ * The guards come first all the same: `quantity:record` on the worksite.
+ * Without a `clientId`, every send is a new entry, as before.
+ *
+ * Corrections (`ICorrectQuantity`) are not covered: no queue sends them, and
+ * a correction gives the entry's values whole — sent twice, the entry ends the
+ * same, with one more line in its history.
+ */
 export interface IRecordQuantity {
   doneOn: string;
   quantity: number;
   pkStartM?: number | null;
   pkEndM?: number | null;
   note?: string | null;
+  /** The entry's key, a UUID made on the phone: one entry however many times it is sent. */
+  clientId?: string;
 }
+
+export const QUANTITY_ERRORS = {
+  clientIdTaken: 'quantities.errors.clientIdTaken',
+} as const;
 
 /**
  * One layer of the linear view: a task's share of an item — « couche de base,
