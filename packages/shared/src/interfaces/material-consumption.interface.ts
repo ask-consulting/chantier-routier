@@ -12,15 +12,21 @@ import { PLAN_EDIT_ERRORS } from './worksite-plan.interface';
 export const CONSUMPTION_QUANTITY_MAX = 1_000_000;
 /** Decimals a quantity may carry. */
 export const CONSUMPTION_QUANTITY_DECIMALS = 3;
-/** How many days back a line is recorded, cancelled or replaced — today included as day 0. */
+/**
+ * How many days back a line is recorded, cancelled or replaced, on Tunis's
+ * clock: `usedOn ≥ today − 7`, today being day 0 — eight days in all. A cancel
+ * or a replace is bounded by the existing line's `usedOn`, then the new one's.
+ */
 export const CONSUMPTION_DAYS_BACK = 7;
 /** The longest period `GET …/material-consumptions` reads, in days. */
 export const CONSUMPTION_PERIOD_MAX_DAYS = 31;
 
 /**
  * `POST /worksites/:id/material-consumptions`, and the body of
- * `POST /material-consumptions/:id/replace`. Idempotent by `clientId`: sent
- * again after a cut, it records nothing more and answers the same line.
+ * `POST /material-consumptions/:id/replace`. Idempotent by `clientId` and the
+ * body's print: the same body sent again after a cut records nothing more and
+ * answers the same line (201); another body under that key is `clientIdTaken`.
+ * On a replace, the key is the **new** line's `clientId`.
  */
 export interface IRecordConsumption {
   /** UUID v4: the key of the phone's queue. */
@@ -60,7 +66,7 @@ export interface IMaterialConsumption {
 
 /** The codes the consumption routes answer with, in `errors[].code`. All final on the phone. */
 export const CONSUMPTION_ERRORS = {
-  /** 403/404: the worksite or the task is out of reach. */
+  /** 404: the worksite or the task is another organization's — its existence unsaid; 403: the right missing on a worksite seen. */
   notYours: 'consumptions.errors.notYours',
   /** 409: the line has lines under it now — the same code as the planning's. */
   taskHasChildren: PLAN_EDIT_ERRORS.taskHasChildren,
@@ -70,7 +76,7 @@ export const CONSUMPTION_ERRORS = {
   materialUnknown: 'consumptions.errors.materialUnknown',
   /** 400: a day to come, or more than `CONSUMPTION_DAYS_BACK` days back — for a cancel or a replace too. */
   usedOnOutOfRange: 'consumptions.errors.usedOnOutOfRange',
-  /** 409: cancelled or replaced already. A cancel takes it as done; a replace does not. */
+  /** 409: cancelled or replaced already (under another key, for a replace). A cancel takes it as done; a replace does not. */
   alreadyCancelled: 'consumptions.errors.alreadyCancelled',
   /** 409: this `clientId` already names another line: do not take it as recorded. */
   clientIdTaken: 'consumptions.errors.clientIdTaken',
