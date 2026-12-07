@@ -21,7 +21,7 @@ const LEVEL_UNDER: Record<string, PlanNodeLevel | null> = {
 /**
  * What makes a lowest line used: anything on it a line under it would not
  * take — its progress, a control's checks, people, machines, materials,
- * budget, contract items, days, expenses, notes, rates.
+ * budget, contract items, days, expenses, notes, rates, a lump sum paid.
  */
 const USES = {
   workers: true,
@@ -33,6 +33,7 @@ const USES = {
   rateChanges: true,
   contractItems: true,
   controlChecks: true,
+  paidLumpSums: true,
 } as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
