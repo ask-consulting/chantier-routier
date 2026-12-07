@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Permission, PlanNodeLevel, type IQuantityEntry, type ITaskContractItem, type IWorksitePlan } from '@chantia/shared';
+import { ApiError, Permission, PlanNodeLevel, QUANTITY_ERRORS, type IQuantityEntry, type ITaskContractItem, type IWorksitePlan } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -12,9 +12,14 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
+import { bodyOf, isQueuedQuantity, outcomeOf, type QueuedQuantity } from './offline/queue';
+import { QuantityQueueProvider } from './offline/queue-provider';
+import { keepQueue, readQueue } from './offline/storage';
 import { QuantityScreen } from './ui/quantity-screen';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -78,7 +83,14 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.restoreAllMocks();
 });
+/** Past the first wait, and the network back: the queue tries again. */
+const later = async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+  await act(async () => goOffline());
+  await act(async () => goOnline());
+};
 
 let client: QueryClient;
 async function open(ui: React.ReactElement = <QuantityScreen worksiteId="rn7" taskId="enrobe" taskLabel="Chaussée › Enrobés" />, permissions = FOREMAN, locale: string | null = null) {
@@ -88,7 +100,9 @@ async function open(ui: React.ReactElement = <QuantityScreen worksiteId="rn7" ta
     <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <ControlQueueProvider>{ui}</ControlQueueProvider>
+          <QuantityQueueProvider>
+            <ControlQueueProvider>{ui}</ControlQueueProvider>
+          </QuantityQueueProvider>
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -158,9 +172,12 @@ describe('the quantities of the day, on the phone', () => {
     await fireEvent.changeText(screen.getByLabelText('PK de fin'), '1+250');
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
 
-    expect(await screen.findByText('Quantité enregistrée. L’avancement de la tâche suit.')).toBeTruthy();
-    expect(posts()).toEqual([{ url: recordUrl('s1'), body: { doneOn: siteDay(), quantity: 12.5, pkStartM: 1200, pkEndM: 1250, note: null } }]);
+    expect(await screen.findByText('Quantité gardée sur le téléphone : elle part dès que le réseau le permet.')).toBeTruthy();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()).toEqual([{ url: recordUrl('s1'), body: { clientId: '00000000-0000-4000-8000-000000000001', doneOn: siteDay(), quantity: 12.5, pkStartM: 1200, pkEndM: 1250, note: null } }]);
+    // Taken by the API: off the phone, and what is done read again.
     expect(await screen.findByText('Prévu 100 ml · fait 52,5 ml · reste 47,5 ml')).toBeTruthy();
+    expect(screen.queryByText(/pas encore envoyée/)).toBeNull();
     // Cleared for the next one, the day kept.
     expect(screen.getByLabelText('Quantité réalisée, en ml').props.value).toBe('');
   });
@@ -171,6 +188,10 @@ describe('the quantities of the day, on the phone', () => {
     expect(await screen.findByText('Prévu 100 ml · fait 40 ml · reste 60 ml')).toBeTruthy();
     const kept = client.getQueryCache().findAll({ queryKey: ['quantities'] }).map((query) => query.state.data);
     expect(JSON.stringify(kept)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
+    // Nor on the phone, where the items are kept for an entry without network.
+    const stored = await AsyncStorage.multiGet(await AsyncStorage.getAllKeys());
+    expect(stored.some(([key]) => key.includes('quantities.items.enrobe'))).toBe(true);
+    expect(JSON.stringify(stored)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
     expect(screen.queryByText(/45/)).toBeNull();
   });
 
@@ -202,12 +223,16 @@ describe('the quantities of the day, on the phone', () => {
 
     await fireEvent.changeText(screen.getByLabelText('PK de début'), '');
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    // Refused by the API: said on its row, kept until given up, never sent again.
     expect(await screen.findByText('Ce chantier est terminé : il ne prend plus de quantités.')).toBeTruthy();
-    // Refused: what was typed stays, to be seen.
-    expect(screen.getByLabelText('Quantité réalisée, en ml').props.value).toBe('5');
+    expect(screen.getByText('3.1 · 5 ml')).toBeTruthy();
+    await later();
+    expect(posts()).toHaveLength(1);
+    await fireEvent.press(screen.getByText('Abandonner cette saisie'));
+    await waitFor(() => expect(screen.queryByText('3.1 · 5 ml')).toBeNull());
   });
 
-  it('sends once while the answer is awaited: the button waits with it', async () => {
+  it('keeps one entry for a tap pressed twice: the form is emptied once it is kept', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     let answer: (value: [number, object]) => void = () => undefined;
     api.onPost(recordUrl('s1')).reply(() => new Promise((resolve) => (answer = resolve)));
@@ -216,9 +241,53 @@ describe('the quantities of the day, on the phone', () => {
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
-    expect(posts()).toHaveLength(1);
+    expect(await screen.findByText('Une quantité au-dessus de zéro, trois décimales au plus.')).toBeTruthy();
+    expect(screen.getByText('1 quantité pas encore envoyée')).toBeTruthy();
     await act(async () => answer([201, entry()]));
-    expect(await screen.findByText('Quantité enregistrée. L’avancement de la tâche suit.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('sends the same entry under the same key after no answer — the API keeps one', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    api.onPost(recordUrl('s1')).replyOnce(500, {}).onPost(recordUrl('s1')).reply(200, entry());
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await screen.findByText('1 quantité pas encore envoyée')).toBeTruthy();
+    await later();
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]).toEqual(posts()[0]);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+  });
+
+  it('recorded, its answer lost: sent again under its key, given back (200), off the phone — counted once', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    // As the API does (#306): recorded on the first send, the answer never arrives; the same key and body again, 200 and the same entry.
+    api.onPost(recordUrl('s1')).timeoutOnce().onPost(recordUrl('s1')).reply(200, entry({ id: 'q-first' }));
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await screen.findByText('1 quantité pas encore envoyée')).toBeTruthy();
+    await later();
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]).toEqual(posts()[0]);
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+    await later();
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('says a key taken by something else, and never sends it again under a new one', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    api.onPost(recordUrl('s1')).reply(409, { message: 'x', errors: [{ field: 'clientId', code: QUANTITY_ERRORS.clientIdTaken, message: 'x' }] });
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    expect(await screen.findByText(/Cette saisie a déjà servi pour une autre quantité/)).toBeTruthy();
+    await later();
+    expect(posts()).toHaveLength(1);
   });
 
   it('shows what was entered on the task today, before it is entered twice', async () => {
@@ -231,14 +300,37 @@ describe('the quantities of the day, on the phone', () => {
     expect(api.history.get.find((call) => full(call.url) === RECENT_URL)?.params).toEqual({ taskId: 'enrobe' });
   });
 
-  it('online only for now: offline, nothing leaves and it says so', async () => {
+  it('keeps an entry made offline, says it waits, and sends it once online', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    api.onPost(recordUrl('s1')).reply(201, entry());
     await open();
     await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
     await act(async () => goOffline());
-    expect(await screen.findByText(/ne se garde pas sur le téléphone/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    expect(await screen.findByText('1 quantité pas encore envoyée')).toBeTruthy();
     expect(posts()).toEqual([]);
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+  });
+
+  it('enters without network on the items read last, and says when they were read', async () => {
+    api.onGet(ITEMS_URL).replyOnce(200, [share('s1')]).onGet(ITEMS_URL).networkError();
+    await open();
+    expect(await screen.findByText('Prévu 100 ml · fait 40 ml · reste 60 ml')).toBeTruthy();
+    await screen.unmount();
+
+    await act(async () => goOffline());
+    await open();
+    expect(await screen.findByText(/Hors réseau : articles lus le/)).toBeTruthy();
+    expect(screen.getByLabelText('Quantité réalisée, en ml')).toBeTruthy();
+  });
+
+  it('says so when the items were never read on this phone', async () => {
+    api.onGet(ITEMS_URL).networkError();
+    await act(async () => goOffline());
+    await open();
+    expect(await screen.findByText(/n’ont pas encore été lus sur ce téléphone/)).toBeTruthy();
   });
 
   it('is closed to whoever does not record quantities on the worksite', async () => {
@@ -278,5 +370,72 @@ describe('from the progress of a task by its quantities', () => {
     await open(<ProgressScreen worksiteId="rn7" />, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
     expect(await screen.findByText('Enrobés')).toBeTruthy();
     expect(screen.queryByText('Saisir une quantité')).toBeNull();
+  });
+});
+
+describe('the entries kept on the phone', () => {
+  const queued = (more: Partial<QueuedQuantity> = {}): QueuedQuantity => ({
+    key: '00000000-0000-4000-8000-000000000001',
+    worksiteId: 'rn7',
+    taskId: 'enrobe',
+    taskLabel: 'Enrobés',
+    shareId: 's1',
+    itemNumber: '3.1',
+    unit: 'ml',
+    doneOn: '2026-12-07',
+    quantity: 5,
+    pkStartM: null,
+    pkEndM: null,
+    note: null,
+    queuedAt: Date.now(),
+    attempts: 0,
+    nextTryAt: Date.now(),
+    ...more,
+  });
+
+  it('sends the same body every time, its key with it', () => {
+    expect(bodyOf(queued({ pkStartM: 1200, pkEndM: 1250, note: 'Côté droit' }))).toEqual({
+      clientId: '00000000-0000-4000-8000-000000000001',
+      doneOn: '2026-12-07',
+      quantity: 5,
+      pkStartM: 1200,
+      pkEndM: 1250,
+      note: 'Côté droit',
+    });
+  });
+
+  it('reads back only what this app writes — never a field more, such as a price', () => {
+    expect(isQueuedQuantity(queued())).toBe(true);
+    expect(isQueuedQuantity(queued({ refused: 'worksiteCompleted' }))).toBe(true);
+    expect(isQueuedQuantity({ ...queued(), unitPrice: 45_000 })).toBe(false);
+    expect(isQueuedQuantity(queued({ quantity: 0 }))).toBe(false);
+    expect(isQueuedQuantity(queued({ pkStartM: 1200 }))).toBe(false);
+    expect(isQueuedQuantity(queued({ key: '../x' }))).toBe(false);
+    expect(isQueuedQuantity(queued({ doneOn: 'hier' }))).toBe(false);
+    expect(isQueuedQuantity({ ...queued(), refused: 'Texte libre' })).toBe(false);
+  });
+
+  it('tries again on no answer or a server error, stops on a 401, and says any other refusal', () => {
+    const refused = (status: number, code?: string, field = 'doneOn') => new ApiError(status, 'x', code ? [{ field, code, message: 'x' }] : undefined);
+    expect(outcomeOf(new NetworkError(false))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new NetworkError(true))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(refused(503))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(refused(429))).toEqual({ kind: 'retry' });
+    expect(outcomeOf(refused(401))).toEqual({ kind: 'session' });
+    expect(outcomeOf(refused(409, QUANTITY_ERRORS.clientIdTaken, 'clientId'))).toEqual({ kind: 'refused', reason: 'taken' });
+    expect(outcomeOf(refused(409, 'form.errors.worksiteCompleted'))).toEqual({ kind: 'refused', reason: 'worksiteCompleted' });
+    expect(outcomeOf(refused(404))).toEqual({ kind: 'refused', reason: 'notYours' });
+    expect(outcomeOf(refused(400))).toEqual({ kind: 'refused', reason: 'invalid' });
+  });
+
+  it('gives up what was entered more than seven days ago, and counts it to say so', async () => {
+    const now = Date.now();
+    // Both dated from the same `now`: read a millisecond later, a date past `now` is one to come, thrown away.
+    await keepQueue('u1', [queued({ key: '00000000-0000-4000-8000-0000000000aa', queuedAt: now - 8 * 24 * 3600 * 1000 }), queued({ queuedAt: now })], now);
+    const read = await readQueue('u1', now);
+    expect(read.queue.map((entry) => entry.key)).toEqual(['00000000-0000-4000-8000-000000000001']);
+    expect(read.dropped).toBe(1);
+    // Another account sees none of it.
+    expect((await readQueue('u2', now)).queue).toEqual([]);
   });
 });
