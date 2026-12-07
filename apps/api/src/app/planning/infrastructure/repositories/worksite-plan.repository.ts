@@ -1,10 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
 import {
   AddedLine,
+  DeletedLine,
   LineChange,
   NewLine,
   WorksitePeriod,
@@ -58,6 +59,8 @@ function lastCheckOf(
 
 @Injectable()
 export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
+  private readonly logger = new Logger(WorksitePlanRepository.name);
+
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async findPeriod(worksiteId: string): Promise<WorksitePeriod | null> {
@@ -257,10 +260,10 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteLine(id: string): Promise<'deleted' | 'unknown' | 'completed' | 'records'> {
+  async deleteLine(id: string): Promise<DeletedLine> {
     const line = await this.prisma.worksiteTask.findFirst({ where: { id, worksite: { deletedAt: null } }, select: { organizationId: true, worksiteId: true } });
     if (!line) {
-      return 'unknown';
+      return { kind: 'unknown' };
     }
     const { organizationId, worksiteId } = line;
     try {
@@ -271,10 +274,10 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL
           FOR NO KEY UPDATE`;
         if (site.length === 0) {
-          return 'unknown';
+          return { kind: 'unknown' };
         }
         if (site[0]!.status === WorksiteStatus.COMPLETED) {
-          return 'completed';
+          return { kind: 'completed' };
         }
         // The line and every line under it, held: a day, a note or a control written on one of
         // them meanwhile waits for the delete — or came first, and is counted below.
@@ -288,7 +291,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           )
           SELECT "w"."id" FROM "public"."worksite_tasks" "w" WHERE "w"."id" IN (SELECT "id" FROM "subtree") FOR UPDATE`;
         if (held.length === 0) {
-          return 'unknown';
+          return { kind: 'unknown' };
         }
         const ids = { in: held.map((row) => row.id) };
         // What the database would not keep a line for: days, notes, rates and checks would be
@@ -301,20 +304,24 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           tx.controlCheck.count({ where: { taskId: ids } }),
           tx.payrollMonthLumpSum.count({ where: { taskId: ids } }),
           tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
+          // A day's history names its line, before and after a move, with no key to keep it: counted, never left naming nothing.
+          tx.timesheetCorrection.count({ where: { OR: [{ taskId: ids }, { previousTaskId: ids }] } }),
         ]);
         if (counts.some((count) => count > 0)) {
-          return 'records';
+          return { kind: 'records' };
         }
         // Its contract items with no quantity: the links go, the items stay the schedule's.
         await tx.taskContractItem.deleteMany({ where: { taskId: ids } });
         // The lines under it go with it (the tree's cascade), and their people, machines, materials, budget.
         await tx.worksiteTask.deleteMany({ where: { id } });
-        return 'deleted';
+        return { kind: 'deleted', worksiteId, linesBelow: held.length - 1 };
       });
     } catch (error) {
       // A restricting key all the same — whatever it is, a record holds the line: never a 500.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
-        return 'records';
+        // Every known one is counted above: this one is new, and said — its name only, nothing of the row.
+        this.logger.warn(`A line kept by a key not counted: ${String(error.meta?.['constraint'] ?? error.meta?.['field_name'] ?? 'unnamed')}`);
+        return { kind: 'records' };
       }
       throw error;
     }
