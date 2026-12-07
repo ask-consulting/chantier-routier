@@ -97,6 +97,21 @@ export interface PlanSummary {
 }
 
 /**
+ * How many days a lowest line is late on `today` (a Tunis day, `YYYY-MM-DD`):
+ * the days since its planned end, once that end is past and the line is not
+ * done. `0` on time, on its last day, done, or without dates. The one rule the
+ * API, the web and the phone tell a delay by.
+ */
+export function lateDays(
+  line: Pick<SummaryLine, 'plannedEnd' | 'progress'>,
+  today: string,
+): number {
+  return line.progress < 100 && line.plannedEnd && line.plannedEnd < today
+    ? planDays(line.plannedEnd, today) - 1
+    : 0;
+}
+
+/**
  * The figures of a worksite on `today`. Late when a line should already have
  * ended and has not; to control when an unfinished check is due within two
  * days; on time otherwise.
@@ -109,13 +124,7 @@ export function summarizePlan(
   const dated = rollUpProgress(rollUpSchedule(lines));
   const leaves = leavesOf(dated);
   const open = leaves.filter((leaf) => leaf.progress < 100);
-  const delayDays = open.reduce(
-    (worst, leaf) =>
-      leaf.plannedEnd && leaf.plannedEnd < today
-        ? Math.max(worst, planDays(leaf.plannedEnd, today) - 1)
-        : worst,
-    0,
-  );
+  const delayDays = open.reduce((worst, leaf) => Math.max(worst, lateDays(leaf, today)), 0);
   const controlDue = open.some(
     (leaf) =>
       leaf.isControl &&
