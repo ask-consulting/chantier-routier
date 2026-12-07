@@ -1,13 +1,23 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { cancelExpense, fetchExpenses } from './expense.api';
+import { cancelExpense, fetchExpenses, fetchExpenseWorkers } from './expense.api';
 
 export const expenseKeys = {
   all: ['expenses'] as const,
   ofWorksite: (worksiteId: string) => [...expenseKeys.all, 'worksite', worksiteId] as const,
   mineOnWorksite: (worksiteId: string) => [...expenseKeys.ofWorksite(worksiteId), 'mine'] as const,
+  workers: (worksiteId: string) => [...expenseKeys.ofWorksite(worksiteId), 'workers'] as const,
 };
+
+/** The advance's picker: asked only once an advance is being entered. */
+export function useExpenseWorkers(worksiteId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: expenseKeys.workers(worksiteId),
+    queryFn: () => fetchExpenseWorkers(worksiteId),
+    enabled,
+  });
+}
 
 export function useExpenses(worksiteId: string, mine = false) {
   return useQuery({
