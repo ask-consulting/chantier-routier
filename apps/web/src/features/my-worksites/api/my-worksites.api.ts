@@ -1,5 +1,8 @@
 import type {
   IAccessProfile,
+  ICompletionEvent,
+  IMarkTaskDone,
+  IReopenTask,
   IUpdateTaskProgress,
   IUpdateWorksiteMembers,
   IAssignTaskWorker,
@@ -34,6 +37,21 @@ export function updateTaskProgress(taskId: string, update: IUpdateTaskProgress):
     method: 'PATCH',
     data: update,
   });
+}
+
+/** A lowest line marked done (docs/27): once per `clientId`, against the latest event read (`basedOn`). */
+export function markTaskDone(taskId: string, body: IMarkTaskDone): Promise<void> {
+  return apiFetch<void>(`/worksite-tasks/${encodeURIComponent(taskId)}/done`, { method: 'POST', data: body });
+}
+
+/** A line marked done, opened again with a reason: online only, under `progress:reopen`. */
+export function reopenTask(taskId: string, body: IReopenTask): Promise<void> {
+  return apiFetch<void>(`/worksite-tasks/${encodeURIComponent(taskId)}/reopen`, { method: 'POST', data: body });
+}
+
+/** Each time the box was marked or reopened, the most recent first. */
+export function fetchCompletions(taskId: string): Promise<ICompletionEvent[]> {
+  return apiFetch<ICompletionEvent[]>(`/worksite-tasks/${encodeURIComponent(taskId)}/completions`);
 }
 
 export function fetchMembers(worksiteId: string): Promise<IWorksiteMember[]> {
