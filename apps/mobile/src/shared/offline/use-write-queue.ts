@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useOnline } from '@/shared/api/online';
 import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from './outbox';
+import { setPendingRows, type PendingDescription, type PendingRow, type PendingState } from './pending-rows';
 import { MAX_RETRY_DELAY_MS, retryDelay } from './retry';
 
 /** What every queued write carries: its key, its tries, and a refusal once the API said no. */
@@ -56,6 +57,10 @@ export interface WriteQueueSpec<T extends QueuedWrite> {
   /** Once a write is off the queue, the account still the same: what follows it — screens read again. */
   afterSent?(owner: string, item: T): void;
   failed(item: T, error: unknown): Failure<T>;
+  /** What « Envois en attente » shows of a write (docs/23); without it, the queue shows nothing there. */
+  describe?(item: T): PendingDescription;
+  /** Gives a write up, its photos with it: offered there once the person confirms. */
+  discard?(owner: string, key: string): void;
 }
 
 /** The usual change after a failure: tried again later, waiting longer each time. */
@@ -73,6 +78,8 @@ export interface WriteQueue<T extends QueuedWrite> {
   add(owner: string, item: T): Promise<void>;
   update(owner: string, key: string, change: (item: T) => T | null): Promise<void>;
   flush(): Promise<void>;
+  /** Sends a write waiting on its timer now, under the same key: only online, and while the queue sends nothing. */
+  retryNow(key: string): Promise<void>;
 }
 
 /**
@@ -94,6 +101,8 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
   const current = useRef<{ accountId: string | null; items: T[] }>({ accountId, items: [] });
   const flushing = useRef(false);
   const again = useRef(false);
+  // `flushing` as the screens see it: no « Réessayer maintenant » while a send is under way.
+  const [busy, setBusy] = useState(false);
   // The spec of the last render: its closures read the provider's latest state.
   const rules = useRef(spec);
   useEffect(() => {
@@ -136,6 +145,7 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
       return;
     }
     flushing.current = true;
+    setBusy(true);
     const open = () => current.current.accountId === owner && stillOpen(ticket);
     const run: SendRun<T> = {
       owner,
@@ -179,6 +189,7 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
       }
     } finally {
       flushing.current = false;
+      setBusy(false);
       if (again.current) {
         again.current = false;
         void flush();
@@ -188,6 +199,11 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
 
   useEffect(() => {
     const mine = current.current;
+    // Another account's writes never stay in memory, remounted or not: they are on its phone storage, under its id.
+    if (mine.accountId !== accountId) {
+      mine.items = [];
+      setItems([]);
+    }
     mine.accountId = accountId;
     setPendingWrites(rules.current.source, 0);
     if (!accountId) {
@@ -206,6 +222,8 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
     return () => {
       live = false;
       mine.accountId = null;
+      // Nothing of a queue left for another account to see.
+      setPendingRows(rules.current.source, []);
     };
   }, [accountId, commit, flush]);
 
@@ -250,8 +268,53 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
     }
   }, []);
 
+  const retryNow = useCallback(
+    async (key: string) => {
+      const owner = current.current.accountId;
+      const item = current.current.items.find((one) => one.key === key);
+      if (!owner || !item || flushing.current || !onlineManager.isOnline() || !rules.current.timed(item)) {
+        return;
+      }
+      // Its wait cut short, its tries kept: the same write, sent again under its key.
+      await update(owner, key, (one) => ({ ...one, nextTryAt: Date.now() }));
+      await flush();
+    },
+    [update, flush],
+  );
+
+  useEffect(() => {
+    const { describe, discard, source } = rules.current;
+    if (!accountId || !describe || current.current.accountId !== accountId) {
+      setPendingRows(source, []);
+      return;
+    }
+    const now = Date.now();
+    const rows = items.map((item): PendingRow => {
+      const { refusal, photoLost, ...shown } = describe(item);
+      const timed = rules.current.timed(item);
+      const state: PendingState =
+        refusal !== undefined
+          ? { kind: 'refused', reason: refusal }
+          : photoLost
+            ? { kind: 'photoLost' }
+            : online && timed && item.nextTryAt > now
+              ? // Never later than any wait can be (`isDue`): a clock set back says no hour it will not keep.
+                { kind: 'later', at: Math.min(item.nextTryAt, now + MAX_RETRY_DELAY_MS) }
+              : { kind: 'waiting' };
+      return {
+        ...shown,
+        source,
+        key: item.key,
+        state,
+        ...(online && !busy && timed && refusal === undefined && !photoLost ? { retryNow: () => void retryNow(item.key) } : {}),
+        ...(discard ? { discard: () => discard(accountId, item.key) } : {}),
+      };
+    });
+    setPendingRows(source, rows);
+  }, [items, online, busy, accountId, retryNow]);
+
   const owner = useCallback(() => current.current.accountId, []);
   const currentItems = useCallback(() => current.current.items, []);
 
-  return { items, dropped, acknowledgeDropped, owner, current: currentItems, add, update, flush };
+  return { items, dropped, acknowledgeDropped, owner, current: currentItems, add, update, flush, retryNow };
 }

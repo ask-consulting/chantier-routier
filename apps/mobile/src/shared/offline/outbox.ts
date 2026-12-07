@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { clearPendingRows } from './pending-rows';
 
 /**
  * How many writes are waiting on the phone to be sent — told by the features
@@ -65,6 +66,7 @@ export function stopWrites(): void {
   epoch += 1;
   controller.abort();
   controller = new AbortController();
+  clearPendingRows();
 }
 
 export function resumeWrites(): void {
