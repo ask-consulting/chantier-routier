@@ -445,7 +445,8 @@
     "error": {
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’ouvrier n’a pas pu être enregistré.",
-      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés."
+      "stale": "Cet ouvrier a été modifié entre-temps par quelqu’un d’autre. Fermez et rouvrez sa fiche pour repartir de sa dernière version : vos changements n’ont pas été enregistrés.",
+      "rateNeedsPayroll": "Seule une personne qui gère la paie peut fixer un taux. Les autres changements n’ont pas été enregistrés."
     }
   },
   "equipment": {
@@ -970,7 +971,7 @@
     "inactive": "Inactif",
     "hourlyRate": "{rate} de l'heure",
     "historyTitle": "Historique des tarifs",
-    "historyHidden": "Les tarifs sont réservés à qui consulte les budgets.",
+    "historyHidden": "Les tarifs sont réservés à qui voit la paie.",
     "historyEmpty": "Aucun tarif enregistré.",
     "from": "à partir du {date}",
     "started": "Début :",
@@ -1200,7 +1201,7 @@
     "allWorksites": "Tous les chantiers, y compris ceux à venir",
     "someWorksites": "Seulement ceux-ci :",
     "addAccess": "Ajouter un autre accès",
-    "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc…) valent quels que soient les chantiers choisis.",
+    "companyWide": "Les permissions d'entreprise du profil (ouvriers, clients, parc, paie…) valent pour toute l'entreprise : un tel profil se donne sur tous les chantiers.",
     "lastAdmin": "Il faut toujours au moins un administrateur : donnez d'abord ce profil à quelqu'un d'autre.",
     "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers.",
     "searchLabel": "Rechercher",
@@ -1221,7 +1222,8 @@
     "deactivateEffect": "La personne perd l'accès tout de suite, sur le web comme sur le téléphone. Ce qu'elle a saisi reste, à son nom. Ses accès sont gardés : vous pourrez la réactiver.",
     "reactivateEffect": "La personne peut se reconnecter tout de suite, avec les accès qu'elle avait.",
     "lastAdminDeactivate": "C'est le dernier administrateur actif : donnez d'abord le profil Administrateur à quelqu'un d'autre.",
-    "adminsOnly": "Seul un administrateur peut gérer le compte d'un administrateur, ou donner ce profil."
+    "adminsOnly": "Seul un administrateur peut gérer le compte d'un administrateur, ou donner ce profil.",
+    "companyWideProfile": "Ce profil porte des permissions d'entreprise (ouvriers, clients, parc, paie…) : il se donne sur tous les chantiers, pas sur une liste. Choisissez « Tous les chantiers », ou un autre profil."
   },
   "organization": {
     "title": "Organisation",
