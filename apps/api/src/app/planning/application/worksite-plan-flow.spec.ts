@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
+  AfterNotSiblingException,
+  InvalidLineChangeException,
   InvalidPlanSourceException,
   InvalidTaskDatesException,
+  PlanOfCompletedWorksiteException,
+  TaskInUseException,
+  TaskTooDeepException,
   PlanHasContractItemsException,
   PlanHasExpensesException,
   TaskDatesFromChildrenException,
@@ -12,12 +17,14 @@ import {
 } from '../domain/exceptions/worksite-plan.exceptions';
 import { NewTask, SourceNode } from '../domain/plan-tree';
 import {
+  AddWorksiteTaskHandler,
   DeleteWorksitePlanHandler,
   GetWorksitePlanHandler,
   InitializeWorksitePlanHandler,
   UpdateWorksiteTaskHandler,
 } from './worksite-plan.handlers';
 import {
+  AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
   GetWorksitePlanQuery,
   InitializeWorksitePlanCommand,
@@ -230,5 +237,54 @@ describe('moving a line', () => {
     await expect(move('2026-01-01', '2026-01-02')).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
+  });
+});
+
+describe('adding a line, and changing one', () => {
+  const add = new AddWorksiteTaskHandler(repository);
+  const adding = (data: Record<string, string>) => add.execute(new AddWorksiteTaskCommand('o', 'ws', { label: 'Décapage', ...data }));
+  const change = new UpdateWorksiteTaskHandler(repository);
+  const changing = (data: Record<string, string>) => change.execute(new UpdateWorksiteTaskCommand('t-1', data));
+
+  it('passes what is left out as null, and gives back the line added', async () => {
+    const task = { id: 'n', label: 'Décapage' };
+    repository.addLine.mockResolvedValueOnce({ kind: 'added', task });
+    await expect(adding({})).resolves.toBe(task);
+    expect(repository.addLine).toHaveBeenCalledWith('o', 'ws', { parentId: null, label: 'Décapage', afterId: null, plannedStart: null, plannedEnd: null });
+  });
+
+  it('turns each refusal into its exception, the unknown one named', async () => {
+    const cases: [object, unknown][] = [
+      [{ kind: 'unknown', id: 'ws' }, ResourceNotFoundException],
+      [{ kind: 'unknown', id: 'p' }, ResourceNotFoundException],
+      [{ kind: 'completed' }, PlanOfCompletedWorksiteException],
+      [{ kind: 'tooDeep' }, TaskTooDeepException],
+      [{ kind: 'afterNotSibling' }, AfterNotSiblingException],
+      [{ kind: 'inUse' }, TaskInUseException],
+    ];
+    for (const [outcome, exception] of cases) {
+      repository.addLine.mockResolvedValueOnce(outcome);
+      await expect(adding({ parentId: 'p' })).rejects.toBeInstanceOf(exception);
+    }
+    repository.addLine.mockResolvedValueOnce({ kind: 'unknown', id: 'ws' });
+    await expect(adding({})).rejects.toMatchObject({ message: expect.stringContaining('Worksite') });
+  });
+
+  it('wants dates together, the start first — on an add as on a change — and something to change', async () => {
+    for (const run of [adding, changing]) {
+      await expect(run({ plannedStart: '2026-01-01' })).rejects.toBeInstanceOf(InvalidLineChangeException);
+      await expect(run({ plannedEnd: '2026-01-01' })).rejects.toBeInstanceOf(InvalidLineChangeException);
+      await expect(run({ plannedStart: '2026-01-05', plannedEnd: '2026-01-03' })).rejects.toBeInstanceOf(InvalidTaskDatesException);
+    }
+    await expect(changing({})).rejects.toBeInstanceOf(InvalidLineChangeException);
+    expect(repository.addLine).not.toHaveBeenCalled();
+    expect(repository.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('renames a line; a completed worksite refuses', async () => {
+    repository.updateTask.mockResolvedValueOnce('done');
+    await expect(changing({ label: 'Déblai' })).resolves.toBeUndefined();
+    repository.updateTask.mockResolvedValueOnce('completed');
+    await expect(changing({ label: 'Déblai' })).rejects.toBeInstanceOf(PlanOfCompletedWorksiteException);
   });
 });
