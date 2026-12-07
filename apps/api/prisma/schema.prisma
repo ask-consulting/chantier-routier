@@ -1032,8 +1032,12 @@ model WorksiteTask {
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
   /// contract/task-leaf.sentinel.spec.ts.
   contractItems TaskContractItem[]
+  budget        TaskBudget?
   controlChecks ControlCheck[]
 
+  /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
+  @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_worksite_tasks_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
   @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
   @@index([parentId], map: "ix_worksite_tasks_parent_id")
@@ -1975,6 +1979,33 @@ model JournalEntryPhoto {
   @@schema("public")
 }
 
+/// A task's budget, by cost post (docs/20, question 1): five amounts in
+/// millimes, each optional. A row from the first entry; none reads as no budget.
+/// `version` starts at 1 and goes up at each change — the condition of the next
+/// one (409 `budgetChanged`). With one budget at least, the worksite's budget is
+/// the sum of its tasks'.
+model TaskBudget {
+  taskId         String   @id(map: "pk_task_budgets") @map("task_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  labor          BigInt?
+  materials      BigInt?
+  equipment      BigInt?
+  subcontracting BigInt?
+  other          BigInt?
+  version        Int
+  updatedById    String   @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  /// On the task and its company together: a budget cannot name one company and sit on another's task.
+  task WorksiteTask @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_task_budgets_worksite_tasks")
+
+  /// One budget per task — the key a one-to-one on the composite needs.
+  @@unique([taskId, organizationId], map: "uq_task_budgets_task_id_organization_id")
+  @@index([organizationId], map: "ix_task_budgets_organization_id")
+  @@map("task_budgets")
+  @@schema("public")
+}
+
 /// What a control on the site found (docs/02 §3.6).
 enum ControlResult {
   accepted
@@ -2009,10 +2040,13 @@ model ControlCheck {
   /// A digest of the check as it was sent, before anything was brought within bounds.
   requestDigest  String        @map("request_digest")
 
-  task   WorksiteTask        @relation(fields: [taskId], references: [id], onDelete: Cascade, map: "fk_control_checks_worksite_tasks")
+  /// On the task, its company and its worksite together: none can differ from the task's.
+  task   WorksiteTask        @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_control_checks_worksite_tasks")
   photos ControlCheckPhoto[]
 
   @@unique([organizationId, clientId], map: "uq_control_checks_organization_id_client_id")
+  /// The target of the photos' composite key.
+  @@unique([id, organizationId], map: "uq_control_checks_id_organization_id")
   @@index([organizationId], map: "ix_control_checks_organization_id")
   @@index([taskId, receivedAt], map: "ix_control_checks_task_id_received_at")
   @@map("control_checks")
@@ -2029,7 +2063,7 @@ model ControlCheckPhoto {
   position       Int
   createdAt      DateTime @default(now()) @map("created_at")
 
-  check ControlCheck @relation(fields: [checkId], references: [id], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
+  check ControlCheck @relation(fields: [checkId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
   file  StoredFile   @relation(fields: [fileId], references: [id], onDelete: NoAction, map: "fk_control_check_photos_files")
 
   @@unique([fileId], map: "uq_control_check_photos_file_id")
