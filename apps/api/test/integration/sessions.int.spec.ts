@@ -146,6 +146,22 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveRows(first.sessionId)).toBe(1);
   });
 
+  it('ends every session of the person when a token comes back within the grace after its renewal committed', async () => {
+    const { atA, atB } = await personInTwoCompanies();
+    const issuer = mintingIssuer();
+    const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+    const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+    const elsewhere = await signedIn(atB);
+    const first = await signedIn(atA.id);
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+    await refreshing.execute(new RefreshSessionCommand(first.tokenHash, null));
+
+    await expect(refreshing.execute(new RefreshSessionCommand(first.tokenHash, null))).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+    expect(await liveRows(first.sessionId)).toBe(0);
+    // The person's, in every company.
+    expect(await liveRows(elsewhere.sessionId)).toBe(0);
+  });
+
   it('renews a token presented twice at once within the grace no more than once — never two live tokens', async () => {
     const { atA } = await personInTwoCompanies();
     const issuer = mintingIssuer();
@@ -165,7 +181,7 @@ describe('my devices — the person’s sessions', () => {
     }
   });
 
-  it('revokes a renewal committed while every token of the account was being revoked — a new password ends it too', async () => {
+  it('a renewal committed during a revoke-all does not survive it', async () => {
     const { atA } = await personInTwoCompanies();
     const held = await signedIn(atA.id);
     const nextId = randomUUID();

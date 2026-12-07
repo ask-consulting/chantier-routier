@@ -715,7 +715,7 @@ describe('rotating a session', () => {
     expect(h.refreshTokens.live('user-1')).toHaveLength(0);
   });
 
-  it('renews the successor itself within its own grace, and takes it for a theft past it', async () => {
+  it('renews the successor itself within its own grace, and ends every session past it', async () => {
     const first = await signIn();
     const lost = await h.refresh.execute(new RefreshSessionCommand(first, null));
     soon();

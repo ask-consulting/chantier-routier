@@ -1,9 +1,9 @@
 /**
  * How long a token just rotated may come back without being taken for a theft:
- * two tabs renewing at the same instant present the same token, and the second
- * is late, not a thief — a race settled in under two seconds. It gets a 401;
- * nothing else ends. Short, since a thief who renews first goes unnoticed for
- * as long.
+ * a renewal whose answer never reached the client (a page left mid-way), or
+ * two tabs at the same instant — settled in under two seconds. It is renewed
+ * again while its successor never served (`RefreshSessionHandler`); otherwise
+ * a 401. Short, since a thief who renews first goes unnoticed for as long.
  */
 export const ROTATION_GRACE_MS = 10_000;
 
