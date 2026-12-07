@@ -16,6 +16,7 @@ export const fr = {
   },
   screens: {
     journalDay: 'Journal du jour',
+    progress: 'Avancement',
     journal: 'Journal de chantier',
     devices: 'Mes appareils',
     settings: 'Mon compte',
@@ -143,6 +144,27 @@ export const fr = {
       network: 'Pas de réseau : la dépense n’est pas enregistrée. Réessayez quand le téléphone est connecté.',
       failed: 'La dépense n’a pas été enregistrée. Réessayez.',
       app: 'Refusée : erreur de l’application. Abandonnez-la et saisissez-la de nouveau.',
+    },
+  },
+  progress: {
+    notAllowed: 'Vous ne saisissez pas l’avancement de ce chantier.',
+    offline: 'L’avancement se saisit en ligne : la valeur envoyée doit être celle que vous voyez.',
+    loading: 'Lecture du planning…',
+    failed: 'Le planning n’a pas pu être lu.',
+    noPlan: 'Ce chantier n’a pas encore de planning.',
+    less: '−{step} %',
+    more: '+{step} %',
+    done: 'Terminée',
+    save: 'Enregistrer {value} %',
+    cancel: 'Annuler',
+    saved: 'Avancement enregistré.',
+    fromQuantities: 'Avancement calculé à partir des quantités du métré : il ne se saisit pas ici.',
+    fromCheck: 'L’avancement d’un contrôle suit son résultat : il ne se saisit pas ici.',
+    errors: {
+      fromQuantities: 'Cette tâche prend son avancement des quantités du métré : rien n’a été changé.',
+      fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',
+      notYours: 'Vous ne pouvez plus saisir l’avancement de cette tâche.',
+      failed: 'Pas de réponse : l’avancement n’a peut-être pas été enregistré. Il est relu.',
     },
   },
   journal: {
@@ -358,6 +380,7 @@ export const fr = {
       assigned: { one: 'personne affectée', other: 'personnes affectées' },
       dates: 'Du {start} au {end}',
       rollCall: 'Pointer',
+      recordProgress: 'Saisir l’avancement',
       tabs: { phases: 'Phases', next: 'À venir', figures: 'Grandeurs', costs: 'Coûts' },
       figures: {
         offline: 'Les grandeurs se lisent en ligne.',
