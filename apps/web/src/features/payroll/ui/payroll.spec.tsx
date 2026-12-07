@@ -147,6 +147,31 @@ describe('a worker’s statement', () => {
     expect(screen.getByText(/Forfait « Bordures » \(RN7 nord\)/)).toBeTruthy();
     expect(screen.getByText(/Avance du .*versée par Sami T\./)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/^Net à payer : .*500,000/)).toBeTruthy());
+    // Every line validated: nothing said apart.
+    expect(screen.queryByText('À valider')).toBeNull();
+    expect(screen.queryByText(/encore à valider/)).toBeNull();
+  });
+
+  it('shows days not validated apart — marked, struck, and their worth said outside the due', async () => {
+    api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, {
+      ...STATEMENT,
+      lines: [
+        ...STATEMENT.lines,
+        { worksiteId: 'w-1', worksiteName: 'RN7 nord', taskId: 't-1', taskLabel: 'Terrassement', payMode: PayMode.DAY, rate: 40_000, validated: false, days: 3, hours: 24, amount: 120_000 },
+        { worksiteId: 'w-3', worksiteName: 'École', taskId: null, taskLabel: null, payMode: null, rate: null, validated: false, days: 1, hours: 8, amount: 0 },
+      ],
+    });
+    renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
+
+    expect(await screen.findByText(/^Relevé de Karim Benali/)).toBeTruthy();
+    expect(screen.getAllByText('À valider')).toHaveLength(2);
+    // The same task, validated and not: two lines, the one waiting marked.
+    const rows = screen.getAllByText('Terrassement').map((cell) => cell.closest('tr')!);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => within(row).queryByText('À valider'))).toHaveLength(1);
+    // A day present with no way of paying.
+    expect(within(screen.getByText('École').closest('tr')!).getByText('—')).toBeTruthy();
+    expect(screen.getByText(/^Jours encore à valider, pas encore dus : .*120,000/)).toBeTruthy();
   });
 });
 
