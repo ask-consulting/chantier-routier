@@ -292,8 +292,9 @@ export class PayrollRepository implements PayrollPort {
               })),
             },
             // What it pays to correct the months before, by the month corrected: settled once, frozen with it.
+            // Its company is the month's, by their key (`composite_keys`): never given apart.
             regularizations: {
-              create: regularizations.map((one) => ({ organizationId, workerId: one.workerId, sourceMonth: one.sourceMonth, amount: BigInt(one.amount) })),
+              create: regularizations.map((one) => ({ workerId: one.workerId, sourceMonth: one.sourceMonth, amount: BigInt(one.amount) })),
             },
           },
         });

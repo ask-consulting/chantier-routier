@@ -7,10 +7,20 @@ import { describe, expect, it } from 'vitest';
  * gone with the line. A relation added without its place here fails: it must
  * be counted in `deleteLine`, or said to go with the line.
  *
- * `timesheet_corrections` names lines with no key, so no relation shows it
- * here: it is counted all the same.
+ * It sees relations only: a column naming a line without a key would pass it
+ * by. There is none — `timesheet_corrections` has its keys since the
+ * migration `composite_keys` — and none is to be added.
  */
-const COUNTED = ['ControlCheck.task', 'Expense.task', 'JournalEntry.task', 'PayrollMonthLumpSum.task', 'Timesheet.task', 'WorkerRateChange.task'];
+const COUNTED = [
+  'ControlCheck.task',
+  'Expense.task',
+  'JournalEntry.task',
+  'PayrollMonthLumpSum.task',
+  'Timesheet.task',
+  'TimesheetCorrection.previousTask',
+  'TimesheetCorrection.task',
+  'WorkerRateChange.task',
+];
 /** Taken off first (its quantities, counted, hold it) or by the cascade: what only describes the line. */
 const GO_WITH = ['TaskBudget.task', 'TaskContractItem.task', 'TaskEquipment.task', 'TaskMaterial.task', 'TaskWorker.task', 'WorksiteTask.parent'];
 

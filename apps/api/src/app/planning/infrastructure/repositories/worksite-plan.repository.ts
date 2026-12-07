@@ -135,7 +135,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     });
   }
 
-  async deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid'> {
+  async deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid' | 'records'> {
     const seen = await this.prisma.worksite.findFirst({ where: { id: worksiteId, deletedAt: null }, select: { organizationId: true } });
     if (!seen) {
       return 'unknown';
@@ -174,6 +174,13 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         if (constraint.includes('fk_payroll_month_lump_sums_worksite_tasks')) {
           return 'paid';
         }
+        // A day's history names one of its lines, before or after a move (docs/22).
+        if (constraint.includes('fk_timesheet_corrections_')) {
+          return 'records';
+        }
+        // A key none of the above knows: a record holds the planning all the same — never a 500, and said by its name.
+        this.logger.warn(`A planning kept by a key not known: ${constraint || 'unnamed'}`);
+        return 'records';
       }
       throw error;
     }

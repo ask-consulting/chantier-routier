@@ -54,7 +54,7 @@ export interface WorksitePlanRepositoryPort {
    * expenses are booked on some: what holds it then, and nothing is deleted.
    */
   /** Under the worksite's lock, as every edit of the planning: `completed` when the worksite is. */
-  deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid'>;
+  deleteAll(worksiteId: string): Promise<'deleted' | 'unknown' | 'completed' | 'contractItems' | 'expenses' | 'paid' | 'records'>;
   /** `null` when the line does not exist for the caller. */
   findTaskShape(id: string): Promise<{ hasChildren: boolean; worksiteId: string; isControl: boolean; worksiteCompleted: boolean } | null>;
   /** Adds a line by hand, under the worksite's lock. */

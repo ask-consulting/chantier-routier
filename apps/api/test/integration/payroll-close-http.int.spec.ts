@@ -386,6 +386,17 @@ describe('closing a month of pay, through HTTP', () => {
       expect(await frozenCorrections(c.organizationId)).toEqual([]);
     });
 
+    it('ties a regularization to a month of its own company, in the database itself', async () => {
+      const c = await aCompany();
+      const theirs = await aCompany();
+      await c.day('2026-10-05');
+      await close(c.manager, '2026-10');
+      const month = await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId } });
+      await expect(
+        h.base.payrollMonthRegularization.create({ data: { organizationId: theirs.organizationId, payrollMonthId: month.id, workerId: theirs.worker.id, sourceMonth: '2026-09', amount: 1n } }),
+      ).rejects.toThrow(/fk_payroll_month_regularizations_payroll_months|Foreign key/);
+    });
+
     it('keeps a regularization frozen with its month: it neither changes nor goes', async () => {
       const c = await aCompany();
       const fifth = await c.day('2026-10-05');

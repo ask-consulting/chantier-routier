@@ -23,6 +23,7 @@ import {
   WorksitePeriodRequiredException,
   PlanHasContractItemsException,
   PlanHasExpensesException,
+  PlanHasRecordsException,
   PlanPaidException,
   WorksitePlanExistsException,
 } from '../domain/exceptions/worksite-plan.exceptions';
@@ -171,6 +172,9 @@ export class DeleteWorksitePlanHandler implements ICommandHandler<DeleteWorksite
     }
     if (outcome === 'paid') {
       throw new PlanPaidException();
+    }
+    if (outcome === 'records') {
+      throw new PlanHasRecordsException();
     }
   }
 }

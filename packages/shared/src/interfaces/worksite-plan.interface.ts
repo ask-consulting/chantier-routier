@@ -111,6 +111,12 @@ export const PLAN_EDIT_ERRORS = {
   taskHasChildren: 'form.errors.taskHasChildren',
   /** 409: a line of the subtree holds records — it is not deleted. */
   taskHasRecords: 'form.errors.taskHasRecords',
+  /**
+   * 409, field `worksiteId`, on deleting the whole planning: a day's history
+   * (a correction, before or after a move) names one of its lines — kept while
+   * it does. The planning can still be edited line by line.
+   */
+  planHasRecords: 'form.errors.planHasRecords',
   /** 409: the worksite is completed — its planning no longer changes. */
   worksiteCompleted: 'form.errors.worksiteCompleted',
   /** 400: the start after the end. */
