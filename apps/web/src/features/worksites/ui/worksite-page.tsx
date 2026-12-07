@@ -61,7 +61,7 @@ export function WorksitePage({
   const tWorksites = useTranslations("worksites");
   const tStatus = useTranslations("worksiteStatus");
   const locale = useLocale() as Locale;
-  const readsMoney = usePermission(Permission.BUDGET_READ);
+  const readsMoney = usePermission(Permission.BUDGET_READ, id);
   const { data: worksite, isPending, isError, error } = useWorksite(id);
   const [editing, setEditing] = useState(false);
 

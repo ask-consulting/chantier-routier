@@ -60,8 +60,9 @@ export function WorksiteDrawer({
   const t = useTranslations('worksites');
   const tStatus = useTranslations('worksiteStatus');
   const tFieldError = useTranslations('form.errors');
-  const withBudget = usePermission(Permission.BUDGET_MANAGE);
-  const readsMoney = usePermission(Permission.BUDGET_READ);
+  // Editing: on that worksite. Creating: there is none yet — as anywhere.
+  const withBudget = usePermission(Permission.BUDGET_MANAGE, worksite?.id);
+  const readsMoney = usePermission(Permission.BUDGET_READ, worksite?.id);
   const form = useWorksiteForm(worksite, { withBudget });
 
   const close = (): void => {

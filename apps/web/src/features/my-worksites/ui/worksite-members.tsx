@@ -159,7 +159,7 @@ function TeamEditor({
  */
 export function WorksiteMembers({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('myWorksites');
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const members = useMembers(worksiteId);
   const [editing, setEditing] = useState(false);
 

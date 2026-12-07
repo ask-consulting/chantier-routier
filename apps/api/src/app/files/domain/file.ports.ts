@@ -54,7 +54,7 @@ export interface FileRepositoryPort {
  * receipt by its expense. Unclaimed after `UNCLAIMED_FILE_GRACE_DAYS`, they are
  * removed: nobody can reach them, and they still take a company's space.
  */
-export const CLAIMED_FILE_KINDS = ['expense_receipt', 'journal_photo'] as const satisfies readonly FileKind[];
+export const CLAIMED_FILE_KINDS = ['expense_receipt', 'journal_photo', 'control_photo'] as const satisfies readonly FileKind[];
 export type ClaimedFileKind = (typeof CLAIMED_FILE_KINDS)[number];
 
 /**
@@ -65,11 +65,13 @@ export type ClaimedFileKind = (typeof CLAIMED_FILE_KINDS)[number];
  * a receipt is never removed while its expense may still arrive.
  *
  * A journal photo: eight days — docs/19, rule 5: kept seven days at least, the
- * note's own week on the phone, and removed after eight.
+ * note's own week on the phone, and removed after eight. A control's photo
+ * the same: a check waits as long on the phone (CONTROL_CHECKED_AT_BACK_DAYS).
  */
 export const UNCLAIMED_FILE_GRACE_DAYS: Readonly<Record<ClaimedFileKind, number>> = {
   expense_receipt: 7,
   journal_photo: 8,
+  control_photo: 8,
 };
 
 /** Shown in the page — a photo, a PDF — or downloaded: a spreadsheet is never rendered. */

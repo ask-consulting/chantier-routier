@@ -71,7 +71,7 @@ function NeedDialog({
   const t = useTranslations('myWorksites');
   const tMaterials = useTranslations('materials');
   const locale = useLocale() as Locale;
-  const seesMoney = usePermission(Permission.BUDGET_READ);
+  const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   const catalog = useMaterialCatalog();
   const own = useOwnMaterials();
   const changes = useTaskMaterialChanges(worksiteId);
@@ -216,7 +216,7 @@ function TaskRow({
   const t = useTranslations('myWorksites');
   const tMaterials = useTranslations('materials');
   const locale = useLocale() as Locale;
-  const canManage = usePermission(Permission.WORKSITE_MANAGE);
+  const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
   const changes = useTaskMaterialChanges(worksiteId);
   const chip =
     'inline-flex items-center gap-1.5 rounded-full bg-neutral-subtle px-2.5 py-0.5 text-xs font-medium text-neutral-on-subtle';
@@ -294,7 +294,7 @@ export function TaskMaterials({
 }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
-  const seesMoney = usePermission(Permission.BUDGET_READ);
+  const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   const plan = useWorksitePlan(worksiteId);
   const needs = useTaskMaterials(worksiteId);
   const [phaseIndex, setPhaseIndex] = useState(initialPhaseIndex);

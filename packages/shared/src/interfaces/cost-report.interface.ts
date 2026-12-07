@@ -187,11 +187,22 @@ export interface ITaskFinance {
   /** Materials show only their budget here: their cost is the worksite's (docs/20, question 4). */
   posts: IPostFinance[];
   costToDate: number;
+  /**
+   * On a task: the budget of every post but materials, whose cost is the
+   * worksite's — so `variance` and `forecastCost` compare like with like. A
+   * line with children: the sum of theirs, and of its own if it has one.
+   */
   budget: number | null;
   variance: number | null;
+  /** Never below the cost to date. */
   forecastCost: number | null;
   /** The version the budget was read at. */
   version: number;
+  /**
+   * The line was given children after it held a budget of its own: that
+   * budget still counts, and the screen says so — to move it to the children.
+   */
+  budgetOnParent: boolean;
 }
 
 /** A task's budget, by post; null leaves a post without budget. */
@@ -220,4 +231,6 @@ export const COST_ERRORS = {
   invalid: 'form.errors.invalid',
   /** 409: the task's budget changed since it was read. */
   budgetChanged: 'costs.errors.budgetChanged',
+  /** 400: a budget is entered on a lowest line only; a line with children is their sum. */
+  budgetOnParent: 'costs.errors.budgetOnParent',
 } as const;
