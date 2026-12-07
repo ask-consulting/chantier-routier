@@ -1,12 +1,9 @@
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { useOnline } from '@/shared/api/online';
-import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
-import { retryDelay } from '@/shared/offline/retry';
+import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordExpense, uploadReceipt } from '../api';
 import { bodyOf, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
@@ -51,251 +48,143 @@ export function ExpenseQueueProvider({ children }: { children: ReactNode }) {
 }
 
 function AccountQueue({ accountId, children }: { accountId: string | null; children: ReactNode }) {
-  const online = useOnline();
   const queryClient = useQueryClient();
-  const [expenses, setExpenses] = useState<QueuedExpense[]>([]);
-  const [dropped, setDropped] = useState(0);
-  const current = useRef<{ accountId: string | null; expenses: QueuedExpense[] }>({ accountId, expenses: [] });
-  const flushing = useRef(false);
-  const again = useRef(false);
-
-  const commit = useCallback(async (owner: string, next: QueuedExpense[]) => {
-    if (current.current.accountId !== owner) {
-      return;
-    }
-    current.current.expenses = next;
-    setExpenses(next);
-    setPendingWrites(SOURCE, waiting(next).length);
-    await keepQueue(owner, next);
-  }, []);
-
-  const update = useCallback(
-    (owner: string, key: string, change: (expense: QueuedExpense) => QueuedExpense | null) =>
-      commit(
-        owner,
-        current.current.expenses.flatMap((expense) => {
-          if (expense.key !== key) {
-            return [expense];
-          }
-          const changed = change(expense);
-          return changed ? [changed] : [];
-        }),
-      ),
-    [commit],
-  );
-
-  const flush = useCallback(async () => {
-    if (flushing.current) {
-      again.current = true;
-      return;
-    }
-    const owner = current.current.accountId;
-    const ticket = writeTicket();
-    if (!owner || !ticket || !onlineManager.isOnline()) {
-      return;
-    }
-    flushing.current = true;
-    try {
-      for (;;) {
-        const next = nextDue(current.current.expenses, Date.now());
-        if (!next || current.current.accountId !== owner || !stillOpen(ticket)) {
-          break;
+  const queue = useWriteQueue<QueuedExpense>(accountId, {
+    source: SOURCE,
+    read: readQueue,
+    keep: keepQueue,
+    forgetDropped,
+    nextDue,
+    waiting,
+    timed: (expense) => expense.refused === undefined && !expense.photoLost && expense.attempts > 0,
+    send: async (next, { owner, signal, open, find, update }) => {
+      let fileId = next.fileId ?? null;
+      if (next.withPhoto && !fileId) {
+        // Never sent without its receipt unless the person said so.
+        if (!hasPhoto(owner, next.key, SHELF)) {
+          await update(next.key, (expense) => ({ ...expense, photoLost: true }));
+          return 'next';
         }
-        try {
-          let fileId = next.fileId ?? null;
-          if (next.withPhoto && !fileId) {
-            // Never sent without its receipt unless the person said so.
-            if (!hasPhoto(owner, next.key, SHELF)) {
-              await update(owner, next.key, (expense) => ({ ...expense, photoLost: true }));
-              continue;
-            }
-            fileId = await uploadReceipt(next.worksiteId, { uri: photoUri(owner, next.key, SHELF), name: `${next.key}.jpg` }, ticket.signal);
-            const sentFile = fileId;
-            await update(owner, next.key, (expense) => ({ ...expense, fileId: sentFile }));
-          }
-          // The receipt took its time: the account may have been left, or the
-          // expense given up meanwhile. Neither is recorded.
-          if (current.current.accountId !== owner || !stillOpen(ticket)) {
-            break;
-          }
-          if (!current.current.expenses.some((expense) => expense.key === next.key)) {
-            continue;
-          }
-          await recordExpense(next.worksiteId, bodyOf(next, fileId), ticket.signal);
-          forgetPhoto(owner, next.key, SHELF);
-          await update(owner, next.key, () => null);
-          if (current.current.accountId === owner) {
-            void queryClient.invalidateQueries({ queryKey: ['expenses', owner] });
-          }
-        } catch (error) {
-          if (!stillOpen(ticket)) {
-            break;
-          }
-          const outcome = outcomeOf(error, next.attempts);
-          if (outcome.kind === 'session') {
-            break;
-          }
-          await update(owner, next.key, (expense) => {
-            if (outcome.kind === 'refused') {
-              return { ...expense, refused: outcome.reason };
-            }
-            const later = { ...expense, attempts: expense.attempts + 1, nextTryAt: Date.now() + retryDelay(expense.attempts + 1) };
-            if (outcome.kind === 'retry') {
-              return later;
-            }
-            // Its receipt's file refused — purged while the phone was late, or
-            // held as another expense's (409, answered after the key: nothing
-            // recorded under it): sent again from the phone on the next send, a few times, not
-            // without end. Gone from the phone, the person chooses (photoLost).
-            const resent = (expense.resent ?? 0) + 1;
-            if (!expense.withPhoto || resent >= LOCAL_ERROR_TRIES) {
-              return { ...expense, resent, refused: 'expense.errors.receiptFileId' };
-            }
-            const { fileId: _refused, ...rest } = later;
-            return { ...rest, resent };
-          });
-          if (current.current.expenses.find((expense) => expense.key === next.key)?.refused === undefined) {
-            break;
-          }
-        }
+        fileId = await uploadReceipt(next.worksiteId, { uri: photoUri(owner, next.key, SHELF), name: `${next.key}.jpg` }, signal);
+        const sentFile = fileId;
+        await update(next.key, (expense) => ({ ...expense, fileId: sentFile }));
       }
-    } finally {
-      flushing.current = false;
-      if (again.current) {
-        again.current = false;
-        void flush();
+      // The receipt took its time: the account may have been left, or the
+      // expense given up meanwhile. Neither is recorded.
+      // Kept though the cancelled signal stops the send too: a second fence, should that one ever go.
+      if (!open()) {
+        return 'stop';
       }
-    }
-  }, [queryClient, update]);
-
-  useEffect(() => {
-    const mine = current.current;
-    mine.accountId = accountId;
-    setPendingWrites(SOURCE, 0);
-    if (!accountId) {
-      return;
-    }
-    let live = true;
-    void readQueue(accountId).then(({ queue, dropped: given }) => {
-      if (!live || current.current.accountId !== accountId) {
-        return;
+      if (!find(next.key)) {
+        return 'next';
       }
-      setDropped(given);
-      const made = current.current.expenses.filter((expense) => !queue.some((kept) => kept.key === expense.key));
-      void commit(accountId, [...queue, ...made]).then(() => flush());
-    });
-    return () => {
-      live = false;
-      mine.accountId = null;
-    };
-  }, [accountId, commit, flush]);
-
-  useEffect(() => onWritesResumed(() => void flush()), [flush]);
-  useEffect(() => {
-    if (online) {
-      void flush();
-    }
-  }, [online, flush]);
-  useEffect(() => {
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void flush();
+      await recordExpense(next.worksiteId, bodyOf(next, fileId), signal);
+      forgetPhoto(owner, next.key, SHELF);
+      return 'sent';
+    },
+    afterSent: (owner) => void queryClient.invalidateQueries({ queryKey: ['expenses', owner] }),
+    failed: (next, error) => {
+      const outcome = outcomeOf(error, next.attempts);
+      if (outcome.kind === 'session') {
+        return outcome;
       }
-    });
-    return () => listener.remove();
-  }, [flush]);
-  useEffect(() => {
-    const waits = expenses.filter((expense) => expense.refused === undefined && !expense.photoLost && expense.attempts > 0).map((expense) => expense.nextTryAt);
-    if (waits.length === 0) {
-      return;
-    }
-    const timer = setTimeout(() => void flush(), Math.max(0, Math.min(...waits) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expenses, flush]);
+      return {
+        kind: 'change',
+        change: (expense) => {
+          if (outcome.kind === 'refused') {
+            return { ...expense, refused: outcome.reason };
+          }
+          const later = tryLater(expense);
+          if (outcome.kind === 'retry') {
+            return later;
+          }
+          // Its receipt's file refused — purged while the phone was late, or
+          // held as another expense's (409, answered after the key: nothing
+          // recorded under it): sent again from the phone on the next send, a few times, not
+          // without end. Gone from the phone, the person chooses (photoLost).
+          const resent = (expense.resent ?? 0) + 1;
+          if (!expense.withPhoto || resent >= LOCAL_ERROR_TRIES) {
+            return { ...expense, resent, refused: 'expense.errors.receiptFileId' };
+          }
+          const { fileId: _refused, ...rest } = later;
+          return { ...rest, resent };
+        },
+      };
+    },
+  });
+  const { items: expenses, dropped, acknowledgeDropped, owner, current, add, update, flush } = queue;
 
   const record = useCallback(
     async (expense: NewExpense, photo: string | null) => {
-      const owner = current.current.accountId;
-      if (!owner) {
+      const who = owner();
+      if (!who) {
         return;
       }
       // The receipt first, moved — never copied: an expense never points at a photo not there.
       if (photo) {
-        await keepPhoto(owner, expense.key, photo, SHELF);
+        await keepPhoto(who, expense.key, photo, SHELF);
       }
       const now = Date.now();
-      const queued: QueuedExpense = { ...expense, withPhoto: photo !== null, queuedAt: now, attempts: 0, nextTryAt: now };
-      await commit(owner, [...current.current.expenses.filter((kept) => kept.key !== expense.key), queued]);
-      void flush();
+      await add(who, { ...expense, withPhoto: photo !== null, queuedAt: now, attempts: 0, nextTryAt: now });
     },
-    [commit, flush],
+    [owner, add],
   );
 
   const discard = useCallback(
     (key: string) => {
-      const owner = current.current.accountId;
-      if (owner) {
-        forgetPhoto(owner, key, SHELF);
-        void update(owner, key, () => null);
+      const who = owner();
+      if (who) {
+        forgetPhoto(who, key, SHELF);
+        void update(who, key, () => null);
       }
     },
-    [update],
+    [owner, update],
   );
 
   const restart = useCallback(
     async (key: string) => {
-      const owner = current.current.accountId;
-      const old = current.current.expenses.find((expense) => expense.key === key);
-      if (!owner || !old) {
+      const who = owner();
+      const old = current().find((expense) => expense.key === key);
+      if (!who || !old) {
         return;
       }
       const fresh = randomUUID();
-      if (old.withPhoto && hasPhoto(owner, key, SHELF)) {
-        await keepPhoto(owner, fresh, photoUri(owner, key, SHELF), SHELF);
+      if (old.withPhoto && hasPhoto(who, key, SHELF)) {
+        await keepPhoto(who, fresh, photoUri(who, key, SHELF), SHELF);
       }
       const now = Date.now();
       // Its receipt stays: refused for its key, the first send attached it to nothing.
       const { refused: _refused, ...rest } = old;
-      await commit(
-        owner,
-        current.current.expenses.map((expense) => (expense.key === key ? { ...rest, key: fresh, attempts: 0, nextTryAt: now } : expense)),
-      );
+      await update(who, key, () => ({ ...rest, key: fresh, attempts: 0, nextTryAt: now }));
       void flush();
     },
-    [commit, flush],
+    [owner, current, flush, update],
   );
 
   const retakePhoto = useCallback(
     async (key: string, uri: string) => {
-      const owner = current.current.accountId;
-      if (!owner) {
+      const who = owner();
+      if (!who) {
         return;
       }
-      await keepPhoto(owner, key, uri, SHELF);
+      await keepPhoto(who, key, uri, SHELF);
       const now = Date.now();
-      await update(owner, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: true, attempts: 0, nextTryAt: now }));
+      await update(who, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: true, attempts: 0, nextTryAt: now }));
       void flush();
     },
-    [flush, update],
+    [owner, flush, update],
   );
 
   const sendWithoutPhoto = useCallback(
     (key: string) => {
-      const owner = current.current.accountId;
-      if (owner) {
+      const who = owner();
+      if (who) {
         const now = Date.now();
-        void update(owner, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: false, attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: false, attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
-    [flush, update],
+    [owner, flush, update],
   );
-
-  const acknowledgeDropped = useCallback(() => {
-    setDropped(0);
-    if (current.current.accountId) {
-      void forgetDropped(current.current.accountId);
-    }
-  }, []);
 
   const value = useMemo<QueueValue>(
     () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto }),
