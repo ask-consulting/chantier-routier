@@ -302,6 +302,15 @@ enum ExpensePaidFrom {
   @@schema("public")
 }
 
+/// How a person was paid back what they advanced (docs/21, step E).
+enum ReimbursementVia {
+  hand
+  payroll
+
+  @@map("reimbursement_via")
+  @@schema("public")
+}
+
 model Worksite {
   id               String         @id(map: "pk_worksites") @default(uuid()) @db.Uuid
   /// Soft reference to `identity.organizations.id` — no foreign key by design.
@@ -387,9 +396,11 @@ model Worker {
   payrollLines    PayrollMonthLine[]
   paidLumpSums    PayrollMonthLumpSum[]
   payrollRegularizations PayrollMonthRegularization[]
+  reimbursements  ExpenseReimbursement[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
+  @@unique([id, organizationId], map: "uq_workers_id_organization_id")
   @@schema("public")
 }
 
@@ -2207,5 +2218,40 @@ model PayrollMonthRegularization {
   @@index([organizationId], map: "ix_payroll_month_regularizations_organization_id")
   @@index([workerId], map: "ix_payroll_month_regularizations_worker_id")
   @@map("payroll_month_regularizations")
+  @@schema("public")
+}
+
+/// What a person who paid from their own pocket was paid back (docs/21, step E).
+/// Never changed: cancelled, with a reason, and entered again. Written under the
+/// company's payroll lock, as a closing.
+model ExpenseReimbursement {
+  id               String           @id(map: "pk_expense_reimbursements") @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  /// Soft reference to `identity.app_users.id`: the person paid back.
+  userId           String           @map("user_id") @db.Uuid
+  /// In millimes, above zero.
+  amount           BigInt
+  /// The day it was paid, on the site's clock.
+  paidOn           DateTime         @map("paid_on") @db.Date
+  via              ReimbursementVia
+  /// `payroll` only: their worker as it was then — whose pay of `paidOn`'s month carries it.
+  workerId         String?          @map("worker_id") @db.Uuid
+  /// The client's key: one paying back however many times it is sent.
+  clientId         String           @map("client_id") @db.Uuid
+  byId             String           @map("by_id") @db.Uuid
+  byLabel          String           @map("by_label")
+  cancelledAt      DateTime?        @map("cancelled_at")
+  cancelledById    String?          @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel String?          @map("cancelled_by_label")
+  cancelReason     String?          @map("cancel_reason")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  /// A worker of the same company: the key holds both columns.
+  worker Worker? @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_expense_reimbursements_workers")
+
+  @@unique([organizationId, clientId], map: "uq_expense_reimbursements_organization_id_client_id")
+  @@index([organizationId, userId], map: "ix_expense_reimbursements_organization_id_user_id")
+  @@index([workerId, paidOn], map: "ix_expense_reimbursements_worker_id_paid_on")
+  @@map("expense_reimbursements")
   @@schema("public")
 }

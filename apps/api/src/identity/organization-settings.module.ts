@@ -4,6 +4,7 @@ import { IdentityPrismaService } from './infrastructure/persistence/identity-pri
 import { AssistantConsentRepository } from './infrastructure/repositories/assistant-consent.repository';
 import { PrismaAccountDirectory } from './infrastructure/repositories/account-directory';
 import { ACCOUNT_DIRECTORY } from '@shared/accounts/account-directory.port';
+import { ACCOUNT_WORKERS } from '@shared/accounts/account-workers.port';
 import { SESSION_LIVENESS } from '@shared/auth/session-liveness.port';
 import { PrismaSessionLiveness } from './infrastructure/sessions/session-liveness';
 
@@ -21,9 +22,10 @@ import { PrismaSessionLiveness } from './infrastructure/sessions/session-livenes
     AssistantConsentRepository,
     { provide: ORGANIZATION_SETTINGS, useExisting: AssistantConsentRepository },
     { provide: ACCOUNT_DIRECTORY, useClass: PrismaAccountDirectory },
+    { provide: ACCOUNT_WORKERS, useClass: PrismaAccountDirectory },
     // Asked by the guard on every request with a session: does it still stand.
     { provide: SESSION_LIVENESS, useClass: PrismaSessionLiveness },
   ],
-  exports: [ORGANIZATION_SETTINGS, ACCOUNT_DIRECTORY, SESSION_LIVENESS],
+  exports: [ORGANIZATION_SETTINGS, ACCOUNT_DIRECTORY, ACCOUNT_WORKERS, SESSION_LIVENESS],
 })
 export class OrganizationSettingsModule {}

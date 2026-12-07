@@ -33,6 +33,7 @@ import { MaterialModule } from './material/material.module';
 import { HealthModule } from './health/health.module';
 import { NotificationModule } from './notification/notification.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { ReimbursementModule } from './reimbursement/reimbursement.module';
 import { WorkerModule } from './worker/worker.module';
 import { WorkerLookupModule } from './worker/worker-lookup.module';
 import { WorksiteModule } from './worksite/worksite.module';
@@ -64,6 +65,7 @@ const ENV = process.env.NODE_ENV;
     IdentityModule,
     WorkerModule,
     PayrollModule,
+    ReimbursementModule,
     WorkerLookupModule,
     ClientModule,
     SupplierModule,

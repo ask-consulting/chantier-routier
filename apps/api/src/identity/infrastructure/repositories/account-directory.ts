@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AccountDirectory, AccountName } from '@shared/accounts/account-directory.port';
+import { AccountWorkers } from '@shared/accounts/account-workers.port';
 import { visibleIdentity } from '../mappers/visible-identity';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 
@@ -8,7 +9,7 @@ import { IdentityPrismaService } from '../persistence/identity-prisma.service';
  * for an account of the caller's company, never by looking a person up.
  */
 @Injectable()
-export class PrismaAccountDirectory implements AccountDirectory {
+export class PrismaAccountDirectory implements AccountDirectory, AccountWorkers {
   constructor(private readonly prisma: IdentityPrismaService) {}
 
   async activeNames(accountIds: readonly string[], options: { staffOnly?: boolean } = {}): Promise<AccountName[]> {
@@ -29,5 +30,13 @@ export class PrismaAccountDirectory implements AccountDirectory {
       .map((row) => ({ id: row.id, ...visibleIdentity(row) }))
       .map(({ id, firstName, lastName }) => ({ id, firstName, lastName }))
       .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
+  }
+
+  async linkedWorkers(accountIds: readonly string[]): Promise<{ id: string; workerId: string }[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(accountIds)] }, workerId: { not: null } },
+      select: { id: true, workerId: true },
+    });
+    return rows.map((row) => ({ id: row.id, workerId: row.workerId! }));
   }
 }
