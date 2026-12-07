@@ -87,6 +87,9 @@ describe('MaterialsPage', () => {
     renderWithProviders(<MaterialsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une matière' }));
     const dialog = await screen.findByRole('dialog');
+    // A drawer at the reading edge, as the other lists of Paramètres — not a box in the middle.
+    expect(dialog.className).toMatch(/\bh-dvh\b/);
+    expect(dialog.className).not.toMatch(/\bm-auto\b/);
 
     fireEvent.change(within(dialog).getByLabelText('Nom'), { target: { value: ' Tuf rouge ' } });
     fireEvent.change(within(dialog).getByLabelText('Unité'), { target: { value: 't' } });
