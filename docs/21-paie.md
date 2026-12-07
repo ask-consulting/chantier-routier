@@ -42,7 +42,9 @@
 
 ### 1. La paie du mois (tous chantiers)
 
-Hors chantier, dans le menu principal, sous **`payroll:read`** (nouvelle permission, voir Droits).
+Hors chantier, dans **Paramètres › Paie** (`/settings/payroll`), sous **`payroll:read`** (nouvelle permission, voir Droits). Le mois et l'ouvrier sont dans l'adresse (`?month=YYYY-MM&worker=<id>`), pour qu'un mois ou un relevé s'envoie en lien.
+
+*Décision du 2026-12-07, validée par le tech lead (#295)* : la paie se lit pour toute l'entreprise. Elle n'a donc rien à faire dans le menu principal, qui ne liste que les sections du chantier courant. Elle va dans Paramètres, à côté de la vue direction (docs/20).
 
 - **Une ligne par ouvrier actif** ayant travaillé dans le mois, avec :
   - jours présents, heures, heures au-delà de la journée normale ;
