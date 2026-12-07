@@ -1,8 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
+import type { IAddWorksiteTask, IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
 import {
+  addWorksiteTask,
   deleteWorksitePlan,
   fetchOrganizationPlans,
   fetchPlanTemplates,
@@ -74,6 +75,19 @@ export function useUpdateWorksiteTask(worksiteId: string) {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: IUpdateWorksiteTask }) =>
       updateWorksiteTask(id, data),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
+        queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
+      ]),
+  });
+}
+
+/** A line added by hand: the plan and « Mes chantiers » read again, as for any change. */
+export function useAddWorksiteTask(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: IAddWorksiteTask) => addWorksiteTask(worksiteId, payload),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
