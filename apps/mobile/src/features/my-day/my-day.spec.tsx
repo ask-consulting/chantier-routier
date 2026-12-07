@@ -25,6 +25,7 @@ const YESTERDAY = dayOf(new Date(), 1);
 const TOMORROW = dayOf(new Date(Date.now() + 86_400_000), 0);
 const FOREMAN = [
   Permission.WORKSITE_READ,
+  Permission.TIMESHEET_READ,
   Permission.TIMESHEET_RECORD,
   Permission.DELIVERY_RECORD,
   Permission.PURCHASE_READ,
@@ -132,6 +133,13 @@ describe('my day, on the home', () => {
     // Nothing to record: no way to the progress screen.
     expect(screen.queryByText('Avancement et contrôles')).toBeNull();
     expect(asked('/attendance/') || asked('/purchase-orders') || asked('/journal/')).toBe(false);
+  });
+
+  it('shows the roll call only to one who may read it — marking without reading asks nothing', async () => {
+    await open([Permission.WORKSITE_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
+    expect(await screen.findByText('À contrôler : Essai de plaque')).toBeTruthy();
+    expect(screen.queryByText('Pointage du jour')).toBeNull();
+    expect(asked('/attendance/')).toBe(false);
   });
 
   it('keeps the rights of another worksite to that one', async () => {

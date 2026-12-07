@@ -46,7 +46,8 @@ export function MyDay() {
           ))}
         </View>
       )}
-      {(allows(Permission.TIMESHEET_RECORD, id) || allows(Permission.TIMESHEET_MANAGE, id)) && <RollCall key={`roll-${id}`} accountId={accountId} worksiteId={id} today={today} />}
+      {/* What the route asks: timesheet:read — one who marks without reading would only get a 403. */}
+      {allows(Permission.TIMESHEET_READ, id) && <RollCall key={`roll-${id}`} accountId={accountId} worksiteId={id} today={today} />}
       {allows(Permission.DELIVERY_RECORD, id) && allows(Permission.PURCHASE_READ, id) && <Trucks key={`trucks-${id}`} accountId={accountId} worksiteId={id} today={today} />}
       {allows(Permission.JOURNAL_READ, id) && <Journal key={`journal-${id}`} accountId={accountId} worksiteId={id} today={today} writes={allows(Permission.JOURNAL_WRITE, id)} />}
       <Plan key={`plan-${id}`} accountId={accountId} worksiteId={id} records={allows(Permission.PROGRESS_RECORD, id)} />
