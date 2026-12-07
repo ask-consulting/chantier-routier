@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission } from '@chantia/shared';
-import { Alert, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { forbidden } from './payroll-month';
 import { formatAmount, formatDate } from '@/shared/lib/format';
@@ -39,6 +39,8 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
     return <Alert tone="danger">{t(forbidden(statement.error) ? 'forbidden' : 'loadError')}</Alert>;
   }
   const s = statement.data;
+  // What the days not validated yet are worth: listed above, not in the due — said, so the lines add up.
+  const waiting = s.lines.filter((line) => !line.validated).reduce((sum, line) => sum + line.amount, 0);
   return (
     <div className="flex flex-col gap-section">
       <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -64,15 +66,33 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
           </tr>
         </THead>
         <tbody>
+          {/* Only lump sums this month, no day: said, rather than an empty table. */}
+          {s.lines.length === 0 && (
+            <TRow>
+              <TD colSpan={7} className="text-fg-muted">
+                {t('noDays')}
+              </TD>
+            </TRow>
+          )}
           {s.lines.map((line) => (
             <TRow key={`${line.worksiteId}-${line.taskId ?? 'site'}-${line.payMode ?? 'none'}-${line.rate ?? 'none'}-${line.validated}`}>
               <TD>{line.worksiteName}</TD>
-              <TD>{line.taskLabel ?? t('noTask')}</TD>
+              <TD>
+                {line.taskLabel ?? t('noTask')}
+                {/* Shown, not paid yet: it enters the due once the foreman validates it. */}
+                {!line.validated && (
+                  <Badge tone="signal" className="ms-2">
+                    {t('toValidate')}
+                  </Badge>
+                )}
+              </TD>
               <TD>{line.payMode === null ? '—' : modes(line.payMode)}</TD>
               <TD className="text-end tabular-nums">{line.rate === null ? <span className="text-danger">{t('noRate')}</span> : money(line.rate)}</TD>
               <TD className="text-end tabular-nums">{line.days}</TD>
               <TD className="text-end tabular-nums">{formatHours(line.hours, locale)}</TD>
-              <TD className="text-end tabular-nums">{money(line.amount)}</TD>
+              <TD className={line.validated ? 'text-end tabular-nums' : 'text-end tabular-nums text-fg-muted line-through'}>
+                {money(line.amount)}
+              </TD>
             </TRow>
           ))}
         </tbody>
@@ -91,6 +111,7 @@ function Statement({ month, workerId, onBack }: { month: string; workerId: strin
           {s.advances.map((advance) => (
             <p key={advance.expenseId}>{t('advance', { date: formatDate(advance.date, locale), amount: money(advance.amount), name: advance.givenByLabel ?? '—' })}</p>
           ))}
+          {waiting > 0 && <p className="text-fg-muted">{t('unvalidatedAmount', { amount: money(waiting) })}</p>}
           {s.carriedOwed > 0 && <p>{t('carriedOwed', { amount: money(s.carriedOwed) })}</p>}
           <p className="pt-2 font-semibold">{t('netLine', { amount: money(s.net) })}</p>
           {s.owedNext > 0 && <p>{t('owedNext', { amount: money(s.owedNext) })}</p>}
