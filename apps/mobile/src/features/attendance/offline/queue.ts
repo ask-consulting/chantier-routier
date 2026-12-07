@@ -22,7 +22,11 @@ export interface QueuedTap {
   attempts: number;
   /** Not sent before this moment: the wait after a failure. */
   nextTryAt: number;
-  /** Refused by the API, in words: shown on the row, never sent again. */
+  /**
+   * Refused by the API: shown on the row, never sent again. A message key
+   * (`attendance.errors.*`), said in the language of the day; a tap refused
+   * before keys were kept holds a French sentence, which `t` gives back as is.
+   */
   refused?: string;
 }
 

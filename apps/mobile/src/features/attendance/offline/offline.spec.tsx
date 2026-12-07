@@ -135,7 +135,7 @@ describe('the queue of taps', () => {
     expect(outcomeOf(new ApiError(503, 'x'))).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(429, 'x'))).toEqual({ kind: 'retry' });
     expect(outcomeOf(new ApiError(401, 'x'))).toEqual({ kind: 'session' });
-    expect(outcomeOf(new ApiError(403, 'x'))).toEqual({ kind: 'refused', message: "Ce pointage n'est pas modifiable depuis votre compte." });
+    expect(outcomeOf(new ApiError(403, 'x'))).toEqual({ kind: 'refused', message: 'attendance.errors.notEditable' });
   });
 });
 
@@ -301,7 +301,7 @@ describe('the roll call without network', () => {
     }
 
     expect(screen.getByLabelText('Hedi Jaziri, présent, en attente d’envoi')).toBeTruthy();
-    expect(screen.getByText(/1 pointage en attente d'envoi : ils partiront au retour du réseau\./)).toBeTruthy();
+    expect(screen.getByText(/1 pointage en attente d’envoi : il partira au retour du réseau\./)).toBeTruthy();
     expect(screen.getByText('La validation se fait en ligne : elle verrouille le jour.')).toBeTruthy();
     expect(pendingWrites()).toBe(1);
     expect(api.history.put).toHaveLength(0);
@@ -360,7 +360,7 @@ describe('the roll call without network', () => {
     await screen.findByText('0 / 2');
 
     await fireEvent.press(screen.getByLabelText('Sami Gharbi, pas encore pointé'));
-    expect(await screen.findByText("Ce pointage n'est pas modifiable depuis votre compte.")).toBeTruthy();
+    expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
     expect(screen.getByLabelText('Sami Gharbi, pas encore pointé')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
@@ -388,7 +388,7 @@ describe('the roll call without network', () => {
     answers(today, [entry(W1, 'Hedi Jaziri')]);
     await open();
     await screen.findByText('0 / 1');
-    expect(screen.queryByText(/en attente d'envoi/)).toBeNull();
+    expect(screen.queryByText(/en attente d’envoi/)).toBeNull();
     expect(api.history.put).toHaveLength(0);
     expect(pendingWrites()).toBe(0);
   });

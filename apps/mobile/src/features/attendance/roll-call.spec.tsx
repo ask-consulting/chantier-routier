@@ -2,13 +2,14 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
+import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { forgetWorksite, lastWorksite } from './last-worksite';
+import { translate } from '@/shared/i18n/i18n';
 import { attendanceError, dayLabel, readError, reasonError, siteDay } from './model/attendance';
 import { AttendanceQueueProvider } from './offline/queue-provider';
 import { RollCallScreen } from './ui/roll-call-screen';
@@ -26,6 +27,9 @@ const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.
 const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord' };
 const WS2 = { id: 'ws-2', code: 'RR117', name: 'RR117 Sousse' };
 const TODAY = siteDay();
+
+/** A name in a sentence shown: isolated, first strong. */
+const isolated = (name: string) => `${String.fromCharCode(0x2068)}${name}${String.fromCharCode(0x2069)}`;
 
 /** The foreman's rights on the given worksites: record and validate; correcting is the office's. */
 const grant = (permissions: Permission[], worksiteIds = [WS1.id, WS2.id]) => ({
@@ -120,6 +124,27 @@ describe('the roll call, on the API', () => {
     expect(puts()).toEqual([{ url: `${DAY_URL}/workers/w1`, body: { present: true } }]);
   });
 
+  it('says the whole roll call in Arabic, nothing left in French — the day, the buttons, the rows, a refusal', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]));
+    api.onPut(`${BASE}${DAY_URL}/workers/w1`).reply(403, { message: 'This day was validated' });
+    await open(FOREMAN, [WS1], 'ar');
+
+    expect(await screen.findByText('0 / 2')).toBeTruthy();
+    expect(screen.getByText(new RegExp(dayLabel(TODAY, 'ar')))).toBeTruthy();
+    expect(screen.getByText('حاضرون')).toBeTruthy();
+    expect(screen.getByText('الكل حاضر')).toBeTruthy();
+    expect(screen.getByText('اعتماد تسجيل الحضور')).toBeTruthy();
+    expect(screen.getAllByText('للتسجيل')).toHaveLength(2);
+    expect(screen.getByLabelText('بطاقة Hedi Jaziri')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, لم يُسجَّل بعد'));
+    // Refused: said in Arabic under the row, from the key the queue keeps.
+    expect(await screen.findByText('لا يمكن تعديل تسجيل الحضور هذا من حسابك.')).toBeTruthy();
+    for (const french of [/présent/i, /pointage/i, /Tous/, /À pointer/, /Fiche de/, /modifiable/]) {
+      expect(screen.queryAllByText(french)).toEqual([]);
+    }
+  });
+
   it('asks nothing of one who marks without reading the roll call — the route wants timesheet:read', async () => {
     await open([Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
     expect(await screen.findByText('Vous n’avez pas le droit de lire le pointage de ce chantier. Demandez-le au bureau.')).toBeTruthy();
@@ -202,7 +227,7 @@ describe('the roll call, on the API', () => {
 
     await fireEvent.press(await screen.findByText('Bordures'));
 
-    await waitFor(() => expect(screen.getByText('Manœuvre · Bordures')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(`Manœuvre · ${isolated('Bordures')}`)).toBeTruthy());
     expect(puts()).toEqual([{ url: `${DAY_URL}/workers/w1`, body: { present: true, taskId: 't2' } }]);
   });
 
@@ -216,7 +241,7 @@ describe('the roll call, on the API', () => {
 
     await fireEvent.press(await screen.findByLabelText('Hedi Jaziri, pas encore pointé'));
 
-    expect(await screen.findByText("Ce jour n'est pas encore arrivé : on ne pointe pas à l'avance.")).toBeTruthy();
+    expect(await screen.findByText('Ce jour n’est pas encore arrivé : on ne pointe pas à l’avance.')).toBeTruthy();
     expect(screen.getByLabelText('Hedi Jaziri, pas encore pointé')).toBeTruthy();
     expect(screen.queryByText('whatever the API says')).toBeNull();
   });
@@ -241,6 +266,34 @@ describe('the roll call, on the API', () => {
     expect(screen.queryByText('Valider le pointage')).toBeNull();
   });
 
+  it('says a refused validation again in the language chosen after it', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })]));
+    api.onPost(`${BASE}${DAY_URL}/validate`).reply(403, { message: 'nope' });
+    api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    api.onGet(`${BASE}/my-worksites`).reply(200, [WS1]);
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (locale: 'fr' | 'ar') => (
+      <QueryClientProvider client={queries}>
+        <SessionProvider>
+          <AttendanceQueueProvider>
+            <I18nProvider accountLocale={locale} known>
+              <RollCallScreen />
+            </I18nProvider>
+          </AttendanceQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>
+    );
+    const view = await render(tree('fr'));
+
+    await fireEvent.press(await screen.findByText('Valider le pointage'));
+    await fireEvent.press(screen.getByText('Confirmer'));
+    expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
+
+    await view.rerender(tree('ar'));
+    expect(await screen.findByText('لا يمكن تعديل تسجيل الحضور هذا من حسابك.')).toBeTruthy();
+    expect(screen.queryByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeNull();
+  });
+
   it('shows no write to an account that may only read', async () => {
     api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open([Permission.TIMESHEET_READ]);
@@ -260,7 +313,7 @@ describe('the roll call, on the API', () => {
     await open([...FOREMAN, Permission.TIMESHEET_CORRECT]);
 
     await fireEvent.press(await screen.findByLabelText('Sami Gharbi, absent'));
-    expect(screen.getByText('Marquer Sami Gharbi présent.')).toBeTruthy();
+    expect(screen.getByText(`Marquer ${isolated('Sami Gharbi')} présent.`)).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Motif de la correction'), '   ');
     await fireEvent.press(screen.getByText('Corriger'));
     expect(screen.getByText('Indiquez le motif de la correction.')).toBeTruthy();
@@ -317,6 +370,7 @@ describe('the roll call’s words and days', () => {
     expect(siteDay(new Date('2026-12-04T23:30:00Z'))).toBe('2026-12-05');
     expect(siteDay(new Date('2026-12-04T22:59:00Z'))).toBe('2026-12-04');
     expect(dayLabel('2026-12-05')).toBe('samedi 5 décembre');
+    expect(dayLabel('2026-12-05', 'ar')).not.toBe(dayLabel('2026-12-05'));
   });
 
   it('bounds a reason as the API does', () => {
@@ -325,15 +379,43 @@ describe('the roll call’s words and days', () => {
     expect(reasonError('Oubli')).toBeNull();
   });
 
-  it('says no network and a lock in words, never the API’s message', () => {
-    expect(attendanceError(new NetworkError(false))).toMatch(/Pas de réseau/);
-    expect(attendanceError(new ApiError(403, 'This day was validated'))).toBe("Ce pointage n'est pas modifiable depuis votre compte.");
-    expect(attendanceError(new ApiError(500, 'boom'))).toBe("Le pointage n'a pas pu être enregistré.");
-    expect(attendanceError(new ApiError(404, 'Worksite with id x not found'))).toBe("Ce chantier n'est plus dans vos chantiers.");
-    expect(attendanceError(new NetworkError(true))).toMatch(/pas répondu à temps/);
-    expect(readError(new NetworkError(true))).toMatch(/pas répondu à temps/);
-    expect(readError(new ApiError(404, 'x'))).toBe("Ce chantier n'est plus dans vos chantiers.");
-    expect(readError(new ApiError(500, 'x'))).toBe("Le pointage n'a pas pu être chargé.");
+  it('says no network and a lock as keys, never the API’s message — each key said in both languages', () => {
+    const said = [
+      attendanceError(new NetworkError(false)),
+      attendanceError(new ApiError(403, 'This day was validated')),
+      attendanceError(new ApiError(500, 'boom')),
+      attendanceError(new ApiError(404, 'Worksite with id x not found')),
+      attendanceError(new NetworkError(true)),
+      readError(new NetworkError(true)),
+      readError(new NetworkError(false)),
+      readError(new ApiError(404, 'x')),
+      readError(new ApiError(500, 'x')),
+      reasonError('  ')!,
+      reasonError('x'.repeat(201))!,
+    ];
+    expect(said).toEqual([
+      'attendance.errors.offline',
+      'attendance.errors.notEditable',
+      'attendance.errors.failed',
+      'attendance.errors.worksiteGone',
+      'attendance.errors.timeout',
+      'attendance.read.timeout',
+      'attendance.read.offline',
+      'attendance.errors.worksiteGone',
+      'attendance.read.failed',
+      'attendance.errors.reasonRequired',
+      'attendance.errors.reasonTooLong',
+    ]);
+    for (const key of said) {
+      // A key missing from a language comes back as itself.
+      expect(translate(Locale.FRENCH, key)).not.toBe(key);
+      expect(translate(Locale.ARABIC, key)).not.toBe(key);
+    }
+    expect(translate(Locale.FRENCH, 'attendance.errors.notEditable')).toBe('Ce pointage n’est pas modifiable depuis votre compte.');
+  });
+
+  it('says a refusal kept before keys were, as it was written', () => {
+    expect(translate(Locale.ARABIC, 'Ce pointage n’est pas modifiable depuis votre compte.')).toBe('Ce pointage n’est pas modifiable depuis votre compte.');
   });
 
   it('forgets the worksite chosen', async () => {
