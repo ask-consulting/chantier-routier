@@ -257,6 +257,28 @@ describe('a task’s own quantity, through HTTP', () => {
     expect(await h.base.contractItem.count({ where: { worksiteId: c.first.id, origin: 'task' } })).toBe(0);
   });
 
+  it('answers 404 to items given while their line was being deleted, and writes nothing', async () => {
+    const c = await aCompany();
+    let release!: () => void;
+    let holding = false;
+    const deleting = h.base.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "public"."worksites" WHERE "id" = ${c.first.id}::uuid FOR NO KEY UPDATE`;
+        await tx.worksiteTask.deleteMany({ where: { id: c.tasks.plain.id } });
+        holding = true;
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+      { timeout: 20_000 },
+    );
+    await vi.waitFor(() => expect(holding).toBe(true));
+    const linking = call(c.scheduler, 'PUT', `/worksite-tasks/${c.tasks.plain.id}/contract-items`, { items: [{ contractItemId: c.item.id, plannedQuantity: 1 }] });
+    await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
+    release();
+    await deleting;
+    expect((await linking).statusCode).toBe(404);
+    expect(await h.base.taskContractItem.count({ where: { taskId: c.tasks.plain.id } })).toBe(0);
+  });
+
   it('links no item to a task marked done, as it gives it no quantity of its own: reopened first', async () => {
     const c = await aCompany();
     const linking = await call(c.scheduler, 'PUT', `/worksite-tasks/${c.tasks.done.id}/contract-items`, { items: [{ contractItemId: c.item.id, plannedQuantity: 1 }] });
