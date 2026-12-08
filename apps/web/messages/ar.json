@@ -15,10 +15,10 @@
     "planning": "التخطيط"
   },
   "home": {
-    "title": "الحضاير اللي قيد الإنجاز",
+    "title": "الحضاير اللي خدّامة",
     "allWorksites": "الحضاير الكل",
-    "emptyTitle": "حتى حضيرة ما هي قيد الإنجاز",
-    "emptyDescription": "هوني يبانو الحضاير اللي الحالة متاعها «قيد الإنجاز».",
+    "emptyTitle": "حتى حضيرة ما هي خدّامة",
+    "emptyDescription": "هوني يبانو الحضاير اللي الحالة متاعها «خدّامة».",
     "goToWorksites": "شوف الحضاير",
     "loadError": "ما نجّمناش نقراو الحضاير: {reason}",
     "unknownError": "خطأ غير معروف"
@@ -75,7 +75,7 @@
     "delete": "حذف",
     "deleteFor": "حذف {name}",
     "deleteTitle": "حذف هذا الورش؟",
-    "deleteDescription": "يختفي «{name}» من كل القوائم، ويصبح رمزه متاحاً من جديد. تبقى سجلات الحضور والمصاريف محفوظة. لورش منتهٍ أو متوقف، غيّر حالته بدلاً من ذلك.",
+    "deleteDescription": "«{name}» يتنحّى من القوائم الكل، والرمز متاعو يولّي متاح من جديد. الحضور والمصاريف يقعدو محفوظين. حضيرة كمّلت ولا واقفة؟ بدّل الحالة متاعها خير.",
     "deleteConfirm": "حذف الورش",
     "deleteDismiss": "إلغاء",
     "actionFailed": "فشل الإجراء",
@@ -215,10 +215,10 @@
     "deleteConfirm": "افسخ المزوّد"
   },
   "worksiteStatus": {
-    "upcoming": "قادم",
-    "in_progress": "قيد الإنجاز",
-    "completed": "منتهٍ",
-    "suspended": "موقوف"
+    "upcoming": "مبرمجة",
+    "in_progress": "خدّامة",
+    "completed": "كمّلت",
+    "suspended": "واقفة"
   },
   "clientType": {
     "individual": "شخص طبيعي",
