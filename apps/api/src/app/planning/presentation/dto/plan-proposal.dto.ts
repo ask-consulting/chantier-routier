@@ -12,7 +12,7 @@ import { IsUuid } from '@shared/validation/uuid';
 const TEXT_BOUND = 1_000;
 
 /** A phase's key: one of the families, or one the screen made for a phase added. */
-const PHASE_KEY = /^(family:[a-z]+|new:[\w-]{1,40})$/;
+const PHASE_KEY = /^(family:[a-z]+|section:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|new:[\w-]{1,40})$/;
 const PHASE_KEY_MAX = 64;
 
 class ProposalTaskDto {

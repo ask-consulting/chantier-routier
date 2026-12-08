@@ -207,6 +207,42 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     expect(await h.base.taskContractItem.count({ where: { contractItemId: c.items.opening.id } })).toBe(0);
   });
 
+  it('proposes and creates a phase per chapter when the schedule has some; an item moved to another chapter since answers 409 (docs/28)', async () => {
+    const c = await aCompany();
+    const chapter = (number: string, label: string, position: number) =>
+      h.base.contractSection.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, number, label, position } });
+    const [roads, walks] = [await chapter('A', 'Construction des chaussées', 2), await chapter('B', 'Construction de trottoirs', 1)];
+    const under = (ids: string[], sectionId: string) => h.base.contractItem.updateMany({ where: { id: { in: ids } }, data: { sectionId } });
+    await under([c.items.opening.id, c.items.base.id, c.items.asphalt.id], roads.id);
+    await under([c.items.kerbs.id], walks.id);
+
+    const body = (await proposal(c.manager, c.first.id)).json() as IPlanProposal;
+    expect(body.phases.map(({ key, label, tasks }) => [key, label, tasks.map((task) => task.number)])).toEqual([
+      [`section:${walks.id}`, 'B · Construction de trottoirs', ['B-1']],
+      [`section:${roads.id}`, 'A · Construction des chaussées', ['A-1', 'A-2']],
+      ['family:other', 'Travaux', ['C-1']],
+    ]);
+
+    // Moved to another chapter since it was read: the proposal is no longer the schedule's.
+    const sent = asSent(body);
+    await under([c.items.base.id], walks.id);
+    const stale = await create(c.manager, c.first.id, sent);
+    expect(stale.statusCode).toBe(409);
+    expect(errorsOf(stale)).toEqual([{ code: PLAN_PROPOSAL_ERRORS.contractChanged }]);
+
+    const reply = await create(c.manager, c.first.id, await proposed(c.manager, c.first.id));
+    expect(reply.statusCode).toBe(201);
+    expect((reply.json() as IWorksitePlan).tasks.map((phase) => [phase.label, phase.children.map((task) => task.label)])).toEqual([
+      ['B · Construction de trottoirs', ['Bordures de trottoirs T2', 'Couche de base en TV 0/20']],
+      ['A · Construction des chaussées', ['Ouverture de forme']],
+      ['Travaux', ['Radier en béton armé']],
+    ]);
+    // A chapter's key that is no id: refused as a body malformed.
+    const other = await aCompany();
+    const malformed = await create(other.manager, other.first.id, { ...(await proposed(other.manager, other.first.id)), phases: [{ key: 'section:A', label: 'A', tasks: [] }] });
+    expect(malformed.statusCode).toBe(400);
+  });
+
   it('names the line it refuses by its key, and writes nothing', async () => {
     const c = await aCompany();
     const sent = await proposed(c.manager, c.first.id);
