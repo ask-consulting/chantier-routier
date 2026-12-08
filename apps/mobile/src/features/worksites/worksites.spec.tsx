@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { I18nManager } from 'react-native';
-import { FigureAlertKind, MaterialUnit, Permission, type IMyWorksite, type IWorksiteCosts, type IWorksiteFigures } from '@chantia/shared';
+import { FigureAlertKind, MaterialUnit, Permission, siteToday, type IMyWorksite, type IWorksiteContract, type IWorksiteCosts, type IWorksiteFigures } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -12,8 +12,9 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { formatDay, keptWhen } from '@/features/journal/model/day';
 import { dayOf } from '@/shared/lib/site-day';
+import { daysUntil, deadlineOf } from './model/deadline';
 import { currentPhaseIndex, filterWorksites, sortByRisk } from './model/worksites';
-import { isKeptWorksite } from './storage';
+import { isKeptDeadline, isKeptWorksite } from './storage';
 import { WorksiteScreen } from './ui/worksite-screen';
 import { WorksitesScreen } from './ui/worksites-screen';
 
@@ -429,6 +430,104 @@ describe('a copy kept on another day', () => {
 
     await open(<WorksiteScreen id="rn7" />);
     expect(await screen.findByText(new RegExp(`^${said}\\d\\d:\\d\\d\\.$`))).toBeTruthy();
+  });
+});
+
+describe('the market’s time to complete (docs/28)', () => {
+  const ONE = `/my-worksites/rn7`;
+  const CONTRACT_URL = `/worksites/rn7/contract`;
+  const READER = [...FOREMAN, Permission.CONTRACT_READ];
+  const dayIn = (days: number) => siteToday(new Date(Date.now() + days * 86_400_000));
+  const sheet = (over: Partial<IWorksiteContract> = {}): IWorksiteContract => ({
+    worksiteId: 'rn7',
+    label: 'Marché RN7',
+    tenderNumber: 'AO 03/2027',
+    lot: 'Lot 2',
+    durationDays: 180,
+    orderToStartDate: '2026-07-01',
+    contractualEndDate: dayIn(12),
+    vatPermille: 190,
+    retentionPermille: 100,
+    performanceBondPermille: 30,
+    penaltyPerDayDivisor: 2000,
+    penaltyCapPermille: 50,
+    warrantyMonths: 12,
+    priceRevision: false,
+    sources: {},
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    ...over,
+  });
+  const endsOn = (day: string, when: string) => `Fin du marché : ${formatDay(day, 'fr')} · ${when}`;
+
+  it('says its last day and the days left, keeps only its three facts, and says them again offline', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${CONTRACT_URL}`).reply(200, sheet());
+    await open(<WorksiteScreen id="rn7" />, READER);
+    expect(await screen.findByText(endsOn(dayIn(12), 'J-12'))).toBeTruthy();
+    // Kept: the time to complete, never the sheet's references nor its rates.
+    const kept = await keptText();
+    expect(kept).toContain('contractualEndDate');
+    expect(kept).not.toMatch(/AO 03|Lot 2|Marché RN7|vatPermille|penalty|retention|warranty/);
+    await screen.unmount();
+
+    goOffline();
+    api.onGet(`${BASE}${ONE}`).networkError();
+    api.onGet(`${BASE}${CONTRACT_URL}`).networkError();
+    await open(<WorksiteScreen id="rn7" />, READER);
+    expect(await screen.findByText(endsOn(dayIn(12), 'J-12'))).toBeTruthy();
+  });
+
+  it('says the days late once past, the last day as such, and its time alone before the order to start', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${CONTRACT_URL}`).replyOnce(200, sheet({ contractualEndDate: dayIn(-3) }));
+    await open(<WorksiteScreen id="rn7" />, READER);
+    expect(await screen.findByText(endsOn(dayIn(-3), '+3 j de retard'))).toBeTruthy();
+    await screen.unmount();
+
+    api.onGet(`${BASE}${CONTRACT_URL}`).replyOnce(200, sheet({ contractualEndDate: dayIn(0) }));
+    await open(<WorksiteScreen id="rn7" />, READER);
+    expect(await screen.findByText(endsOn(dayIn(0), 'dernier jour'))).toBeTruthy();
+    await screen.unmount();
+
+    api.onGet(`${BASE}${CONTRACT_URL}`).replyOnce(200, sheet({ orderToStartDate: null, contractualEndDate: null }));
+    await open(<WorksiteScreen id="rn7" />, READER);
+    expect(await screen.findByText('Délai du marché : 180 jours · ordre de service pas encore donné')).toBeTruthy();
+  });
+
+  it('says nothing without a market sheet, and is not even asked without contract:read', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${CONTRACT_URL}`).reply(200, null);
+    await open(<WorksiteScreen id="rn7" />, READER);
+    await screen.findByText('RN7 nord');
+    await waitFor(() => expect(gets(CONTRACT_URL)).toHaveLength(1));
+    expect(screen.queryByText(/marché/)).toBeNull();
+    await screen.unmount();
+
+    await open(<WorksiteScreen id="rn7" />, FOREMAN);
+    await screen.findByText('RN7 nord');
+    expect(gets(CONTRACT_URL)).toHaveLength(1);
+  });
+
+  it('speaks Arabic', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${CONTRACT_URL}`).reply(200, sheet());
+    await open(<WorksiteScreen id="rn7" />, READER, 'ar');
+    expect(await screen.findByText(`آخر نهار في الصفقة: ${formatDay(dayIn(12), 'ar')} · باقي 12 نهار`)).toBeTruthy();
+  });
+
+  it('reads back only its three facts, as this app writes them', () => {
+    const kept = deadlineOf(sheet())!;
+    expect(Object.keys(kept).sort()).toEqual(['contractualEndDate', 'durationDays', 'orderToStartDate']);
+    expect(isKeptDeadline(kept)).toBe(true);
+    expect(isKeptDeadline(null)).toBe(true);
+    expect(isKeptDeadline({ ...kept, amountExclTax: 1 })).toBe(false);
+    expect(isKeptDeadline({ ...kept, contractualEndDate: '30/01/2027' })).toBe(false);
+    expect(isKeptDeadline({ ...kept, durationDays: -1 })).toBe(false);
+    expect(deadlineOf(null)).toBeNull();
+    expect(deadlineOf(sheet({ durationDays: null, contractualEndDate: null }))).toBeNull();
+    expect(daysUntil('2027-01-30', '2027-01-18')).toBe(12);
+    expect(daysUntil('2027-03-01', '2027-02-27')).toBe(2);
+    expect(daysUntil('2027-01-30', '2027-02-02')).toBe(-3);
   });
 });
 

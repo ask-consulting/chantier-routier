@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAssignTaskWorker, IAttachWorksiteWorker, IUpdateWorksiteMembers } from '@chantia/shared';
+import type { IAssignTaskWorker, IAttachWorksiteWorker, ITaskOwnMeasure, IUpdateTaskOwnMeasure, IUpdateWorksiteMembers } from '@chantia/shared';
 import {
   assignTaskWorker,
   attachWorksiteWorker,
@@ -23,7 +23,10 @@ import {
   markTaskDone,
   reopenTask,
   fetchCompletions,
+  giveOwnMeasure,
+  changeOwnMeasure,
 } from './my-worksites.api';
+import { contractKeys } from '@/features/contract';
 import { equipmentKeys } from '@/features/equipment';
 import { planKey } from '@/features/planning';
 import { workerKeys } from '@/features/workers';
@@ -102,6 +105,19 @@ export function useReopenTask() {
   return useMutation({
     mutationFn: ({ taskId, reason, basedOn }: { taskId: string; reason: string; basedOn: string | null }) => reopenTask(taskId, { reason, basedOn }),
     onSettled: () => readAgain(queryClient),
+  });
+}
+
+/**
+ * A task's own quantity, given (`POST`) or changed (`PATCH`). Whatever the
+ * answer, the worksite, its plan and the task's shares are read again.
+ */
+export function useOwnMeasure() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (change: { taskId: string; give: ITaskOwnMeasure } | { taskId: string; change: IUpdateTaskOwnMeasure }) =>
+      'give' in change ? giveOwnMeasure(change.taskId, change.give) : changeOwnMeasure(change.taskId, change.change),
+    onSettled: () => Promise.all([readAgain(queryClient), queryClient.invalidateQueries({ queryKey: contractKeys.all })]),
   });
 }
 

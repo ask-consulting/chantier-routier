@@ -10,6 +10,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { useCompletions, useMarkDone, useReopenTask } from '../api/my-worksites.queries';
 import { doneOverPlanned, type LineMode } from '../model/done';
+import { OwnMeasure } from './own-measure';
 
 /** A name or a task in a sentence: isolated, so an Arabic one never turns the French round, nor the reverse. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -131,6 +132,7 @@ export function DoneBox({ line, worksiteId, mode, busy }: { line: IWorksiteTask;
               {t('reopen')}
             </Button>
           )}
+          <OwnMeasure line={line} worksiteId={worksiteId} busy={busy} />
           {(line.completionId ?? null) !== null && (
             <Button size="sm" variant="ghost" aria-expanded={history} onClick={() => setHistory((open) => !open)}>
               {t('history')}
@@ -138,6 +140,8 @@ export function DoneBox({ line, worksiteId, mode, busy }: { line: IWorksiteTask;
           )}
         </div>
       )}
+      {/* Measured by its own quantity: it is changed here, where it was given. */}
+      {mode === 'measured' && <OwnMeasure line={line} worksiteId={worksiteId} busy={busy} />}
       {(mark.isError || reopen.isError) && asking === null && <Alert tone="danger">{refusal(mark.error ?? reopen.error)}</Alert>}
       {history && <History taskId={line.id} name={name} />}
 

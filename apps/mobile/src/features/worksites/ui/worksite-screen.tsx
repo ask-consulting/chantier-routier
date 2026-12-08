@@ -1,11 +1,11 @@
-import { ApiError, Permission, type IMyWorksite } from '@chantia/shared';
+import { ApiError, Permission, siteToday, type IMyWorksite } from '@chantia/shared';
 import { router } from 'expo-router';
 import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { rememberWorksite } from '@/features/attendance/last-worksite';
-import { keptSaid } from '@/features/journal/model/day';
+import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
@@ -15,9 +15,10 @@ import { toneFor } from '@/shared/lib/format';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Badge, Button, Card, Cover, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
+import { daysUntil } from '../model/deadline';
 import { HEALTH_TONE } from '../model/worksites';
 import { Figures } from './figures';
-import { useWorksite, useWorksiteCosts } from '../queries';
+import { useDeadline, useWorksite, useWorksiteCosts } from '../queries';
 
 type Tab = 'phases' | 'next' | 'figures' | 'costs';
 
@@ -62,6 +63,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const insets = useSafeAreaInsets();
   const { t, locale } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
+  const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
@@ -120,6 +122,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
                 {t('worksites.detail.dates', { start: worksite.plannedStartDate, end: worksite.plannedEndDate })}
               </AppText>
             ) : null}
+            {seesContract ? <MarketDeadline accountId={accountId} worksiteId={worksite.id} /> : null}
           </View>
           {keptAt !== null && <Notice>{keptSaid(t, 'worksites', keptAt, locale)}</Notice>}
           <View style={styles.tiles}>
@@ -280,6 +283,34 @@ function Costs({ accountId, id }: { accountId: string; id: string }) {
       {unratedDays > 0 ? <AppText variant="small">{t('worksites.detail.unrated', { count: unratedDays })}</AppText> : null}
       {unpricedAssignments > 0 ? <AppText variant="small">{t('worksites.detail.unpriced', { count: unpricedAssignments })}</AppText> : null}
     </Card>
+  );
+}
+
+/**
+ * The market's last day and how far it is (docs/28), read only: « Fin du
+ * marché : … · J-12 », or the days late once past. Nothing without a market
+ * sheet, nor while it is read; without the order to start, its time alone.
+ */
+function MarketDeadline({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+  const colors = useColors();
+  const { t, locale } = useI18n();
+  const deadline = useDeadline(accountId, worksiteId, true).data?.value;
+  if (!deadline) {
+    return null;
+  }
+  if (!deadline.contractualEndDate) {
+    return deadline.durationDays === null ? null : (
+      <AppText variant="muted">{`${t('worksites.deadline.duration', { count: deadline.durationDays })} · ${t('worksites.deadline.noOrder')}`}</AppText>
+    );
+  }
+  const left = daysUntil(deadline.contractualEndDate, siteToday(new Date()));
+  const when =
+    left === null ? null : left > 0 ? t('worksites.deadline.left', { count: left }) : left === 0 ? t('worksites.deadline.lastDay') : t('worksites.deadline.late', { count: -left });
+  const end = t('worksites.deadline.end', { day: formatDay(deadline.contractualEndDate, locale) });
+  return (
+    <AppText variant="muted" style={left !== null && left < 0 ? { color: colors.dangerOnSubtle } : undefined}>
+      {when ? `${end} · ${when}` : end}
+    </AppText>
   );
 }
 

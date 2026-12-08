@@ -1,4 +1,5 @@
 import { ApiError, CONTROL_ERRORS, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, TASK_PATH_SEPARATOR } from '@chantia/shared';
+import type { ITaskMeasureFigures } from '@chantia/shared';
 import { measuredByQuantities, type PlanLine } from '@/features/planning/model/planning';
 
 /** A lowest line of the plan, as the progress screen shows it: named with those above it. */
@@ -9,6 +10,8 @@ export interface ProgressLine {
   isControl: boolean;
   /** Its progress comes from the quantities recorded: shown, never entered by hand. */
   fromQuantities: boolean;
+  /** What its quantities say, done over planned: read only — the task's own quantity (docs/27) or its items in one unit; null otherwise. */
+  measure: ITaskMeasureFigures | null;
   /** A control line's latest check; null while none was made. From the phone, only its result and day. */
   lastCheck: NonNullable<PlanLine['lastCheck']> | null;
   /** Where its progress comes from (docs/27); absent from an API that does not say it yet. */
@@ -33,6 +36,7 @@ export function progressLines(tasks: readonly PlanLine[], above: readonly string
         progress: task.progress,
         isControl: task.isControl,
         fromQuantities: measuredByQuantities(task),
+        measure: task.measure ? { planned: task.measure.planned, done: task.measure.done, unit: task.measure.unit } : null,
         lastCheck: task.lastCheck ?? null,
         ...(task.progressBy === undefined ? {} : { progressBy: task.progressBy }),
         completionId: task.completionId ?? null,

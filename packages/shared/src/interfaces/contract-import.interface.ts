@@ -17,6 +17,12 @@ export interface IContractImportLine {
    * family, as before.
    */
   sectionKey: string | null;
+  /**
+   * Its quantity in the column read is 0 (docs/28, B2): shown unticked, « nulle
+   * dans ce lot », and imported only with `includeZeroRows`. Always sent by the
+   * API once B2 is out; optional in the type until then (provisional).
+   */
+  zeroQuantity?: boolean;
 }
 
 /**
@@ -31,6 +37,13 @@ export interface IContractImportOptions {
   sheet?: number;
   /** The quantity column, from 0 (A is 0). Proposed: the rightmost of `quantityColumns`. */
   quantityColumn?: number;
+  /**
+   * Import the lines whose quantity is 0, at 0 (docs/28, B2). Left out or
+   * false: they are skipped — one choice for the whole file, provisional.
+   * The same default for the preview and the import: sent back to both as
+   * `sheet` and `quantityColumn` are, so that what is seen is what is written.
+   */
+  includeZeroRows?: boolean;
 }
 
 export interface IContractImportSheet {
@@ -88,7 +101,67 @@ export interface IContractImportPreview {
   quantityColumn: number;
   /** The chapters the lines stand under, in the order they first appear in the sheet. */
   sections: IContractImportSection[];
+  /*
+   * The fields below (docs/28, B2): always sent by the API once B2 is out,
+   * optional in the type until then (provisional).
+   */
+  /** Lines whose quantity is 0: skipped unless `includeZeroRows`. */
+  zeroQuantityRows?: number;
+  /**
+   * What the person should look at, nothing refused: at most
+   * `CONTRACT_IMPORT_LIMITS.warnings`, in the sheet's order. No amount in them
+   * without `budget:read`.
+   */
+  warnings?: IContractImportWarning[];
+  /** Warnings past the bound, not listed. */
+  warningsTruncated?: number;
+  /**
+   * The totals printed at the bottom of the sheet (« Total HT », « TVA »,
+   * « TTC »), in millimes. Absent without `budget:read` on the worksite;
+   * null when the sheet prints none.
+   */
+  printedTotals?: IContractTotals | null;
+  /**
+   * The totals worked out from the lines to import by `contractTotals`, the
+   * VAT from the market sheet's rate. Absent without `budget:read`, or when
+   * the file has no price.
+   */
+  totals?: IContractTotals | null;
 }
+
+/** A schedule's totals, in millimes; null where a figure is missing. */
+export interface IContractTotals {
+  exclTax: number | null;
+  vat: number | null;
+  inclTax: number | null;
+}
+
+/**
+ * Something to look at before importing, never a refusal (docs/28, B2). A
+ * number twice stays a refusal (`problems`): the schedule cannot hold it.
+ */
+export interface IContractImportWarning {
+  /** Its row as the spreadsheet numbers it, from 1 (as `IContractImportLine.row`); null for the sheet as a whole. */
+  row: number | null;
+  code: (typeof CONTRACT_IMPORT_WARNINGS)[keyof typeof CONTRACT_IMPORT_WARNINGS];
+  /** `totalMismatch`: `printed` and `computed`, in millimes. `sectionLabelDiffers`: `label`, the worksite's. */
+  params?: Record<string, string | number>;
+}
+
+export const CONTRACT_IMPORT_WARNINGS = {
+  /**
+   * Under `budget:read` only: the printed total is not the total worked out.
+   * Without that right the warning is absent altogether — present without its
+   * params, it would still tell a gap in money.
+   */
+  totalMismatch: 'contractImport.warnings.totalMismatch',
+  /** A unit off `CONTRACT_UNITS`: kept as written. */
+  unknownUnit: 'contractImport.warnings.unknownUnit',
+  /** A chapter of the worksite with this number has another label: the worksite's is kept. */
+  sectionLabelDiffers: 'contractImport.warnings.sectionLabelDiffers',
+  /** A cell in error (`#REF!`…) on an item's row, out of the columns read. */
+  errorCellOutside: 'contractImport.warnings.errorCellOutside',
+} as const;
 
 /**
  * What an import wrote. A chapter already on the worksite is reused, never

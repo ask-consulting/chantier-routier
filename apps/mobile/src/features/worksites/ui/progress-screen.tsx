@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { formatDay, siteTime } from '@/features/journal/model/day';
+import { doneOverPlanned } from '@/features/planning/model/planning';
 import { planningKey, usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
@@ -149,6 +150,7 @@ function Line({
       <ProgressBar value={value} color={value >= 100 ? colors.success : colors.primary} />
       {line.fromQuantities ? (
         <>
+          {line.measure ? <AppText>{t('planning.measured', { figures: doneOverPlanned(line.measure, line.measure.unit) })}</AppText> : null}
           <AppText variant="small">{t('progress.fromQuantities')}</AppText>
           {enters && (
             <Button onPress={() => router.push({ pathname: '/quantities', params: { worksite: worksiteId, task: line.id, label: line.label } })}>
