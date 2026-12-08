@@ -17,22 +17,26 @@ function textsOf(node: Messages, path = ''): [string, string][] {
  * used to have stay out — the words the site says instead in comments. The
  * same list as the web's guard, agreed with the front.
  */
+/** A word on its own: no Arabic letter right before or after it, whatever stands there — a space, a stop, the end. */
+const word = (words: string) => new RegExp(`(?<![\\u0621-\\u064A])(${words})(?![\\u0621-\\u064A])`);
+
 const WRITTEN = [
-  /[ً-ٍ]/, // tanween (« حاضرًا »)
+  /[\u064B-\u064D]/, // tanween (« حاضرًا »)
   /لا يوجد/, // ما فماش, حتى
   /يمكن/, // ينجّم
   /تعذّ?ر/, // ما نجّمناش
-  /انقر/, // اضغط
+  word('انقر|تنقر|ينقر|النقر|بالنقر'), // اضغط
   /اتصل ب/, // كلّم
   /يرجى|الرجاء/, // —
-  /(^|\s)(سوف|لقد)(\s|$)/, // —
-  /(^|\s)هذه(\s|$)/, // هذي
-  /(^|\s)ليس(\s|$)/, // موش
-  /جارٍ|(^|\s)تمّ?(\s|$)|أعد المحاولة|البريد الإلكتروني|كلمة المرور|الخادم/, // قاعدين, عاود جرّب, الإيميل, كلمة السر, السيرفور
-  /(^|\s)(لن|لم)(\s|$)/, // ما…ش, مازال ما…
+  word('سوف|لقد'), // —
+  word('هذه'), // هذي
+  word('ليس'), // موش
+  /جار\u064D|أعد المحاولة|البريد الإلكتروني|كلمة المرور|الخادم/, // قاعدين, عاود جرّب, الإيميل, كلمة السر, السيرفور
+  word('تمّ?'), // a passive in tounsi: تسجّل, تبدّل
+  word('لن|لم'), // ما…ش, مازال ما…
   /حاليا/, // توّا
   /فشل/, // ما تعداش
-  /(^|\s)أعد(\s|$)/, // عاود
+  word('أعد'), // عاود
 ];
 
 describe('the Arabic of the phone', () => {
