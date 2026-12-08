@@ -1640,7 +1640,18 @@
     "importZeroSkipped": "{count, plural, one {# ligne à quantité 0 ne sera pas importée : souvent un article d’un autre lot.} other {# lignes à quantité 0 ne seront pas importées : souvent des articles d’un autre lot.}}",
     "importZeroKept": "Les lignes à quantité 0 sont importées à 0.",
     "importZeroLine": "0 dans ce lot",
+    "importTotals": {
+      "title": "Totaux",
+      "printed": "Imprimé",
+      "computed": "Recalculé",
+      "exclTax": "Total HT",
+      "vat": "TVA",
+      "inclTax": "Total TTC"
+    },
     "importWarnings": {
+      "totalMismatch": "{total} imprimé : {printed} ; recalculé à partir des lignes : {computed}. À vérifier.",
+      "totalMismatchSheet": "Le montant HT de la fiche du marché ({printed}) n’est pas le total recalculé des lignes ({computed}). À vérifier.",
+      "totalRowSkipped": "Une ligne qui commence par « Total » a été sautée : si c’est un article, donnez-lui une unité et une quantité.",
       "title": "{count, plural, one {# point à vérifier} other {# points à vérifier}}",
       "unknownUnit": "Unité inconnue : elle est gardée telle qu’écrite.",
       "errorCellOutside": "Une cellule en erreur hors des colonnes lues : le fichier est peut-être abîmé à cette ligne.",
