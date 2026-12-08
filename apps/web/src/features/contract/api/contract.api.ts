@@ -98,6 +98,10 @@ function importQuery(options: IContractImportOptions): string {
   if (options.quantityColumn !== undefined) {
     query.set('quantityColumn', String(options.quantityColumn));
   }
+  // Sent only when asked: left out, the lines at 0 are skipped (docs/28, B2).
+  if (options.includeZeroRows) {
+    query.set('includeZeroRows', 'true');
+  }
   const text = query.toString();
   return text ? `?${text}` : '';
 }
