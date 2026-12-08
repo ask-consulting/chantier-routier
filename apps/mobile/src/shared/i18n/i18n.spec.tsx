@@ -132,7 +132,7 @@ describe('no reload loop', () => {
         <Restart />
       </I18nProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('restart').props.children).toBe('true|أعد تشغيل التطبيق لتطبيق اللغة.'));
+    await waitFor(() => expect(screen.getByTestId('restart').props.children).toBe('true|سكّر التطبيقة وعاود حلّها باش تتبدّل اللغة.'));
   });
 });
 

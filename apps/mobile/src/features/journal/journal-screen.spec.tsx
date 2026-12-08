@@ -287,7 +287,7 @@ describe('the site journal, a note', () => {
   it('speaks Arabic, the shared labels included', async () => {
     await open('ar');
     expect(await screen.findByText('حادث')).toBeTruthy();
-    expect(screen.getByText('حفظ الملاحظة')).toBeTruthy();
-    expect(screen.getByLabelText('نص الملاحظة')).toBeTruthy();
+    expect(screen.getByText('سجّل الملاحظة')).toBeTruthy();
+    expect(screen.getByLabelText('الملاحظة')).toBeTruthy();
   });
 });
