@@ -15,8 +15,6 @@ export interface IContractImportLine {
    * keys. Null for a line before the first heading, in a sheet without a
    * « Chapitre » column: no chapter — the planning proposed puts it in a
    * family, as before.
-   *
-   * Always null until the API reads chapters (docs/28, B1b-2).
    */
   sectionKey: string | null;
 }
@@ -88,10 +86,7 @@ export interface IContractImportPreview {
   quantityColumns: IContractImportQuantityColumn[];
   /** The column read: sent back as is to import. */
   quantityColumn: number;
-  /**
-   * The chapters, in the order they first appear in the sheet. Not yet:
-   * always empty until the API reads chapters (docs/28, B1b-2).
-   */
+  /** The chapters the lines stand under, in the order they first appear in the sheet. */
   sections: IContractImportSection[];
 }
 
@@ -104,6 +99,6 @@ export interface IContractImportPreview {
  */
 export interface IContractImportResult {
   created: number;
-  /** Chapters created, those reused not counted. Not yet: 0 until the API reads chapters (docs/28, B1b-2). */
+  /** Chapters created, those reused not counted. */
   sections: number;
 }

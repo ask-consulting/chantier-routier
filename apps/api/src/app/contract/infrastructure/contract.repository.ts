@@ -21,6 +21,7 @@ import {
   lineValue,
   taskProgressFromQuantities,
   IContractImportLine,
+  IContractImportSection,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
@@ -38,6 +39,7 @@ import {
 import { ContractPort, Corrector, EntryRef, OwnMeasureOutcome, QuantityKey, ShareRef } from '../domain/contract.port';
 import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
+import { plainHeader } from '../domain/contract-import';
 
 /** The entry's key taken meanwhile: another request with the same key, written first. */
 function isClientIdClash(error: unknown): boolean {
@@ -351,11 +353,23 @@ export class ContractRepository implements ContractPort {
     return new Set(items.map((item) => item.number));
   }
 
-  async createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number> {
+  async createItems(
+    organizationId: string,
+    worksiteId: string,
+    lines: readonly IContractImportLine[],
+    sections: readonly IContractImportSection[],
+  ): Promise<{ created: number; sections: number }> {
     return this.prisma.$transaction(async (tx) => {
-      if (await isCompleted(tx, organizationId, worksiteId)) {
+      // Not shared, as other writes take it: two imports at once would both
+      // create chapter « A » — the second waits, then finds it.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
+      if (!site) {
+        throw new ResourceNotFoundException('Worksite', worksiteId);
+      }
+      if (site.status === WorksiteStatus.COMPLETED) {
         throw new ScheduleClosedException('file');
       }
+      const sectionIds = await this.placeSections(tx, organizationId, worksiteId, sections);
       const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
       let position = last._max.position ?? 0;
       // One by one, to say which line a number taken meanwhile is on: the
@@ -373,6 +387,8 @@ export class ContractRepository implements ContractPort {
               unitPrice: BigInt(line.unitPrice ?? 0),
               contractQuantity: line.contractQuantity,
               position,
+              // Only the scalar, and only an id read on this worksite or created on it just now.
+              sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
             },
           });
         } catch (error) {
@@ -384,11 +400,57 @@ export class ContractRepository implements ContractPort {
           throw error;
         }
       }
-      return lines.length;
+      return { created: lines.length, sections: sectionIds.created };
     },
       // Up to 2 000 rows written one by one: past the default 5 s on a slow day.
       { timeout: IMPORT_TRANSACTION_MS },
     );
+  }
+
+  /** The chapters of an import, by key: the worksite's own reused, the others created after them. */
+  private async placeSections(
+    tx: TenantTransaction,
+    organizationId: string,
+    worksiteId: string,
+    sections: readonly IContractImportSection[],
+  ): Promise<{ ids: Map<string, string>; created: number }> {
+    const ids = new Map<string, string>();
+    if (sections.length === 0) {
+      return { ids, created: 0 };
+    }
+    const existing = await tx.contractSection.findMany({
+      where: { worksiteId },
+      select: { id: true, number: true, label: true, position: true },
+    });
+    // Each label simplified once: a chapter is found by its number, or, unnumbered, by its label.
+    const byNumber = new Map<string, string>();
+    const byLabel = new Map<string, string>();
+    const keep = (kept: { id: string; number: string | null; label: string }) => {
+      if (kept.number !== null) {
+        byNumber.set(kept.number, kept.id);
+      } else if (!byLabel.has(plainHeader(kept.label))) {
+        byLabel.set(plainHeader(kept.label), kept.id);
+      }
+    };
+    existing.forEach(keep);
+    let position = Math.max(0, ...existing.map((section) => section.position));
+    let created = 0;
+    for (const section of sections) {
+      const same = section.number !== null ? byNumber.get(section.number) : byLabel.get(plainHeader(section.label));
+      if (same) {
+        ids.set(section.key, same);
+        continue;
+      }
+      position += 1;
+      const made = await tx.contractSection.create({
+        data: { organizationId, worksiteId, number: section.number, label: section.label, position },
+        select: { id: true, number: true, label: true },
+      });
+      keep(made);
+      ids.set(section.key, made.id);
+      created += 1;
+    }
+    return { ids, created };
   }
 
   async updateItem(

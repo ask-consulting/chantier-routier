@@ -119,7 +119,7 @@ const HEADER = ['N°', 'Désignation', 'Unité', 'Quantité', 'P.U.'];
 describe('ContractImportController', () => {
   const port = {
     itemNumbers: vi.fn(async (..._args: unknown[]) => new Set(['9'])),
-    createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => lines.length),
+    createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => ({ created: lines.length, sections: 0 })),
   };
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
     [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader, new ContractImportGate())],
@@ -185,7 +185,7 @@ describe('ContractImportController', () => {
     expect(result).toEqual({ created: 1, sections: 0 });
     expect(port.createItems).toHaveBeenLastCalledWith('org-1', 'ws-1', [
       { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, sectionKey: null },
-    ]);
+    ], []);
   });
 
   it('answers 429 to a second file while one is being read, and to an eleventh read in a minute', async () => {
@@ -244,7 +244,7 @@ describe('ContractImportController', () => {
     let written!: () => void;
     const writing = {
       itemNumbers: port.itemNumbers,
-      createItems: vi.fn(() => new Promise<number>((resolve) => (written = () => resolve(1)))),
+      createItems: vi.fn(() => new Promise<{ created: number; sections: number }>((resolve) => (written = () => resolve({ created: 1, sections: 0 })))),
     };
     const importer = new ImportContractItemsHandler(writing as unknown as ContractPort, reader, gate);
     const previewer = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate);
