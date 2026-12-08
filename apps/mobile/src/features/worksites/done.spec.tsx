@@ -144,6 +144,23 @@ describe('the box « faite » (docs/27)', () => {
     expect(screen.getAllByText('Marquer faite')).toHaveLength(2);
   });
 
+  it('says what a measured task’s quantities say, read only — online and from the plan kept offline', async () => {
+    // A task's own quantity (docs/27): the plan says it like any measure, its number never in it.
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069')).toBeTruthy();
+    expect(screen.queryByText(/task:/)).toBeNull();
+    // Only the measured one: the one to mark and the one to requalify have none.
+    expect(screen.getAllByText(/^Réalisé /)).toHaveLength(1);
+    await screen.unmount();
+
+    goOffline();
+    api.onGet(PLAN_URL).networkError();
+    await open();
+    expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069')).toBeTruthy();
+    expect(screen.queryByText('+10 %')).toBeNull();
+  });
+
   it('keeps a mark made offline, says it waits, and sends it once online', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     api.onPost(DONE_URL).reply(201);
