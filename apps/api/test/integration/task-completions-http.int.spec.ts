@@ -274,6 +274,7 @@ describe('the box « done », through HTTP', () => {
       const again = await percentage(c.marker.token, before.id, 20);
       expect(again.statusCode).toBe(410);
       expect(codes(again)).toEqual([`progress:${PROGRESS_ERRORS.manualRemoved}`]);
+      expect(await progressOf(before.id)).toBe(100);
       expect(await h.base.taskCompletion.count({ where: { taskId: before.id } })).toBe(1);
       expect((await reopen(c.manager.token, before.id, takenOver!.id)).statusCode).toBe(201);
       expect(await progressOf(before.id)).toBe(0);
