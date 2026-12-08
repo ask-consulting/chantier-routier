@@ -1,4 +1,4 @@
-import { PLAN_EDIT_ERRORS, QUANTITY_ERRORS } from '@chantia/shared';
+import { PLAN_EDIT_ERRORS, QUANTITY_ERRORS, WORKSITE_CONTRACT_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** A number, a label or a unit that is empty once its spaces are gone. */
@@ -127,6 +127,16 @@ export class WorksiteCompletedException extends DomainException {
   constructor(field: 'doneOn' | 'plannedQuantity' = 'doneOn') {
     const message = 'This worksite is completed: no more quantities are recorded on it';
     super(message, [{ field, code: 'form.errors.worksiteCompleted', message }]);
+  }
+}
+
+/** An amount for a worksite with no market sheet yet: its facts come first (docs/28). */
+export class WorksiteContractNoneException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This worksite has no market sheet yet: give its facts first';
+    super(message, [{ field: 'worksiteId', code: WORKSITE_CONTRACT_ERRORS.none, message }]);
   }
 }
 

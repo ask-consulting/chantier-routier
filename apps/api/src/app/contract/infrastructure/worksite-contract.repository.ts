@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { contractualEndDateOf, IWorksiteContract, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField } from '@chantia/shared';
+import { contractualEndDateOf, IWorksiteContract, IWorksiteContractAmounts, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField, worksiteContractAmountsOf } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { WorksiteContractFacts, WorksiteContractPort, WorksiteContractWrite } from '../domain/worksite-contract.port';
+import { WorksiteContractAmountWrite, WorksiteContractFacts, WorksiteContractPort, WorksiteContractWrite } from '../domain/worksite-contract.port';
 
 /** The facts' columns: never the amount, behind `budget:read`. */
 const FACTS = {
@@ -35,6 +35,24 @@ type FactsRow = {
 
 const day = (date: Date | null): string | null => (date === null ? null : date.toISOString().slice(0, 10));
 
+function toAmounts(row: {
+  amountExclTax: bigint | null;
+  vatPermille: number | null;
+  retentionPermille: number | null;
+  performanceBondPermille: number | null;
+  penaltyPerDayDivisor: number | null;
+  penaltyCapPermille: number | null;
+  amountUpdatedAt: Date;
+  sources: { fileId: string; page: number }[];
+}): IWorksiteContractAmounts {
+  const [source] = row.sources;
+  return {
+    ...worksiteContractAmountsOf(row.amountExclTax === null ? null : Number(row.amountExclTax), row),
+    source: source ? { fileId: source.fileId, page: source.page } : null,
+    updatedAt: row.amountUpdatedAt.toISOString(),
+  };
+}
+
 function toFacts(row: FactsRow): IWorksiteContract {
   const orderToStartDate = day(row.orderToStartDate);
   const sources: Partial<Record<WorksiteContractFactField, IWorksiteContractSource>> = {};
@@ -63,6 +81,39 @@ function toFacts(row: FactsRow): IWorksiteContract {
   };
 }
 
+/**
+ * The facts' columns, named one by one: never an object spread as it came,
+ * whose keys would reach the row — the amount, the company, the worksite.
+ */
+function columnsOf(facts: WorksiteContractFacts) {
+  return {
+    label: facts.label,
+    tenderNumber: facts.tenderNumber,
+    lot: facts.lot,
+    durationDays: facts.durationDays,
+    orderToStartDate: facts.orderToStartDate === null ? null : new Date(`${facts.orderToStartDate}T00:00:00Z`),
+    vatPermille: facts.vatPermille,
+    retentionPermille: facts.retentionPermille,
+    performanceBondPermille: facts.performanceBondPermille,
+    penaltyPerDayDivisor: facts.penaltyPerDayDivisor,
+    penaltyCapPermille: facts.penaltyCapPermille,
+    warrantyMonths: facts.warrantyMonths,
+    priceRevision: facts.priceRevision,
+  } satisfies Record<WorksiteContractFactField, unknown>;
+}
+
+/** What the amounts are worked out from, under `budget:read` only. */
+const AMOUNTS = {
+  amountExclTax: true,
+  vatPermille: true,
+  retentionPermille: true,
+  performanceBondPermille: true,
+  penaltyPerDayDivisor: true,
+  penaltyCapPermille: true,
+  amountUpdatedAt: true,
+  sources: { where: { field: 'amountExclTax' }, select: { fileId: true, page: true } },
+} as const;
+
 @Injectable()
 export class WorksiteContractRepository implements WorksiteContractPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
@@ -73,6 +124,46 @@ export class WorksiteContractRepository implements WorksiteContractPort {
       return undefined;
     }
     return site.contract ? toFacts(site.contract) : null;
+  }
+
+  async amounts(worksiteId: string): Promise<IWorksiteContractAmounts | null | undefined> {
+    const site = await this.prisma.worksite.findFirst({ where: { id: worksiteId, deletedAt: null }, select: { contract: { select: AMOUNTS } } });
+    if (!site) {
+      return undefined;
+    }
+    return site.contract ? toAmounts(site.contract) : null;
+  }
+
+  putAmount(organizationId: string, userId: string, worksiteId: string, amountExclTax: number | null, expectedUpdatedAt: string): Promise<WorksiteContractAmountWrite> {
+    return this.prisma.$transaction(async (tx) => {
+      // The worksite first, shared, then the sheet: the order of the facts' write.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL FOR SHARE`;
+      if (!site) {
+        return { outcome: 'unknown' };
+      }
+      if (site.status === 'completed') {
+        return { outcome: 'completed' };
+      }
+      const [held] = await tx.$queryRaw<{ amountUpdatedAt: Date; amountExclTax: bigint | null }[]>`SELECT "amount_updated_at" AS "amountUpdatedAt", "amount_excl_tax" AS "amountExclTax" FROM "public"."worksite_contracts" WHERE "worksite_id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      if (!held) {
+        return { outcome: 'none' };
+      }
+      if (held.amountUpdatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+        return { outcome: 'stale' };
+      }
+      // Changed by hand, it no longer comes from the tender file.
+      if ((held.amountExclTax === null ? null : Number(held.amountExclTax)) !== amountExclTax) {
+        await tx.worksiteContractSource.deleteMany({ where: { worksiteId, field: 'amountExclTax' } });
+      }
+      // The amount's date alone: the facts' `updated_at` never moves here, so that
+      // a reader without `budget:read` never sees that the amount changed.
+      const written = await tx.worksiteContract.update({
+        where: { worksiteId },
+        data: { amountExclTax: amountExclTax === null ? null : BigInt(amountExclTax), amountUpdatedAt: new Date() },
+        select: AMOUNTS,
+      });
+      return { outcome: 'written', amounts: toAmounts(written) };
+    });
   }
 
   async putFacts(organizationId: string, userId: string, worksiteId: string, facts: WorksiteContractFacts, expectedUpdatedAt: string | undefined): Promise<WorksiteContractWrite> {
@@ -100,13 +191,13 @@ export class WorksiteContractRepository implements WorksiteContractPort {
       // Then the sheet: two writes of it wait on each other, and the second reads the first's.
       const [held] = await tx.$queryRaw<{ updatedAt: Date }[]>`SELECT "updated_at" AS "updatedAt" FROM "public"."worksite_contracts" WHERE "worksite_id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
       // The facts' date, set here: the amount's is its own write's, never moved by this one.
-      const data = { ...facts, orderToStartDate: facts.orderToStartDate === null ? null : new Date(`${facts.orderToStartDate}T00:00:00Z`), updatedById: userId, updatedAt: new Date() };
+      const data = { ...columnsOf(facts), updatedById: userId, updatedAt: new Date() };
       if (!held) {
         // Sent as a change of a sheet that is gone, or never was: not a creation.
         if (expectedUpdatedAt !== undefined) {
           return { outcome: 'stale' };
         }
-        const created = await tx.worksiteContract.create({ data: { worksiteId, organizationId, ...data }, select: FACTS });
+        const created = await tx.worksiteContract.create({ data: { ...data, worksiteId, organizationId }, select: FACTS });
         return { outcome: 'created', contract: toFacts(created) };
       }
       // Two people creating it at once: the second is told, never written over the first.

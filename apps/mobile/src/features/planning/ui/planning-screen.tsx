@@ -12,6 +12,7 @@ import { AppText, Badge, Button, Card, Notice, ProgressBar, Screen } from '@/sha
 import { comingLines, dated, doneOverPlanned, lateLines, parentIds, type Leaf, type PlanLine } from '../model/planning';
 import { PLANNING_TREE_READY } from '../tree-ready';
 import { usePlanning } from '../queries';
+import { useQuantitiesWaiting } from '@/features/quantities/offline/queue-provider';
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
@@ -67,7 +68,10 @@ function Branch({ line, depth }: { line: PlanLine; depth: number }) {
   const [open, setOpen] = useState(false);
   const dates = line.plannedStart && line.plannedEnd ? t('planning.dates', { start: shortDay(line.plannedStart, locale), end: shortDay(line.plannedEnd, locale) }) : t('planning.noDates');
   const parent = line.children.length > 0 && depth < 2;
-  const said = `${line.label}, ${dates}, ${t('planning.progress', { value: line.progress })}`;
+  // Beside the last value the API gave, never a value worked out (docs/27).
+  const waiting = useQuantitiesWaiting()(line.id);
+  const pending = line.children.length === 0 && waiting > 0 ? t('planning.waiting', { count: waiting }) : null;
+  const said = [line.label, dates, t('planning.progress', { value: line.progress }), pending].filter(Boolean).join(', ');
   return (
     <View style={{ paddingStart: depth * space.md }}>
       <Pressable
@@ -79,7 +83,7 @@ function Branch({ line, depth }: { line: PlanLine; depth: number }) {
         style={{ gap: 4, paddingVertical: space.sm }}
       >
         <AppText style={{ fontWeight: depth === 0 ? '700' : '500' }}>{line.label}</AppText>
-        <AppText variant="small">{`${dates} · ${line.progress} %`}</AppText>
+        <AppText variant="small">{[dates, `${line.progress} %`, pending].filter(Boolean).join(' · ')}</AppText>
         <ProgressBar value={line.progress} color={colors.primary} />
       </Pressable>
       {parent && open ? line.children.map((child) => <Branch key={child.id} line={child} depth={depth + 1} />) : null}
@@ -115,7 +119,8 @@ function TreeLine({ line, depth, open, toggle }: { line: PlanLine; depth: number
   const dates = line.plannedStart && line.plannedEnd ? t('planning.dates', { start: shortDay(line.plannedStart, locale), end: shortDay(line.plannedEnd, locale) }) : t('planning.noDates');
   const parent = line.children.length > 0;
   const expanded = parent && open.has(line.id);
-  const state = parent ? null : stateOf(line, t, locale);
+  const waiting = useQuantitiesWaiting()(line.id);
+  const state = parent ? null : [stateOf(line, t, locale), waiting > 0 ? t('planning.waiting', { count: waiting }) : null].filter(Boolean).join(' · ') || null;
   // Said without the isolates: a reader reads the words, not the marks.
   const said = [line.label, dates, state?.replace(/[\u2066-\u2069]/g, ''), t('planning.progress', { value: line.progress })].filter(Boolean).join(', ');
   const body = (

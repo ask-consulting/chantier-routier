@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Permission, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { siteTime } from '@/features/journal/model/day';
+import { keptSaid } from '@/features/journal/model/day';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
@@ -252,7 +252,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
           <AppText style={{ flex: 1, color: colors.signalOnSubtle }}>
             {[
               online ? null : t('attendance.offline'),
-              keptAt === null ? null : t('attendance.keptAt', { time: siteTime(new Date(keptAt).toISOString(), locale) }),
+              keptAt === null ? null : keptSaid(t, 'attendance', keptAt, locale),
               waiting > 0 ? t(online ? 'attendance.waiting' : 'attendance.waitingOffline', { count: waiting }) : null,
             ]
               .filter(Boolean)

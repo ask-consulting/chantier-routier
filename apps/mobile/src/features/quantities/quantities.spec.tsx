@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Permission, PlanNodeLevel, QUANTITY_ERRORS, type IQuantityEntry, type ITaskContractItem, type IWorksitePlan } from '@chantia/shared';
+import { ApiError, Permission, PlanNodeLevel, QUANTITY_ERRORS, type IQuantityEntry, type ITaskContractItem, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -13,6 +13,7 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { byChapter, dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
 import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
+import { PlanningScreen } from '@/features/planning/ui/planning-screen';
 import { QuantityQueueProvider } from './offline/queue-provider';
 import { isKeptItem, keepQueue, readQueue } from './offline/storage';
 import { QuantityScreen } from './ui/quantity-screen';
@@ -507,6 +508,40 @@ describe('the entries kept on the phone', () => {
     attempts: 0,
     nextTryAt: Date.now(),
     ...more,
+  });
+
+  it('says « en attente » beside the last value the API gave — never a value worked out, never a refused one (docs/27)', async () => {
+    const task = (id: string, label: string, more: Partial<IWorksiteTask> = {}): IWorksiteTask => ({ id, level: PlanNodeLevel.TASK, label, isControl: false, plannedStart: null, plannedEnd: null, progress: 30, children: [], ...more });
+    const plan: IWorksitePlan = {
+      tasks: [
+        task('enrobe', 'Enrobés', { progressBy: 'quantities', measure: { planned: 100, done: 30, unit: 't' } }),
+        task('bordures', 'Bordures', { progressBy: 'quantities', measure: { planned: 50, done: 10, unit: 'ml' } }),
+      ],
+    };
+    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, plan);
+    // No answer from the API: two stay waiting on Enrobés. One refused is said in « En attente », not here.
+    const RECORD = /task-contract-items/;
+    api.onPost(RECORD).networkError();
+    await keepQueue('u1', [
+      queued(),
+      queued({ key: '00000000-0000-4000-8000-0000000000aa' }),
+      queued({ key: '00000000-0000-4000-8000-0000000000bb', refused: 'dayInFuture' }),
+    ]);
+    await open(<PlanningScreen worksiteId="rn7" />);
+    expect(await screen.findByText('sans dates · 30 % · 2 en attente')).toBeTruthy();
+    expect(screen.getByLabelText('Enrobés, sans dates, avancement 30 %, 2 en attente')).toBeTruthy();
+    // Another task, nothing waiting: its value alone.
+    expect(screen.getByLabelText('Bordures, sans dates, avancement 30 %')).toBeTruthy();
+    await screen.unmount();
+
+    await open(<ProgressScreen worksiteId="rn7" />, [...FOREMAN, Permission.PROGRESS_RECORD]);
+    expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069 · 2 en attente')).toBeTruthy();
+
+    // Sent once the network is back: « en attente » goes, the value stays the API's.
+    api.onPost(RECORD).reply(201, entry());
+    await later();
+    await waitFor(() => expect(screen.queryByText(/en attente/)).toBeNull());
+    expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069')).toBeTruthy();
   });
 
   it('sends the same body every time, its key with it', () => {

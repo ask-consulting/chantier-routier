@@ -15,6 +15,8 @@ import {
 } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { siteDay } from '@/features/attendance/model/attendance';
+import { formatDay } from '@/features/journal/model/day';
+import { dayOf } from '@/shared/lib/site-day';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -537,6 +539,20 @@ describe('DeliveryScreen, on the API', () => {
     expect(pendingWrites()).toBe(0);
   });
 
+  it('says the day the orders were read when it was not today', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() - 86_400_000);
+    const first = await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    clock.mockRestore();
+    await first.unmount();
+
+    goOffline();
+    api.onGet(ORDERS_URL).networkError();
+    await open();
+    const yesterday = formatDay(dayOf(new Date(Date.now() - 86_400_000), 0), 'fr');
+    expect(await screen.findByText(new RegExp(`^Hors réseau : commandes lues le ${yesterday} à \\d\\d:\\d\\d$`))).toBeTruthy();
+  });
+
   it('counts a reception without network from the orders read last, and says when', async () => {
     // Read at a minute 45 — the time said must not pass for a price — and in
     // the past: a reading dated to come is not one the phone takes back. The
@@ -553,8 +569,10 @@ describe('DeliveryScreen, on the API', () => {
     goOffline();
     api.onGet(ORDERS_URL).networkError();
     await open();
-    // Tunis is a whole number of hours from UTC: the minute is the same.
-    expect(await screen.findByText(/^Hors réseau : commandes lues à \d\d:45$/)).toBeTruthy();
+    // Tunis is a whole number of hours from UTC: the minute is the same. Read
+    // before midnight on the site's clock, the day is said too.
+    const day = dayOf(new Date(at45), 0) === dayOf(new Date(), 0) ? '' : `le ${formatDay(dayOf(new Date(at45), 0), 'fr')} `;
+    expect(await screen.findByText(new RegExp(`^Hors réseau : commandes lues ${day}à \\d\\d:45$`))).toBeTruthy();
     expect(screen.getByLabelText(GRAVEL_FIELD)).toBeTruthy();
     expect(screen.queryByText(NO_PRICE)).toBeNull();
   });

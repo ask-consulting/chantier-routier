@@ -23,6 +23,7 @@ import { DONE_READY } from '../done-ready';
 import { useControlQueue } from '../offline/control-queue-provider';
 import { useDoneQueue } from '../offline/done-queue-provider';
 import { ControlForm } from './control-form';
+import { useQuantitiesWaiting } from '@/features/quantities/offline/queue-provider';
 
 const STEP = 10;
 
@@ -121,6 +122,7 @@ function Line({
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
   const enters = usePermission(Permission.QUANTITY_RECORD, worksiteId);
+  const waiting = useQuantitiesWaiting()(line.id);
   const consumes = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
@@ -150,7 +152,11 @@ function Line({
       <ProgressBar value={value} color={value >= 100 ? colors.success : colors.primary} />
       {line.fromQuantities ? (
         <>
-          {line.measure ? <AppText>{t('planning.measured', { figures: doneOverPlanned(line.measure, line.measure.unit) })}</AppText> : null}
+          {line.measure || waiting > 0 ? (
+            <AppText>
+              {[line.measure ? t('planning.measured', { figures: doneOverPlanned(line.measure, line.measure.unit) }) : null, waiting > 0 ? t('planning.waiting', { count: waiting }) : null].filter(Boolean).join(' · ')}
+            </AppText>
+          ) : null}
           <AppText variant="small">{t('progress.fromQuantities')}</AppText>
           {enters && (
             <Button onPress={() => router.push({ pathname: '/quantities', params: { worksite: worksiteId, task: line.id, label: line.label } })}>

@@ -12,7 +12,7 @@ import { radius, space, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
 import { forgetDay, keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
-import { correctedBy, formatDay, nextDay, siteTime } from '../model/day';
+import { correctedBy, formatDay, keptSaid, nextDay, siteTime } from '../model/day';
 import { WeatherForm, WithdrawEntry } from './day-actions';
 
 type Shown = KeptEntry & { photos?: IJournalEntry['photos'] };
@@ -80,12 +80,7 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
       live = false;
     };
   }, [accountId, worksiteId, date, missing, page]);
-  const keptAt = (savedAt: number) => {
-    const at = new Date(savedAt);
-    const time = siteTime(at.toISOString(), locale);
-    const on = dayOf(at, 0);
-    return on === dayOf(new Date(), 0) ? t('journal.keptAt', { time }) : t('journal.keptOn', { day: formatDay(on, locale), time });
-  };
+  const keptAt = (savedAt: number) => keptSaid(t, 'journal', savedAt, locale);
   const closedAt = day.data?.closedAt ?? kept?.day.closedAt ?? null;
 
   // Weather and withdrawals: online, on the page as just read, the day open —

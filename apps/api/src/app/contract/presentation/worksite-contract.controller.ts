@@ -2,11 +2,16 @@ import { Body, Controller, Get, HttpStatus, Param, Put, Res } from '@nestjs/comm
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IWorksiteContract, Permission } from '@chantia/shared';
+import { IWorksiteContract, IWorksiteContractAmounts, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { GetWorksiteContractQuery, PutWorksiteContractCommand } from '../application/worksite-contract.handlers';
-import { PutWorksiteContractDto } from './worksite-contract.dto';
+import {
+  GetWorksiteContractAmountsQuery,
+  GetWorksiteContractQuery,
+  PutWorksiteContractAmountsCommand,
+  PutWorksiteContractCommand,
+} from '../application/worksite-contract.handlers';
+import { PutWorksiteContractAmountsDto, PutWorksiteContractDto } from './worksite-contract.dto';
 
 /**
  * A worksite's market sheet (docs/28, step 5): its facts under `contract:read`,
@@ -52,5 +57,28 @@ export class WorksiteContractController {
     );
     reply.status(created ? HttpStatus.CREATED : HttpStatus.OK);
     return contract;
+  }
+
+  @Get('amounts')
+  @RequirePermissions(Permission.CONTRACT_READ, Permission.BUDGET_READ)
+  @ApiOperation({ summary: 'A worksite’s market sheet: its amounts, in millimes — only the amount excluding tax is kept, the rest worked out' })
+  @ApiResponse({ status: 200, description: 'The amounts, or `null` while the worksite has no sheet' })
+  @ApiResponse({ status: 403, description: 'Without `budget:read` (or `contract:read`) on the worksite' })
+  readAmounts(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksiteContractAmounts | null> {
+    return this.queryBus.execute(new GetWorksiteContractAmountsQuery(worksiteId));
+  }
+
+  @Put('amounts')
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.BUDGET_READ)
+  @ApiOperation({ summary: 'Change a worksite’s market amount excluding tax — never its facts, nor their date' })
+  @ApiResponse({ status: 200, description: 'The amounts' })
+  @ApiResponse({ status: 409, description: '`worksiteContract.errors.none` (no sheet yet), `form.errors.stale` (the amounts’ date), `form.errors.worksiteCompleted`' })
+  putAmounts(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Body() dto: PutWorksiteContractAmountsDto,
+  ): Promise<IWorksiteContractAmounts> {
+    return this.commandBus.execute(new PutWorksiteContractAmountsCommand(organizationId, userId, worksiteId, dto));
   }
 }
