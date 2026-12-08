@@ -93,6 +93,40 @@ describe('the contract schedule, on a real database', () => {
     expect(await h.base.taskContractItem.count({ where: { taskId: theirs.task.id } })).toBe(1);
   });
 
+  it('reads a worksite’s chapters in order, and each item’s; the database ties an item to a chapter of its own worksite and company only (docs/28)', async () => {
+    const mine = await aSchedule();
+    const theirs = await aSchedule();
+    const section = (of: typeof mine, number: string | null, label: string, position: number, worksiteId = of.worksite.id) =>
+      h.base.contractSection.create({ data: { organizationId: of.organizationId, worksiteId, number, label, position } });
+    const roads = await section(mine, 'A', 'Construction des chaussées', 2);
+    const works = await section(mine, null, 'Travaux préparatoires', 1);
+    await h.base.contractItem.update({ where: { id: mine.measured.id }, data: { sectionId: roads.id } });
+
+    expect(await mine.as(() => repository.listSections(mine.worksite.id))).toEqual([
+      { id: works.id, number: null, label: 'Travaux préparatoires', position: 1 },
+      { id: roads.id, number: 'A', label: 'Construction des chaussées', position: 2 },
+    ]);
+    expect((await mine.as(() => repository.listItems(mine.worksite.id))).map((item) => [item.number, item.sectionId])).toEqual([
+      ['3.1', roads.id],
+      ['3.2', null],
+    ]);
+    // Another company's chapters are not seen, even asked by its worksite's id.
+    expect(await mine.as(() => repository.listSections(theirs.worksite.id))).toEqual([]);
+
+    // Another company's chapter, or one of another worksite: refused by the database itself.
+    const foreign = await section(theirs, 'A', 'Chaussées', 1);
+    await expect(h.base.contractItem.update({ where: { id: mine.spare.id }, data: { sectionId: foreign.id } })).rejects.toThrow();
+    const elsewhere = await h.base.worksite.create({ data: { organizationId: mine.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN8', status: 'in_progress' } });
+    const other = await section(mine, 'A', 'Chaussées', 1, elsewhere.id);
+    await expect(h.base.contractItem.update({ where: { id: mine.spare.id }, data: { sectionId: other.id } })).rejects.toThrow();
+    // Two chapters of one worksite never share a number; those without one may.
+    await expect(section(mine, 'A', 'Encore', 3)).rejects.toThrow();
+    await section(mine, null, 'Travaux préparatoires', 4);
+    // A chapter is kept while an item stands under it; its label is checked.
+    await expect(h.base.contractSection.delete({ where: { id: roads.id } })).rejects.toThrow();
+    await expect(section(mine, 'B', '  Trottoirs', 5)).rejects.toThrow();
+  });
+
   it('writes a task’s list through the company filter: a share kept is updated, not doubled', async () => {
     const s = await aSchedule();
 

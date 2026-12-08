@@ -13,6 +13,7 @@ import {
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
+  GetContractSectionsHandler,
   GetLinearViewHandler,
   GetQuantitiesHandler,
   GetQuantityCorrectionsHandler,
@@ -26,6 +27,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetContractSectionsQuery,
   GetLinearViewQuery,
   GetQuantitiesQuery,
   GetQuantityCorrectionsQuery,
@@ -114,6 +116,7 @@ const shareRef = {
 
 const port = {
   listItems: vi.fn(async (..._args: unknown[]) => [item]),
+  listSections: vi.fn(async (..._args: unknown[]) => [{ id: 's-1', number: 'A', label: 'Chaussées', position: 1 }]),
   findItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
   createItem: vi.fn(async (..._args: unknown[]) => item),
   updateItem: vi.fn(async (..._args: unknown[]): Promise<IContractItem | null> => item),
@@ -154,6 +157,7 @@ const accounts = {
 function controller(): ContractController {
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
     [GetContractItemsQuery, new GetContractItemsHandler(port)],
+    [GetContractSectionsQuery, new GetContractSectionsHandler(port)],
     [CreateContractItemCommand, new CreateContractItemHandler(port)],
     [UpdateContractItemCommand, new UpdateContractItemHandler(port)],
     [DeleteContractItemCommand, new DeleteContractItemHandler(port)],
@@ -211,6 +215,11 @@ describe('ContractController — money', () => {
   it.each([...Object.keys(itemRoutes), ...Object.keys(shareRoutes)])('%s: budget:read on the worksite shows the prices', async (route) => {
     const run = { ...itemRoutes, ...shareRoutes }[route as keyof typeof itemRoutes];
     expect(await run(manager)).toHaveProperty('unitPrice', 42_000);
+  });
+
+  it('reads the chapters of a worksite’s schedule, in order', async () => {
+    expect(await controller().sections('w-1')).toEqual([{ id: 's-1', number: 'A', label: 'Chaussées', position: 1 }]);
+    expect(port.listSections).toHaveBeenCalledWith('w-1');
   });
 
   it('create: returns the item it wrote, prices and all, to whoever may write one', async () => {

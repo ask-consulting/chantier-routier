@@ -16,6 +16,10 @@ export class GetContractItemsQuery {
   ) {}
 }
 
+export class GetContractSectionsQuery {
+  constructor(readonly worksiteId: string) {}
+}
+
 export class CreateContractItemCommand {
   constructor(
     readonly organizationId: string,

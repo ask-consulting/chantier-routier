@@ -10,6 +10,7 @@ import {
   pkStretch,
   ICreateContractItem,
   IContractItem,
+  IContractSection,
   IQuantityCorrection,
   IQuantityEntry,
   ITaskContractItem,
@@ -158,6 +159,7 @@ function toItem(row: ItemRow, done: Map<string, number>): IContractItem {
     allocated,
     overAllocated,
     done: Math.round(row.tasks.reduce((sum, share) => sum + (done.get(share.id) ?? 0), 0) * 1000) / 1000,
+    sectionId: row.sectionId,
   };
 }
 
@@ -311,6 +313,14 @@ export class ContractRepository implements ContractPort {
         );
       }),
     );
+  }
+
+  async listSections(worksiteId: string): Promise<IContractSection[]> {
+    return this.prisma.contractSection.findMany({
+      where: { worksiteId },
+      select: { id: true, number: true, label: true, position: true },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    });
   }
 
   async itemNumbers(worksiteId: string): Promise<Set<string>> {

@@ -6,6 +6,7 @@ import {
   CreateContractItemHandler,
   DeleteContractItemHandler,
   GetContractItemsHandler,
+  GetContractSectionsHandler,
   GetLinearViewHandler,
   GetQuantitiesHandler,
   GetQuantityCorrectionsHandler,
@@ -28,6 +29,7 @@ import { ContractController } from './presentation/contract.controller';
   controllers: [ContractController, ContractImportController],
   providers: [
     GetContractItemsHandler,
+    GetContractSectionsHandler,
     CreateContractItemHandler,
     UpdateContractItemHandler,
     DeleteContractItemHandler,
