@@ -615,6 +615,21 @@ describe('planWorkbookImport — the printed totals and the totals worked out (d
     }
   });
 
+  it('reads « Total » or « المجموع » alone, and « Total HTVA », as the amount excluding tax — the commonest foot of a schedule', () => {
+    for (const label of ['TOTAL', 'Total HTVA', 'Montant HTVA', 'المجموع', 'الجملة']) {
+      const read = planWorkbookImport(
+        [sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['', label, '', '', '', 20], ['', 'TVA 19 %', '', '', '', 3.8], ['', 'TOTAL TTC', '', '', '', 23.8]))],
+        {},
+        new Set(),
+        true,
+        new Map(),
+        { vatPermille: 190, amountExclTax: null },
+      );
+      expect(read.printedTotals, label).toEqual({ exclTax: 20_000, vat: 3_800, inclTax: 23_800 });
+      expect(read.warnings, label).toEqual([]);
+    }
+  });
+
   it('says a row starting « Total » it skips that is no total it knows — it may be an item short of its unit and quantity', () => {
     const read = planWorkbookImport(
       [sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['2', 'Total des bordures à reprendre', '', '', ''], ['', 'Montant des travaux'], ['3', 'b', 'u', 1, 10, 10]))],

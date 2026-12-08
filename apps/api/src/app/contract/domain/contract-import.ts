@@ -261,8 +261,9 @@ const AMOUNT_HEADERS = /^(montants?( ht| total)?|prix total( ht)?|total( ht)?|(�
  * words start with a total's (« Total », « Montant », « TVA », « TTC », the
  * Arabic ones), or it has a number in the amount column — « Travaux soumis à
  * TVA » alone is a chapter's title, not a total. Then:
- *   - a grand total is read: TTC, VAT, or the amount excluding tax (« Total
- *     HT », « Total général », « Montant HT ») — `kind`;
+ *   - a grand total is read: TTC, VAT, or the amount excluding tax (« Total »
+ *     alone, « Total HT », « Total HTVA », « Total général », « Montant HT »)
+ *     — `kind`;
  *   - a chapter's subtotal (« Sous-total », « Total du chapitre », « Total A »)
  *     is skipped, nothing said;
  *   - any other row starting « Total » is skipped too, but said (`said`):
@@ -294,7 +295,11 @@ function totalOf(
   if (/(^| )(tva|t v a)( |$)|الأداء على القيمة المضافة|الاداء على القيمة المضافة/.test(words) && !/(^| )(ht|h t|hors tva)( |$)/.test(words)) {
     return { kind: 'vat', said: false };
   }
-  if (/^(total (general )?(ht|h t|hors taxes?|hors tva)|total general|montant (total )?(ht|h t|hors taxes?)|montant total|المجموع دون اعتبار|المجموع العام)( |$)/.test(words)) {
+  // « Total » or « المجموع » alone is the commonest foot of a schedule: before « TVA » and « TTC », the amount excluding tax.
+  if (
+    /^(total|المجموع|الجملة|جملة)$/.test(words) ||
+    /^(total (general )?(ht|h t|htva|hors taxes?|hors tva)|total general|montant (total )?(ht|h t|htva|hors taxes?)|montant total|المجموع دون اعتبار|المجموع العام)( |$)/.test(words)
+  ) {
     return { kind: 'exclTax', said: false };
   }
   // « Total A », « Total 3.2 », « Total II »: a chapter's, by its number.
