@@ -158,6 +158,32 @@ describe("WorksiteHome", () => {
     expect(mock.history.patch).toHaveLength(1);
   });
 
+  it("says a line at 100 is done (410 manualRemoved) — lowering it is reopening — and shows its box once read again", async () => {
+    let reads = 0;
+    const at100 = structuredClone(plan);
+    at100.tasks[1]!.children[0]!.children[0]!.progress = 100;
+    mock.onGet(`/worksites/${ID}/plan`).reply(() => {
+      reads += 1;
+      if (reads === 1) return [200, at100];
+      // Taken over by the API: done, by no one, its box served.
+      const done = structuredClone(at100);
+      Object.assign(done.tasks[1]!.children[0]!.children[0]!, { progressBy: "done", doneAt: "2026-12-08T10:00:00.000Z", doneByLabel: null, completionId: "ev-1" });
+      return [200, done];
+    });
+    mock.onPatch("/worksite-tasks/s2/progress").reply(410, { statusCode: 410, message: "x", errors: [{ field: "progress", code: "progress.errors.manualRemoved", message: "x" }] });
+    renderWithProviders(<WorksiteHome worksite={site()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Avancement" }));
+
+    const slider = (await screen.findByLabelText("Mise en œuvre")) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: "60" } });
+    fireEvent.keyUp(slider);
+
+    expect(await screen.findByText(/marquée faite : son avancement ne se baisse plus au curseur/)).toBeTruthy();
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    // Read again: the line is the box's now, no slider left on it.
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "Mise en œuvre" })).toBeNull());
+  });
+
   it("says a progress changed meanwhile (409 progressChanged), and shows the one read again", async () => {
     let reads = 0;
     mock.onGet(`/worksites/${ID}/plan`).reply(() => {

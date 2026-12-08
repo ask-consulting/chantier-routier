@@ -173,8 +173,9 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
         // Read again by then: the line shows what the API holds.
         onSuccess: () => forget(line.id),
         onError: (error) => {
-          // Changed meanwhile by someone else: theirs is shown, read again — nothing of this one kept.
-          if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.progressChanged)) {
+          // Changed meanwhile by someone else, or the line is done (410, taken over at 100): what the API holds
+          // is shown, read again — nothing of this one kept.
+          if (error instanceof ApiError && (error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.progressChanged || field.code === PROGRESS_ERRORS.manualRemoved)) {
             forget(line.id);
           } else {
             delete sent.current[line.id];
@@ -206,6 +207,8 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
             ? t('progressForbidden')
             : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.progressChanged)
               ? t('progressChanged')
+            : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.manualRemoved)
+              ? t('progressManualRemoved')
             : update.error instanceof ApiError && (update.error.fields ?? []).some((field) => field.code === PROGRESS_ERRORS.controlByCheck)
               ? t('progressByCheck')
               : t('saveError')}

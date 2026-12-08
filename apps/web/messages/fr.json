@@ -840,7 +840,8 @@
         "forbidden": "Vous n’avez pas ce droit sur ce chantier.",
         "generic": "L’enregistrement a échoué. Réessayez."
       }
-    }
+    },
+    "progressManualRemoved": "Cette ligne est marquée faite : son avancement ne se baisse plus au curseur. Pour la reprendre, rouvrez-la avec un motif."
   },
   "materials": {
     "title": "Matières",
