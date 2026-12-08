@@ -667,6 +667,22 @@
       "gone": "Cette ligne n'existe plus : le planning a été relu.",
       "taskInUseBeside": "{label} est déjà utilisée : on ne peut plus rien ajouter dessous. Ajoutez plutôt une ligne à côté, sous {parent}.",
       "planHasRecords": "Des pointages corrigés nomment des lignes de ce planning : il ne peut plus être supprimé en entier. Modifiez-le ligne par ligne."
+    },
+    "board": {
+      "expandAll": "Tout déplier",
+      "collapseAll": "Tout replier",
+      "hideTree": "Masquer l’arbre",
+      "showTree": "Afficher l’arbre",
+      "zoom": "Échelle",
+      "zoomBy": {
+        "day": "Jour",
+        "week": "Semaine",
+        "month": "Mois"
+      },
+      "tree": "Lignes du planning",
+      "chart": "Frise du planning",
+      "resize": "Largeur de l’arbre",
+      "today": "Aujourd’hui"
     }
   },
   "myWorksites": {
@@ -864,7 +880,17 @@
     },
     "material": "Matière",
     "pickCategory": "Choisissez une famille",
-    "pickMaterial": "Choisissez une matière"
+    "pickMaterial": "Choisissez une matière",
+    "unitsCounted": {
+      "t": "t",
+      "m3": "m³",
+      "m2": "m²",
+      "m": "m",
+      "kg": "kg",
+      "l": "L",
+      "bag": "{count, plural, one {sac} other {sacs}}",
+      "piece": "u"
+    }
   },
   "purchases": {
     "create": "Nouvelle commande",
@@ -2011,7 +2037,7 @@
     "forecastEnd": "au rythme actuel : {date}",
     "fragile": "Prévision fragile (moins de 10 % d’avancement)",
     "worksite": "Chantier",
-    "overconsumptionDetail": "{material} : {received} {unit} reçues pour {needed} {unit} prévues",
+    "overconsumptionDetail": "{material} : reçu {received} {receivedUnit}, prévu {needed} {neededUnit}",
     "total": "Coût à date",
     "noBudget": "Pas de budget",
     "ofBudget": "sur {budget} ({share} %)",
