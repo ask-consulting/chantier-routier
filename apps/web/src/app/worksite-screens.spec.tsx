@@ -24,6 +24,7 @@ vi.mock('@/features/my-worksites', () => ({
 vi.mock('@/features/contract', () => ({
   ContractItems: () => <p>bordereau</p>,
   MarketSheet: () => null,
+  MarketDeadline: () => null,
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
 }));
