@@ -131,15 +131,15 @@ describe('the roll call, on the API', () => {
 
     expect(await screen.findByText('0 / 2')).toBeTruthy();
     expect(screen.getByText(new RegExp(dayLabel(TODAY, 'ar')))).toBeTruthy();
-    expect(screen.getByText('حاضرون')).toBeTruthy();
-    expect(screen.getByText('الكل حاضر')).toBeTruthy();
-    expect(screen.getByText('اعتماد تسجيل الحضور')).toBeTruthy();
-    expect(screen.getAllByText('للتسجيل')).toHaveLength(2);
+    expect(screen.getByText('الحاضرين')).toBeTruthy();
+    expect(screen.getByText('الكل حاضرين')).toBeTruthy();
+    expect(screen.getByText('صادق على الحضور')).toBeTruthy();
+    expect(screen.getAllByText('باش يتسجّل')).toHaveLength(2);
     expect(screen.getByLabelText('بطاقة Hedi Jaziri')).toBeTruthy();
 
-    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, لم يُسجَّل بعد'));
+    await fireEvent.press(screen.getByLabelText('Hedi Jaziri, مازال ما تسجّلش'));
     // Refused: said in Arabic under the row, from the key the queue keeps.
-    expect(await screen.findByText('لا يمكن تعديل تسجيل الحضور هذا من حسابك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الحساب متاعك.')).toBeTruthy();
     for (const french of [/présent/i, /pointage/i, /Tous/, /À pointer/, /Fiche de/, /modifiable/]) {
       expect(screen.queryAllByText(french)).toEqual([]);
     }
@@ -154,8 +154,8 @@ describe('the roll call, on the API', () => {
 
   it('says it in Arabic in the Arabic app — the title too', async () => {
     await open([Permission.TIMESHEET_RECORD], [WS1], 'ar');
-    expect(await screen.findByText('ليس لديك الحق في قراءة تسجيل الحضور لهذه الورشة. اطلبه من المكتب.')).toBeTruthy();
-    expect(screen.getByText('تسجيل الحضور اليوم')).toBeTruthy();
+    expect(await screen.findByText('ما عندكش الحق تقرا الحضور متاع الحضيرة هذي. اطلبو من البيرو.')).toBeTruthy();
+    expect(screen.getByText('الحضور متاع اليوم')).toBeTruthy();
     expect(screen.queryByText('Pointage du jour')).toBeNull();
   });
 
@@ -290,7 +290,7 @@ describe('the roll call, on the API', () => {
     expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
 
     await view.rerender(tree('ar'));
-    expect(await screen.findByText('لا يمكن تعديل تسجيل الحضور هذا من حسابك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الحساب متاعك.')).toBeTruthy();
     expect(screen.queryByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeNull();
   });
 

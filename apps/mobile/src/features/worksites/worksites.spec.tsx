@@ -180,7 +180,7 @@ describe('the worksites, on the API', () => {
     const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
     api.onGet(`${BASE}/my-worksites`).reply(200, [RN7]);
     await open(<WorksitesScreen />, FOREMAN, 'ar');
-    expect(await screen.findByText('متأخر')).toBeTruthy();
+    expect(await screen.findByText('متأخّرة')).toBeTruthy();
     expect(screen.getByLabelText('6 أشخاص')).toBeTruthy();
     rtl.restore();
   });
@@ -406,8 +406,8 @@ describe('a worksite’s quantities, on the API', () => {
     api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
     await open(<WorksiteScreen id="rn7" />, FOREMAN, 'ar');
     await fireEvent.press(await screen.findByText('الكميات'));
-    expect(await screen.findByText('3 أيام للمصادقة')).toBeTruthy();
-    expect(screen.getByText('يوم عمل عامل واحد دون مهمة')).toBeTruthy();
+    expect(await screen.findByText('3 أيام يستنّاو المصادقة')).toBeTruthy();
+    expect(screen.getByText('نهار خدمة متاع عامل من غير مهمة')).toBeTruthy();
   });
 });
 

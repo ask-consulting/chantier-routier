@@ -200,12 +200,12 @@ describe('a worker’s month', () => {
     expect(await screen.findByText('ديسمبر 2026')).toBeTruthy();
     // 3: « few »; 2: « two »; 11: « many » — the forms Arabic counts by.
     expect(screen.getByText('3 أيام')).toBeTruthy();
-    expect(screen.getByText('حضور، منها يومان لم يُصادق عليهما بعد')).toBeTruthy();
+    expect(screen.getByText('حضور، منهم يومين مازالو ما تصادقش عليهم')).toBeTruthy();
     expect(screen.getByText('90 د.ت')).toBeTruthy();
-    expect(screen.getByText('11 يوما مدفوعا بالمهمة، خارج هذا المبلغ.')).toBeTruthy();
+    expect(screen.getByText('11 نهار تخلّصو بالمهمة، برّا المبلغ هذا.')).toBeTruthy();
     expect(screen.getByText('حاضر')).toBeTruthy();
-    expect(screen.getByLabelText('1 ديسمبر 2026: حاضر، لم يُصادق عليه بعد')).toBeTruthy();
-    expect(screen.getByLabelText('الشهر السابق، نوفمبر 2026')).toBeTruthy();
+    expect(screen.getByLabelText('1 ديسمبر 2026: حاضر، مازال ما تصادقش عليه')).toBeTruthy();
+    expect(screen.getByLabelText('الشهر اللي فات، نوفمبر 2026')).toBeTruthy();
     // Not a word of French left.
     expect(screen.queryByText(/jour|présence|Présent|Avant|Après/)).toBeNull();
   });
