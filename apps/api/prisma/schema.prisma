@@ -2461,6 +2461,8 @@ model DaoImport {
   lot            String?
   /// What `daoProposalOf` kept: never the AI's answer as it came.
   proposal       Json?
+  /// Its lines, counted when it is kept: the list shows them without loading it.
+  itemCount      Int?      @map("item_count")
   promptVersion  Int?      @map("prompt_version")
   models         String[]  @default([])
   costMicroUsd   BigInt    @default(0) @map("cost_micro_usd")

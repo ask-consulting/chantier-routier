@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto';
+import multipart from '@fastify/multipart';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { CqrsModule } from '@nestjs/cqrs';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
+import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { GetDaoImportHandler, ListDaoImportsHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
+import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
+import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
+import { DaoImportController } from '../../src/app/dao/presentation/dao-import.controller';
+import { BLOB_STORE, FILE_STORE, type BlobStore } from '../../src/app/files/domain/file.ports';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { harness } from './harness';
+
+const SECRET = 'test-only-secret-for-the-dao-imports-spec-7c1e';
+const ISSUER = 'chantia-identity';
+
+/** A multipart body of PDFs made up: no real tender. */
+function pdfs(names: string[]) {
+  const boundary = '----chantia-dao';
+  const chunks = names.flatMap((name) => [
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${name}"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.7 made up\r\n`),
+  ]);
+  return { payload: Buffer.concat([...chunks, Buffer.from(`--${boundary}--\r\n`)]), headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+}
+
+/**
+ * The drafts of a tender file (docs/29, PR 2) through HTTP, with the real
+ * guards, the tenant filter and Postgres: a draft stays its company's, and
+ * its author's for whoever cannot see them all.
+ */
+describe('the drafts of a tender file, kept apart by company, through HTTP', () => {
+  const h = harness();
+  let app: NestFastifyApplication;
+  const jwt = new JwtService();
+  const blobs = new Map<string, number>();
+  const store: BlobStore = {
+    available: true,
+    put: async (key, bytes) => void blobs.set(key, bytes.length),
+    delete: async (key) => void blobs.delete(key),
+    signedUrl: async () => '',
+    get: async () => null,
+  };
+
+  beforeAll(async () => {
+    @Module({
+      imports: [
+        CqrsModule,
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER }, storage: { quotaBytes: 1024 * 1024 * 1024 } })],
+        }),
+        JwtModule.register({}),
+      ],
+      controllers: [DaoImportController],
+      providers: [
+        { provide: TenantContext, useValue: h.tenant },
+        { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
+        { provide: DAO_IMPORT_PORT, useValue: new DaoImportRepository(h.prisma) },
+        { provide: BLOB_STORE, useValue: store },
+        { provide: FILE_STORE, useValue: { usedBytes: async () => 0 } },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
+        { provide: APP_FILTER, useClass: DomainExceptionFilter },
+        UploadDaoImportHandler,
+        ListDaoImportsHandler,
+        GetDaoImportHandler,
+      ],
+    })
+    class HttpModule implements NestModule {
+      configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(TenantContextMiddleware).forRoutes('*');
+      }
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    await app.register(multipart as never);
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await h.base.$disconnect();
+  });
+
+  const token = (organizationId: string, userId: string, role: UserRole) =>
+    jwt.signAsync({ sub: userId, org: organizationId, role, email: `${userId}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+
+  /** A company: its administrator, and a manager of the schedule on one worksite only. */
+  async function aCompany() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const worksite = await h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+    const profile = await h.base.accessProfile.create({
+      data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE, Permission.CONTRACT_MANAGE] },
+    });
+    const oneSite = accounts[1]!.id;
+    await h.base.userAccess.deleteMany({ where: { userId: oneSite } });
+    await h.base.userAccess.create({ data: { organizationId, userId: oneSite, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: worksite.id }] } } });
+    // The schedule on every worksite, without budget:read: every draft, none of its amounts.
+    const noBudget = accounts[2]!.id;
+    const everywhere = await h.base.accessProfile.create({
+      data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE] },
+    });
+    await h.base.userAccess.deleteMany({ where: { userId: noBudget } });
+    await h.base.userAccess.create({ data: { organizationId, userId: noBudget, profileId: everywhere.id, allWorksites: true } });
+    h.access.changed();
+    return {
+      organizationId,
+      admin: await token(organizationId, accounts[0]!.id, UserRole.ADMIN),
+      oneSite: await token(organizationId, oneSite, UserRole.WORKER),
+      noBudget: await token(organizationId, noBudget, UserRole.WORKER),
+    };
+  }
+
+  const call = (bearer: string, method: 'GET' | 'POST', url: string, body?: ReturnType<typeof pdfs>) =>
+    app.inject({ method, url, ...(body ?? {}), headers: { ...(body?.headers ?? {}), authorization: `Bearer ${bearer}` } });
+
+  it('keeps a draft in its company, its bytes under that company’s keys', async () => {
+    const a = await aCompany();
+    const sent = await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf', 'ccap.pdf']));
+    expect(sent.statusCode).toBe(201);
+    const draft = sent.json() as IDaoImport;
+    expect(draft).toMatchObject({ status: 'reading', proposal: null });
+    const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: draft.id }, include: { files: true } });
+    expect(row.organizationId).toBe(a.organizationId);
+    expect(row.files.map(({ organizationId, storageKey }) => ({ organizationId, storageKey }))).toEqual(
+      draft.files.map((file) => ({ organizationId: a.organizationId, storageKey: `${a.organizationId}/${draft.id}/${file.id}` })),
+    );
+    expect(row.files.every(({ storageKey }) => blobs.has(storageKey))).toBe(true);
+  });
+
+  it('answers 404 to another company on the draft, and lists none of it', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    expect((await call(b.admin, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(404);
+    const listed = (await call(b.admin, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
+    expect(listed.map(({ id }) => id)).not.toContain(draft.id);
+    expect((await call(a.admin, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(200);
+  });
+
+  it('refuses a manager of one worksite the upload, shows them none of the others’ drafts — a 404, never a 403', async () => {
+    const a = await aCompany();
+    const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    expect((await call(a.oneSite, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(403);
+    const listed = await call(a.oneSite, 'GET', '/dao-imports');
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual([]);
+    expect((await call(a.oneSite, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(404);
+  });
+
+  it('shows a ready draft’s amounts under budget:read on every worksite only — never in the list', async () => {
+    const a = await aCompany();
+    const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    const proposal = {
+      lots: [],
+      facts: {},
+      amountExclTax: { value: 79_767_500, source: null },
+      sections: [],
+      items: [{ section: null, number: '1', label: 'Déblai', unit: 'm³', contractQuantity: 2, unitPrice: 12_345, source: null }],
+      printedTotals: { exclTax: { value: 79_767_500, source: null }, vat: null, inclTax: null },
+    };
+    await h.base.daoImport.update({ where: { id: draft.id }, data: { status: 'ready', proposal, itemCount: 1 } });
+
+    expect(((await call(a.admin, 'GET', `/dao-imports/${draft.id}`)).json() as IDaoImport).proposal).toEqual(proposal);
+    const hidden = await call(a.noBudget, 'GET', `/dao-imports/${draft.id}`);
+    expect(hidden.statusCode).toBe(200);
+    const seen = (hidden.json() as IDaoImport).proposal!;
+    expect(seen).not.toHaveProperty('amountExclTax');
+    expect(seen).not.toHaveProperty('printedTotals');
+    expect(seen.items[0]).not.toHaveProperty('unitPrice');
+    expect(hidden.body).not.toContain('12345');
+    expect(hidden.body).not.toContain('79767500');
+
+    const listed = (await call(a.noBudget, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
+    expect(listed.find(({ id }) => id === draft.id)).toMatchObject({ status: 'ready', itemCount: 1 });
+    expect(listed[0]).not.toHaveProperty('proposal');
+  });
+});

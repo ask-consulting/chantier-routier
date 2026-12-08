@@ -17,7 +17,9 @@ const FILES = {
 
 type Row = Prisma.DaoImportGetPayload<{ include: { files: typeof FILES } }>;
 
-function toRecord(row: Row): DaoImportRecord {
+function toRecord(row: Row): DaoImportRecord;
+function toRecord(row: Omit<Row, 'proposal'>): Omit<DaoImportRecord, 'proposal'>;
+function toRecord(row: Omit<Row, 'proposal'> & { proposal?: Row['proposal'] }): Omit<DaoImportRecord, 'proposal'> & { proposal?: unknown } {
   return {
     id: row.id,
     createdById: row.createdById,
@@ -26,7 +28,8 @@ function toRecord(row: Row): DaoImportRecord {
     failure: row.failure as DaoImportFailure | null,
     attempts: row.attempts,
     lot: row.lot,
-    proposal: row.proposal,
+    ...('proposal' in row ? { proposal: row.proposal } : {}),
+    itemCount: row.itemCount,
     worksiteId: row.worksiteId,
     validatedAt: row.validatedAt,
     createdAt: row.createdAt,
@@ -62,14 +65,15 @@ export class DaoImportRepository implements DaoImportPort {
     return toRecord(row);
   }
 
-  async list(createdById: string | null): Promise<DaoImportRecord[]> {
+  async list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]> {
     const rows = await this.prisma.daoImport.findMany({
+      omit: { proposal: true },
       where: createdById === null ? {} : { createdById },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: LIST_MAX,
       include: { files: FILES },
     });
-    return rows.map(toRecord);
+    return rows.map((row) => toRecord(row));
   }
 
   async find(id: string, createdById: string | null): Promise<DaoImportRecord | null> {

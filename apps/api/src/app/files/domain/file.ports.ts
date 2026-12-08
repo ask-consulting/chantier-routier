@@ -104,4 +104,6 @@ export interface FileStore {
    * and none did, past their grace — row and bytes. The number removed.
    */
   purgeUnclaimed(): Promise<number>;
+  /** What the caller's company keeps in files, in bytes: another module's own count adds to it against the quota. */
+  usedBytes(): Promise<number>;
 }

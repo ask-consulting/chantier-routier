@@ -28,6 +28,7 @@ import { JournalModule } from './journal/journal.module';
 import { ControlChecksModule } from './control-checks/control-checks.module';
 import { ProgressModule } from './progress/progress.module';
 import { ContractModule } from './contract/contract.module';
+import { DaoModule } from './dao/dao.module';
 import { MeasurementModule } from './measurement/measurement.module';
 import { EquipmentModule } from './equipment/equipment.module';
 import { MaterialModule } from './material/material.module';
@@ -79,6 +80,7 @@ const ENV = process.env.NODE_ENV;
     ControlChecksModule,
     ProgressModule,
     ContractModule,
+    DaoModule,
     MeasurementModule,
     EquipmentModule,
     MaterialModule,
