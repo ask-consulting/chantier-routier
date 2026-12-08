@@ -44,3 +44,6 @@ coverage/
 
 # Files sent in development (FILE_STORAGE_DRIVER=local)
 .storage/
+
+# Dossier local de travail (essais, fichiers de test) : jamais versionné
+/var/
