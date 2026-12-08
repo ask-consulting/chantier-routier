@@ -110,6 +110,17 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 
+/**
+ * How many quantities of a task wait on the phone, refused ones left out —
+ * those are said in « En attente » (docs/27): the planning says « en attente »
+ * beside the last value the API gave, and works out nothing. 0 outside the
+ * provider, as in a screen tested alone.
+ */
+export function useQuantitiesWaiting(): (taskId: string) => number {
+  const entries = useContext(QueueContext)?.entries;
+  return useCallback((taskId: string) => (entries ?? []).filter((entry) => entry.taskId === taskId && entry.refused === undefined).length, [entries]);
+}
+
 export function useQuantityQueue(): QueueValue {
   const value = useContext(QueueContext);
   if (!value) {

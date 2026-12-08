@@ -40,6 +40,7 @@ export const ar = {
     toDo: 'باقية',
     requalify: 'لازمها تتعاود: {value} % تكتبت قبل',
     measured: 'تعمل {figures}',
+    waiting: { zero: 'حتى كمية ما تستنّى', one: 'كمية تستنّى', two: 'كميتين يستنّاو', few: '{count} كميات يستنّاو', many: '{count} كمية يستنّاو', other: '{count} كمية يستنّاو' },
     head: 'التقدّم {progress} % — المبرمج {planned} % اليوم',
     lateBy: { zero: 'حتى تأخير', one: 'متأخّر نهار', two: 'متأخّر يومين', few: 'متأخّر {count} أيام', many: 'متأخّر {count} نهار', other: 'متأخّر {count} نهار' },
     late: 'متأخّر',

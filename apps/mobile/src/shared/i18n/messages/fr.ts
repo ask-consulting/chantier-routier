@@ -61,6 +61,7 @@ export const fr = {
     toDo: 'À faire',
     requalify: 'À requalifier : {value} % saisi avant',
     measured: 'Réalisé {figures}',
+    waiting: { one: 'en attente', other: '{count} en attente' },
   },
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
