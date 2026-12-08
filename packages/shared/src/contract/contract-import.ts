@@ -18,6 +18,8 @@ export const CONTRACT_IMPORT_LIMITS = {
   columns: 20,
   /** Characters in one cell. */
   cellChars: 500,
+  /** Chapters one import names (docs/28): past this, `tooManySections` — the file is refused from its preview. */
+  sections: 200,
 } as const;
 
 export type ContractImportColumn = 'number' | 'label' | 'unit' | 'contractQuantity' | 'unitPrice';

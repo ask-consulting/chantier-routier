@@ -15,6 +15,7 @@ import {
 import { shareWithoutPrices } from '../../src/app/contract/application/contract.handlers';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
 import { planContractImport, SECTION_LABEL_MAX } from '../../src/app/contract/domain/contract-import';
+import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from '../../src/app/contract/presentation/contract-import.controller';
@@ -147,6 +148,34 @@ describe('the contract schedule, on a real database', () => {
     ]);
     // Without budget:read, the prices go and the chapter stays.
     expect(shareWithoutPrices(shares[0]!)).toMatchObject({ section: { id: roads.id } });
+  });
+
+  it('places an import’s chapters among many on the worksite in a reasonable time, each label simplified once', async () => {
+    const mine = await aSchedule();
+    // A worksite already holding 1 000 chapters with no number, their labels long and accented.
+    const long = (index: number) => `${'Échafaudage réglementé '.repeat(21)}${index}`.slice(0, 500);
+    await h.base.contractSection.createMany({
+      data: Array.from({ length: 1_000 }, (_, index) => ({ organizationId: mine.organizationId, worksiteId: mine.worksite.id, number: null, label: long(index), position: index + 1 })),
+    });
+    const sections = Array.from({ length: CONTRACT_IMPORT_LIMITS.sections }, (_, index) => ({ key: `row:${index}`, number: null, label: long(5_000 + index), row: index }));
+    const lines = sections.map((section, index) => ({ row: index, number: `30.${index}`, label: 'Grave', unit: 'm3', contractQuantity: 1, sectionKey: section.key }));
+
+    const started = performance.now();
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, lines, sections))).toEqual({ created: 200, sections: 200 });
+    // The same labels again: all found, none created.
+    const again = lines.map((line) => ({ ...line, number: `31.${line.row}` }));
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, again, sections))).toEqual({ created: 200, sections: 0 });
+    // A few hundred milliseconds here; label by label against every chapter, past ten seconds.
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('answers 404 to an import on a worksite that is not there, and writes nothing', async () => {
+    const mine = await aSchedule();
+    const missing = randomUUID();
+    await expect(
+      mine.as(() => repository.createItems(mine.organizationId, missing, [{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1, sectionKey: 'A' }], [{ key: 'A', number: 'A', label: 'A', row: null }])),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(await h.base.contractSection.count({ where: { worksiteId: missing } })).toBe(0);
   });
 
   it('imports a chapter whose title is longer than the table holds: cut, and written — never a failed import', async () => {

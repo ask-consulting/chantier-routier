@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { ContractImportFileException } from './contract-import.exceptions';
 import { ContractImportOptionException } from './contract-import.exceptions';
 import {
@@ -363,6 +364,32 @@ describe('planContractImport — chapters from heading rows and a « Chapitre »
     expect(labelsOf(named(at))).toEqual([at]);
     expect(labelsOf(named(past))).toEqual([cut]);
     expect([...cut]).toHaveLength(SECTION_LABEL_MAX);
+  });
+
+  it('refuses, from its preview, a file naming more chapters than one import writes', () => {
+    const headed = (count: number) =>
+      rows(H, ...Array.from({ length: count }, (_, index) => [[null, `Chapitre ${index}`], [`${index}.1`, 'Grave', 'm3', 1]]).flat());
+    expect(planContractImport(headed(CONTRACT_IMPORT_LIMITS.sections), new Set(), false).sections).toHaveLength(CONTRACT_IMPORT_LIMITS.sections);
+    expect(() => planContractImport(headed(CONTRACT_IMPORT_LIMITS.sections + 1), new Set(), false)).toThrow(
+      expect.objectContaining({ problem: 'tooManySections' }),
+    );
+  });
+
+  it('keeps a long number folded into the label to what the table holds', () => {
+    const plan = planContractImport(rows(H, ['X'.repeat(31), 'é'.repeat(495)], ['1', 'Grave', 'm3', 1]), new Set(), false);
+    expect([...plan.sections![0]!.label].length).toBeLessThanOrEqual(SECTION_LABEL_MAX);
+    expect(plan.sections![0]).toMatchObject({ number: null });
+  });
+
+  it('makes no chapter of a cell in error: the row is a line, its problem said', () => {
+    const plan = planContractImport(
+      rows(H, [null, { text: '#REF!', kind: 'error' }], ['1.1', 'Grave', 'm3', 10]),
+      new Set(),
+      false,
+    );
+    expect(plan.sections).toEqual([]);
+    expect([...new Set(plan.problems.map(({ row }) => row))]).toEqual([2]);
+    expect(plan.lines.map(({ number }) => number)).toEqual(['1.1']);
   });
 
   it('keeps a chapter number to what the table holds: a longer one is part of the label', () => {

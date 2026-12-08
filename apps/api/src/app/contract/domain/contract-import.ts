@@ -170,6 +170,10 @@ export function planContractImport(
   if (lines.length === 0 && problems.length === 0) {
     throw new ContractImportFileException('empty');
   }
+  // Read from its preview: a sheet of headings is not a schedule, and each chapter is written once.
+  if (sections.list().length > CONTRACT_IMPORT_LIMITS.sections) {
+    throw new ContractImportFileException('tooManySections');
+  }
   return {
     lines,
     problems,
@@ -239,6 +243,10 @@ function headingOf(row: ImportRow, cellOf: (column: ContractImportColumn) => Imp
     return Boolean(cell && (cell.text.trim() !== '' || cell.formulaWithoutValue));
   };
   if (filled('unit') || filled('contractQuantity') || filled('unitPrice')) {
+    return null;
+  }
+  // A cell in error (« #REF! ») names nothing: the row is read as a line, and its problem said.
+  if (cellOf('number')?.kind === 'error' || cellOf('label')?.kind === 'error') {
     return null;
   }
   const text = (column: ContractImportColumn) => cleanImportedText(cellOf(column)?.text ?? '').text;

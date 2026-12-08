@@ -354,7 +354,10 @@ export class ContractRepository implements ContractPort {
       // Not shared, as other writes take it: two imports at once would both
       // create chapter « A » — the second waits, then finds it.
       const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
-      if (site?.status === WorksiteStatus.COMPLETED) {
+      if (!site) {
+        throw new ResourceNotFoundException('Worksite', worksiteId);
+      }
+      if (site.status === WorksiteStatus.COMPLETED) {
         throw new ScheduleClosedException('file');
       }
       const sectionIds = await this.placeSections(tx, organizationId, worksiteId, sections);
@@ -410,24 +413,31 @@ export class ContractRepository implements ContractPort {
       where: { worksiteId },
       select: { id: true, number: true, label: true, position: true },
     });
+    // Each label simplified once: a chapter is found by its number, or, unnumbered, by its label.
+    const byNumber = new Map<string, string>();
+    const byLabel = new Map<string, string>();
+    const keep = (kept: { id: string; number: string | null; label: string }) => {
+      if (kept.number !== null) {
+        byNumber.set(kept.number, kept.id);
+      } else if (!byLabel.has(plainHeader(kept.label))) {
+        byLabel.set(plainHeader(kept.label), kept.id);
+      }
+    };
+    existing.forEach(keep);
     let position = Math.max(0, ...existing.map((section) => section.position));
     let created = 0;
     for (const section of sections) {
-      const same = existing.find((kept) =>
-        section.number !== null
-          ? kept.number === section.number
-          : kept.number === null && plainHeader(kept.label) === plainHeader(section.label),
-      );
+      const same = section.number !== null ? byNumber.get(section.number) : byLabel.get(plainHeader(section.label));
       if (same) {
-        ids.set(section.key, same.id);
+        ids.set(section.key, same);
         continue;
       }
       position += 1;
       const made = await tx.contractSection.create({
         data: { organizationId, worksiteId, number: section.number, label: section.label, position },
-        select: { id: true, number: true, label: true, position: true },
+        select: { id: true, number: true, label: true },
       });
-      existing.push(made);
+      keep(made);
       ids.set(section.key, made.id);
       created += 1;
     }
