@@ -600,7 +600,8 @@ export class ContractRepository implements ContractPort {
   ): Promise<ITaskContractItem[]> {
     try {
       await this.prisma.$transaction(async (tx) => {
-        const task = await tx.worksiteTask.findFirst({ where: { id: taskId }, select: { worksiteId: true } });
+        // Only to find its worksite, whose lock comes first: the task is read again under its own.
+        const task = await tx.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { worksiteId: true } });
         if (!task) {
           throw new ResourceNotFoundException('WorksiteTask', taskId);
         }
@@ -612,6 +613,10 @@ export class ContractRepository implements ContractPort {
         // The task first: two lists written at once run one after the other,
         // rather than each holding what the other waits for.
         await lockTask(tx, organizationId, taskId);
+        // A line deleted while this waited is gone: a 404, never a write failing on it.
+        if ((await tx.worksiteTask.count({ where: { id: taskId, worksite: { deletedAt: null } } })) === 0) {
+          throw new ResourceNotFoundException('WorksiteTask', taskId);
+        }
         // Read under the task's lock: a quantity of its own is never mixed with items (docs/27).
         if ((await tx.taskContractItem.count({ where: { taskId, contractItem: { origin: 'task' } } })) > 0) {
           throw new TaskHasOwnMeasureException();

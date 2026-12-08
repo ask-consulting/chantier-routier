@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PLAN_EDIT_ERRORS } from '@chantia/shared';
 import {
   ContractItemNumberTakenException,
@@ -41,7 +42,8 @@ const tx = {
   contractItem: { updateMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
   quantityEntry: { create: vi.fn(), groupBy: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn(), count: vi.fn() },
   quantityCorrection: { create: vi.fn() },
-  worksiteTask: { updateMany: vi.fn(), findFirst: vi.fn() },
+  // The task, read again under its lock: there unless a test says otherwise.
+  worksiteTask: { updateMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(async () => 1) },
   // The box's latest event: none unless a test says so.
   taskCompletion: { findFirst: vi.fn(async (): Promise<{ kind: string } | null> => null) },
   $queryRaw: vi.fn(),
@@ -383,6 +385,13 @@ describe('ContractRepository', () => {
     await expect(repository.findTask('t')).resolves.toEqual({ worksiteId: 'ws-1', isLeaf: true });
     await expect(repository.findTask('p')).resolves.toEqual({ worksiteId: 'ws-1', isLeaf: false });
     await expect(repository.findTask('x')).resolves.toBeNull();
+  });
+
+  it('answers 404 to a list for a line deleted while it waited for the line’s lock — never a failed write', async () => {
+    tx.worksiteTask.count.mockResolvedValueOnce(0);
+    await expect(repository.replaceShares('org-1', 't-1', [{ contractItemId: 'ci-1', plannedQuantity: 600 }])).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(tx.worksiteTask.count).toHaveBeenCalledWith({ where: { id: 't-1', worksite: { deletedAt: null } } });
+    expect(tx.taskContractItem.upsert).not.toHaveBeenCalled();
   });
 
   it('refuses items for a task marked done, read under its lock — an empty list still goes', async () => {
