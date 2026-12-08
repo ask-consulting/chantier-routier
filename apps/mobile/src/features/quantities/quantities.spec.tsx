@@ -49,6 +49,8 @@ const share = (id: string, more: Partial<ITaskContractItem> = {}): ITaskContract
   plannedPkEndM: 1650,
   dailyRate: null,
   done: 40,
+  section: null,
+  ownMeasure: false,
   ...more,
 });
 const entry = (more: Partial<IQuantityEntry> = {}): IQuantityEntry => ({
