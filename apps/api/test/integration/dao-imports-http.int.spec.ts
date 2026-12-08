@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
 import { GetDaoImportHandler, ListDaoImportsHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
@@ -77,6 +78,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         UploadDaoImportHandler,
+        DaoUploadGate,
         ListDaoImportsHandler,
         GetDaoImportHandler,
       ],

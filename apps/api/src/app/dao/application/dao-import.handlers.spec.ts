@@ -4,6 +4,7 @@ import { StorageQuotaExceededException } from '../../files/domain/file.exception
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { DaoUploadGate } from './dao-upload.gate';
 import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
@@ -26,7 +27,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -68,7 +69,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
   };
   const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
-  const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never);
+  const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
   return { handler, blobs, deleted, created, drafts };
 }
 
@@ -170,5 +171,57 @@ describe('reading the drafts (docs/29)', () => {
   it('answers 404 on a draft out of reach', async () => {
     const drafts = { find: async () => null } as unknown as DaoImportPort;
     await expect(new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
+  });
+});
+
+describe('one upload at a time per company, two in all', () => {
+  /** An upload that waits on its files until let go. */
+  function held() {
+    let go!: () => void;
+    const until = new Promise<void>((resolve) => (go = resolve));
+    async function* files(): AsyncGenerator<ArrivingFile> {
+      await until;
+      yield { name: 'a.pdf', bytes: pdf() };
+    }
+    return { files: files(), go };
+  }
+  const of = (organizationId: string) => ({ ...ADMIN, organizationId });
+
+  it('tells a second upload of the company to come back, 429, without reading its body, then lets it in', async () => {
+    const gate = new DaoUploadGate();
+    const { handler, blobs } = setUp({ gate });
+    const first = held();
+    const under = handler.execute(new UploadDaoImportCommand(ADMIN, first.files));
+    let read = false;
+    async function* second(): AsyncGenerator<ArrivingFile> {
+      read = true;
+      yield { name: 'b.pdf', bytes: pdf() };
+    }
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, second()))).rejects.toMatchObject({
+      status: 429,
+      response: { errors: [{ field: 'files', code: 'daoImport.errors.busy' }] },
+    });
+    expect(read).toBe(false);
+    first.go();
+    await under;
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, second()))).resolves.toMatchObject({ status: 'reading' });
+    expect(blobs.size).toBe(2);
+  });
+
+  it('turns a third company away while two upload, and frees the place of one that failed', async () => {
+    const gate = new DaoUploadGate();
+    const { handler } = setUp({ gate });
+    const [a, b] = [held(), held()];
+    const underA = handler.execute(new UploadDaoImportCommand(of('org-a'), a.files));
+    const underB = handler.execute(new UploadDaoImportCommand(of('org-b'), b.files));
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), arriving([{ name: 'c.pdf', bytes: pdf() }])))).rejects.toMatchObject({ status: 429 });
+    async function* broken(): AsyncGenerator<ArrivingFile> {
+      yield { name: 'x.html', bytes: Buffer.from('<html>') };
+    }
+    a.go();
+    b.go();
+    await Promise.all([underA, underB]);
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), broken()))).rejects.toBeInstanceOf(DaoImportFileException);
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), arriving([{ name: 'c.pdf', bytes: pdf() }])))).resolves.toMatchObject({ status: 'reading' });
   });
 });

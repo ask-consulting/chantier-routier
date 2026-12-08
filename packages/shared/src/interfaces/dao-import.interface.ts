@@ -50,6 +50,7 @@ export const DAO_IMPORT_ERRORS = {
   noFile: 'daoImport.errors.noFile',
   fileType: 'daoImport.errors.fileType',
   tooManyFiles: 'daoImport.errors.tooManyFiles',
+  busy: 'daoImport.errors.busy', // 429: another upload of the company, or two in all, under way
   tooLarge: 'daoImport.errors.tooLarge',
   /** 409 on `…/read`: only a failed draft is read again. */
   notFailed: 'daoImport.errors.notFailed',

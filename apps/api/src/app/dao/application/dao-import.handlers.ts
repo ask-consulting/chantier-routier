@@ -20,6 +20,7 @@ import { StorageQuotaExceededException, StorageUnavailableException } from '../.
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { DaoUploadGate } from './dao-upload.gate';
 
 export interface DaoCaller {
   id: string;
@@ -119,6 +120,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     @Inject(BLOB_STORE) private readonly blobs: BlobStore,
     @Inject(FILE_STORE) private readonly fileStore: FileStore,
     config: ConfigService,
+    private readonly gate: DaoUploadGate,
   ) {
     this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
   }
@@ -130,6 +132,11 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     if (!this.blobs.available) {
       throw new StorageUnavailableException();
     }
+    // Past the rights, before a byte of the body is read.
+    return this.gate.alone(caller.organizationId, () => this.keep(caller, files));
+  }
+
+  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
     try {
