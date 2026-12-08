@@ -32,7 +32,7 @@ class ProposalTaskDto {
 }
 
 class ProposalPhaseDto {
-  @ApiProperty({ description: '`family:*` from the proposal, `new:*` for a phase added' })
+  @ApiProperty({ description: '`family:*` or `section:<chapter id>` from the proposal, `new:*` for a phase added. A key only names and groups: nothing is written from it' })
   @IsString()
   @MaxLength(PHASE_KEY_MAX)
   // Only the keys the contract knows: none comes back raw in an error.
