@@ -683,6 +683,59 @@
       "chart": "Frise du planning",
       "resize": "Largeur de l’arbre",
       "today": "Aujourd’hui"
+    },
+    "proposal": {
+      "open": "Proposer depuis le bordereau",
+      "openHint": "Une phase par famille d'articles, une tâche par article : à revoir avant de créer.",
+      "hint": "Renommez, déplacez ou retirez des lignes. Rien n'est créé avant « Créer le planning ».",
+      "loadError": "La proposition n'a pas pu être chargée.",
+      "emptyTitle": "Rien à proposer",
+      "emptyDescription": "Le bordereau de ce chantier n'a aucun article avec une quantité.",
+      "back": "Retour",
+      "contractChanged": "Le bordereau a changé pendant que vous travailliez : voici une nouvelle proposition.",
+      "families": {
+        "roadway": "Chaussée",
+        "sidewalks": "Trottoirs",
+        "drainage": "Assainissement",
+        "signage": "Signalisation",
+        "other": "Travaux"
+      },
+      "phaseLabel": "Phase",
+      "taskLabel": "Article {number}",
+      "taskPhase": "Dans la phase",
+      "unnamed": "Sans nom",
+      "newPhase": "Nouvelle phase",
+      "phaseUp": "Monter la phase {label}",
+      "phaseDown": "Descendre la phase {label}",
+      "taskUp": "Monter {label}",
+      "taskDown": "Descendre {label}",
+      "removePhase": "Retirer la phase",
+      "removeTask": "Retirer",
+      "emptyPhase": "Aucune tâche : cette phase ne sera pas créée.",
+      "addPhase": "Ajouter une phase",
+      "removedTitle": "Articles retirés",
+      "restoreTask": "Remettre",
+      "skippedTitle": "Articles sans tâche",
+      "skipped": {
+        "zeroQuantity": "quantité nulle"
+      },
+      "create": "Créer le planning",
+      "cancel": "Annuler",
+      "emptyNotCreated": "Les phases vides ne sont pas créées.",
+      "errors": {
+        "labelEmpty": "Le nom est obligatoire.",
+        "labelTooLong": "{max} caractères au plus.",
+        "tooManyLines": "Trop de lignes : {phases} phases et {tasks} tâches au plus.",
+        "failed": "La création a échoué. Réessayez.",
+        "lineRefused": "Une ligne a été refusée : corrigez-la puis réessayez.",
+        "contractChanged": "Le bordereau a changé.",
+        "planExists": "Ce chantier a déjà un planning.",
+        "emptyContract": "Le bordereau n'a aucun article avec une quantité.",
+        "unknownItem": "Cet article n'est plus dans le bordereau.",
+        "duplicateItem": "Cet article est dans deux tâches.",
+        "labelInvalid": "Ce nom contient des caractères non acceptés.",
+        "duplicateKey": "Cette ligne est en double."
+      }
     }
   },
   "myWorksites": {

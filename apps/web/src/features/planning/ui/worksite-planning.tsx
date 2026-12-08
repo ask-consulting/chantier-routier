@@ -19,6 +19,8 @@ import { GanttChart } from './gantt-chart';
 import { PlanningBoard } from './planning-board';
 import { PLANNING_V2_READY } from '../model/timeline';
 import { PlanEditor } from './plan-editor';
+import { PlanProposal } from './plan-proposal';
+import { PLAN_PROPOSAL_READY } from '../model/proposal';
 
 const TEMPLATE = 'template:';
 const OWN_PLAN = 'plan:';
@@ -46,7 +48,16 @@ function errorKey(error: unknown): string {
   return 'errorUnknown';
 }
 
-function StartPlan({ worksiteId, onFromScratch }: { worksiteId: string; onFromScratch?: () => void }) {
+function StartPlan({
+  worksiteId,
+  onFromScratch,
+  onFromContract,
+}: {
+  worksiteId: string;
+  onFromScratch?: () => void;
+  /** Proposed from the schedule (docs/28): nothing written before the person validates it. */
+  onFromContract?: () => void;
+}) {
   const t = useTranslations('planning');
   const locale = useLocale() as Locale;
   const { templates, organizationPlans } = usePlanSources(true);
@@ -77,6 +88,15 @@ function StartPlan({ worksiteId, onFromScratch }: { worksiteId: string; onFromSc
 
   return (
     <div className="flex max-w-xl flex-col gap-3">
+      {onFromContract && (
+        // First: the worksite's own schedule says what its planning holds; a template is the other way in.
+        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+          <Button variant="primary" onClick={onFromContract}>
+            {t('proposal.open')}
+          </Button>
+          <span className="text-sm text-fg-muted">{t('proposal.openHint')}</span>
+        </div>
+      )}
       <p className="text-sm text-fg-muted">{t('startHint')}</p>
       <Select
         label={t('planLabel')}
@@ -188,7 +208,7 @@ export function WorksitePlanning({
   const canEdit = PLAN_EDIT_READY && canManage && !completed;
   // Started, restarted or dated: none of it on a completed worksite either.
   const canChange = canManage && !completed;
-  const [editMode, setEditMode] = useState<'off' | 'on' | 'fromScratch'>('off');
+  const [editMode, setEditMode] = useState<'off' | 'on' | 'fromScratch' | 'proposal'>('off');
   const [completedMeanwhile, setCompletedMeanwhile] = useState(false);
   const endOnCompleted = () => {
     setEditing(null);
@@ -204,7 +224,11 @@ export function WorksitePlanning({
     return <Alert tone="danger">{t('loadError')}</Alert>;
   }
   const tasks = plan.data?.tasks ?? [];
-  if (canEdit && editMode !== 'off') {
+  if (canChange && editMode === 'proposal') {
+    // Leaves on « Créer », on cancel, or when someone else started a planning meanwhile: the planning read again shows it.
+    return <PlanProposal worksiteId={worksiteId} onDone={() => setEditMode('off')} onCompleted={endOnCompleted} />;
+  }
+  if (canEdit && (editMode === 'on' || editMode === 'fromScratch')) {
     return (
       <>
         <PlanEditor
@@ -226,7 +250,11 @@ export function WorksitePlanning({
     }
     return canChange ? (
       // Clicking « Partir de zéro » sends nothing: the first phase added starts the planning.
-      <StartPlan worksiteId={worksiteId} onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined} />
+      <StartPlan
+        worksiteId={worksiteId}
+        onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined}
+        onFromContract={PLAN_PROPOSAL_READY ? () => setEditMode('proposal') : undefined}
+      />
     ) : (
       <p className="text-sm text-fg-muted">{t('empty')}</p>
     );

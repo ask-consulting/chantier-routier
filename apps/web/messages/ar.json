@@ -683,6 +683,59 @@
       "chart": "خط الوقت متاع البرنامج",
       "resize": "عرض الشجرة",
       "today": "اليوم"
+    },
+    "proposal": {
+      "open": "اقترح من جدول الأسعار",
+      "openHint": "مرحلة لكل عائلة فصول، ومهمة لكل فصل: راجعها قبل ما تخلقها.",
+      "hint": "بدّل الأسامي، حرّك ولّا نحّي سطور. حتى شي ما يتخلق قبل «اخلق التخطيط».",
+      "loadError": "ما نجمناش نحمّلو الاقتراح.",
+      "emptyTitle": "ما فما شي باش نقترحوه",
+      "emptyDescription": "جدول الأسعار متاع الحضيرة هاذي ما فيه حتى فصل بكمية.",
+      "back": "ارجع",
+      "contractChanged": "جدول الأسعار تبدّل وانت تخدم: هاو اقتراح جديد.",
+      "families": {
+        "roadway": "الشوسي",
+        "sidewalks": "التروتوار",
+        "drainage": "التطهير",
+        "signage": "الإشارات",
+        "other": "أشغال"
+      },
+      "phaseLabel": "مرحلة",
+      "taskLabel": "الفصل {number}",
+      "taskPhase": "في المرحلة",
+      "unnamed": "بلا اسم",
+      "newPhase": "مرحلة جديدة",
+      "phaseUp": "طلّع المرحلة {label}",
+      "phaseDown": "هبّط المرحلة {label}",
+      "taskUp": "طلّع {label}",
+      "taskDown": "هبّط {label}",
+      "removePhase": "نحّي المرحلة",
+      "removeTask": "نحّي",
+      "emptyPhase": "حتى مهمة: المرحلة هاذي ما تتخلقش.",
+      "addPhase": "زيد مرحلة",
+      "removedTitle": "فصول منحّية",
+      "restoreTask": "رجّعها",
+      "skippedTitle": "فصول بلا مهمة",
+      "skipped": {
+        "zeroQuantity": "الكمية صفر"
+      },
+      "create": "اخلق التخطيط",
+      "cancel": "إلغاء",
+      "emptyNotCreated": "المراحل الفارغة ما تتخلقش.",
+      "errors": {
+        "labelEmpty": "الاسم لازم.",
+        "labelTooLong": "{max} حرف على الأكثر.",
+        "tooManyLines": "برشا سطور: {phases} مرحلة و{tasks} مهمة على الأكثر.",
+        "failed": "الخلق ما تعداش. عاود جرّب.",
+        "lineRefused": "سطر ترفض: صلّحو وعاود جرّب.",
+        "contractChanged": "جدول الأسعار تبدّل.",
+        "planExists": "الحضيرة هاذي عندها تخطيط من قبل.",
+        "emptyContract": "جدول الأسعار ما فيه حتى فصل بكمية.",
+        "unknownItem": "الفصل هذا ما عادش في جدول الأسعار.",
+        "duplicateItem": "الفصل هذا موجود في زوز مهام.",
+        "labelInvalid": "الاسم هذا فيه حروف موش مقبولة.",
+        "duplicateKey": "السطر هذا مكرّر."
+      }
     }
   },
   "myWorksites": {
