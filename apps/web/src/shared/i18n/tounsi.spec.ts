@@ -47,29 +47,10 @@ const WRITTEN: [RegExp, string][] = [
 const isLiterary = (text: string) => RAW.some(([pattern]) => pattern.test(text)) || WRITTEN.some(([pattern]) => pattern.test(plain(text)));
 
 /**
- * Still literary, to say in tounsi screen by screen: this list only shrinks.
- * A key said in tounsi is taken out of it; a new literary text is never added.
+ * Still literary, to say in tounsi screen by screen: emptied by lot 12, it
+ * stays empty — a new literary text is said in tounsi, never added here.
  */
-const NOT_YET = [
-  'access.deleteError',
-  'addSheet.soon',
-  'common.loading',
-  'companySwitcher.failed',
-  'contract.mayBeRecorded',
-  'feed.demoNotice',
-  'feed.writeComment',
-  'form.errors.afterEquipmentAvailable',
-  'form.errors.assignmentHistoryLocked',
-  'form.errors.endBeforeStart',
-  'form.errors.planHasExpenses',
-  'notifications.demoNotice',
-  'notifications.earlier',
-  'notifications.empty',
-  'publish.demoAfter',
-  'publish.error.empty',
-  'publish.offline',
-  'publish.published',
-];
+const NOT_YET: readonly string[] = [];
 
 type Tree = { [key: string]: string | Tree };
 const messagesOf = (tree: Tree, path = ''): [string, string][] =>
