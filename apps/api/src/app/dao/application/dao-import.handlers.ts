@@ -1,0 +1,201 @@
+import { randomUUID } from 'node:crypto';
+import { Inject } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import {
+  cleanImportedText,
+  CONTRACT_IMPORT_LIMITS,
+  DAO_IMPORT_LIMITS,
+  grantAllowsCompanyWide,
+  IAccessGrant,
+  IDaoImport,
+  IDaoImportSummary,
+  IDaoProposal,
+  Permission,
+  sniffFileType,
+} from '@chantia/shared';
+import { StorageConfig } from '@config/storage.config';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { StorageQuotaExceededException, StorageUnavailableException } from '../../files/domain/file.exceptions';
+import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
+import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
+import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { DaoUploadGate } from './dao-upload.gate';
+
+export interface DaoCaller {
+  id: string;
+  organizationId: string;
+  grant: IAccessGrant;
+}
+
+/** A file as it arrives: its name as sent, and its bytes — read one at a time. */
+export interface ArrivingFile {
+  name: string;
+  bytes: Buffer;
+}
+
+export class UploadDaoImportCommand {
+  /** `files`: read one at a time, so that a single file at most is in memory. */
+  constructor(
+    readonly caller: DaoCaller,
+    readonly files: AsyncIterable<ArrivingFile>,
+  ) {}
+}
+
+export class ListDaoImportsQuery {
+  constructor(readonly caller: DaoCaller) {}
+}
+
+export class GetDaoImportQuery {
+  constructor(
+    readonly caller: DaoCaller,
+    readonly id: string,
+  ) {}
+}
+
+/** Every draft with `contract:manage` on every worksite; else the caller's own only (provisional, docs/29). */
+const authorFilter = (caller: DaoCaller): string | null =>
+  grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) ? null : caller.id;
+
+/** A file's name as shown: its last segment, cleaned, bounded — « fichier » when nothing is left. */
+function shownName(name: string): string {
+  const text = cleanImportedText(name.split(/[\\/]/).pop() ?? '').text.slice(0, DAO_IMPORT_LIMITS.originalName).trim();
+  return text || 'fichier';
+}
+
+/** A PDF by its first bytes; an .xlsx by its zip and its name, as the import reads it. Nothing else. */
+function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string; maxBytes: number } {
+  const type = sniffFileType(file.bytes, file.name);
+  if (type === 'application/pdf') {
+    return { kind: 'pdf', contentType: type, maxBytes: DAO_IMPORT_LIMITS.pdfBytes };
+  }
+  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return { kind: 'xlsx', contentType: type, maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
+  }
+  throw new DaoImportFileException('fileType');
+}
+
+/** What `budget:read` hides: the amounts, absent — never a zero. */
+function withoutAmounts(proposal: IDaoProposal): IDaoProposal {
+  const { amountExclTax: _amount, printedTotals: _totals, ...rest } = proposal;
+  return { ...rest, items: rest.items.map(({ unitPrice: _price, ...item }) => item) };
+}
+
+function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary {
+  return {
+    id: record.id,
+    status: record.status,
+    failure: record.failure,
+    attempts: record.attempts,
+    files: record.files.map(({ id, kind, originalName, size, pages }) => ({ id, kind, originalName, size, pages })),
+    createdAt: record.createdAt.toISOString(),
+    createdBy: { id: record.createdById, name: record.createdByName },
+    lot: record.lot,
+    worksiteId: record.worksiteId,
+    validatedAt: record.validatedAt?.toISOString() ?? null,
+    itemCount: record.status === 'ready' ? record.itemCount : null,
+  };
+}
+
+function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
+  const { itemCount: _count, ...summary } = toSummary(record);
+  const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
+  return {
+    ...summary,
+    proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? withoutAmounts(proposal) : proposal,
+  };
+}
+
+/**
+ * Keeps a tender's files as a new draft, `reading` (docs/29, PR 2): nothing
+ * is read yet. Each file is checked by its content, its bytes kept as it
+ * arrives; the first refused takes back every byte kept before it.
+ */
+@CommandHandler(UploadDaoImportCommand)
+export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCommand> {
+  private readonly quotaBytes: number;
+
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+    @Inject(FILE_STORE) private readonly fileStore: FileStore,
+    config: ConfigService,
+    private readonly gate: DaoUploadGate,
+  ) {
+    this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
+  }
+
+  async execute({ caller, files }: UploadDaoImportCommand): Promise<IDaoImport> {
+    if (!(grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(caller.grant, Permission.WORKSITE_MANAGE))) {
+      throw new DaoImportForbiddenException();
+    }
+    if (!this.blobs.available) {
+      throw new StorageUnavailableException();
+    }
+    // Past the rights, before a byte of the body is read.
+    return this.gate.alone(caller.organizationId, () => this.keep(caller, files));
+  }
+
+  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>): Promise<IDaoImport> {
+    const id = randomUUID();
+    const kept: DaoImportFileRecord[] = [];
+    try {
+      const used = (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes());
+      let total = 0;
+      for await (const file of files) {
+        const { kind, contentType, maxBytes } = kindOf(file);
+        const count = kept.filter((other) => other.kind === kind).length + 1;
+        if (count > (kind === 'pdf' ? DAO_IMPORT_LIMITS.pdfFiles : DAO_IMPORT_LIMITS.xlsxFiles)) {
+          throw new DaoImportFileException('tooManyFiles');
+        }
+        total += file.bytes.length;
+        if (file.bytes.length > maxBytes || total > DAO_IMPORT_LIMITS.draftBytes) {
+          throw new DaoImportFileException('tooLarge');
+        }
+        if (used + total > this.quotaBytes) {
+          throw new StorageQuotaExceededException();
+        }
+        const fileId = randomUUID();
+        const storageKey = `${caller.organizationId}/${id}/${fileId}`;
+        await this.blobs.put(storageKey, file.bytes, contentType);
+        kept.push({ id: fileId, storageKey, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null });
+      }
+      if (kept.length === 0) {
+        throw new DaoImportFileException('noFile');
+      }
+      const record = await this.drafts.create(
+        { id, organizationId: caller.organizationId, createdById: caller.id, createdByName: await this.drafts.authorName(caller.id) },
+        kept,
+      );
+      return toDraft(record, caller.grant);
+    } catch (error) {
+      // No row, no bytes: an object nothing points to is a leak nobody would find.
+      await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).catch(() => undefined)));
+      throw error;
+    }
+  }
+}
+
+@QueryHandler(ListDaoImportsQuery)
+export class ListDaoImportsHandler implements IQueryHandler<ListDaoImportsQuery> {
+  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+
+  /** Never a 403: without the right to see every draft, one's own — perhaps none. */
+  async execute({ caller }: ListDaoImportsQuery): Promise<IDaoImportSummary[]> {
+    return (await this.drafts.list(authorFilter(caller))).map(toSummary);
+  }
+}
+
+@QueryHandler(GetDaoImportQuery)
+export class GetDaoImportHandler implements IQueryHandler<GetDaoImportQuery> {
+  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+
+  /** Out of reach — another's draft, another company's: 404, as an unknown id. */
+  async execute({ caller, id }: GetDaoImportQuery): Promise<IDaoImport> {
+    const record = await this.drafts.find(id, authorFilter(caller));
+    if (!record) {
+      throw new ResourceNotFoundException('DaoImport', id);
+    }
+    return toDraft(record, caller.grant);
+  }
+}

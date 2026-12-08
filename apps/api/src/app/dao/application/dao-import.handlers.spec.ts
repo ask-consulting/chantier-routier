@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
+import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
+import type { BlobStore, FileStore } from '../../files/domain/file.ports';
+import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
+import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { DaoUploadGate } from './dao-upload.gate';
+import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
+
+const ORG = '00000000-0000-4000-8000-000000000001';
+const ADMIN = { id: 'u-admin', organizationId: ORG, grant: baseGrant(UserRole.ADMIN, 'all') };
+/** A site manager on one worksite: no draft but their own, no amount. */
+const ONE_SITE: IAccessGrant = baseGrant(UserRole.SITE_MANAGER, ['ws-1']);
+
+const pdf = (size = 16) => {
+  const bytes = Buffer.alloc(size);
+  bytes.write('%PDF-1.7');
+  return bytes;
+};
+const xlsx = (size = 16) => {
+  const bytes = Buffer.alloc(size);
+  bytes.set([0x50, 0x4b, 0x03, 0x04]);
+  return bytes;
+};
+
+async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
+  yield* files;
+}
+
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate } = {}) {
+  const blobs = new Map<string, number>();
+  const deleted: string[] = [];
+  const created: DaoImportRecord[] = [];
+  const store: BlobStore = {
+    available: true,
+    put: async (key, bytes) => void blobs.set(key, bytes.length),
+    delete: async (key) => {
+      deleted.push(key);
+      blobs.delete(key);
+    },
+    signedUrl: async () => '',
+    get: async () => null,
+  };
+  const drafts: DaoImportPort = {
+    authorName: async () => 'Amel Test',
+    draftBytes: async () => 0,
+    create: async (draft, files) => {
+      if (options.createFails) {
+        throw new Error('database unavailable');
+      }
+      const record: DaoImportRecord = {
+        ...draft,
+        status: 'reading',
+        failure: null,
+        attempts: 0,
+        lot: null,
+        proposal: null,
+        itemCount: null,
+        worksiteId: null,
+        validatedAt: null,
+        createdAt: new Date('2099-01-01T00:00:00Z'),
+        files,
+      };
+      created.push(record);
+      return record;
+    },
+    list: async () => created,
+    find: async () => created[0] ?? null,
+  };
+  const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
+  const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
+  const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
+  return { handler, blobs, deleted, created, drafts };
+}
+
+describe('sending a tender file (docs/29)', () => {
+  it('keeps each file under organization / draft / file, its name cleaned, and the draft reading', async () => {
+    const { handler, blobs } = setUp();
+    const draft = await handler.execute(
+      new UploadDaoImportCommand(ADMIN, arriving([{ name: `C:\\dossier\\dao${String.fromCodePoint(0x202e)}fdp.pdf`, bytes: pdf() }, { name: 'bordereau.xlsx', bytes: xlsx() }])),
+    );
+    expect(draft).toMatchObject({ status: 'reading', failure: null, proposal: null, createdBy: { id: 'u-admin', name: 'Amel Test' } });
+    expect(draft.files.map(({ kind, originalName, pages }) => ({ kind, originalName, pages }))).toEqual([
+      { kind: 'pdf', originalName: 'daofdp.pdf', pages: null },
+      { kind: 'xlsx', originalName: 'bordereau.xlsx', pages: null },
+    ]);
+    expect([...blobs.keys()]).toEqual(draft.files.map((file) => `${ORG}/${draft.id}/${file.id}`));
+  });
+
+  it('needs contract:manage and worksite:manage on every worksite, before anything is kept', async () => {
+    const { handler, blobs } = setUp();
+    const caller = { ...ADMIN, grant: baseGrant(UserRole.ADMIN, ['ws-1']) };
+    await expect(handler.execute(new UploadDaoImportCommand(caller, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toBeInstanceOf(DaoImportForbiddenException);
+    expect(blobs.size).toBe(0);
+  });
+
+  it.each([
+    ['another type, whatever its name', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.pdf', bytes: Buffer.from('MZ not a pdf') }], 'fileType'],
+    ['a second spreadsheet', [{ name: 'a.xlsx', bytes: xlsx() }, { name: 'b.xlsx', bytes: xlsx() }], 'tooManyFiles'],
+    ['a spreadsheet past the import’s bytes', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: xlsx(2 * 1024 * 1024 + 1) }], 'tooLarge'],
+    ['a sixth PDF', Array.from({ length: DAO_IMPORT_LIMITS.pdfFiles + 1 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), 'tooManyFiles'],
+    ['no file at all', [], 'noFile'],
+  ])('refuses %s, and takes back every byte kept before', async (_case, files, problem) => {
+    const { handler, blobs, deleted, created } = setUp();
+    const refusal = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving(files as ArrivingFile[]))).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(DaoImportFileException);
+    expect((refusal as DaoImportFileException).problem).toBe(problem);
+    expect(blobs.size).toBe(0);
+    expect(deleted.length).toBe(files.length - 1 > 0 && problem !== 'noFile' ? files.length - 1 : 0);
+    expect(created).toEqual([]);
+  });
+
+  it('counts the company’s files and drafts against its space', async () => {
+    const { handler, blobs } = setUp({ usedBytes: 100, quotaBytes: 120 });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf(16) }, { name: 'b.pdf', bytes: pdf(16) }])))).rejects.toBeInstanceOf(
+      StorageQuotaExceededException,
+    );
+    expect(blobs.size).toBe(0);
+  });
+
+  it('takes back the bytes when the draft cannot be written', async () => {
+    const { handler, blobs } = setUp({ createFails: true });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow('database unavailable');
+    expect(blobs.size).toBe(0);
+  });
+});
+
+describe('reading the drafts (docs/29)', () => {
+  const proposal: IDaoProposal = {
+    lots: [],
+    facts: {},
+    amountExclTax: { value: 79_767_500, source: null },
+    sections: [],
+    items: [{ section: null, number: '1', label: 'Déblai', unit: 'm³', contractQuantity: 2, unitPrice: 12_500, source: null }],
+    printedTotals: { exclTax: null, vat: null, inclTax: null },
+  };
+
+  async function readyDraft() {
+    const setup = setUp();
+    await setup.handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])));
+    Object.assign(setup.created[0], { status: 'ready', proposal, itemCount: proposal.items.length });
+    return setup;
+  }
+
+  it('lists summaries — never a proposal, the count of its lines once ready', async () => {
+    const { drafts } = await readyDraft();
+    const [summary] = await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery(ADMIN));
+    expect(summary).not.toHaveProperty('proposal');
+    expect(summary.itemCount).toBe(1);
+  });
+
+  it('lists every draft with contract:manage on every worksite, else one’s own only', async () => {
+    const asked: (string | null)[] = [];
+    const drafts = { list: async (by: string | null) => (asked.push(by), []) } as unknown as DaoImportPort;
+    await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery(ADMIN));
+    await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery({ ...ADMIN, id: 'u-site', grant: ONE_SITE }));
+    expect(asked).toEqual([null, 'u-site']);
+  });
+
+  it('gives the amounts under budget:read on every worksite, and leaves them out otherwise — never a zero', async () => {
+    const { drafts } = await readyDraft();
+    const full = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    expect(full.proposal).toEqual(proposal);
+    const hidden = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery({ ...ADMIN, grant: ONE_SITE }, 'd'));
+    expect(hidden.proposal).not.toHaveProperty('amountExclTax');
+    expect(hidden.proposal).not.toHaveProperty('printedTotals');
+    expect(hidden.proposal?.items[0]).not.toHaveProperty('unitPrice');
+    expect(JSON.stringify(hidden)).not.toContain('12500');
+  });
+
+  it('answers 404 on a draft out of reach', async () => {
+    const drafts = { find: async () => null } as unknown as DaoImportPort;
+    await expect(new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
+  });
+});
+
+describe('one upload at a time per company, two in all', () => {
+  /** An upload that waits on its files until let go. */
+  function held() {
+    let go!: () => void;
+    const until = new Promise<void>((resolve) => (go = resolve));
+    async function* files(): AsyncGenerator<ArrivingFile> {
+      await until;
+      yield { name: 'a.pdf', bytes: pdf() };
+    }
+    return { files: files(), go };
+  }
+  const of = (organizationId: string) => ({ ...ADMIN, organizationId });
+
+  it('tells a second upload of the company to come back, 429, without reading its body, then lets it in', async () => {
+    const gate = new DaoUploadGate();
+    const { handler, blobs } = setUp({ gate });
+    const first = held();
+    const under = handler.execute(new UploadDaoImportCommand(ADMIN, first.files));
+    let read = false;
+    async function* second(): AsyncGenerator<ArrivingFile> {
+      read = true;
+      yield { name: 'b.pdf', bytes: pdf() };
+    }
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, second()))).rejects.toMatchObject({
+      status: 429,
+      response: { errors: [{ field: 'files', code: 'daoImport.errors.busy' }] },
+    });
+    expect(read).toBe(false);
+    first.go();
+    await under;
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, second()))).resolves.toMatchObject({ status: 'reading' });
+    expect(blobs.size).toBe(2);
+  });
+
+  it('turns a third company away while two upload, and frees the place of one that failed', async () => {
+    const gate = new DaoUploadGate();
+    const { handler } = setUp({ gate });
+    const [a, b] = [held(), held()];
+    const underA = handler.execute(new UploadDaoImportCommand(of('org-a'), a.files));
+    const underB = handler.execute(new UploadDaoImportCommand(of('org-b'), b.files));
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), arriving([{ name: 'c.pdf', bytes: pdf() }])))).rejects.toMatchObject({ status: 429 });
+    async function* broken(): AsyncGenerator<ArrivingFile> {
+      yield { name: 'x.html', bytes: Buffer.from('<html>') };
+    }
+    a.go();
+    b.go();
+    await Promise.all([underA, underB]);
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), broken()))).rejects.toBeInstanceOf(DaoImportFileException);
+    await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), arriving([{ name: 'c.pdf', bytes: pdf() }])))).resolves.toMatchObject({ status: 'reading' });
+  });
+});

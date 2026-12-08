@@ -48,6 +48,15 @@ describe('the drafts of a tender file, in Postgres', () => {
     expect((await h.as(a.organizationId, () => drafts.list(a.author))).map(({ id }) => id)).toEqual([a.id]);
   });
 
+  it('lists a draft without loading its proposal, with the count of its lines', async () => {
+    const a = await aDraft();
+    await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'ready', proposal: { items: [{}, {}] }, itemCount: 2 } });
+    const [listed] = await h.as(a.organizationId, () => drafts.list(null));
+    expect(listed).not.toHaveProperty('proposal');
+    expect(listed!.itemCount).toBe(2);
+    await expect(h.base.daoImport.update({ where: { id: a.id }, data: { itemCount: null } })).rejects.toThrow();
+  });
+
   it('counts the bytes of its company’s drafts not validated', async () => {
     const [a, b] = [await aDraft(), await aDraft()];
     expect(await h.as(a.organizationId, () => drafts.draftBytes())).toBe(150);

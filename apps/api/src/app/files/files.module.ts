@@ -30,6 +30,7 @@ import { FilesController } from './presentation/files.controller';
       useFactory: (config: ConfigService) => blobStoreFor(config.getOrThrow<StorageConfig>('storage')),
     },
   ],
-  exports: [FILE_STORE],
+  // The bytes' store: a tender's draft keeps its files there too, apart from `files` (docs/29).
+  exports: [FILE_STORE, BLOB_STORE],
 })
 export class FilesModule {}

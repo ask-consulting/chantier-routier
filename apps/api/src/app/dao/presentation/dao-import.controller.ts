@@ -1,0 +1,107 @@
+import { Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { FastifyRequest } from 'fastify';
+import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, Permission } from '@chantia/shared';
+import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { UuidPipe } from '@shared/validation/uuid';
+import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, UploadDaoImportCommand } from '../application/dao-import.handlers';
+import { DaoImportFileException } from '../domain/dao-import.exceptions';
+
+type MultipartPart = { filename?: string; toBuffer: () => Promise<Buffer> };
+export type DaoMultipartRequest = FastifyRequest & {
+  files?: (options: { limits: { fileSize: number; files: number; fields: number; parts: number } }) => AsyncIterableIterator<MultipartPart>;
+};
+
+const MAX_FILES = DAO_IMPORT_LIMITS.pdfFiles + DAO_IMPORT_LIMITS.xlsxFiles;
+
+/** A multipart error said in the upload's own words: one file past the bytes, too many files, or a broken request. */
+function refusalOf(error: unknown): unknown {
+  const code = (error as { code?: string }).code ?? '';
+  if (code === 'FST_REQ_FILE_TOO_LARGE') {
+    return new DaoImportFileException('tooLarge');
+  }
+  if (code === 'FST_FILES_LIMIT' || code === 'FST_PARTS_LIMIT') {
+    return new DaoImportFileException('tooManyFiles');
+  }
+  // A field where none is expected, or no multipart at all: nothing sent.
+  return code.startsWith('FST_') ? new DaoImportFileException('noFile') : error;
+}
+
+/**
+ * The files of the request, one at a time and each whole — refused while it
+ * streams in past a PDF's bytes, never once it has filled the memory. Under
+ * the upload's own limits, wider than the files module's: 6 files, no field.
+ */
+export async function* arrivingFiles(request: DaoMultipartRequest): AsyncGenerator<ArrivingFile> {
+  if (!request.isMultipart?.() || !request.files) {
+    throw new DaoImportFileException('noFile');
+  }
+  try {
+    for await (const part of request.files({ limits: { fileSize: DAO_IMPORT_LIMITS.pdfBytes, files: MAX_FILES, fields: 0, parts: MAX_FILES } })) {
+      yield { name: part.filename ?? '', bytes: await part.toBuffer() };
+    }
+  } catch (error) {
+    throw refusalOf(error);
+  }
+}
+
+const FILES_BODY = {
+  schema: { type: 'object', properties: { files: { type: 'array', items: { type: 'string', format: 'binary' } } } },
+};
+
+const callerOf = (id: string, organizationId: string, grant: IAccessGrant): DaoCaller => ({ id, organizationId, grant });
+
+/** A tender file read into a draft (docs/29): sent, then read in the background. */
+@ApiTags('Tender files')
+@ApiBearerAuth()
+@Controller('dao-imports')
+export class DaoImportController {
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @Post()
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILES_BODY)
+  @ApiOperation({
+    summary: 'Sends a tender file — 1 to 5 PDFs, at most one .xlsx — as a draft to read',
+    description: 'Each file checked by its content. Needs contract:manage and worksite:manage on every worksite: once validated, the draft makes a worksite.',
+  })
+  @ApiResponse({ status: 201, description: 'The draft, `reading`' })
+  @ApiResponse({ status: 400, description: 'No file, another type, too many files, or past the bytes: 22 MB a PDF, 2 MB the .xlsx, 60 MB in all' })
+  @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 429, description: 'Another upload of the company, or two in all, under way' })
+  upload(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Req() request: DaoMultipartRequest,
+  ): Promise<IDaoImport> {
+    return this.commandBus.execute(new UploadDaoImportCommand(callerOf(id, organizationId, grant), arrivingFiles(request)));
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'The drafts one may see: one’s own, or all with contract:manage on every worksite — never their proposal' })
+  list(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+  ): Promise<IDaoImportSummary[]> {
+    return this.queryBus.execute(new ListDaoImportsQuery(callerOf(id, organizationId, grant)));
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'One draft, its proposal once ready — the amounts under budget:read on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  get(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+  ): Promise<IDaoImport> {
+    return this.queryBus.execute(new GetDaoImportQuery(callerOf(id, organizationId, grant), draftId));
+  }
+}
