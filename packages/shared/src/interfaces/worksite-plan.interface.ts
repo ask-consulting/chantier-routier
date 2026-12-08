@@ -57,10 +57,11 @@ export interface ITaskMeasureFigures {
   unit: string;
   /**
    * `true`: the task's own quantity (docs/27), changed by `PATCH …/measure`;
-   * `false`: items of the schedule. A line with no `measure` (a box) may be
-   * given one by `POST …/measure`. Units mixed give no `measure` at all — never
-   * an own quantity, which has one unit. Always sent; optional in the type,
-   * provisional like `ITaskContractItem.ownMeasure`.
+   * `false`: items of the schedule. Only a line whose `progressBy` is `done`
+   * or `requalify` may be given one by `POST …/measure` — not by the absence
+   * of `measure`: items in several units give `progressBy: 'quantities'` and
+   * no `measure`, and a `POST` there is refused (`taskMeasureMixed`). Always
+   * sent; optional in the type, provisional like `ITaskContractItem.ownMeasure`.
    */
   ownMeasure?: boolean;
 }

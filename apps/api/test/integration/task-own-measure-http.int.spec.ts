@@ -233,6 +233,38 @@ describe('a task’s own quantity, through HTTP', () => {
     expect(measures[c.tasks.done.id]).toBeNull();
   });
 
+  it('decides on the task as it stands under its lock: made a control while the quantity waited, refused', async () => {
+    const c = await aCompany();
+    let release!: () => void;
+    let holding = false;
+    const changing = h.base.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${c.tasks.plain.id}::uuid FOR UPDATE`;
+        await tx.worksiteTask.update({ where: { id: c.tasks.plain.id }, data: { isControl: true } });
+        holding = true;
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+      { timeout: 20_000 },
+    );
+    await vi.waitFor(() => expect(holding).toBe(true));
+    const given = measure(c.planner, c.tasks.plain.id, { unit: 'u', plannedQuantity: 2 });
+    await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
+    release();
+    await changing;
+    const reply = await given;
+    expect(reply.statusCode).toBe(409);
+    expect(codes(reply)).toEqual([PLAN_EDIT_ERRORS.taskIsControl]);
+    expect(await h.base.contractItem.count({ where: { worksiteId: c.first.id, origin: 'task' } })).toBe(0);
+  });
+
+  it('links no item to a task marked done, as it gives it no quantity of its own: reopened first', async () => {
+    const c = await aCompany();
+    const linking = await call(c.scheduler, 'PUT', `/worksite-tasks/${c.tasks.done.id}/contract-items`, { items: [{ contractItemId: c.item.id, plannedQuantity: 1 }] });
+    expect(linking.statusCode).toBe(409);
+    expect((linking.json() as Refusal).errors).toEqual([expect.objectContaining({ field: 'items', code: PLAN_EDIT_ERRORS.taskDone })]);
+    expect(await h.base.taskContractItem.count({ where: { taskId: c.tasks.done.id } })).toBe(0);
+  });
+
   it('answers 400 to null in a change, never as if it were left out', async () => {
     const c = await aCompany();
     expect((await measure(c.planner, c.tasks.plain.id, { unit: 'u', plannedQuantity: 2 })).statusCode).toBe(201);
