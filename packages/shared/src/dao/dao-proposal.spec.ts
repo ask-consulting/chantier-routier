@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_IMPORT_LIMITS } from '../contract/contract-import';
 import { DAO_IMPORT_LIMITS } from '../interfaces/dao-import.interface';
-import { daoProposalOf, type IDaoProposalFile } from './dao-proposal';
+import { daoProposalOf, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
 
 /** A tender of the same shape as a real one, made up: no real data. */
 const FILES: IDaoProposalFile[] = [
@@ -139,5 +139,16 @@ describe('a tender file’s reading, checked before it is kept (docs/29)', () =>
     expect(refusedPath(changed('facts', []))).toBe('facts');
     expect(refusedPath(changed('items.0', 'Déblai'))).toBe('items.0');
     expect(refusedPath(changed('facts.label', 'Route'))).toBe('facts.label');
+  });
+});
+
+describe('the line numbers proposed twice (docs/29)', () => {
+  it('names each once, with the indexes of its lines, however it was spaced', () => {
+    const numbers = ['1.1', '1.2', ' 1.1', '2', '1.2', '1.1'].map((number) => ({ number }));
+    expect([...duplicateItemNumbers(numbers)]).toEqual([
+      ['1.1', [0, 2, 5]],
+      ['1.2', [1, 4]],
+    ]);
+    expect(duplicateItemNumbers([{ number: '1' }, { number: '2' }]).size).toBe(0);
   });
 });

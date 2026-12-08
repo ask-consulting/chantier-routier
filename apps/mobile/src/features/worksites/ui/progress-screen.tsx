@@ -23,6 +23,7 @@ import { DONE_READY } from '../done-ready';
 import { useControlQueue } from '../offline/control-queue-provider';
 import { useDoneQueue } from '../offline/done-queue-provider';
 import { ControlForm } from './control-form';
+import { ReopenDone } from './reopen-done';
 import { useQuantitiesWaiting } from '@/features/quantities/offline/queue-provider';
 
 const STEP = 10;
@@ -84,6 +85,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   }
   const lines = progressLines(plan.data.value);
   const keptAt = plan.data.keptAt;
+  const readAgain = async () => (await refetch()).data?.keptAt === null;
   const settled = (key: string) => {
     setSaid(key);
     // Read again in every case: saved, it shows; refused, the next try starts from what is there.
@@ -100,7 +102,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} onSettled={settled} onSaid={setSaid} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} reopen={{ fresh: keptAt === null, readAgain, onSettled: settled }} onSettled={settled} onSaid={setSaid} />
       ))}
     </Screen>
   );
@@ -110,12 +112,14 @@ function Line({
   worksiteId,
   line,
   online,
+  reopen,
   onSettled,
   onSaid,
 }: {
   worksiteId: string;
   line: ProgressLine;
   online: boolean;
+  reopen: Reopening;
   onSettled: (key: string) => void;
   onSaid: (key: string) => void;
 }) {
@@ -165,12 +169,12 @@ function Line({
           )}
         </>
       ) : DONE_READY && line.progressBy === 'done' ? (
-        <DoneBox worksiteId={worksiteId} line={line} online={online} />
+        <DoneBox worksiteId={worksiteId} line={line} online={online} reopen={reopen} />
       ) : DONE_READY && line.progressBy === 'requalify' ? (
         // Requalified by marking it done, or by quantities on the web (docs/27, « La reprise »).
         <>
           <AppText variant="small">{t('progress.requalify')}</AppText>
-          <DoneBox worksiteId={worksiteId} line={line} online={online} />
+          <DoneBox worksiteId={worksiteId} line={line} online={online} reopen={reopen} />
         </>
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
@@ -232,14 +236,17 @@ function Line({
 /** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
+/** What reopening a line needs from the screen: whether the plan shown is the API's, how to read it again, and what to say after. */
+type Reopening = { fresh: boolean; readAgain: () => Promise<boolean>; onSettled: (key: string) => void };
+
 /** The box « faite », and its history once it has one. */
-function DoneBox({ worksiteId, line, online }: { worksiteId: string; line: ProgressLine; online: boolean }) {
+function DoneBox({ worksiteId, line, online, reopen }: { worksiteId: string; line: ProgressLine; online: boolean; reopen: Reopening }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const latest = line.completionId ?? null;
   return (
     <>
-      <DoneState worksiteId={worksiteId} line={line} />
+      <DoneState worksiteId={worksiteId} line={line} online={online} reopen={reopen} />
       {latest !== null && (
         <Button accessibilityLabel={t('progress.historyNamed', { task: line.label })} accessibilityState={{ expanded: open }} onPress={() => setOpen((was) => !was)}>
           {t('progress.history')}
@@ -286,12 +293,13 @@ function History({ taskId, latest, online }: { taskId: string; latest: string; o
 
 /**
  * The box « faite » of a lowest line (docs/27): marked through the queue,
- * offline as well, with the latest event read — never unmarked here: reopening
- * is the site manager's, online, on the web. Asked before it is sent.
+ * offline as well, with the latest event read. Reopened online only, with a
+ * reason, by whoever holds `progress:reopen` on this worksite. Asked before it is sent.
  */
-function DoneState({ worksiteId, line }: { worksiteId: string; line: ProgressLine }) {
+function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; line: ProgressLine; online: boolean; reopen: Reopening }) {
   const { t, locale } = useI18n();
   const colors = useColors();
+  const reopens = usePermission(Permission.PROGRESS_REOPEN, worksiteId);
   const queue = useDoneQueue();
   const [asking, setAsking] = useState(false);
   const question = useRef<ComponentRef<typeof View>>(null);
@@ -310,7 +318,12 @@ function DoneState({ worksiteId, line }: { worksiteId: string; line: ProgressLin
     const day = formatDay(siteToday(new Date(line.doneAt)), locale);
     // Who, online only; `null`: taken over from a percentage entered before, said in the reader's language.
     const name = line.doneByLabel === undefined ? undefined : line.doneByLabel === null ? t('progress.takenOver') : line.doneByLabel;
-    return <AppText style={{ color: colors.success, fontWeight: '600' }}>{name === undefined ? t('progress.doneOn', { day }) : t('progress.doneOnBy', { day, name: isolated(name) })}</AppText>;
+    return (
+      <>
+        <AppText style={{ color: colors.success, fontWeight: '600' }}>{name === undefined ? t('progress.doneOn', { day }) : t('progress.doneOnBy', { day, name: isolated(name) })}</AppText>
+        {reopens && <ReopenDone line={line} online={online} {...reopen} />}
+      </>
+    );
   }
   const waiting = queue.entries.find((entry) => entry.taskId === line.id && entry.refused === undefined);
   if (waiting) {

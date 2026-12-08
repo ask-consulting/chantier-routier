@@ -1,4 +1,4 @@
-import type { ICompletionEvent, ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteContract, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICompletionEvent, ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IReopenTask, IUpdateTaskProgress, IWorksiteContract, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
@@ -58,6 +58,11 @@ export async function recordTaskProgress(taskId: string, progress: number, previ
 /** A lowest line marked done (docs/27): taken once per `clientId` — 201, then 200 when sent again. */
 export async function markTaskDone(taskId: string, body: IMarkTaskDone, signal?: AbortSignal): Promise<void> {
   await apiClient.post(`/worksite-tasks/${encodeURIComponent(taskId)}/done`, body, { signal });
+}
+
+/** A line marked done, reopened with a reason (docs/27): `progress:reopen` on the worksite, online only — never queued. */
+export async function reopenTask(taskId: string, body: IReopenTask): Promise<void> {
+  await apiClient.post(`/worksite-tasks/${encodeURIComponent(taskId)}/reopen`, body);
 }
 
 /** The box's history of a line (docs/27), the most recent first: who marked it, who reopened it and why. */

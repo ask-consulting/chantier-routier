@@ -7,7 +7,7 @@ import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, LinearView, MarketSheet, TaskQuantities } from '@/features/contract';
+import { ContractItems, LinearView, MarketDeadline, MarketSheet, TaskQuantities } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -81,7 +81,7 @@ export function HomeScreen() {
           <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
             <JournalTodayCard worksiteId={worksite.id} />
           </Can>
-          <WorksiteHome worksite={worksite} />
+          <WorksiteHome worksite={worksite} deadline={<MarketDeadline worksiteId={worksite.id} />} />
         </div>
       )}
     </CurrentWorksite>

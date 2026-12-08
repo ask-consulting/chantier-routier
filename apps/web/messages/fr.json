@@ -1683,6 +1683,14 @@
       "other": "Un point à vérifier à cette ligne.",
       "more": "{count, plural, one {et # autre, non listé} other {et # autres, non listés}}"
     },
+    "deadline": {
+      "end": "Fin du marché : {day}",
+      "left": "J-{count}",
+      "lastDay": "dernier jour",
+      "late": "{count, plural, one {+# j de retard} other {+# j de retard}}",
+      "duration": "{count, plural, one {Délai du marché : # jour} other {Délai du marché : # jours}}",
+      "noOrder": "ordre de service pas encore donné"
+    },
     "importCleaned": "{count, plural, one {# cellule nettoyée} other {# cellules nettoyées}} : les retours à la ligne sont devenus des espaces, et les marques invisibles ont été retirées.",
     "importInvalid": "Valeur invalide.",
     "importError": "L'import a échoué. Réessayez.",

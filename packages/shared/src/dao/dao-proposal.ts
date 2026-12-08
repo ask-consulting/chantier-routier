@@ -191,3 +191,18 @@ export function daoProposalOf(answer: unknown, files: readonly IDaoProposalFile[
     throw error;
   }
 }
+
+/**
+ * The line numbers proposed more than once, as `normalizeItemNumber` writes
+ * them: each once, with the indexes of its lines in `items`, in order. Not a
+ * refusal of the reading — a real tender may hold one — but an alert on
+ * screen 2, and a refusal when the draft is validated: one rule for both.
+ */
+export function duplicateItemNumbers(items: readonly Pick<IDaoProposedItem, 'number'>[]): Map<string, number[]> {
+  const seen = new Map<string, number[]>();
+  items.forEach(({ number }, index) => {
+    const key = normalizeItemNumber(number);
+    seen.set(key, [...(seen.get(key) ?? []), index]);
+  });
+  return new Map([...seen].filter(([, indexes]) => indexes.length > 1));
+}

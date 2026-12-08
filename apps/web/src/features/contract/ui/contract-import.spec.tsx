@@ -376,7 +376,7 @@ describe('ContractImportDialog — the totals (docs/28, B2-3), under budget:read
   });
 
   it('shows no totals when the API sends none — without budget:read — and says a skipped « Total » line in its words', async () => {
-    mock.onPost(PREVIEW).reply(200, { ...twoLines, warnings: [{ row: 7, code: 'contractImport.warnings.totalRowSkipped' as never }] });
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, warnings: [{ row: 7, code: CONTRACT_IMPORT_WARNINGS.totalRowSkipped }] });
     const dialog = await openAndChoose();
     const list = (await within(dialog).findByText('1 point à vérifier')).closest('details')!;
     expect(texts(list, 'li')).toEqual(['ligne 7 — Une ligne qui commence par « Total » a été sautée : si c’est un article, donnez-lui une unité et une quantité.']);
