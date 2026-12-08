@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { contractualEndDateOf, IWorksiteContract, IWorksiteContractSource, WorksiteContractFactField } from '@chantia/shared';
+import { contractualEndDateOf, IWorksiteContract, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { WorksiteContractPort } from '../domain/worksite-contract.port';
 
@@ -22,20 +22,7 @@ const FACTS = {
   sources: { select: { field: true, fileId: true, page: true } },
 } as const;
 
-const FACT_FIELDS = [
-  'label',
-  'tenderNumber',
-  'lot',
-  'durationDays',
-  'orderToStartDate',
-  'vatPermille',
-  'retentionPermille',
-  'performanceBondPermille',
-  'penaltyPerDayDivisor',
-  'penaltyCapPermille',
-  'warrantyMonths',
-  'priceRevision',
-] as const satisfies readonly WorksiteContractFactField[];
+const FACT_FIELDS: readonly WorksiteContractFactField[] = WORKSITE_CONTRACT_FIELDS.filter((field): field is WorksiteContractFactField => field !== 'amountExclTax');
 
 type FactsRow = {
   worksiteId: string;

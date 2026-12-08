@@ -364,6 +364,8 @@ model Worksite {
   /// code. Prisma cannot express the predicate; it reads the index back as a
   /// plain unique one, which is why declaring it here causes no drift.
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
+  /// What a market sheet's key names: its worksite, of the same company.
+  @@unique([id, organizationId], map: "uq_worksites_id_organization_id")
   @@index([organizationId], map: "ix_worksites_organization_id")
   @@index([clientId], map: "ix_worksites_client_id")
   @@map("worksites")
@@ -2403,9 +2405,14 @@ model WorksiteContract {
   amountExclTax           BigInt?   @map("amount_excl_tax")
   updatedById             String    @map("updated_by_id") @db.Uuid
   createdAt               DateTime  @default(now()) @map("created_at")
-  updatedAt               DateTime  @updatedAt @map("updated_at")
+  /// The facts' last change, set by their write alone — never by the amount's.
+  updatedAt               DateTime  @default(now()) @map("updated_at")
+  /// The amount's last change, set by its write alone: a reader without
+  /// `budget:read` never learns from the facts that it changed.
+  amountUpdatedAt         DateTime  @default(now()) @map("amount_updated_at")
 
-  worksite Worksite                 @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_worksite_contracts_worksites")
+  /// Its company is its worksite's: the sources rest on it.
+  worksite Worksite                 @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_worksite_contracts_worksites")
   sources  WorksiteContractSource[]
 
   @@unique([worksiteId, organizationId], map: "uq_worksite_contracts_worksite_id_organization_id")
@@ -2426,7 +2433,7 @@ model WorksiteContractSource {
   page           Int
 
   contract WorksiteContract @relation(fields: [worksiteId, organizationId], references: [worksiteId, organizationId], onDelete: Cascade, map: "fk_worksite_contract_sources_worksite_contracts")
-  file     StoredFile       @relation(fields: [fileId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_worksite_contract_sources_files")
+  file     StoredFile       @relation(fields: [fileId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, onUpdate: NoAction, map: "fk_worksite_contract_sources_files")
 
   @@id([worksiteId, field], map: "pk_worksite_contract_sources")
   @@index([organizationId], map: "ix_worksite_contract_sources_organization_id")

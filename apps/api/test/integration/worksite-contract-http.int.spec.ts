@@ -174,11 +174,23 @@ describe('a worksite’s market sheet, its facts, through HTTP', () => {
     await expect(
       h.base.worksiteContractSource.create({ data: { worksiteId: c.first.id, organizationId: c.organizationId, field: 'lot', fileId: elsewhere.id, page: 1 } }),
     ).rejects.toThrow();
+    await expect(
+      h.base.worksiteContractSource.create({ data: { worksiteId: c.first.id, organizationId: c.organizationId, field: 'lot', fileId: dao.id, page: 10_001 } }),
+    ).rejects.toThrow();
     // A file deleted takes its sources, never the facts.
     await h.base.storedFile.delete({ where: { id: dao.id } });
     const after = (await read(c.reader, c.first.id)).json() as IWorksiteContract;
     expect(after.sources).toEqual({});
     expect(after.label).toBe(SHEET.label);
+  });
+
+  it('refuses a sheet whose company is not its worksite’s — the sources rest on it', async () => {
+    const c = await aCompany();
+    const other = await aCompany();
+    await expect(h.base.worksiteContract.create({ data: { worksiteId: c.first.id, organizationId: other.organizationId, updatedById: other.admin, ...SHEET } })).rejects.toThrow(
+      /fk_worksite_contracts_worksites|Foreign key/,
+    );
+    expect(await h.base.worksiteContract.count({ where: { worksiteId: c.first.id } })).toBe(0);
   });
 
   it('keeps the field list of the shared contract in the table’s check, and its bounds', async () => {
