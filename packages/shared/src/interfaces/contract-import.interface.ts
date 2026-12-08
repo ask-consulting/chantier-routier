@@ -15,11 +15,8 @@ export interface IContractImportLine {
    * keys. Null for a line before the first heading, in a sheet without a
    * « Chapitre » column: no chapter — the planning proposed puts it in a
    * family, as before.
-   *
-   * Always sent by the API; optional in the type for the fixtures written
-   * before it (provisional, like `IContractItem.sectionId`).
    */
-  sectionKey?: string | null;
+  sectionKey: string | null;
 }
 
 /**
@@ -81,22 +78,16 @@ export interface IContractImportPreview {
   pricesIgnored: boolean;
   /** Cells of the number, label or unit whose line breaks or hidden marks were taken out. */
   cleanedCells: number;
-  /*
-   * The five fields below are always sent by the API (docs/28, step 3).
-   * Optional in the type only, for the fixtures written before them —
-   * provisional, like `IContractItem.sectionId`: required again once the
-   * web's fixtures carry them.
-   */
   /** Every sheet of the workbook, in its order. */
-  sheets?: IContractImportSheet[];
+  sheets: IContractImportSheet[];
   /** The sheet read: sent back as is to import. */
-  sheet?: number;
+  sheet: number;
   /** The columns of the sheet read whose header names a quantity: « Quantité », « Qté Maj », « Lot 2 »… */
-  quantityColumns?: IContractImportQuantityColumn[];
+  quantityColumns: IContractImportQuantityColumn[];
   /** The column read: sent back as is to import. */
-  quantityColumn?: number;
+  quantityColumn: number;
   /** The chapters the lines stand under, in the order they first appear in the sheet. */
-  sections?: IContractImportSection[];
+  sections: IContractImportSection[];
 }
 
 /**

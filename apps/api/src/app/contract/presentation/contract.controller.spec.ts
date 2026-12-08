@@ -74,6 +74,7 @@ const item: IContractItem = {
   allocated: 600,
   overAllocated: false,
   done: 230,
+  sectionId: null,
 };
 const share: ITaskContractItem = {
   id: 's-1',
