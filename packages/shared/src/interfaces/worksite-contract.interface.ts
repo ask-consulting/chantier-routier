@@ -1,6 +1,6 @@
 /**
  * A worksite's market sheet (docs/28, screen 1): the clauses of the contract
- * the worksite was won with — at most one per worksite, all optional but its
+ * the worksite was won with — at most one per worksite, all nullable but its
  * label. Two reads, as the schedule's (docs/20): the facts under
  * `contract:read`, the amounts apart under `budget:read`. Never one sheet
  * masked by role.
@@ -140,14 +140,24 @@ export interface IPutWorksiteContractAmounts {
   amountExclTax: number | null;
 }
 
-/** The bounds of a sheet, the same on the web before sending; rates from 0 to 1000. */
+/**
+ * The bounds of a sheet, the same on the web before sending: whole numbers,
+ * from `…Min` to the bound; texts from 1 character to theirs.
+ */
 export const WORKSITE_CONTRACT_LIMITS = {
   label: 500,
   tenderNumber: 100,
   lot: 100,
+  durationDaysMin: 1,
   durationDays: 3650,
+  /** Every rate in thousandths. */
+  permilleMin: 0,
+  permille: 1000,
+  penaltyPerDayDivisorMin: 1,
   penaltyPerDayDivisor: 100_000,
+  warrantyMonthsMin: 0,
   warrantyMonths: 120,
+  amountExclTaxMin: 0,
   /** One billion dinars, in millimes: × 1000 stays exact in a bigint, and the result under 2^53. */
   amountExclTax: 1_000_000_000_000,
 } as const;

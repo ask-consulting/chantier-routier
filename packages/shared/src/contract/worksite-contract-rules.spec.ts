@@ -54,7 +54,33 @@ describe('worksiteContractAmountsOf', () => {
   });
 });
 
+describe('worksiteContractAmountsOf, on figures being typed', () => {
+  it('gives null for what an amount out of bounds would give, never throws: not whole, below 0, past the cap', () => {
+    for (const amount of [1.5, -1, WORKSITE_CONTRACT_LIMITS.amountExclTax + 1, Number.NaN]) {
+      expect(worksiteContractAmountsOf(amount, tunisian)).toEqual({ amountExclTax: null, vat: null, amountInclTax: null, performanceBond: null, retention: null, penaltyPerDay: null, penaltyCap: null });
+    }
+  });
+
+  it('gives null for the figure a rate out of bounds gives, the others as they are', () => {
+    expect(worksiteContractAmountsOf(700_000_000, { ...tunisian, vatPermille: 1001 })).toMatchObject({ vat: null, amountInclTax: null, retention: 35_000_000 });
+    expect(worksiteContractAmountsOf(700_000_000, { ...tunisian, retentionPermille: -1 })).toMatchObject({ retention: null, vat: 133_000_000 });
+    expect(worksiteContractAmountsOf(700_000_000, { ...tunisian, performanceBondPermille: 2.5 })).toMatchObject({ performanceBond: null });
+    for (const divisor of [0, -2000, 0.5, 100_001]) {
+      expect(worksiteContractAmountsOf(700_000_000, { ...tunisian, penaltyPerDayDivisor: divisor })).toMatchObject({ penaltyPerDay: null, penaltyCap: 35_000_000 });
+    }
+  });
+});
+
 describe('contractualEndDateOf', () => {
+  it('is null for a date that is not one, or a duration out of bounds — never a rolled-over day, never a throw', () => {
+    for (const date of ['2027-02-30', '2027-13-01', '01/02/2027', '2027-2-1', '']) {
+      expect(contractualEndDateOf(date, 30)).toBeNull();
+    }
+    for (const days of [0, -5, 1.5, WORKSITE_CONTRACT_LIMITS.durationDays + 1]) {
+      expect(contractualEndDateOf('2027-01-01', days)).toBeNull();
+    }
+  });
+
   it('counts the order to start as the first day: 30 days from 2027-01-01 end on 2027-01-30', () => {
     expect(contractualEndDateOf('2027-01-01', 30)).toBe('2027-01-30');
     expect(contractualEndDateOf('2027-01-01', 1)).toBe('2027-01-01');

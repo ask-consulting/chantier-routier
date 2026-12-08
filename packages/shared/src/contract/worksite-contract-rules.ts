@@ -1,4 +1,7 @@
-import type { IPutWorksiteContract, IWorksiteContractAmounts } from '../interfaces/worksite-contract.interface';
+import { WORKSITE_CONTRACT_LIMITS as LIMITS, type IPutWorksiteContract, type IWorksiteContractAmounts } from '../interfaces/worksite-contract.interface';
+
+/** A whole number within bounds: what a sheet stores, and all the calculation below takes. */
+const within = (value: number | null, min: number, max: number): value is number => value !== null && Number.isSafeInteger(value) && value >= min && value <= max;
 
 /** A part of an amount, in millimes: `amount × numerator / denominator`, rounded half up — in a bigint, never a float. */
 function share(amount: number, numerator: number, denominator: number): number {
@@ -15,36 +18,49 @@ type Rates = Pick<IPutWorksiteContract, 'vatPermille' | 'retentionPermille' | 'p
  * on the whole amount excluding tax and rounded to the millime, half up; the
  * amount including tax is their sum. The bond, the retention and the
  * penalties are worked out on the amount excluding tax — provisional, as the
- * VAT rule, until real tender files say otherwise. Null when a figure they
- * need is.
+ * VAT rule, until real tender files say otherwise.
+ *
+ * Null when a figure it needs is missing or out of `WORKSITE_CONTRACT_LIMITS`
+ * (not whole, below its minimum, above its bound): a screen calls it while the
+ * person types, and it never throws.
  */
 export function worksiteContractAmountsOf(
   amountExclTax: number | null,
   rates: Rates,
 ): Pick<IWorksiteContractAmounts, 'amountExclTax' | 'vat' | 'amountInclTax' | 'performanceBond' | 'retention' | 'penaltyPerDay' | 'penaltyCap'> {
-  const of = (permille: number | null) => (amountExclTax === null || permille === null ? null : share(amountExclTax, permille, 1000));
+  const amount = within(amountExclTax, LIMITS.amountExclTaxMin, LIMITS.amountExclTax) ? amountExclTax : null;
+  const of = (permille: number | null) => (amount !== null && within(permille, LIMITS.permilleMin, LIMITS.permille) ? share(amount, permille, 1000) : null);
   const vat = of(rates.vatPermille);
+  const divisor = rates.penaltyPerDayDivisor;
   return {
-    amountExclTax,
+    amountExclTax: amount,
     vat,
-    amountInclTax: vat === null ? null : amountExclTax! + vat,
+    amountInclTax: amount === null || vat === null ? null : amount + vat,
     performanceBond: of(rates.performanceBondPermille),
     retention: of(rates.retentionPermille),
-    penaltyPerDay: amountExclTax === null || rates.penaltyPerDayDivisor === null ? null : share(amountExclTax, 1, rates.penaltyPerDayDivisor),
+    penaltyPerDay: amount !== null && within(divisor, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor) ? share(amount, 1, divisor) : null,
     penaltyCap: of(rates.penaltyCapPermille),
   };
 }
 
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /**
- * The last day of the time to complete, `YYYY-MM-DD`: the order to start is
- * its first day, so 30 days from 2027-01-01 end on 2027-01-30 (provisional,
- * for the PO to confirm). Null without both.
+ * The last day of the time to complete, `YYYY-MM-DD`. The convention lives
+ * here alone (provisional, for the PO to confirm): the order to start is the
+ * first day, so 30 days from 2027-01-01 end on 2027-01-30. Null without both,
+ * or when either is not a real date or a duration within bounds.
  */
 export function contractualEndDateOf(orderToStartDate: string | null, durationDays: number | null): string | null {
-  if (orderToStartDate === null || durationDays === null) {
+  const parts = orderToStartDate === null ? null : DATE.exec(orderToStartDate);
+  if (parts === null || !within(durationDays, LIMITS.durationDaysMin, LIMITS.durationDays)) {
     return null;
   }
-  const day = new Date(`${orderToStartDate}T00:00:00Z`);
+  const day = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+  // « 2027-02-30 » would roll over to March: not a date.
+  if (day.toISOString().slice(0, 10) !== orderToStartDate) {
+    return null;
+  }
   day.setUTCDate(day.getUTCDate() + durationDays - 1);
   return day.toISOString().slice(0, 10);
 }
