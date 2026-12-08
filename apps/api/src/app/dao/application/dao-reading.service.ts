@@ -1,0 +1,123 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
+import { DAO_IMPORT_FAILURES, daoProposalOf } from '@chantia/shared';
+import { TenantContext } from '@shared/tenant';
+import { ContractImportGate, isImportBusy } from '../../contract/application/contract-import.gate';
+import { planWorkbookImport, sheetsWanted } from '../../contract/domain/contract-import';
+import { ContractImportFileException } from '../../contract/domain/contract-import.exceptions';
+import { SHEET_READER, SheetReader } from '../../contract/domain/sheet-reader.port';
+import { BLOB_STORE, BlobStore } from '../../files/domain/file.ports';
+import { answerOfSchedule } from '../domain/dao-excel';
+import { DAO_IMPORT_PORT, DAO_IMPORT_QUEUE, DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
+import { DAO_READER, DaoReader, DaoReaderFile } from '../domain/dao-reader.port';
+
+/** How often an instance looks for a draft to read. */
+export const DAO_READING_TICK_MS = 5_000;
+
+/** What a log may say of an error: its kind, never its words — they may quote a tender, or an answer. */
+const kindOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
+
+/**
+ * Reads the drafts in line (docs/29), one at a time in an instance, each in
+ * its own company's context: no read or write of it runs unscoped. An Excel
+ * is read by the import's own reader, without AI; PDFs alone go to the
+ * reader behind `DAO_READER`. What comes back is checked by `daoProposalOf`
+ * before it is kept. A reading cut by a server gone is taken up again once
+ * its lease runs out; after the last attempt, `failed`.
+ */
+@Injectable()
+export class DaoReadingService {
+  private readonly logger = new Logger('DaoReading');
+  private reading = false;
+
+  constructor(
+    @Inject(DAO_IMPORT_QUEUE) private readonly queue: DaoImportQueue,
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+    @Inject(DAO_READER) private readonly reader: DaoReader,
+    @Inject(SHEET_READER) private readonly sheets: SheetReader,
+    private readonly gate: ContractImportGate,
+    private readonly tenant: TenantContext,
+  ) {}
+
+  @Interval(DAO_READING_TICK_MS)
+  async tick(): Promise<void> {
+    if (this.reading) {
+      return;
+    }
+    this.reading = true;
+    try {
+      await this.queue.expire();
+      const next = await this.queue.claim();
+      if (next) {
+        await this.tenant.run(() => {
+          this.tenant.set(next.organizationId);
+          return this.readOne(next.id, next.organizationId);
+        });
+      }
+    } catch (error) {
+      this.logger.error(`Reading the tender files in line failed: ${kindOf(error)}`);
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  /** In the draft's company's context. Left `reading` on an error: its lease runs out, and it is tried again. */
+  async readOne(id: string, organizationId: string): Promise<void> {
+    const draft = await this.drafts.find(id, null);
+    if (!draft || draft.status !== 'reading') {
+      return;
+    }
+    try {
+      await this.drafts.finish(id, await this.outcomeOf(draft, organizationId));
+    } catch (error) {
+      if (isImportBusy(error)) {
+        await this.drafts.release(id);
+        return;
+      }
+      this.logger.error(`Draft ${id} of ${organizationId} not read: ${kindOf(error)}`);
+    }
+  }
+
+  private async outcomeOf(draft: DaoImportRecord, organizationId: string): Promise<DaoReadingOutcome> {
+    const files: DaoReaderFile[] = [];
+    for (const file of draft.files) {
+      const bytes = await this.blobs.get(file.storageKey);
+      if (!bytes) {
+        throw new Error('A file of the draft is missing from the store');
+      }
+      files.push({ file, bytes });
+    }
+    const sheet = files.find(({ file }) => file.kind === 'xlsx');
+    const read = sheet ? await this.schedule(sheet.bytes, organizationId) : await this.reader.read(files);
+    if ('failure' in read) {
+      return read;
+    }
+    const pdfs = draft.files.filter(({ kind }) => kind === 'pdf');
+    const checked = daoProposalOf(read.answer, pdfs);
+    if ('refused' in checked) {
+      // A path such as `items.3.label`: never what it held.
+      this.logger.warn(`Draft ${draft.id} of ${organizationId}: answer refused at ${checked.refused}`);
+      return { failure: DAO_IMPORT_FAILURES.invalidAnswer };
+    }
+    return { proposal: checked.proposal };
+  }
+
+  /**
+   * The .xlsx by the import's own reader and rules, one file at a time in the
+   * process as an import's: all its lines, or `unreadableXlsx` — a line it
+   * would refuse is not dropped unsaid (provisional).
+   */
+  private async schedule(bytes: Buffer, organizationId: string): Promise<{ answer: unknown } | { failure: typeof DAO_IMPORT_FAILURES.unreadableXlsx }> {
+    try {
+      const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted({})));
+      const preview = planWorkbookImport(sheets, {}, new Set(), true);
+      return preview.problems.length > 0 || preview.lines.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadableXlsx } : { answer: answerOfSchedule(preview) };
+    } catch (error) {
+      if (error instanceof ContractImportFileException) {
+        return { failure: DAO_IMPORT_FAILURES.unreadableXlsx };
+      }
+      throw error;
+    }
+  }
+}

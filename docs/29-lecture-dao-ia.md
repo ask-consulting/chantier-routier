@@ -180,6 +180,7 @@ Il n'y a **pas de clé API** pour l'instant : le PO teste avec son compte Claude
 - **La PR 3 est coupée en deux** :
   - **3a**, l'envoi durci : au moins un PDF, l'Excel reconnu par l'index de son archive, un envoi à la fois par entreprise et deux en tout, la connexion coupée après 30 s sans octet reçu ou 15 min en tout (provisoire, `DAO_IMPORT_LIMITS` : une ADSL envoie à environ 1 Mbit/s), et les montants cachés par une liste de ce qui se montre (shared) ;
   - **3b**, la file, l'Excel, « Relire », et la purge des clés `<organisation>/<brouillon>/` qu'aucune ligne ne désigne.
+- **Le chemin Excel, sans IA (3c, provisoire)** : quand le DAO a un `.xlsx`, seul le bordereau est lu, par le lecteur et les règles de l'import. La fiche du marché reste vide, et la personne la remplit à l'écran 2 ; l'IA la lira dans les PDF quand la clé existera. Comme l'import, c'est tout ou rien : une ligne que l'import refuserait fait échouer la lecture en `unreadableXlsx`, au lieu d'être perdue sans le dire.
 - **Sur dev, `UnavailableDaoReader` reste actif** : un PDF sans Excel finit en `aiDisabled`, avec un texte clair à l'écran.
 - **Les consignes `dao-reading.v1.md`** se mettent au point en local, avec Claude Code sur le compte du PO, sur `var/dao` hors dépôt. Seuls des chiffres agrégés vont en PR. **Le serveur n'utilise jamais un compte d'abonnement** : il lui faudra une vraie clé, plus tard.
 

@@ -1,4 +1,4 @@
-import type { DaoImportFailure, DaoImportStatus } from '@chantia/shared';
+import type { DaoImportFailure, DaoImportStatus, IDaoProposal } from '@chantia/shared';
 
 /** A file of a draft, as kept: its bytes under `storageKey`. */
 export interface DaoImportFileRecord {
@@ -46,4 +46,32 @@ export interface DaoImportPort {
   find(id: string, createdById: string | null): Promise<DaoImportRecord | null>;
   /** The draft and its files' rows: their bytes are the caller's to take back. */
   remove(id: string): Promise<void>;
+  /**
+   * A reading's end, kept only while the draft is still `reading`: the
+   * proposal and its lines' count in one write, or why it failed.
+   */
+  finish(id: string, outcome: DaoReadingOutcome): Promise<void>;
+  /** Back in line, this attempt not counted: what it needed was busy. */
+  release(id: string): Promise<void>;
+  /**
+   * « Relire »: a `failed` draft back to `reading`, its attempts from 0.
+   * Null out of reach; `notFailed` when it is not `failed`.
+   */
+  readAgain(id: string, createdById: string | null): Promise<DaoImportRecord | 'notFailed' | null>;
+}
+
+export type DaoReadingOutcome = { proposal: IDaoProposal } | { failure: DaoImportFailure };
+
+/**
+ * The line of drafts to read, every company's: the one place that reads
+ * across companies, and only ids. Each draft is then read in its own
+ * company's context.
+ */
+export const DAO_IMPORT_QUEUE = Symbol('DaoImportQueue');
+
+export interface DaoImportQueue {
+  /** The oldest draft to read, leased for a while and its attempt counted; null when none waits. */
+  claim(): Promise<{ id: string; organizationId: string } | null>;
+  /** Drafts whose every attempt ended with no answer — a server gone mid-reading: `failed`. The number. */
+  expire(): Promise<number>;
 }

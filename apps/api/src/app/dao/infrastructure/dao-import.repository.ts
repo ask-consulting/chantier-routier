@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { DaoImportFailure, DaoImportStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { DaoImportFileRecord, DaoImportPort, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
 
 /** `ck_dao_imports_created_by_name`. */
 const AUTHOR_NAME_MAX = 200;
@@ -83,5 +83,27 @@ export class DaoImportRepository implements DaoImportPort {
 
   async remove(id: string): Promise<void> {
     await this.prisma.daoImport.deleteMany({ where: { id } });
+  }
+
+  async finish(id: string, outcome: DaoReadingOutcome): Promise<void> {
+    const data =
+      'proposal' in outcome
+        ? { status: 'ready', proposal: outcome.proposal as unknown as Prisma.InputJsonValue, itemCount: outcome.proposal.items.length }
+        : { status: 'failed', failure: outcome.failure };
+    await this.prisma.daoImport.updateMany({ where: { id, status: 'reading' }, data: { ...data, leaseUntil: null } });
+  }
+
+  async release(id: string): Promise<void> {
+    await this.prisma.daoImport.updateMany({ where: { id, status: 'reading', attempts: { gt: 0 } }, data: { attempts: { decrement: 1 }, leaseUntil: null } });
+  }
+
+  async readAgain(id: string, createdById: string | null): Promise<DaoImportRecord | 'notFailed' | null> {
+    const author = createdById === null ? {} : { createdById };
+    const { count } = await this.prisma.daoImport.updateMany({
+      where: { id, status: 'failed', ...author },
+      data: { status: 'reading', failure: null, attempts: 0, leaseUntil: null },
+    });
+    const found = await this.find(id, createdById);
+    return count === 0 && found ? 'notFailed' : found;
   }
 }
