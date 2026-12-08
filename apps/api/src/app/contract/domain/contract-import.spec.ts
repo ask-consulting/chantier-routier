@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from './contract-import.exceptions';
 import { ContractImportOptionException } from './contract-import.exceptions';
-import { isQuantityHeader, planContractImport, planWorkbookImport, sheetsWanted, type ImportCell, type ImportRow } from './contract-import';
+import {
+  chapterLabelsOf,
+  isChaptersSheet,
+  isQuantityHeader,
+  planContractImport,
+  planWorkbookImport,
+  sheetsWanted,
+  type ImportCell,
+  type ImportRow,
+} from './contract-import';
 import type { ImportSheet } from './sheet-reader.port';
 
 /** Rows from plain values: a string is text, a number is as the spreadsheet stores it. */
@@ -178,10 +187,20 @@ describe('planWorkbookImport — the sheet and the quantity column (docs/28)', (
     expect(asked.lines.map(({ contractQuantity }) => contractQuantity)).toEqual([10, 5]);
   });
 
-  it('says no chapters yet: every line under none, no section', () => {
-    const plan = planWorkbookImport([sheet(0, 'Bordereau', schedule)], {}, new Set(), false);
-    expect(plan.lines.map(({ sectionKey }) => sectionKey)).toEqual([null, null]);
-    expect(plan.sections).toEqual([]);
+  it('names each line’s chapter from the « Chapitre » column, its label from the « Chapitres » sheet', () => {
+    const chapters = rows(['Numéro', 'Intitulé'], ['A', 'Construction des chaussées'], ['B', 'Construction de trottoirs']);
+    const plan = planWorkbookImport(
+      [sheet(0, 'Bordereau', schedule), sheet(1, 'Chapitres', chapters)],
+      {},
+      new Set(),
+      false,
+    );
+    expect(plan.lines.map(({ sectionKey }) => sectionKey)).toEqual(['A', 'A']);
+    expect(plan.sections).toEqual([{ key: 'A', number: 'A', label: 'Construction des chaussées', row: null }]);
+    // Without the sheet, the number is the label.
+    expect(planWorkbookImport([sheet(0, 'Bordereau', schedule)], {}, new Set(), false).sections).toEqual([
+      { key: 'A', number: 'A', label: 'A', row: null },
+    ]);
   });
 
   it('refuses a quantity column that is not one, and a sheet the workbook does not have, on their own field', () => {
@@ -218,9 +237,11 @@ describe('planWorkbookImport — the sheet and the quantity column (docs/28)', (
     expect(planWorkbookImport(sheets, { sheet: 1 }, new Set(), false).lines).toHaveLength(1);
   });
 
-  it('reads the counted sheets and the one asked for, no other', () => {
+  it('reads the counted sheets, the one asked for and « Chapitres », no other', () => {
     const wanted = sheetsWanted({ sheet: 30 });
-    expect([0, 9, 10, 29, 30, 31].map((index) => wanted({ index }))).toEqual([true, true, false, false, true, false]);
+    expect([0, 9, 10, 29, 30, 31].map((index) => wanted({ index, name: 'x' }))).toEqual([true, true, false, false, true, false]);
+    expect(wanted({ index: 40, name: 'Chapitres' })).toBe(true);
+    expect(wanted({ index: 40, name: 'الأبواب' })).toBe(true);
   });
 
   it('refuses the file when no sheet is a schedule, as with one sheet', () => {
@@ -233,5 +254,91 @@ describe('planWorkbookImport — the sheet and the quantity column (docs/28)', (
     expect(() => planContractImport(rows(['N°', 'Désignation', 'U', 'Prix'], ['1', 'Grave', 'm3', 10]), new Set(), false)).toThrow(
       expect.objectContaining({ problem: 'noHeader' }),
     );
+  });
+});
+
+describe('planContractImport — chapters from heading rows and a « Chapitre » column (docs/28)', () => {
+  const H = ['N°', 'Désignation', 'U', 'Quantité'];
+
+  it('takes a row with a label but no unit nor quantity as a heading: the lines under it stand in its chapter', () => {
+    const plan = planContractImport(
+      rows(
+        H,
+        ['0.1', 'Installation de chantier', 'ft', 1],
+        [null, 'A – Construction des chaussées'],
+        ['1.1', 'Grave', 'm3', 10],
+        ['B', 'Trottoirs'],
+        ['2.1', 'Bordures', 'ml', 40],
+        [null, 'Travaux divers sans numéro'],
+        ['3.1', 'Panneaux', 'u', 4],
+      ),
+      new Set(),
+      false,
+    );
+    expect(plan.problems).toEqual([]);
+    expect(plan.lines.map(({ number, sectionKey }) => [number, sectionKey])).toEqual([
+      ['0.1', null],
+      ['1.1', 'A'],
+      ['2.1', 'B'],
+      ['3.1', 'row:7'],
+    ]);
+    expect(plan.sections).toEqual([
+      { key: 'A', number: 'A', label: 'Construction des chaussées', row: 3 },
+      { key: 'B', number: 'B', label: 'Trottoirs', row: 5 },
+      { key: 'row:7', number: null, label: 'Travaux divers sans numéro', row: 7 },
+    ]);
+  });
+
+  it('keeps only the chapters a line stands under: a heading followed by another, or by none, is not one', () => {
+    const plan = planContractImport(
+      rows(H, ['I', 'Lot 1'], ['A', 'Chaussées'], ['1.1', 'Grave', 'm3', 10], [null, 'Total général']),
+      new Set(),
+      false,
+    );
+    expect(plan.sections?.map(({ key }) => key)).toEqual(['A']);
+  });
+
+  it('still says a problem on a line short of its unit or its quantity only: that is no heading', () => {
+    const plan = planContractImport(rows(H, ['1.1', 'Grave', '', 10], ['1.2', 'Enrobé', 't', '']), new Set(), false);
+    expect(plan.problems.map(({ row, field }) => [row, field])).toEqual([
+      [2, 'unit'],
+      [3, 'contractQuantity'],
+    ]);
+    expect(plan.sections).toEqual([]);
+  });
+
+  it('makes one chapter of a « Chapitre » cell and a heading of the same number; the cell wins over the heading above', () => {
+    const plan = planContractImport(
+      rows(
+        [...H, 'Chapitre'],
+        [null, 'A - Chaussées'],
+        ['1.1', 'Grave', 'm3', 10, 'A'],
+        ['2.1', 'Bordures', 'ml', 40, 'B'],
+        ['9.9', 'Divers', 'u', 1, ''],
+      ),
+      new Set(),
+      false,
+      { chapterLabels: new Map([['B', 'Construction de trottoirs']]) },
+    );
+    expect(plan.lines.map(({ sectionKey }) => sectionKey)).toEqual(['A', 'B', 'A']);
+    expect(plan.sections).toEqual([
+      { key: 'A', number: 'A', label: 'Chaussées', row: 2 },
+      { key: 'B', number: 'B', label: 'Construction de trottoirs', row: null },
+    ]);
+  });
+
+  it('reads a « Chapitres » sheet under its first header naming a number and a title, in French or Arabic', () => {
+    expect(chapterLabelsOf(rows(['Chapitres du marché'], ['Numéro', 'Intitulé'], ['A', 'Chaussées'], ['B', ''], ['A', 'Doublon']))).toEqual(
+      new Map([['A', 'Chaussées']]),
+    );
+    expect(chapterLabelsOf(rows(['الرقم', 'العنوان'], ['أ', 'الطرقات']))).toEqual(new Map([['أ', 'الطرقات']]));
+    expect(chapterLabelsOf(rows(['A', 'Chaussées']))).toEqual(new Map());
+    expect(['Chapitres', ' chapitre ', 'الأبواب', 'Bordereau'].map(isChaptersSheet)).toEqual([true, true, true, false]);
+  });
+
+  it('keeps a chapter number to what the table holds: a longer one is part of the label', () => {
+    const long = 'X'.repeat(31);
+    const plan = planContractImport(rows(H, [long, 'Chapitre long'], ['1', 'Grave', 'm3', 1]), new Set(), false);
+    expect(plan.sections).toEqual([{ key: 'row:2', number: null, label: `${long} Chapitre long`, row: 2 }]);
   });
 });

@@ -16,6 +16,7 @@ import {
   type IContractImportPreview,
   type IContractImportProblem,
   type IContractImportQuantityColumn,
+  type IContractImportSection,
 } from '@chantia/shared';
 import { cleanImportedText } from '../../shared/validation/clean-imported-text';
 import { ContractImportFileException, ContractImportOptionException } from './contract-import.exceptions';
@@ -56,7 +57,7 @@ export function planContractImport(
   rows: readonly ImportRow[],
   existingNumbers: ReadonlySet<string>,
   withPrices: boolean,
-  choice: { quantityColumn?: number } = {},
+  choice: { quantityColumn?: number; chapterLabels?: ReadonlyMap<string, string> } = {},
 ): SheetPlan {
   const headerIndex = rows.slice(0, HEADER_SEARCH_ROWS).findIndex((row) => {
     const named = new Set(row.cells.map((cell) => (cell ? importColumnOf(cell.text) : null)));
@@ -67,6 +68,7 @@ export function planContractImport(
   }
   const columns = new Map<ContractImportColumn, number>();
   const quantityColumns: IContractImportQuantityColumn[] = [];
+  let sectionColumn: number | undefined;
   rows[headerIndex]!.cells.forEach((cell, index) => {
     if (cell && isQuantityHeader(cell.text)) {
       quantityColumns.push({ index, header: cell.text.trim() });
@@ -75,6 +77,8 @@ export function planContractImport(
     const column = cell ? importColumnOf(cell.text) : null;
     if (column && !columns.has(column)) {
       columns.set(column, index);
+    } else if (cell && sectionColumn === undefined && CHAPTER_HEADERS.has(plainHeader(cell.text))) {
+      sectionColumn = index;
     }
   });
   // The rightmost proposed: a tender's file puts the quantity of the lot last.
@@ -83,6 +87,7 @@ export function planContractImport(
     throw new ContractImportOptionException('columnUnknown');
   }
   columns.set('contractQuantity', quantityColumn);
+  const sections = new SectionsSeen(choice.chapterLabels ?? new Map());
 
   const lines: IContractImportLine[] = [];
   const problems: IContractImportProblem[] = [];
@@ -100,6 +105,11 @@ export function planContractImport(
     // in a column aside — is not a line.
     const read = [...columns.keys()].filter((column) => column !== 'unitPrice' || withPrices);
     if (read.every((column) => !cellOf(column)?.text && !cellOf(column)?.formulaWithoutValue)) {
+      continue;
+    }
+    const heading = headingOf(row, cellOf);
+    if (heading) {
+      sections.heading(heading);
       continue;
     }
     const problem = (field: ContractImportColumn | null, code: string) => problems.push({ row: row.row, field, code });
@@ -151,8 +161,9 @@ export function planContractImport(
       seen.add(number);
     }
     if (problems.length === before && contractQuantity !== null) {
-      // No chapters yet (docs/28, B1b-2 reads them): every line stands under none.
-      lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }), sectionKey: null });
+      const written = sectionColumn === undefined ? undefined : row.cells[sectionColumn];
+      const sectionKey = sections.line(written ? cleanImportedText(written.text).text : '');
+      lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }), sectionKey });
     }
   }
 
@@ -166,7 +177,7 @@ export function planContractImport(
     cleanedCells,
     quantityColumns,
     quantityColumn,
-    sections: [],
+    sections: sections.list(),
   };
 }
 
@@ -193,11 +204,126 @@ export function isQuantityHeader(header: string): boolean {
   return importColumnOf(header) === 'contractQuantity' || /^(quantites?|qtes?|qt)( |$)/.test(plain) || /^lot \d+$/.test(plain) || /^(ال)?كمي/.test(plain);
 }
 
-/** The sheets to read: those counted to propose one, and the one asked for. */
+/** A column naming each line's chapter. */
+const CHAPTER_HEADERS = new Set(['chapitre', 'chap', 'section', 'الباب', 'باب']);
+
+/** A chapter's number, as long as the table keeps one. */
+const SECTION_NUMBER_MAX = 30;
+
+/** A heading's label with its number ahead: « A – Chaussées », « II. Trottoirs », « 3) Divers ». */
+const NUMBERED_HEADING = /^([A-Z]{1,3}|[IVXLC]{1,6}|\d{1,3}(?:\.\d{1,3})*)\s*[-–—.:)]\s*(\S.*)$/u;
+
+interface Heading {
+  key: string;
+  number: string | null;
+  label: string;
+  row: number;
+}
+
+/**
+ * A row that names a chapter: text in the number or label column, nothing
+ * in the unit nor in the quantity — a line short of both is a heading, one
+ * short of either is an item with a problem.
+ */
+function headingOf(row: ImportRow, cellOf: (column: ContractImportColumn) => ImportCell | undefined): Heading | null {
+  const filled = (column: ContractImportColumn) => {
+    const cell = cellOf(column);
+    return Boolean(cell && (cell.text.trim() !== '' || cell.formulaWithoutValue));
+  };
+  if (filled('unit') || filled('contractQuantity') || filled('unitPrice')) {
+    return null;
+  }
+  const text = (column: ContractImportColumn) => cleanImportedText(cellOf(column)?.text ?? '').text;
+  let number: string | null = normalizeItemNumber(text('number')) || null;
+  let label = text('label');
+  if (!number) {
+    const numbered = NUMBERED_HEADING.exec(label);
+    if (numbered) {
+      [number, label] = [numbered[1]!, numbered[2]!.trim()];
+    }
+  }
+  if (number && number.length > SECTION_NUMBER_MAX) {
+    [number, label] = [null, `${number} ${label}`.trim()];
+  }
+  if (!number && !label) {
+    return null;
+  }
+  return { key: number ?? `row:${row.row}`, number, label: label || number!, row: row.row };
+}
+
+/**
+ * The chapters as the lines meet them: a heading stands until the next one; a
+ * « Chapitre » cell names the line's own, and is one with a heading of the
+ * same number. Only those a line stands under are kept, in that order.
+ */
+class SectionsSeen {
+  private current: Heading | null = null;
+  private readonly headings = new Map<string, Heading>();
+  private readonly used = new Map<string, IContractImportSection>();
+
+  constructor(private readonly labels: ReadonlyMap<string, string>) {}
+
+  heading(heading: Heading): void {
+    this.current = heading;
+    if (!this.headings.has(heading.key)) {
+      this.headings.set(heading.key, heading);
+    }
+  }
+
+  /** The key of the line's chapter: its « Chapitre » cell's, else the heading it stands under's. */
+  line(written: string): string | null {
+    const key = written ? normalizeItemNumber(written) : (this.current?.key ?? null);
+    if (key !== null && !this.used.has(key)) {
+      const heading = this.headings.get(key) ?? (written ? undefined : this.current!);
+      const number = heading ? heading.number : key.length <= SECTION_NUMBER_MAX ? key : null;
+      const label = (number !== null ? this.labels.get(number) : undefined) ?? heading?.label ?? key;
+      this.used.set(key, { key, number, label, row: heading?.row ?? null });
+    }
+    return key;
+  }
+
+  list(): IContractImportSection[] {
+    return [...this.used.values()];
+  }
+}
+
+/** A sheet named « Chapitres »: its numbers' labels name the chapters. */
+const CHAPTERS_SHEETS = new Set(['chapitres', 'chapitre', 'الابواب', 'ابواب']);
+const CHAPTER_LABEL_HEADERS = new Set(['intitule', 'intitules', 'titre', 'libelle', 'designation', 'العنوان', 'البيان']);
+const CHAPTER_NUMBER_HEADERS = new Set(['numero', 'n', 'no', 'num', 'chapitre', 'code', 'رقم', 'الرقم']);
+
+export const isChaptersSheet = (name: string): boolean => CHAPTERS_SHEETS.has(plainHeader(name));
+
+/** Number → label, from a « Chapitres » sheet: under the first row naming both columns. */
+export function chapterLabelsOf(rows: readonly ImportRow[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  const headerIndex = rows.slice(0, HEADER_SEARCH_ROWS).findIndex((row) => columnsOf(row) !== null);
+  if (headerIndex < 0) {
+    return labels;
+  }
+  const { number, label } = columnsOf(rows[headerIndex]!)!;
+  for (const row of rows.slice(headerIndex + 1)) {
+    const key = normalizeItemNumber(cleanImportedText(row.cells[number]?.text ?? '').text);
+    const text = cleanImportedText(row.cells[label]?.text ?? '').text;
+    if (key && text && !labels.has(key)) {
+      labels.set(key, text);
+    }
+  }
+  return labels;
+}
+
+function columnsOf(row: ImportRow): { number: number; label: number } | null {
+  const plain = row.cells.map((cell) => (cell ? plainHeader(cell.text) : ''));
+  const number = plain.findIndex((header) => CHAPTER_NUMBER_HEADERS.has(header));
+  const label = plain.findIndex((header) => CHAPTER_LABEL_HEADERS.has(header));
+  return number >= 0 && label >= 0 ? { number, label } : null;
+}
+
+/** The sheets to read: those counted to propose one, the one asked for, and « Chapitres ». */
 export const sheetsWanted =
   (options: IContractImportOptions) =>
-  ({ index }: { index: number }): boolean =>
-    index < CONTRACT_IMPORT_LIMITS.countedSheets || index === options.sheet;
+  ({ index, name }: { index: number; name: string }): boolean =>
+    index < CONTRACT_IMPORT_LIMITS.countedSheets || index === options.sheet || isChaptersSheet(name);
 
 /** How many rows of a sheet would be items, or problems on an item: 0 when it is not a schedule at all. */
 function itemRowsOf(rows: readonly ImportRow[]): number {
@@ -215,7 +341,8 @@ function itemRowsOf(rows: readonly ImportRow[]): number {
 /**
  * The workbook's import (docs/28, step 3): the sheet asked for, else the one
  * with the most item rows — the first on a tie, or none with any; the
- * quantity column asked for, else the rightmost.
+ * quantity column asked for, else the rightmost; the chapters' labels from a
+ * « Chapitres » sheet, when there is one.
  */
 export function planWorkbookImport(
   sheets: readonly ImportSheet[],
@@ -235,7 +362,11 @@ export function planWorkbookImport(
   if (chosen.problem || !chosen.rows) {
     throw new ContractImportFileException(chosen.problem ?? 'unreadable');
   }
-  const plan = planContractImport(chosen.rows, existingNumbers, withPrices, { quantityColumn: options.quantityColumn });
+  const chapters = sheets.find(({ index, name, rows }) => index !== sheet && rows && isChaptersSheet(name));
+  const plan = planContractImport(chosen.rows, existingNumbers, withPrices, {
+    quantityColumn: options.quantityColumn,
+    chapterLabels: chapters ? chapterLabelsOf(chapters.rows!) : undefined,
+  });
   return {
     ...plan,
     sheets: sheets.map(({ index, name }) => ({ index, name, itemRows: counted[index] ?? null })),
