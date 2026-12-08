@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ContractImportColumn, IContractImportOptions, IContractImportPreview, IContractImportProblem, IContractImportSection } from '@chantia/shared';
-import { Alert, Button, Dialog, Select, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { CONTRACT_IMPORT_WARNINGS, type ContractImportColumn, type IContractImportOptions, type IContractImportPreview, type IContractImportProblem, type IContractImportSection, type IContractImportWarning } from '@chantia/shared';
+import { Alert, Button, Checkbox, Dialog, Select, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -59,7 +59,15 @@ export function columnLetters(index: number): string {
 }
 
 /** The choices of the preview, sent back as they are to import: the sheet and the quantity column read. */
-const choiceOf = (plan: IContractImportPreview): IContractImportOptions => ({ sheet: plan.sheet, quantityColumn: plan.quantityColumn });
+const choiceOf = (plan: IContractImportPreview, keepZero: boolean): IContractImportOptions => ({
+  sheet: plan.sheet,
+  quantityColumn: plan.quantityColumn,
+  // The same for the preview and the import: what is seen is what is written.
+  ...(keepZero ? { includeZeroRows: true } : {}),
+});
+
+/** A name from the file or the worksite in a sentence: isolated, so an Arabic one never turns a French sentence round. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
 
 /**
  * The schedule from a spreadsheet: a file chosen, what it would add looked
@@ -83,6 +91,8 @@ export function ContractImportDialog({
   const [file, setFile] = useState<File | null>(null);
   // Said once a choice the file no longer has was dropped for the API's proposal.
   const [choiceReset, setChoiceReset] = useState(false);
+  // The lines at 0 kept (docs/28, B2): left out by default, as a tender's file lists what another lot buys.
+  const [keepZero, setKeepZero] = useState(false);
 
   const say = (code: string) => (tAll.has(code) ? tAll(code) : t('importInvalid'));
   const column = (field: ContractImportColumn | null) => (field ? t(field) : '');
@@ -96,7 +106,7 @@ export function ContractImportDialog({
         onError: (error) => {
           if (importChoiceRefused(error) && (options.sheet !== undefined || options.quantityColumn !== undefined)) {
             setChoiceReset(true);
-            read(chosen, {});
+            read(chosen, keepZero ? { includeZeroRows: true } : {});
           }
         },
       },
@@ -109,7 +119,7 @@ export function ContractImportDialog({
     importing.reset();
     preview.reset();
     if (chosen) {
-      read(chosen, {});
+      read(chosen, keepZero ? { includeZeroRows: true } : {});
     }
   };
 
@@ -124,14 +134,14 @@ export function ContractImportDialog({
   const confirm = () => {
     if (ready) {
       importing.mutate(
-        { file, options: choiceOf(plan) },
+        { file, options: choiceOf(plan, keepZero) },
         {
           onSuccess: ({ created }) => onImported(created),
           // The file changed since the preview: read again with the proposal, nothing written.
           onError: (error) => {
             if (importChoiceRefused(error)) {
               setChoiceReset(true);
-              read(file, {});
+              read(file, keepZero ? { includeZeroRows: true } : {});
             }
           },
         },
@@ -183,7 +193,23 @@ export function ContractImportDialog({
           />
         </div>
 
-        {file && plan && <ImportChoices plan={plan} disabled={preview.isPending || importing.isPending} onChoose={(options) => read(file, options)} />}
+        {file && plan && (
+          <ImportChoices plan={plan} disabled={preview.isPending || importing.isPending} onChoose={(options) => read(file, { ...options, ...(keepZero ? { includeZeroRows: true } : {}) })} />
+        )}
+        {file && plan && ((plan.zeroQuantityRows ?? 0) > 0 || keepZero) && (
+          <Checkbox
+            label={t('importKeepZero')}
+            hint={keepZero ? t('importZeroKept') : t('importZeroSkipped', { count: plan.zeroQuantityRows ?? 0 })}
+            checked={keepZero}
+            disabled={preview.isPending || importing.isPending}
+            onChange={(event) => {
+              const keep = event.target.checked;
+              setKeepZero(keep);
+              // Read again with the same sheet and column: the lines and their count change.
+              read(file, { sheet: plan.sheet, quantityColumn: plan.quantityColumn, ...(keep ? { includeZeroRows: true } : {}) });
+            }}
+          />
+        )}
         {choiceReset && <Alert tone="info">{t('importChoiceReset')}</Alert>}
         {fileProblem && <Alert tone="danger">{say(fileProblem)}</Alert>}
         {otherFailure && <Alert tone="danger">{t('importError')}</Alert>}
@@ -218,6 +244,7 @@ export function ContractImportDialog({
           <>
             <p className="text-sm font-medium">{t('importLines', { count: plan.lines.length })}</p>
             <ImportSections sections={plan.sections ?? []} />
+            <ImportWarnings warnings={plan.warnings ?? []} truncated={plan.warningsTruncated ?? 0} />
             <Table>
               <THead>
                 <tr>
@@ -236,7 +263,10 @@ export function ContractImportDialog({
                     </TD>
                     <TD>{line.label}</TD>
                     <TD>{line.unit}</TD>
-                    <TD numeric>{formatQuantity(line.contractQuantity, locale)}</TD>
+                    <TD numeric>
+                      {formatQuantity(line.contractQuantity, locale)}
+                      {line.zeroQuantity && <span className="block text-xs text-muted">{t('importZeroLine')}</span>}
+                    </TD>
                     {priced && <TD numeric>{formatAmount(line.unitPrice, locale, 3)}</TD>}
                   </TRow>
                 ))}
@@ -274,6 +304,44 @@ function ImportSections({ sections }: { sections: readonly IContractImportSectio
           </li>
         ))}
       </ul>
+    </details>
+  );
+}
+
+/**
+ * What the person should look at before importing, nothing refused (docs/28,
+ * B2): in the sheet's order, each on its row. A chapter's label given is the
+ * worksite's, shown as text only, isolated in the sentence.
+ */
+function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractImportWarning[]; truncated: number }) {
+  const t = useTranslations('contract');
+  if (warnings.length === 0) {
+    return null;
+  }
+  const say = (warning: IContractImportWarning) => {
+    switch (warning.code) {
+      case CONTRACT_IMPORT_WARNINGS.unknownUnit:
+        return t('importWarnings.unknownUnit');
+      case CONTRACT_IMPORT_WARNINGS.errorCellOutside:
+        return t('importWarnings.errorCellOutside');
+      case CONTRACT_IMPORT_WARNINGS.sectionLabelDiffers:
+        return t('importWarnings.sectionLabelDiffers', { label: isolate(String(warning.params?.label ?? '')) });
+      default:
+        return t('importWarnings.other');
+    }
+  };
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">{t('importWarnings.title', { count: warnings.length + truncated })}</summary>
+      <ul className="mt-1 flex flex-col gap-1">
+        {warnings.map((warning, index) => (
+          <li key={`${warning.row}-${warning.code}-${index}`} className="break-words">
+            {warning.row !== null && <span className="text-muted">{t('importSectionRow', { row: warning.row })} — </span>}
+            {say(warning)}
+          </li>
+        ))}
+      </ul>
+      {truncated > 0 && <p className="mt-1 text-muted">{t('importWarnings.more', { count: truncated })}</p>}
     </details>
   );
 }

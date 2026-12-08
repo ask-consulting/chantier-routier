@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContractItemOrigin, Permission, type IContractImportPreview, type IContractItem } from '@chantia/shared';
+import { CONTRACT_IMPORT_WARNINGS, ContractItemOrigin, Permission, type IContractImportPreview, type IContractItem } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { ContractItems } from './contract-items';
@@ -286,5 +286,64 @@ describe('ContractImportDialog — the sheet and the quantity column (docs/28)',
     expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
     expect(within(dialog).queryByLabelText('Feuille')).toBeNull();
     expect(within(dialog).queryByLabelText('Colonne de quantité')).toBeNull();
+  });
+});
+
+describe('ContractImportDialog — the lines at 0 and the warnings (docs/28, B2)', () => {
+  const zeroLine = { row: 5, number: '3.3', label: 'Bordures', unit: 'ml', contractQuantity: 0, unitPrice: 9_000, sectionKey: null, zeroQuantity: true };
+  const previews = () => mock.history.post.filter((post) => post.url?.startsWith(PREVIEW)).map((post) => post.url);
+
+  it('says the lines at 0 left out, keeps them when asked — read again with the same sheet and column — and imports with what was previewed', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, zeroQuantityRows: 1 });
+    mock.onPost(`${PREVIEW}?sheet=0&quantityColumn=4&includeZeroRows=true`).reply(200, { ...twoLines, lines: [...twoLines.lines, zeroLine], zeroQuantityRows: 0 });
+    mock.onPost(`${IMPORT_PREVIEWED}&includeZeroRows=true`).reply(201, { created: 3, sections: 0 });
+    const dialog = await openAndChoose();
+    expect(await within(dialog).findByText('1 ligne à quantité 0 ne sera pas importée : souvent un article d’un autre lot.')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByLabelText('Garder les lignes à quantité 0'));
+    expect(await within(dialog).findByText('3 articles à ajouter')).toBeTruthy();
+    expect(within(dialog).getByText('0 dans ce lot')).toBeTruthy();
+    expect(within(dialog).getByText('Les lignes à quantité 0 sont importées à 0.')).toBeTruthy();
+    expect(previews()).toEqual([PREVIEW, `${PREVIEW}?sheet=0&quantityColumn=4&includeZeroRows=true`]);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 3 articles' }));
+    expect(await screen.findByText('3 articles importés.')).toBeTruthy();
+    expect(mock.history.post.at(-1)?.url).toBe(`${IMPORT_PREVIEWED}&includeZeroRows=true`);
+  });
+
+  it('offers no choice when the file has no line at 0, and never sends the option unasked', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, zeroQuantityRows: 0 });
+    mock.onPost(IMPORT_PREVIEWED).reply(201, { created: 2, sections: 0 });
+    const dialog = await openAndChoose();
+    await within(dialog).findByText('2 articles à ajouter');
+    expect(within(dialog).queryByLabelText('Garder les lignes à quantité 0')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
+    await screen.findByText('2 articles importés.');
+    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT_PREVIEWED]);
+  });
+
+  it('lists the warnings on their rows, nothing refused — the worksite’s label as text — and counts those past the bound', async () => {
+    const HOSTILE = '<img src=x onerror=alert(1)>';
+    mock.onPost(PREVIEW).reply(200, {
+      ...twoLines,
+      warnings: [
+        { row: 2, code: CONTRACT_IMPORT_WARNINGS.sectionLabelDiffers, params: { label: HOSTILE } },
+        { row: 3, code: CONTRACT_IMPORT_WARNINGS.unknownUnit },
+        { row: 4, code: CONTRACT_IMPORT_WARNINGS.errorCellOutside },
+      ],
+      warningsTruncated: 2,
+    } satisfies IContractImportPreview);
+    const dialog = await openAndChoose();
+    const summary = await within(dialog).findByText('5 points à vérifier');
+    const list = summary.closest('details')!;
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      `ligne 2 — Ce chapitre existe déjà sur le chantier sous l’intitulé « \u2068${HOSTILE}\u2069 » : celui du chantier est gardé.`,
+      'ligne 3 — Unité inconnue : elle est gardée telle qu’écrite.',
+      'ligne 4 — Une cellule en erreur hors des colonnes lues : le fichier est peut-être abîmé à cette ligne.',
+    ]);
+    expect(list.querySelector('img')).toBeNull();
+    expect(within(list).getByText('et 2 autres, non listés')).toBeTruthy();
+    // A warning refuses nothing.
+    expect((within(dialog).getByRole('button', { name: 'Importer 2 articles' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
