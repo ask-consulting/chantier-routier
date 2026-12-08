@@ -6,6 +6,7 @@ import { ContractImportGate } from './contract-import.gate';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
 import { SHEET_READER, SheetReader } from '../domain/sheet-reader.port';
+import { WORKSITE_CONTRACT_PORT, WorksiteContractPort } from '../domain/worksite-contract.port';
 
 /** What importing a file would do — read, checked, nothing written. */
 export class PreviewContractImportQuery {
@@ -37,12 +38,26 @@ export class PreviewContractImportHandler implements IQueryHandler<PreviewContra
     @Inject(CONTRACT_PORT) private readonly contract: ContractPort,
     @Inject(SHEET_READER) private readonly sheets: SheetReader,
     private readonly gate: ContractImportGate,
+    @Inject(WORKSITE_CONTRACT_PORT) private readonly market: WorksiteContractPort,
   ) {}
 
   async execute({ organizationId, worksiteId, bytes, withPrices, options }: PreviewContractImportQuery): Promise<IContractImportPreview> {
     // Only the reading is one at a time: writing the items holds no one up.
     const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted(options)));
-    return planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices, await this.contract.sectionLabels(worksiteId));
+    return planWorkbookImport(
+      sheets,
+      options,
+      await this.contract.itemNumbers(worksiteId),
+      withPrices,
+      await this.contract.sectionLabels(worksiteId),
+      withPrices ? await this.marketOf(worksiteId) : null,
+    );
+  }
+
+  /** The market sheet's VAT rate and amount, to check the file's totals against: read with prices only. */
+  private async marketOf(worksiteId: string): Promise<{ vatPermille: number | null; amountExclTax: number | null } | null> {
+    const [facts, amounts] = await Promise.all([this.market.facts(worksiteId), this.market.amounts(worksiteId)]);
+    return facts ? { vatPermille: facts.vatPermille, amountExclTax: amounts?.amountExclTax ?? null } : null;
   }
 }
 

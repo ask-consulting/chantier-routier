@@ -101,6 +101,12 @@ Les articles lus dans le PDF, ou l'import Excel existant, élargi. Dans les deux
   - une unité inconnue (l'unité est gardée telle qu'écrite, comme aujourd'hui). « م٢ » vaut « م2 » ;
   - un chapitre du fichier dont le numéro existe déjà sur le chantier sous un autre intitulé : l'intitulé du chantier est gardé, et l'alerte le donne ;
   - **le total recalculé** (Σ quantité × prix unitaire, puis TVA et TTC) qui diffère du total imprimé dans la feuille ou du montant saisi à l'écran 1 : les deux montants sont affichés côte à côte.
+    - **Livré (B3)**, sous `budget:read` seulement :
+      - **Totaux imprimés** : les lignes « Total HT », « TVA », « TTC » et leurs équivalents arabes sont lues dans la colonne « Montant », ou à défaut sur le nombre le plus à droite de la ligne. Si une même ligne revient, la dernière compte.
+      - **Sous-totaux** : un « Sous-total » ou un « Total du chapitre » n'est ni un total général ni un chapitre.
+      - **Totaux recalculés** : la TVA vient du taux de la fiche du marché ; sans taux, elle n'est pas calculée.
+      - **Comparaison avec le montant de l'écran 1** : l'écart est signalé par une alerte sans ligne, avec `source: 'sheet'`.
+    - **Sans `budget:read`** : aucun total, aucun écart, et la fiche du marché n'est même pas lue.
 - **La règle de calcul des totaux** est une fonction pure de shared, la même pour l'API, le web et le contrôle de ce que lit l'IA : chaque montant de ligne arrondi au millime, le HT en est la somme, la TVA est calculée **sur le HT total** et arrondie au millime le plus proche (moitié vers le haut), le TTC est HT + TVA (**provisoire**, à vérifier sur les DAO réels).
 - **Pas de quantités par voie** dans cette première livraison : seule la colonne choisie est importée. Les colonnes par voie sont l'objet de la deuxième livraison.
 
