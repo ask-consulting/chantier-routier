@@ -21,6 +21,7 @@ import { StorageQuotaExceededException, StorageUnavailableException } from '../.
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { isWorkbookArchive } from '../domain/xlsx-archive';
 import { DaoUploadGate } from './dao-upload.gate';
 
 export interface DaoCaller {
@@ -64,13 +65,13 @@ function shownName(name: string): string {
   return text || 'fichier';
 }
 
-/** A PDF by its first bytes; an .xlsx by its zip and its name, as the import reads it. Nothing else. */
+/** A PDF by its first bytes; an .xlsx by its name and its zip's index, which lists a workbook's parts. Nothing else. */
 function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string; maxBytes: number } {
   const type = sniffFileType(file.bytes, file.name);
   if (type === 'application/pdf') {
     return { kind: 'pdf', contentType: type, maxBytes: DAO_IMPORT_LIMITS.pdfBytes };
   }
-  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && isWorkbookArchive(file.bytes)) {
     return { kind: 'xlsx', contentType: type, maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
   }
   throw new DaoImportFileException('fileType');

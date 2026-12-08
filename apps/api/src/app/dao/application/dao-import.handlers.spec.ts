@@ -4,6 +4,8 @@ import { StorageQuotaExceededException } from '../../files/domain/file.exception
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { randomBytes } from 'node:crypto';
+import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from './dao-upload.gate';
 import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
 
@@ -17,11 +19,10 @@ const pdf = (size = 16) => {
   bytes.write('%PDF-1.7');
   return bytes;
 };
-const xlsx = (size = 16) => {
-  const bytes = Buffer.alloc(size);
-  bytes.set([0x50, 0x4b, 0x03, 0x04]);
-  return bytes;
-};
+/** A workbook as Excel writes one, as far as the upload looks: its parts, and a sheet. */
+const workbook = (sheet: Uint8Array = strToU8('<worksheet/>')) =>
+  Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>'), 'xl/worksheets/sheet1.xml': sheet }));
+const xlsx = () => workbook();
 
 async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
@@ -97,9 +98,10 @@ describe('sending a tender file (docs/29)', () => {
   it.each([
     ['another type, whatever its name', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.pdf', bytes: Buffer.from('MZ not a pdf') }], 'fileType'],
     ['a second spreadsheet', [{ name: 'a.xlsx', bytes: xlsx() }, { name: 'b.xlsx', bytes: xlsx() }], 'tooManyFiles'],
-    ['a spreadsheet past the import’s bytes', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: xlsx(2 * 1024 * 1024 + 1) }], 'tooLarge'],
+    ['a spreadsheet past the import’s bytes', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: workbook(randomBytes(2 * 1024 * 1024 + 1)) }], 'tooLarge'],
     ['a sixth PDF', Array.from({ length: DAO_IMPORT_LIMITS.pdfFiles + 1 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), 'tooManyFiles'],
     ['no file at all', [], 'noFile'],
+    ['another archive named .xlsx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
     ['a spreadsheet without a PDF', [{ name: 'bordereau.xlsx', bytes: xlsx() }], 'noFile'],
   ])('refuses %s, and takes back every byte kept before', async (_case, files, problem) => {
     const { handler, blobs, deleted, created } = setUp();

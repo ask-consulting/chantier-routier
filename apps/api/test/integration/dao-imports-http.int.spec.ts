@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
 import { GetDaoImportHandler, ListDaoImportsHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
@@ -158,7 +159,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
   it('refuses a spreadsheet sent alone, straight to the API: a PDF at least', async () => {
     const a = await aCompany();
     const boundary = '----chantia-dao';
-    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(12)]);
+    const zip = Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>') }));
     const payload = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="bordereau.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
       zip,
