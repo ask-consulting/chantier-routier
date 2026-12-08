@@ -270,6 +270,11 @@ describe('the box « done », through HTTP', () => {
       expect(await progressOf(before.id)).toBe(100);
       const [takenOver] = (await call(c.reader.token, 'GET', `/worksite-tasks/${before.id}/completions`)).json() as ICompletionEvent[];
       expect(takenOver).toMatchObject({ kind: 'done', byLabel: null });
+      // Lowered again: the same 410, and still the one mark taken over — never a second.
+      const again = await percentage(c.marker.token, before.id, 20);
+      expect(again.statusCode).toBe(410);
+      expect(codes(again)).toEqual([`progress:${PROGRESS_ERRORS.manualRemoved}`]);
+      expect(await h.base.taskCompletion.count({ where: { taskId: before.id } })).toBe(1);
       expect((await reopen(c.manager.token, before.id, takenOver!.id)).statusCode).toBe(201);
       expect(await progressOf(before.id)).toBe(0);
     });
