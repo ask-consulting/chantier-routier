@@ -1,15 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, type IMyWorksite, type IWorksiteContract } from '@chantia/shared';
+import { Permission, type IMyWorksite, type IWorksiteContract, type IWorksiteContractAmounts } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { formatDay } from '@/features/journal/model/day';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { keep } from '@/shared/offline/device-store';
+import { keep, reopen } from '@/shared/offline/device-store';
 import { dayOf } from '@/shared/lib/site-day';
+import { formatAmount } from '@/shared/lib/format';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
@@ -174,9 +175,13 @@ describe('the market sheet, read only (docs/28)', () => {
     sessionEnded('signed-out', 'u1', () => undefined);
     await waitFor(async () => expect(await keptSheet()).toBe(''));
 
+    // Signed in again: kept again, then gone when the account moves to another company.
+    reopen('u1');
     await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
+    expect(await keptSheet()).toContain('AO 03/2027');
     sessionSwitched('u1', () => undefined);
     await waitFor(async () => expect(await keptSheet()).toBe(''));
+    reopen('u1');
   });
 
   it('asks nothing without contract:read, and the worksite offers no way in', async () => {
@@ -250,5 +255,96 @@ describe('the market sheet, read only (docs/28)', () => {
     expect(isKeptFacts({ ...kept, penaltyPerDayDivisor: 0 })).toBe(false);
     expect(isKeptFacts({ ...kept, label: '' })).toBe(false);
     expect(isKeptFacts([])).toBe(false);
+  });
+});
+
+describe('the market’s amounts (docs/28)', () => {
+  const AMOUNTS_URL = `${BASE}/worksites/rn7/contract/amounts`;
+  const AMOUNTS: IWorksiteContractAmounts = {
+    amountExclTax: 1_234_567_500,
+    vat: 234_567_825,
+    amountInclTax: 1_469_135_325,
+    performanceBond: 30_864_188,
+    retention: 123_456_750,
+    penaltyPerDay: 617_284,
+    penaltyCap: null,
+    source: { fileId: 'dao-file-1', page: 12 },
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  };
+  const MANAGER = [...READER, Permission.BUDGET_READ];
+  const amountGets = () => api.history.get.filter((call) => `${BASE}${call.url}` === AMOUNTS_URL || call.url === AMOUNTS_URL).length;
+
+  it('says them online with budget:read on the worksite, to the millime — and never keeps them', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    expect(await screen.findByText('Montants du marché')).toBeTruthy();
+    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
+    expect(screen.getByText('1\u00a0234\u00a0567,500\u00a0DT')).toBeTruthy();
+    expect(screen.getByText(formatAmount(1_469_135_325, 3, 'fr'))).toBeTruthy();
+    // Not worked out: said in a word, never 0.
+    expect(screen.getByText('Non calculé')).toBeTruthy();
+    expect(await keptText()).not.toMatch(/1234567500|1469135325|617284|amountExclTax|amounts/);
+  });
+
+  it('is not there at all without budget:read on the worksite — on another one only, or none', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    const elsewhere = async (): Promise<[number, unknown]> => [
+      200,
+      { accesses: [...grantOf(READER, ['rn7']).accesses, { profileId: 'p2', profileName: 'Budget', permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['villa'] }] },
+    ];
+    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], elsewhere);
+    await screen.findByText('Marché RN7');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByText('Montants du marché')).toBeNull();
+    expect(amountGets()).toBe(0);
+    await screen.unmount();
+
+    await open(<ContractScreen worksiteId="rn7" />);
+    await screen.findByText('Marché RN7');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByText('Montants du marché')).toBeNull();
+    expect(amountGets()).toBe(0);
+  });
+
+  it('says offline that they are read online, and asks nothing', async () => {
+    await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
+    // The rights read before, kept for offline.
+    await keep('u1', 'access', { accesses: grantOf(MANAGER, ['rn7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
+    goOffline();
+    api.onGet(SHEET_URL).networkError();
+    api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    await screen.findByText('Marché RN7');
+    expect(await screen.findByText('Les montants se lisent en ligne : ils ne sont jamais gardés sur le téléphone.')).toBeTruthy();
+    expect(amountGets()).toBe(0);
+  });
+
+  it('says they could not be read, and reads them again on Réessayer', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(AMOUNTS_URL).replyOnce(500, {}).onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    expect(await screen.findByText('Les montants du marché n’ont pas pu être lus.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
+  });
+
+  it('says nothing of them when there is no sheet', async () => {
+    api.onGet(SHEET_URL).reply(200, null);
+    api.onGet(AMOUNTS_URL).reply(200, null);
+    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    await screen.findByText('Pas encore de fiche du marché pour ce chantier.');
+    expect(screen.queryByText('Montants du marché')).toBeNull();
+    expect(amountGets()).toBe(0);
+  });
+
+  it('speaks tounsi', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    await open(<ContractScreen worksiteId="rn7" />, MANAGER, 'ar');
+    expect(await screen.findByText('مبالغ الصفقة')).toBeTruthy();
+    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'ar'))).toBeTruthy();
+    expect(screen.getByText('موش محسوب')).toBeTruthy();
   });
 });

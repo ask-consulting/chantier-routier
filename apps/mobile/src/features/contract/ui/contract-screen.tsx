@@ -5,11 +5,13 @@ import { useSession } from '@/features/session/session-provider';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksite } from '@/features/worksites/queries';
 import { NetworkError } from '@/shared/api/http-client';
+import { useOnline } from '@/shared/api/online';
+import { formatAmount } from '@/shared/lib/format';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Notice, Screen } from '@/shared/ui/kit';
 import { sheetNumber, type MarketFacts } from '../model/facts';
-import { useMarketFacts } from '../queries';
+import { useMarketAmounts, useMarketFacts } from '../queries';
 
 /**
  * The market sheet, read only (docs/28): its facts as the web's sheet says
@@ -66,6 +68,7 @@ function ContractOf({ accountId, worksiteId }: { accountId: string; worksiteId: 
       <AppText variant="title">{t('contract.title')}</AppText>
       {keptAt !== null && <Notice>{keptSaid(t, 'contract', keptAt, locale)}</Notice>}
       {value === null ? <AppText variant="muted">{t('contract.none')}</AppText> : <Facts facts={value} client={client} />}
+      {value === null ? null : <Amounts accountId={accountId} worksiteId={worksiteId} />}
     </Screen>
   );
 }
@@ -99,6 +102,61 @@ function Facts({ facts, client }: { facts: MarketFacts; client: string | null })
           <AppText>{said}</AppText>
         </View>
       ))}
+    </Card>
+  );
+}
+
+/**
+ * The market's amounts (docs/28), under `budget:read` on the worksite: without
+ * it the card is not there at all — never asked for. Read online only, never
+ * kept on the phone: offline, it says so.
+ */
+function Amounts({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+  const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
+  return seesBudget ? <AmountsCard accountId={accountId} worksiteId={worksiteId} /> : null;
+}
+
+function AmountsCard({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+  const { t, locale } = useI18n();
+  const online = useOnline();
+  const amounts = useMarketAmounts(accountId, worksiteId, online);
+  if (amounts.data === null) {
+    return null;
+  }
+  const said = !online
+    ? t('contract.amounts.online')
+    : amounts.isError
+      ? t('contract.amounts.failed')
+      : !amounts.data
+        ? t('contract.amounts.loading')
+        : null;
+  const money = (value: number | null) => (value === null ? t('contract.amounts.notWorkedOut') : formatAmount(value, 3, locale));
+  return (
+    <Card style={styles.card}>
+      <AppText variant="title">{t('contract.amounts.title')}</AppText>
+      {said !== null ? (
+        <>
+          <AppText variant="muted">{said}</AppText>
+          {online && amounts.isError ? <Button onPress={() => void amounts.refetch()}>{t('worksites.retry')}</Button> : null}
+        </>
+      ) : (
+        (
+          [
+            ['exclTax', amounts.data!.amountExclTax],
+            ['vat', amounts.data!.vat],
+            ['inclTax', amounts.data!.amountInclTax],
+            ['performanceBond', amounts.data!.performanceBond],
+            ['retention', amounts.data!.retention],
+            ['penaltyPerDay', amounts.data!.penaltyPerDay],
+            ['penaltyCap', amounts.data!.penaltyCap],
+          ] as const
+        ).map(([field, value]) => (
+          <View key={field} accessible style={{ gap: 2 }}>
+            <AppText variant="small">{t(`contract.amounts.${field}`)}</AppText>
+            <AppText>{money(value)}</AppText>
+          </View>
+        ))
+      )}
     </Card>
   );
 }
