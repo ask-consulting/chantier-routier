@@ -1,0 +1,151 @@
+import type { IContractTotals } from './contract-import.interface';
+import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite-contract.interface';
+
+/**
+ * A tender file read into a draft (docs/28 step 6, docs/29): one draft per
+ * upload, read in the background, then corrected and validated by a person —
+ * nothing is written to a worksite before.
+ *
+ * - `POST /dao-imports` (multipart: 1 to `pdfFiles` PDFs, at most `xlsxFiles`
+ *   `.xlsx`; `contract:manage` and `worksite:manage` on every worksite): 201,
+ *   the draft `reading`. Refused at once, 400 with `DAO_IMPORT_ERRORS` — a
+ *   file of another type (by its content, never its name), too many files, a
+ *   file or the whole over its bytes.
+ * - `GET /dao-imports`: the drafts the caller may see — their own, and every
+ *   draft with `contract:manage` on every worksite. Without it, never a 403:
+ *   their own only, perhaps none.
+ * - `GET /dao-imports/:id`: one draft; 404 out of reach. The screen reads it
+ *   again while it is `reading` — only while the tab shows.
+ * - `POST /dao-imports/:id/read` (« Relire »): a `failed` draft back to
+ *   `reading`, its attempts from 0. 409 `daoImport.errors.notFailed`
+ *   otherwise.
+ *
+ * What is found only while reading ends the draft `failed`, with a
+ * `DAO_IMPORT_FAILURES` key: a PDF past its pages is `tooManyPages`, never
+ * the upload's `tooLarge`.
+ */
+export const DAO_IMPORT_STATUSES = ['reading', 'ready', 'failed'] as const;
+export type DaoImportStatus = (typeof DAO_IMPORT_STATUSES)[number];
+
+export const DAO_IMPORT_LIMITS = {
+  pdfFiles: 5,
+  xlsxFiles: 1,
+  /** A PDF, as sent: once in base64, it fits the provider's 32 MB a request. */
+  pdfBytes: 22 * 1024 * 1024,
+  /** A PDF's pages: the provider's bound. Counted before anything is read. */
+  pdfPages: 600,
+  /** Every file of a draft together. */
+  draftBytes: 60 * 1024 * 1024,
+  /** A file's name as shown, once cleaned. */
+  originalName: 255,
+  /** The tender's lots a draft lists. */
+  lots: 50,
+  /** Reads of one draft before it is `failed`. */
+  attempts: 3,
+} as const;
+
+/** 400 at the upload: `field` is `files`. */
+export const DAO_IMPORT_ERRORS = {
+  fileType: 'daoImport.errors.fileType',
+  tooManyFiles: 'daoImport.errors.tooManyFiles',
+  tooLarge: 'daoImport.errors.tooLarge',
+  /** 409 on `…/read`: only a failed draft is read again. */
+  notFailed: 'daoImport.errors.notFailed',
+} as const;
+
+/** Why a draft is `failed`: a key, never the provider's words. */
+export const DAO_IMPORT_FAILURES = {
+  tooManyPages: 'daoImport.failures.tooManyPages',
+  unreadablePdf: 'daoImport.failures.unreadablePdf',
+  encryptedPdf: 'daoImport.failures.encryptedPdf',
+  unreadableXlsx: 'daoImport.failures.unreadableXlsx',
+  costCap: 'daoImport.failures.costCap',
+  aiDisabled: 'daoImport.failures.aiDisabled',
+  providerError: 'daoImport.failures.providerError',
+  invalidAnswer: 'daoImport.failures.invalidAnswer',
+} as const;
+export type DaoImportFailure = (typeof DAO_IMPORT_FAILURES)[keyof typeof DAO_IMPORT_FAILURES];
+
+export interface IDaoImportFile {
+  id: string;
+  kind: 'pdf' | 'xlsx';
+  /** Cleaned (`cleanImportedText`) and bounded by `originalName`. */
+  originalName: string;
+  size: number;
+  /** A PDF's pages, once counted; null before, and for the Excel. */
+  pages: number | null;
+}
+
+export interface IDaoImport {
+  id: string;
+  status: DaoImportStatus;
+  /** A `DAO_IMPORT_FAILURES` key when `failed`, else null. */
+  failure: DaoImportFailure | null;
+  /** Reads started so far; may be left out. */
+  attempts?: number;
+  files: IDaoImportFile[];
+  createdAt: string;
+  createdBy: { id: string | null; name: string };
+  /** The lot chosen, when the tender has several. */
+  lot: string | null;
+  /** What was read, once `ready`; null before. */
+  proposal: IDaoProposal | null;
+  /** Once validated: the worksite it made. */
+  worksiteId: string | null;
+  validatedAt: string | null;
+}
+
+/** Where a value was read: a file of the draft and its page in that file, from 1. */
+export interface IDaoSource {
+  fileId: string;
+  page: number;
+}
+
+/** A value read, and where — null when the reading did not say. */
+export interface IDaoProposedValue<T> {
+  value: T;
+  source: IDaoSource | null;
+}
+
+/** The market sheet's facts read: a fact not found is left out. */
+export type DaoProposalFacts = {
+  [K in WorksiteContractFactField]?: IDaoProposedValue<NonNullable<IPutWorksiteContract[K]>>;
+};
+
+export interface IDaoProposedSection {
+  /** As `normalizeItemNumber` writes it. */
+  number: string;
+  label: string;
+  source: IDaoSource | null;
+}
+
+export interface IDaoProposedItem {
+  /** The number of its chapter, one of `sections`; null outside any. */
+  section: string | null;
+  number: string;
+  label: string;
+  unit: string;
+  contractQuantity: number;
+  /**
+   * In millimes. Absent without `budget:read` on every worksite; null when
+   * the tender gives none — as the import's preview.
+   */
+  unitPrice?: number | null;
+  source: IDaoSource | null;
+}
+
+/**
+ * What a draft proposes, checked by `daoProposalOf` before it is kept: never
+ * the AI's answer as it came. Amounts — `amountExclTax`, `unitPrice`,
+ * `printedTotals` — are absent without `budget:read`, null when not found.
+ */
+export interface IDaoProposal {
+  /** The lots the tender names; empty when it has one. */
+  lots: string[];
+  facts: DaoProposalFacts;
+  amountExclTax?: IDaoProposedValue<number> | null;
+  sections: IDaoProposedSection[];
+  items: IDaoProposedItem[];
+  /** The totals the tender prints, to compare with `contractTotals`. */
+  printedTotals?: { [K in keyof IContractTotals]: IDaoProposedValue<number> | null };
+}

@@ -1,0 +1,193 @@
+import { CONTRACT_IMPORT_LIMITS, decimalsOf } from '../contract/contract-import';
+import { CONTRACT_ITEM_LABEL_MAX, CONTRACT_ITEM_NUMBER_MAX, CONTRACT_ITEM_UNIT_MAX, CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, normalizeItemNumber } from '../contract/contract-rules';
+import { DAO_IMPORT_LIMITS, type DaoProposalFacts, type IDaoProposal, type IDaoProposedItem, type IDaoProposedSection, type IDaoProposedValue, type IDaoSource } from '../interfaces/dao-import.interface';
+import type { IContractTotals } from '../interfaces/contract-import.interface';
+import { WORKSITE_CONTRACT_LIMITS as LIMITS, type WorksiteContractFactField } from '../interfaces/worksite-contract.interface';
+import { QUANTITY_DECIMALS } from '../planning/materials';
+import { cleanImportedText } from '../text/clean-text';
+import { saysSomething } from '../text/says-something';
+
+/** A file of the draft a source may name: a PDF whose pages were counted. */
+export interface IDaoProposalFile {
+  id: string;
+  pages: number | null;
+}
+
+/**
+ * Where the answer was refused — a path such as `items.3.source.page`, never
+ * what it held: it may be logged.
+ */
+export type DaoProposalCheck = { proposal: IDaoProposal } | { refused: string };
+
+/** A printed total: up to the amount bound with its tax, past it. */
+const TOTAL_MAX = 2 * LIMITS.amountExclTax;
+
+class Refused {
+  constructor(readonly path: string) {}
+}
+
+function refuse(path: string): never {
+  throw new Refused(path);
+}
+
+function record(value: unknown, path: string): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : refuse(path);
+}
+
+function list(value: unknown, max: number, path: string): unknown[] {
+  return Array.isArray(value) && value.length <= max ? value : refuse(path);
+}
+
+/** A text read: cleaned as an imported cell, saying something, within its bound. */
+function text(value: unknown, max: number, path: string): string {
+  if (typeof value !== 'string') {
+    return refuse(path);
+  }
+  const cleaned = cleanImportedText(value).text;
+  return saysSomething(cleaned) && cleaned.length <= max ? cleaned : refuse(path);
+}
+
+function whole(value: unknown, min: number, max: number, path: string): number {
+  return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : refuse(path);
+}
+
+function day(value: unknown, path: string): string {
+  const match = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  if (!match) {
+    return refuse(path);
+  }
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toISOString().slice(0, 10) === value ? value : refuse(path);
+}
+
+const permille = (value: unknown, path: string) => whole(value, LIMITS.permilleMin, LIMITS.permille, path);
+
+/** Each fact of the sheet, read by the sheet's own bounds. */
+const FACTS: { [K in WorksiteContractFactField]: (value: unknown, path: string) => NonNullable<DaoProposalFacts[K]>['value'] } = {
+  label: (value, path) => text(value, LIMITS.label, path),
+  tenderNumber: (value, path) => text(value, LIMITS.tenderNumber, path),
+  lot: (value, path) => text(value, LIMITS.lot, path),
+  durationDays: (value, path) => whole(value, LIMITS.durationDaysMin, LIMITS.durationDays, path),
+  orderToStartDate: day,
+  vatPermille: permille,
+  retentionPermille: permille,
+  performanceBondPermille: permille,
+  penaltyPerDayDivisor: (value, path) => whole(value, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor, path),
+  penaltyCapPermille: permille,
+  warrantyMonths: (value, path) => whole(value, LIMITS.warrantyMonthsMin, LIMITS.warrantyMonths, path),
+  priceRevision: (value, path) => (typeof value === 'boolean' ? value : refuse(path)),
+};
+
+/**
+ * Checks what a reading of a tender file proposes, before it is kept: built
+ * anew from the fields it knows — never the answer as it came.
+ *
+ * - Every text cleaned as an imported cell and bounded as the sheet's or the
+ *   schedule's own; chapters and lines no more than the Excel import reads.
+ * - Every number whole and within the sheet's bounds; a quantity to the
+ *   thousandth.
+ * - Every source names a PDF of the draft and a page it has: a page outside
+ *   refuses the whole answer, as anything else wrong does.
+ * - A line's chapter is one of `sections`; a chapter is listed once.
+ *
+ * `files`: the draft's, with their pages as counted. The amounts come back
+ * whole, null when not read: what `budget:read` hides is taken out when the
+ * draft is read, not here.
+ */
+export function daoProposalOf(answer: unknown, files: readonly IDaoProposalFile[]): DaoProposalCheck {
+  const pages = new Map(files.flatMap((file) => (file.pages === null ? [] : [[file.id, Math.min(file.pages, LIMITS.sourcePage)] as const])));
+
+  const source = (value: unknown, path: string): IDaoSource | null => {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    const raw = record(value, path);
+    const fileId = typeof raw.fileId === 'string' && pages.has(raw.fileId) ? raw.fileId : refuse(`${path}.fileId`);
+    return { fileId, page: whole(raw.page, 1, pages.get(fileId) as number, `${path}.page`) };
+  };
+
+  /** `{ value, source }`, or null when nothing was read. */
+  const proposed = <T>(value: unknown, path: string, read: (inner: unknown, path: string) => T): IDaoProposedValue<T> | null => {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    const raw = record(value, path);
+    if (raw.value === null || raw.value === undefined) {
+      return null;
+    }
+    return { value: read(raw.value, `${path}.value`), source: source(raw.source, `${path}.source`) };
+  };
+
+  const amount = (max: number) => (value: unknown, path: string) => whole(value, LIMITS.amountExclTaxMin, max, path);
+
+  try {
+    const raw = record(answer, 'answer');
+
+    const lots = list(raw.lots ?? [], DAO_IMPORT_LIMITS.lots, 'lots').map((lot, index) => text(lot, LIMITS.lot, `lots.${index}`));
+
+    const facts: DaoProposalFacts = {};
+    const rawFacts = record(raw.facts ?? {}, 'facts');
+    for (const field of Object.keys(FACTS) as WorksiteContractFactField[]) {
+      const read = proposed(rawFacts[field], `facts.${field}`, FACTS[field] as (value: unknown, path: string) => unknown);
+      if (read) {
+        (facts as Record<string, unknown>)[field] = read;
+      }
+    }
+
+    const sections: IDaoProposedSection[] = [];
+    const numbers = new Set<string>();
+    list(raw.sections ?? [], CONTRACT_IMPORT_LIMITS.sections, 'sections').forEach((value, index) => {
+      const path = `sections.${index}`;
+      const section = record(value, path);
+      const number = normalizeItemNumber(text(section.number, CONTRACT_ITEM_NUMBER_MAX, `${path}.number`));
+      if (numbers.has(number)) {
+        refuse(`${path}.number`);
+      }
+      numbers.add(number);
+      sections.push({ number, label: text(section.label, CONTRACT_ITEM_LABEL_MAX, `${path}.label`), source: source(section.source, `${path}.source`) });
+    });
+
+    const items: IDaoProposedItem[] = list(raw.items ?? [], CONTRACT_IMPORT_LIMITS.rows, 'items').map((value, index) => {
+      const path = `items.${index}`;
+      const item = record(value, path);
+      const section = item.section === null || item.section === undefined ? null : normalizeItemNumber(text(item.section, CONTRACT_ITEM_NUMBER_MAX, `${path}.section`));
+      if (section !== null && !numbers.has(section)) {
+        refuse(`${path}.section`);
+      }
+      const quantity = item.contractQuantity;
+      if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity < 0 || quantity > CONTRACT_QUANTITY_MAX || decimalsOf(quantity) > QUANTITY_DECIMALS) {
+        refuse(`${path}.contractQuantity`);
+      }
+      return {
+        section,
+        number: normalizeItemNumber(text(item.number, CONTRACT_ITEM_NUMBER_MAX, `${path}.number`)),
+        label: text(item.label, CONTRACT_ITEM_LABEL_MAX, `${path}.label`),
+        unit: text(item.unit, CONTRACT_ITEM_UNIT_MAX, `${path}.unit`),
+        contractQuantity: quantity,
+        unitPrice: item.unitPrice === null || item.unitPrice === undefined ? null : whole(item.unitPrice, 0, CONTRACT_UNIT_PRICE_MAX, `${path}.unitPrice`),
+        source: source(item.source, `${path}.source`),
+      };
+    });
+
+    const rawTotals = record(raw.printedTotals ?? {}, 'printedTotals');
+    const printedTotals = Object.fromEntries(
+      (['exclTax', 'vat', 'inclTax'] as const).map((kind) => [kind, proposed(rawTotals[kind], `printedTotals.${kind}`, amount(TOTAL_MAX))]),
+    ) as { [K in keyof IContractTotals]: IDaoProposedValue<number> | null };
+
+    return {
+      proposal: {
+        lots,
+        facts,
+        amountExclTax: proposed(raw.amountExclTax, 'amountExclTax', amount(LIMITS.amountExclTax)),
+        sections,
+        items,
+        printedTotals,
+      },
+    };
+  } catch (error) {
+    if (error instanceof Refused) {
+      return { refused: error.path };
+    }
+    throw error;
+  }
+}
