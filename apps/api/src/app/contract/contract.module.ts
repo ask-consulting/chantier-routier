@@ -24,7 +24,7 @@ import { XlsxSheetReader } from './infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from './presentation/contract-import.controller';
 import { ContractImportGate } from './application/contract-import.gate';
 import { ContractController } from './presentation/contract.controller';
-import { GetWorksiteContractHandler } from './application/worksite-contract.handlers';
+import { GetWorksiteContractHandler, PutWorksiteContractHandler } from './application/worksite-contract.handlers';
 import { WORKSITE_CONTRACT_PORT } from './domain/worksite-contract.port';
 import { WorksiteContractRepository } from './infrastructure/worksite-contract.repository';
 import { WorksiteContractController } from './presentation/worksite-contract.controller';
@@ -49,6 +49,7 @@ import { WorksiteContractController } from './presentation/worksite-contract.con
     CorrectQuantityHandler,
     GetQuantityCorrectionsHandler,
     GetWorksiteContractHandler,
+    PutWorksiteContractHandler,
     { provide: CONTRACT_PORT, useClass: ContractRepository },
     { provide: WORKSITE_CONTRACT_PORT, useClass: WorksiteContractRepository },
     { provide: SHEET_READER, useClass: XlsxSheetReader },
