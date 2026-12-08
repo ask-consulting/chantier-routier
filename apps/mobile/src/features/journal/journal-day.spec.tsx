@@ -237,7 +237,7 @@ describe('a day’s page of the journal', () => {
     await open('2026-12-05', jest.fn(), 'ar');
     expect(await screen.findByText('مسحوبة')).toBeTruthy();
     expect(screen.getByText('حادث')).toBeTruthy();
-    expect(screen.getByText('3 آلات مخصّصة')).toBeTruthy();
+    expect(screen.getByText('3 ماكينات مخصّصين')).toBeTruthy();
   });
 });
 
