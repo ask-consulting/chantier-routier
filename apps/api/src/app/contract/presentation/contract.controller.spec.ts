@@ -2,7 +2,7 @@ import { ExecutionContext, ForbiddenException, NotFoundException, UnauthorizedEx
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission, EXTERNAL_PERMISSIONS, UserRole } from '@chantia/shared';
+import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, ContractItemOrigin, PLAN_EDIT_ERRORS, IAccessGrant, IContractItem, IQuantityEntry, ITaskContractItem, Permission, EXTERNAL_PERMISSIONS, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { quantityDigest } from '../domain/quantity-entry';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
@@ -20,6 +20,7 @@ import {
   GetTaskContractItemsHandler,
   RecordQuantityHandler,
   SetTaskContractItemsHandler,
+  SetTaskOwnMeasureHandler,
   UpdateContractItemHandler,
 } from '../application/contract.handlers';
 import {
@@ -34,6 +35,7 @@ import {
   GetTaskContractItemsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
+  SetTaskOwnMeasureCommand,
   UpdateContractItemCommand,
 } from '../application/contract.messages';
 import {
@@ -49,7 +51,7 @@ import {
   UnknownContractItemException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
-import { ContractPort } from '../domain/contract.port';
+import { ContractPort, OwnMeasureOutcome } from '../domain/contract.port';
 import { ContractController } from './contract.controller';
 
 /**
@@ -128,6 +130,7 @@ const port = {
   currentItemIds: vi.fn(async (..._args: unknown[]) => new Set(['ci-1'])),
   taskShares: vi.fn(async (..._args: unknown[]) => [share]),
   replaceShares: vi.fn(async (..._args: unknown[]) => [share]),
+  setOwnMeasure: vi.fn(async (..._args: unknown[]): Promise<OwnMeasureOutcome> => 'written'),
   findShare: vi.fn(async (..._args: unknown[]): Promise<typeof shareRef | null> => shareRef),
   recordQuantity: vi.fn(async (..._args: unknown[]): Promise<IQuantityEntry> => entry),
   findQuantityByClientId: vi.fn(async (..._args: unknown[]): Promise<{ entry: IQuantityEntry; enteredById: string; requestDigest: string | null } | null> => null),
@@ -163,6 +166,7 @@ function controller(): ContractController {
     [DeleteContractItemCommand, new DeleteContractItemHandler(port)],
     [GetTaskContractItemsQuery, new GetTaskContractItemsHandler(port)],
     [SetTaskContractItemsCommand, new SetTaskContractItemsHandler(port)],
+    [SetTaskOwnMeasureCommand, new SetTaskOwnMeasureHandler(port)],
     [RecordQuantityCommand, new RecordQuantityHandler(port)],
     [GetQuantitiesQuery, new GetQuantitiesHandler(port)],
     [CorrectQuantityCommand, new CorrectQuantityHandler(port, accounts)],
@@ -496,10 +500,53 @@ describe('ContractController — rules', () => {
     ['remove', Permission.CONTRACT_MANAGE, 'contractItem'],
     ['tasks', Permission.CONTRACT_READ, 'worksiteTask'],
     ['link', Permission.CONTRACT_MANAGE, 'worksiteTask'],
+    // A task's own quantity: the planning's right, never the schedule's (docs/27).
+    ['giveMeasure', Permission.WORKSITE_MANAGE, 'worksiteTask'],
+    ['changeMeasure', Permission.WORKSITE_MANAGE, 'worksiteTask'],
   ] as const)('guards %s with %s', (method, permission, resource) => {
     const reflector = new Reflector();
     const handler = ContractController.prototype[method];
     expect(reflector.get(PERMISSIONS_KEY, handler)).toEqual([permission]);
     expect(reflector.get(WORKSITE_OF_KEY, handler)?.resource).toBe(resource);
+  });
+});
+
+describe('ContractController — a task’s own quantity (docs/27)', () => {
+  const own: ITaskContractItem = { ...share, id: 's-own', contractItemId: 'ci-own', number: 'task:t-1', unit: 'ml', unitPrice: 0, plannedValue: 0, ownMeasure: true };
+  const measure = { unit: 'ml', plannedQuantity: 120 };
+
+  it('gives it and answers with the task’s share of it alone, no price to whoever may not see them', async () => {
+    port.taskShares.mockResolvedValueOnce([own]);
+    const shown = await controller().giveMeasure('org-1', foreman, 't-1', measure);
+    expect(port.setOwnMeasure).toHaveBeenCalledWith('org-1', 't-1', measure, 'create');
+    expect(shown).toMatchObject({ id: 's-own', ownMeasure: true, unit: 'ml' });
+    expect(shown).not.toHaveProperty('unitPrice');
+    port.taskShares.mockResolvedValueOnce([own]);
+    await controller().changeMeasure('org-1', foreman, 't-1', { plannedQuantity: 150 });
+    expect(port.setOwnMeasure).toHaveBeenLastCalledWith('org-1', 't-1', { plannedQuantity: 150 }, 'update');
+  });
+
+  it('refuses a change that changes nothing, before any write', async () => {
+    await expect(controller().changeMeasure('org-1', foreman, 't-1', {})).rejects.toMatchObject({ kind: 'invalid-input' });
+    expect(port.setOwnMeasure).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['mixed', PLAN_EDIT_ERRORS.taskMeasureMixed],
+    ['done', PLAN_EDIT_ERRORS.taskDone],
+    ['control', PLAN_EDIT_ERRORS.taskIsControl],
+    ['children', PLAN_EDIT_ERRORS.taskHasChildren],
+    ['completed', PLAN_EDIT_ERRORS.worksiteCompleted],
+    ['measured', 'form.errors.contractItemMeasured'],
+  ] as const)('says why it is refused: %s → %s, 409', async (outcome, code) => {
+    port.setOwnMeasure.mockResolvedValueOnce(outcome);
+    await expect(controller().giveMeasure('org-1', manager, 't-1', measure)).rejects.toMatchObject({ kind: 'conflict', fieldErrors: [{ code }] });
+  });
+
+  it('answers 404 on a task that is not there, or one with no quantity of its own to change', async () => {
+    port.setOwnMeasure.mockResolvedValueOnce('unknown');
+    await expect(controller().giveMeasure('org-1', manager, 'x', measure)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    port.setOwnMeasure.mockResolvedValueOnce('none');
+    await expect(controller().changeMeasure('org-1', manager, 't-1', { unit: 'm' })).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 });

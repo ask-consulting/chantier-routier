@@ -6,6 +6,7 @@ import {
   ITaskContractItem,
   ITaskContractItemShare,
   IUpdateContractItem,
+  IUpdateTaskOwnMeasure,
   IContractImportLine,
   ILinearView,
 } from '@chantia/shared';
@@ -42,6 +43,14 @@ export interface Corrector {
   id: string;
   label: string;
 }
+
+/**
+ * What became of a task's own quantity (docs/27): written, or why not — an
+ * unknown task, none to change, a completed worksite, items of the schedule or
+ * one already (`mixed`), marked done, a control, a parent, or a unit changed
+ * once measured.
+ */
+export type OwnMeasureOutcome = 'written' | 'unknown' | 'none' | 'completed' | 'mixed' | 'done' | 'control' | 'children' | 'measured';
 
 export const CONTRACT_PORT = Symbol('CONTRACT_PORT');
 
@@ -90,6 +99,8 @@ export interface ContractPort {
    * quantities — the database refuses to drop them.
    */
   replaceShares(organizationId: string, taskId: string, shares: readonly ITaskContractItemShare[]): Promise<ITaskContractItem[]>;
+  /** Gives a task its own quantity (`create`), or changes it (`update`), under the task's lock. */
+  setOwnMeasure(organizationId: string, taskId: string, measure: IUpdateTaskOwnMeasure, mode: 'create' | 'update'): Promise<OwnMeasureOutcome>;
 
   /** `null` when the share does not exist for the caller. */
   findShare(id: string): Promise<ShareRef | null>;

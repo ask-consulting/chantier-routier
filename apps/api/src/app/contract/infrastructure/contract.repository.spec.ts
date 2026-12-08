@@ -93,7 +93,8 @@ beforeEach(() => {
   // An open worksite, unless a test says otherwise.
   tx.$queryRaw.mockReset().mockImplementation(rawAnswers());
   tx.worksiteTask.findFirst.mockResolvedValue({ worksiteId: 'ws-1' });
-  tx.taskContractItem.count.mockResolvedValue(1);
+  // A share still there (1), and no task with a quantity of its own (docs/27).
+  tx.taskContractItem.count.mockImplementation(async (args?: { where?: { contractItem?: unknown } }) => (args?.where?.contractItem ? 0 : 1));
   tx.contractItem.findFirst.mockResolvedValue({ organizationId: 'org-1', worksiteId: 'ws-1' });
   tx.quantityEntry.count.mockResolvedValue(0);
   tx.taskContractItem.findUniqueOrThrow.mockResolvedValue({ contractItemId: 'ci-1' });
@@ -120,7 +121,7 @@ describe('ContractRepository', () => {
 
     expect(item).toMatchObject({ unitPrice: 42_000, contractQuantity: 1000, contractValue: 42_000_000 });
     expect(item).toMatchObject({ allocated: 1000.5, overAllocated: true });
-    expect(prisma.contractItem.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1', deletedAt: null });
+    expect(prisma.contractItem.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1', deletedAt: null, origin: { not: 'task' } });
   });
 
   it('reads the chapters of a worksite in order, without a date nor a company', async () => {
@@ -202,7 +203,7 @@ describe('ContractRepository', () => {
 
     await repository.updateItem('org-1', 'ci-1', { unitPrice: 5 }, true);
 
-    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null });
+    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null, origin: { not: 'task' } });
     expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 40 } });
     expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-2' }, data: { progress: 40 } });
   });
@@ -297,7 +298,7 @@ describe('ContractRepository', () => {
     // The order every write keeps: the worksite, then (no task) the item.
     expect(lockedRows()).toEqual(['worksites:ws-1:share', 'contract_items:ci-1:update']);
     expect(tx.taskContractItem.count).toHaveBeenCalledWith({ where: { contractItemId: 'ci-1' } });
-    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null });
+    expect(tx.contractItem.updateMany.mock.calls[0]?.[0].where).toEqual({ id: 'ci-1', deletedAt: null, origin: { not: 'task' } });
 
     tx.taskContractItem.count.mockResolvedValueOnce(2);
     await expect(repository.deleteItem('ci-1')).resolves.toBe('linked');
@@ -328,7 +329,7 @@ describe('ContractRepository', () => {
     expect(locks[1]).toContain('"worksite_tasks"');
     expect(locks[1]).toContain('FOR UPDATE');
     expect(locks[2]).toContain('"contract_items"');
-    expect(locks[2]).toContain('"deleted_at" IS NULL FOR SHARE');
+    expect(locks[2]).toContain(`"deleted_at" IS NULL AND "origin" <> 'task' FOR SHARE`);
     // Every raw statement names the company.
     expect(locks.every((text) => text.includes('"organization_id" = ?::uuid'))).toBe(true);
   });
@@ -368,7 +369,7 @@ describe('ContractRepository', () => {
 
     await repository.itemNumbers('ws-1');
 
-    expect(prisma.contractItem.findMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws-1', deletedAt: null }, select: { number: true } });
+    expect(prisma.contractItem.findMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws-1', deletedAt: null, origin: { not: 'task' } }, select: { number: true } });
   });
 
   it('knows a lowest line by its having no line under it', async () => {
