@@ -358,6 +358,7 @@ model Worksite {
   journalDays          JournalDay[]
   journalEntries       JournalEntry[]
   contract             WorksiteContract?
+  daoImports           DaoImport[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -2439,5 +2440,83 @@ model WorksiteContractSource {
   @@index([organizationId], map: "ix_worksite_contract_sources_organization_id")
   @@index([fileId], map: "ix_worksite_contract_sources_file_id")
   @@map("worksite_contract_sources")
+  @@schema("public")
+}
+
+/// A tender file read into a draft (docs/29): read in the background, then
+/// corrected and validated by a person. The queue is this table: `reading`
+/// rows, taken one at a time under a lease.
+model DaoImport {
+  id             String    @id(map: "pk_dao_imports") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// Who sent it; their name kept, as an account may go.
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String    @map("created_by_name")
+  /// `DAO_IMPORT_STATUSES` in `@chantia/shared`.
+  status         String    @default("reading")
+  /// A `DAO_IMPORT_FAILURES` key once `failed`: never the provider's words.
+  failure        String?
+  attempts       Int       @default(0)
+  leaseUntil     DateTime? @map("lease_until")
+  lot            String?
+  /// What `daoProposalOf` kept: never the AI's answer as it came.
+  proposal       Json?
+  promptVersion  Int?      @map("prompt_version")
+  models         String[]  @default([])
+  costMicroUsd   BigInt    @default(0) @map("cost_micro_usd")
+  inputTokens    Int       @default(0) @map("input_tokens")
+  outputTokens   Int       @default(0) @map("output_tokens")
+  worksiteId     String?   @map("worksite_id") @db.Uuid
+  validatedById  String?   @map("validated_by_id") @db.Uuid
+  validatedAt    DateTime? @map("validated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  /// Its worksite is of its own company: the key names both.
+  worksite Worksite?       @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_dao_imports_worksites")
+  files    DaoImportFile[]
+
+  /// What a draft's file names: a draft of its own company.
+  @@unique([id, organizationId], map: "uq_dao_imports_id_organization_id")
+  @@index([organizationId, createdAt], map: "ix_dao_imports_organization_id_created_at")
+  @@index([worksiteId], map: "ix_dao_imports_worksite_id")
+  @@map("dao_imports")
+  @@schema("public")
+}
+
+/// A file of a draft: kept apart from `files`, whose every row has a worksite.
+/// At validation its storage key moves to a `files` row of the worksite made.
+model DaoImportFile {
+  id             String   @id(map: "pk_dao_import_files") @default(uuid()) @db.Uuid
+  daoImportId    String   @map("dao_import_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// organization / draft / file: three ids, nothing the sender chose.
+  storageKey     String   @map("storage_key")
+  /// `pdf` or `xlsx`.
+  kind           String
+  contentType    String   @map("content_type")
+  size           Int
+  originalName   String   @map("original_name")
+  /// A PDF's pages, once counted.
+  pages          Int?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  daoImport DaoImport @relation(fields: [daoImportId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_dao_import_files_dao_imports")
+
+  @@unique([storageKey], map: "uq_dao_import_files_storage_key")
+  @@index([daoImportId, organizationId], map: "ix_dao_import_files_dao_import_id_organization_id")
+  @@index([organizationId], map: "ix_dao_import_files_organization_id")
+  @@map("dao_import_files")
+  @@schema("public")
+}
+
+/// What the AI cost a company on a day, in millionths of a dollar: the daily cap's count.
+model AiUsageDay {
+  organizationId String   @map("organization_id") @db.Uuid
+  day            DateTime @db.Date
+  costMicroUsd   BigInt   @default(0) @map("cost_micro_usd")
+
+  @@id([organizationId, day], map: "pk_ai_usage_days")
+  @@map("ai_usage_days")
   @@schema("public")
 }

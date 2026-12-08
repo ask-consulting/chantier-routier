@@ -1,0 +1,79 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { DaoImportFailure, DaoImportStatus } from '@chantia/shared';
+import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+
+/** `ck_dao_imports_created_by_name`. */
+const AUTHOR_NAME_MAX = 200;
+
+/** The newest drafts listed: older ones wait for the purge. */
+const LIST_MAX = 200;
+
+const FILES = {
+  orderBy: { createdAt: 'asc' },
+  select: { id: true, storageKey: true, kind: true, contentType: true, size: true, originalName: true, pages: true },
+} as const;
+
+type Row = Prisma.DaoImportGetPayload<{ include: { files: typeof FILES } }>;
+
+function toRecord(row: Row): DaoImportRecord {
+  return {
+    id: row.id,
+    createdById: row.createdById,
+    createdByName: row.createdByName,
+    status: row.status as DaoImportStatus,
+    failure: row.failure as DaoImportFailure | null,
+    attempts: row.attempts,
+    lot: row.lot,
+    proposal: row.proposal,
+    worksiteId: row.worksiteId,
+    validatedAt: row.validatedAt,
+    createdAt: row.createdAt,
+    files: row.files.map((file) => ({ ...file, kind: file.kind as DaoImportFileRecord['kind'] })),
+  };
+}
+
+@Injectable()
+export class DaoImportRepository implements DaoImportPort {
+  constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
+
+  async authorName(userId: string): Promise<string> {
+    const user = await this.prisma.user.findFirst({ where: { id: userId }, select: { person: { select: { firstName: true, lastName: true } } } });
+    // The caller always has an account; a dash rather than an id, should it go meanwhile.
+    const name = user ? `${user.person.firstName} ${user.person.lastName}`.trim() : '';
+    return (name || '—').slice(0, AUTHOR_NAME_MAX);
+  }
+
+  async draftBytes(): Promise<number> {
+    const sum = await this.prisma.daoImportFile.aggregate({ where: { daoImport: { validatedAt: null } }, _sum: { size: true } });
+    return sum._sum.size ?? 0;
+  }
+
+  async create(
+    draft: { id: string; organizationId: string; createdById: string; createdByName: string },
+    files: DaoImportFileRecord[],
+  ): Promise<DaoImportRecord> {
+    const row = await this.prisma.daoImport.create({
+      // A file's company is its draft's: the composite key sets it, never the caller.
+      data: { ...draft, files: { create: files } },
+      include: { files: FILES },
+    });
+    return toRecord(row);
+  }
+
+  async list(createdById: string | null): Promise<DaoImportRecord[]> {
+    const rows = await this.prisma.daoImport.findMany({
+      where: createdById === null ? {} : { createdById },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: LIST_MAX,
+      include: { files: FILES },
+    });
+    return rows.map(toRecord);
+  }
+
+  async find(id: string, createdById: string | null): Promise<DaoImportRecord | null> {
+    const row = await this.prisma.daoImport.findFirst({ where: { id, ...(createdById === null ? {} : { createdById }) }, include: { files: FILES } });
+    return row ? toRecord(row) : null;
+  }
+}
