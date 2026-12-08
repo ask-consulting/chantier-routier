@@ -345,7 +345,7 @@ describe('the quantities of the day, on the phone', () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     await open(undefined, FOREMAN, 'ar');
     expect(await screen.findByText(`المبرمج ${ltr('100 ml')} · اللي تعمل ${ltr('40 ml')} · اللي قعد ${ltr('60 ml')}`)).toBeTruthy();
-    expect(screen.getByText('المبرمج من النقطة 1+200 لين النقطة 1+650')).toBeTruthy();
+    expect(screen.getByText('المبرمج من PK 1+200 لين PK 1+650')).toBeTruthy();
     expect(screen.getByText('سجّل الكمية')).toBeTruthy();
   });
 });
