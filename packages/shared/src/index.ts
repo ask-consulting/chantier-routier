@@ -46,6 +46,7 @@ export * from './interfaces/control-check.interface';
 export * from './control/control-rules';
 export * from './interfaces/contract.interface';
 export * from './interfaces/contract-import.interface';
+export * from './interfaces/worksite-contract.interface';
 export * from './interfaces/measurement.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
@@ -111,6 +112,7 @@ export * from './contract/pk';
 export * from './contract/linear';
 export * from './contract/duration';
 export * from './contract/contract-import';
+export * from './contract/worksite-contract-rules';
 // Measurement statements (attachements): what each period keeps, signed by the client's side
 export * from './measurement/measurement-rules';
 
