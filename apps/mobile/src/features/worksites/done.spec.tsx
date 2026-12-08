@@ -229,6 +229,74 @@ describe('a mark kept on the phone', () => {
   });
 });
 
+describe('the box’s history (docs/27)', () => {
+  const HISTORY_URL = `${BASE}/worksite-tasks/install/completions`;
+  const EVENTS = [
+    { id: 'ev-2', kind: 'done', at: '2026-12-07T10:00:00.000Z', byLabel: 'Amel B.', reason: null },
+    { id: 'ev-1', kind: 'reopened', at: '2026-12-06T15:30:00.000Z', byLabel: 'Sami K.', reason: 'Bordures à reprendre' },
+    { id: 'ev-0', kind: 'done', at: '2026-12-05T08:00:00.000Z', byLabel: null, reason: null },
+  ];
+  const reads = () => api.history.get.filter((call) => call.url === HISTORY_URL || `${BASE}${call.url}` === HISTORY_URL).length;
+
+  it('is read when asked for, the most recent first: who, when, and why it was reopened', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onGet(HISTORY_URL).reply(200, EVENTS);
+    await open();
+    const toggle = await screen.findByLabelText('Historique : Installation de chantier');
+    expect(reads()).toBe(0);
+    await fireEvent.press(toggle);
+    expect(await screen.findByText(`Faite par ${isolated('Amel B.')}, le lundi 7 décembre 2026 à 11:00`)).toBeTruthy();
+    expect(screen.getByText(`Rouverte par ${isolated('Sami K.')}, le dimanche 6 décembre 2026 à 16:30`)).toBeTruthy();
+    expect(screen.getByText(isolated('Bordures à reprendre'))).toBeTruthy();
+    // `null`: taken over from a percentage entered before, said in the reader's words.
+    expect(screen.getByText(`Faite par ${isolated('Reprise')}, le samedi 5 décembre 2026 à 09:00`)).toBeTruthy();
+    expect(screen.getByLabelText('Historique : Installation de chantier').props.accessibilityState).toMatchObject({ expanded: true });
+    await fireEvent.press(screen.getByLabelText('Historique : Installation de chantier'));
+    expect(screen.queryByText(isolated('Bordures à reprendre'))).toBeNull();
+  });
+
+  it('is said in tounsi', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onGet(HISTORY_URL).reply(200, EVENTS);
+    await open('ar');
+    await fireEvent.press(await screen.findByLabelText('التاريخ: Installation de chantier'));
+    expect(await screen.findByText(new RegExp(`^${isolated('Sami K.')} عاود حلّها، نهار .+ على .+$`))).toBeTruthy();
+    expect(screen.getByText(new RegExp(`^${isolated('استرجاع')} علّمها كمّلت، نهار`))).toBeTruthy();
+  });
+
+  it('offers no history to a line never marked', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    await screen.findByLabelText('Marquer faite : Signalisation');
+    expect(screen.queryByLabelText('Historique : Signalisation')).toBeNull();
+    // Marked once and reopened since: it has one.
+    expect(screen.getByLabelText('Historique : Installation de chantier')).toBeTruthy();
+  });
+
+  it('is read online only, and never kept on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onGet(HISTORY_URL).reply(200, EVENTS);
+    await open();
+    const toggle = await screen.findByLabelText('Historique : Installation de chantier');
+    await act(async () => goOffline());
+    await fireEvent.press(toggle);
+    expect(await screen.findByText('L’historique se lit en ligne.')).toBeTruthy();
+    expect(reads()).toBe(0);
+    await act(async () => goOnline());
+    expect(await screen.findByText(isolated('Bordures à reprendre'))).toBeTruthy();
+    const kept = await AsyncStorage.multiGet(await AsyncStorage.getAllKeys());
+    expect(JSON.stringify(kept)).not.toMatch(/Bordures|Sami/);
+  });
+
+  it('says when it could not be read', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onGet(HISTORY_URL).reply(500);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Historique : Installation de chantier'));
+    expect(await screen.findByText('Impossible de charger l’historique.')).toBeTruthy();
+  });
+});
+
 describe('the planning kept, with the box (docs/24 §4)', () => {
   it('keeps where the progress comes from, the latest event and the day — never who marked it', () => {
     const kept = keptLine({ ...NOT_DONE, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel: 'Amel B.' });
