@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { contractualEndDateOf, IWorksiteContract, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { WorksiteContractPort } from '../domain/worksite-contract.port';
+import { WorksiteContractFacts, WorksiteContractPort, WorksiteContractWrite } from '../domain/worksite-contract.port';
 
 /** The facts' columns: never the amount, behind `budget:read`. */
 const FACTS = {
@@ -72,5 +73,57 @@ export class WorksiteContractRepository implements WorksiteContractPort {
       return undefined;
     }
     return site.contract ? toFacts(site.contract) : null;
+  }
+
+  async putFacts(organizationId: string, userId: string, worksiteId: string, facts: WorksiteContractFacts, expectedUpdatedAt: string | undefined): Promise<WorksiteContractWrite> {
+    try {
+      return await this.write(organizationId, userId, worksiteId, facts, expectedUpdatedAt);
+    } catch (error) {
+      // Created meanwhile by someone else, whose row this one waited on: theirs stands.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return { outcome: 'stale' };
+      }
+      throw error;
+    }
+  }
+
+  private write(organizationId: string, userId: string, worksiteId: string, facts: WorksiteContractFacts, expectedUpdatedAt: string | undefined): Promise<WorksiteContractWrite> {
+    return this.prisma.$transaction(async (tx) => {
+      // The worksite first, shared, as every write of the schedule: a closure waits, or is seen. Raw SQL names the company.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL FOR SHARE`;
+      if (!site) {
+        return { outcome: 'unknown' };
+      }
+      if (site.status === 'completed') {
+        return { outcome: 'completed' };
+      }
+      // Then the sheet: two writes of it wait on each other, and the second reads the first's.
+      const [held] = await tx.$queryRaw<{ updatedAt: Date }[]>`SELECT "updated_at" AS "updatedAt" FROM "public"."worksite_contracts" WHERE "worksite_id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+      // The facts' date, set here: the amount's is its own write's, never moved by this one.
+      const data = { ...facts, orderToStartDate: facts.orderToStartDate === null ? null : new Date(`${facts.orderToStartDate}T00:00:00Z`), updatedById: userId, updatedAt: new Date() };
+      if (!held) {
+        // Sent as a change of a sheet that is gone, or never was: not a creation.
+        if (expectedUpdatedAt !== undefined) {
+          return { outcome: 'stale' };
+        }
+        const created = await tx.worksiteContract.create({ data: { worksiteId, organizationId, ...data }, select: FACTS });
+        return { outcome: 'created', contract: toFacts(created) };
+      }
+      // Two people creating it at once: the second is told, never written over the first.
+      if (expectedUpdatedAt === undefined || held.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+        return { outcome: 'stale' };
+      }
+      const before = await tx.worksiteContract.findUniqueOrThrow({ where: { worksiteId }, select: FACTS });
+      const changed = FACT_FIELDS.filter((field) => {
+        const was = field === 'orderToStartDate' ? day(before.orderToStartDate) : before[field];
+        return was !== facts[field];
+      });
+      // A field changed by hand no longer comes from the tender file.
+      if (changed.length > 0) {
+        await tx.worksiteContractSource.deleteMany({ where: { worksiteId, field: { in: [...changed] } } });
+      }
+      const replaced = await tx.worksiteContract.update({ where: { worksiteId }, data, select: FACTS });
+      return { outcome: 'replaced', contract: toFacts(replaced) };
+    });
   }
 }

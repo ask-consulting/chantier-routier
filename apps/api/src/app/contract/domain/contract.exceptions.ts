@@ -130,6 +130,16 @@ export class WorksiteCompletedException extends DomainException {
   }
 }
 
+/** A worksite's market sheet is not changed once the worksite is completed (docs/28). */
+export class WorksiteContractSheetCompletedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This worksite is completed: its market sheet no longer changes';
+    super(message, [{ field: 'worksiteId', code: 'form.errors.worksiteCompleted', message }]);
+  }
+}
+
 /**
  * Why a task's own quantity is refused (docs/27), 409 on `plannedQuantity`:
  * items of the schedule or a quantity of its own already (`mixed`), marked
