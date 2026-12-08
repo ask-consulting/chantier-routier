@@ -34,6 +34,7 @@ import {
   ShareRemovedException,
   ScheduleClosedException,
   TaskHasOwnMeasureException,
+  TaskMarkedDoneException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
 import { ContractPort, Corrector, EntryRef, OwnMeasureOutcome, QuantityKey, ShareRef } from '../domain/contract.port';
@@ -615,6 +616,10 @@ export class ContractRepository implements ContractPort {
         if ((await tx.taskContractItem.count({ where: { taskId, contractItem: { origin: 'task' } } })) > 0) {
           throw new TaskHasOwnMeasureException();
         }
+        // Marked done, it is a box: reopened before it is measured, as for a quantity of its own.
+        if (shares.length > 0 && (await tx.taskCompletion.findFirst({ where: { taskId }, orderBy: { seq: 'desc' }, select: { kind: true } }))?.kind === 'done') {
+          throw new TaskMarkedDoneException();
+        }
         // The items, checked again here and held until the end: one deleted
         // since the handler's check refuses the list; one being deleted waits.
         const ids = [...new Set(shares.map((share) => share.contractItemId))];
@@ -665,7 +670,8 @@ export class ContractRepository implements ContractPort {
 
   async setOwnMeasure(organizationId: string, taskId: string, measure: IUpdateTaskOwnMeasure, mode: 'create' | 'update'): Promise<OwnMeasureOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      const task = await tx.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { worksiteId: true, label: true, isControl: true } });
+      // Only to find its worksite, whose lock comes first: what decides is read again under the task's.
+      const task = await tx.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { worksiteId: true } });
       if (!task) {
         return 'unknown';
       }
@@ -676,13 +682,14 @@ export class ContractRepository implements ContractPort {
       await lockTask(tx, organizationId, taskId);
       // Read under the task's lock: a list of items or a box written at the same time is seen,
       // and a line deleted while this waited is gone.
-      if ((await tx.worksiteTask.count({ where: { id: taskId } })) === 0) {
+      const locked = await tx.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { label: true, isControl: true } });
+      if (!locked) {
         return 'unknown';
       }
       if ((await tx.worksiteTask.count({ where: { parentId: taskId } })) > 0) {
         return 'children';
       }
-      if (task.isControl) {
+      if (locked.isControl) {
         return 'control';
       }
       const shares = await tx.taskContractItem.findMany({ where: { taskId }, select: { id: true, contractItemId: true, contractItem: { select: { origin: true, unit: true } } } });
@@ -701,7 +708,7 @@ export class ContractRepository implements ContractPort {
             worksiteId: task.worksiteId,
             // An inner key, never shown: unique on the worksite as the task is.
             number: `task:${taskId}`,
-            label: task.label,
+            label: locked.label,
             unit: measure.unit!,
             unitPrice: 0n,
             contractQuantity: measure.plannedQuantity!,

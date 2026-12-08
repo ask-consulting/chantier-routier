@@ -149,6 +149,16 @@ export class TaskOwnMeasureRefusedException extends DomainException {
   }
 }
 
+/** `PUT …/contract-items` on a task marked done: reopened first, as before a quantity of its own (docs/27). */
+export class TaskMarkedDoneException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'The task is marked done: reopen it first';
+    super(message, [{ field: 'items', code: PLAN_EDIT_ERRORS.taskDone, message }]);
+  }
+}
+
 /** `PUT …/contract-items` on a task with a quantity of its own: never both (docs/27). */
 export class TaskHasOwnMeasureException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
