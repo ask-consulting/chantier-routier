@@ -65,7 +65,7 @@ describe('the language spoken', () => {
 
   it('fills the placeholders, and shows a missing key as itself', () => {
     expect(translate(Locale.FRENCH, 'signIn.submit')).toBe('Se connecter');
-    expect(translate(Locale.ARABIC, 'signIn.submit')).toBe('دخول');
+    expect(translate(Locale.ARABIC, 'signIn.submit')).toBe('ادخل');
     expect(translate(Locale.FRENCH, 'signIn.nowhere')).toBe('signIn.nowhere');
   });
 });
@@ -182,7 +182,7 @@ describe('the language provider', () => {
         <Probe />
       </I18nProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('probe').props.children).toBe('ar|true|دخول'));
+    await waitFor(() => expect(screen.getByTestId('probe').props.children).toBe('ar|true|ادخل'));
   });
 
   it('stays not ready while the app reloads to turn the layout around — the splash screen stays up', async () => {
@@ -193,7 +193,7 @@ describe('the language provider', () => {
       </I18nProvider>,
     );
     await waitFor(() => expect(I18nManager.forceRTL).toHaveBeenCalledWith(true));
-    expect(screen.getByTestId('probe').props.children).toBe('ar|false|دخول');
+    expect(screen.getByTestId('probe').props.children).toBe('ar|false|ادخل');
   });
 
   it('waits for the session before laying anything out', async () => {

@@ -1,7 +1,8 @@
 import {
   ICreateContractItem,
   IQuantityCorrection,
-  IContractItem, IContractSection,
+  IContractItem,
+  IContractSection,
   IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,

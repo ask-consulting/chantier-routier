@@ -26,7 +26,7 @@ describe('the planning proposed, created', () => {
   const port = { findItems: vi.fn(), createFromProposal: vi.fn() };
   const queryBus = { execute: vi.fn(async () => ({ tasks: [] })) };
   const handler = new CreatePlanFromProposalHandler(port as unknown as PlanProposalPort, queryBus as unknown as QueryBus);
-  const items = [{ id: '00000000-0000-4000-8000-000000000001', number: '1', label: 'Bordures', unit: 'ml', quantity: 5, position: 1 }];
+  const items = [{ id: '00000000-0000-4000-8000-000000000001', number: '1', label: 'Bordures', unit: 'ml', quantity: 5, position: 1, section: null }];
   const version = contractVersionOf(items);
   const sent = (contractVersion = version, label = 'Trottoirs') =>
     new CreatePlanFromProposalCommand('ws', { contractVersion, phases: [{ key: 'family:sidewalks', label, tasks: [{ key: items[0]!.id, contractItemId: items[0]!.id, label: 'Bordures' }] }] });

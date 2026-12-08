@@ -2,10 +2,11 @@ import { Unzip, UnzipInflate } from 'fflate';
 import { SaxesParser, type SaxesTagPlain } from 'saxes';
 import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
+import { cleanImportedText } from '../../shared/validation/clean-imported-text';
 import type { SheetReader } from '../domain/sheet-reader.port';
 
 /**
- * The first sheet of an .xlsx, read as values — never evaluated, never kept.
+ * The sheets of an .xlsx, read as values — never evaluated, never kept.
  *
  * An .xlsx is a zip of XML parts, and a zip of a few hundred kilobytes can
  * inflate to gigabytes. So nothing here trusts what the file says about
@@ -14,11 +15,12 @@ import type { SheetReader } from '../domain/sheet-reader.port';
  *   - the zip's signature is checked, not the name nor the content type;
  *   - parts are inflated a few kilobytes of input at a time, and the bytes
  *     that come out are counted — past the budget, reading stops;
- *   - only three parts are ever inflated: the workbook and its links, to find
- *     the first sheet, then the shared strings and that sheet;
+ *   - only the parts needed are ever inflated: the workbook and its links, to
+ *     list the sheets, then the shared strings and the sheets asked for;
  *   - the XML is read as a stream of tags, a document type is refused (no
- *     entity is ever expanded), and the sheet stops at the first row, column
- *     or cell past the limits;
+ *     entity is ever expanded), and a sheet stops at the first row, column
+ *     or cell past the limits — that sheet only: an annex too large is said
+ *     so, and only refuses the file if it is the one imported;
  *   - a formula is never evaluated: its cached value is read, and a formula
  *     without one is said so on its cell;
  *   - and the whole reading has a deadline.
@@ -40,6 +42,9 @@ export interface SheetRow {
 }
 
 export interface SheetLimits {
+  /** Sheets the workbook may list. */
+  sheets: number;
+  /** Rows of one sheet. */
   rows: number;
   columns: number;
   cellChars: number;
@@ -51,6 +56,7 @@ export interface SheetLimits {
 }
 
 export const SHEET_LIMITS: SheetLimits = {
+  sheets: CONTRACT_IMPORT_LIMITS.sheets,
   rows: CONTRACT_IMPORT_LIMITS.rows,
   columns: CONTRACT_IMPORT_LIMITS.columns,
   cellChars: CONTRACT_IMPORT_LIMITS.cellChars,
@@ -148,7 +154,14 @@ async function inflateParts(
   pick: (name: string) => Sink | null,
   pace: ReadPace,
 ): Promise<void> {
+  // A part is opened once: a sheet listed twice in the zip would read into
+  // the same rows twice over, each copy with limits of its own.
+  const seen = new Set<string>();
   const unzip = new Unzip((file) => {
+    if (seen.has(file.name)) {
+      budget.refuse('unreadable');
+    }
+    seen.add(file.name);
     const sink = pick(file.name);
     if (!sink) {
       return;
@@ -217,17 +230,49 @@ function xmlSink(budget: Budget, handlers: {
   return { write: (chunk) => void parser.write(chunk), close: () => void parser.close() };
 }
 
-/** The workbook's first sheet, as a path in the zip. */
-async function firstSheetPath(bytes: Uint8Array, budget: Budget, pace: ReadPace): Promise<string> {
-  let firstId: string | null = null;
+/** A sheet's name as shown: cleaned as any imported text, and cut — the file says how long it is, not the reader. */
+export const SHEET_NAME_MAX = 100;
+
+function sheetName(raw: string): string {
+  const clean = cleanImportedText(raw.slice(0, SHEET_NAME_MAX * 4)).text;
+  return [...clean].slice(0, SHEET_NAME_MAX).join('');
+}
+
+/** A sheet of the workbook, as listed: its name, and its part in the zip (null when its link is missing). */
+interface ListedSheet {
+  index: number;
+  name: string;
+  path: string | null;
+}
+
+/** A target relative to xl/, or absolute from the root of the package, as a path in the zip. */
+function partPath(target: string): string {
+  const path = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '..') {
+      parts.pop();
+    } else if (part !== '.' && part !== '') {
+      parts.push(part);
+    }
+  }
+  return parts.join('/');
+}
+
+/** The workbook's sheets, in its order — past `limits.sheets`, the file refused. */
+async function listSheets(bytes: Uint8Array, budget: Budget, limits: SheetLimits, pace: ReadPace): Promise<ListedSheet[]> {
+  const listed: { name: string; id: string | null }[] = [];
   const targets = new Map<string, string>();
   await inflateParts(bytes, budget, (name) => {
     if (name === 'xl/workbook.xml') {
       return xmlSink(budget, {
         open: (tag) => {
-          if (firstId === null && local(tag.name) === 'sheet') {
+          if (local(tag.name) === 'sheet') {
+            if (listed.length >= limits.sheets) {
+              budget.refuse('tooManySheets');
+            }
             const id = Object.entries(tag.attributes).find(([attribute]) => /(^|:)id$/.test(attribute));
-            firstId = id ? String(id[1]) : null;
+            listed.push({ name: sheetName(String(tag.attributes.name ?? '')), id: id ? String(id[1]) : null });
           }
         },
       });
@@ -243,21 +288,13 @@ async function firstSheetPath(bytes: Uint8Array, budget: Budget, pace: ReadPace)
     }
     return null;
   }, pace);
-  const target = firstId === null ? undefined : targets.get(firstId);
-  if (!target) {
+  if (listed.length === 0) {
     return refuse('unreadable');
   }
-  // Relative to xl/, or absolute from the root of the package.
-  const path = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const part of path.split('/')) {
-    if (part === '..') {
-      parts.pop();
-    } else if (part !== '.' && part !== '') {
-      parts.push(part);
-    }
-  }
-  return parts.join('/');
+  return listed.map(({ name, id }, index) => {
+    const target = id === null ? undefined : targets.get(id);
+    return { index, name, path: target ? partPath(target) : null };
+  });
 }
 
 /** Column letters to an index: A = 0, T = 19, AA = 26. */
@@ -278,8 +315,108 @@ function columnOf(reference: string): number | null {
   return index - 1;
 }
 
+/** A cell that points into the shared strings. */
+interface Pointer {
+  cells: (SheetCell | undefined)[];
+  column: number;
+  index: number;
+}
+
 /** A shared string too long to be read: refused only if a cell read uses it. */
 const TOO_LONG = Symbol('too long');
+
+/** A sheet of the workbook: its rows when it was asked for, or why it could not be read. */
+export interface WorkbookSheet {
+  index: number;
+  name: string;
+  /** The rows that hold anything; null when the sheet was not asked for, or could not be read. */
+  rows: SheetRow[] | null;
+  /** The limit it went past, or `unreadable`: said only if it is the one imported. */
+  problem: Problem | null;
+}
+
+/** A limit one sheet went past: that sheet stops being read, the others go on. */
+class SheetRefused extends Error {
+  constructor(readonly problem: Problem) {
+    super(problem);
+  }
+}
+
+/**
+ * Every sheet of the workbook listed, and those `wanted` read — each within
+ * the limits on its own, the inflated bytes and the deadline for all of them.
+ * A sheet past a limit is said so on it, and the file is not refused for it.
+ */
+export async function readWorkbook(
+  bytes: Uint8Array,
+  wanted: (sheet: { index: number; name: string }) => boolean,
+  limits: SheetLimits = SHEET_LIMITS,
+  pace: ReadPace = READ_PACE,
+): Promise<WorkbookSheet[]> {
+  if (bytes.length < 4 || ZIP_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return refuse('notXlsx');
+  }
+  const budget = new Budget(limits, pace.now);
+  const listed = await listSheets(bytes, budget, limits, pace);
+  const sheets: WorkbookSheet[] = listed.map(({ index, name }) => ({ index, name, rows: null, problem: null }));
+
+  const shared: (string | typeof TOO_LONG)[] = [];
+  /** Per sheet read: its rows, and its cells that point into the shared strings, resolved once both parts are read. */
+  const reads = new Map<string, { sheet: WorkbookSheet; rows: SheetRow[]; pointers: Pointer[] }>();
+  for (const entry of listed) {
+    if (!wanted(entry)) {
+      continue;
+    }
+    if (entry.path === null) {
+      sheets[entry.index]!.problem = 'unreadable';
+    } else if (!reads.has(entry.path)) {
+      reads.set(entry.path, { sheet: sheets[entry.index]!, rows: [], pointers: [] });
+    }
+  }
+
+  await inflateParts(bytes, budget, (name) => {
+    if (name === 'xl/sharedStrings.xml') {
+      return sharedStringsSink(shared, limits, budget);
+    }
+    const read = reads.get(name);
+    return read ? refusable(read.sheet, sheetSink(read.rows, read.pointers, limits, budget, (problem) => {
+      throw new SheetRefused(problem);
+    })) : null;
+  }, pace);
+
+  for (const { sheet, rows, pointers } of reads.values()) {
+    if (sheet.problem) {
+      continue;
+    }
+    if (pointers.some(({ index }) => shared[index] === TOO_LONG)) {
+      sheet.problem = 'cellTooLong';
+      continue;
+    }
+    for (const { cells, column, index } of pointers) {
+      cells[column] = { text: (shared[index] as string | undefined) ?? '', kind: 'text' };
+    }
+    sheet.rows = rows.filter((row) => row.cells.some((cell) => cell !== undefined && (cell.text !== '' || cell.formulaWithoutValue)));
+  }
+  return sheets;
+}
+
+/** A sheet's sink that, past one of its limits, says so on the sheet and reads no more of it. */
+function refusable(sheet: WorkbookSheet, sink: Sink): Sink {
+  const guard = (work: () => void): void => {
+    if (sheet.problem) {
+      return;
+    }
+    try {
+      work();
+    } catch (error) {
+      if (!(error instanceof SheetRefused)) {
+        throw error;
+      }
+      sheet.problem = error.problem;
+    }
+  };
+  return { write: (text) => guard(() => sink.write(text)), close: () => guard(() => sink.close()) };
+}
 
 /** The first sheet's rows that hold anything, within the limits — or the file refused. */
 export async function readFirstSheet(
@@ -287,35 +424,11 @@ export async function readFirstSheet(
   limits: SheetLimits = SHEET_LIMITS,
   pace: ReadPace = READ_PACE,
 ): Promise<SheetRow[]> {
-  if (bytes.length < 4 || ZIP_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
-    return refuse('notXlsx');
+  const [first] = await readWorkbook(bytes, ({ index }) => index === 0, limits, pace);
+  if (first!.problem) {
+    return refuse(first!.problem);
   }
-  const budget = new Budget(limits, pace.now);
-  const sheetPath = await firstSheetPath(bytes, budget, pace);
-
-  const shared: (string | typeof TOO_LONG)[] = [];
-  const rows: SheetRow[] = [];
-  /** Cells that point into the shared strings, resolved once both parts are read. */
-  const pointers: { cells: (SheetCell | undefined)[]; column: number; index: number }[] = [];
-
-  await inflateParts(bytes, budget, (name) => {
-    if (name === 'xl/sharedStrings.xml') {
-      return sharedStringsSink(shared, limits, budget);
-    }
-    if (name === sheetPath) {
-      return sheetSink(rows, pointers, limits, budget);
-    }
-    return null;
-  }, pace);
-
-  for (const { cells, column, index } of pointers) {
-    const text = shared[index];
-    if (text === TOO_LONG) {
-      return refuse('cellTooLong');
-    }
-    cells[column] = { text: text ?? '', kind: 'text' };
-  }
-  return rows.filter((row) => row.cells.some((cell) => cell !== undefined && (cell.text !== '' || cell.formulaWithoutValue)));
+  return first!.rows!;
 }
 
 /** `<si>` by `<si>`: the text of its `<t>`, rich runs put together, phonetic hints left out. */
@@ -359,9 +472,10 @@ function sharedStringsSink(shared: (string | typeof TOO_LONG)[], limits: SheetLi
 /** The sheet, cell by cell; it stops at the first row, column or cell past the limits. */
 function sheetSink(
   rows: SheetRow[],
-  pointers: { cells: (SheetCell | undefined)[]; column: number; index: number }[],
+  pointers: Pointer[],
   limits: SheetLimits,
   budget: Budget,
+  stop: (problem: Problem) => never,
 ): Sink {
   let row: SheetRow | null = null;
   let nextRow = 1;
@@ -388,7 +502,7 @@ function sheetSink(
     // Nothing is written past the columns read: `cells` stays short and dense.
     if (outside) {
       if (!empty || formula) {
-        budget.refuse('tooManyColumns');
+        stop('tooManyColumns');
       }
       return;
     }
@@ -399,7 +513,7 @@ function sheetSink(
       return;
     }
     if (written.length > limits.cellChars) {
-      budget.refuse('cellTooLong');
+      stop('cellTooLong');
     }
     if (type === 's') {
       pointers.push({ cells: row.cells, column, index: Number(written) });
@@ -422,7 +536,7 @@ function sheetSink(
         const reference = tag.attributes.r ? String(tag.attributes.r) : '';
         const column = reference ? columnOf(reference) : nextColumn;
         if (column === null) {
-          budget.refuse('unreadable');
+          stop('unreadable');
         }
         nextColumn = column! + 1;
         cell = {
@@ -464,7 +578,7 @@ function sheetSink(
         if (row.cells.some((value) => value !== undefined)) {
           counted += 1;
           if (counted > limits.rows) {
-            budget.refuse('tooManyRows');
+            stop('tooManyRows');
           }
           rows.push(row);
         }
@@ -476,7 +590,7 @@ function sheetSink(
 
 /** The reader the import is given: nothing kept, nothing logged — the bytes are dropped once read. */
 export class XlsxSheetReader implements SheetReader {
-  read(bytes: Uint8Array): Promise<SheetRow[]> {
-    return readFirstSheet(bytes);
+  read(bytes: Uint8Array, wanted: (sheet: { index: number; name: string }) => boolean): Promise<WorkbookSheet[]> {
+    return readWorkbook(bytes, wanted);
   }
 }

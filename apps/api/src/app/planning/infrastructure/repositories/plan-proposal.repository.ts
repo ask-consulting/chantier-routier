@@ -76,7 +76,16 @@ type Db = Pick<TenantPrismaClient, 'contractItem'>;
 function readItems(db: Db, worksiteId: string) {
   return db.contractItem.findMany({
     where: { worksiteId, deletedAt: null, origin: 'contract' },
-    select: { id: true, number: true, label: true, unit: true, contractQuantity: true, position: true },
-    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    select: {
+      id: true,
+      number: true,
+      label: true,
+      unit: true,
+      contractQuantity: true,
+      position: true,
+      // Through the item's own link: the composite key keeps it on its worksite and company.
+      section: { select: { id: true, number: true, label: true, position: true } },
+    },
+    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   });
 }

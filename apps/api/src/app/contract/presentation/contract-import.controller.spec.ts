@@ -31,7 +31,9 @@ const xlsx = (values: (string | number)[][]): Uint8Array =>
       })),
     ),
   );
-const reader: SheetReader = { read: async (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as ImportRow[] };
+const reader: SheetReader = {
+  read: async (bytes) => [{ index: 0, name: 'Bordereau', rows: JSON.parse(new TextDecoder().decode(bytes)) as ImportRow[], problem: null }],
+};
 
 /** A multipart body by hand: the parts given, in order. */
 function multipartBody(parts: ({ field: string; value: string } | { file: string; bytes: Uint8Array })[]) {
@@ -138,14 +140,27 @@ describe('ContractImportController', () => {
   };
 
   it('previews the lines, prices included for whoever sees them', async () => {
-    const preview = await controller.preview('u-1', 'org-1', manager, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
-    expect(preview.lines).toEqual([{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000 }]);
+    const preview = await controller.preview('u-1', 'org-1', manager, 'ws-1', {}, request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    expect(preview.lines).toEqual([{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000, sectionKey: null }]);
   });
 
   it('previews no price — not even the file’s — for whoever does not see the worksite’s', async () => {
-    const preview = await controller.preview('u-1', 'org-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    const preview = await controller.preview('u-1', 'org-1', blind, 'ws-1', {}, request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(preview.lines[0]).not.toHaveProperty('unitPrice');
     expect(preview.pricesIgnored).toBe(true);
+  });
+
+  it('reads the sheet and the quantity column the query names, and refuses those the file does not have', async () => {
+    const lots = [['N°', 'Désignation', 'U', 'Quantité', 'Lot 2'], ['1', 'Grave', 'm3', 10, 4]];
+    const asked = await controller.preview('u-1', 'org-1', manager, 'ws-1', { quantityColumn: 3 }, request(xlsx(lots)) as never);
+    expect(asked).toMatchObject({ sheet: 0, quantityColumn: 3, sheets: [{ index: 0, name: 'Bordereau', itemRows: 1 }] });
+    expect(asked.lines[0]?.contractQuantity).toBe(10);
+    await expect(controller.preview('u-1', 'org-1', manager, 'ws-1', { sheet: 1 }, request(xlsx(lots)) as never)).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: 'sheet', code: 'contractImport.errors.sheetUnknown' })],
+    });
+    await expect(controller.import('u-1', 'org-1', manager, 'ws-1', { quantityColumn: 0 }, request(xlsx(lots)) as never)).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: 'quantityColumn', code: 'contractImport.errors.columnUnknown' })],
+    });
   });
 
   it('imports nothing when a single line is in error, and says it on its row', async () => {
@@ -155,6 +170,7 @@ describe('ContractImportController', () => {
       'org-1',
       manager,
       'ws-1',
+      {},
       request(xlsx([HEADER, ['1', 'Grave', 'm3', 10], ['9', 'Déjà là', 'm3', 1]])) as never,
     );
     await expect(refused).rejects.toBeInstanceOf(ContractImportRejectedException);
@@ -165,51 +181,51 @@ describe('ContractImportController', () => {
   });
 
   it('imports every line otherwise, prices left out without the right', async () => {
-    const result = await controller.import('u-1', 'org-1', blind, 'ws-1', request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
-    expect(result).toEqual({ created: 1 });
+    const result = await controller.import('u-1', 'org-1', blind, 'ws-1', {}, request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
+    expect(result).toEqual({ created: 1, sections: 0 });
     expect(port.createItems).toHaveBeenLastCalledWith('org-1', 'ws-1', [
-      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10 },
+      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, sectionKey: null },
     ]);
   });
 
   it('answers 429 to a second file while one is being read, and to an eleventh read in a minute', async () => {
     let release!: () => void;
     const slow: SheetReader = {
-      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes) as never))),
+      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes, () => true) as never))),
     };
     const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, new ContractImportGate());
     const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
     const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, new ContractImportGate());
     const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
 
-    const first = gated.preview('u-1', 'org-1', manager, 'ws-1', file());
+    const first = gated.preview('u-1', 'org-1', manager, 'ws-1', {}, file());
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-    await expect(gated.preview('u-2', 'org-1', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
+    await expect(gated.preview('u-2', 'org-1', manager, 'ws-1', {}, file())).rejects.toMatchObject({ status: 429 });
     release();
     await expect(first).resolves.toMatchObject({ lines: [expect.objectContaining({ number: '1' })] });
 
     const limited = new ContractImportController(bus as unknown as CommandBus, bus as unknown as QueryBus, new ContractImportGate());
     for (let i = 0; i < 10; i += 1) {
-      await limited.preview('u-3', 'org-1', manager, 'ws-1', file());
+      await limited.preview('u-3', 'org-1', manager, 'ws-1', {}, file());
     }
-    await expect(limited.import('u-3', 'org-1', manager, 'ws-1', file())).rejects.toMatchObject({ status: 429 });
+    await expect(limited.import('u-3', 'org-1', manager, 'ws-1', {}, file())).rejects.toMatchObject({ status: 429 });
   });
 
   it('counts no request turned away while another file is read: retrying does not use up the minute', async () => {
     const gate = new ContractImportGate();
     let release!: () => void;
     const slow: SheetReader = {
-      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes) as never))),
+      read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes, () => true) as never))),
     };
     const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, gate);
     const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
     const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, gate);
     const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
 
-    const first = gated.preview('u-1', 'org-1', manager, 'ws-1', file());
+    const first = gated.preview('u-1', 'org-1', manager, 'ws-1', {}, file());
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     for (let i = 0; i < 30; i += 1) {
-      await expect(gated.preview('u-2', 'org-2', manager, 'ws-2', file())).rejects.toMatchObject({ status: 429 });
+      await expect(gated.preview('u-2', 'org-2', manager, 'ws-2', {}, file())).rejects.toMatchObject({ status: 429 });
     }
     release();
     await first;
@@ -219,7 +235,7 @@ describe('ContractImportController', () => {
     const quickBus = { execute: (message: object) => quick.execute(message as never) };
     const open = new ContractImportController(bus as unknown as CommandBus, quickBus as unknown as QueryBus, gate);
     for (let i = 0; i < IMPORT_RATE.limit; i += 1) {
-      await expect(open.preview('u-2', 'org-2', manager, 'ws-2', file())).resolves.toMatchObject({ lines: expect.any(Array) });
+      await expect(open.preview('u-2', 'org-2', manager, 'ws-2', {}, file())).resolves.toMatchObject({ lines: expect.any(Array) });
     }
   });
 
@@ -240,7 +256,7 @@ describe('ContractImportController', () => {
       lines: [expect.objectContaining({ number: '1' })],
     });
     written();
-    await expect(imported).resolves.toEqual({ created: 1 });
+    await expect(imported).resolves.toEqual({ created: 1, sections: 0 });
   });
 
   it('asks contract:manage on the worksite of the path, as a typed item does', () => {

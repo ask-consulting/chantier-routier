@@ -20,7 +20,9 @@ describe('the schedule as a proposal reads it', () => {
     const query = prisma.contractItem.findMany.mock.calls[0]?.[0];
     expect(query.where).toEqual({ worksiteId: 'ws', deletedAt: null, origin: 'contract' });
     expect(query.select).not.toHaveProperty('unitPrice');
-    expect(query.orderBy).toEqual([{ position: 'asc' }, { createdAt: 'asc' }]);
+    expect(query.orderBy).toEqual([{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]);
+    // The chapter through the item's own link, for the phases by chapter.
+    expect(query.select.section).toEqual({ select: { id: true, number: true, label: true, position: true } });
 
     prisma.worksite.findFirst.mockResolvedValueOnce(null);
     expect(await repository.findItems('gone')).toBeNull();
@@ -28,8 +30,8 @@ describe('the schedule as a proposal reads it', () => {
   });
 
   describe('the planning proposed, created under the worksite’s lock', () => {
-    const row = { id: 'i', number: '1', label: 'Bordures', unit: 'ml', contractQuantity: new Prisma.Decimal('12.5'), position: 1 };
-    const version = contractVersionOf([{ id: 'i', number: '1', label: 'Bordures', unit: 'ml', quantity: 12.5, position: 1 }]);
+    const row = { id: 'i', number: '1', label: 'Bordures', unit: 'ml', contractQuantity: new Prisma.Decimal('12.5'), position: 1, section: null };
+    const version = contractVersionOf([{ id: 'i', number: '1', label: 'Bordures', unit: 'ml', quantity: 12.5, position: 1, section: null }]);
     const plan = { phases: [{ label: 'Trottoirs', tasks: [{ contractItemId: 'i', label: 'Bordures' }] }] };
 
     it('locks the worksite and its items naming the company, then creates the lines and their links with the whole quantity', async () => {

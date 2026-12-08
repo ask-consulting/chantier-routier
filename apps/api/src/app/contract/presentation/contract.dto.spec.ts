@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
-import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, TaskOwnMeasureDto, UpdateContractItemDto, UpdateTaskOwnMeasureDto } from './contract.dto';
+import { ContractImportOptionsDto, CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, TaskOwnMeasureDto, UpdateContractItemDto, UpdateTaskOwnMeasureDto } from './contract.dto';
 
 const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
 /** As the global pipe validates: a field the DTO does not declare is refused. */
@@ -26,6 +26,16 @@ describe('contract DTOs', () => {
     expect(errorsOn(plainToInstance(UpdateContractItemDto, { contractQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual([
       'contractQuantity',
     ]);
+  });
+
+  it('reads an import’s sheet and quantity column from the query as whole numbers from 0, or none', () => {
+    const options = plainToInstance(ContractImportOptionsDto, { sheet: '2', quantityColumn: '5' });
+    expect(strictErrorsOn(options)).toEqual([]);
+    expect(options).toEqual({ sheet: 2, quantityColumn: 5 });
+    expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, {}))).toEqual([]);
+    expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, { sheet: '-1', quantityColumn: '1.5' }))).toEqual(['sheet', 'quantityColumn']);
+    expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, { sheet: 'Bordereau' }))).toEqual(['sheet']);
+    expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, { lot: '1' }))).toEqual(['lot']);
   });
 
   it('keeps quantities to three decimals and words to their length', () => {

@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import type { IContractImportPreview, IContractImportResult } from '@chantia/shared';
-import { planContractImport } from '../domain/contract-import';
+import type { IContractImportOptions, IContractImportPreview, IContractImportResult } from '@chantia/shared';
+import { planWorkbookImport, sheetsWanted } from '../domain/contract-import';
 import { ContractImportGate } from './contract-import.gate';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
@@ -15,6 +15,8 @@ export class PreviewContractImportQuery {
     public readonly bytes: Uint8Array,
     /** The predicate a typed item's price answers to: `budget:read` on the worksite. */
     public readonly withPrices: boolean,
+    /** The sheet and the quantity column chosen; left out, the API proposes. */
+    public readonly options: IContractImportOptions = {},
   ) {}
 }
 
@@ -25,6 +27,7 @@ export class ImportContractItemsCommand {
     public readonly worksiteId: string,
     public readonly bytes: Uint8Array,
     public readonly withPrices: boolean,
+    public readonly options: IContractImportOptions = {},
   ) {}
 }
 
@@ -36,10 +39,10 @@ export class PreviewContractImportHandler implements IQueryHandler<PreviewContra
     private readonly gate: ContractImportGate,
   ) {}
 
-  async execute({ organizationId, worksiteId, bytes, withPrices }: PreviewContractImportQuery): Promise<IContractImportPreview> {
+  async execute({ organizationId, worksiteId, bytes, withPrices, options }: PreviewContractImportQuery): Promise<IContractImportPreview> {
     // Only the reading is one at a time: writing the items holds no one up.
-    const rows = await this.gate.alone(organizationId, () => this.sheets.read(bytes));
-    return planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
+    const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted(options)));
+    return planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices);
   }
 }
 
@@ -52,13 +55,13 @@ export class ImportContractItemsHandler implements ICommandHandler<ImportContrac
   ) {}
 
   /** Read and checked again: the file may not be the one previewed, and the schedule may have moved. */
-  async execute({ organizationId, worksiteId, bytes, withPrices }: ImportContractItemsCommand): Promise<IContractImportResult> {
+  async execute({ organizationId, worksiteId, bytes, withPrices, options }: ImportContractItemsCommand): Promise<IContractImportResult> {
     // Only the reading is one at a time: writing the items holds no one up.
-    const rows = await this.gate.alone(organizationId, () => this.sheets.read(bytes));
-    const plan = planContractImport(rows, await this.contract.itemNumbers(worksiteId), withPrices);
+    const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted(options)));
+    const plan = planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices);
     if (plan.problems.length > 0) {
       throw new ContractImportRejectedException(plan.problems);
     }
-    return { created: await this.contract.createItems(organizationId, worksiteId, plan.lines) };
+    return { created: await this.contract.createItems(organizationId, worksiteId, plan.lines), sections: 0 };
   }
 }

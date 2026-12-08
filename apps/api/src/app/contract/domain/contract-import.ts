@@ -9,14 +9,17 @@ import {
   normalizeItemNumber,
   parseTypedNumber,
   QUANTITY_DECIMALS,
-  REQUIRED_IMPORT_COLUMNS,
+  CONTRACT_IMPORT_LIMITS,
   type ContractImportColumn,
   type IContractImportLine,
+  type IContractImportOptions,
   type IContractImportPreview,
   type IContractImportProblem,
+  type IContractImportQuantityColumn,
 } from '@chantia/shared';
 import { cleanImportedText } from '../../shared/validation/clean-imported-text';
-import { ContractImportFileException } from './contract-import.exceptions';
+import { ContractImportFileException, ContractImportOptionException } from './contract-import.exceptions';
+import type { ImportSheet } from './sheet-reader.port';
 
 /** A cell as the reader gives it. */
 export interface ImportCell {
@@ -53,21 +56,33 @@ export function planContractImport(
   rows: readonly ImportRow[],
   existingNumbers: ReadonlySet<string>,
   withPrices: boolean,
-): IContractImportPreview {
+  choice: { quantityColumn?: number } = {},
+): SheetPlan {
   const headerIndex = rows.slice(0, HEADER_SEARCH_ROWS).findIndex((row) => {
     const named = new Set(row.cells.map((cell) => (cell ? importColumnOf(cell.text) : null)));
-    return REQUIRED_IMPORT_COLUMNS.every((column) => named.has(column));
+    return TEXT_COLUMNS.every((column) => named.has(column)) && row.cells.some((cell) => cell && isQuantityHeader(cell.text));
   });
   if (headerIndex < 0) {
     throw new ContractImportFileException('noHeader');
   }
   const columns = new Map<ContractImportColumn, number>();
+  const quantityColumns: IContractImportQuantityColumn[] = [];
   rows[headerIndex]!.cells.forEach((cell, index) => {
+    if (cell && isQuantityHeader(cell.text)) {
+      quantityColumns.push({ index, header: cell.text.trim() });
+      return;
+    }
     const column = cell ? importColumnOf(cell.text) : null;
     if (column && !columns.has(column)) {
       columns.set(column, index);
     }
   });
+  // The rightmost proposed: a tender's file puts the quantity of the lot last.
+  const quantityColumn = choice.quantityColumn ?? quantityColumns.at(-1)!.index;
+  if (!quantityColumns.some(({ index }) => index === quantityColumn)) {
+    throw new ContractImportOptionException('columnUnknown');
+  }
+  columns.set('contractQuantity', quantityColumn);
 
   const lines: IContractImportLine[] = [];
   const problems: IContractImportProblem[] = [];
@@ -136,14 +151,96 @@ export function planContractImport(
       seen.add(number);
     }
     if (problems.length === before && contractQuantity !== null) {
-      lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }) });
+      // No chapters yet (docs/28, B1b-2 reads them): every line stands under none.
+      lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }), sectionKey: null });
     }
   }
 
   if (lines.length === 0 && problems.length === 0) {
     throw new ContractImportFileException('empty');
   }
-  return { lines, problems, pricesIgnored: hasPrices && !withPrices, cleanedCells };
+  return {
+    lines,
+    problems,
+    pricesIgnored: hasPrices && !withPrices,
+    cleanedCells,
+    quantityColumns,
+    quantityColumn,
+    sections: [],
+  };
+}
+
+/** What one sheet would import: the preview, but the workbook's sheets. */
+export type SheetPlan = Omit<IContractImportPreview, 'sheets' | 'sheet'>;
+
+/** The columns an item's text is read from; a quantity column is found apart, there may be several. */
+const TEXT_COLUMNS: readonly ContractImportColumn[] = ['number', 'label', 'unit'];
+
+/** Lower case, no accents nor Arabic marks, punctuation as spaces, spaces single: how headers are compared. */
+export function plainHeader(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[°º.:;,'’"()[\]/\\_-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** « Quantité », « Qté Maj », « Quantité lot 2 », « Lot 3 », « الكمية »: a column a quantity may be read from. */
+export function isQuantityHeader(header: string): boolean {
+  const plain = plainHeader(header);
+  return importColumnOf(header) === 'contractQuantity' || /^(quantites?|qtes?|qt)( |$)/.test(plain) || /^lot \d+$/.test(plain) || /^(ال)?كمي/.test(plain);
+}
+
+/** The sheets to read: those counted to propose one, and the one asked for. */
+export const sheetsWanted =
+  (options: IContractImportOptions) =>
+  ({ index }: { index: number }): boolean =>
+    index < CONTRACT_IMPORT_LIMITS.countedSheets || index === options.sheet;
+
+/** How many rows of a sheet would be items, or problems on an item: 0 when it is not a schedule at all. */
+function itemRowsOf(rows: readonly ImportRow[]): number {
+  try {
+    const plan = planContractImport(rows, new Set(), false);
+    return plan.lines.length + new Set(plan.problems.map(({ row }) => row)).size;
+  } catch (error) {
+    if (error instanceof ContractImportFileException) {
+      return 0;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The workbook's import (docs/28, step 3): the sheet asked for, else the one
+ * with the most item rows — the first on a tie, or none with any; the
+ * quantity column asked for, else the rightmost.
+ */
+export function planWorkbookImport(
+  sheets: readonly ImportSheet[],
+  options: IContractImportOptions,
+  existingNumbers: ReadonlySet<string>,
+  withPrices: boolean,
+): IContractImportPreview {
+  if (options.sheet !== undefined && options.sheet >= sheets.length) {
+    throw new ContractImportOptionException('sheetUnknown');
+  }
+  const counted = sheets.map(({ index, rows }) =>
+    index < CONTRACT_IMPORT_LIMITS.countedSheets && rows ? itemRowsOf(rows) : null,
+  );
+  const proposed = counted.reduce<number>((best, count, index) => ((count ?? 0) > (counted[best] ?? 0) ? index : best), 0);
+  const sheet = options.sheet ?? proposed;
+  const chosen = sheets[sheet]!;
+  if (chosen.problem || !chosen.rows) {
+    throw new ContractImportFileException(chosen.problem ?? 'unreadable');
+  }
+  const plan = planContractImport(chosen.rows, existingNumbers, withPrices, { quantityColumn: options.quantityColumn });
+  return {
+    ...plan,
+    sheets: sheets.map(({ index, name }) => ({ index, name, itemRows: counted[index] ?? null })),
+    sheet,
+  };
 }
 
 /** Whether a cell may be read at all: a formula without its result, an error value, are said so. */

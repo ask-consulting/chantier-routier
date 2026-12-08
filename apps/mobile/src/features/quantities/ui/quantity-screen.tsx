@@ -16,7 +16,7 @@ import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { fetchRecentQuantities, fetchTaskItems, quantityKeys, type TaskItem } from '../api';
-import { dayBefore, entryOf, type QuantityForm } from '../model/quantity';
+import { byChapter, dayBefore, entryOf, type ChapterGroup, type QuantityForm } from '../model/quantity';
 import { useQuantityQueue } from '../offline/queue-provider';
 import { keepItems, readItems } from '../offline/storage';
 
@@ -86,17 +86,35 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
       ) : (
         <Card style={styles.card}>
           <AppText variant="muted">{t('quantities.item')}</AppText>
-          <View style={styles.row}>
-            {list.map((one) => (
-              <Chip key={one.id} on={one.id === item?.id} label={`${one.number} · ${one.label}`} onPress={() => setChosen(one.id)} />
-            ))}
-          </View>
+          {byChapter(list).map((group, index, groups) => (
+            <View key={group.section?.id ?? 'none'} style={{ gap: space.xs }}>
+              {/* Headed only when there are chapters: without any, the list stays as it was. */}
+              {(group.section !== null || groups.length > 1) && <ChapterHeading section={group.section} first={index === 0} />}
+              <View style={styles.row}>
+                {group.items.map((one) => (
+                  <Chip key={one.id} on={one.id === item?.id} label={`${one.number} · ${one.label}`} onPress={() => setChosen(one.id)} />
+                ))}
+              </View>
+            </View>
+          ))}
           {item && <Planned item={item} />}
         </Card>
       )}
       {item && <Entry key={item.id} worksiteId={worksiteId} taskId={taskId} taskLabel={taskLabel} item={item} />}
       {online && <Today worksiteId={worksiteId} taskId={taskId} items={list} />}
     </Screen>
+  );
+}
+
+/** A chapter's number and name, as the schedule gives them — the name alone without a number. */
+function ChapterHeading({ section, first }: { section: ChapterGroup<TaskItem>['section']; first: boolean }) {
+  const { t } = useI18n();
+  const name = section === null ? t('quantities.noChapter') : section.number === null ? section.label : `${section.number} · ${section.label}`;
+  return (
+    // Read as a heading; its label without the isolates, which are for the eye only.
+    <View accessible accessibilityRole="header" accessibilityLabel={name} style={{ marginTop: first ? 0 : space.sm }}>
+      <AppText style={{ fontWeight: '600' }}>{section === null ? name : `\u2068${name}\u2069`}</AppText>
+    </View>
   );
 }
 

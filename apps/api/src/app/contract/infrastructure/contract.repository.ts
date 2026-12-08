@@ -340,7 +340,7 @@ export class ContractRepository implements ContractPort {
     return this.prisma.contractSection.findMany({
       where: { worksiteId },
       select: { id: true, number: true, label: true, position: true },
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 

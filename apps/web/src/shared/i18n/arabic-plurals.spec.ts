@@ -47,6 +47,9 @@ export function pluralsOf(message: string): { argument: string; forms: string[] 
   return found;
 }
 
+/** The word alone, agreeing with a number shown beside it (« 5 كياس »). */
+const WORD_ONLY = new Set(['materials.unitsCounted.bag', 'materials.unitsCounted.piece']);
+
 const COUNTED = messagesOf(ar as Tree).filter(([, message]) => /\{\s*count\b/.test(message));
 
 describe('the Arabic counts', () => {
@@ -80,6 +83,10 @@ describe('the Arabic counts', () => {
         const said = t(key, { ...others, count, people: count });
         expect(said).not.toContain('{');
         expect(said).not.toBe(key);
+        // From 3 on the number is said, as on the phone (#451): a form that forgot `#` reads « أيام » alone.
+        if (count >= 3 && !WORD_ONLY.has(key)) {
+          expect({ key, count, said: said.includes(String(count)) }).toEqual({ key, count, said: true });
+        }
       }
     }
     expect(errors).toEqual([]);

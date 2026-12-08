@@ -8,8 +8,12 @@
 export const CONTRACT_IMPORT_LIMITS = {
   /** The file as sent, compressed. */
   fileBytes: 2 * 1024 * 1024,
-  /** Rows read from the first sheet, the header included. */
+  /** Rows read from a sheet, the header included. */
   rows: 2_000,
+  /** Sheets a workbook may hold: an annex or two never refuses a tender's file; past this, `tooManySheets`. */
+  sheets: 50,
+  /** Sheets whose item rows are counted to propose one: the others are listed, `itemRows: null`, still chosen. */
+  countedSheets: 10,
   /** Columns read: A to T. */
   columns: 20,
   /** Characters in one cell. */

@@ -1,4 +1,4 @@
-import { IPlanProposal, IPlanProposalInput, IProposedPhase, IProposedSkip, PLAN_LABEL_MAX, PLAN_PROPOSAL_ERRORS, PLAN_PROPOSAL_LIMITS, PlanProposalFamilyKey } from '@chantia/shared';
+import { IPlanProposal, IPlanProposalInput, IProposedPhase, IProposedSkip, PLAN_LABEL_MAX, PLAN_PROPOSAL_ERRORS, PLAN_PROPOSAL_LIMITS, PlanProposalFamilyKey, PlanProposalSectionKey } from '@chantia/shared';
 import { digestOf } from '@shared/digest/request-digest';
 import { LINE_SEPARATORS, TEXT_DIRECTION_MARKS } from '@shared/validation/plain-text';
 
@@ -11,6 +11,8 @@ export interface ProposalItem {
   /** The contract's, as written: three decimals at most. */
   quantity: number;
   position: number;
+  /** Its chapter (docs/28), or none. */
+  section: { id: string; number: string | null; label: string; position: number } | null;
 }
 
 interface Family {
@@ -77,16 +79,31 @@ export function contractVersionOf(items: readonly ProposalItem[]): string {
   return digestOf(
     [...items]
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .map(({ id, number, label, unit, quantity, position }) => ({ id, number, label, unit, quantity, position })),
+      .map(({ id, number, label, unit, quantity, position, section }) => ({
+        id,
+        number,
+        label,
+        unit,
+        quantity,
+        position,
+        // Moved to another chapter, it would go to another phase.
+        sectionId: section?.id ?? null,
+      })),
   );
 }
 
+/** A chapter's phase name: its number then its label, cut as a task's. */
+const sectionLabelOf = (section: NonNullable<ProposalItem['section']>): string =>
+  taskLabelOf(section.number ? `${section.number} · ${section.label}` : section.label);
+
 /**
- * The planning proposed, nothing written: a phase per family, where its first
+ * The planning proposed, nothing written: a phase per chapter, in their order,
+ * for the items under one; a phase per family for the others, where its first
  * item stands, « Travaux » last; each item with a quantity a task of it.
  */
 export function proposePlan(items: readonly ProposalItem[]): IPlanProposal {
   const ordered = [...items].sort((a, b) => a.position - b.position);
+  const chapters = new Map<PlanProposalSectionKey, { position: number; phase: IProposedPhase }>();
   const phases = new Map<PlanProposalFamilyKey, IProposedPhase>();
   const skipped: IProposedSkip[] = [];
   for (const item of ordered) {
@@ -94,9 +111,17 @@ export function proposePlan(items: readonly ProposalItem[]): IPlanProposal {
       skipped.push({ contractItemId: item.id, number: item.number, label: item.label, reason: 'zeroQuantity' });
       continue;
     }
-    const family = familyOf(item.label);
-    const phase = phases.get(family.key) ?? { key: family.key, label: family.label, tasks: [] };
-    phases.set(family.key, phase);
+    let phase: IProposedPhase;
+    if (item.section) {
+      const key: PlanProposalSectionKey = `section:${item.section.id}`;
+      const chapter = chapters.get(key) ?? { position: item.section.position, phase: { key, label: sectionLabelOf(item.section), tasks: [] } };
+      chapters.set(key, chapter);
+      phase = chapter.phase;
+    } else {
+      const family = familyOf(item.label);
+      phase = phases.get(family.key) ?? { key: family.key, label: family.label, tasks: [] };
+      phases.set(family.key, phase);
+    }
     phase.tasks.push({
       key: item.id,
       contractItemId: item.id,
@@ -108,7 +133,13 @@ export function proposePlan(items: readonly ProposalItem[]): IPlanProposal {
   }
   const other = phases.get(OTHER.key);
   phases.delete(OTHER.key);
-  return { contractVersion: contractVersionOf(items), phases: [...phases.values(), ...(other ? [other] : [])], skipped };
+  // Stable: chapters at one position keep the order their first items have.
+  const byChapter = [...chapters.values()].sort((a, b) => a.position - b.position).map(({ phase }) => phase);
+  return {
+    contractVersion: contractVersionOf(items),
+    phases: [...byChapter, ...phases.values(), ...(other ? [other] : [])],
+    skipped,
+  };
 }
 
 /** What a validation creates: its phases, in order, each with its tasks. */
