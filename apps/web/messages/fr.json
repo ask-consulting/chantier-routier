@@ -858,6 +858,25 @@
     "attachedToWorksite": "{name} est maintenant sur le chantier",
     "assignedToTask": "{name} est maintenant sur {task}",
     "machineOnTask": "Engin {name} ajouté à {task}",
+    "ownMeasure": {
+      "give": "Donner une quantité",
+      "giveLabel": "Donner une quantité : {task}",
+      "change": "Modifier la quantité",
+      "changeLabel": "Modifier la quantité : {task}",
+      "title": "Quantité de la tâche",
+      "hint": "une tâche hors bordereau avance avec les quantités saisies dessus. Elle n’entre jamais au bordereau, au décompte ni au coût.",
+      "unit": "Unité",
+      "unitHint": "m², ml, u… comme au bordereau.",
+      "unitLocked": "L’unité ne change plus : des quantités sont déjà saisies.",
+      "planned": "Quantité prévue",
+      "plannedInvalid": "Un nombre plus grand que 0, trois décimales au plus.",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "given": "{task} a maintenant sa propre quantité.",
+      "changed": "La quantité de {task} est modifiée.",
+      "forbidden": "Vous n’avez pas le droit de planifier ce chantier.",
+      "failed": "L’enregistrement a échoué. Réessayez."
+    },
     "done": {
       "hint": "Une tâche mesurée avance avec ses quantités ; une tâche à cocher se marque faite une fois terminée.",
       "mark": "Marquer faite",
@@ -1473,6 +1492,7 @@
     }
   },
   "contract": {
+    "ownMeasure": "Quantité de la tâche",
     "addItem": "Ajouter un article",
     "emptyTitle": "Aucun article au bordereau",
     "emptyDescription": "Ajoutez les articles du marché : numéro, désignation, unité et quantité.",

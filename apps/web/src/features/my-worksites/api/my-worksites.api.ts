@@ -1,4 +1,7 @@
 import type {
+  ITaskOwnMeasure,
+  IUpdateTaskOwnMeasure,
+  ITaskContractItem,
   IAccessProfile,
   ICompletionEvent,
   IMarkTaskDone,
@@ -47,6 +50,16 @@ export function markTaskDone(taskId: string, body: IMarkTaskDone): Promise<void>
 /** A line marked done, opened again with a reason: online only, under `progress:reopen`. */
 export function reopenTask(taskId: string, body: IReopenTask): Promise<void> {
   return apiFetch<void>(`/worksite-tasks/${encodeURIComponent(taskId)}/reopen`, { method: 'POST', data: body });
+}
+
+/** A task's own quantity (docs/27), for a line with no item of the schedule: under `worksite:manage`. */
+export function giveOwnMeasure(taskId: string, body: ITaskOwnMeasure): Promise<ITaskContractItem> {
+  return apiFetch<ITaskContractItem>(`/worksite-tasks/${encodeURIComponent(taskId)}/measure`, { method: 'POST', data: body });
+}
+
+/** Its unit — until a quantity is recorded — or what is planned: only what changed is sent. */
+export function changeOwnMeasure(taskId: string, body: IUpdateTaskOwnMeasure): Promise<ITaskContractItem> {
+  return apiFetch<ITaskContractItem>(`/worksite-tasks/${encodeURIComponent(taskId)}/measure`, { method: 'PATCH', data: body });
 }
 
 /** Each time the box was marked or reopened, the most recent first. */

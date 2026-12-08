@@ -111,9 +111,14 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
             {shares.data?.map((share) => (
               <li key={share.id} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-2 first:border-t-0">
                 <span>
-                  <span className="font-medium tabular-nums" dir="ltr">
-                    {share.number}
-                  </span>{' '}
+                  {/* The task's own quantity: its number is an inner key, never shown (docs/27). */}
+                  {share.ownMeasure ? (
+                    <span className="font-medium">{t('ownMeasure')}</span>
+                  ) : (
+                    <span className="font-medium tabular-nums" dir="ltr">
+                      {share.number}
+                    </span>
+                  )}{' '}
                   {share.label}
                 </span>
                 <span className="tabular-nums">
@@ -164,7 +169,7 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
                     {share && (
                       <span className="text-fg-muted">
                         {' · '}
-                        <span dir="ltr">{share.number}</span>
+                        {share.ownMeasure ? t('ownMeasure') : <span dir="ltr">{share.number}</span>}
                       </span>
                     )}
                     {entry.pkStartM !== null && entry.pkEndM !== null && (
@@ -311,7 +316,7 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
         <div className="grid gap-3 sm:grid-cols-2">
           <Select
             label={t('item')}
-            options={shares.map((share) => ({ value: share.id, label: `${share.number} · ${share.label}` }))}
+            options={shares.map((share) => ({ value: share.id, label: share.ownMeasure ? t('ownMeasure') : `${share.number} · ${share.label}` }))}
             value={shareId}
             onChange={(event) => setShareId(event.target.value)}
           />
