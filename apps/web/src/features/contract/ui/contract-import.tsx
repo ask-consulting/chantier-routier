@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CONTRACT_IMPORT_WARNINGS, type ContractImportColumn, type IContractImportOptions, type IContractImportPreview, type IContractImportProblem, type IContractImportSection, type IContractImportWarning } from '@chantia/shared';
+import { CONTRACT_IMPORT_WARNINGS, type ContractImportColumn, type IContractImportOptions, type IContractImportPreview, type IContractImportProblem, type IContractImportSection, type IContractImportWarning, type IContractTotals } from '@chantia/shared';
 import { Alert, Button, Checkbox, Dialog, Select, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
@@ -244,6 +244,7 @@ export function ContractImportDialog({
           <>
             <p className="text-sm font-medium">{t('importLines', { count: plan.lines.length })}</p>
             <ImportSections sections={plan.sections ?? []} />
+            <ImportTotals printed={plan.printedTotals} computed={plan.totals} />
             <ImportWarnings warnings={plan.warnings ?? []} truncated={plan.warningsTruncated ?? 0} />
             <Table>
               <THead>
@@ -315,11 +316,25 @@ function ImportSections({ sections }: { sections: readonly IContractImportSectio
  */
 function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractImportWarning[]; truncated: number }) {
   const t = useTranslations('contract');
+  const locale = useLocale() as Locale;
   if (warnings.length === 0) {
     return null;
   }
+  const money = (value: unknown) => (typeof value === 'number' ? formatAmount(value, locale, 3) : '—');
   const say = (warning: IContractImportWarning) => {
+    // Sent by the API after B2-3: its code compared as written, not yet in shared.
+    if ((warning.code as string) === TOTAL_ROW_SKIPPED) {
+      return t('importWarnings.totalRowSkipped');
+    }
     switch (warning.code) {
+      // Under budget:read only: the API sends none without it.
+      case CONTRACT_IMPORT_WARNINGS.totalMismatch: {
+        const values = { printed: money(warning.params?.printed), computed: money(warning.params?.computed) };
+        if (warning.params?.source === 'sheet') {
+          return t('importWarnings.totalMismatchSheet', values);
+        }
+        return t('importWarnings.totalMismatch', { ...values, total: totalLabel(t, warning.params?.total) });
+      }
       case CONTRACT_IMPORT_WARNINGS.unknownUnit:
         return t('importWarnings.unknownUnit');
       case CONTRACT_IMPORT_WARNINGS.errorCellOutside:
@@ -343,6 +358,48 @@ function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractI
       </ul>
       {truncated > 0 && <p className="mt-1 text-muted">{t('importWarnings.more', { count: truncated })}</p>}
     </details>
+  );
+}
+
+/** A line starting « Total » that is no grand total nor a subtotal, skipped (docs/28, B2-3). */
+const TOTAL_ROW_SKIPPED = 'contractImport.warnings.totalRowSkipped';
+
+/** « Total HT », « TVA », « TTC »: which total a gap is on. */
+function totalLabel(t: ReturnType<typeof useTranslations<'contract'>>, total: unknown): string {
+  return total === 'vat' ? t('importTotals.vat') : total === 'inclTax' ? t('importTotals.inclTax') : t('importTotals.exclTax');
+}
+
+/**
+ * The totals printed at the bottom of the sheet beside those worked out from
+ * its lines (docs/28): under `budget:read` only — the API sends neither
+ * without it, and nothing is shown then.
+ */
+function ImportTotals({ printed, computed }: { printed: IContractTotals | null | undefined; computed: IContractTotals | null | undefined }) {
+  const t = useTranslations('contract');
+  const locale = useLocale() as Locale;
+  if (!printed && !computed) {
+    return null;
+  }
+  const money = (value: number | null | undefined) => (value === null || value === undefined ? '—' : formatAmount(value, locale, 3));
+  return (
+    <Table>
+      <THead>
+        <tr>
+          <TH>{t('importTotals.title')}</TH>
+          <TH numeric>{t('importTotals.printed')}</TH>
+          <TH numeric>{t('importTotals.computed')}</TH>
+        </tr>
+      </THead>
+      <tbody>
+        {(['exclTax', 'vat', 'inclTax'] as const).map((kind) => (
+          <TRow key={kind}>
+            <TD>{totalLabel(t, kind)}</TD>
+            <TD numeric>{money(printed?.[kind])}</TD>
+            <TD numeric>{money(computed?.[kind])}</TD>
+          </TRow>
+        ))}
+      </tbody>
+    </Table>
   );
 }
 

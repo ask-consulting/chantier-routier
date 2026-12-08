@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_IMPORT_WARNINGS, ContractItemOrigin, Permission, type IContractImportPreview, type IContractItem } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { formatAmount } from '@/shared/lib/format';
 import { renderWithProviders } from '@/test/render';
 import { ContractItems } from './contract-items';
 
@@ -345,5 +346,50 @@ describe('ContractImportDialog — the lines at 0 and the warnings (docs/28, B2)
     expect(within(list).getByText('et 2 autres, non listés')).toBeTruthy();
     // A warning refuses nothing.
     expect((within(dialog).getByRole('button', { name: 'Importer 2 articles' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('ContractImportDialog — the totals (docs/28, B2-3), under budget:read', () => {
+  const money = (millimes: number) => formatAmount(millimes, 'fr', 3);
+  const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((node) => node.textContent);
+
+  it('shows the totals printed beside those worked out, and says each gap — on its row, or the market sheet’s', async () => {
+    mock.onPost(PREVIEW).reply(200, {
+      ...twoLines,
+      printedTotals: { exclTax: 80_000_000, vat: null, inclTax: null },
+      totals: { exclTax: 79_767_500, vat: 15_155_825, inclTax: 94_923_325 },
+      warnings: [
+        { row: null, code: CONTRACT_IMPORT_WARNINGS.totalMismatch, params: { total: 'exclTax', printed: 70_000_000, computed: 79_767_500, source: 'sheet' } },
+        { row: 12, code: CONTRACT_IMPORT_WARNINGS.totalMismatch, params: { total: 'exclTax', printed: 80_000_000, computed: 79_767_500 } },
+      ],
+    } satisfies IContractImportPreview);
+    const dialog = await openAndChoose();
+    const header = await within(dialog).findByText('Totaux');
+    const table = header.closest('table')!;
+    expect(texts(table, 'tbody tr').length).toBe(3);
+    expect(texts(table, 'td')).toEqual(['Total HT', money(80_000_000), money(79_767_500), 'TVA', '—', money(15_155_825), 'Total TTC', '—', money(94_923_325)]);
+    const list = within(dialog).getByText('2 points à vérifier').closest('details')!;
+    expect(texts(list, 'li')).toEqual([
+      `Le montant HT de la fiche du marché (${money(70_000_000)}) n’est pas le total recalculé des lignes (${money(79_767_500)}). À vérifier.`,
+      `ligne 12 — Total HT imprimé : ${money(80_000_000)} ; recalculé à partir des lignes : ${money(79_767_500)}. À vérifier.`,
+    ]);
+  });
+
+  it('shows no totals when the API sends none — without budget:read — and says a skipped « Total » line in its words', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, warnings: [{ row: 7, code: 'contractImport.warnings.totalRowSkipped' as never }] });
+    const dialog = await openAndChoose();
+    const list = (await within(dialog).findByText('1 point à vérifier')).closest('details')!;
+    expect(texts(list, 'li')).toEqual(['ligne 7 — Une ligne qui commence par « Total » a été sautée : si c’est un article, donnez-lui une unité et une quantité.']);
+    expect(within(dialog).queryByText('Totaux')).toBeNull();
+  });
+
+  it('shows no preview, no choice and nothing to import when reading again for the box fails — the box and the lines never disagree', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, zeroQuantityRows: 1 });
+    mock.onPost(`${PREVIEW}?sheet=0&quantityColumn=4&includeZeroRows=true`).reply(503);
+    const dialog = await openAndChoose();
+    fireEvent.click(await within(dialog).findByLabelText('Garder les lignes à quantité 0'));
+    await waitFor(() => expect(within(dialog).queryByText('2 articles à ajouter')).toBeNull());
+    expect(within(dialog).queryByLabelText('Garder les lignes à quantité 0')).toBeNull();
+    expect((within(dialog).getByRole('button', { name: /^Importer/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
