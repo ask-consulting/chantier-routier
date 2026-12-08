@@ -259,6 +259,13 @@ describe('the contract schedule, on a real database', () => {
       'Construction des chaussées',
       'DIVERS',
     ]);
+    // What the preview compares the file's chapters with: this worksite's numbered ones, by number — never a decoy's.
+    expect(await mine.as(() => repository.sectionLabels(mine.worksite.id))).toEqual(new Map([['A', 'Construction des chaussées']]));
+    // A line at 0, imported as asked: the schedule holds it.
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, [{ ...line('12.1', null), contractQuantity: 0, zeroQuantity: true }], []))).toEqual({
+      created: 1,
+      sections: 0,
+    });
     // The decoys were never written to an item of this worksite.
     const decoyIds = (await h.base.contractSection.findMany({ where: { worksiteId: { in: [elsewhere.id, theirs.worksite.id] } } })).map(({ id }) => id);
     const written = await h.base.contractItem.findMany({ where: { worksiteId: mine.worksite.id }, select: { sectionId: true } });

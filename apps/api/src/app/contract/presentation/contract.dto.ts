@@ -1,8 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNumber,
   IsOptional,
@@ -293,4 +294,11 @@ export class ContractImportOptionsDto {
   @IsInt()
   @Min(0)
   quantityColumn?: number;
+
+  @ApiPropertyOptional({ description: 'Import the lines whose quantity is 0, at 0; left out or false, they are skipped and counted. The same for the preview and the import.' })
+  @IsOptional()
+  // « true » or « false » only: anything else is refused, never read as false.
+  @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsBoolean()
+  includeZeroRows?: boolean;
 }

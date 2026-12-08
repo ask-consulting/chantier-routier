@@ -92,10 +92,14 @@ Les articles lus dans le PDF, ou l'import Excel existant, élargi. Dans les deux
 - **Choisir la colonne de quantité** quand il y en a plusieurs : par lot (« Lot 1 », « Lot 2 », « Lot 3 »), ou « Quantité » contre « Quantité Maj ». La personne choisit ; la plus à droite est proposée (**provisoire**).
 - **Les chapitres.** Une ligne avec une désignation mais sans unité ni quantité, entre deux articles, est un **chapitre**. Elle devient une ligne de `contract_sections` (numéro, intitulé, position), et chaque article retient son chapitre. Une ligne « Total », « TVA » ou « TTC » n'est pas un chapitre : elle est lue comme total imprimé (ci-dessous).
 - **Les quantités nulles** : l'article est proposé décoché, avec la mention « quantité nulle dans ce lot ». Cochée, la ligne est importée à 0.
-- **Les alertes**, affichées dans l'aperçu, sans rien refuser :
-  - une cellule en erreur (`#REF!`, `#VALUE!`…) dans une colonne lue ;
-  - un numéro d'article en double ;
-  - une unité inconnue (l'unité est gardée telle qu'écrite, comme aujourd'hui) ;
+  - **Livré (B2)** : un seul choix pour tout le fichier, l'option `includeZeroRows`, la même pour l'aperçu et l'import (**provisoire** : pas encore de choix ligne par ligne).
+  - **Par défaut**, les lignes à 0 sont sautées et comptées (`zeroQuantityRows`). Une ligne sautée ne prend pas de numéro : elle ne peut pas être refusée pour un numéro déjà pris.
+  - **Avec l'option**, elles sont importées à 0 et marquées `zeroQuantity`.
+- **Les alertes**, affichées dans l'aperçu, sans rien refuser. Au plus 200, dans l'ordre de la feuille ; au-delà, `warningsTruncated` donne le nombre d'alertes non listées.
+  - une cellule en erreur (`#REF!`, `#VALUE!`…) sur la ligne d'un article, **hors des colonnes lues** : un total, une note, la colonne « Chapitre ». Dans une colonne lue, c'est un refus de la ligne, comme aujourd'hui ;
+  - **écart avec ce document** : un numéro d'article en double reste **un refus**, pas une alerte. Le bordereau ne peut pas garder deux articles du même numéro, puisque l'index unique l'interdit ;
+  - une unité inconnue (l'unité est gardée telle qu'écrite, comme aujourd'hui). « م٢ » vaut « م2 » ;
+  - un chapitre du fichier dont le numéro existe déjà sur le chantier sous un autre intitulé : l'intitulé du chantier est gardé, et l'alerte le donne ;
   - **le total recalculé** (Σ quantité × prix unitaire, puis TVA et TTC) qui diffère du total imprimé dans la feuille ou du montant saisi à l'écran 1 : les deux montants sont affichés côte à côte.
 - **La règle de calcul des totaux** est une fonction pure de shared, la même pour l'API, le web et le contrôle de ce que lit l'IA : chaque montant de ligne arrondi au millime, le HT en est la somme, la TVA est calculée **sur le HT total** et arrondie au millime le plus proche (moitié vers le haut), le TTC est HT + TVA (**provisoire**, à vérifier sur les DAO réels).
 - **Pas de quantités par voie** dans cette première livraison : seule la colonne choisie est importée. Les colonnes par voie sont l'objet de la deuxième livraison.

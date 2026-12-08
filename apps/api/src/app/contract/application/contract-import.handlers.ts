@@ -42,7 +42,7 @@ export class PreviewContractImportHandler implements IQueryHandler<PreviewContra
   async execute({ organizationId, worksiteId, bytes, withPrices, options }: PreviewContractImportQuery): Promise<IContractImportPreview> {
     // Only the reading is one at a time: writing the items holds no one up.
     const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted(options)));
-    return planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices);
+    return planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices, await this.contract.sectionLabels(worksiteId));
   }
 }
 
@@ -58,7 +58,7 @@ export class ImportContractItemsHandler implements ICommandHandler<ImportContrac
   async execute({ organizationId, worksiteId, bytes, withPrices, options }: ImportContractItemsCommand): Promise<IContractImportResult> {
     // Only the reading is one at a time: writing the items holds no one up.
     const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted(options)));
-    const plan = planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices);
+    const plan = planWorkbookImport(sheets, options, await this.contract.itemNumbers(worksiteId), withPrices, await this.contract.sectionLabels(worksiteId));
     if (plan.problems.length > 0) {
       throw new ContractImportRejectedException(plan.problems);
     }
