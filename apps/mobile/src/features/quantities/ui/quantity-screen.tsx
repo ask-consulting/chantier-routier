@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { leftToRight } from '@/shared/i18n/isolate';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
@@ -106,7 +107,7 @@ function Planned({ item }: { item: TaskItem }) {
   return (
     <View style={{ gap: 2 }}>
       <AppText>
-        {t('quantities.planned', { planned: formatQuantity(item.plannedQuantity), done: formatQuantity(item.done), left: formatQuantity(left), unit: item.unit })}
+        {t('quantities.planned', { planned: leftToRight(`${formatQuantity(item.plannedQuantity)} ${item.unit}`), done: leftToRight(`${formatQuantity(item.done)} ${item.unit}`), left: leftToRight(`${formatQuantity(left)} ${item.unit}`) })}
       </AppText>
       {item.plannedPkStartM !== null && item.plannedPkEndM !== null && (
         <AppText variant="small">{t('quantities.plannedStretch', { start: formatPk(item.plannedPkStartM), end: formatPk(item.plannedPkEndM) })}</AppText>
@@ -227,7 +228,7 @@ function Waiting({ taskId }: { taskId: string }) {
       {here.map((entry) => (
         <View key={entry.key} style={{ gap: 4 }}>
           <AppText>
-            {`${entry.itemNumber} · ${formatQuantity(entry.quantity)} ${entry.unit}`}
+            {`${entry.itemNumber} · ${leftToRight(`${formatQuantity(entry.quantity)} ${entry.unit}`)}`}
             {entry.pkStartM !== null && entry.pkEndM !== null ? ` · ${formatPk(entry.pkStartM)} → ${formatPk(entry.pkEndM)}` : ''}
           </AppText>
           <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>

@@ -66,8 +66,8 @@ export const ar = {
     detail: {
       expense: '{type}، {day}',
       expenseLabelled: '{type} «{label}»، {day}',
-      quantity: '{task}: {quantity} {unit}، {day}',
-      consumption: '{material}، {quantity} {unit}، {task}، {day}',
+      quantity: '{task}: {amount}، {day}',
+      consumption: '{material}، {amount}، {task}، {day}',
       reception: { zero: 'طلبية {order}، {supplier}', one: 'طلبية {order}، {supplier}: سطر واحد', two: 'طلبية {order}، {supplier}: سطران', few: 'طلبية {order}، {supplier}: {count} أسطر', many: 'طلبية {order}، {supplier}: {count} سطرا', other: 'طلبية {order}، {supplier}: {count} سطر' },
       noteBare: '{kind}، {day}',
       note: { zero: '{kind}، {day}', one: '{kind}، {day} — صورة واحدة', two: '{kind}، {day} — صورتان', few: '{kind}، {day} — {count} صور', many: '{kind}، {day} — {count} صورة', other: '{kind}، {day} — {count} صورة' },
@@ -292,7 +292,7 @@ export const ar = {
     noMaterial: 'لا توجد مواد مقترحة لهذه المهمة.',
     material: 'المادة',
     planned: 'المبرمج على المهمة: {amount}',
-    day: 'اليوم',
+    day: 'يوم الاستهلاك',
     today: 'اليوم',
     yesterday: 'أمس',
     oldestDay: 'هذا أقدم يوم مسموح به: إذا بقي دون شبكة حتى الغد، قد يُرفض.',
@@ -331,6 +331,14 @@ export const ar = {
       many: '{count} استهلاكًا لم يُرسل بعد',
       other: '{count} استهلاك لم يُرسل بعد',
     },
+    refusedCount: {
+      zero: 'حتى استهلاك ما ترفض',
+      one: 'استهلاك واحد ترفض',
+      two: 'زوز استهلاكات ترفضو',
+      few: '{count} استهلاكات ترفضو',
+      many: '{count} استهلاك ترفضو',
+      other: '{count} استهلاك ترفضو',
+    },
     notYetSent: 'لم يُرسل بعد: سيُرسل في أقرب وقت.',
     discard: 'حذف من الهاتف',
     dropped: {
@@ -353,7 +361,8 @@ export const ar = {
       invalid: 'رُفض هذا التسجيل.',
     },
   },
-  units: { t: 'طن', m3: 'م³', m2: 'م²', m: 'م', kg: 'كغ', l: 'ل', bag: 'أكياس', piece: 'قطع' },
+  // The web's words (apps/web/messages, materials.units): one reference for both.
+  units: { t: 'طن', m3: 'م³', m2: 'م²', m: 'م', kg: 'كغ', l: 'ل', bag: 'كيس', piece: 'وحدة' },
   quantities: {
     enter: 'إدخال كمية',
     notAllowed: 'لا يمكنك إدخال كميات هذه الورشة.',
@@ -369,7 +378,7 @@ export const ar = {
     failed: 'تعذّرت قراءة بنود هذه المهمة.',
     noItem: 'لا تحمل هذه المهمة أي بند من جدول الأسعار.',
     item: 'البند',
-    planned: 'المقرّر {planned} {unit} · المنجز {done} {unit} · الباقي {left} {unit}',
+    planned: 'المقرّر {planned} · المنجز {done} · الباقي {left}',
     plannedStretch: 'المقرّر من النقطة {start} إلى النقطة {end}',
     today: 'اليوم',
     yesterday: 'أمس',

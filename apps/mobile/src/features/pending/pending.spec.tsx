@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ControlResult, ExpensePaidFrom, ExpenseType, Permission, type IMyWorksite } from '@chantia/shared';
+import { ControlResult, MaterialUnit, ExpensePaidFrom, ExpenseType, Permission, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -11,6 +11,10 @@ import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider
 import type { QueuedExpense } from '@/features/expenses/offline/queue';
 import { keepQueue, readQueue } from '@/features/expenses/offline/storage';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { ConsumptionQueueProvider } from '@/features/consumptions/offline/queue-provider';
+import { keepQueue as keepConsumptions } from '@/features/consumptions/offline/storage';
+import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
+import { keepQueue as keepQuantities } from '@/features/quantities/offline/storage';
 import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
 import type { QueuedCheck } from '@/features/worksites/offline/control-queue';
 import { keepChecks } from '@/features/worksites/offline/control-storage';
@@ -118,10 +122,14 @@ async function open(locale: string | null = null) {
         <AttendanceQueueProvider>
           <ExpenseQueueProvider>
             <ControlQueueProvider>
-              <I18nProvider accountLocale={locale} known>
-                <PendingScreen />
-                <Leaver />
-              </I18nProvider>
+              <ConsumptionQueueProvider>
+                <QuantityQueueProvider>
+                  <I18nProvider accountLocale={locale} known>
+                    <PendingScreen />
+                    <Leaver />
+                  </I18nProvider>
+                </QuantityQueueProvider>
+              </ConsumptionQueueProvider>
             </ControlQueueProvider>
           </ExpenseQueueProvider>
         </AttendanceQueueProvider>
@@ -155,6 +163,24 @@ describe('« Envois en attente » (docs/23)', () => {
     const read = screen.getByLabelText(/^Dépense, Carburant/).props.accessibilityLabel as string;
     expect([...read].filter((c) => c.charCodeAt(0) >= 0x2066 && c.charCodeAt(0) <= 0x2069)).toEqual([]);
     expect(read).toContain('Gasoil groupe');
+  });
+
+  it('says a quantity with its unit as one amount, isolated left to right in Arabic — a material’s unit in the web’s words, the schedule’s as written', async () => {
+    const LTR = (text: string) => `\u2066${text}\u2069`;
+    const refusedLater = { queuedAt: Date.now() - 20_000, attempts: 1, nextTryAt: Date.now() };
+    await keepConsumptions('u1', [
+      { key: K(20), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Couche de base', materialId: 'm1', materialName: 'Ciment', unit: MaterialUnit.BAG, quantity: 12, usedOn: '2026-12-07', ...refusedLater, refused: 'materialUnknown' },
+    ]);
+    await keepQuantities('u1', [
+      { key: K(21), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Bordures', shareId: 's1', itemNumber: '3.1', unit: 'ml', doneOn: '2026-12-07', quantity: 40, pkStartM: null, pkEndM: null, note: null, ...refusedLater, refused: 'invalid' },
+    ]);
+    await open('ar');
+    expect(await screen.findByText(new RegExp(`${LTR('12 كيس')}`))).toBeTruthy();
+    expect(screen.getByText(new RegExp(`${LTR('40 ml')}`))).toBeTruthy();
+    // Read aloud, the same amount without the marks.
+    const read = said();
+    expect(read).toContain('12 كيس');
+    expect(screen.queryByText(/units\./)).toBeNull();
   });
 
   it('gives one up only once the person confirms it — its buttons reachable inside its row', async () => {

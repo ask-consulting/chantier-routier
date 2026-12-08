@@ -7,6 +7,7 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { leftToRight } from '@/shared/i18n/isolate';
 import { usePendingRows, type PendingRow } from '@/shared/offline/pending-rows';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
@@ -36,6 +37,13 @@ function detailOf(row: PendingRow, t: T, locale: 'fr' | 'ar', shown: boolean): s
                   ? t(`units.${String(value)}`)
                   : value;
     values[name] = shown && typeof said === 'string' && ['label', 'task', 'supplier', 'order', 'worker', 'material'].includes(name) ? isolated(said) : said;
+  }
+  // A quantity with its unit, one amount: a material's unit said in the language, the schedule's as written —
+  // isolated left to right when shown, so Arabic never turns it round.
+  const { quantity, unit, unitAsWritten } = row.detail.values;
+  if (quantity !== undefined) {
+    const amount = `${quantity} ${unit !== undefined ? t(`units.${String(unit)}`) : String(unitAsWritten ?? '')}`.trim();
+    values.amount = shown ? leftToRight(amount) : amount;
   }
   return t(row.detail.key, values);
 }
