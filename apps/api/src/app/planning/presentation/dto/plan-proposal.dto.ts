@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { IPlanProposalInput, PLAN_PROPOSAL_LIMITS } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -11,10 +11,14 @@ import { IsUuid } from '@shared/validation/uuid';
  */
 const TEXT_BOUND = 1_000;
 
+/** A phase's key: one of the families, or one the screen made for a phase added. */
+const PHASE_KEY = /^(family:[a-z]+|new:[\w-]{1,40})$/;
+const PHASE_KEY_MAX = 64;
+
 class ProposalTaskDto {
   @ApiProperty({ description: 'The item’s id: the line’s key' })
   @IsString()
-  @MaxLength(TEXT_BOUND)
+  @MaxLength(PHASE_KEY_MAX)
   key!: string;
 
   @ApiProperty()
@@ -30,7 +34,9 @@ class ProposalTaskDto {
 class ProposalPhaseDto {
   @ApiProperty({ description: '`family:*` from the proposal, `new:*` for a phase added' })
   @IsString()
-  @MaxLength(TEXT_BOUND)
+  @MaxLength(PHASE_KEY_MAX)
+  // Only the keys the contract knows: none comes back raw in an error.
+  @Matches(PHASE_KEY)
   key!: string;
 
   @ApiProperty()

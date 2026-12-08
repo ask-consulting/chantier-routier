@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, PLAN_EDIT_ERRORS, PLAN_PROPOSAL_ERRORS, UserRole, type IPlanProposal, type IPlanProposalInput, type IWorksitePlan } from '@chantia/shared';
+import { Permission, PLAN_EDIT_ERRORS, PLAN_PROPOSAL_ERRORS, PLAN_PROPOSAL_LIMITS, UserRole, type IPlanProposal, type IPlanProposalInput, type IWorksitePlan } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { PLAN_PROPOSAL_HANDLERS } from '../../src/app/planning/application/plan-proposal.handlers';
 import { GetWorksitePlanHandler } from '../../src/app/planning/application/worksite-plan.handlers';
@@ -18,6 +18,7 @@ import { PlanProposalRepository } from '../../src/app/planning/infrastructure/re
 import { WorksitePlanController } from '../../src/app/planning/presentation/controllers/worksite-plan.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { routeBodyLimits } from '../../src/app/shared/presentation/route-body-limits';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
@@ -66,6 +67,7 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    routeBodyLimits(app.getHttpAdapter().getInstance());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -78,7 +80,7 @@ describe('the planning proposed from the schedule, through HTTP', () => {
 
   /** A company with a worksite and its schedule; a manager and a reader of it; another worksite. */
   async function aCompany() {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
     const site = (name: string) => h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name, status: 'in_progress' } });
     const [first, second] = [await site('Voiries'), await site('RN8')];
     let position = 0;
@@ -105,7 +107,16 @@ describe('the planning proposed from the schedule, through HTTP', () => {
       h.access.changed();
       return jwt.signAsync({ sub: account.id, org: organizationId, role: UserRole.WORKER, email: `${account.id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
     };
-    return { organizationId, first, second, items, manager: await holding(1, [Permission.WORKSITE_MANAGE]), reader: await holding(2, []) };
+    return {
+      organizationId,
+      first,
+      second,
+      items,
+      manager: await holding(1, [Permission.WORKSITE_MANAGE, Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]),
+      reader: await holding(2, []),
+      // The planning's right without the schedule's.
+      planner: await holding(3, [Permission.WORKSITE_MANAGE]),
+    };
   }
 
   const proposal = (token: string, worksiteId: string) =>
@@ -202,7 +213,9 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     const skipped = { key: c.items.asphalt.id, contractItemId: c.items.asphalt.id, label: 'Enrobé' };
     const removed = { key: c.items.removed.id, contractItemId: c.items.removed.id, label: 'Gabion' };
     const elsewhere = { key: c.items.elsewhere.id, contractItemId: c.items.elsewhere.id, label: 'Signalisation' };
-    for (const extra of [skipped, removed, elsewhere]) {
+    const other = await aCompany();
+    const otherCompany = { key: other.items.kerbs.id, contractItemId: other.items.kerbs.id, label: 'Bordures' };
+    for (const extra of [skipped, removed, elsewhere, otherCompany]) {
       const reply = await create(c.manager, c.first.id, { ...sent, phases: [...sent.phases, { key: 'new:x', label: 'Plus', tasks: [extra] }] });
       expect(reply.statusCode).toBe(400);
       expect(errorsOf(reply)).toEqual([{ code: PLAN_PROPOSAL_ERRORS.unknownItem, params: { key: extra.key } }]);
@@ -211,7 +224,12 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     expect(errorsOf(unnamed)).toEqual([{ code: PLAN_PROPOSAL_ERRORS.labelInvalid, params: { key: 'family:roadway' } }]);
     const shape = await create(c.manager, c.first.id, { ...sent, phases: [{ key: 'p', label: 'P', tasks: [{ key: 'x', contractItemId: 'not-a-uuid', label: 'X' }] }] });
     expect(shape.statusCode).toBe(400);
-    expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(0);
+    // A phase's key the contract does not know: refused as a body malformed, never sent back raw.
+    const strange = await create(c.manager, c.first.id, { ...sent, phases: [{ ...sent.phases[0]!, key: `x:${'k'.repeat(900)}` }] });
+    expect(strange.statusCode).toBe(400);
+    expect(strange.body).not.toContain('k'.repeat(100));
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: { in: [c.first.id, other.first.id] } } })).toBe(0);
+    expect(await h.base.taskContractItem.count({ where: { contractItemId: other.items.kerbs.id } })).toBe(0);
   });
 
   it('refuses a proposal computed on a schedule changed since, and a completed worksite — 409, nothing written', async () => {
@@ -230,6 +248,18 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(0);
   });
 
+  it('reads a proposal past 1 MiB to its own limit: too many lines is said, not 413', async () => {
+    const c = await aCompany();
+    const sent = await proposed(c.manager, c.first.id);
+    const task = sent.phases[0]!.tasks[0]!;
+    const tasks = Array.from({ length: PLAN_PROPOSAL_LIMITS.tasks + 1 }, () => ({ ...task, label: 'ط'.repeat(300) }));
+    const payload = JSON.stringify({ contractVersion: sent.contractVersion, phases: [{ key: 'family:roadway', label: 'Chaussée', tasks }] });
+    expect(Buffer.byteLength(payload)).toBeGreaterThan(1024 * 1024);
+    const reply = await app.inject({ method: 'POST', url: `/worksites/${c.first.id}/plan/from-proposal`, headers: { authorization: `Bearer ${c.manager}`, 'content-type': 'application/json' }, payload });
+    expect(reply.statusCode).toBe(400);
+    expect(errorsOf(reply)).toEqual([{ code: PLAN_PROPOSAL_ERRORS.tooManyLines }]);
+  });
+
   it('creates one planning of two validations sent at once', async () => {
     for (let round = 0; round < ROUNDS; round++) {
       const c = await aCompany();
@@ -240,9 +270,11 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     }
   });
 
-  it('wants worksite:manage to create it, and answers a worksite out of reach as an unknown one', async () => {
+  it('wants the schedule’s rights besides the planning’s, to propose as to create — and answers a worksite out of reach as an unknown one', async () => {
     const c = await aCompany();
     const sent = await proposed(c.manager, c.first.id);
+    expect((await proposal(c.planner, c.first.id)).statusCode).toBe(403);
+    expect((await create(c.planner, c.first.id, sent)).statusCode).toBe(403);
     expect((await create(c.reader, c.first.id, sent)).statusCode).toBe(403);
     expect((await create(c.manager, c.second.id, sent)).statusCode).toBe(404);
     expect(await h.base.worksiteTask.count({ where: { worksiteId: { in: [c.first.id, c.second.id] } } })).toBe(0);

@@ -43,7 +43,8 @@ export class WorksitePlanController {
   }
 
   @Get('proposal')
-  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  // The planning's right, and the schedule's: the proposal shows its items.
+  @RequirePermissions(Permission.WORKSITE_MANAGE, Permission.CONTRACT_READ)
   @ApiOperation({
     summary: 'The planning proposed from the schedule of prices, nothing written (docs/28)',
     description:
@@ -56,7 +57,8 @@ export class WorksitePlanController {
   }
 
   @Post('from-proposal')
-  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  // It links tasks to the schedule: the right that linking asks everywhere else.
+  @RequirePermissions(Permission.WORKSITE_MANAGE, Permission.CONTRACT_MANAGE)
   @ApiOperation({
     summary: 'Create the planning proposed from the schedule, as the person left it (docs/28)',
     description: 'One transaction: the phases, their tasks, each linked to its item with its whole quantity.',
