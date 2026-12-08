@@ -9,6 +9,7 @@ export type ContractImportFileProblem =
   | 'tooLarge'
   | 'tooSlow'
   | 'tooManySheets'
+  | 'tooManySections'
   | 'tooManyRows'
   | 'tooManyColumns'
   | 'cellTooLong'

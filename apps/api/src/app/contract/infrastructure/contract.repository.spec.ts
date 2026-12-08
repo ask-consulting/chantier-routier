@@ -152,7 +152,7 @@ describe('ContractRepository', () => {
       repository.createItem('org-1', 'ws-1', { number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 }),
     ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'number', code: 'form.errors.scheduleClosed' })] });
     closed();
-    await expect(repository.createItems('org-1', 'ws-1', [line])).rejects.toBeInstanceOf(ScheduleClosedException);
+    await expect(repository.createItems('org-1', 'ws-1', [line], [])).rejects.toBeInstanceOf(ScheduleClosedException);
     closed();
     await expect(
       repository.recordQuantity(
@@ -449,14 +449,14 @@ describe('ContractRepository', () => {
     tx.contractItem.aggregate.mockResolvedValue({ _max: { position: 4 } });
     tx.contractItem.create.mockReset().mockResolvedValue({});
 
-    await expect(repository.createItems('org-1', 'ws-1', lines)).resolves.toBe(2);
+    await expect(repository.createItems('org-1', 'ws-1', lines, [])).resolves.toEqual({ created: 2, sections: 0 });
     expect(tx.contractItem.create.mock.calls.map(([args]) => args.data)).toEqual([
       expect.objectContaining({ number: '1', unitPrice: 42000n, position: 5, organizationId: 'org-1', worksiteId: 'ws-1' }),
       expect.objectContaining({ number: '2', unitPrice: 0n, position: 6 }),
     ]);
 
     tx.contractItem.create.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(clash(['worksite_id', 'number']));
-    const refused = repository.createItems('org-1', 'ws-1', lines);
+    const refused = repository.createItems('org-1', 'ws-1', lines, []);
     await expect(refused).rejects.toBeInstanceOf(ContractImportRejectedException);
     await expect(refused).rejects.toMatchObject({
       fieldErrors: [expect.objectContaining({ field: '3.number', code: 'contractImport.errors.numberTaken' })],
