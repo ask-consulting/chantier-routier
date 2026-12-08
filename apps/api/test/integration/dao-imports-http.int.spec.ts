@@ -155,6 +155,22 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect((await call(a.admin, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(200);
   });
 
+  it('refuses a spreadsheet sent alone, straight to the API: a PDF at least', async () => {
+    const a = await aCompany();
+    const boundary = '----chantia-dao';
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(12)]);
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="bordereau.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      zip,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
+    expect(sent.statusCode).toBe(400);
+    expect((sent.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.noFile' })]);
+    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    expect([...blobs.keys()].some((key) => key.startsWith(a.organizationId))).toBe(false);
+  });
+
   it('refuses a manager of one worksite the upload, shows them none of the others’ drafts — a 404, never a 403', async () => {
     const a = await aCompany();
     const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;

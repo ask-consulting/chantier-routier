@@ -10,7 +10,9 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  *   `.xlsx`; `contract:manage` and `worksite:manage` on every worksite): 201,
  *   the draft `reading`. Refused at once, 400 with `DAO_IMPORT_ERRORS` — a
  *   file of another type (by its content, never its name), too many files, a
- *   file or the whole over its bytes, no file at all (`noFile`).
+ *   file or the whole over its bytes, no PDF (`noFile`: a .xlsx never comes
+ *   alone, the market sheet is read in the PDF). A text field sent along is
+ *   `fileType`: not a file the draft takes.
  * - `GET /dao-imports`: the drafts the caller may see — their own, and every
  *   draft with `contract:manage` on every worksite. Without it, never a 403:
  *   their own only, perhaps none. Summaries, `IDaoImportSummary`: never a

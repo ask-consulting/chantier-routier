@@ -160,7 +160,8 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         await this.blobs.put(storageKey, file.bytes, contentType);
         kept.push({ id: fileId, storageKey, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null });
       }
-      if (kept.length === 0) {
+      // A PDF at least: the market sheet is read there. The .xlsx comes with one, never alone.
+      if (!kept.some(({ kind }) => kind === 'pdf')) {
         throw new DaoImportFileException('noFile');
       }
       const record = await this.drafts.create(

@@ -100,13 +100,15 @@ describe('sending a tender file (docs/29)', () => {
     ['a spreadsheet past the import’s bytes', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: xlsx(2 * 1024 * 1024 + 1) }], 'tooLarge'],
     ['a sixth PDF', Array.from({ length: DAO_IMPORT_LIMITS.pdfFiles + 1 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), 'tooManyFiles'],
     ['no file at all', [], 'noFile'],
+    ['a spreadsheet without a PDF', [{ name: 'bordereau.xlsx', bytes: xlsx() }], 'noFile'],
   ])('refuses %s, and takes back every byte kept before', async (_case, files, problem) => {
     const { handler, blobs, deleted, created } = setUp();
     const refusal = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving(files as ArrivingFile[]))).catch((error: unknown) => error);
     expect(refusal).toBeInstanceOf(DaoImportFileException);
     expect((refusal as DaoImportFileException).problem).toBe(problem);
     expect(blobs.size).toBe(0);
-    expect(deleted.length).toBe(files.length - 1 > 0 && problem !== 'noFile' ? files.length - 1 : 0);
+    // What was kept before the refusal is taken back: every file but the refused one, or all of them when none is.
+    expect(deleted.length).toBe(problem === 'noFile' ? files.length : files.length - 1);
     expect(created).toEqual([]);
   });
 

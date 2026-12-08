@@ -21,10 +21,15 @@ function refusalOf(error: unknown): unknown {
   if (code === 'FST_REQ_FILE_TOO_LARGE') {
     return new DaoImportFileException('tooLarge');
   }
+  // Parts are one more than files: past the files, the files' limit says it.
   if (code === 'FST_FILES_LIMIT' || code === 'FST_PARTS_LIMIT') {
     return new DaoImportFileException('tooManyFiles');
   }
-  // A field where none is expected, or no multipart at all: nothing sent.
+  // A field where only files are expected: not a file the draft takes.
+  if (code === 'FST_FIELDS_LIMIT') {
+    return new DaoImportFileException('fileType');
+  }
+  // A broken multipart: nothing sent.
   return code.startsWith('FST_') ? new DaoImportFileException('noFile') : error;
 }
 
@@ -38,7 +43,7 @@ export async function* arrivingFiles(request: DaoMultipartRequest): AsyncGenerat
     throw new DaoImportFileException('noFile');
   }
   try {
-    for await (const part of request.files({ limits: { fileSize: DAO_IMPORT_LIMITS.pdfBytes, files: MAX_FILES, fields: 0, parts: MAX_FILES } })) {
+    for await (const part of request.files({ limits: { fileSize: DAO_IMPORT_LIMITS.pdfBytes, files: MAX_FILES, fields: 0, parts: MAX_FILES + 1 } })) {
       yield { name: part.filename ?? '', bytes: await part.toBuffer() };
     }
   } catch (error) {
