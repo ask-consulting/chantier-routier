@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
+  IContractImportOptions,
   ICorrectQuantity,
   ICreateContractItem,
   IRecordQuantity,
@@ -117,15 +118,21 @@ export function useLinearView(worksiteId: string, page: number) {
   });
 }
 
+/** A file, and the sheet and quantity column it is read with: sent again on each call. */
+export interface ImportRequest {
+  file: File;
+  options?: IContractImportOptions;
+}
+
 /** Reads a file and says what it would add. Writes nothing: nothing to refresh. */
 export function usePreviewContractImport(worksiteId: string) {
-  return useMutation({ mutationFn: (file: File) => previewContractImport(worksiteId, file) });
+  return useMutation({ mutationFn: ({ file, options }: ImportRequest) => previewContractImport(worksiteId, file, options) });
 }
 
 export function useImportContractItems(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) => importContractItems(worksiteId, file),
+    mutationFn: ({ file, options }: ImportRequest) => importContractItems(worksiteId, file, options),
     onSuccess: () => refresh(queryClient, worksiteId),
   });
 }
