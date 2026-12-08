@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Locale, Permission, PlanNodeLevel, PROGRESS_ERRORS, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, Locale, Permission, PLAN_EDIT_ERRORS, PlanNodeLevel, PROGRESS_ERRORS, PROGRESS_REASON_MAX, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -15,6 +15,7 @@ import { DoneQueueProvider } from './offline/done-queue-provider';
 import { readDoneQueue } from './offline/done-storage';
 import { ControlQueueProvider } from './offline/control-queue-provider';
 import { ProgressScreen } from './ui/progress-screen';
+import { reopenError } from './model/progress';
 
 jest.mock('./done-ready', () => ({ DONE_READY: true }));
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -74,8 +75,10 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-async function open(locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] }] });
+type Access = { permissions: Permission[]; worksiteIds: string[] };
+async function open(locale: string | null = null, more: Access[] = []) {
+  const accesses = [{ permissions: FOREMAN, worksiteIds: ['rn7'] }, ...more].map((access, at) => ({ profileId: `p${at}`, profileName: 'Chef', allWorksites: false, ...access }));
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses });
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
@@ -216,7 +219,7 @@ describe('a line marked done meanwhile (410 manualRemoved)', () => {
     await open();
     await fireEvent.press(await screen.findByText('−10 %'));
     await fireEvent.press(screen.getByText('Enregistrer 30 %'));
-    expect(await screen.findByText('Cette ligne est marquée faite : son avancement ne se baisse plus à la main, rien n’a été changé. Pour la reprendre, rouvrez-la sur le web, avec un motif.')).toBeTruthy();
+    expect(await screen.findByText('Cette ligne est marquée faite : son avancement ne se baisse plus à la main, rien n’a été changé. Pour la reprendre, il faut la rouvrir, avec un motif.')).toBeTruthy();
     expect(screen.queryByText(/Pas de réponse/)).toBeNull();
     // Read again: the line is done now, its box shown, no ± left to try again with.
     expect(await screen.findByText(/^Faite le/)).toBeTruthy();
@@ -331,6 +334,129 @@ describe('a mark refused, said', () => {
     for (const locale of Object.values(Locale)) {
       for (const reason of DONE_REFUSALS) {
         const key = `done.errors.${reason}`;
+        expect({ locale, key, said: translate(locale, key) !== key }).toEqual({ locale, key, said: true });
+      }
+    }
+  });
+});
+
+describe('reopening a line marked done (docs/27)', () => {
+  const REOPEN_URL = `${BASE}/worksite-tasks/install/reopen`;
+  const REOPENER: Access = { permissions: [Permission.PROGRESS_REOPEN], worksiteIds: ['rn7'] };
+  const reopens = () => api.history.post.filter((call) => call.url === REOPEN_URL || `${BASE}${call.url}` === REOPEN_URL).map((call) => JSON.parse(call.data));
+  const plans = () => api.history.get.filter((call) => call.url === PLAN_URL || `${BASE}${call.url}` === PLAN_URL).length;
+  const BUTTON = 'Rouvrir : Installation de chantier';
+
+  it('asks a reason, sends it trimmed with the latest event read — once, pressed twice — and reads the plan again', async () => {
+    api.onGet(PLAN_URL).replyOnce(200, DONE('Amel B.')).onGet(PLAN_URL).reply(200, PLAN);
+    api.onPost(REOPEN_URL).reply(204);
+    await open(null, [REOPENER]);
+    await fireEvent.press(await screen.findByLabelText(BUTTON));
+    // Nothing to send without a reason, blank included.
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), '   ');
+    expect(screen.getByLabelText(BUTTON).props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), '  Bordure à refaire  ');
+    const send = screen.getByLabelText(BUTTON);
+    await act(async () => {
+      fireEvent.press(send);
+      fireEvent.press(send);
+    });
+    await waitFor(() => expect(screen.getByText('La tâche est rouverte.')).toBeTruthy());
+    expect(reopens()).toEqual([{ reason: 'Bordure à refaire', basedOn: 'ev-2' }]);
+    expect(await screen.findByLabelText('Marquer faite : Installation de chantier')).toBeTruthy();
+  });
+
+  it('holds the reason to its length on the web', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    await open(null, [REOPENER]);
+    await fireEvent.press(await screen.findByLabelText(BUTTON));
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), 'a'.repeat(PROGRESS_REASON_MAX + 20));
+    expect(screen.getByLabelText('Motif de la réouverture').props.value).toHaveLength(PROGRESS_REASON_MAX);
+  });
+
+  it('is not offered with progress:reopen on another worksite only, nor without it', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    await open(null, [{ permissions: [Permission.PROGRESS_REOPEN], worksiteIds: ['villa'] }]);
+    expect(await screen.findByText(/^Faite le .* par/)).toBeTruthy();
+    expect(screen.queryByLabelText(BUTTON)).toBeNull();
+    await screen.unmount();
+
+    await open();
+    expect(await screen.findByText(/^Faite le .* par/)).toBeTruthy();
+    expect(screen.queryByLabelText(BUTTON)).toBeNull();
+  });
+
+  it('is online only: offline, it says so and sends nothing', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    await open(null, [REOPENER]);
+    await screen.findByLabelText(BUTTON);
+    await screen.unmount();
+
+    goOffline();
+    api.onGet(PLAN_URL).networkError();
+    await open(null, [REOPENER]);
+    expect(await screen.findByText('La réouverture se fait en ligne.')).toBeTruthy();
+    expect(screen.queryByLabelText(BUTTON)).toBeNull();
+    expect(reopens()).toEqual([]);
+  });
+
+  it('reads the plan again before asking, when what is shown is a copy kept on the phone', async () => {
+    api.onGet(PLAN_URL).replyOnce(200, DONE('Amel B.'));
+    await open(null, [REOPENER]);
+    await screen.findByLabelText(BUTTON);
+    await screen.unmount();
+
+    // The network is back, the plan not yet read again: the copy kept is shown.
+    api.onGet(PLAN_URL).networkErrorOnce();
+    await open(null, [REOPENER]);
+    expect(await screen.findByText(/^Planning lu le/)).toBeTruthy();
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    const before = plans();
+    await fireEvent.press(screen.getByLabelText(BUTTON));
+    expect(await screen.findByLabelText('Motif de la réouverture')).toBeTruthy();
+    expect(plans()).toBe(before + 1);
+  });
+
+  it('says a change made meanwhile, writes nothing, and reads the plan again (409 doneChanged)', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onPost(REOPEN_URL).reply(409, { message: 'x', errors: [{ field: 'basedOn', code: PROGRESS_ERRORS.doneChanged, message: 'x', params: { byLabel: 'Sami K.', kind: 'reopened' } }] });
+    await open(null, [REOPENER]);
+    await fireEvent.press(await screen.findByLabelText(BUTTON));
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), 'Bordure à refaire');
+    const before = plans();
+    await fireEvent.press(screen.getByLabelText(BUTTON));
+    expect(await screen.findByText('Elle a déjà été rouverte entre-temps : rien n’a été écrit. Voici son état actuel.')).toBeTruthy();
+    await waitFor(() => expect(plans()).toBe(before + 1));
+  });
+
+  it('says a finished worksite in its own words — never « no answer »', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onPost(REOPEN_URL).reply(409, { message: 'x', errors: [{ field: 'id', code: PLAN_EDIT_ERRORS.worksiteCompleted, message: 'x' }] });
+    await open(null, [REOPENER]);
+    await fireEvent.press(await screen.findByLabelText(BUTTON));
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), 'Bordure à refaire');
+    await fireEvent.press(screen.getByLabelText(BUTTON));
+    expect(await screen.findByText('Le chantier est terminé : plus rien n’y change.')).toBeTruthy();
+    expect(screen.queryByText(/Pas de réponse/)).toBeNull();
+  });
+
+  it('keeps « no answer » for no answer and the server’s errors; any other refusal said as one', () => {
+    const refusal = (status: number, code?: string, params?: Record<string, unknown>) => new ApiError(status, 'x', code ? [{ field: 'id', code, message: 'x', ...(params ? { params } : {}) }] : undefined);
+    expect(reopenError(new Error('network'))).toBe('failed');
+    expect(reopenError(refusal(503))).toBe('failed');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.doneChanged, { byLabel: 'Sami K.', kind: 'done' }))).toBe('changed');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.doneChanged, { byLabel: 'Sami K.', kind: 'reopened' }))).toBe('alreadyReopened');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.notDone))).toBe('alreadyReopened');
+    expect(reopenError(refusal(409, PLAN_EDIT_ERRORS.worksiteCompleted))).toBe('worksiteCompleted');
+    expect(reopenError(refusal(400, PROGRESS_ERRORS.measured))).toBe('refused');
+    expect(reopenError(refusal(422))).toBe('refused');
+    expect(reopenError(refusal(403))).toBe('notYours');
+  });
+
+  it('has its words in French and in Arabic for every refusal — never its key', () => {
+    for (const locale of Object.values(Locale)) {
+      for (const reason of ['changed', 'alreadyReopened', 'worksiteCompleted', 'reasonRequired', 'reasonTooLong', 'notYours', 'refused', 'failed']) {
+        const key = `progress.reopenErrors.${reason}`;
         expect({ locale, key, said: translate(locale, key) !== key }).toEqual({ locale, key, said: true });
       }
     }
