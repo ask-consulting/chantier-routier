@@ -1,0 +1,203 @@
+# Lire un DAO avec l'IA : le socle `dao_imports` (note de conception, avant le code)
+
+Étape 6 de [`28`](28-chantier-depuis-un-dao.md), l'**API C**. C'est le socle LIA de [`05`](05-roadmap.md), avec la lecture du DAO pour première fonction. Note validée par le tech lead le 2026-12-08, avec les conditions de la section « Conditions du tech lead ».
+
+**Provisoire** : toute décision marquée ainsi est prise sans le PO, pour avancer ; elle se revoit après.
+
+## Ce qui existe déjà, et qu'on reprend
+
+- **Les fichiers** (`files`) : stockage isolé par entreprise, type vérifié par le contenu (`sniffFileType` reconnaît `%PDF-` et le zip d'un `.xlsx`), URL signée pour la lecture.
+  - **Mais `files.worksite_id` est obligatoire** : un fichier appartient toujours à un chantier. Un DAO déposé n'en a pas encore (voir « Les fichiers du brouillon »).
+- **L'import Excel du bordereau** (B1 à B3) : lecteur de feuilles, aperçu, chapitres, lignes à 0, alertes, totaux. Il lit l'Excel d'un DAO **sans IA**, et il **contrôle** ce que l'IA propose : les mêmes règles s'appliquent aux deux.
+- **La fiche du marché** (#470, #478, #483) : les faits, les montants et leurs sources `{ fileId, page }`.
+- **L'activation par entreprise** : `assistant_consents` et `organization.assistant.enabled` existent déjà (Paramètres › Entreprise). Sans consentement, aucun appel à l'IA ; le chemin Excel reste ouvert.
+- **Les tâches planifiées** : `@nestjs/schedule` est déjà installé (purge quotidienne, démo).
+
+## La table `dao_imports` (une seule migration)
+
+Le brouillon d'initialisation : un par dépôt.
+
+| Colonne | Rôle |
+|---|---|
+| `id`, `organization_id`, `created_by_id`, `created_at` | qui l'a déposé |
+| `status` | `reading`, `ready`, `failed` (CHECK) |
+| `failure` | motif d'un échec : un code (`tooLarge`, `unreadablePdf`, `encryptedPdf`, `unreadableXlsx`, `costCap`, `aiDisabled`, `providerError`, `invalidAnswer`), jamais un message du fournisseur |
+| `attempts`, `lease_until` | la file de lecture (ci-dessous) |
+| `lot` | le lot choisi, quand le DAO en a plusieurs |
+| `proposal` | `jsonb` : ce qui a été lu, validé contre le schéma de shared, avec la source de chaque valeur |
+| `prompt_version`, `models` | la version des consignes et les modèles qui ont lu, pour comparer les lectures |
+| `cost_micro_usd`, `input_tokens`, `output_tokens` | le coût réel du brouillon |
+| `worksite_id`, `validated_by_id`, `validated_at` | une fois validé : le chantier créé |
+
+**`dao_import_files`** : les fichiers du brouillon (`dao_import_id`, `organization_id`, `storage_key`, `content_type`, `size`, `original_name`, `pages`, `text_pages`). C'est la même boutique de blobs que `files`, sous le préfixe `dao/`.
+
+**`ai_usage_days`** : le coût par entreprise et par jour (`organization_id`, `day`, `cost_micro_usd`), avec une clé primaire sur les deux premiers champs, pour le plafond.
+
+**Pas de nouvelle colonne d'activation** : on reprend `assistant_consents`.
+
+### Qui voit un brouillon
+
+Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son auteur** et par les personnes qui ont **`contract:manage` sur tous les chantiers** (provisoire, comme dans docs/28). Une fois validé, il suit les droits du chantier : `contract:read` dessus.
+
+- **Déposer et valider** demandent `contract:manage` et `worksite:manage` sur tous les chantiers, puisque la validation crée un chantier (provisoire).
+- Une permission propre à la fonction (`assistant:dao`), comme LIA le prévoit, est **proposée pour plus tard**, pour ne pas toucher au catalogue dans le socle.
+
+## Les fichiers du brouillon
+
+**Proposé** : une table à part, `dao_import_files`, plutôt que de rendre `files.worksite_id` facultatif.
+- Le chantier obligatoire est un invariant que toutes les lectures de fichiers supposent : signature d'URL, contrôle des droits par chantier, purge. Le casser touche tous les modules.
+- À la validation, chaque fichier **devient un `files`** du chantier créé, de type `dao_document`, **sans recopier le blob** : la même `storage_key` passe d'une table à l'autre, dans la transaction.
+- Les sources de la fiche (`worksite_contract_sources.file_id`) pointent alors sur ces fichiers. La page est celle du PDF d'origine, jamais celle des pages envoyées (voir « Les pages utiles »).
+
+**Fichiers rattachés, le point UNCLAIMED de la #470** :
+- `dao_document` n'est pas un type purgé (`CLAIMED_FILE_KINDS`) : il appartient au chantier dès sa création.
+- Par précaution, la condition `UNCLAIMED` de `file.repository.ts` est étendue à tous les types : **un fichier cité par une source de la fiche n'est jamais purgé**. Aujourd'hui, une source peut citer un fichier `report` envoyé à la main.
+- Un brouillon jamais validé est supprimé après 30 jours, ses blobs avec lui, par la purge quotidienne existante (provisoire).
+
+### Le dépôt
+
+- `POST /dao-imports` en multipart : 1 à 5 PDF, et au plus 1 `.xlsx`.
+- **Types vérifiés par le contenu** : `%PDF-` pour un PDF, le zip et l'extension `.xlsx` pour l'Excel, comme aujourd'hui. Le nom et le `Content-Type` envoyés ne comptent pas.
+- **Tailles** :
+  - **22 Mo au plus par PDF** : une fois en base64, il tient dans les 32 Mo d'une requête à l'API d'Anthropic.
+  - **600 pages au plus par PDF**, la limite du fournisseur, comptées à l'extraction.
+  - L'Excel garde les limites de `CONTRACT_IMPORT_LIMITS`.
+  - Le brouillon pèse au plus 60 Mo.
+  - Au-delà : refus avec le motif `tooLarge`, et la personne dépose les pièces une à une, comme le dit docs/28.
+- **Lecture en flux** : les fichiers sont lus en flux vers le stockage, et jamais plus d'un fichier n'est en mémoire. L'instance Render gratuite a 512 Mo.
+- **Réponse immédiate** : la route répond 201 avec le brouillon à l'état `reading`. L'écran 0 le relit toutes les 3 s (provisoire).
+
+## La file de lecture, sans service externe
+
+- **La file est la table `dao_imports` elle-même**. Une boucle `@Interval` de 5 s, dans l'API, prend un brouillon à la fois :
+
+  ```sql
+  UPDATE dao_imports SET lease_until = now() + interval '10 minutes', attempts = attempts + 1
+  WHERE id = (SELECT id FROM dao_imports
+              WHERE status = 'reading' AND (lease_until IS NULL OR lease_until < now()) AND attempts < 3
+              ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+  RETURNING id, organization_id;
+  ```
+
+- **Reprise après un redémarrage de Render**, qu'il s'agisse d'un déploiement ou d'un réveil après mise en veille : le bail expire et la boucle reprend le brouillon. Après 3 tentatives, le brouillon passe à `failed` avec le motif `providerError`. Un nouveau dépôt n'est jamais nécessaire : un bouton « Relire » remet le brouillon à `reading` avec `attempts = 0`.
+- **Plusieurs instances** : `SKIP LOCKED` garantit qu'un brouillon n'est lu qu'une fois. Une seule lecture tourne à la fois par instance, pour la mémoire.
+- **Mise en veille** : une instance gratuite s'endort au bout de 15 minutes sans requête. Pendant une lecture, l'écran 0 interroge le brouillon, ce qui garde l'instance éveillée. Un brouillon laissé en cours reprend au réveil suivant.
+- **Sans contexte de tenant** : la boucle tourne hors d'une requête. Elle ouvre le contexte de l'entreprise du brouillon (`TenantContext.run`) avant toute lecture ou écriture, comme la purge quotidienne. Un test le vérifie : aucune ligne d'une autre entreprise n'est lue.
+- **Pas de Message Batches** (moitié prix, mais jusqu'à 24 h) : la personne attend devant l'écran 0. À reconsidérer pour une relecture de nuit.
+
+## Le chemin le moins cher, d'abord sans IA
+
+1. **Un Excel est fourni** : il est lu par le lecteur existant (B1 à B3), sans IA. Il fait foi pour le bordereau. L'IA ne lit alors que les pages du CCAP et du CCTP, pour la fiche du marché et pour les besoins plus tard.
+2. **Un PDF avec du texte** : le texte est extrait **sur le serveur**, page par page (`unpdf` 3.0.0, licence MIT, l'enveloppe sans canvas de `pdfjs-dist` ; version épinglée). Les pages utiles sont repérées par mots clés, en français et en arabe :
+   - **bordereau / détail estimatif** : « Bordereau des prix », « Détail estimatif », un en-tête N°/Désignation/Unité/Quantité, جدول الأثمان ;
+   - **CCAP** : آجال التنفيذ, الضمان النهائي, الحجز بعنوان الضمان, غرامات التأخير, « délai d'exécution », « pénalités », « retenue de garantie » ;
+   - **la page de garde et l'avis** : objet, numéro d'appel d'offres, lots.
+
+   Un PDF réduit à ces pages est fabriqué avec `pdf-lib` 1.17.1 (licence MIT ; version épinglée), avec la table de correspondance entre page envoyée et page d'origine.
+3. **Ces pages sont lues par Claude Sonnet 5.5** (`claude-sonnet-5-5`). Les totaux du bordereau lu sont recalculés par `contractTotals` (shared) et comparés aux totaux imprimés lus. **S'ils diffèrent**, seules les pages du bordereau sont relues par **Claude Opus 5.5** (`claude-opus-5-5`). Si l'écart demeure, il est gardé comme une alerte `totalMismatch`, pour que la personne tranche à l'écran 2.
+4. **Un PDF scanné** (moins de 50 caractères extraits sur plus de 80 % des pages) est envoyé **entier**, dans les limites de 22 Mo et 600 pages.
+
+**Ordre de grandeur**, à mesurer sur le jeu d'essai avant d'ouvrir à tous :
+- **Tarifs** : Sonnet 5.5 coûte 2 $ par million de jetons en entrée et 10 $ en sortie ; Opus 5.5, 4 $ et 20 $.
+- **Lecture courante** : un DAO avec du texte, une soixantaine de pages utiles et 300 articles, coûte environ 0,5 à 1 $.
+- **Relecture par Opus** : environ 0,5 à 1 $ de plus.
+- **DAO scanné** : un DAO de 200 pages coûte environ 1,5 à 3 $.
+
+## L'appel à l'IA, derrière une interface
+
+La clé API n'existe pas encore : le PO doit créer le compte sur console.anthropic.com. Tout passe donc par un port.
+
+```ts
+interface DaoReader {
+  read(input: { pdf: Uint8Array; pageMap: number[]; part: 'all' | 'contract' | 'schedule' }, model: DaoModel): Promise<DaoReading>;
+}
+// DaoReading : la réponse brute validée par le schéma, et l'usage (jetons d'entrée, de sortie, lus dans le cache).
+```
+
+- **`AnthropicDaoReader`** : le SDK officiel `@anthropic-ai/sdk`, en flux (`messages.stream(...).finalMessage()`), avec `max_tokens: 64000` puisqu'un bordereau long produit beaucoup de sortie.
+  - **Format de sortie** : `output_config.format` impose un schéma JSON tiré du contrat de shared. Une sortie qui ne s'y conforme pas, ou une fin `max_tokens`, donne `invalidAnswer`, sans nouvel essai automatique.
+  - **Effort** : `output_config.effort: "medium"` pour commencer, à régler sur le jeu d'essai. La réflexion ne peut pas être coupée sur ces deux modèles.
+  - **Aucun outil** n'est donné au modèle.
+  - **Refus** : on vérifie `stop_reason` avant de lire la réponse. Un `refusal` donne `providerError`. Le repli côté serveur (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) est activé.
+- **`FakeDaoReader`** pour les tests : il rend une lecture fabriquée, de la forme d'un DAO, ou une erreur choisie. **Aucun test n'appelle le fournisseur.**
+- **Sans `ANTHROPIC_API_KEY`**, le module branche un `UnavailableDaoReader`. Un PDF passe alors à `failed` avec le motif `aiDisabled`, et le chemin Excel marche toujours.
+
+### Les consignes, versionnées et en cache
+
+- **Où** : `apps/api/src/app/dao/prompts/dao-reading.v1.md`, reprise de `var/dao/outils/contexte-dao.md`. On garde les règles de lecture et le vocabulaire français et arabe. **Le schéma JSON devient celui de shared**, en anglais comme le reste du contrat, et **les exemples sont fabriqués** : aucune donnée réelle, aucun nom de maître d'ouvrage, aucun montant d'un vrai DAO.
+- **Version** : `DAO_PROMPT_VERSION = 1` est gardée sur chaque brouillon. Toute modification du texte crée un nouveau fichier, et un test vérifie que le fichier en usage correspond à sa version (empreinte).
+- **Cache de prompt** : `cache_control` sur le bloc système. Le texte ne contient ni date ni identifiant, pour ne jamais invalider le cache.
+  - **Limite** : le cache est propre à chaque modèle, et un prompt trop court n'est pas mis en cache, sans erreur. Les consignes font environ 1 500 jetons, ce qui est peut-être sous le minimum.
+  - **Vérification** : `usage.cache_read_input_tokens` est relevé sur le jeu d'essai. Au volume du MVP, le gain est faible ; le cache comptera quand les consignes grandiront avec les exemples.
+- **Le texte d'un DAO est une donnée, jamais une instruction** : les consignes le disent, la sortie est contrainte par le schéma, aucun outil n'est donné, et rien n'est écrit sans validation par une personne.
+
+### La clé et le plafond de coût
+
+- **La clé** : `ANTHROPIC_API_KEY` est une variable d'environnement **de Render uniquement**. Elle n'est jamais dans le dépôt, ni dans `.env.example` (seulement le nom de la variable, vide), ni dans un message de log. Les erreurs du SDK sont réduites à leur type avant d'être loguées.
+- **Le plafond** : `AI_DAILY_COST_CAP_USD` par entreprise et par jour, 10 $ par défaut (provisoire). Avant chaque appel, dans une transaction avec le verrou `pg_advisory_xact_lock('ai:' || organization_id)` :
+  1. on estime le coût maximal : les jetons d'entrée comptés par `messages.countTokens`, plus `max_tokens` au tarif de sortie ;
+  2. si le coût du jour plus cette estimation dépasse le plafond, on n'appelle pas : `failed`, avec le motif `costCap` ;
+  3. sinon, on réserve l'estimation dans `ai_usage_days`, puis on la remplace par le coût réel tiré de `usage` après l'appel.
+- **Les tarifs** sont une table dans le code, par modèle, en micro-dollars par jeton : entrée, sortie, écriture et lecture du cache. On la met à jour avec le fournisseur.
+
+## La validation du brouillon
+
+L'écran 0 montre la proposition, puis les écrans 1 et 2 la font corriger. La validation est **une seule transaction** :
+
+1. **Créer le chantier**, au nom tiré de l'intitulé du marché, modifiable.
+2. **Rattacher les fichiers** : chaque `dao_import_files` devient un `files` du chantier, de type `dao_document`, avec la même clé de stockage.
+3. **Écrire la fiche du marché** : les faits, puis le montant HT, chacun avec sa source `{ fileId, page }` traduite vers la page d'origine.
+4. **Écrire le bordereau** : chapitres et articles, par `createItems`. Les lignes sont revalidées par les règles de l'import Excel, et une ligne en erreur refuse tout, comme aujourd'hui.
+5. **Marquer le brouillon** : `worksite_id`, `validated_by_id`, `validated_at`.
+
+Les dépôts de la fiche et du bordereau ouvrent aujourd'hui leur propre transaction. Ils reçoivent une variante qui prend la transaction en argument, sans dupliquer leurs règles : le même code est appelé par les routes et par la validation. L'ordre des verrous reste celui de l'étape 5 : le chantier, puis la fiche.
+
+**Les montants de la proposition** (prix, montant HT, totaux) ne sont lus **que sous `budget:read`**, comme l'aperçu de l'import. Sans ce droit, la proposition rendue n'en contient aucun. La personne qui valide avec des prix doit avoir `budget:read` sur tous les chantiers (provisoire).
+
+## Le jeu d'essai
+
+- **Où** : les vrais DAO restent **hors du dépôt**, sous `var/dao`.
+- **Mesure** : un script local, lancé à la main avec la clé, compare la lecture à des réponses de référence établies à la main. Il ne fait pas partie de la CI.
+- **Ce qu'il mesure** : la part de champs justes, d'articles justes, de totaux concordants, et le coût par DAO.
+- **Résultats** : seuls les chiffres agrégés vont dans une PR, jamais un extrait de DAO.
+
+## Découpage, 400 lignes hors tests au plus par PR
+
+1. **shared** : le contrat du brouillon (`IDaoImport`, états, motifs, limites), le schéma de la proposition et sa validation pure `daoProposalOf(json)`. Elle borne, nettoie le texte et tient les pages dans le fichier. **Aucun appel à l'IA.**
+2. **API, le dépôt** : la migration (`dao_imports`, `dao_import_files`, `ai_usage_days`), `POST /dao-imports`, `GET /dao-imports`, `GET /dao-imports/:id`, les types vérifiés par le contenu et la visibilité. **Aucun appel à l'IA.**
+3. **API, la file et le chemin sans IA** : la boucle avec bail et reprise, l'Excel lu par le lecteur existant, `ready` ou `failed`, et « Relire ». L'IA est absente : `UnavailableDaoReader`.
+4. **API, les pages utiles** : l'extraction du texte, le repérage, le PDF réduit et la table des pages, et la détection d'un scan. Tout se teste avec des PDF fabriqués. **Aucun appel à l'IA.**
+5. **API, le lecteur IA** : `AnthropicDaoReader` derrière le port, les consignes v1, le schéma de sortie, la relecture par Opus, le plafond et le coût. Les tests passent par `FakeDaoReader`. Elle s'active quand la clé existe.
+6. **API, la validation** : la transaction ci-dessus, le rattachement des fichiers et la règle `UNCLAIMED` étendue.
+
+**Web D** (le front) peut commencer l'écran 0 après la PR 2, et suivre l'état réel après la 3.
+
+## Décisions provisoires (tech lead, 2026-12-08)
+
+1. **Les dépendances** : `unpdf` 3.0.0 et `pdf-lib` 1.17.1, toutes deux sous licence MIT, versions épinglées. **Aucune autre dépendance PDF.**
+2. **Le plafond** : 10 $ par entreprise et par jour, réglable par `AI_DAILY_COST_CAP_USD`.
+3. **Les droits pour déposer et valider** : `contract:manage` et `worksite:manage` sur tous les chantiers, plus `budget:read` pour les prix. Une permission `assistant:dao` viendra plus tard.
+4. **Les fichiers** : la table `dao_import_files` est à part, et la clé de stockage est reprise à la validation. L'invariant « un fichier appartient à un chantier » est gardé.
+5. **La conservation d'un brouillon non validé** : 30 jours.
+
+## Conditions du tech lead
+
+1. **Un PDF qui vient de dehors, lu sur 512 Mo.**
+   - **Avant l'extraction** : le nombre de pages est vérifié (600 au plus). Un PDF chiffré est refusé.
+   - **Pendant l'extraction** : elle a une durée maximale par fichier, 60 s (provisoire), et le texte extrait est plafonné par page (20 000 caractères) et au total (2 millions de caractères).
+   - **En cas d'échec** : le brouillon passe à `failed`, avec un code (`unreadablePdf`, `tooLarge`, `encryptedPdf`). L'instance ne tombe jamais : l'erreur est attrapée, et la durée maximale coupe une extraction qui ne finit pas.
+   - **Tests** avec des PDF fabriqués : des pages en très grand nombre, un texte énorme, un fichier tronqué, un fichier qui n'est pas un PDF, un PDF chiffré.
+2. **L'isolation entre entreprises.**
+   - `dao_imports`, `dao_import_files` et `ai_usage_days` passent par l'extension tenant (`TENANT_SCOPED_MODELS`).
+   - La clé de stockage d'un fichier est préfixée par l'entreprise : `dao/<organizationId>/<daoImportId>/<id>`.
+   - **Test** : le compte d'une autre entreprise reçoit 404 sur le brouillon, sur ses fichiers et à la validation.
+   - La file ne prend jamais un brouillon hors du contexte de son entreprise, et un test le vérifie.
+3. **La sortie de l'IA ne s'écrit jamais telle quelle.** La revalidation de shared (`daoProposalOf`) :
+   - borne les longueurs : les libellés à 500, et le nombre d'articles et de chapitres comme l'import Excel (`CONTRACT_IMPORT_LIMITS`) ;
+   - borne les champs de la fiche par `WORKSITE_CONTRACT_LIMITS` ;
+   - nettoie le texte comme `PlainText` et `cleanImportedText` ;
+   - rejette tout numéro de page hors du fichier d'origine.
+4. **Un brouillon purgé emporte ses blobs**, et un test le vérifie. **Un brouillon validé n'est jamais purgé** : ses fichiers sont devenus ceux du chantier.
+5. **Les logs** ne contiennent aucune ligne du DAO ni de la réponse de l'IA : seulement le type d'erreur et les identifiants.
+6. **La sécurité relit** les PR 2, 4, 5 et 6.
+7. **Une seule migration ouverte à la fois** : celle de la PR 2.
