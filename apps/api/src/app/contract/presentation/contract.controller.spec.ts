@@ -90,6 +90,8 @@ const share: ITaskContractItem = {
   done: 230,
   unitPrice: 42_000,
   plannedValue: 25_200_000,
+  section: null,
+  ownMeasure: false,
 };
 
 const entry: IQuantityEntry = {
