@@ -157,6 +157,38 @@ describe('ContractImportDialog', () => {
     expect(screen.queryByText(/importés/)).toBeNull();
   });
 
+  it('names the chapters the file was read with — a heading with no number, a name as text only — before importing', async () => {
+    const HOSTILE = '<img src=x onerror=alert(1)>';
+    mock.onPost(PREVIEW).reply(200, {
+      ...twoLines,
+      lines: twoLines.lines.map((line, index) => ({ ...line, sectionKey: index === 0 ? 'A' : 'row:9' })),
+      sections: [
+        { key: 'A', number: 'A', label: 'Chaussées', row: 2 },
+        { key: 'row:9', number: null, label: HOSTILE, row: 9 },
+      ],
+    } satisfies IContractImportPreview);
+    const dialog = await openAndChoose();
+
+    const summary = await within(dialog).findByText('2 chapitres lus dans le fichier');
+    const list = summary.closest('details')!;
+    expect(within(list).getByText(/Une ligne sans unité ni quantité est lue comme un titre de chapitre/)).toBeTruthy();
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['A · Chaussées — ligne 2', `${HOSTILE} — ligne 9`]);
+    expect(list.querySelector('img')).toBeNull();
+  });
+
+  it('shows no chapter block when the file names none', async () => {
+    mock.onPost(PREVIEW).reply(200, twoLines);
+    const dialog = await openAndChoose();
+    expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
+    expect(dialog.querySelector('details')).toBeNull();
+  });
+
+  it('says a file naming too many chapters is refused as a whole', async () => {
+    mock.onPost(PREVIEW).reply(...fieldError(400, 'file', 'contractImport.errors.tooManySections'));
+    const dialog = await openAndChoose();
+    expect(await within(dialog).findByText('Le fichier nomme plus de 200 chapitres.')).toBeTruthy();
+  });
+
   it('says the file’s prices are left out for whoever does not see the worksite’s', async () => {
     granted.delete(Permission.BUDGET_READ);
     const { unitPrice: _a, ...first } = twoLines.lines[0]!;

@@ -8,6 +8,7 @@ import {
   type IContractItem,
   type IQuantityEntry,
   type ITaskContractItem,
+  PLAN_EDIT_ERRORS,
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
@@ -58,6 +59,8 @@ const share: ITaskContractItem = {
   plannedPkEndM: null,
   dailyRate: null,
   done: 230,
+  section: null,
+  ownMeasure: false,
 };
 const entry: IQuantityEntry = {
   id: 'q-1',
@@ -208,6 +211,19 @@ describe('TaskQuantities', () => {
     expect(JSON.parse(mock.history.put[0]!.data as string)).toEqual({
       items: [{ contractItemId: 'ci-1', plannedQuantity: 200, plannedPkStartM: 0, plannedPkEndM: 2000, dailyRate: null }],
     });
+  });
+
+  it('says why a task marked done refuses its items (409 taskDone): reopen it first', async () => {
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+    mock.onPut('/worksite-tasks/t-1/contract-items').reply(409, {
+      message: 'x',
+      errors: [{ field: 'items', code: PLAN_EDIT_ERRORS.taskDone, message: 'x' }],
+    });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relier des articles' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText('Cette tâche est cochée faite : rouvrez-la avant de changer sa quantité ou ses articles.')).toBeTruthy();
   });
 
   it('keeps a crew’s rate when the list is saved again, and refuses one of 0', async () => {
