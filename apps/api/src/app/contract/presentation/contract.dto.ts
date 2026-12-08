@@ -239,3 +239,24 @@ export class GetLinearViewDto {
   @IsOptional()
   limit?: number;
 }
+
+/**
+ * The sheet and the quantity column an import is read with (docs/28): in the
+ * query, left out for the API's proposal. No upper bound here: one the file
+ * does not have is said `sheetUnknown` or `columnUnknown`, as the contract says.
+ */
+export class ContractImportOptionsDto {
+  @ApiPropertyOptional({ description: 'The sheet, from 0 in the workbook’s order', minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  sheet?: number;
+
+  @ApiPropertyOptional({ description: 'The quantity column, from 0 (A is 0): one of the preview’s `quantityColumns`', minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  quantityColumn?: number;
+}

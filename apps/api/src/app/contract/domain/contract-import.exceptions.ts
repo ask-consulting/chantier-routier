@@ -8,6 +8,7 @@ export type ContractImportFileProblem =
   | 'unreadable'
   | 'tooLarge'
   | 'tooSlow'
+  | 'tooManySheets'
   | 'tooManyRows'
   | 'tooManyColumns'
   | 'cellTooLong'
@@ -48,5 +49,16 @@ export class ContractImportRejectedException extends DomainException {
         message,
       })),
     );
+  }
+}
+
+/** A choice of the import names no sheet, or no quantity column, of the file: the screen falls back to the proposal. */
+export class ContractImportOptionException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(readonly problem: 'sheetUnknown' | 'columnUnknown') {
+    const message = `The file has no such ${problem === 'sheetUnknown' ? 'sheet' : 'quantity column'}`;
+    const field = problem === 'sheetUnknown' ? 'sheet' : 'quantityColumn';
+    super(message, [{ field, code: `contractImport.errors.${problem}`, message }]);
   }
 }

@@ -355,7 +355,7 @@ describe('the contract schedule, on a real database', () => {
           const grant = { accesses: [{ permissions: [Permission.CONTRACT_MANAGE, Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }] };
           try {
             const result = await h.as(organizationId, () =>
-              controller.import(accountId, organizationId, grant, worksiteId, request as never),
+              controller.import(accountId, organizationId, grant, worksiteId, {}, request as never),
             );
             return reply.send(result);
           } catch (error) {
@@ -394,7 +394,7 @@ describe('the contract schedule, on a real database', () => {
       target = { organizationId: s.organizationId, worksiteId: s.worksite.id, accountId: accounts[0]!.id };
 
       const open = await upload(file);
-      expect(open.json()).toEqual({ created: 1 });
+      expect(open.json()).toEqual({ created: 1, sections: 0 });
 
       await h.base.worksite.update({ where: { id: s.worksite.id }, data: { status: WorksiteStatus.COMPLETED } });
       const closed = await upload(xlsx([
@@ -417,7 +417,7 @@ describe('the contract schedule, on a real database', () => {
         ['3.2', 'Article 3.2, repris', 'm3', 10],
       ]));
 
-      expect(again.json()).toEqual({ created: 1 });
+      expect(again.json()).toEqual({ created: 1, sections: 0 });
     });
   });
 });

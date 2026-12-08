@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
-import { type ReadPace, readFirstSheet, SHEET_LIMITS, type SheetLimits, XlsxSheetReader } from './xlsx-sheet-reader';
+import { type ReadPace, readFirstSheet, readWorkbook, SHEET_LIMITS, type SheetLimits, XlsxSheetReader } from './xlsx-sheet-reader';
+import { planWorkbookImport, sheetsWanted } from '../domain/contract-import';
 
 /**
  * Reads with a deadline no loaded test run reaches: what a test checks is the
@@ -192,6 +193,59 @@ describe('readFirstSheet — what it refuses', () => {
   });
 });
 
+describe('readWorkbook — several sheets (docs/28)', () => {
+  const schedule = sheetXml([
+    ['N°', 'Désignation', 'U', 'Quantité'],
+    ['1', 'Grave', 'm3', 10],
+    ['2', 'Enrobé', 't', 5],
+  ]);
+  const empty = sheetXml([]);
+  const names = ['Fiche marché', 'Vide', 'Bordereau'];
+
+  it('lists every sheet in the workbook’s order, and reads only those wanted — an empty one read as no rows', async () => {
+    const bytes = xlsxOf([sheetXml([['Marché n° 12/2026']]), empty, schedule], undefined, names);
+    const sheets = await readWorkbook(bytes, ({ index }) => index !== 0, ROOMY);
+    expect(sheets.map(({ index, name, problem }) => ({ index, name, problem }))).toEqual([
+      { index: 0, name: 'Fiche marché', problem: null },
+      { index: 1, name: 'Vide', problem: null },
+      { index: 2, name: 'Bordereau', problem: null },
+    ]);
+    expect(sheets.map(({ rows }) => rows?.length ?? null)).toEqual([null, 0, 3]);
+  });
+
+  it('says an annex past a limit on that sheet only: the file is read, and refused only if that sheet is the one imported', async () => {
+    const tall = sheetXml(Array.from({ length: 4 }, (_, index) => [`ligne ${index}`]));
+    const bytes = xlsxOf([schedule, tall], undefined, ['Bordereau', 'Annexe']);
+    const sheets = await readWorkbook(bytes, () => true, { ...ROOMY, rows: 3 });
+    expect(sheets.map(({ problem }) => problem)).toEqual([null, 'tooManyRows']);
+    expect(sheets[1]!.rows).toBeNull();
+
+    const plan = planWorkbookImport(sheets, {}, new Set(), false);
+    expect(plan.sheet).toBe(0);
+    expect(plan.lines.map(({ number }) => number)).toEqual(['1', '2']);
+    expect(() => planWorkbookImport(sheets, { sheet: 1 }, new Set(), false)).toThrow(
+      expect.objectContaining({ problem: 'tooManyRows' }),
+    );
+  });
+
+  it('refuses a workbook listing more sheets than the limit', async () => {
+    const bytes = xlsxOf([empty, empty, empty]);
+    expect(await refusal(() => readWorkbook(bytes, () => false, { ...ROOMY, sheets: 2 }))).toBe('tooManySheets');
+    expect(await refusal(() => readWorkbook(bytes, () => false, { ...ROOMY, sheets: 3 }))).toBeNull();
+  });
+
+  it('proposes, from a real file, the sheet with the most items: an empty sheet and an annex first are passed by', async () => {
+    const bytes = xlsxOf([sheetXml([['Marché n° 12/2026']]), empty, schedule], undefined, names);
+    const plan = planWorkbookImport(await new XlsxSheetReader().read(bytes, sheetsWanted({})), {}, new Set(), false);
+    expect(plan.sheets).toEqual([
+      { index: 0, name: 'Fiche marché', itemRows: 0 },
+      { index: 1, name: 'Vide', itemRows: 0 },
+      { index: 2, name: 'Bordereau', itemRows: 2 },
+    ]);
+    expect(plan.sheet).toBe(2);
+  });
+});
+
 /** What the route lets in, compressed. */
 const CONTRACT_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -203,11 +257,12 @@ describe('a schedule file, read then planned', () => {
       ['3.10', 'Grave concassée', 'm3', 1850, '42,500'],
       ['3.2', 'Enrobé', 't', { formula: 'B1*2', cached: '12' }, 95],
     ]);
-    const plan = planContractImport(await new XlsxSheetReader().read(bytes), new Set(), true);
+    const [sheet] = await new XlsxSheetReader().read(bytes, () => true);
+    const plan = planContractImport(sheet!.rows!, new Set(), true);
     expect(plan.problems).toEqual([]);
     expect(plan.lines).toEqual([
-      { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42500 },
-      { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95000 },
+      { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42500, sectionKey: null },
+      { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95000, sectionKey: null },
     ]);
   });
 });

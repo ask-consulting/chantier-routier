@@ -1,4 +1,4 @@
-import { Controller, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import { Controller, HttpCode, HttpStatus, Param, Post, Query, Req } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
@@ -14,6 +14,7 @@ import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { ImportContractItemsCommand, PreviewContractImportQuery } from '../application/contract-import.handlers';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
+import { ContractImportOptionsDto } from './contract.dto';
 import { ContractImportGate, isImportBusy } from '../application/contract-import.gate';
 
 type MultipartRequest = FastifyRequest & {
@@ -95,25 +96,32 @@ export class ContractImportController {
   @ApiOperation({
     summary: 'What importing an .xlsx would add — nothing is written',
     description:
-      'The first sheet, under a header naming N°, désignation, unité, quantité (prix unitaire optional), ' +
+      'The sheet asked for — else the one with the most item rows — under a header naming N°, désignation, ' +
+      'unité and one quantity column or more (the one asked for, else the rightmost; prix unitaire optional), ' +
       'in French or Arabic. Prices are read only with `budget:read` on the worksite; without, none is ' +
       'returned, not even the file’s.',
   })
   @ApiResponse({ status: 200, description: 'The lines, and the problems on their rows' })
-  @ApiResponse({ status: 400, description: 'Not an .xlsx, or past a limit: 2 MB, 2 000 rows, 20 columns, 500 characters a cell' })
+  @ApiResponse({
+    status: 400,
+    description: 'Not an .xlsx, or past a limit: 2 MB, 50 sheets, 2 000 rows a sheet, 20 columns, 500 characters a cell; or no such sheet, or quantity column',
+  })
   @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async preview(
     @CurrentUser('id') accountId: string,
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Query() options: ContractImportOptionsDto,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportPreview> {
     const takeBack = this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
     return this.queryBus
       .execute<PreviewContractImportQuery, IContractImportPreview>(
-        new PreviewContractImportQuery(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+        new PreviewContractImportQuery(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId), {
+          ...options,
+        }),
       )
       .catch(turnedAway(takeBack));
   }
@@ -126,7 +134,7 @@ export class ContractImportController {
     summary: 'Add the items of an .xlsx after the last one — all of them, or none',
     description: 'Read and checked again; a single line in error, or a number taken meanwhile, and nothing is written.',
   })
-  @ApiResponse({ status: 201, description: 'How many items were added' })
+  @ApiResponse({ status: 201, description: 'How many items and chapters were added' })
   @ApiResponse({ status: 400, description: 'The file refused, or its lines in error — `field` reads `<row>.<column>`' })
   @ApiResponse({ status: 429, description: 'Another file being read, or too many imports this minute' })
   async import(
@@ -134,13 +142,16 @@ export class ContractImportController {
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Query() options: ContractImportOptionsDto,
     @Req() request: MultipartRequest,
   ): Promise<IContractImportResult> {
     const takeBack = this.gate.admit(accountId, organizationId);
     const bytes = await receiveXlsx(request);
     return this.commandBus
       .execute<ImportContractItemsCommand, IContractImportResult>(
-        new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+        new ImportContractItemsCommand(organizationId, worksiteId, bytes, grantAllows(grant, Permission.BUDGET_READ, worksiteId), {
+          ...options,
+        }),
       )
       .catch(turnedAway(takeBack));
   }

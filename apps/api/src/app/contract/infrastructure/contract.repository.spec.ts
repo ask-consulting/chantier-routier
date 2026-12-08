@@ -129,7 +129,7 @@ describe('ContractRepository', () => {
     expect(prisma.contractSection.findMany).toHaveBeenCalledWith({
       where: { worksiteId: 'ws-1' },
       select: { id: true, number: true, label: true, position: true },
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
   });
 
@@ -144,7 +144,7 @@ describe('ContractRepository', () => {
 
   it('adds no item, typed or imported, and records no quantity on a completed worksite — read under its lock', async () => {
     const closed = () => tx.$queryRaw.mockResolvedValueOnce([{ status: 'completed' }]);
-    const line = { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1 };
+    const line = { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1, sectionKey: null };
 
     closed();
     await expect(
@@ -429,8 +429,8 @@ describe('ContractRepository', () => {
 
   it('imports the lines after the last item, and turns a number taken meanwhile into that line’s problem', async () => {
     const lines = [
-      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000 },
-      { row: 3, number: '2', label: 'Enrobé', unit: 't', contractQuantity: 5 },
+      { row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000, sectionKey: null },
+      { row: 3, number: '2', label: 'Enrobé', unit: 't', contractQuantity: 5, sectionKey: null },
     ];
     tx.contractItem.aggregate.mockResolvedValue({ _max: { position: 4 } });
     tx.contractItem.create.mockReset().mockResolvedValue({});
