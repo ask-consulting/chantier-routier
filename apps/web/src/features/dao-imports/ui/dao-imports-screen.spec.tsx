@@ -122,6 +122,12 @@ describe('« Lire un DAO » — the upload and the list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lancer la lecture' }));
     expect(await screen.findByText('Seuls des PDF et un fichier .xlsx sont acceptés.')).toBeTruthy();
     expect(state.push).not.toHaveBeenCalled();
+
+    // The company's space full: the files' own refusal, a 409 on `file`.
+    api.onPost('/dao-imports').reply(409, { message: 'x', errors: [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message: 'x' }] });
+    choose([sized('dao.pdf', 10)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Lancer la lecture' }));
+    expect(await screen.findByText('L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.')).toBeTruthy();
   });
 
   it('lists the drafts, a file’s name as text only — and offers no upload to whoever may not make a worksite', async () => {

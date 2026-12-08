@@ -16,6 +16,9 @@ import { checkDaoFiles, DAO_NO_FILE } from '../model/dao-files';
 /** A draft's id, as the API writes it: anything else in the address opens the list. */
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The company's space full: the files' own refusal, a 409 on `file` (as for any file sent). */
+const STORAGE_FULL = 'form.errors.storageQuotaExceeded';
+
 /** The words of a refusal the screen knows; any other said generically. */
 const REFUSALS = new Set<string>([DAO_NO_FILE, ...Object.values(DAO_IMPORT_ERRORS)]);
 const FAILURES = new Set<string>(Object.values(DAO_IMPORT_FAILURES));
@@ -136,7 +139,8 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
   const [refused, setRefused] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const upload = useUploadDaoImport(setProgress);
-  const apiRefusal = upload.error instanceof ApiError ? upload.error.fields?.find((field) => field.field === 'files')?.code : undefined;
+  const codes = upload.error instanceof ApiError ? (upload.error.fields ?? []).map((field) => field.code) : [];
+  const apiRefusal = codes.includes(STORAGE_FULL) ? STORAGE_FULL : codes.find((code) => REFUSALS.has(code));
   const refusal = refused ?? (upload.isError ? (apiRefusal ?? 'other') : null);
 
   const choose = (chosen: File[]) => {
@@ -189,7 +193,11 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
             ))}
           </ul>
         )}
-        {refusal && <Alert tone="danger">{REFUSALS.has(refusal) ? t(`errors.${refusal.split('.').pop()}`) : t('errors.other')}</Alert>}
+        {refusal && (
+          <Alert tone="danger">
+            {refusal === STORAGE_FULL ? t('errors.storageFull') : REFUSALS.has(refusal) ? t(`errors.${refusal.split('.').pop()}`) : t('errors.other')}
+          </Alert>
+        )}
         {upload.isPending && (
           <p role="status" className="text-sm text-fg-muted">
             {t('upload.sending', { percent: Math.round(progress * 100) })}
