@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type IWorksiteContract } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { formatAmount } from '@/shared/lib/format';
 import { renderWithProviders } from '@/test/render';
 import { contractKeys } from '../api/contract.api';
 import { factsOf, formOf } from '../model/market-sheet';
@@ -188,5 +189,93 @@ describe('the market sheet (docs/28, screen 1)', () => {
     expect(await within(dialog()).findByText('Ce chantier est terminé : sa fiche du marché ne change plus.')).toBeTruthy();
     expect(within(dialog()).queryByText('L’enregistrement a échoué. Réessayez.')).toBeNull();
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('the market’s amounts (docs/28), under budget:read', () => {
+  const AMOUNTS_URL = '/worksites/ws-1/contract/amounts';
+  const AMOUNTS = {
+    amountExclTax: 700_000_000,
+    vat: 133_000_000,
+    amountInclTax: 833_000_000,
+    performanceBond: 21_000_000,
+    retention: 17_500_000,
+    penaltyPerDay: 350_000,
+    penaltyCap: 35_000_000,
+    source: null,
+    updatedAt: '2026-12-08T09:00:00.000Z',
+  };
+  const amountsSent = () => (mock.history.put ?? []).filter((call) => call.url === AMOUNTS_URL).map((call) => JSON.parse(call.data as string));
+  const reads = () => mock.history.get.filter((call) => call.url === AMOUNTS_URL).length;
+  /** An amount in millimes as the screen writes it, to the millime. */
+  const money = (millimes: number) => formatAmount(millimes, 'fr', 3);
+  /** The cells' texts as written, their no-break spaces kept: a text query would fold them. */
+  const cells = (root: ParentNode = document) => [...root.querySelectorAll('dd')].map((cell) => cell.textContent);
+
+  it('is not there at all without budget:read — never asked for, no refusal on screen', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]);
+    mock.onGet(URL).reply(200, SHEET);
+    renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    expect(await screen.findByText(SHEET.label)).toBeTruthy();
+    expect(screen.queryByText('Montants du marché')).toBeNull();
+    expect(reads()).toBe(0);
+  });
+
+  it('shows the amounts as the API worked them out, to the millime', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    expect(await screen.findByText('Montants du marché')).toBeTruthy();
+    expect(cells()).toContain(money(833_000_000));
+    expect(screen.queryByRole('button', { name: 'Modifier le montant' })).toBeNull();
+  });
+
+  it('changes the amount against its own date as opened, with the preview at the sheet’s rates', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    mock.onPut(AMOUNTS_URL).reply(200, AMOUNTS);
+    const { queryClient } = renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le montant' }));
+    type('Montant HT', '800000,5');
+    // 800 000,500 × 19 % = 152 000,095.
+    expect(cells(dialog())).toContain(money(152_000_095));
+    // Read again meanwhile: the date sent stays the one the form was opened on.
+    await act(async () => {
+      queryClient.setQueryData(contractKeys.amounts('ws-1'), { ...AMOUNTS, updatedAt: '2026-12-08T12:00:00.000Z' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    save();
+    await waitFor(() => expect(amountsSent()).toEqual([{ expectedUpdatedAt: AMOUNTS.updatedAt, amountExclTax: 800_000_500 }]));
+    // Never the facts' write.
+    expect(sent()).toEqual([]);
+  });
+
+  it('clears the amount when emptied, and says a stale one (409) without writing over it', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    mock.onPut(AMOUNTS_URL).reply(409, { message: 'x', errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: 'x' }] });
+    renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le montant' }));
+    type('Montant HT', '');
+    save();
+    await waitFor(() => expect(amountsSent()).toEqual([{ expectedUpdatedAt: AMOUNTS.updatedAt, amountExclTax: null }]));
+    expect(await screen.findByText('Quelqu’un a modifié le montant entre-temps : rien n’a été écrit. Voici le montant actuel.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads the amounts again once the facts are written: a rate moves them without moving their date', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    mock.onPut(URL).reply(200, SHEET);
+    renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
+    const before = reads();
+    type('TVA', '7');
+    save();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 });
