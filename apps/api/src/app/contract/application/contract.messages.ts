@@ -4,6 +4,7 @@ import {
   IRecordQuantity,
   ISetTaskContractItems,
   IUpdateContractItem,
+  IUpdateTaskOwnMeasure,
 } from '@chantia/shared';
 
 /** Whether the caller sees money on a worksite: `budget:read` there. */
@@ -54,6 +55,17 @@ export class SetTaskContractItemsCommand {
     readonly organizationId: string,
     readonly taskId: string,
     readonly data: ISetTaskContractItems,
+    readonly withPrices: PricesOn,
+  ) {}
+}
+
+/** A task's own quantity (docs/27): given (`create`) or changed (`update`). */
+export class SetTaskOwnMeasureCommand {
+  constructor(
+    readonly organizationId: string,
+    readonly taskId: string,
+    readonly data: IUpdateTaskOwnMeasure,
+    readonly mode: 'create' | 'update',
     readonly withPrices: PricesOn,
   ) {}
 }

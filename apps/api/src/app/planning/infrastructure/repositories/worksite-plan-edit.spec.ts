@@ -20,6 +20,7 @@ describe('editing a planning by hand, the repository', () => {
     materialConsumption: { count: vi.fn() },
     timesheetCorrection: { count: vi.fn() },
     taskContractItem: { deleteMany: vi.fn() },
+    contractItem: { updateMany: vi.fn() },
   };
   const prisma = { worksiteTask: { findFirst: vi.fn() }, $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)) };
   const repository = new WorksitePlanRepository(prisma as unknown as TenantPrismaClient);
@@ -171,6 +172,11 @@ describe('editing a planning by hand, the repository', () => {
       tx.$queryRaw.mockResolvedValueOnce([{ id: 't' }, { id: 'u' }]);
       expect(await repository.deleteLine('t')).toEqual({ kind: 'deleted', worksiteId: 'ws', linesBelow: 1 });
       expect(tx.taskContractItem.deleteMany).toHaveBeenCalledWith({ where: { taskId: { in: ['t', 'u'] } } });
+      // Their own quantities (docs/27) go with them; the schedule's items stay.
+      expect(tx.contractItem.updateMany).toHaveBeenCalledWith({
+        where: { worksiteId: 'ws', origin: 'task', deletedAt: null, number: { in: ['task:t', 'task:u'] } },
+        data: { deletedAt: expect.any(Date) },
+      });
       expect(tx.worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { id: 't' } });
     });
 

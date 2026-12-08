@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
-import { ContractImportOptionsDto, CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, UpdateContractItemDto } from './contract.dto';
+import { ContractImportOptionsDto, CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, TaskOwnMeasureDto, UpdateContractItemDto, UpdateTaskOwnMeasureDto } from './contract.dto';
 
 const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
 /** As the global pipe validates: a field the DTO does not declare is refused. */
@@ -79,5 +79,19 @@ describe('contract DTOs', () => {
     expect(share(0.0001)).toEqual(['dailyRate']);
     expect(share(CONTRACT_QUANTITY_MAX + 1)).toEqual(['dailyRate']);
     expect(share('250')).toEqual(['dailyRate']);
+  });
+
+  it('takes a task’s own quantity above 0, to the thousandth and the schedule’s bound, in a unit as an item’s', () => {
+    const measure = { unit: 'ml', plannedQuantity: 120.5 };
+    expect(strictErrorsOn(plainToInstance(TaskOwnMeasureDto, measure))).toEqual([]);
+    expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { ...measure, plannedQuantity: 0 }))).toEqual(['plannedQuantity']);
+    expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { ...measure, plannedQuantity: 1.0001 }))).toEqual(['plannedQuantity']);
+    expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { ...measure, plannedQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual(['plannedQuantity']);
+    expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { ...measure, unit: 'x'.repeat(13) }))).toEqual(['unit']);
+    expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { plannedQuantity: 1 }))).toEqual(['unit']);
+    // Never a price, nor an item to point at.
+    expect(strictErrorsOn(plainToInstance(TaskOwnMeasureDto, { ...measure, unitPrice: 1 }))).toEqual(['unitPrice']);
+    expect(strictErrorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { plannedQuantity: 3 }))).toEqual([]);
+    expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { plannedQuantity: -1 }))).toEqual(['plannedQuantity']);
   });
 });

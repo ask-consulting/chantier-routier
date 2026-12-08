@@ -7,7 +7,9 @@ import {
   ITaskContractItem,
   ITaskContractItemShare,
   IUpdateContractItem,
+  IUpdateTaskOwnMeasure,
   IContractImportLine,
+  IContractImportSection,
   ILinearView,
 } from '@chantia/shared';
 import { QuantityCorrectionData, QuantityEntryData } from './quantity-entry';
@@ -44,6 +46,14 @@ export interface Corrector {
   label: string;
 }
 
+/**
+ * What became of a task's own quantity (docs/27): written, or why not — an
+ * unknown task, none to change, a completed worksite, items of the schedule or
+ * one already (`mixed`), marked done, a control, a parent, or a unit changed
+ * once measured.
+ */
+export type OwnMeasureOutcome = 'written' | 'unknown' | 'none' | 'completed' | 'mixed' | 'done' | 'control' | 'children' | 'measured';
+
 export const CONTRACT_PORT = Symbol('CONTRACT_PORT');
 
 /** No tenant in any signature: the Prisma layer scopes these to the caller. */
@@ -60,9 +70,17 @@ export interface ContractPort {
   itemNumbers(worksiteId: string): Promise<Set<string>>;
   /**
    * The lines of an imported file, after the last item, all or none. A number
-   * taken in the meantime refuses the whole import, on that line's row.
+   * taken in the meantime refuses the whole import, on that line's row. Their
+   * chapters first: one of the worksite reused, never changed — by its
+   * number, or by its label when it has none — the others created after its
+   * own. Returns how many items and chapters were created.
    */
-  createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number>;
+  createItems(
+    organizationId: string,
+    worksiteId: string,
+    lines: readonly IContractImportLine[],
+    sections: readonly IContractImportSection[],
+  ): Promise<{ created: number; sections: number }>;
   /**
    * Throws on a number already taken. With `frozenOnceMeasured`, writes only if
    * no quantity is recorded against the item, in the same statement: `null`
@@ -91,6 +109,8 @@ export interface ContractPort {
    * quantities — the database refuses to drop them.
    */
   replaceShares(organizationId: string, taskId: string, shares: readonly ITaskContractItemShare[]): Promise<ITaskContractItem[]>;
+  /** Gives a task its own quantity (`create`), or changes it (`update`), under the task's lock. */
+  setOwnMeasure(organizationId: string, taskId: string, measure: IUpdateTaskOwnMeasure, mode: 'create' | 'update'): Promise<OwnMeasureOutcome>;
 
   /** `null` when the share does not exist for the caller. */
   findShare(id: string): Promise<ShareRef | null>;

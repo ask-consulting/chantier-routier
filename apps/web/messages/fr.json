@@ -1546,9 +1546,15 @@
     },
     "import": "Importer",
     "importTitle": "Importer le bordereau depuis Excel",
-    "importHint": "Un fichier .xlsx de 2 Mo au plus. La première feuille est lue : une ligne d'en-tête avec N°, Désignation, Unité et Quantité, le prix unitaire en dinars étant facultatif. Les articles sont ajoutés après le dernier, tous ou aucun.",
+    "importHint": "Un fichier .xlsx de 2 Mo au plus. La feuille qui compte le plus d'articles est proposée, et sa dernière colonne de quantité : vous pouvez en choisir d'autres. Il faut une ligne d'en-tête avec N°, Désignation, Unité et Quantité, le prix unitaire en dinars étant facultatif. Les articles sont ajoutés après le dernier, tous ou aucun.",
     "importChoose": "Choisir un fichier",
     "importChooseAnother": "Choisir un autre fichier",
+    "importSheet": "Feuille",
+    "importSheetRows": "{name} · {count, plural, =0 {aucun article} one {# article} other {# articles}}",
+    "importQuantityColumn": "Colonne de quantité",
+    "importColumnNamed": "{header} (colonne {letter})",
+    "importColumnLetter": "Colonne {letter}",
+    "importChoiceReset": "Le fichier n'a plus la feuille ou la colonne choisie : voici la proposition, à vérifier avant d'importer.",
     "importConfirm": "{count, plural, =0 {Importer} one {Importer # article} other {Importer # articles}}",
     "importLines": "{count, plural, one {# article à ajouter} other {# articles à ajouter}}",
     "importMore": "{count, plural, one {et # autre article} other {et # autres articles}}",
@@ -1620,6 +1626,7 @@
       "tooSlow": "La lecture du fichier a pris trop de temps.",
       "tooManyRows": "La feuille dépasse 2 000 lignes.",
       "tooManyColumns": "La feuille dépasse 20 colonnes.",
+      "tooManySheets": "Le classeur dépasse 50 feuilles.",
       "cellTooLong": "Une cellule dépasse 500 caractères.",
       "noHeader": "Aucune ligne d'en-tête trouvée : il faut les colonnes N°, Désignation, Unité et Quantité.",
       "empty": "La feuille ne contient aucune ligne à importer.",
@@ -1632,7 +1639,9 @@
       "tooLong": "Texte trop long.",
       "tooPrecise": "Trop de décimales : 3 au maximum.",
       "busy": "Un autre fichier est en cours de lecture. Réessayez dans un instant.",
-      "tooMany": "Trop d'imports en une minute. Réessayez dans une minute."
+      "tooMany": "Trop d'imports en une minute. Réessayez dans une minute.",
+      "sheetUnknown": "Le fichier n'a pas cette feuille.",
+      "columnUnknown": "La feuille n'a pas cette colonne de quantité."
     }
   },
   "users": {

@@ -237,10 +237,29 @@ describe('the planning proposed from the schedule, through HTTP', () => {
       ['A · Construction des chaussées', ['Ouverture de forme']],
       ['Travaux', ['Radier en béton armé']],
     ]);
-    // A chapter's key that is no id: refused as a body malformed.
+    // Another company's proposal, valid but for its first phase's key.
     const other = await aCompany();
-    const malformed = await create(other.manager, other.first.id, { ...(await proposed(other.manager, other.first.id)), phases: [{ key: 'section:A', label: 'A', tasks: [] }] });
+    const theirs = await proposed(other.manager, other.first.id);
+    const keyed = (key: string, label: string) => ({ ...theirs, phases: theirs.phases.map((phase, index) => (index === 0 ? { ...phase, key, label } : phase)) });
+    // A chapter's key that is no id: refused as a body malformed, nothing written.
+    const malformed = await create(other.manager, other.first.id, keyed('section:A', 'A'));
     expect(malformed.statusCode).toBe(400);
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: other.first.id } })).toBe(0);
+
+    // A chapter's id of this company, sent by the other: a key only names — created with its own label, this company untouched.
+    const before = {
+      sections: await h.base.contractSection.findMany({ where: { worksiteId: c.first.id }, orderBy: { id: 'asc' } }),
+      items: await h.base.contractItem.findMany({ where: { worksiteId: c.first.id }, select: { id: true, sectionId: true, updatedAt: true }, orderBy: { id: 'asc' } }),
+      tasks: await h.base.worksiteTask.findMany({ where: { worksiteId: c.first.id }, select: { id: true, label: true }, orderBy: { id: 'asc' } }),
+    };
+    const borrowed = await create(other.manager, other.first.id, keyed(`section:${roads.id}`, 'Chaussée'));
+    expect(borrowed.statusCode).toBe(201);
+    expect((borrowed.json() as IWorksitePlan).tasks[0]!.label).toBe('Chaussée');
+    expect({
+      sections: await h.base.contractSection.findMany({ where: { worksiteId: c.first.id }, orderBy: { id: 'asc' } }),
+      items: await h.base.contractItem.findMany({ where: { worksiteId: c.first.id }, select: { id: true, sectionId: true, updatedAt: true }, orderBy: { id: 'asc' } }),
+      tasks: await h.base.worksiteTask.findMany({ where: { worksiteId: c.first.id }, select: { id: true, label: true }, orderBy: { id: 'asc' } }),
+    }).toEqual(before);
   });
 
   it('names the line it refuses by its key, and writes nothing', async () => {

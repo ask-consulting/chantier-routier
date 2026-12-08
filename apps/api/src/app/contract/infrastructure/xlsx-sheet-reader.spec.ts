@@ -278,6 +278,33 @@ describe('readWorkbook — several sheets (docs/28)', () => {
     expect(second!.name).toBe('Lot 2');
   });
 
+  it('reads a tender’s workbook as it comes: the schedule with a « Chapitre » column, the chapters’ titles on their own sheet', async () => {
+    const bytes = xlsxOf(
+      [
+        sheetXml([
+          ['N°', 'Désignation', 'U', 'Quantité', 'PU', 'Chapitre', 'Page'],
+          ['A.1', 'Scarification de chaussée', 'm2', 1200, '', 'A', 3],
+          ['B.1', 'Bordures T2', 'ml', 400, '', 'B', 4],
+        ]),
+        sheetXml([['Numéro', 'Intitulé'], ['A', 'Construction des chaussées'], ['B', 'Construction de trottoirs'], ['C', 'Divers']]),
+        sheetXml([['Contrôle', 'Fréquence']]),
+        sheetXml([['Maître d’ouvrage', 'Commune']]),
+      ],
+      undefined,
+      ['Bordereau', 'Chapitres', 'Contrôles', 'Fiche marché'],
+    );
+    const plan = planWorkbookImport(await new XlsxSheetReader().read(bytes, sheetsWanted({})), {}, new Set(), false);
+    expect(plan.sheet).toBe(0);
+    expect(plan.lines.map(({ number, sectionKey }) => [number, sectionKey])).toEqual([
+      ['A.1', 'A'],
+      ['B.1', 'B'],
+    ]);
+    expect(plan.sections).toEqual([
+      { key: 'A', number: 'A', label: 'Construction des chaussées', row: null },
+      { key: 'B', number: 'B', label: 'Construction de trottoirs', row: null },
+    ]);
+  });
+
   it('refuses a workbook listing more sheets than the limit', async () => {
     const bytes = xlsxOf([empty, empty, empty]);
     expect(await refusal(() => readWorkbook(bytes, () => false, { ...ROOMY, sheets: 2 }))).toBe('tooManySheets');

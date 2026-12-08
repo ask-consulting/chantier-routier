@@ -27,6 +27,7 @@ import {
   GetQuantityCorrectionsQuery,
   RecordQuantityCommand,
   SetTaskContractItemsCommand,
+  SetTaskOwnMeasureCommand,
   UpdateContractItemCommand,
 } from '../application/contract.messages';
 import {
@@ -37,7 +38,9 @@ import {
   CorrectQuantityDto,
   RecordQuantityDto,
   SetTaskContractItemsDto,
+  TaskOwnMeasureDto,
   UpdateContractItemDto,
+  UpdateTaskOwnMeasureDto,
 } from './contract.dto';
 import { UuidPipe } from '@shared/validation/uuid';
 
@@ -135,7 +138,7 @@ export class ContractController {
   @RequirePermissions(Permission.CONTRACT_MANAGE)
   @ApiOperation({ summary: 'Set every item a task covers', description: `Replaces the task's list, whole: a planned stretch or a daily rate left out of a share is cleared, not kept. ${PRICES}` })
   @ApiResponse({ status: 400, description: 'Not a lowest line, an item twice, or an item of another worksite' })
-  @ApiResponse({ status: 409, description: 'An item taken off carries quantities' })
+  @ApiResponse({ status: 409, description: 'An item taken off carries quantities; `taskMeasureMixed`: the task has a quantity of its own' })
   link(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('grant') grant: IAccessGrant,
@@ -146,6 +149,45 @@ export class ContractController {
       new SetTaskContractItemsCommand(organizationId, taskId, dto, (worksiteId) =>
         grantAllows(grant, Permission.BUDGET_READ, worksiteId),
       ),
+    );
+  }
+
+  @Post('worksite-tasks/:id/measure')
+  @WorksiteOf('worksiteTask')
+  // The planning's right, not the schedule's: a task outside it is measured by whoever plans it (docs/27).
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Give a task with no item of the schedule a quantity of its own',
+    description: 'Recorded on as any share. Never on the schedule, a statement, the cost or the linear view. ' + PRICES,
+  })
+  @ApiResponse({ status: 201, description: 'The task’s share, `ownMeasure: true`' })
+  @ApiResponse({ status: 404, description: 'Unknown line, or another tenant’s' })
+  @ApiResponse({ status: 409, description: '`taskMeasureMixed` (items of the schedule, or a quantity already), `taskDone`, `taskIsControl`, `taskHasChildren`, `worksiteCompleted`' })
+  giveMeasure(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) taskId: string,
+    @Body() dto: TaskOwnMeasureDto,
+  ): Promise<ITaskContractItem> {
+    return this.commandBus.execute(
+      new SetTaskOwnMeasureCommand(organizationId, taskId, dto, 'create', (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
+    );
+  }
+
+  @Patch('worksite-tasks/:id/measure')
+  @WorksiteOf('worksiteTask')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({ summary: 'Change a task’s own quantity: its unit, until a quantity is recorded, or what is planned', description: PRICES })
+  @ApiResponse({ status: 404, description: 'Unknown line, another tenant’s, or one with no quantity of its own' })
+  @ApiResponse({ status: 409, description: '`contractItemMeasured` (the unit, once measured), `worksiteCompleted`' })
+  changeMeasure(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) taskId: string,
+    @Body() dto: UpdateTaskOwnMeasureDto,
+  ): Promise<ITaskContractItem> {
+    return this.commandBus.execute(
+      new SetTaskOwnMeasureCommand(organizationId, taskId, dto, 'update', (worksiteId) => grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
   }
 

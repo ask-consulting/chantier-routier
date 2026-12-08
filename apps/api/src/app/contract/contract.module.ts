@@ -13,6 +13,7 @@ import {
   GetTaskContractItemsHandler,
   RecordQuantityHandler,
   SetTaskContractItemsHandler,
+  SetTaskOwnMeasureHandler,
   UpdateContractItemHandler,
 } from './application/contract.handlers';
 import { ImportContractItemsHandler, PreviewContractImportHandler } from './application/contract-import.handlers';
@@ -35,6 +36,7 @@ import { ContractController } from './presentation/contract.controller';
     DeleteContractItemHandler,
     GetTaskContractItemsHandler,
     SetTaskContractItemsHandler,
+  SetTaskOwnMeasureHandler,
     RecordQuantityHandler,
     GetLinearViewHandler,
     GetQuantitiesHandler,

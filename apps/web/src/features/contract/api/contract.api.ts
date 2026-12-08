@@ -1,5 +1,6 @@
 import type {
   IContractImportPreview,
+  IContractImportOptions,
   IContractImportResult,
   ICorrectQuantity,
   ICreateContractItem,
@@ -88,17 +89,30 @@ function sheetForm(file: File): FormData {
   return form;
 }
 
+/** The sheet and quantity column chosen, in the query; none given, the API proposes. */
+function importQuery(options: IContractImportOptions): string {
+  const query = new URLSearchParams();
+  if (options.sheet !== undefined) {
+    query.set('sheet', String(options.sheet));
+  }
+  if (options.quantityColumn !== undefined) {
+    query.set('quantityColumn', String(options.quantityColumn));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}
+
 /** What importing the file would add — nothing written yet. */
-export function previewContractImport(worksiteId: string, file: File): Promise<IContractImportPreview> {
-  return apiFetch<IContractImportPreview>(`/worksites/${worksiteId}/contract-items/import/preview`, {
+export function previewContractImport(worksiteId: string, file: File, options: IContractImportOptions = {}): Promise<IContractImportPreview> {
+  return apiFetch<IContractImportPreview>(`/worksites/${worksiteId}/contract-items/import/preview${importQuery(options)}`, {
     method: 'POST',
     data: sheetForm(file),
   });
 }
 
 /** The file's items added, all of them or none. */
-export function importContractItems(worksiteId: string, file: File): Promise<IContractImportResult> {
-  return apiFetch<IContractImportResult>(`/worksites/${worksiteId}/contract-items/import`, {
+export function importContractItems(worksiteId: string, file: File, options: IContractImportOptions = {}): Promise<IContractImportResult> {
+  return apiFetch<IContractImportResult>(`/worksites/${worksiteId}/contract-items/import${importQuery(options)}`, {
     method: 'POST',
     data: sheetForm(file),
   });

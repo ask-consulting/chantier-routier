@@ -14,6 +14,8 @@ import {
 } from '../../src/app/contract/domain/contract.exceptions';
 import { shareWithoutPrices } from '../../src/app/contract/application/contract.handlers';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
+import { planContractImport, SECTION_LABEL_MAX } from '../../src/app/contract/domain/contract-import';
+import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from '../../src/app/contract/presentation/contract-import.controller';
@@ -146,6 +148,121 @@ describe('the contract schedule, on a real database', () => {
     ]);
     // Without budget:read, the prices go and the chapter stays.
     expect(shareWithoutPrices(shares[0]!)).toMatchObject({ section: { id: roads.id } });
+  });
+
+  it('places an import’s chapters among many on the worksite in a reasonable time, each label simplified once', async () => {
+    const mine = await aSchedule();
+    // A worksite already holding 1 000 chapters with no number, their labels long and accented.
+    const long = (index: number) => `${'Échafaudage réglementé '.repeat(21)}${index}`.slice(0, 500);
+    await h.base.contractSection.createMany({
+      data: Array.from({ length: 1_000 }, (_, index) => ({ organizationId: mine.organizationId, worksiteId: mine.worksite.id, number: null, label: long(index), position: index + 1 })),
+    });
+    const sections = Array.from({ length: CONTRACT_IMPORT_LIMITS.sections }, (_, index) => ({ key: `row:${index}`, number: null, label: long(5_000 + index), row: index }));
+    const lines = sections.map((section, index) => ({ row: index, number: `30.${index}`, label: 'Grave', unit: 'm3', contractQuantity: 1, sectionKey: section.key }));
+
+    const started = performance.now();
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, lines, sections))).toEqual({ created: 200, sections: 200 });
+    // The same labels again: all found, none created.
+    const again = lines.map((line) => ({ ...line, number: `31.${line.row}` }));
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, again, sections))).toEqual({ created: 200, sections: 0 });
+    // A few hundred milliseconds here; label by label against every chapter, past ten seconds.
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('answers 404 to an import on a worksite that is not there, and writes nothing', async () => {
+    const mine = await aSchedule();
+    const missing = randomUUID();
+    await expect(
+      mine.as(() => repository.createItems(mine.organizationId, missing, [{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 1, sectionKey: 'A' }], [{ key: 'A', number: 'A', label: 'A', row: null }])),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(await h.base.contractSection.count({ where: { worksiteId: missing } })).toBe(0);
+  });
+
+  it('imports a chapter whose title is longer than the table holds: cut, and written — never a failed import', async () => {
+    const mine = await aSchedule();
+    const title = `A - ${'Construction des chaussées '.repeat(30)}`;
+    const plan = planContractImport(
+      [['N°', 'Désignation', 'U', 'Quantité'], [null, title], ['20.1', 'Grave', 'm3', 10]].map((cells, index) => ({
+        row: index + 1,
+        cells: cells.map((value) => (value === null ? undefined : { text: String(value), kind: typeof value === 'number' ? ('number' as const) : ('text' as const) })),
+      })),
+      new Set(),
+      false,
+    );
+    expect(plan.problems).toEqual([]);
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, plan.lines, plan.sections!))).toEqual({ created: 1, sections: 1 });
+    const [written] = await mine.as(() => repository.listSections(mine.worksite.id));
+    // Cut at a space, the space goes: at most what the table holds.
+    expect([...written!.label].length).toBeLessThanOrEqual(SECTION_LABEL_MAX);
+    expect([...written!.label].length).toBeGreaterThan(SECTION_LABEL_MAX - 30);
+    expect(written!.label.endsWith('…')).toBe(true);
+  });
+
+  it('imports under chapters: created after the worksite’s own, then reused — never one of another worksite or company (docs/28)', async () => {
+    const mine = await aSchedule();
+    const theirs = await aSchedule();
+    const line = (number: string, sectionKey: string | null) => ({ row: 2, number, label: `Article ${number}`, unit: 'u', contractQuantity: 1, sectionKey });
+    const section = (key: string, number: string | null, label: string) => ({ key, number, label, row: null });
+    // Chapter « A » and an unnumbered « Divers » stand on another worksite of the same company, and on another company's.
+    const elsewhere = await h.base.worksite.create({
+      data: { organizationId: mine.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN8', status: 'in_progress' },
+    });
+    const decoys = [
+      { organizationId: mine.organizationId, worksiteId: elsewhere.id },
+      { organizationId: theirs.organizationId, worksiteId: theirs.worksite.id },
+    ];
+    for (const at of decoys) {
+      await h.base.contractSection.createMany({ data: [
+        { ...at, number: 'A', label: 'Chaussées', position: 1 },
+        { ...at, number: null, label: 'Divers', position: 2 },
+      ] });
+    }
+    const kept = await h.base.contractSection.create({
+      data: { organizationId: mine.organizationId, worksiteId: mine.worksite.id, number: null, label: 'Travaux préparatoires', position: 5 },
+    });
+
+    const first = await mine.as(() =>
+      repository.createItems(
+        mine.organizationId,
+        mine.worksite.id,
+        [line('10.1', 'A'), line('10.2', 'row:9'), line('10.3', 'prep'), line('10.4', null)],
+        [section('A', 'A', 'Construction des chaussées'), section('row:9', null, 'DIVERS'), section('prep', null, 'travaux preparatoires')],
+      ),
+    );
+    expect(first).toEqual({ created: 4, sections: 2 });
+    const sections = await mine.as(() => repository.listSections(mine.worksite.id));
+    expect(sections.map(({ number, label, position }) => [number, label, position])).toEqual([
+      [null, 'Travaux préparatoires', 5],
+      ['A', 'Construction des chaussées', 6],
+      [null, 'DIVERS', 7],
+    ]);
+    const ids = new Map(sections.map((one) => [one.label, one.id]));
+    expect(ids.get('Travaux préparatoires')).toBe(kept.id);
+    const items = await mine.as(() => repository.listItems(mine.worksite.id));
+    expect(items.filter((item) => item.number.startsWith('10.')).map((item) => [item.number, item.sectionId])).toEqual([
+      ['10.1', ids.get('Construction des chaussées')],
+      ['10.2', ids.get('DIVERS')],
+      ['10.3', kept.id],
+      ['10.4', null],
+    ]);
+
+    // Again: « A » by its number, « Divers » by its label, whatever the label sent now; nothing created.
+    const again = await mine.as(() =>
+      repository.createItems(mine.organizationId, mine.worksite.id, [line('11.1', 'A'), line('11.2', 'd')], [
+        section('A', 'A', 'Chaussées, autrement dit'),
+        section('d', null, 'Divers'),
+      ]),
+    );
+    expect(again).toEqual({ created: 2, sections: 0 });
+    expect((await mine.as(() => repository.listSections(mine.worksite.id))).map(({ label }) => label)).toEqual([
+      'Travaux préparatoires',
+      'Construction des chaussées',
+      'DIVERS',
+    ]);
+    // The decoys were never written to an item of this worksite.
+    const decoyIds = (await h.base.contractSection.findMany({ where: { worksiteId: { in: [elsewhere.id, theirs.worksite.id] } } })).map(({ id }) => id);
+    const written = await h.base.contractItem.findMany({ where: { worksiteId: mine.worksite.id }, select: { sectionId: true } });
+    expect(written.some(({ sectionId }) => sectionId !== null && decoyIds.includes(sectionId))).toBe(false);
   });
 
   it('writes a task’s list through the company filter: a share kept is updated, not doubled', async () => {

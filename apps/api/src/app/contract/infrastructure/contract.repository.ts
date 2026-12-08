@@ -15,11 +15,13 @@ import {
   IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,
+  IUpdateTaskOwnMeasure,
   IUpdateContractItem,
   itemAllocation,
   lineValue,
   taskProgressFromQuantities,
   IContractImportLine,
+  IContractImportSection,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
@@ -31,11 +33,13 @@ import {
   ShareMeasuredException,
   ShareRemovedException,
   ScheduleClosedException,
+  TaskHasOwnMeasureException,
   WorksiteCompletedException,
 } from '../domain/contract.exceptions';
-import { ContractPort, Corrector, EntryRef, QuantityKey, ShareRef } from '../domain/contract.port';
+import { ContractPort, Corrector, EntryRef, OwnMeasureOutcome, QuantityKey, ShareRef } from '../domain/contract.port';
 import { QuantityCorrectionData, QuantityEntryData } from '../domain/quantity-entry';
 import { ContractImportRejectedException } from '../domain/contract-import.exceptions';
+import { plainHeader } from '../domain/contract-import';
 
 /** The entry's key taken meanwhile: another request with the same key, written first. */
 function isClientIdClash(error: unknown): boolean {
@@ -118,7 +122,12 @@ function isMeasuredShare(error: unknown): boolean {
   );
 }
 
-const current = { deletedAt: null } as const;
+/**
+ * The schedule's items as they stand: a deleted one is gone, and a task's own
+ * quantity (origin `task`, docs/27) never was one — never listed, read,
+ * changed, deleted, linked or counted by an import from here.
+ */
+const current = { deletedAt: null, origin: { not: 'task' } } as const;
 const withShares = { tasks: { select: { id: true, plannedQuantity: true } } } as const;
 type ItemRow = Prisma.ContractItemGetPayload<{ include: typeof withShares }>;
 /** The client inside an interactive transaction of the tenant client. */
@@ -172,6 +181,7 @@ const shareInclude = {
       unitPrice: true,
       // Through the item's own link: the composite key keeps it on its worksite and company.
       section: { select: { id: true, number: true, label: true, position: true } },
+      origin: true,
     },
   },
 } as const;
@@ -195,6 +205,7 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
     unitPrice,
     plannedValue: lineValue(plannedQuantity, unitPrice),
     section: row.contractItem.section,
+    ownMeasure: row.contractItem.origin === ContractItemOrigin.TASK,
   };
 }
 
@@ -342,11 +353,23 @@ export class ContractRepository implements ContractPort {
     return new Set(items.map((item) => item.number));
   }
 
-  async createItems(organizationId: string, worksiteId: string, lines: readonly IContractImportLine[]): Promise<number> {
+  async createItems(
+    organizationId: string,
+    worksiteId: string,
+    lines: readonly IContractImportLine[],
+    sections: readonly IContractImportSection[],
+  ): Promise<{ created: number; sections: number }> {
     return this.prisma.$transaction(async (tx) => {
-      if (await isCompleted(tx, organizationId, worksiteId)) {
+      // Not shared, as other writes take it: two imports at once would both
+      // create chapter « A » — the second waits, then finds it.
+      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
+      if (!site) {
+        throw new ResourceNotFoundException('Worksite', worksiteId);
+      }
+      if (site.status === WorksiteStatus.COMPLETED) {
         throw new ScheduleClosedException('file');
       }
+      const sectionIds = await this.placeSections(tx, organizationId, worksiteId, sections);
       const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
       let position = last._max.position ?? 0;
       // One by one, to say which line a number taken meanwhile is on: the
@@ -364,6 +387,8 @@ export class ContractRepository implements ContractPort {
               unitPrice: BigInt(line.unitPrice ?? 0),
               contractQuantity: line.contractQuantity,
               position,
+              // Only the scalar, and only an id read on this worksite or created on it just now.
+              sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
             },
           });
         } catch (error) {
@@ -375,11 +400,57 @@ export class ContractRepository implements ContractPort {
           throw error;
         }
       }
-      return lines.length;
+      return { created: lines.length, sections: sectionIds.created };
     },
       // Up to 2 000 rows written one by one: past the default 5 s on a slow day.
       { timeout: IMPORT_TRANSACTION_MS },
     );
+  }
+
+  /** The chapters of an import, by key: the worksite's own reused, the others created after them. */
+  private async placeSections(
+    tx: TenantTransaction,
+    organizationId: string,
+    worksiteId: string,
+    sections: readonly IContractImportSection[],
+  ): Promise<{ ids: Map<string, string>; created: number }> {
+    const ids = new Map<string, string>();
+    if (sections.length === 0) {
+      return { ids, created: 0 };
+    }
+    const existing = await tx.contractSection.findMany({
+      where: { worksiteId },
+      select: { id: true, number: true, label: true, position: true },
+    });
+    // Each label simplified once: a chapter is found by its number, or, unnumbered, by its label.
+    const byNumber = new Map<string, string>();
+    const byLabel = new Map<string, string>();
+    const keep = (kept: { id: string; number: string | null; label: string }) => {
+      if (kept.number !== null) {
+        byNumber.set(kept.number, kept.id);
+      } else if (!byLabel.has(plainHeader(kept.label))) {
+        byLabel.set(plainHeader(kept.label), kept.id);
+      }
+    };
+    existing.forEach(keep);
+    let position = Math.max(0, ...existing.map((section) => section.position));
+    let created = 0;
+    for (const section of sections) {
+      const same = section.number !== null ? byNumber.get(section.number) : byLabel.get(plainHeader(section.label));
+      if (same) {
+        ids.set(section.key, same);
+        continue;
+      }
+      position += 1;
+      const made = await tx.contractSection.create({
+        data: { organizationId, worksiteId, number: section.number, label: section.label, position },
+        select: { id: true, number: true, label: true },
+      });
+      keep(made);
+      ids.set(section.key, made.id);
+      created += 1;
+    }
+    return { ids, created };
   }
 
   async updateItem(
@@ -538,11 +609,15 @@ export class ContractRepository implements ContractPort {
         // The task first: two lists written at once run one after the other,
         // rather than each holding what the other waits for.
         await lockTask(tx, organizationId, taskId);
+        // Read under the task's lock: a quantity of its own is never mixed with items (docs/27).
+        if ((await tx.taskContractItem.count({ where: { taskId, contractItem: { origin: 'task' } } })) > 0) {
+          throw new TaskHasOwnMeasureException();
+        }
         // The items, checked again here and held until the end: one deleted
         // since the handler's check refuses the list; one being deleted waits.
         const ids = [...new Set(shares.map((share) => share.contractItemId))];
         if (ids.length > 0) {
-          const held = await tx.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "public"."contract_items" WHERE "id" = ANY(${ids}::uuid[]) AND "worksite_id" = ${task.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL FOR SHARE`;
+          const held = await tx.$queryRaw<{ id: string }[]>`SELECT "id"::text AS "id" FROM "public"."contract_items" WHERE "id" = ANY(${ids}::uuid[]) AND "worksite_id" = ${task.worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid AND "deleted_at" IS NULL AND "origin" <> 'task' FOR SHARE`;
           if (held.length !== ids.length) {
             throw new ContractItemRemovedException();
           }
@@ -584,6 +659,69 @@ export class ContractRepository implements ContractPort {
       throw error;
     }
     return this.taskShares(taskId);
+  }
+
+  async setOwnMeasure(organizationId: string, taskId: string, measure: IUpdateTaskOwnMeasure, mode: 'create' | 'update'): Promise<OwnMeasureOutcome> {
+    return this.prisma.$transaction(async (tx) => {
+      const task = await tx.worksiteTask.findFirst({ where: { id: taskId, worksite: { deletedAt: null } }, select: { worksiteId: true, label: true, isControl: true } });
+      if (!task) {
+        return 'unknown';
+      }
+      // The locks in the schedule's order: the worksite, the task, then the item.
+      if (await isCompleted(tx, organizationId, task.worksiteId)) {
+        return 'completed';
+      }
+      await lockTask(tx, organizationId, taskId);
+      // Read under the task's lock: a list of items or a box written at the same time is seen.
+      if ((await tx.worksiteTask.count({ where: { parentId: taskId } })) > 0) {
+        return 'children';
+      }
+      if (task.isControl) {
+        return 'control';
+      }
+      const shares = await tx.taskContractItem.findMany({ where: { taskId }, select: { id: true, contractItemId: true, contractItem: { select: { origin: true, unit: true } } } });
+      const own = shares.find((share) => share.contractItem.origin === ContractItemOrigin.TASK);
+      if (mode === 'create') {
+        if (shares.length > 0) {
+          return 'mixed';
+        }
+        const latest = await tx.taskCompletion.findFirst({ where: { taskId }, orderBy: { seq: 'desc' }, select: { kind: true } });
+        if (latest?.kind === 'done') {
+          return 'done';
+        }
+        const item = await tx.contractItem.create({
+          data: {
+            organizationId,
+            worksiteId: task.worksiteId,
+            // An inner key, never shown: unique on the worksite as the task is.
+            number: `task:${taskId}`,
+            label: task.label,
+            unit: measure.unit!,
+            unitPrice: 0n,
+            contractQuantity: measure.plannedQuantity!,
+            origin: 'task',
+            position: 0,
+          },
+          select: { id: true },
+        });
+        await tx.taskContractItem.create({ data: { organizationId, taskId, contractItemId: item.id, plannedQuantity: measure.plannedQuantity! } });
+        // Measured from now on: no longer a percentage to requalify.
+        await tx.worksiteTask.updateMany({ where: { id: taskId, organizationId, requalify: true }, data: { requalify: false } });
+      } else {
+        if (!own) {
+          return 'none';
+        }
+        await lockItem(tx, organizationId, own.contractItemId, 'update');
+        // Counted after the locks: an entry committed while this waited is seen.
+        if (measure.unit !== undefined && measure.unit !== own.contractItem.unit && (await tx.quantityEntry.count({ where: { taskContractItemId: own.id } })) > 0) {
+          return 'measured';
+        }
+        await tx.contractItem.updateMany({ where: { id: own.contractItemId }, data: { unit: measure.unit, contractQuantity: measure.plannedQuantity } });
+        await tx.taskContractItem.updateMany({ where: { id: own.id }, data: { plannedQuantity: measure.plannedQuantity } });
+      }
+      await recomputeProgress(tx, organizationId, [taskId]);
+      return 'written';
+    });
   }
 
   async findShare(id: string): Promise<ShareRef | null> {
@@ -753,7 +891,7 @@ export class ContractRepository implements ContractPort {
   }
 
   async linearView(organizationId: string, worksiteId: string, page: number, limit: number): Promise<ILinearView> {
-    const where = { task: { worksiteId }, contractItem: { deletedAt: null } };
+    const where = { task: { worksiteId }, contractItem: current };
     const [total, rows, planned, recorded] = await Promise.all([
       this.prisma.taskContractItem.count({ where }),
       this.prisma.taskContractItem.findMany({
@@ -774,7 +912,7 @@ export class ContractRepository implements ContractPort {
       // The extent is the whole worksite's, so that every page shares one axis.
       this.prisma.taskContractItem.aggregate({ where, _min: { plannedPkStartM: true }, _max: { plannedPkEndM: true } }),
       this.prisma.quantityEntry.aggregate({
-        where: { worksiteId, quantity: { gt: 0 }, share: { contractItem: { deletedAt: null } } },
+        where: { worksiteId, quantity: { gt: 0 }, share: { contractItem: current } },
         _min: { pkStartM: true },
         _max: { pkEndM: true },
       }),

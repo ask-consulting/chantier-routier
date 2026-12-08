@@ -62,6 +62,6 @@ export class ImportContractItemsHandler implements ICommandHandler<ImportContrac
     if (plan.problems.length > 0) {
       throw new ContractImportRejectedException(plan.problems);
     }
-    return { created: await this.contract.createItems(organizationId, worksiteId, plan.lines), sections: 0 };
+    return this.contract.createItems(organizationId, worksiteId, plan.lines, plan.sections ?? []);
   }
 }
