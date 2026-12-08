@@ -28,6 +28,25 @@ export interface IContractItem {
   overAllocated: boolean;
   /** Recorded so far, on every task. */
   done: number;
+  /**
+   * Its chapter (docs/28): `GET /worksites/:id/contract-sections` names them.
+   * Always sent by the API, null without a chapter; optional in the type for
+   * the clients and fixtures written before it (provisional: required once
+   * the web groups the schedule by chapter).
+   */
+  sectionId?: string | null;
+}
+
+/**
+ * A chapter of the schedule (docs/28, step 3): created by an import, read by
+ * `GET /worksites/:worksiteId/contract-sections` (`contract:read`), in order.
+ * Its number unique on the worksite when it has one.
+ */
+export interface IContractSection {
+  id: string;
+  number: string | null;
+  label: string;
+  position: number;
 }
 
 export interface ICreateContractItem {

@@ -1,7 +1,7 @@
 import {
   ICreateContractItem,
   IQuantityCorrection,
-  IContractItem,
+  IContractItem, IContractSection,
   IQuantityEntry,
   ITaskContractItem,
   ITaskContractItemShare,
@@ -49,6 +49,8 @@ export const CONTRACT_PORT = Symbol('CONTRACT_PORT');
 export interface ContractPort {
   /** The worksite's current items, in schedule order, with how much the tasks share. */
   listItems(worksiteId: string): Promise<IContractItem[]>;
+  /** The worksite's chapters (docs/28), in order. */
+  listSections(worksiteId: string): Promise<IContractSection[]>;
   /** A current item; `null` when deleted, unknown, or another company's. */
   findItem(id: string): Promise<IContractItem | null>;
   /** Placed after the worksite's last item. Throws on a number already taken. */

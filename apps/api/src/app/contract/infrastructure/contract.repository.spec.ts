@@ -58,6 +58,7 @@ function rawAnswers(worksiteStatus = 'in_progress') {
   };
 }
 const prisma = {
+  contractSection: { findMany: vi.fn() },
   contractItem: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -120,6 +121,16 @@ describe('ContractRepository', () => {
     expect(item).toMatchObject({ unitPrice: 42_000, contractQuantity: 1000, contractValue: 42_000_000 });
     expect(item).toMatchObject({ allocated: 1000.5, overAllocated: true });
     expect(prisma.contractItem.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws-1', deletedAt: null });
+  });
+
+  it('reads the chapters of a worksite in order, without a date nor a company', async () => {
+    prisma.contractSection.findMany.mockResolvedValueOnce([{ id: 's', number: 'A', label: 'Chaussées', position: 1 }]);
+    expect(await repository.listSections('ws-1')).toEqual([{ id: 's', number: 'A', label: 'Chaussées', position: 1 }]);
+    expect(prisma.contractSection.findMany).toHaveBeenCalledWith({
+      where: { worksiteId: 'ws-1' },
+      select: { id: true, number: true, label: true, position: true },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    });
   });
 
   it('places a new item after the last one, deleted ones included', async () => {

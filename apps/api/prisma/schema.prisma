@@ -346,6 +346,7 @@ model Worksite {
   purchaseOrders       PurchaseOrder[]
   deliveries           Delivery[]
   contractItems        ContractItem[]
+  contractSections     ContractSection[]
   quantityEntries      QuantityEntry[]
   statements           MeasurementStatement[]
   equipmentAssignments EquipmentAssignment[]
@@ -1703,11 +1704,14 @@ model ContractItem {
   contractQuantity Decimal            @map("contract_quantity") @db.Decimal(14, 3)
   origin           ContractItemOrigin @default(contract)
   position         Int
+  /// Its chapter (docs/28), of its own company and worksite.
+  sectionId        String?            @map("section_id") @db.Uuid
   deletedAt        DateTime?          @map("deleted_at")
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
   worksite Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_contract_items_worksites")
+  section  ContractSection?   @relation(fields: [sectionId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_contract_items_contract_sections")
   lines    MeasurementLine[]
   tasks    TaskContractItem[]
 
@@ -1716,7 +1720,33 @@ model ContractItem {
   /// Written in the migration only.
   @@index([organizationId], map: "ix_contract_items_organization_id")
   @@index([worksiteId], map: "ix_contract_items_worksite_id")
+  @@index([sectionId], map: "ix_contract_items_section_id")
   @@map("contract_items")
+  @@schema("public")
+}
+
+/// A chapter of a worksite's schedule (docs/28, step 3): « A – Chaussées ».
+/// Created by an import; never changed by one after.
+model ContractSection {
+  id             String   @id(map: "pk_contract_sections") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  /// As printed, or none: a heading without a number. Unique on the worksite
+  /// when given — partial index, written in the migration only.
+  number         String?
+  label          String
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  worksite Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_contract_sections_worksites")
+  items    ContractItem[]
+
+  @@unique([id, organizationId, worksiteId], map: "uq_contract_sections_id_organization_id_worksite_id")
+  @@index([organizationId], map: "ix_contract_sections_organization_id")
+  @@index([worksiteId, position], map: "ix_contract_sections_worksite_id_position")
+  @@map("contract_sections")
   @@schema("public")
 }
 

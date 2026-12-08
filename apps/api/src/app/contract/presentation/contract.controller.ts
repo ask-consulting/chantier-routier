@@ -6,6 +6,7 @@ import {
   grantAllows,
   IAccessGrant,
   IContractItem,
+  IContractSection,
   IQuantityCorrection,
   IQuantityEntry,
   ILinearView,
@@ -18,6 +19,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetContractSectionsQuery,
   GetLinearViewQuery,
   GetQuantitiesQuery,
   GetTaskContractItemsQuery,
@@ -62,6 +64,14 @@ export class ContractController {
     return this.queryBus.execute(
       new GetContractItemsQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );
+  }
+
+  @Get('worksites/:worksiteId/contract-sections')
+  @RequirePermissions(Permission.CONTRACT_READ)
+  @ApiOperation({ summary: 'The chapters of a worksite’s schedule, in order (docs/28)' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
+  sections(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IContractSection[]> {
+    return this.queryBus.execute(new GetContractSectionsQuery(worksiteId));
   }
 
   @Post('worksites/:worksiteId/contract-items')

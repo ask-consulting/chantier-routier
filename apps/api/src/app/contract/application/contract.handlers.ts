@@ -2,7 +2,7 @@ import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-di
 import { namedAuthor } from '@shared/accounts/named-author';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { IContractItem, ILinearView, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
+import { IContractItem, IContractSection, ILinearView, IQuantityCorrection, IQuantityEntry, ITaskContractItem } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { assertDistinctShares, assertShareStretches, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
@@ -22,6 +22,7 @@ import {
   CreateContractItemCommand,
   DeleteContractItemCommand,
   GetContractItemsQuery,
+  GetContractSectionsQuery,
   GetLinearViewQuery,
   GetQuantitiesQuery,
   GetQuantityCorrectionsQuery,
@@ -55,6 +56,16 @@ export class GetContractItemsHandler implements IQueryHandler<GetContractItemsQu
 
   async execute({ worksiteId, withPrices }: GetContractItemsQuery): Promise<IContractItem[]> {
     return (await this.contract.listItems(worksiteId)).map((value) => item(value, withPrices));
+  }
+}
+
+/** The chapters of the schedule (docs/28): no price, as `contract:read` sees it. */
+@QueryHandler(GetContractSectionsQuery)
+export class GetContractSectionsHandler implements IQueryHandler<GetContractSectionsQuery> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  execute({ worksiteId }: GetContractSectionsQuery): Promise<IContractSection[]> {
+    return this.contract.listSections(worksiteId);
   }
 }
 
