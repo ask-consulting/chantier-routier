@@ -87,17 +87,14 @@ export interface ITaskContractItem {
    * price in it, whatever `budget:read`. `id` is the key to
    * group by (two chapters without a number may bear one label); `position`
    * orders the groups as the schedule does. Null when the item has none.
-   * Always sent; optional in the type until the web's fixtures carry it
-   * (provisional).
    */
-  section?: IContractItemSection | null;
+  section: IContractItemSection | null;
   /**
    * The task's own quantity (docs/27), not an item of the schedule: show the
    * unit, never `number` (an inner key) nor `section` (null); `label` is the
-   * task's, as it is called now. Always sent; optional in the type,
-   * provisional like `section`.
+   * task's, as it is called now.
    */
-  ownMeasure?: boolean;
+  ownMeasure: boolean;
 }
 
 /** A chapter as a task's share names it. */
