@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
@@ -227,5 +227,39 @@ describe('one upload at a time per company, two in all', () => {
     await Promise.all([underA, underB]);
     await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), broken()))).rejects.toBeInstanceOf(DaoImportFileException);
     await expect(handler.execute(new UploadDaoImportCommand(of('org-c'), arriving([{ name: 'c.pdf', bytes: pdf() }])))).resolves.toMatchObject({ status: 'reading' });
+  });
+});
+
+describe('an upload past its time', () => {
+  /** A body that sends one file, then nothing — until its connection is cut, as `request.raw.destroy()` does. */
+  function endless() {
+    let cut!: (error: Error) => void;
+    const cutting = new Promise<never>((_, reject) => (cut = reject));
+    async function* files(): AsyncGenerator<ArrivingFile> {
+      yield { name: 'a.pdf', bytes: pdf() };
+      await cutting;
+    }
+    return { files: files(), stop: () => cut(new Error('aborted')) };
+  }
+
+  it('is cut, takes back what it kept, and gives its place back', async () => {
+    const { handler, blobs, deleted } = setUp({ gate: new DaoUploadGate(30) });
+    const body = endless();
+    let stopped = false;
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, body.files, () => ((stopped = true), body.stop())))).rejects.toThrow();
+    expect(stopped).toBe(true);
+    await vi.waitFor(() => expect(deleted).toHaveLength(1));
+    expect(blobs.size).toBe(0);
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'b.pdf', bytes: pdf() }])))).resolves.toMatchObject({ status: 'reading' });
+  });
+
+  it('gives its place back even when cutting it ends nothing', async () => {
+    const { handler } = setUp({ gate: new DaoUploadGate(30) });
+    async function* never(): AsyncGenerator<ArrivingFile> {
+      await new Promise(() => undefined);
+      yield { name: 'never.pdf', bytes: pdf() };
+    }
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, never()))).rejects.toThrow();
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'b.pdf', bytes: pdf() }])))).resolves.toMatchObject({ status: 'reading' });
   });
 });

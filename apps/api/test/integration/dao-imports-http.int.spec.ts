@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import multipart from '@fastify/multipart';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -7,7 +8,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
@@ -27,6 +28,8 @@ import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-dao-imports-spec-7c1e';
 const ISSUER = 'chantia-identity';
+const UPLOAD_MAX_MS = 1_500;
+const BOUNDARY = '----chantia-dao';
 
 /** A multipart body of PDFs made up: no real tender. */
 function pdfs(names: string[]) {
@@ -79,7 +82,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         UploadDaoImportHandler,
-        DaoUploadGate,
+        // A short time, for the upload sent drop by drop.
+        { provide: DaoUploadGate, useValue: new DaoUploadGate(UPLOAD_MAX_MS) },
         ListDaoImportsHandler,
         GetDaoImportHandler,
       ],
@@ -94,6 +98,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     await app.register(multipart as never);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
@@ -208,5 +213,63 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const listed = (await call(a.noBudget, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
     expect(listed.find(({ id }) => id === draft.id)).toMatchObject({ status: 'ready', itemCount: 1 });
     expect(listed[0]).not.toHaveProperty('proposal');
+  });
+
+  /**
+   * An upload on a real socket, its body sent as told: a whole PDF, then the
+   * start of another, then nothing — never its end.
+   */
+  async function halfSent(bearer: string): Promise<Socket> {
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    const socket = connect(port, '127.0.0.1');
+    await new Promise((resolve) => socket.once('connect', resolve));
+    socket.on('error', () => undefined);
+    const part = (name: string) => `--${BOUNDARY}\r\nContent-Disposition: form-data; name="files"; filename="${name}"\r\nContent-Type: application/pdf\r\n\r\n`;
+    socket.write(
+      `POST /dao-imports HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${bearer}\r\n` +
+        `Content-Type: multipart/form-data; boundary=${BOUNDARY}\r\nContent-Length: ${20 * 1024 * 1024}\r\n\r\n`,
+    );
+    socket.write(`${part('a.pdf')}%PDF-1.7 made up\r\n${part('b.pdf')}%PDF-1.7 `);
+    socket.write(Buffer.alloc(256 * 1024, 0x20));
+    return socket;
+  }
+
+  const keysOf = (organizationId: string) => [...blobs.keys()].filter((key) => key.startsWith(organizationId));
+
+  it('cut in the middle, keeps no byte and gives the company’s place back', async () => {
+    const a = await aCompany();
+    const socket = await halfSent(a.admin);
+    await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
+    socket.destroy();
+    await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
+    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    await vi.waitFor(async () => expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201));
+  });
+
+  it('sent drop by drop, is cut past its time: no byte kept, the place given back', async () => {
+    const a = await aCompany();
+    const socket = await halfSent(a.admin);
+    const closed = new Promise((resolve) => socket.once('close', resolve));
+    await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
+    await closed;
+    await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
+    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201);
+  }, 10_000);
+
+  it('answers a real client its 429, body and all, while another upload of the company is under way', async () => {
+    const a = await aCompany();
+    const socket = await halfSent(a.admin);
+    await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    const big = Buffer.concat([Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="files"; filename="c.pdf"\r\n\r\n%PDF-1.7 `), Buffer.alloc(4 * 1024 * 1024, 0x20), Buffer.from(`\r\n--${BOUNDARY}--\r\n`)]);
+    const refused = await fetch(`http://127.0.0.1:${port}/dao-imports`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${a.admin}`, 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+      body: big,
+    });
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.busy' })]);
+    socket.destroy();
   });
 });

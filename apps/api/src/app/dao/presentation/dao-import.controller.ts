@@ -85,7 +85,7 @@ export class DaoImportController {
     @CurrentUser('grant') grant: IAccessGrant,
     @Req() request: DaoMultipartRequest,
   ): Promise<IDaoImport> {
-    return this.commandBus.execute(new UploadDaoImportCommand(callerOf(id, organizationId, grant), arrivingFiles(request)));
+    return this.commandBus.execute(new UploadDaoImportCommand(callerOf(id, organizationId, grant), arrivingFiles(request), () => request.raw.destroy()));
   }
 
   @Get()

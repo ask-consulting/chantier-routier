@@ -37,10 +37,11 @@ export interface ArrivingFile {
 }
 
 export class UploadDaoImportCommand {
-  /** `files`: read one at a time, so that a single file at most is in memory. */
+  /** `files`: read one at a time, so that a single file at most is in memory. `stop`: cuts the request. */
   constructor(
     readonly caller: DaoCaller,
     readonly files: AsyncIterable<ArrivingFile>,
+    readonly stop: () => void = () => undefined,
   ) {}
 }
 
@@ -121,7 +122,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
   }
 
-  async execute({ caller, files }: UploadDaoImportCommand): Promise<IDaoImport> {
+  async execute({ caller, files, stop }: UploadDaoImportCommand): Promise<IDaoImport> {
     if (!(grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(caller.grant, Permission.WORKSITE_MANAGE))) {
       throw new DaoImportForbiddenException();
     }
@@ -129,7 +130,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       throw new StorageUnavailableException();
     }
     // Past the rights, before a byte of the body is read.
-    return this.gate.alone(caller.organizationId, () => this.keep(caller, files));
+    return this.gate.alone(caller.organizationId, () => this.keep(caller, files), stop);
   }
 
   private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>): Promise<IDaoImport> {
