@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsDefined, IsInt, IsISO8601, IsOptional, Matches, Max, Min, ValidateIf } from 'class-validator';
-import { IPutWorksiteContract, WORKSITE_CONTRACT_LIMITS as LIMITS } from '@chantia/shared';
+import { IsBoolean, IsDefined, IsInt, IsISO8601, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IPutWorksiteContract, IPutWorksiteContractAmounts, WORKSITE_CONTRACT_LIMITS as LIMITS } from '@chantia/shared';
 import { PlainText } from '@shared/validation/plain-text';
 
 /** Sent, `null` included: a fact left out is refused, never cleared — a client older than a new fact never clears it unknowingly. */
@@ -18,9 +18,10 @@ const Permille = (): PropertyDecorator => (target, key) => {
 
 /** `PUT /worksites/:worksiteId/contract`: every fact, each time. */
 export class PutWorksiteContractDto implements IPutWorksiteContract {
-  @ApiPropertyOptional({ description: 'Absent to create the sheet; its `updatedAt` to change it.' })
+  @ApiPropertyOptional({ description: 'Absent to create the sheet; its `updatedAt` to change it. Never `null`.' })
+  // Absent, or a date: `null` is refused, never read as « create ».
+  @ValidateIf((_, value) => value !== undefined)
   @IsISO8601({ strict: true })
-  @IsOptional()
   expectedUpdatedAt?: string;
 
   @ApiProperty({ example: 'Aménagement des voiries communales' })
@@ -85,4 +86,19 @@ export class PutWorksiteContractDto implements IPutWorksiteContract {
   @sent()
   @IsBoolean()
   priceRevision!: boolean | null;
+}
+
+/** `PUT /worksites/:worksiteId/contract/amounts`: the amount excluding tax, `null` to clear it. */
+export class PutWorksiteContractAmountsDto implements IPutWorksiteContractAmounts {
+  @ApiProperty({ description: 'The amounts’ `updatedAt` — never the facts’.' })
+  @IsDefined()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt!: string;
+
+  @ApiProperty({ nullable: true, example: 700_000_000, description: 'In millimes.' })
+  @sent()
+  @IsInt()
+  @Min(LIMITS.amountExclTaxMin)
+  @Max(LIMITS.amountExclTax)
+  amountExclTax!: number | null;
 }
