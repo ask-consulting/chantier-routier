@@ -39,7 +39,7 @@
     "search": "بحث",
     "filter": "تصفية",
     "export": "تصدير",
-    "loading": "قاعد يتحمّل…",
+    "loading": "قاعدين نقراو…",
     "none": "—",
     "total": "{count, plural, zero {حتى شي} one {# في المجموع} two {# في المجموع} few {# في المجموع} many {# في المجموع} other {# في المجموع}}"
   },
@@ -1162,7 +1162,7 @@
       "worksite": "اختار الحضيرة.",
       "empty": "اكتب حاجة ولا زيد تصويرة."
     },
-    "published": "{photos, plural, =0 {تنشر في {worksite}.} zero {تنشر في {worksite}.} one {تنشر في {worksite} مع تصويرة وحدة.} two {تنشر في {worksite} مع زوز تصاور.} few {تنشر في {worksite} مع # تصاور.} many {تنشر في {worksite} مع # تصويرة.} other {تنشر في {worksite} مع # تصويرة.}}",
+    "published": "{photos, plural, =0 {المنشور تنشر في {worksite}.} zero {المنشور تنشر في {worksite}.} one {المنشور تنشر في {worksite} مع تصويرة وحدة.} two {المنشور تنشر في {worksite} مع زوز تصاور.} few {المنشور تنشر في {worksite} مع # تصاور.} many {المنشور تنشر في {worksite} مع # تصويرة.} other {المنشور تنشر في {worksite} مع # تصويرة.}}",
     "demoAfter": "هذا مثال: المنشور ما يظهرش في الأخبار كان كي يتربط السيرفور.",
     "backToFeed": "العودة إلى الأخبار",
     "again": "نشر شيء آخر",
