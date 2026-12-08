@@ -322,10 +322,6 @@ function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractI
   }
   const money = (value: unknown) => (typeof value === 'number' ? formatAmount(value, locale, 3) : '—');
   const say = (warning: IContractImportWarning) => {
-    // Sent by the API after B2-3: its code compared as written, not yet in shared.
-    if ((warning.code as string) === TOTAL_ROW_SKIPPED) {
-      return t('importWarnings.totalRowSkipped');
-    }
     switch (warning.code) {
       // Under budget:read only: the API sends none without it.
       case CONTRACT_IMPORT_WARNINGS.totalMismatch: {
@@ -335,6 +331,8 @@ function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractI
         }
         return t('importWarnings.totalMismatch', { ...values, total: totalLabel(t, warning.params?.total) });
       }
+      case CONTRACT_IMPORT_WARNINGS.totalRowSkipped:
+        return t('importWarnings.totalRowSkipped');
       case CONTRACT_IMPORT_WARNINGS.unknownUnit:
         return t('importWarnings.unknownUnit');
       case CONTRACT_IMPORT_WARNINGS.errorCellOutside:
@@ -360,9 +358,6 @@ function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractI
     </details>
   );
 }
-
-/** A line starting « Total » that is no grand total nor a subtotal, skipped (docs/28, B2-3). */
-const TOTAL_ROW_SKIPPED = 'contractImport.warnings.totalRowSkipped';
 
 /** « Total HT », « TVA », « TTC »: which total a gap is on. */
 function totalLabel(t: ReturnType<typeof useTranslations<'contract'>>, total: unknown): string {
