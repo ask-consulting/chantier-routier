@@ -29,7 +29,7 @@ Le brouillon d'initialisation : un par dépôt.
 | `cost_micro_usd`, `input_tokens`, `output_tokens` | le coût réel du brouillon |
 | `worksite_id`, `validated_by_id`, `validated_at` | une fois validé : le chantier créé |
 
-**`dao_import_files`** : les fichiers du brouillon (`dao_import_id`, `organization_id`, `storage_key`, `content_type`, `size`, `original_name`, `pages`, `text_pages`). C'est la même boutique de blobs que `files`, sous le préfixe `dao/`.
+**`dao_import_files`** : les fichiers du brouillon (`dao_import_id`, `organization_id`, `storage_key`, `content_type`, `size`, `original_name`, `pages`). C'est la même boutique de blobs que `files`, avec des clés de la même forme : `<organizationId>/<daoImportId>/<id>`.
 
 **`ai_usage_days`** : le coût par entreprise et par jour (`organization_id`, `day`, `cost_micro_usd`), avec une clé primaire sur les deux premiers champs, pour le plafond.
 
@@ -65,7 +65,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
   - Le brouillon pèse au plus 60 Mo.
   - Au-delà : refus avec le motif `tooLarge`, et la personne dépose les pièces une à une, comme le dit docs/28.
 - **Lecture en flux** : les fichiers sont lus en flux vers le stockage, et jamais plus d'un fichier n'est en mémoire. L'instance Render gratuite a 512 Mo.
-- **Réponse immédiate** : la route répond 201 avec le brouillon à l'état `reading`. L'écran 0 le relit toutes les 3 s (provisoire).
+- **Réponse immédiate** : la route répond 201 avec le brouillon à l'état `reading`. L'écran 0 le relit toutes les 3 s tant que l'onglet est visible (provisoire).
 
 ## La file de lecture, sans service externe
 
@@ -81,7 +81,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
 
 - **Reprise après un redémarrage de Render**, qu'il s'agisse d'un déploiement ou d'un réveil après mise en veille : le bail expire et la boucle reprend le brouillon. Après 3 tentatives, le brouillon passe à `failed` avec le motif `providerError`. Un nouveau dépôt n'est jamais nécessaire : un bouton « Relire » remet le brouillon à `reading` avec `attempts = 0`.
 - **Plusieurs instances** : `SKIP LOCKED` garantit qu'un brouillon n'est lu qu'une fois. Une seule lecture tourne à la fois par instance, pour la mémoire.
-- **Mise en veille** : une instance gratuite s'endort au bout de 15 minutes sans requête. Pendant une lecture, l'écran 0 interroge le brouillon, ce qui garde l'instance éveillée. Un brouillon laissé en cours reprend au réveil suivant.
+- **Mise en veille** : une instance gratuite s'endort au bout de 15 minutes sans requête. L'écran 0 ne relit pas un brouillon quand l'onglet est caché : il ne garde donc pas l'instance éveillée. Un brouillon laissé en cours reprend au réveil suivant.
 - **Sans contexte de tenant** : la boucle tourne hors d'une requête. Elle ouvre le contexte de l'entreprise du brouillon (`TenantContext.run`) avant toute lecture ou écriture, comme la purge quotidienne. Un test le vérifie : aucune ligne d'une autre entreprise n'est lue.
 - **Pas de Message Batches** (moitié prix, mais jusqu'à 24 h) : la personne attend devant l'écran 0. À reconsidérer pour une relecture de nuit.
 
@@ -189,7 +189,7 @@ Les dépôts de la fiche et du bordereau ouvrent aujourd'hui leur propre transac
    - **Tests** avec des PDF fabriqués : des pages en très grand nombre, un texte énorme, un fichier tronqué, un fichier qui n'est pas un PDF, un PDF chiffré.
 2. **L'isolation entre entreprises.**
    - `dao_imports`, `dao_import_files` et `ai_usage_days` passent par l'extension tenant (`TENANT_SCOPED_MODELS`).
-   - La clé de stockage d'un fichier est préfixée par l'entreprise : `dao/<organizationId>/<daoImportId>/<id>`.
+   - La clé de stockage d'un fichier est préfixée par l'entreprise : `<organizationId>/<daoImportId>/<id>`, la forme des clés de `files` (trois identifiants, rien de ce que l'expéditeur a choisi).
    - **Test** : le compte d'une autre entreprise reçoit 404 sur le brouillon, sur ses fichiers et à la validation.
    - La file ne prend jamais un brouillon hors du contexte de son entreprise, et un test le vérifie.
 3. **La sortie de l'IA ne s'écrit jamais telle quelle.** La revalidation de shared (`daoProposalOf`) :

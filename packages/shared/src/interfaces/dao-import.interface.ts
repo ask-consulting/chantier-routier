@@ -10,10 +10,11 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  *   `.xlsx`; `contract:manage` and `worksite:manage` on every worksite): 201,
  *   the draft `reading`. Refused at once, 400 with `DAO_IMPORT_ERRORS` — a
  *   file of another type (by its content, never its name), too many files, a
- *   file or the whole over its bytes.
+ *   file or the whole over its bytes, no file at all (`noFile`).
  * - `GET /dao-imports`: the drafts the caller may see — their own, and every
  *   draft with `contract:manage` on every worksite. Without it, never a 403:
- *   their own only, perhaps none.
+ *   their own only, perhaps none. Summaries, `IDaoImportSummary`: never a
+ *   proposal, which may hold thousands of lines.
  * - `GET /dao-imports/:id`: one draft; 404 out of reach. The screen reads it
  *   again while it is `reading` — only while the tab shows.
  * - `POST /dao-imports/:id/read` (« Relire »): a `failed` draft back to
@@ -46,6 +47,7 @@ export const DAO_IMPORT_LIMITS = {
 
 /** 400 at the upload: `field` is `files`. */
 export const DAO_IMPORT_ERRORS = {
+  noFile: 'daoImport.errors.noFile',
   fileType: 'daoImport.errors.fileType',
   tooManyFiles: 'daoImport.errors.tooManyFiles',
   tooLarge: 'daoImport.errors.tooLarge',
@@ -94,6 +96,12 @@ export interface IDaoImport {
   worksiteId: string | null;
   validatedAt: string | null;
 }
+
+/** A draft in the list: what `IDaoImport` holds but its proposal. */
+export type IDaoImportSummary = Omit<IDaoImport, 'proposal'> & {
+  /** The lines proposed, once `ready`; null before. */
+  itemCount: number | null;
+};
 
 /** Where a value was read: a file of the draft and its page in that file, from 1. */
 export interface IDaoSource {
