@@ -212,6 +212,17 @@ describe('the market sheet, read only (docs/28)', () => {
     expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
   });
 
+  it('says the sheet could not be read, never « not allowed », when the rights could not be — and reads them again on Réessayer', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    let fails = true;
+    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], async () => (fails ? [500, {}] : [200, grantOf(READER, ['rn7'])]));
+    expect(await screen.findByText('La fiche du marché n’a pas pu être lue.')).toBeTruthy();
+    expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
+    fails = false;
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(await screen.findByText('Marché RN7')).toBeTruthy();
+  });
+
   it('is opened from the worksite with contract:read', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     await open(<WorksiteScreen id="rn7" />);

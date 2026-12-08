@@ -25,15 +25,16 @@ export function ContractScreen({ worksiteId }: { worksiteId: string }) {
 
 function ContractOf({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
   const { t, locale } = useI18n();
-  const known = useAccessKnown();
+  const access = useAccessKnown();
   const reads = usePermission(Permission.CONTRACT_READ, worksiteId);
   const facts = useMarketFacts(accountId, worksiteId, reads);
   const client = useWorksite(accountId, worksiteId).data?.value.client ?? null;
 
-  if (!known) {
+  if (access.state !== 'known') {
     return (
       <Screen>
-        <AppText variant="muted">{t('contract.loading')}</AppText>
+        <AppText variant="muted">{t(access.state === 'reading' ? 'contract.loading' : 'contract.failed')}</AppText>
+        {access.state === 'failed' ? <Button onPress={access.retry}>{t('worksites.retry')}</Button> : null}
       </Screen>
     );
   }
