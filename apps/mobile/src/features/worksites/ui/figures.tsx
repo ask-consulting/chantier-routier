@@ -1,6 +1,6 @@
 import { FigureAlertKind, type IFigureAlert, type IMaterialFigures, type IPlanFigures, type IWorksiteFigures } from '@chantia/shared';
 import { StyleSheet, View } from 'react-native';
-import { formatQuantity, lineName } from '@/features/deliveries/model/delivery';
+import { amountOf, lineName } from '@/features/deliveries/model/delivery';
 import { formatDay } from '@/features/journal/model/day';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -109,7 +109,6 @@ function Materials({ materials }: { materials: IMaterialFigures }) {
   if (materials.materials.length === 0) {
     return null;
   }
-  const unit = (key: string) => t(`deliveries.unit.${key}`);
   return (
     <Card style={styles.card}>
       <AppText variant="title">{t('worksites.detail.figures.materials')}</AppText>
@@ -119,12 +118,12 @@ function Materials({ materials }: { materials: IMaterialFigures }) {
             <AppText style={{ fontWeight: '600', flex: 1 }}>{lineName(material, locale)}</AppText>
             {material.comparable && material.overconsumed ? <Badge tone="danger">{t('worksites.detail.figures.overconsumed')}</Badge> : null}
           </View>
-          <AppText>{t('worksites.detail.figures.received', { quantity: formatQuantity(material.received), unit: unit(material.unit) })}</AppText>
+          <AppText>{t('worksites.detail.figures.received', { amount: amountOf(material.received, material.unit, t) })}</AppText>
           {material.needed === null || material.neededUnit === null ? (
             <AppText variant="small">{t('worksites.detail.figures.noNeed')}</AppText>
           ) : (
             <>
-              <AppText variant="muted">{t('worksites.detail.figures.needed', { quantity: formatQuantity(material.needed), unit: unit(material.neededUnit) })}</AppText>
+              <AppText variant="muted">{t('worksites.detail.figures.needed', { amount: amountOf(material.needed, material.neededUnit, t) })}</AppText>
               {material.comparable ? null : <AppText variant="small">{t('worksites.detail.figures.notComparable')}</AppText>}
             </>
           )}

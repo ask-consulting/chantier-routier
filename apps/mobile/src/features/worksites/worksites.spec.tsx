@@ -103,6 +103,9 @@ const gets = (url: string) => api.history.get.filter((call) => call.url === url)
 /** Everything the phone keeps, as one text. */
 const keptText = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 
+/** A quantity with its unit, isolated left to right as the screen shows it. */
+const ltr = (text: string) => `\u2066${text}\u2069`;
+
 describe('the worksites, on the API', () => {
   it('lists the person’s worksites, the late ones first, with no banner of made-up data', async () => {
     api.onGet(`${BASE}/my-worksites`).reply(200, [VILLA, RN7]);
@@ -312,7 +315,7 @@ describe('a worksite’s quantities, on the API', () => {
       materials: [
         { materialId: 'm1', labels: { fr: 'Grave 0/31,5', ar: 'حصى 0/31,5' }, label: null, unit: MaterialUnit.TONNE, received: 42.5, needed: 35, neededUnit: MaterialUnit.TONNE, comparable: true, overconsumed: true },
         { materialId: 'm2', labels: { fr: 'Sable', ar: 'رمل' }, label: null, unit: MaterialUnit.CUBIC_METRE, received: 12, needed: 20, neededUnit: MaterialUnit.TONNE, comparable: false, overconsumed: false },
-        { materialId: 'm3', labels: {}, label: 'Bordures T2 de la société', unit: MaterialUnit.PIECE, received: 80, needed: null, neededUnit: null, comparable: false, overconsumed: false },
+        { materialId: 'm3', labels: {}, label: 'Bordures T2 de la société', unit: MaterialUnit.BAG, received: 6, needed: null, neededUnit: null, comparable: false, overconsumed: false },
       ],
       alerts: [{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: 'm1', label: null }],
     },
@@ -365,10 +368,12 @@ describe('a worksite’s quantities, on the API', () => {
     // A catalog material by its labels, an organization's own by its label.
     expect(screen.getByText('Grave 0/31,5')).toBeTruthy();
     expect(screen.getByText('Bordures T2 de la société')).toBeTruthy();
-    expect(screen.getByText('Reçu : 42,5 t')).toBeTruthy();
+    expect(screen.getByText(`Reçu : ${ltr('42,5 t')}`)).toBeTruthy();
+    // A unit agreed with its number, as on the web: « 6 sacs ».
+    expect(screen.getByText(`Reçu : ${ltr('6 sacs')}`)).toBeTruthy();
     expect(screen.getAllByText('Plus reçu que nécessaire')).toHaveLength(1);
     // m³ received, t needed: said, not compared.
-    expect(screen.getByText('Besoin des tâches : 20 t')).toBeTruthy();
+    expect(screen.getByText(`Besoin des tâches : ${ltr('20 t')}`)).toBeTruthy();
     expect(screen.getByText('Unités différentes : pas comparé.')).toBeTruthy();
     expect(screen.getByText('Aucune tâche n’en a besoin.')).toBeTruthy();
     expect(screen.queryByText(/DT|د\.ت/)).toBeNull();

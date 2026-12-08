@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
-import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { amountOf, formatQuantity } from '@/features/deliveries/model/delivery';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
@@ -19,9 +19,6 @@ import { daysOffered, materialName, quantityOf, type MaterialChoice } from '../m
 import { useConsumptionQueue } from '../offline/queue-provider';
 import { keepChoices, readChoices } from '../offline/storage';
 
-/** A quantity with its unit, agreed with the number (« 6 sacs »): one left-to-right piece, in an Arabic sentence too. */
-export const amountOf = (quantity: number, unit: string, t: (key: string, values?: Record<string, string | number>) => string) =>
-  `\u2066${formatQuantity(quantity)} ${t(`unitsCounted.${unit}`, { count: quantity })}\u2069`;
 /** A name in a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
