@@ -2,13 +2,12 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, WORKSITE_CONTRACT_ERRORS, WORKSITE_CONTRACT_LIMITS as LIMITS, worksiteContractAmountsOf, type IWorksiteContract, type IWorksiteContractAmounts } from '@chantia/shared';
+import { decimalsOf, parseTypedNumber, Permission, WORKSITE_CONTRACT_ERRORS, WORKSITE_CONTRACT_LIMITS as LIMITS, worksiteContractAmountsOf, type IWorksiteContract, type IWorksiteContractAmounts } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Dialog, Field, Skeleton } from '@/shared/ui';
 import { EditIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
-import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { usePutWorksiteContractAmounts, useWorksiteContractAmounts } from '../api/contract.queries';
@@ -113,6 +112,16 @@ function Figures({ figures }: { figures: Figured }) {
 }
 
 /**
+ * Dinars as typed: a large amount is often typed with its thousands spaced
+ * (« 1 234 567,5 »), or with Arabic digits — read as shared reads a file's
+ * numbers. Never below 0, and three decimals at most: a millime never split.
+ */
+function dinarsTyped(text: string): number | null {
+  const value = parseTypedNumber(text);
+  return value !== null && value >= 0 && decimalsOf(value) <= 3 ? value : null;
+}
+
+/**
  * The amount excluding tax, against the amounts' date as opened — never the
  * facts' — with what it gives at the sheet's rates as it is typed.
  */
@@ -135,7 +144,7 @@ function AmountDialog({
   const [amounts] = useState(opened);
   const [typedAmount, setTypedAmount] = useState(amounts.amountExclTax === null ? '' : String(fromStoredAmount(amounts.amountExclTax)));
   const trimmed = typedAmount.trim();
-  const dinars = trimmed === '' ? null : typed(trimmed, 0);
+  const dinars = trimmed === '' ? null : dinarsTyped(trimmed);
   const stored = dinars === null ? null : toStoredAmount(dinars);
   const valid = trimmed === '' || (stored !== null && stored <= LIMITS.amountExclTax);
   const preview = worksiteContractAmountsOf(valid ? stored : null, sheet);

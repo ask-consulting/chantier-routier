@@ -252,6 +252,25 @@ describe('the market’s amounts (docs/28), under budget:read', () => {
     expect(sent()).toEqual([]);
   });
 
+  it('reads an amount typed with its thousands spaced, or in Arabic digits — and refuses one below 0 or splitting a millime', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    mock.onPut(AMOUNTS_URL).reply(200, AMOUNTS);
+    renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le montant' }));
+    const button = () => within(dialog()).getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement;
+    for (const wrong of ['-5', '1,2345', 'mille']) {
+      type('Montant HT', wrong);
+      expect(button().disabled).toBe(true);
+    }
+    type('Montant HT', '\u0661\u0662\u0663');
+    expect(button().disabled).toBe(false);
+    type('Montant HT', '1 234 567,5');
+    save();
+    await waitFor(() => expect(amountsSent()).toEqual([{ expectedUpdatedAt: AMOUNTS.updatedAt, amountExclTax: 1_234_567_500 }]));
+  });
+
   it('clears the amount when emptied, and says a stale one (409) without writing over it', async () => {
     held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
     mock.onGet(URL).reply(200, SHEET);
