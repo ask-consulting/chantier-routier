@@ -50,10 +50,10 @@ export function sheetXml(rows: FixtureCell[][]): string {
   return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
 }
 
-/** An .xlsx whose sheets are given as XML, in order; shared strings optional. */
-export function xlsxOf(sheets: (string | Uint8Array)[], sharedStrings?: string): Uint8Array {
+/** An .xlsx whose sheets are given as XML, in order; shared strings and names optional. */
+export function xlsxOf(sheets: (string | Uint8Array)[], sharedStrings?: string, names?: string[]): Uint8Array {
   const parts: Record<string, Uint8Array> = {
-    'xl/workbook.xml': strToU8(WORKBOOK(sheets.map((_, index) => `Feuille${index + 1}`))),
+    'xl/workbook.xml': strToU8(WORKBOOK(sheets.map((_, index) => escape(names?.[index] ?? `Feuille${index + 1}`)))),
     'xl/_rels/workbook.xml.rels': strToU8(RELS(sheets.map((_, index) => `worksheets/sheet${index + 1}.xml`))),
   };
   sheets.forEach((sheet, index) => {

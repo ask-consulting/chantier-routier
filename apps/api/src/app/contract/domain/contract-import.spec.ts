@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from './contract-import.exceptions';
-import { planContractImport, type ImportCell, type ImportRow } from './contract-import';
+import { ContractImportOptionException } from './contract-import.exceptions';
+import { isQuantityHeader, planContractImport, planWorkbookImport, sheetsWanted, type ImportCell, type ImportRow } from './contract-import';
+import type { ImportSheet } from './sheet-reader.port';
 
 /** Rows from plain values: a string is text, a number is as the spreadsheet stores it. */
 const rows = (...values: (string | number | ImportCell | null)[][]): ImportRow[] =>
@@ -45,8 +47,8 @@ describe('planContractImport', () => {
 
     expect(plan.problems).toEqual([]);
     expect(plan.lines).toEqual([
-      { row: 3, number: '3.2.1', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42500 },
-      { row: 4, number: '3.10', label: 'Enrobé', unit: 't', contractQuantity: 1234.5, unitPrice: 42000 },
+      { row: 3, number: '3.2.1', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42500, sectionKey: null },
+      { row: 4, number: '3.10', label: 'Enrobé', unit: 't', contractQuantity: 1234.5, unitPrice: 42000, sectionKey: null },
     ]);
     expect(plan.pricesIgnored).toBe(false);
   });
@@ -57,7 +59,7 @@ describe('planContractImport', () => {
       new Set(),
       true,
     );
-    expect(plan.lines).toEqual([{ row: 2, number: 'A-1', label: 'Regard', unit: 'u', contractQuantity: 12 }]);
+    expect(plan.lines).toEqual([{ row: 2, number: 'A-1', label: 'Regard', unit: 'u', contractQuantity: 12, sectionKey: null }]);
   });
 
   it('returns no price without the right to see them — not even the file’s — and says they were left out', () => {
@@ -139,5 +141,97 @@ describe('planContractImport', () => {
       { row: 3, field: 'contractQuantity', code: 'contractImport.errors.outOfRange' },
       { row: 4, field: 'unitPrice', code: 'contractImport.errors.outOfRange' },
     ]);
+  });
+});
+
+describe('planWorkbookImport — the sheet and the quantity column (docs/28)', () => {
+  const sheet = (index: number, name: string, values: ImportRow[] | null, problem: ImportSheet['problem'] = null): ImportSheet => ({
+    index,
+    name,
+    rows: values,
+    problem,
+  });
+  const LOTS = ['N°', 'Désignation', 'U', 'Quantité', 'Qté Maj', 'Lot 2', 'Chapitre'];
+  const schedule = rows(LOTS, ['1', 'Grave', 'm3', 10, 12, 4, 'A'], ['2', 'Enrobé', 't', 5, 6, 2, 'A']);
+
+  it('knows a quantity column by its header, in French or Arabic, and nothing else', () => {
+    for (const header of ['Quantité', 'Qté', 'QTE MAJ', 'Quantités lot 2', 'Lot 3', 'الكمية', 'كمية']) {
+      expect([header, isQuantityHeader(header)]).toEqual([header, true]);
+    }
+    for (const header of ['Prix unitaire', 'Désignation', 'Lot', 'Lotissement', 'Qualité']) {
+      expect([header, isQuantityHeader(header)]).toEqual([header, false]);
+    }
+  });
+
+  it('proposes the rightmost quantity column, and reads the one asked for', () => {
+    const proposed = planWorkbookImport([sheet(0, 'Bordereau', schedule)], {}, new Set(), false);
+    expect(proposed.quantityColumns).toEqual([
+      { index: 3, header: 'Quantité' },
+      { index: 4, header: 'Qté Maj' },
+      { index: 5, header: 'Lot 2' },
+    ]);
+    expect(proposed.quantityColumn).toBe(5);
+    expect(proposed.lines.map(({ contractQuantity }) => contractQuantity)).toEqual([4, 2]);
+
+    const asked = planWorkbookImport([sheet(0, 'Bordereau', schedule)], { quantityColumn: 3 }, new Set(), false);
+    expect(asked.quantityColumn).toBe(3);
+    expect(asked.lines.map(({ contractQuantity }) => contractQuantity)).toEqual([10, 5]);
+  });
+
+  it('says no chapters yet: every line under none, no section', () => {
+    const plan = planWorkbookImport([sheet(0, 'Bordereau', schedule)], {}, new Set(), false);
+    expect(plan.lines.map(({ sectionKey }) => sectionKey)).toEqual([null, null]);
+    expect(plan.sections).toEqual([]);
+  });
+
+  it('refuses a quantity column that is not one, and a sheet the workbook does not have, on their own field', () => {
+    for (const quantityColumn of [0, 6, 19]) {
+      expect(() => planWorkbookImport([sheet(0, 'Bordereau', schedule)], { quantityColumn }, new Set(), false)).toThrow(
+        expect.objectContaining({ problem: 'columnUnknown', fieldErrors: [expect.objectContaining({ field: 'quantityColumn' })] }),
+      );
+    }
+    const refused = (() => {
+      try {
+        planWorkbookImport([sheet(0, 'Bordereau', schedule)], { sheet: 1 }, new Set(), false);
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    expect(refused).toBeInstanceOf(ContractImportOptionException);
+    expect(refused).toMatchObject({ problem: 'sheetUnknown', fieldErrors: [expect.objectContaining({ field: 'sheet', code: 'contractImport.errors.sheetUnknown' })] });
+  });
+
+  it('proposes the sheet with the most item rows, problems counted; the first on a tie; counts none past the counted sheets', () => {
+    const one = rows(HEADER, ['1', 'Grave', 'm3', 10, 1]);
+    const twoWithAProblem = rows(HEADER, ['1', 'Grave', 'm3', 10, 1], ['2', 'Enrobé', '', 5, 1]);
+    const sheets = [
+      sheet(0, 'Garde', rows(['Marché n° 12'])),
+      sheet(1, 'Lot 1', one),
+      sheet(2, 'Lot 2', twoWithAProblem),
+      sheet(3, 'Lot 3', twoWithAProblem),
+      ...Array.from({ length: 8 }, (_, offset) => sheet(4 + offset, `Annexe ${offset}`, offset + 4 < 10 ? [] : null)),
+    ];
+    const plan = planWorkbookImport(sheets, {}, new Set(), false);
+    expect(plan.sheet).toBe(2);
+    expect(plan.sheets!.map(({ itemRows }) => itemRows)).toEqual([0, 1, 2, 2, 0, 0, 0, 0, 0, 0, null, null]);
+    expect(planWorkbookImport(sheets, { sheet: 1 }, new Set(), false).lines).toHaveLength(1);
+  });
+
+  it('reads the counted sheets and the one asked for, no other', () => {
+    const wanted = sheetsWanted({ sheet: 30 });
+    expect([0, 9, 10, 29, 30, 31].map((index) => wanted({ index }))).toEqual([true, true, false, false, true, false]);
+  });
+
+  it('refuses the file when no sheet is a schedule, as with one sheet', () => {
+    expect(() => planWorkbookImport([sheet(0, 'Garde', rows(['Marché'])), sheet(1, 'Vide', [])], {}, new Set(), false)).toThrow(
+      expect.objectContaining({ problem: 'noHeader' }),
+    );
+  });
+
+  it('wants a quantity column under the header: without one, it is not a schedule', () => {
+    expect(() => planContractImport(rows(['N°', 'Désignation', 'U', 'Prix'], ['1', 'Grave', 'm3', 10]), new Set(), false)).toThrow(
+      expect.objectContaining({ problem: 'noHeader' }),
+    );
   });
 });
