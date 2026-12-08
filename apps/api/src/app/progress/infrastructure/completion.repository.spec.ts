@@ -7,7 +7,17 @@ import { CompletionRepository } from './completion.repository';
 describe('the box « done », its repository', () => {
   const at = new Date('2026-12-07T09:00:00Z');
   const row = { id: 'e1', kind: 'done', at, byLabel: 'Ali B.', reason: null };
-  const tx = { $queryRaw: vi.fn(), taskCompletion: { findFirst: vi.fn(), create: vi.fn() }, worksiteTask: { update: vi.fn() } };
+  /** The task's lock, a statement of its own; then `read`, what decides. */
+  const locks: unknown[][] = [];
+  const read = vi.fn();
+  const $queryRaw = vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (strings[0]!.startsWith('SELECT 1 FROM "public"."worksite_tasks"')) {
+      locks.push([strings, ...values]);
+      return Promise.resolve([]);
+    }
+    return read(strings, ...values);
+  });
+  const tx = { $queryRaw, taskCompletion: { findFirst: vi.fn(), create: vi.fn() }, worksiteTask: { update: vi.fn() } };
   const prisma = {
     taskCompletion: { findFirst: vi.fn(), findMany: vi.fn() },
     worksiteTask: { findFirst: vi.fn() },
@@ -21,7 +31,8 @@ describe('the box « done », its repository', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    tx.$queryRaw.mockReset().mockResolvedValue([box]);
+    locks.length = 0;
+    read.mockReset().mockResolvedValue([box]);
     tx.taskCompletion.findFirst.mockReset().mockResolvedValue(null);
     tx.taskCompletion.create.mockReset().mockResolvedValue(row);
   });
@@ -54,7 +65,7 @@ describe('the box « done », its repository', () => {
     });
 
     it('takes over a task found at 100 with no mark, by no one, and refuses lowering it', async () => {
-      tx.$queryRaw.mockResolvedValueOnce([{ ...box, progress: 100 }]);
+      read.mockResolvedValueOnce([{ ...box, progress: 100 }]);
       expect(await repository.enterPercentage('t', by, 60)).toBe('manualRemoved');
       expect(tx.taskCompletion.create.mock.calls[0]?.[0].data).toMatchObject({ kind: 'done', byId: null, byLabel: null });
       expect(tx.worksiteTask.update).toHaveBeenCalledWith({ where: { id: 't' }, data: { progress: 100, requalify: false } });
@@ -64,7 +75,7 @@ describe('the box « done », its repository', () => {
       prisma.worksiteTask.findFirst.mockResolvedValueOnce(null);
       expect(await repository.enterPercentage('t', by, 100)).toBe('unknown');
       expect(prisma.$transaction).not.toHaveBeenCalled();
-      tx.$queryRaw.mockResolvedValueOnce([{ ...box, measured: true }]);
+      read.mockResolvedValueOnce([{ ...box, measured: true }]);
       expect(await repository.enterPercentage('t', by, 100)).toBe('measured');
     });
   });
@@ -86,7 +97,7 @@ describe('the box « done », its repository', () => {
       [[{ ...box, measured: true }], 'measured'],
     ] as const;
     for (const [rows, refusal] of found) {
-      tx.$queryRaw.mockResolvedValueOnce(rows);
+      read.mockResolvedValueOnce(rows);
       expect(await repository.markDone(task, by, null, key)).toBe(refusal);
     }
     expect(tx.taskCompletion.create).not.toHaveBeenCalled();
@@ -94,12 +105,18 @@ describe('the box « done », its repository', () => {
 
   it('names the company on every table the lock reads, raw SQL escaping the tenant filter', async () => {
     await repository.markDone(task, by, null, key);
-    const [strings, ...values] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const [lock, ...held] = locks[0] as [TemplateStringsArray, ...unknown[]];
+    expect(lock.join('?')).toContain('"organization_id" = ?');
+    expect(lock.join('?')).toContain('FOR UPDATE');
+    expect(held).toEqual(['t', 'o']);
+    const [strings, ...values] = read.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
     const sql = strings.join('?');
     for (const alias of sql.match(/"public"\."[a-z_]+" "([a-z])"/g)!.map((table) => table.slice(-2, -1))) {
       expect(sql).toContain(`"${alias}"."organization_id" = ?`);
     }
-    expect(sql).toContain('FOR UPDATE OF "t"');
+    // Read by a statement after the lock: what was written while it waited is seen (docs/27).
+    expect(sql).not.toContain('FOR UPDATE');
+    expect($queryRaw.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]!);
     expect(values.filter((value) => value === 'o')).toHaveLength(4);
   });
 
@@ -139,7 +156,7 @@ describe('the box « done », its repository', () => {
     expect(tx.taskCompletion.create.mock.calls[0]![0].data).toMatchObject({ kind: 'reopened', reason: 'Oubli', byId: 'u' });
     expect(tx.taskCompletion.create.mock.calls[0]![0].data).not.toHaveProperty('clientId');
     expect(tx.worksiteTask.update).toHaveBeenCalledWith({ where: { id: 't' }, data: { progress: 0 } });
-    tx.$queryRaw.mockResolvedValueOnce([]);
+    read.mockResolvedValueOnce([]);
     expect(await repository.reopen(task, by, 'e1', 'Oubli')).toBe('unknown');
   });
 

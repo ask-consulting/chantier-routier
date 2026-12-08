@@ -98,7 +98,8 @@ export interface ITaskContractItem {
   section?: IContractItemSection | null;
   /**
    * The task's own quantity (docs/27), not an item of the schedule: show the
-   * unit, never `number` (an inner key) nor `section` (null). Always sent;
+   * unit, never `number` (an inner key) nor `section` (null); `label` is the
+   * task's, as it is called now. Always sent;
    * optional in the type, provisional like `section`.
    */
   ownMeasure?: boolean;

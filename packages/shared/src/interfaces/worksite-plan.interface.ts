@@ -55,6 +55,14 @@ export interface ITaskMeasureFigures {
   planned: number;
   done: number;
   unit: string;
+  /**
+   * `true`: the task's own quantity (docs/27), changed by `PATCH …/measure`;
+   * `false`: items of the schedule. A line with no `measure` (a box) may be
+   * given one by `POST …/measure`. Units mixed give no `measure` at all — never
+   * an own quantity, which has one unit. Always sent; optional in the type,
+   * provisional like `ITaskContractItem.ownMeasure`.
+   */
+  ownMeasure?: boolean;
 }
 
 /** The `params` of a `doneChanged` refusal: the latest event, who made it, and what it was. */

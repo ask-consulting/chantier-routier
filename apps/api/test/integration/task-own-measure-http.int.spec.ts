@@ -6,7 +6,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Permission, PLAN_EDIT_ERRORS, UserRole, type IContractItem, type ILinearView, type ITaskContractItem } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import {
@@ -151,6 +151,11 @@ describe('a task’s own quantity, through HTTP', () => {
   const call = (token: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) =>
     app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
   const measure = (token: string, taskId: string, payload: object, method: 'POST' | 'PATCH' = 'POST') => call(token, method, `/worksite-tasks/${taskId}/measure`, payload);
+  /** Sessions of this database waiting on a row lock right now. */
+  async function lockWaits(): Promise<number> {
+    const [row] = await h.base.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM pg_stat_activity WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`;
+    return row?.n ?? 0;
+  }
   const codes = (reply: { json: () => unknown }) => (reply.json() as Refusal).errors.map((error) => error.code);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
   const progressOf = async (taskId: string) => (await h.base.worksiteTask.findUniqueOrThrow({ where: { id: taskId } })).progress;
@@ -189,6 +194,51 @@ describe('a task’s own quantity, through HTTP', () => {
     await h.as(c.organizationId, () => new WorksitePlanRepository(h.prisma).deleteLine(c.tasks.plain.id));
     expect(await h.base.contractItem.count({ where: { worksiteId: c.first.id, origin: 'task', deletedAt: null } })).toBe(0);
     expect(await h.base.contractItem.count({ where: { worksiteId: c.first.id, origin: 'contract', deletedAt: null } })).toBe(1);
+  });
+
+  it('answers 404 to a quantity given while its line was being deleted, and writes nothing', async () => {
+    const c = await aCompany();
+    // The line deleted as `DELETE /worksite-tasks/:id` does: the worksite held, then the line gone.
+    let release!: () => void;
+    let holding = false;
+    const deleting = h.base.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "public"."worksites" WHERE "id" = ${c.first.id}::uuid FOR NO KEY UPDATE`;
+        await tx.worksiteTask.deleteMany({ where: { id: c.tasks.plain.id } });
+        holding = true;
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+      { timeout: 20_000 },
+    );
+    await vi.waitFor(() => expect(holding).toBe(true));
+    const given = measure(c.planner, c.tasks.plain.id, { unit: 'u', plannedQuantity: 2 });
+    await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
+    release();
+    await deleting;
+    expect((await given).statusCode).toBe(404);
+    expect(await h.base.contractItem.count({ where: { worksiteId: c.first.id, origin: 'task' } })).toBe(0);
+  });
+
+  it('names the share by its task as it is called now, and says it on the planning’s line', async () => {
+    const c = await aCompany();
+    const own = (await measure(c.planner, c.tasks.plain.id, { unit: 'ml', plannedQuantity: 120 })).json() as ITaskContractItem;
+    await h.base.worksiteTask.update({ where: { id: c.tasks.plain.id }, data: { label: 'Clôture grillagée' } });
+    const shares = (await call(c.scheduler, 'GET', `/worksite-tasks/${c.tasks.plain.id}/contract-items`)).json() as ITaskContractItem[];
+    expect(shares.map((share) => [share.id, share.label])).toEqual([[own.id, 'Clôture grillagée']]);
+    // Whoever plans without reading the schedule sees it on the line.
+    const lines = (await h.as(c.organizationId, () => new WorksitePlanRepository(h.prisma).findTree(c.first.id))).flatMap((line) => [line, ...line.children]);
+    const measures = Object.fromEntries(lines.map((line) => [line.id, line.measure]));
+    expect(measures[c.tasks.plain.id]).toEqual({ planned: 120, done: 0, unit: 'ml', ownMeasure: true });
+    expect(measures[c.tasks.linked.id]).toEqual({ planned: 1000, done: 0, unit: 'm3', ownMeasure: false });
+    expect(measures[c.tasks.done.id]).toBeNull();
+  });
+
+  it('answers 400 to null in a change, never as if it were left out', async () => {
+    const c = await aCompany();
+    expect((await measure(c.planner, c.tasks.plain.id, { unit: 'u', plannedQuantity: 2 })).statusCode).toBe(201);
+    for (const sent of [{ plannedQuantity: null }, { unit: null }, { unit: '' }]) {
+      expect((await measure(c.planner, c.tasks.plain.id, sent, 'PATCH')).statusCode).toBe(400);
+    }
   });
 
   it('refuses it on a task measured otherwise — each cause its own code — and writes nothing', async () => {
