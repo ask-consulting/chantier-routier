@@ -45,15 +45,22 @@ Un dépôt, puis quatre écrans, sur le web. **Rien n'est créé tant que la per
 
 - **Ce qu'on dépose** : un ou plusieurs PDF (le DAO entier, ou ses pièces : avis, règlement, CCAP, CCTP, bordereau), et facultativement l'Excel du bordereau. Un PDF scanné est accepté.
 - **Où il va** : dans le stockage des fichiers existant, isolé par entreprise, rattaché à un **brouillon d'initialisation** (`dao_imports`), pas encore à un chantier. Le brouillon garde les fichiers, ce que l'IA a proposé, qui a validé quoi et quand.
-- **La lecture** : un module de l'API envoie le PDF au fournisseur d'IA, côté serveur uniquement, et reçoit une réponse **structurée, validée contre un schéma** avant d'être proposée :
+- **La lecture est asynchrone** : le dépôt rend tout de suite le brouillon, à l'état `reading` ; il passe ensuite à `ready` ou `failed` (avec un motif). L'écran interroge le brouillon jusqu'au résultat. Une **liste des brouillons** de l'entreprise permet de reprendre une initialisation laissée en cours.
+- **Qui voit un brouillon**, tant qu'il n'est rattaché à aucun chantier : son auteur, et les personnes qui ont `contract:manage` sur **tous** les chantiers (**provisoire**). Une fois le chantier créé, le brouillon suit les droits du chantier.
+- **La lecture** : un module de l'API envoie le DAO au fournisseur d'IA, côté serveur uniquement, et reçoit une réponse **structurée, validée contre un schéma** avant d'être proposée :
   - la fiche du marché (écran 1) ;
   - la liste des lots, et pour le lot choisi : chapitres, articles (numéro, désignation, unité, quantité, prix unitaire), totaux imprimés (écran 2) ;
   - la structure de chaussée, les dosages et le matériel exigé, tirés du CCTP (écran 4) ;
-  - **pour chaque valeur, la page du PDF d'où elle vient**, affichée à côté pour que la personne vérifie.
+  - **pour chaque valeur, sa source** `{ fileId, page }` (le fichier déposé et sa page, à partir de 1), affichée à côté pour que la personne vérifie.
 - **Le lot** : si le DAO en a plusieurs, la personne choisit le sien avant la lecture détaillée.
 - **Quand l'Excel est fourni**, il fait foi pour le bordereau : l'IA ne lit le PDF que pour la fiche du marché et le CCTP, et l'écran 2 signale les écarts entre les deux.
-- **Le modèle** : Claude Opus 5.5 (`claude-opus-5-5`), décision provisoire du tech lead. Un PDF jusqu'à 600 pages et 32 Mo par requête ; au-delà, le dépôt est refusé avec ce motif, et la personne dépose les pièces une à une.
-- **Le coût** est suivi par entreprise (docs/05, LIA). Ordre de grandeur à mesurer sur les DAO réels avant d'ouvrir à tous.
+- **Lire le moins possible, avec le modèle le moins cher qui suffit** (décision provisoire du tech lead, à confirmer par le jeu d'essai) :
+  1. **l'Excel, quand il est fourni, est importé sans IA** ; l'IA ne lit alors que les pages du CCAP et du CCTP ;
+  2. sinon, **le texte du PDF est extrait sur le serveur, sans IA**, pour repérer les pages du bordereau, du CCAP et du CCTP ; seules ces pages partent au fournisseur ;
+  3. ces pages sont lues par **Claude Sonnet 5.5** (`claude-sonnet-5-5`) ; si le total recalculé du bordereau diffère du total imprimé, le bordereau est relu par **Claude Opus 5.5** (`claude-opus-5-5`) ;
+  4. **un PDF scanné** (sans texte extractible) est lu en entier.
+  Les instructions fixes (comment se lit un DAO tunisien, le vocabulaire français et arabe, les règles de lecture, des exemples rendus anonymes) sont **versionnées dans le dépôt** et envoyées avec le cache de prompt. Un PDF jusqu'à 600 pages et 32 Mo par requête ; au-delà, le dépôt est refusé avec ce motif, et la personne dépose les pièces une à une.
+- **Le coût** est suivi par entreprise (docs/05, LIA). Ordre de grandeur attendu : quelques dixièmes de dollar par DAO, à mesurer sur les DAO réels avant d'ouvrir à tous.
 - **L'activation** se fait par entreprise, dans Paramètres › Entreprise (question 12 de docs/02). Sans IA activée, le parcours commence directement à l'écran 1, avec l'import Excel.
 - **Ce qui part chez le fournisseur** : le DAO seul. C'est un document public (publié par le maître d'ouvrage). Jamais la paie, les marges ni les prix de l'entreprise.
 
@@ -65,7 +72,7 @@ Pré-remplie par la lecture du DAO, sinon saisie. Les champs du chantier, plus c
 |---|---|---|
 | Maître d'ouvrage | une commune (le client) | existe : `client_id` |
 | Numéro de l'appel d'offres, intitulé, lot | « AO 03/2027 – lot 2 » | l'en-tête des documents |
-| Montant du marché HT et taux de TVA | 709 890,000 DT HT, 19 % | contrôle du total importé (écran 2) |
+| Montant du marché HT et taux de TVA | 700 000,000 DT HT, 19 % | contrôle du total importé (écran 2) |
 | Délai d'exécution, en jours | 120 | la date de fin contractuelle (L3b) |
 | Date de l'ordre de service de commencer | 2027-02-01 | point de départ du délai ; vide tant qu'il n'est pas donné |
 | Retenue de garantie, caution définitive | 5 %, 3 % | les situations de travaux (L8) |
@@ -74,7 +81,8 @@ Pré-remplie par la lecture du DAO, sinon saisie. Les champs du chantier, plus c
 
 - **Une table à part**, `worksite_contracts` (une ligne par chantier au plus), plutôt que des colonnes de plus sur `worksites` : ces champs n'ont de sens que pour un chantier issu d'un marché. Tous facultatifs sauf l'intitulé.
 - **Les taux** en millièmes entiers (`retention_permille = 50`), la pénalité en fraction (`penalty_per_day_divisor = 2000`), pour rester dans la règle des entiers (docs/02, règle 5, et docs/10).
-- **Droit** : `worksite:manage` pour créer le chantier, `contract:manage` pour la fiche du marché et le bordereau. **Aucun de ces champs n'est lu sans `budget:read`** : ce sont des montants.
+- **Droit** : `worksite:manage` pour créer le chantier, `contract:manage` pour modifier la fiche du marché et le bordereau.
+- **Deux lectures, comme le bordereau (docs/20)** : les faits (numéro, intitulé, délai, date de l'ordre de service, taux, délai de garantie) sous `contract:read` ; **les montants** (montant HT, caution, pénalités en dinars) dans une lecture à part, sous `budget:read`. Pas une seule fiche masquée selon le rôle.
 
 ### 2. Le bordereau
 
@@ -89,6 +97,7 @@ Les articles lus dans le PDF, ou l'import Excel existant, élargi. Dans les deux
   - un numéro d'article en double ;
   - une unité inconnue (l'unité est gardée telle qu'écrite, comme aujourd'hui) ;
   - **le total recalculé** (Σ quantité × prix unitaire, puis TVA et TTC) qui diffère du total imprimé dans la feuille ou du montant saisi à l'écran 1 : les deux montants sont affichés côte à côte.
+- **La règle de calcul des totaux** est une fonction pure de shared, la même pour l'API, le web et le contrôle de ce que lit l'IA : chaque montant de ligne arrondi au millime, le HT en est la somme, la TVA est calculée **sur le HT total** et arrondie au millime le plus proche (moitié vers le haut), le TTC est HT + TVA (**provisoire**, à vérifier sur les DAO réels).
 - **Pas de quantités par voie** dans cette première livraison : seule la colonne choisie est importée. Les colonnes par voie sont l'objet de la deuxième livraison.
 
 ### 3. Le planning proposé
@@ -99,6 +108,8 @@ Les articles lus dans le PDF, ou l'import Excel existant, élargi. Dans les deux
 - **L'ordre et les dépendances viennent d'un modèle de la bibliothèque de plans**, choisi à l'écran (« Voirie – chaussée neuve » par exemple). Un article est rapproché d'une étape du modèle par des mots de sa désignation (« ouverture », « fondation », « base », « imprégnation », « tricouche », « enrobé », « bordure », « caniveau »…). Un article qui ne ressemble à aucune étape va en fin de phase, sans dépendance, et l'écran le signale.
 - **La durée** : quantité ÷ cadence quand le modèle en donne une pour cette étape, sinon la part prévue par le modèle (docs/16). La date de départ est celle de l'ordre de service, ou à défaut le début prévu du chantier.
 - **Les cadences par défaut sont vides (provisoire).** Le PO ne les a pas encore données ; on n'en invente pas. Une cadence se saisit sur la tâche, ou dans le modèle de l'entreprise.
+- **Sans modèle choisi**, le regroupement se fait sans la bibliothèque : un chapitre donne une phase ; sans chapitre, une phase par famille reconnue aux mots de la désignation (chaussée, trottoirs, assainissement, signalisation), et « Travaux » pour le reste. Pas de dates tant qu'il n'y a ni cadence ni date de départ. C'est **la première livraison** : elle marche sur tout bordereau déjà importé, sans IA ni fiche du marché.
+- **La proposition est calculée par l'API sans rien écrire**, gardée par le web pendant que la personne la modifie, puis **renvoyée entière** avec la **version du bordereau** sur laquelle elle a été calculée. L'API revalide tout ; si le bordereau a changé entre-temps, 409 et une nouvelle proposition.
 - **Validation** : une seule transaction crée les phases, les tâches et leurs liens. Refusée (409) si le chantier a déjà un planning : on ne fusionne pas deux plannings.
 
 ### 4. Les besoins proposés
@@ -132,15 +143,15 @@ Cet écran peut être passé : on y revient depuis le chantier.
 
 ## Découpage proposé
 
-Chaque PR sous 400 lignes hors tests, une migration ouverte à la fois.
+Chaque PR sous 400 lignes hors tests, une migration ouverte à la fois. **On commence par le planning proposé** (décision du PO, 2026-12-08) : il sert dès aujourd'hui, sur tout bordereau importé.
 
-1. **shared** : le contrat de `worksite_contracts`, des chapitres, de l'aperçu élargi (feuille, colonne de quantité, alertes, totaux) et du brouillon d'initialisation (`dao_imports`, avec le schéma de ce que l'IA propose).
-2. **API A** : migration `worksite_contracts` + `contract_sections`, routes de la fiche du marché.
-3. **API B** : l'aperçu et l'import Excel élargis (feuille, colonne, chapitres, alertes, totaux). Ils servent aussi de contrôle à ce que l'IA propose.
-4. **API C, le socle IA** : le module qui appelle le fournisseur, la validation contre le schéma, le brouillon `dao_imports`, le coût par entreprise, l'activation. Note de conception propre avant le code, et **jeu d'essai de vrais DAO** (rendus anonymes, hors du dépôt public) pour mesurer la fiabilité.
-5. **Web A** : le dépôt (écran 0) et la fiche du marché (écran 1), avec la page source de chaque valeur.
-6. **Web B** : l'aperçu élargi (écran 2).
-7. **API D + web C** : le planning proposé (écran 3), puis les besoins (écran 4).
+1. **shared + API, le planning proposé** (écran 3, sans modèle) : le contrat de la proposition, la proposition calculée sans rien écrire, puis sa validation en une transaction. Pas de migration.
+2. **Web A** : l'écran 3, depuis le bordereau d'un chantier sans planning.
+3. **shared + API B** : l'aperçu et l'import Excel élargis (feuille, colonne, chapitres, alertes, totaux, règle de calcul dans shared), avec la migration `contract_sections`. Ils servent aussi de contrôle à ce que l'IA propose. Le planning proposé reprend alors les chapitres.
+4. **Web B** : l'aperçu élargi (écran 2).
+5. **API A** : migration `worksite_contracts`, routes de la fiche du marché (deux lectures) ; **web C** : écran 1.
+6. **API C, le socle IA** : le module qui appelle le fournisseur, la validation contre le schéma, le brouillon `dao_imports` asynchrone, le coût par entreprise, l'activation. Note de conception propre avant le code, et **jeu d'essai de vrais DAO** (rendus anonymes, hors du dépôt public) pour mesurer la fiabilité. **Web D** : écran 0.
+7. **API D + web E** : le rapprochement avec un modèle de la bibliothèque (ordre, dépendances, cadences), puis les besoins (écran 4).
 8. **Plus tard** : les rendements réels par équipe, une fois qu'un chantier aura tourné quelques semaines.
 
 Le mobile n'est pas concerné : il lit le chantier, les tâches et les quantités comme aujourd'hui.
