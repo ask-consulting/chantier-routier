@@ -29,7 +29,8 @@ export async function fetchOrders(worksiteId: string): Promise<ReceivableOrder[]
       labels: line.labels,
       label: line.label,
       unit: line.unit,
-      receipt: line.receipt,
+      // Field by field: should the API add to it — an amount, say — none of it is kept on the phone.
+      receipt: { ordered: line.receipt.ordered, delivered: line.receipt.delivered, remaining: line.receipt.remaining, status: line.receipt.status },
     })),
   }));
 }
