@@ -92,7 +92,7 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
               {(group.section !== null || groups.length > 1) && <ChapterHeading section={group.section} first={index === 0} />}
               <View style={styles.row}>
                 {group.items.map((one) => (
-                  <Chip key={one.id} on={one.id === item?.id} label={`${one.number} · ${one.label}`} onPress={() => setChosen(one.id)} />
+                  <Chip key={one.id} on={one.id === item?.id} label={one.ownMeasure ? t('quantities.ownMeasure') : `${one.number} · ${one.label}`} onPress={() => setChosen(one.id)} />
                 ))}
               </View>
             </View>
@@ -173,6 +173,7 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
         taskLabel,
         shareId: item.id,
         itemNumber: item.number,
+        ...(item.ownMeasure ? { ownMeasure: true as const } : {}),
         unit: item.unit,
         doneOn,
         quantity,
@@ -246,7 +247,7 @@ function Waiting({ taskId }: { taskId: string }) {
       {here.map((entry) => (
         <View key={entry.key} style={{ gap: 4 }}>
           <AppText>
-            {`${entry.itemNumber} · ${leftToRight(`${formatQuantity(entry.quantity)} ${entry.unit}`)}`}
+            {`${entry.ownMeasure ? t('quantities.ownMeasure') : entry.itemNumber} · ${leftToRight(`${formatQuantity(entry.quantity)} ${entry.unit}`)}`}
             {entry.pkStartM !== null && entry.pkEndM !== null ? ` · ${formatPk(entry.pkStartM)} → ${formatPk(entry.pkEndM)}` : ''}
           </AppText>
           <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>
@@ -276,7 +277,10 @@ function Today({ worksiteId, taskId, items }: { worksiteId: string; taskId: stri
   if (entries.length === 0) {
     return null;
   }
-  const numberOf = (entry: IQuantityEntry) => items.find((item) => item.id === entry.taskContractItemId)?.number ?? '';
+  const numberOf = (entry: IQuantityEntry) => {
+    const item = items.find((one) => one.id === entry.taskContractItemId);
+    return item?.ownMeasure ? t('quantities.ownMeasure') : (item?.number ?? '');
+  };
   const unitOf = (entry: IQuantityEntry) => items.find((item) => item.id === entry.taskContractItemId)?.unit ?? '';
   return (
     <Card style={styles.card}>
