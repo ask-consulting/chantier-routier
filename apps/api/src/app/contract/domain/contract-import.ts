@@ -122,8 +122,11 @@ export function planContractImport(
       continue;
     }
     // « Total HT », « TVA », « TTC », a subtotal: never a heading nor a line; the grand totals read, with prices only.
-    const total = totalOf(row, cellOf);
+    const total = totalOf(row, cellOf, amountColumn);
     if (total) {
+      if (total.said) {
+        warnings.push({ row: row.row, code: CONTRACT_IMPORT_WARNINGS.totalRowSkipped });
+      }
       if (withPrices && total.kind !== null) {
         const value = printedAmountOf(row, amountColumn);
         if (value !== null) {
@@ -254,27 +257,52 @@ type TotalKind = keyof IContractTotals | null;
 const AMOUNT_HEADERS = /^(montants?( ht| total)?|prix total( ht)?|total( ht)?|(ال)?مبلغ.*)$/;
 
 /**
- * A row printing a total: its label (or number) cell starts « Total »,
- * « Sous-total », « Montant total », « TVA », « TTC », or the Arabic words for
- * them; nothing in the unit nor the quantity. Its kind: TTC, else VAT, else
- * the amount excluding tax — a subtotal (« Sous-total », a chapter's) is none.
+ * A row printing a total: nothing in the unit nor the quantity, and either its
+ * words start with a total's (« Total », « Montant », « TVA », « TTC », the
+ * Arabic ones), or it has a number in the amount column — « Travaux soumis à
+ * TVA » alone is a chapter's title, not a total. Then:
+ *   - a grand total is read: TTC, VAT, or the amount excluding tax (« Total
+ *     HT », « Total général », « Montant HT ») — `kind`;
+ *   - a chapter's subtotal (« Sous-total », « Total du chapitre », « Total A »)
+ *     is skipped, nothing said;
+ *   - any other row starting « Total » is skipped too, but said (`said`):
+ *     it may be an item without its unit nor its quantity.
  */
-function totalOf(row: ImportRow, cellOf: (column: ContractImportColumn) => ImportCell | undefined): { kind: TotalKind } | null {
+function totalOf(
+  row: ImportRow,
+  cellOf: (column: ContractImportColumn) => ImportCell | undefined,
+  amountColumn: number | undefined,
+): { kind: TotalKind; said: boolean } | null {
   const filled = (column: ContractImportColumn) => Boolean(cellOf(column)?.text.trim());
   if (filled('unit') || filled('contractQuantity')) {
     return null;
   }
-  const words = plainHeader(`${cellOf('number')?.text ?? ''} ${cellOf('label')?.text ?? ''}`);
-  if (/^(sous total|s total|total (du |de la |des )?(chapitre|chap|partiel)|المجموع الجزئي)/.test(words)) {
-    return { kind: null };
-  }
-  const total = /^(total|montant total|المجموع|الجملة|جملة)( |$)/.test(words);
-  const vat = /(^| )(tva|t v a)( |$)|الأداء على القيمة المضافة|الاداء على القيمة المضافة/.test(words);
-  const inclTax = /(^| )(ttc|t t c|toutes taxes)( |$)|باعتبار الأداء|باعتبار الاداء/.test(words) && !/دون اعتبار/.test(words);
-  if (!total && !vat && !inclTax) {
+  // The label's words; the number column's when the label is empty — « Total HT » written there.
+  const words = plainHeader(cellOf('label')?.text ?? '') || plainHeader(cellOf('number')?.text ?? '');
+  const starts = /^(total|montant|tva|t v a|ttc|t t c|المجموع|الجملة|جملة|الأداء|الاداء)( |$)/.test(words);
+  const amount = amountColumn === undefined ? undefined : row.cells[amountColumn];
+  const priced = Boolean(amount && amount.kind !== 'error' && amount.text.trim() !== '' && (amount.kind === 'number' || parseTypedNumber(amount.text) !== null));
+  if (!words || (!starts && !priced)) {
     return null;
   }
-  return { kind: inclTax ? 'inclTax' : vat && !/(^| )(ht|h t|hors tva)( |$)/.test(words) ? 'vat' : 'exclTax' };
+  if (/^(sous total|s total|total (du |de la |des )?(chapitre|chap|partiel|lot)|المجموع الجزئي)( |$)/.test(words)) {
+    return { kind: null, said: false };
+  }
+  if (/(^| )(ttc|t t c|toutes taxes( comprises)?)( |$)|باعتبار الأداء|باعتبار الاداء/.test(words) && !/دون اعتبار/.test(words)) {
+    return { kind: 'inclTax', said: false };
+  }
+  if (/(^| )(tva|t v a)( |$)|الأداء على القيمة المضافة|الاداء على القيمة المضافة/.test(words) && !/(^| )(ht|h t|hors tva)( |$)/.test(words)) {
+    return { kind: 'vat', said: false };
+  }
+  if (/^(total (general )?(ht|h t|hors taxes?|hors tva)|total general|montant (total )?(ht|h t|hors taxes?)|montant total|المجموع دون اعتبار|المجموع العام)( |$)/.test(words)) {
+    return { kind: 'exclTax', said: false };
+  }
+  // « Total A », « Total 3.2 », « Total II »: a chapter's, by its number.
+  if (/^total ([a-z]{1,3}|[ivxlc]{1,6}|\d{1,3}( \d{1,3})*)$/.test(words)) {
+    return { kind: null, said: false };
+  }
+  // Any other « Total … »: skipped, and said. Anything else is read as before — a title, or an item.
+  return /^(total|المجموع|الجملة|جملة)( |$)/.test(words) ? { kind: null, said: true } : null;
 }
 
 /** A printed total, in millimes: in the amount column, else the row's rightmost number; null when none reads. */

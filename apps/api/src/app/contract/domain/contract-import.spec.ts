@@ -568,6 +568,66 @@ describe('planWorkbookImport — the printed totals and the totals worked out (d
     expect(read.warnings!.filter(({ row }) => row !== null)).toEqual([]);
   });
 
+  it('reads a title naming the VAT as a chapter, not a total: its items stand under it', () => {
+    const read = planWorkbookImport(
+      [sheet(rows([...HEADER, 'Montant'], ['A', 'Travaux exonérés'], ['A.1', 'a', 'u', 1, 10, 10], ['B', 'Travaux soumis à TVA'], ['B.1', 'b', 'u', 1, 10, 10], ['', 'Total HT', '', '', '', 20]))],
+      {},
+      new Set(),
+      true,
+      new Map(),
+      MARKET,
+    );
+    expect(read.lines.map(({ number, sectionKey }) => [number, sectionKey])).toEqual([
+      ['A.1', 'A'],
+      ['B.1', 'B'],
+    ]);
+    expect(read.printedTotals).toEqual({ exclTax: 20_000, vat: null, inclTax: null });
+  });
+
+  it('takes a row with an amount in the amount column for a total, whatever its first word', () => {
+    const read = planWorkbookImport(
+      [sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['', 'Soit TVA 19 %', '', '', '', 3.8]))],
+      {},
+      new Set(),
+      true,
+      new Map(),
+      MARKET,
+    );
+    expect(read.printedTotals).toEqual({ exclTax: null, vat: 3_800, inclTax: null });
+    expect(read.sections).toEqual([]);
+  });
+
+  it('takes no « Total A » for the amount excluding tax: with no grand total after it, no gap is said', () => {
+    const read = planWorkbookImport(
+      [sheet(rows([...HEADER, 'Montant'], ['A', 'Terrassements'], ['A.1', 'a', 'u', 2, 10, 20], ['', 'Total A', '', '', '', 15], ['', 'Total 3.2', '', '', '', 15], ['', 'Total II', '', '', '', 15]))],
+      {},
+      new Set(),
+      true,
+      new Map(),
+      { vatPermille: 190, amountExclTax: null },
+    );
+    expect(read.printedTotals).toBeNull();
+    expect(read.warnings).toEqual([]);
+    // « Total général », « Montant HT »: grand totals.
+    for (const label of ['Total général', 'Montant HT', 'Total hors taxes']) {
+      const grand = planWorkbookImport([sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['', label, '', '', '', 20]))], {}, new Set(), true);
+      expect(grand.printedTotals, label).toEqual({ exclTax: 20_000, vat: null, inclTax: null });
+    }
+  });
+
+  it('says a row starting « Total » it skips that is no total it knows — it may be an item short of its unit and quantity', () => {
+    const read = planWorkbookImport(
+      [sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['2', 'Total des bordures à reprendre', '', '', ''], ['', 'Montant des travaux'], ['3', 'b', 'u', 1, 10, 10]))],
+      {},
+      new Set(),
+      false,
+    );
+    expect(read.warnings).toEqual([{ row: 3, code: 'contractImport.warnings.totalRowSkipped' }]);
+    expect(read.lines.map(({ number }) => number)).toEqual(['1', '3']);
+    // « Montant des travaux » is not skipped: read as before, a title.
+    expect(read.sections!.map(({ label }) => label)).toEqual(['Montant des travaux']);
+  });
+
   it('works out no total from a file without prices, and says null when the sheet prints none', () => {
     const read = planWorkbookImport([sheet(rows(['N°', 'Désignation', 'Unité', 'Quantité'], ['1', 'a', 'u', 2]))], {}, new Set(), true, new Map(), MARKET);
     expect(read).not.toHaveProperty('totals');
