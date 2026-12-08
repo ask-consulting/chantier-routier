@@ -5,6 +5,7 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import {
   cleanImportedText,
   CONTRACT_IMPORT_LIMITS,
+  daoProposalWithoutAmounts,
   DAO_IMPORT_LIMITS,
   grantAllowsCompanyWide,
   IAccessGrant,
@@ -20,7 +21,8 @@ import { StorageQuotaExceededException, StorageUnavailableException } from '../.
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
-import { DaoUploadGate } from './dao-upload.gate';
+import { isWorkbookArchive } from '../domain/xlsx-archive';
+import { DaoUploadGate, type UploadLine } from './dao-upload.gate';
 
 export interface DaoCaller {
   id: string;
@@ -35,10 +37,11 @@ export interface ArrivingFile {
 }
 
 export class UploadDaoImportCommand {
-  /** `files`: read one at a time, so that a single file at most is in memory. */
+  /** `files`: read one at a time, so that a single file at most is in memory. `line`: how its request is watched. */
   constructor(
     readonly caller: DaoCaller,
     readonly files: AsyncIterable<ArrivingFile>,
+    readonly line: UploadLine = { stop: () => undefined, received: () => 0 },
   ) {}
 }
 
@@ -63,22 +66,16 @@ function shownName(name: string): string {
   return text || 'fichier';
 }
 
-/** A PDF by its first bytes; an .xlsx by its zip and its name, as the import reads it. Nothing else. */
+/** A PDF by its first bytes; an .xlsx by its name and its zip's index, which lists a workbook's parts. Nothing else. */
 function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string; maxBytes: number } {
   const type = sniffFileType(file.bytes, file.name);
   if (type === 'application/pdf') {
     return { kind: 'pdf', contentType: type, maxBytes: DAO_IMPORT_LIMITS.pdfBytes };
   }
-  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && isWorkbookArchive(file.bytes)) {
     return { kind: 'xlsx', contentType: type, maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
   }
   throw new DaoImportFileException('fileType');
-}
-
-/** What `budget:read` hides: the amounts, absent — never a zero. */
-function withoutAmounts(proposal: IDaoProposal): IDaoProposal {
-  const { amountExclTax: _amount, printedTotals: _totals, ...rest } = proposal;
-  return { ...rest, items: rest.items.map(({ unitPrice: _price, ...item }) => item) };
 }
 
 function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary {
@@ -102,7 +99,7 @@ function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
   const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
   return {
     ...summary,
-    proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? withoutAmounts(proposal) : proposal,
+    proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? daoProposalWithoutAmounts(proposal) : proposal,
   };
 }
 
@@ -125,7 +122,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
   }
 
-  async execute({ caller, files }: UploadDaoImportCommand): Promise<IDaoImport> {
+  async execute({ caller, files, line }: UploadDaoImportCommand): Promise<IDaoImport> {
     if (!(grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(caller.grant, Permission.WORKSITE_MANAGE))) {
       throw new DaoImportForbiddenException();
     }
@@ -133,10 +130,11 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       throw new StorageUnavailableException();
     }
     // Past the rights, before a byte of the body is read.
-    return this.gate.alone(caller.organizationId, () => this.keep(caller, files));
+    return this.gate.alone(caller.organizationId, (cut) => this.keep(caller, files, cut), line);
   }
 
-  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>): Promise<IDaoImport> {
+  /** `cut`: the upload was cut, its place given back — nothing more is kept, no draft made. */
+  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, cut: AbortSignal): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
     try {
@@ -155,14 +153,17 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         if (used + total > this.quotaBytes) {
           throw new StorageQuotaExceededException();
         }
+        cut.throwIfAborted();
         const fileId = randomUUID();
         const storageKey = `${caller.organizationId}/${id}/${fileId}`;
         await this.blobs.put(storageKey, file.bytes, contentType);
         kept.push({ id: fileId, storageKey, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null });
       }
-      if (kept.length === 0) {
+      // A PDF at least: the market sheet is read there. The .xlsx comes with one, never alone.
+      if (!kept.some(({ kind }) => kind === 'pdf')) {
         throw new DaoImportFileException('noFile');
       }
+      cut.throwIfAborted();
       const record = await this.drafts.create(
         { id, organizationId: caller.organizationId, createdById: caller.id, createdByName: await this.drafts.authorName(caller.id) },
         kept,

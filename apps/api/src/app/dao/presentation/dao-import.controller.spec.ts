@@ -93,8 +93,8 @@ describe('the files of a tender, on a real multipart request', () => {
     expect(await send(files)).toMatchObject({ problem: 'tooManyFiles' });
   });
 
-  it('refuses a field sent along, and a request that is not multipart', async () => {
-    expect(await send([{ field: 'lot', value: '2' }, { file: 'a.pdf', bytes: pdf() }])).toMatchObject({ problem: 'noFile' });
+  it('refuses a field sent along as no file the draft takes, and a request that is not multipart as no file', async () => {
+    expect(await send([{ field: 'lot', value: '2' }, { file: 'a.pdf', bytes: pdf() }])).toMatchObject({ problem: 'fileType' });
     const response = await app.inject({ method: 'POST', url: '/upload', payload: { files: [] } });
     expect(response.json()).toMatchObject({ problem: 'noFile' });
   });

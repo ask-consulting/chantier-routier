@@ -167,10 +167,21 @@ Les dépôts de la fiche et du bordereau ouvrent aujourd'hui leur propre transac
 2. **API, le dépôt** : la migration (`dao_imports`, `dao_import_files`, `ai_usage_days`), `POST /dao-imports`, `GET /dao-imports`, `GET /dao-imports/:id`, les types vérifiés par le contenu et la visibilité. **Aucun appel à l'IA.**
 3. **API, la file et le chemin sans IA** : la boucle avec bail et reprise, l'Excel lu par le lecteur existant, `ready` ou `failed`, et « Relire ». L'IA est absente : `UnavailableDaoReader`.
 4. **API, les pages utiles** : l'extraction du texte, le repérage, le PDF réduit et la table des pages, et la détection d'un scan. Tout se teste avec des PDF fabriqués. **Aucun appel à l'IA.**
-5. **API, le lecteur IA** : `AnthropicDaoReader` derrière le port, les consignes v1, le schéma de sortie, la relecture par Opus, le plafond et le coût. Les tests passent par `FakeDaoReader`. Elle s'active quand la clé existe.
+5. **API, le lecteur IA** : `AnthropicDaoReader` derrière le port, les consignes v1, le schéma de sortie, la relecture par Opus, le plafond et le coût. Les tests passent par `FakeDaoReader`. Elle s'active quand la clé existe, et passe après la 6 (voir l'ordre revu).
 6. **API, la validation** : la transaction ci-dessus, le rattachement des fichiers et la règle `UNCLAIMED` étendue.
 
 **Web D** (le front) peut commencer l'écran 0 après la PR 2, et suivre l'état réel après la 3.
+
+### Ordre revu (PO, 2026-12-09) : d'abord sans IA
+
+Il n'y a **pas de clé API** pour l'instant : le PO teste avec son compte Claude, sans API.
+
+- **L'ordre devient 3, 4, 6, puis 5.** Un DAO en Excel va du dépôt à la validation **sans aucune clé**.
+- **La PR 3 est coupée en deux** :
+  - **3a**, l'envoi durci : au moins un PDF, l'Excel reconnu par l'index de son archive, un envoi à la fois par entreprise et deux en tout, la connexion coupée après 30 s sans octet reçu ou 15 min en tout (provisoire, `DAO_IMPORT_LIMITS` : une ADSL envoie à environ 1 Mbit/s), et les montants cachés par une liste de ce qui se montre (shared) ;
+  - **3b**, la file, l'Excel, « Relire », et la purge des clés `<organisation>/<brouillon>/` qu'aucune ligne ne désigne.
+- **Sur dev, `UnavailableDaoReader` reste actif** : un PDF sans Excel finit en `aiDisabled`, avec un texte clair à l'écran.
+- **Les consignes `dao-reading.v1.md`** se mettent au point en local, avec Claude Code sur le compte du PO, sur `var/dao` hors dépôt. Seuls des chiffres agrégés vont en PR. **Le serveur n'utilise jamais un compte d'abonnement** : il lui faudra une vraie clé, plus tard.
 
 ## Décisions provisoires (tech lead, 2026-12-08)
 

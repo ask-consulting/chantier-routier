@@ -14,6 +14,6 @@ import { DaoImportController } from './presentation/dao-import.controller';
 @Module({
   imports: [CqrsModule],
   controllers: [DaoImportController],
-  providers: [UploadDaoImportHandler, ListDaoImportsHandler, GetDaoImportHandler, DaoUploadGate, { provide: DAO_IMPORT_PORT, useClass: DaoImportRepository }],
+  providers: [UploadDaoImportHandler, ListDaoImportsHandler, GetDaoImportHandler, { provide: DaoUploadGate, useFactory: () => new DaoUploadGate() }, { provide: DAO_IMPORT_PORT, useClass: DaoImportRepository }],
 })
 export class DaoModule {}
