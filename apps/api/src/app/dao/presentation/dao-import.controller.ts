@@ -85,7 +85,12 @@ export class DaoImportController {
     @CurrentUser('grant') grant: IAccessGrant,
     @Req() request: DaoMultipartRequest,
   ): Promise<IDaoImport> {
-    return this.commandBus.execute(new UploadDaoImportCommand(callerOf(id, organizationId, grant), arrivingFiles(request), () => request.raw.destroy()));
+    return this.commandBus.execute(new UploadDaoImportCommand(callerOf(id, organizationId, grant), arrivingFiles(request), {
+        stop: () => request.raw.destroy(),
+        // The socket's count, never a listener on the body: its bytes are the multipart reader's.
+        received: () => request.raw.socket?.bytesRead ?? 0,
+      }),
+    );
   }
 
   @Get()

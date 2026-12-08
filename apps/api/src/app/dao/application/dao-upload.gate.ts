@@ -1,15 +1,14 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { DAO_IMPORT_ERRORS } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DAO_IMPORT_LIMITS } from '@chantia/shared';
 
 /** Uploads under way in the process, every company together: each holds a PDF of up to 22 MiB in memory. */
 export const DAO_UPLOADS_AT_ONCE = 2;
 
-/**
- * The longest an upload may last, 60 MiB at about 4 Mbit/s (provisional):
- * past it, its connection is cut. Fastify sets no time of its own, so a body
- * sent drop by drop would hold the company's place for as long as it lives.
- */
-export const DAO_UPLOAD_MAX_MS = 120_000;
+/** How an upload is watched: cut, and its bytes received so far. */
+export interface UploadLine {
+  stop: () => void;
+  received: () => number;
+}
 
 /**
  * One upload at a time per company (its quota never counted twice), two in the
@@ -20,14 +19,17 @@ export const DAO_UPLOAD_MAX_MS = 120_000;
 export class DaoUploadGate {
   private readonly uploading = new Set<string>();
 
-  constructor(private readonly maxMs: number = DAO_UPLOAD_MAX_MS) {}
+  constructor(
+    private readonly limits: { idleMs: number; maxMs: number } = { idleMs: DAO_IMPORT_LIMITS.uploadIdleMs, maxMs: DAO_IMPORT_LIMITS.uploadMaxMs },
+  ) {}
 
   /**
-   * `stop` cuts the upload's connection once past its time: its files then
-   * fail, and what was kept goes. The place is given back then, even should
-   * the work never end.
+   * Fastify sets no time of its own: an upload is cut — `line.stop` — when no
+   * byte came for `idleMs`, a body sent drop by drop, or past `maxMs` in all.
+   * Its files then fail, and what was kept goes. The place is given back
+   * then, even should the work never end: `cut` tells it to keep nothing more.
    */
-  async alone<T>(organizationId: string, work: () => Promise<T>, stop: () => void): Promise<T> {
+  async alone<T>(organizationId: string, work: (cut: AbortSignal) => Promise<T>, line: UploadLine): Promise<T> {
     if (this.uploading.has(organizationId) || this.uploading.size >= DAO_UPLOADS_AT_ONCE) {
       const message = 'A tender file is being sent: try again in a moment';
       throw new HttpException(
@@ -37,16 +39,24 @@ export class DaoUploadGate {
     }
     this.uploading.add(organizationId);
     let timer: NodeJS.Timeout | undefined;
+    const cut = new AbortController();
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        stop();
-        reject(new Error('The upload took longer than it may'));
-      }, this.maxMs);
+      const started = Date.now();
+      let [seen, seenAt] = [line.received(), started];
+      timer = setInterval(() => {
+        const [now, received] = [Date.now(), line.received()];
+        [seen, seenAt] = received > seen ? [received, now] : [seen, seenAt];
+        if (now - seenAt >= this.limits.idleMs || now - started >= this.limits.maxMs) {
+          cut.abort();
+          line.stop();
+          reject(new Error('The upload stalled or took longer than it may'));
+        }
+      }, Math.min(1_000, this.limits.idleMs / 3));
     });
     try {
-      return await Promise.race([work(), late]);
+      return await Promise.race([work(cut.signal), late]);
     } finally {
-      clearTimeout(timer);
+      clearInterval(timer);
       this.uploading.delete(organizationId);
     }
   }

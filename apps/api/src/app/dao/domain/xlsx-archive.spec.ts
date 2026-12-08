@@ -25,4 +25,10 @@ describe('a workbook told by its zip’s own index (docs/29)', () => {
     whole.writeUInt32LE(whole.length + 100, end + 16);
     expect(isWorkbookArchive(whole)).toBe(false);
   });
+
+  it('refuses an index that lists more entries than a workbook has', () => {
+    const whole = xlsx();
+    whole.writeUInt16LE(10_001, whole.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10);
+    expect(isWorkbookArchive(whole)).toBe(false);
+  });
 });

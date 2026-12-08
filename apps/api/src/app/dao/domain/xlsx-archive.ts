@@ -1,7 +1,7 @@
 /** The parts every workbook has: a zip without them is not one, whatever its name. */
 const WORKBOOK_PARTS = ['[Content_Types].xml', 'xl/workbook.xml'];
 
-/** Entries a workbook may list: past that, not a schedule of prices. */
+/** Entries a workbook may list: past that, not a schedule of prices — refused. */
 const ENTRIES_MAX = 10_000;
 
 /**
@@ -21,9 +21,12 @@ export function isWorkbookArchive(bytes: Buffer): boolean {
     return false;
   }
   const count = bytes.readUInt16LE(end + 10);
+  if (count > ENTRIES_MAX) {
+    return false;
+  }
   let at = bytes.readUInt32LE(end + 16);
   const names = new Set<string>();
-  for (let index = 0; index < Math.min(count, ENTRIES_MAX); index += 1) {
+  for (let index = 0; index < count; index += 1) {
     if (at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) {
       return false;
     }

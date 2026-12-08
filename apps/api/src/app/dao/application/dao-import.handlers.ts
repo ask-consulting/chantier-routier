@@ -22,7 +22,7 @@ import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWorkbookArchive } from '../domain/xlsx-archive';
-import { DaoUploadGate } from './dao-upload.gate';
+import { DaoUploadGate, type UploadLine } from './dao-upload.gate';
 
 export interface DaoCaller {
   id: string;
@@ -37,11 +37,11 @@ export interface ArrivingFile {
 }
 
 export class UploadDaoImportCommand {
-  /** `files`: read one at a time, so that a single file at most is in memory. `stop`: cuts the request. */
+  /** `files`: read one at a time, so that a single file at most is in memory. `line`: how its request is watched. */
   constructor(
     readonly caller: DaoCaller,
     readonly files: AsyncIterable<ArrivingFile>,
-    readonly stop: () => void = () => undefined,
+    readonly line: UploadLine = { stop: () => undefined, received: () => 0 },
   ) {}
 }
 
@@ -122,7 +122,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     this.quotaBytes = config.getOrThrow<StorageConfig>('storage').quotaBytes;
   }
 
-  async execute({ caller, files, stop }: UploadDaoImportCommand): Promise<IDaoImport> {
+  async execute({ caller, files, line }: UploadDaoImportCommand): Promise<IDaoImport> {
     if (!(grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(caller.grant, Permission.WORKSITE_MANAGE))) {
       throw new DaoImportForbiddenException();
     }
@@ -130,10 +130,11 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       throw new StorageUnavailableException();
     }
     // Past the rights, before a byte of the body is read.
-    return this.gate.alone(caller.organizationId, () => this.keep(caller, files), stop);
+    return this.gate.alone(caller.organizationId, (cut) => this.keep(caller, files, cut), line);
   }
 
-  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>): Promise<IDaoImport> {
+  /** `cut`: the upload was cut, its place given back — nothing more is kept, no draft made. */
+  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, cut: AbortSignal): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
     try {
@@ -152,6 +153,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         if (used + total > this.quotaBytes) {
           throw new StorageQuotaExceededException();
         }
+        cut.throwIfAborted();
         const fileId = randomUUID();
         const storageKey = `${caller.organizationId}/${id}/${fileId}`;
         await this.blobs.put(storageKey, file.bytes, contentType);
@@ -161,6 +163,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       if (!kept.some(({ kind }) => kind === 'pdf')) {
         throw new DaoImportFileException('noFile');
       }
+      cut.throwIfAborted();
       const record = await this.drafts.create(
         { id, organizationId: caller.organizationId, createdById: caller.id, createdByName: await this.drafts.authorName(caller.id) },
         kept,

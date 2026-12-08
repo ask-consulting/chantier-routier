@@ -45,6 +45,10 @@ export const DAO_IMPORT_LIMITS = {
   lots: 50,
   /** Reads of one draft before it is `failed`. */
   attempts: 3,
+  /** An upload with no byte received for this long is cut: a body sent drop by drop. */
+  uploadIdleMs: 30_000,
+  /** The longest an upload may last: 60 MiB at about 0.5 Mbit/s, an ADSL's sending. */
+  uploadMaxMs: 15 * 60_000,
 } as const;
 
 /** 400 at the upload: `field` is `files`. */

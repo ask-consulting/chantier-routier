@@ -178,7 +178,7 @@ Il n'y a **pas de clé API** pour l'instant : le PO teste avec son compte Claude
 
 - **L'ordre devient 3, 4, 6, puis 5.** Un DAO en Excel va du dépôt à la validation **sans aucune clé**.
 - **La PR 3 est coupée en deux** :
-  - **3a**, l'envoi durci : au moins un PDF, l'Excel reconnu par l'index de son archive, un envoi à la fois par entreprise et deux en tout, une durée maximale de 120 s (provisoire) après laquelle la connexion est coupée, et les montants cachés par une liste de ce qui se montre (shared) ;
+  - **3a**, l'envoi durci : au moins un PDF, l'Excel reconnu par l'index de son archive, un envoi à la fois par entreprise et deux en tout, la connexion coupée après 30 s sans octet reçu ou 15 min en tout (provisoire, `DAO_IMPORT_LIMITS` : une ADSL envoie à environ 1 Mbit/s), et les montants cachés par une liste de ce qui se montre (shared) ;
   - **3b**, la file, l'Excel, « Relire », et la purge des clés `<organisation>/<brouillon>/` qu'aucune ligne ne désigne.
 - **Sur dev, `UnavailableDaoReader` reste actif** : un PDF sans Excel finit en `aiDisabled`, avec un texte clair à l'écran.
 - **Les consignes `dao-reading.v1.md`** se mettent au point en local, avec Claude Code sur le compte du PO, sur `var/dao` hors dépôt. Seuls des chiffres agrégés vont en PR. **Le serveur n'utilise jamais un compte d'abonnement** : il lui faudra une vraie clé, plus tard.
