@@ -27,12 +27,3 @@ export function currentPhaseIndex(worksite: Pick<IMyWorksite, 'phases'>): number
   return index === -1 ? Math.max(0, worksite.phases.length - 1) : index;
 }
 
-/**
- * « 08:05 », in the phone's time: when a copy kept on the phone was read.
- * Written by hand rather than with `Intl.DateTimeFormat`, the same in both
- * languages, Latin digits.
- */
-export function clockOf(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}

@@ -14,6 +14,8 @@ import { fetchMyAccess } from '@/features/session/use-permission';
 import MenuScreen from '@/app/(tabs)/menu';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { formatDay } from '@/features/journal/model/day';
+import { dayOf as siteDayOf } from '@/shared/lib/site-day';
 import { siteDay } from '../model/attendance';
 import { RollCallScreen } from '../ui/roll-call-screen';
 import { merged, nextDue, outcomeOf, retryDelay, fresh, isQueuedTap, type QueuedTap } from './queue';
@@ -313,6 +315,24 @@ describe('the roll call without network', () => {
     await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
     expect(pendingWrites()).toBe(0);
     expect((await readQueue(ME.id)).queue).toEqual([]);
+  });
+
+  it('says the day the list was read when it was not today', async () => {
+    const today = siteDay();
+    const yesterday = Date.now() - 86_400_000;
+    // Read just before midnight, shown after it: kept with yesterday's clock.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(yesterday);
+    await keepWorksites(ME.id, [WS1 as never]);
+    await keepDay(ME.id, dayOf(today, [entry(W1, 'Hedi Jaziri', { present: true, hours: 8 })]));
+    clock.mockRestore();
+    await keep(ME.id, 'access', { accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }] });
+    api.onGet(`${BASE}/me/access`).networkError();
+    api.onGet(`${BASE}/my-worksites`).networkError();
+    api.onGet(new RegExp('/attendance/')).networkError();
+    await open();
+
+    expect(await screen.findByText('1 / 1')).toBeTruthy();
+    expect(screen.getByText(new RegExp(`Liste lue le ${formatDay(siteDayOf(new Date(yesterday), 0), 'fr')} à \\d\\d:\\d\\d\\.`))).toBeTruthy();
   });
 
   it('shows the list last read when the API cannot be reached, and when it was read', async () => {

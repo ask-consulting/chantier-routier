@@ -610,6 +610,7 @@ export const fr = {
     failed: 'Les chantiers n’ont pas pu être lus.',
     retry: 'Réessayer',
     keptAt: 'Hors réseau : lu à {time}.',
+    keptOn: 'Hors réseau : lu le {day} à {time}.',
     open: 'Ouvrir {name}',
     phaseOf: 'Phase {current} sur {total} · {label}',
     noPlanning: 'Pas encore de planning',
@@ -692,6 +693,7 @@ export const fr = {
     presentUnder: 'présents',
     offline: 'Hors réseau.',
     keptAt: 'Liste lue à {time}.',
+    keptOn: 'Liste lue le {day} à {time}.',
     waiting: { one: '{count} pointage en attente d’envoi.', other: '{count} pointages en attente d’envoi.' },
     waitingOffline: {
       one: '{count} pointage en attente d’envoi : il partira au retour du réseau.',
@@ -753,6 +755,7 @@ export const fr = {
     loading: 'Lecture des commandes…',
     offline: 'Hors réseau, et les commandes de ce chantier n’ont pas encore été lues sur ce téléphone. Réessayez une fois en ligne.',
     keptAt: 'Hors réseau : commandes lues à {time}',
+    keptOn: 'Hors réseau : commandes lues le {day} à {time}',
     failed: 'Les commandes n’ont pas pu être lues.',
     retry: 'Réessayer',
     whichOrder: 'Quelle commande arrive ?',

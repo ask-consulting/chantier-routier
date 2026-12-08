@@ -6,11 +6,11 @@ import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
+import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { NetworkError } from '@/shared/api/http-client';
-import { clockOf } from '@/features/worksites/model/worksites';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -78,7 +78,7 @@ function WorksiteChoice({ worksite, on, onPress }: { worksite: IMyWorksite; on: 
 }
 
 function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const receives = usePermission(Permission.DELIVERY_RECORD, worksiteId);
   const reads = usePermission(Permission.PURCHASE_READ, worksiteId);
   const orders = useReceivableOrders(accountId, worksiteId, receives && reads);
@@ -104,7 +104,7 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
   const order = list.find((candidate) => candidate.id === orderId) ?? list[0] ?? null;
   return (
     <>
-      {orders.data.keptAt !== null && <Notice>{t('deliveries.keptAt', { time: clockOf(orders.data.keptAt) })}</Notice>}
+      {orders.data.keptAt !== null && <Notice>{keptSaid(t, 'deliveries', orders.data.keptAt, locale)}</Notice>}
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="title">{t('deliveries.whichOrder')}</AppText>
         {list.length === 0 && <AppText variant="muted">{t('deliveries.noOrder')}</AppText>}

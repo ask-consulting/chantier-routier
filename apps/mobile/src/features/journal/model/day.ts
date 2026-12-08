@@ -35,6 +35,23 @@ export function siteTime(instant: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: SITE_TIME_ZONE }).format(new Date(instant));
 }
 
+/**
+ * When a copy kept on the phone was read, on the site's clock: its time, and
+ * its day when that is not today's — a copy kept up to 7 days never passes for
+ * this morning's. Read at 23:50 and shown at 00:10, it is yesterday's.
+ */
+export function keptWhen(savedAt: number, locale: string, now: Date = new Date()): { today: boolean; day: string; time: string } {
+  const at = new Date(savedAt);
+  const on = dayOf(at, 0);
+  return { today: on === dayOf(now, 0), day: formatDay(on, locale), time: siteTime(at.toISOString(), locale) };
+}
+
+/** The screen's own words for it: `<scope>.keptAt` today, `<scope>.keptOn` with the day otherwise. */
+export function keptSaid(t: (key: string, values: Record<string, string>) => string, scope: string, savedAt: number, locale: string, now: Date = new Date()): string {
+  const { today, day, time } = keptWhen(savedAt, locale, now);
+  return today ? t(`${scope}.keptAt`, { time }) : t(`${scope}.keptOn`, { day, time });
+}
+
 /** The note a correction quotes, when it is on the page. */
 export function correctedBy<T extends { id: string; correctsEntryId: string | null }>(entries: readonly T[], entry: T): T | null {
   return entry.correctsEntryId === null ? null : (entries.find((other) => other.id === entry.correctsEntryId) ?? null);

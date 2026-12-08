@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { rememberWorksite } from '@/features/attendance/last-worksite';
+import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
@@ -14,7 +15,7 @@ import { toneFor } from '@/shared/lib/format';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Badge, Button, Card, Cover, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
-import { clockOf, HEALTH_TONE } from '../model/worksites';
+import { HEALTH_TONE } from '../model/worksites';
 import { Figures } from './figures';
 import { useWorksite, useWorksiteCosts } from '../queries';
 
@@ -59,7 +60,7 @@ function WorksiteOf({ accountId, id }: { accountId: string; id: string }) {
 function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite: IMyWorksite; keptAt: number | null }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
@@ -120,7 +121,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
               </AppText>
             ) : null}
           </View>
-          {keptAt !== null && <Notice>{t('worksites.keptAt', { time: clockOf(keptAt) })}</Notice>}
+          {keptAt !== null && <Notice>{keptSaid(t, 'worksites', keptAt, locale)}</Notice>}
           <View style={styles.tiles}>
             {stats.map((stat) => (
               <View key={stat.label} style={[styles.tile, { backgroundColor: colors.surface }]}>
