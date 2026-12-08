@@ -122,6 +122,11 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
               </AppText>
             ) : null}
             {seesContract ? <MarketDeadline accountId={accountId} worksiteId={worksite.id} /> : null}
+            {seesContract ? (
+              <Button accessibilityLabel={t('contract.open')} onPress={() => router.push({ pathname: '/contract', params: { worksite: worksite.id } })}>
+                {t('contract.open')}
+              </Button>
+            ) : null}
           </View>
           {keptAt !== null && <Notice>{keptSaid(t, 'worksites', keptAt, locale)}</Notice>}
           <View style={styles.tiles}>

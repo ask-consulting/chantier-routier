@@ -1,5 +1,6 @@
 import { grantAllows, type IAccessGrant, type Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { apiClient, NetworkError } from '@/shared/api/http-client';
 import { keep, read } from '@/shared/offline/device-store';
 import { useSession } from './session-provider';
@@ -41,15 +42,33 @@ export function usePermission(permission: Permission, worksiteId?: string): bool
   return useAllows()(permission, worksiteId);
 }
 
-/** The same check, for several worksites at once (a list to choose from). */
-export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
+function useGrant() {
   const { user } = useSession();
-  const grant = useQuery({
+  return useQuery({
     queryKey: [...MY_ACCESS_KEY, user?.id],
     queryFn: () => fetchMyAccess(user!.id),
     enabled: user !== null,
     staleTime: 60_000,
     networkMode: 'always',
   });
+}
+
+/**
+ * Whether what the account may do is known yet. While it is read, a screen
+ * says it is loading; when it could not be read (no network and none kept, a
+ * server error), that it could not be read, with a way to try again — never
+ * « not allowed » in either case.
+ */
+export function useAccessKnown(): { state: 'reading' | 'known' | 'failed'; retry: () => void } {
+  const grant = useGrant();
+  const { refetch } = grant;
+  const retry = useCallback(() => void refetch(), [refetch]);
+  return { state: grant.data !== undefined ? 'known' : grant.isError ? 'failed' : 'reading', retry };
+}
+
+/** The same check, for several worksites at once (a list to choose from). */
+export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
+  const { user } = useSession();
+  const grant = useGrant();
   return (permission, worksiteId) => user !== null && grant.data !== undefined && grantAllows(grant.data, permission, worksiteId);
 }

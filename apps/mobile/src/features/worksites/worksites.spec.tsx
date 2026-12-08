@@ -500,7 +500,8 @@ describe('the market’s time to complete (docs/28)', () => {
     await open(<WorksiteScreen id="rn7" />, READER);
     await screen.findByText('RN7 nord');
     await waitFor(() => expect(gets(CONTRACT_URL)).toHaveLength(1));
-    expect(screen.queryByText(/marché/)).toBeNull();
+    // Only the way into the sheet, which says there is none yet.
+    expect(screen.queryByText(/(Fin|Délai) du marché/)).toBeNull();
     await screen.unmount();
 
     await open(<WorksiteScreen id="rn7" />, FOREMAN);
