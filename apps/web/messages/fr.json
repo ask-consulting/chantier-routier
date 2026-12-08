@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Chantia",
-    "description": "Gestion de chantiers routiers"
+    "description": "Gestion de chantiers"
   },
   "nav": {
     "home": "Accueil",
