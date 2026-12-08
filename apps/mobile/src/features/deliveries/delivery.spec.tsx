@@ -760,9 +760,9 @@ describe('DeliveryScreen, on the API', () => {
     const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
     api.onGet(DELIVERIES_URL).reply(200, [delivered('d1', { lines: [] }), delivered('d2', { id: 'd2', hasNotePhoto: false })]);
     await open(RECEIVER, 'ar');
-    expect(await screen.findByText(`المطلوب ${ltr('200 طن')} · المستلم سابقا ${ltr('120 طن')}`)).toBeTruthy();
-    expect(screen.getByLabelText('الكمية المستلمة: حصى مكسّر')).toBeTruthy();
-    expect(await screen.findByText(/لا أسطر/)).toBeTruthy();
+    expect(await screen.findByText(`المطلوب ${ltr('200 طن')} · اللي وصل قبل ${ltr('120 طن')}`)).toBeTruthy();
+    expect(screen.getByLabelText('الكمية اللي وصلت: حصى مكسّر')).toBeTruthy();
+    expect(await screen.findByText(/حتى سطر/)).toBeTruthy();
     expect(screen.getByText(/سطر واحد/)).toBeTruthy();
     rtl.restore();
   });
