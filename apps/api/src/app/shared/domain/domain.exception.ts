@@ -26,7 +26,9 @@ export type DomainErrorKind =
   | 'conflict'
   | 'invalid-input'
   /** Something this server needs is not set up: 503, not the caller's doing. */
-  | 'unavailable';
+  | 'unavailable'
+  /** What the caller asks is no longer served: 410, final — an older app says to update. */
+  | 'gone';
 
 /**
  * A per-field failure, in the shape the global `ValidationPipe` already produces.

@@ -3,13 +3,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { ControlResult, UserRole } from '@chantia/shared';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
-import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
+import { CompletionRepository } from '../../src/app/progress/infrastructure/completion.repository';
 import { harness } from './harness';
 
 /**
  * The day a task was done — the day its lump sum falls due (docs/21) — kept
  * by the trigger `tg_worksite_tasks_completed_at`, whatever writes the
- * progress: an entry, the quantities, a control.
+ * progress: the box (or a percentage entered), the quantities, a control.
  */
 describe('the day a task was done, on a real database', () => {
   const h = harness();
@@ -24,24 +24,26 @@ describe('the day a task was done, on a real database', () => {
     return { organizationId, accounts, worksite, task, completedAt, as };
   }
 
-  it('dates an entry at 100 once, keeps it at 100, clears it below — and dates it again on 100 → 90 → 100', async () => {
+  it('dates a box marked once, keeps it at 100, clears it when reopened — and dates it again when marked again', async () => {
     const t = await aTask();
-    const plan = new WorksitePlanRepository(h.prisma);
+    const box = new CompletionRepository(h.prisma);
+    const by = { id: t.accounts[0]!.id, label: 'Chef' };
     expect(await t.completedAt()).toBeNull();
 
-    await t.as(() => plan.updateProgress(t.task.id, 100));
+    await t.as(() => box.enterPercentage(t.task.id, by, 100));
     const first = await t.completedAt();
     expect(first).toBeInstanceOf(Date);
     // Its own date, close to now: never a clock off by the server's zone.
     expect(Math.abs(first!.getTime() - Date.now())).toBeLessThan(60_000);
 
-    await t.as(() => plan.updateProgress(t.task.id, 100));
+    await t.as(() => box.enterPercentage(t.task.id, by, 100));
     expect(await t.completedAt()).toEqual(first);
 
-    await t.as(() => plan.updateProgress(t.task.id, 90));
+    const [done] = await t.as(() => box.list(t.task.id));
+    await t.as(() => box.reopen({ id: t.task.id, organizationId: t.organizationId }, by, done!.id, 'Oubli'));
     expect(await t.completedAt()).toBeNull();
 
-    await t.as(() => plan.updateProgress(t.task.id, 100));
+    await t.as(() => box.enterPercentage(t.task.id, by, 100));
     const again = await t.completedAt();
     expect(again).toBeInstanceOf(Date);
     expect(again!.getTime()).toBeGreaterThanOrEqual(first!.getTime());

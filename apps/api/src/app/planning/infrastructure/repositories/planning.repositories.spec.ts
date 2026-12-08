@@ -92,10 +92,12 @@ describe('WorksitePlanRepository', () => {
     updateMany: vi.fn(),
   };
   const taskContractItem = { count: vi.fn() };
+  const quantityEntry = { groupBy: vi.fn() };
   const repository = new WorksitePlanRepository({
     worksite,
     worksiteTask,
     taskContractItem,
+    quantityEntry,
     $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
   } as unknown as TenantPrismaClient);
   const line: NewTask = {
@@ -139,7 +141,10 @@ describe('WorksitePlanRepository', () => {
         isControl: false,
         plannedStart: null,
         plannedEnd: null,
-        _count: { contractItems: 0 },
+        _count: { contractItems: 0, children: 2 },
+        contractItems: [],
+        completions: [],
+        requalify: false,
         controlChecks: [],
       },
       {
@@ -151,7 +156,10 @@ describe('WorksitePlanRepository', () => {
         isControl: true,
         plannedStart: null,
         plannedEnd: null,
-        _count: { contractItems: 0 },
+        _count: { contractItems: 0, children: 0 },
+        contractItems: [],
+        completions: [],
+        requalify: false,
         controlChecks: [],
       },
       {
@@ -163,12 +171,16 @@ describe('WorksitePlanRepository', () => {
         isControl: true,
         plannedStart: new Date('2026-02-01T00:00:00Z'),
         plannedEnd: new Date('2026-02-03T00:00:00Z'),
-        _count: { contractItems: 2 },
+        _count: { contractItems: 2, children: 0 },
+        contractItems: [],
+        completions: [],
+        requalify: false,
         controlChecks: [
           { result: 'refused', checkedAt: new Date('2026-02-02T08:00:00Z'), checkedByLabel: 'Sami', comment: 'Plaque trop basse', clockAdjusted: true, _count: { photos: 3 } },
         ],
       },
     ]);
+    quantityEntry.groupBy.mockResolvedValue([]);
 
     const [phase] = await repository.findTree('ws');
     expect(phase).toMatchObject({ progressFromQuantities: false });
@@ -183,6 +195,52 @@ describe('WorksitePlanRepository', () => {
     // A control never checked: null; a line that is no control: no field at all.
     expect(phase?.children[0]?.lastCheck).toBeNull();
     expect(phase).not.toHaveProperty('lastCheck');
+    expect([phase?.progressBy, phase?.children[0]?.progressBy, phase?.children[1]?.progressBy]).toEqual(['children', 'control', 'control']);
+  });
+
+  it('says where each lowest line’s progress comes from, with its figures and its box', async () => {
+    const lowest = (id: string, over: object) => ({
+      id,
+      worksiteId: 'ws',
+      parentId: null,
+      level: 'task',
+      label: id,
+      isControl: false,
+      plannedStart: null,
+      plannedEnd: null,
+      _count: { contractItems: 0, children: 0 },
+      contractItems: [],
+      completions: [],
+      requalify: false,
+      controlChecks: [],
+      ...over,
+    });
+    const share = (id: string, planned: string, unit: string) => ({ id, plannedQuantity: new Prisma.Decimal(planned), contractItem: { unit } });
+    const at = new Date('2026-12-07T09:00:00Z');
+    worksiteTask.findMany.mockResolvedValue([
+      lowest('measured', { _count: { contractItems: 2, children: 0 }, contractItems: [share('s1', '100', 't'), share('s2', '50.5', 't')] }),
+      lowest('mixed', { _count: { contractItems: 2, children: 0 }, contractItems: [share('s3', '10', 't'), share('s4', '3', 'm3')] }),
+      lowest('done', { completions: [{ id: 'e2', kind: 'done', at, byLabel: 'Ali B.' }] }),
+      lowest('taken', { completions: [{ id: 'e0', kind: 'done', at, byLabel: null }] }),
+      lowest('reopened', { completions: [{ id: 'e3', kind: 'reopened', at, byLabel: 'Sami' }] }),
+      lowest('requalify', { requalify: true }),
+      lowest('never', {}),
+    ]);
+    quantityEntry.groupBy.mockResolvedValue([
+      { taskContractItemId: 's1', _sum: { quantity: new Prisma.Decimal('40') } },
+      { taskContractItemId: 's2', _sum: { quantity: new Prisma.Decimal('10.25') } },
+    ]);
+
+    const lines = Object.fromEntries((await repository.findTree('ws')).map((task) => [task.id, task]));
+
+    expect(quantityEntry.groupBy.mock.calls[0]![0].where).toEqual({ taskContractItemId: { in: ['s1', 's2', 's3', 's4'] } });
+    expect(lines.measured).toMatchObject({ progressBy: 'quantities', measure: { planned: 150.5, done: 50.25, unit: 't' }, completionId: null });
+    expect(lines.mixed).toMatchObject({ progressBy: 'quantities', measure: null });
+    expect(lines.done).toMatchObject({ progressBy: 'done', measure: null, doneAt: '2026-12-07T09:00:00.000Z', doneByLabel: 'Ali B.', completionId: 'e2' });
+    expect(lines.taken).toMatchObject({ progressBy: 'done', doneAt: '2026-12-07T09:00:00.000Z', doneByLabel: null, completionId: 'e0' });
+    expect(lines.reopened).toMatchObject({ progressBy: 'done', doneAt: null, doneByLabel: null, completionId: 'e3' });
+    expect(lines.requalify).toMatchObject({ progressBy: 'requalify', doneAt: null, completionId: null });
+    expect(lines.never).toMatchObject({ progressBy: 'done', measure: null, doneAt: null, doneByLabel: null, completionId: null });
   });
 
   it('writes the lines when the worksite has none', async () => {
@@ -273,30 +331,9 @@ describe('WorksitePlanRepository', () => {
   });
 
   // A line's label and dates change under the worksite's lock: planning-edit-http.int.
-  it('deletes and sets the progress by what the caller can see', async () => {
+  // Its progress is entered through the box (docs/27): completion.repository.
+  it('deletes the whole plan of a worksite', async () => {
     await expect(repository.deleteAll('ws')).resolves.toBe('deleted');
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 });
-    await repository.updateProgress('t', 60);
-
     expect(worksiteTask.deleteMany).toHaveBeenCalledWith({ where: { worksiteId: 'ws' } });
-    expect(worksiteTask.updateMany.mock.calls[0]?.[0]).toEqual({
-      where: { id: 't', contractItems: { none: {} } },
-      data: { progress: 60 },
-    });
-  });
-
-  it('writes no entered progress on a line linked to contract items, in the same statement', async () => {
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 0 });
-    taskContractItem.count.mockResolvedValueOnce(2);
-    await expect(repository.updateProgress('t', 60)).resolves.toBe('fromQuantities');
-  });
-
-  it('writes on the value read only, and says when it is no longer the line’s', async () => {
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 1 });
-    await expect(repository.updateProgress('t', 60, 40)).resolves.toBe('done');
-    expect(worksiteTask.updateMany.mock.lastCall?.[0]).toEqual({ where: { id: 't', contractItems: { none: {} }, progress: 40 }, data: { progress: 60 } });
-    worksiteTask.updateMany.mockResolvedValueOnce({ count: 0 });
-    taskContractItem.count.mockResolvedValueOnce(0);
-    await expect(repository.updateProgress('t', 60, 40)).resolves.toBe('changed');
   });
 });

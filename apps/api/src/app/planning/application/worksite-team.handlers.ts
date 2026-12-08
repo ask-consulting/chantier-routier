@@ -1,5 +1,7 @@
 import { Inject } from '@nestjs/common';
-import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { CommandBus, CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { EnterTaskPercentageCommand } from '../../progress/application/completion.handlers';
+import type { PercentageOutcome } from '../../progress/domain/completion.port';
 import {
   grantAllows,
   IMyWorksite,
@@ -13,6 +15,8 @@ import { ACCESS_GRANTS, AccessGrants } from '@shared/auth';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   InvalidWorksiteMembersException,
+  ManualProgressRemovedException,
+  PlanOfCompletedWorksiteException,
   TaskProgressFromChildrenException,
   ProgressByCheckException,
   ProgressChangedException,
@@ -85,6 +89,7 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
   constructor(
     @Inject(WORKSITE_PLAN_REPOSITORY_PORT) private readonly plans: WorksitePlanRepositoryPort,
     @Inject(WORKSITE_TEAM_PORT) private readonly team: WorksiteTeamPort,
+    private readonly commandBus: CommandBus,
   ) {}
 
   async execute({ caller, id, progress, previousProgress }: UpdateTaskProgressCommand): Promise<void> {
@@ -100,12 +105,27 @@ export class UpdateTaskProgressHandler implements ICommandHandler<UpdateTaskProg
     if (shape.isControl) {
       throw new ProgressByCheckException();
     }
-    const outcome = await this.plans.updateProgress(id, progress, previousProgress);
-    if (outcome === 'fromQuantities') {
-      throw new TaskProgressFromQuantitiesException();
-    }
-    if (outcome === 'changed') {
-      throw new ProgressChangedException();
+    // Through the box, under its lock (docs/27, provisional until step 4): a
+    // percentage at 100 is a mark, as `done` writes it; the codes stay the
+    // ones the apps already installed read.
+    const outcome = await this.commandBus.execute<EnterTaskPercentageCommand, PercentageOutcome>(
+      new EnterTaskPercentageCommand(id, caller.id, progress, previousProgress),
+    );
+    switch (outcome) {
+      case 'unknown':
+        throw new ResourceNotFoundException('WorksiteTask', id);
+      case 'measured':
+        throw new TaskProgressFromQuantitiesException();
+      case 'changed':
+        throw new ProgressChangedException();
+      case 'manualRemoved':
+        throw new ManualProgressRemovedException();
+      case 'completed':
+        throw new PlanOfCompletedWorksiteException();
+      case 'children':
+        throw new TaskProgressFromChildrenException();
+      case 'control':
+        throw new ProgressByCheckException();
     }
   }
 }
