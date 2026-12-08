@@ -1570,9 +1570,9 @@
     "clientIdTaken": "الكمية هذي ما تسجّلتش : المفتاح متاعها مستعمل لكمية أخرى. ابعثها مرة أخرى، تمشي بمفتاح جديد.",
     "mayBeRecorded": "ما جاش جواب : الكمية يمكن تسجّلت. ابعثها كيف ما هي، ما تتحسبش كان مرة وحدة.",
     "importSheet": "الورقة",
-    "importSheetRows": "⁨{name}⁩ · {count, plural, zero {حتى فصل} one {فصل واحد} two {زوز فصول} few {# فصول} many {# فصل} other {# فصل}}",
+    "importSheetRows": "\u2068{name}\u2069 · {count, plural, zero {حتى فصل} one {فصل واحد} two {زوز فصول} few {# فصول} many {# فصل} other {# فصل}}",
     "importQuantityColumn": "عمود الكمية",
-    "importColumnNamed": "⁨{header}⁩ (العمود {letter})",
+    "importColumnNamed": "\u2068{header}\u2069 (العمود {letter})",
     "importColumnLetter": "العمود {letter}",
     "importChoiceReset": "الفيشي ما عادش فيه الورقة ولا العمود اللي اخترتو: هاو الاقتراح، ثبّت فيه قبل ما تستورد."
   },
