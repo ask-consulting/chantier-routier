@@ -7,12 +7,14 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import { assertDistinctShares, assertShareStretches, tidyItem, tidyNewItem } from '../domain/contract-item';
 import {
   ContractItemInUseException,
+  InvalidContractItemException,
   ContractItemInStatementException,
   ContractItemMeasuredException,
   QuantityClientIdTakenException,
   WorksiteCompletedException,
   PriceWithoutBudgetException,
   TaskNotLeafException,
+  TaskOwnMeasureRefusedException,
   UnknownContractItemException,
 } from '../domain/contract.exceptions';
 import { CONTRACT_PORT, ContractPort } from '../domain/contract.port';
@@ -28,6 +30,7 @@ import {
   GetQuantityCorrectionsQuery,
   GetTaskContractItemsQuery,
   RecordQuantityCommand,
+  SetTaskOwnMeasureCommand,
   SetTaskContractItemsCommand,
   UpdateContractItemCommand,
 } from './contract.messages';
@@ -165,6 +168,43 @@ export class SetTaskContractItemsHandler implements ICommandHandler<SetTaskContr
       }
     });
     return shares(await this.contract.replaceShares(organizationId, taskId, data.items), withPrices(task.worksiteId));
+  }
+}
+
+/**
+ * A task's own quantity (docs/27), for a task with no item of the schedule:
+ * given or changed under the task's lock, then read back as its share.
+ */
+@CommandHandler(SetTaskOwnMeasureCommand)
+export class SetTaskOwnMeasureHandler implements ICommandHandler<SetTaskOwnMeasureCommand> {
+  constructor(@Inject(CONTRACT_PORT) private readonly contract: ContractPort) {}
+
+  async execute({ organizationId, taskId, data, mode, withPrices }: SetTaskOwnMeasureCommand): Promise<ITaskContractItem> {
+    if (mode === 'update' && data.unit === undefined && data.plannedQuantity === undefined) {
+      throw new InvalidContractItemException('plannedQuantity');
+    }
+    const outcome = await this.contract.setOwnMeasure(organizationId, taskId, data, mode);
+    switch (outcome) {
+      case 'unknown':
+        throw new ResourceNotFoundException('WorksiteTask', taskId);
+      case 'none':
+        throw new ResourceNotFoundException('TaskOwnMeasure', taskId);
+      case 'completed':
+        throw new WorksiteCompletedException('plannedQuantity');
+      case 'measured':
+        throw new ContractItemMeasuredException('unit');
+      case 'mixed':
+      case 'done':
+      case 'control':
+      case 'children':
+        throw new TaskOwnMeasureRefusedException(outcome);
+    }
+    const [own] = (await this.contract.taskShares(taskId)).filter((share) => share.ownMeasure);
+    const task = await this.contract.findTask(taskId);
+    if (!own || !task) {
+      throw new ResourceNotFoundException('WorksiteTask', taskId);
+    }
+    return shares([own], withPrices(task.worksiteId))[0]!;
   }
 }
 

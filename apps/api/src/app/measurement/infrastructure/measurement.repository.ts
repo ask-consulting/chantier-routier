@@ -67,7 +67,8 @@ async function standings(db: Db, worksiteId: string, periodEnd: Date): Promise<M
   const [byShare, kept] = await Promise.all([
     db.quantityEntry.groupBy({
       by: ['taskContractItemId'],
-      where: { worksiteId, doneOn: { lte: periodEnd } },
+      // The schedule's items only: a task's own quantity (origin `task`, docs/27) is never billed.
+      where: { worksiteId, doneOn: { lte: periodEnd }, share: { contractItem: { origin: { not: 'task' } } } },
       _sum: { quantity: true },
     }),
     db.measurementLine.groupBy({
@@ -306,7 +307,7 @@ export class MeasurementRepository implements MeasurementPort {
   ): Promise<IMeasurementStatement> {
     return this.write(organizationId, id, data.version, MeasurementStatus.DRAFT, async (tx, row) => {
       const item = await tx.contractItem.findFirst({
-        where: { id: contractItemId, worksiteId: row.worksiteId, deletedAt: null },
+        where: { id: contractItemId, worksiteId: row.worksiteId, deletedAt: null, origin: { not: 'task' } },
         select: { number: true },
       });
       if (!item) {

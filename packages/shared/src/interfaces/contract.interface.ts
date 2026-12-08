@@ -96,6 +96,12 @@ export interface ITaskContractItem {
    * provisional like `IContractItem.sectionId`.
    */
   section?: IContractItemSection | null;
+  /**
+   * The task's own quantity (docs/27), not an item of the schedule: show the
+   * unit, never `number` (an inner key) nor `section` (null). Always sent;
+   * optional in the type, provisional like `section`.
+   */
+  ownMeasure?: boolean;
 }
 
 /** A chapter as a task's share names it. */

@@ -368,6 +368,11 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         }
         // Its contract items with no quantity: the links go, the items stay the schedule's.
         await tx.taskContractItem.deleteMany({ where: { taskId: ids } });
+        // A task's own quantity (docs/27) was never the schedule's: it goes with its task.
+        await tx.contractItem.updateMany({
+          where: { worksiteId, origin: 'task', deletedAt: null, number: { in: held.map((row) => `task:${row.id}`) } },
+          data: { deletedAt: new Date() },
+        });
         // The lines under it go with it (the tree's cascade), and their people, machines, materials, budget.
         await tx.worksiteTask.deleteMany({ where: { id } });
         return { kind: 'deleted', worksiteId, linesBelow: held.length - 1 };

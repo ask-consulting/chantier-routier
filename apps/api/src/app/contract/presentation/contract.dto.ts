@@ -24,7 +24,9 @@ import {
   IRecordQuantity,
   ISetTaskContractItems,
   ITaskContractItemShare,
+  ITaskOwnMeasure,
   IUpdateContractItem,
+  IUpdateTaskOwnMeasure,
   PK_MAX_METRES,
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
@@ -93,6 +95,34 @@ export class UpdateContractItemDto implements IUpdateContractItem {
   @Max(CONTRACT_QUANTITY_MAX)
   @IsOptional()
   contractQuantity?: number;
+}
+
+/** A task's own quantity (docs/27): a unit and what is planned, never a price. */
+export class TaskOwnMeasureDto implements ITaskOwnMeasure {
+  @ApiProperty({ description: 'As an item’s: m3, m2, ml, u…', example: 'ml' })
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
+  unit: string;
+
+  @ApiProperty({ description: 'What the task is to do, in that unit: more than 0, three decimals at most', example: 120 })
+  @IsNumber(QUANTITY)
+  @IsPositive()
+  @Max(CONTRACT_QUANTITY_MAX)
+  plannedQuantity: number;
+}
+
+/** One of them at least: the unit no longer changes once a quantity is recorded. */
+export class UpdateTaskOwnMeasureDto implements IUpdateTaskOwnMeasure {
+  @ApiPropertyOptional({ example: 'ml' })
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
+  @IsOptional()
+  unit?: string;
+
+  @ApiPropertyOptional({ example: 150 })
+  @IsNumber(QUANTITY)
+  @IsPositive()
+  @Max(CONTRACT_QUANTITY_MAX)
+  @IsOptional()
+  plannedQuantity?: number;
 }
 
 export class TaskContractItemShareDto implements ITaskContractItemShare {

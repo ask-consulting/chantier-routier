@@ -26,7 +26,7 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
   - **Pourquoi** : les métrés, leurs corrections, leur file hors réseau et leurs droits sont réutilisés tels quels. Pas de seconde table de quantités.
   - **Le prix** : le calcul `taskProgressFromQuantities` pondère par la valeur quand un prix existe, et par la quantité sinon. Une tâche qui mêle un article chiffré et une quantité propre est pondérée par la valeur ; la quantité propre, à 0, n'y pèse alors rien. **Refus proposé** : une tâche a soit des articles du bordereau, soit une quantité propre, jamais les deux (409 `form.errors.taskMeasureMixed`).
   - **Ce qui ne la voit pas** : les écrans du bordereau, les décomptes (`measurement_statements`), le coût du chantier et l'export filtrent `origin <> 'task'`. Elle reste un outil de suivi, pas un article facturable. **Un test d'intégration** vérifie qu'un article d'origine `task` n'apparaît jamais dans le bordereau, le décompte, le coût ni l'export (demande du tech lead).
-  - **Les routes** : `POST /worksite-tasks/:id/measure { unit, plannedQuantity }` crée la quantité propre, `PATCH` la modifie, et elles relèvent de `planning:edit`, comme le lien au bordereau aujourd'hui. Refusée sur un contrôle ou un parent.
+  - **Les routes** : `POST /worksite-tasks/:id/measure { unit, plannedQuantity }` crée la quantité propre, `PATCH` la modifie, et elles relèvent de `worksite:manage` sur le chantier de la tâche, le droit du planning (décision du tech lead, le 2026-12-08) : celui qui tient le planning pose la quantité sans voir le bordereau ni les prix. Refusée sur un contrôle ou un parent.
 
 ## Une tâche à cocher
 
@@ -84,7 +84,7 @@ Une ligne de contrôle reste donc à 0 ou 100 d'après son dernier contrôle. La
 | `progress:record` (existant) | conducteur, chef d'équipe, admin | cocher |
 | `progress:reopen` (**nouveau**) | conducteur, admin, **pas le chef d'équipe** | rouvrir, avec un motif |
 | `quantity:record` (existant) | inchangé | les métrés |
-| `planning:edit` (existant) | inchangé | la quantité propre, le lien au bordereau |
+| `worksite:manage` (existant) | inchangé | la quantité propre (le lien au bordereau reste sous `contract:manage`) |
 
 **Ce que fait la migration :**
 - elle donne `progress:reopen` au profil de base du conducteur ;

@@ -97,11 +97,36 @@ export interface ICompletionEvent {
   reason: string | null;
 }
 
-/** `POST` / `PATCH /worksite-tasks/:id/measure`: a task's own quantity, for a task with no item of the schedule. */
+/**
+ * A task's own quantity, for a task with no item of the schedule (docs/27),
+ * under `worksite:manage` on the task's worksite — the planning's right, never
+ * the schedule's nor its prices.
+ *
+ * - `POST /worksite-tasks/:id/measure`: gives it one; 201, the task's share as
+ *   `GET …/contract-items` reads it (`ownMeasure: true`). Quantities are then
+ *   recorded on that share as on any other, offline queue included.
+ * - `PATCH /worksite-tasks/:id/measure`: changes its unit, its planned quantity
+ *   or both; 200, the share. 404 when the task has none. The unit no longer
+ *   changes once a quantity is recorded (409 `contractItemMeasured`, field `unit`).
+ *
+ * Refused, 409: a task with items of the schedule, or a second `POST`
+ * (`taskMeasureMixed`); a task marked done (`taskDone`); a control line
+ * (`taskIsControl`); a line with lines under it (`taskHasChildren`); a
+ * completed worksite (`worksiteCompleted`). And `PUT …/contract-items` on a
+ * task with its own quantity: `taskMeasureMixed`, whatever the caller's rights.
+ *
+ * Stored as an item of origin `task` (price 0): never on the schedule, a
+ * statement, the cost, the linear view, an import or a proposed planning.
+ */
 export interface ITaskOwnMeasure {
+  /** As an item's: 1 to `CONTRACT_ITEM_UNIT_MAX` characters. */
   unit: string;
+  /** More than 0, up to `CONTRACT_QUANTITY_MAX`, three decimals at most. */
   plannedQuantity: number;
 }
+
+/** `PATCH /worksite-tasks/:id/measure`: one of them at least. */
+export type IUpdateTaskOwnMeasure = Partial<ITaskOwnMeasure>;
 
 export interface IWorksitePlan {
   tasks: IWorksiteTask[];
@@ -203,6 +228,10 @@ export const PLAN_EDIT_ERRORS = {
   worksiteCompleted: 'form.errors.worksiteCompleted',
   /** 409: a task has items of the schedule or its own quantity, never both (docs/27). */
   taskMeasureMixed: 'form.errors.taskMeasureMixed',
+  /** 409, field `plannedQuantity`: the task is marked done — reopen it before giving it a quantity of its own (docs/27). */
+  taskDone: 'form.errors.taskDone',
+  /** 409, field `plannedQuantity`: a control line — its progress comes from its checks, never a quantity. */
+  taskIsControl: 'form.errors.taskIsControl',
   /** 400: the start after the end. */
   taskEndBeforeStart: 'form.errors.taskEndBeforeStart',
   /** 400: dates on a line with children — it takes theirs. */

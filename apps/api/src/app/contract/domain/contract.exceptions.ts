@@ -1,4 +1,4 @@
-import { QUANTITY_ERRORS } from '@chantia/shared';
+import { PLAN_EDIT_ERRORS, QUANTITY_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** A number, a label or a unit that is empty once its spaces are gone. */
@@ -113,9 +113,10 @@ export class InvalidQuantityEntryException extends DomainException {
 export class ContractItemMeasuredException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
-  constructor() {
+  /** `unit`: a task's own quantity, whose unit no longer changes once measured (docs/27). */
+  constructor(field: 'unitPrice' | 'unit' = 'unitPrice') {
     const message = 'Quantities are recorded against this item: its price and quantity are those of the contract';
-    super(message, [{ field: 'unitPrice', code: 'form.errors.contractItemMeasured', message }]);
+    super(message, [{ field, code: 'form.errors.contractItemMeasured', message }]);
   }
 }
 
@@ -123,9 +124,38 @@ export class ContractItemMeasuredException extends DomainException {
 export class WorksiteCompletedException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
-  constructor() {
+  constructor(field: 'doneOn' | 'plannedQuantity' = 'doneOn') {
     const message = 'This worksite is completed: no more quantities are recorded on it';
-    super(message, [{ field: 'doneOn', code: 'form.errors.worksiteCompleted', message }]);
+    super(message, [{ field, code: 'form.errors.worksiteCompleted', message }]);
+  }
+}
+
+/**
+ * Why a task's own quantity is refused (docs/27), 409 on `plannedQuantity`:
+ * items of the schedule or a quantity of its own already (`mixed`), marked
+ * done, a control line, or a line with lines under it.
+ */
+export class TaskOwnMeasureRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor(reason: 'mixed' | 'done' | 'control' | 'children') {
+    const { code, message } = {
+      mixed: { code: PLAN_EDIT_ERRORS.taskMeasureMixed, message: 'A task has items of the schedule or a quantity of its own, never both' },
+      done: { code: PLAN_EDIT_ERRORS.taskDone, message: 'The task is marked done: reopen it first' },
+      control: { code: PLAN_EDIT_ERRORS.taskIsControl, message: 'A control line takes its progress from its checks' },
+      children: { code: PLAN_EDIT_ERRORS.taskHasChildren, message: 'The line has lines under it' },
+    }[reason];
+    super(message, [{ field: 'plannedQuantity', code, message }]);
+  }
+}
+
+/** `PUT …/contract-items` on a task with a quantity of its own: never both (docs/27). */
+export class TaskHasOwnMeasureException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'The task has a quantity of its own: it takes no item of the schedule';
+    super(message, [{ field: 'items', code: PLAN_EDIT_ERRORS.taskMeasureMixed, message }]);
   }
 }
 

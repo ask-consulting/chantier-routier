@@ -49,9 +49,10 @@ export class CostFinancesRepository implements CostFinancesPort {
         where: { worksiteId },
         select: { worksiteId: true, pricing: true, startDate: true, endDate: true, cost: true, taskLinks: { select: { worksiteTaskId: true } } },
       }),
-      this.prisma.contractItem.findMany({ where: { worksiteId, deletedAt: null }, select: { id: true, worksiteId: true, contractQuantity: true, unitPrice: true } }),
+      // The schedule's items only: a task's own quantity (origin `task`, docs/27) is never earned.
+      this.prisma.contractItem.findMany({ where: { worksiteId, deletedAt: null, origin: { not: 'task' } }, select: { id: true, worksiteId: true, contractQuantity: true, unitPrice: true } }),
       // Each entry holds its quantity as corrected: the sum is what was done.
-      this.prisma.quantityEntry.findMany({ where: { worksiteId }, select: { quantity: true, share: { select: { contractItemId: true } } } }),
+      this.prisma.quantityEntry.findMany({ where: { worksiteId, share: { contractItem: { origin: { not: 'task' } } } }, select: { quantity: true, share: { select: { contractItemId: true } } } }),
       this.prisma.taskBudget.findMany({ where: { task: { worksiteId } }, include: { task: { select: { worksiteId: true } } } }),
     ]);
     const doneByItem = new Map<string, number>();
