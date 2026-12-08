@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
+import { PLAN_PROPOSAL_HANDLERS } from './application/plan-proposal.handlers';
+import { PLAN_PROPOSAL_PORT } from './domain/ports/plan-proposal.port';
+import { PlanProposalRepository } from './infrastructure/repositories/plan-proposal.repository';
 import { PrismaModule } from '@shared/prisma/prisma.module';
 import {
   AddWorksiteTaskHandler,
@@ -94,6 +97,8 @@ import {
     { provide: TASK_TEAM_PORT, useClass: TaskTeamRepository },
     { provide: WORKSITE_PLAN_REPOSITORY_PORT, useClass: WorksitePlanRepository },
     { provide: PLAN_SOURCE_PORT, useClass: PlanSourceRepository },
+    ...PLAN_PROPOSAL_HANDLERS,
+    { provide: PLAN_PROPOSAL_PORT, useClass: PlanProposalRepository },
   ],
 })
 export class PlanningModule {}
