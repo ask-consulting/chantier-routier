@@ -123,6 +123,11 @@ jobs:
         working-directory: apps/api
         run: pnpm exec prisma generate
 
+      # How the drift check reads the migrations' SQL, tested on its own.
+      - name: The drift check's reading of SQL
+        working-directory: apps/api
+        run: pnpm test:scripts
+
       - name: No drift between migrations and schema
         working-directory: apps/api
         # Two differences Prisma cannot express are expected (database-side

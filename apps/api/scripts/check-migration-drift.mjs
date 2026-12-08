@@ -8,24 +8,21 @@
 //
 // The partial indexes are read from the migrations themselves, so a new one is
 // tolerated without touching this file; anything else is drift, and fails.
+// They are counted here, by this script: `prisma migrate diff` does not see a
+// partial index at all, so a missing one is never said by Prisma itself.
+// Comments are taken out before the SQL is split (`migration-sql.mjs`): a `;`
+// in a comment once hid a partial index, the count one short and no failure.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { partialUniqueIndexes, statements } from './migration-sql.mjs';
 
 const migrations = 'prisma/migrations';
-const statements = (sql) =>
-  sql
-    .split(';')
-    .map((statement) => statement.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-
-const partial = new Set();
-for (const folder of readdirSync(migrations, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-  for (const statement of statements(readFileSync(join(migrations, folder.name, 'migration.sql'), 'utf8'))) {
-    const match = /^CREATE UNIQUE INDEX "([^"]+)" .* WHERE /i.exec(statement);
-    if (match) partial.add(match[1]);
-  }
-}
+const partial = new Set(
+  readdirSync(migrations, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((folder) => partialUniqueIndexes(readFileSync(join(migrations, folder.name, 'migration.sql'), 'utf8'))),
+);
 
 const diff = execFileSync(
   'pnpm',
