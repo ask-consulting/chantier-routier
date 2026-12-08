@@ -156,7 +156,7 @@
     "deleteDescription": "«{name}» يتنحّى من القوائم الكل، هو والناس اللي نتصلو بيهم عندو. ما ينجّمش يتنحّى ما دام عندو حضيرة خدّامة.",
     "deleteConfirm": "حذف العميل",
     "deleteDismiss": "إلغاء",
-    "deleteInUse": "لا تزال هناك أوراش مرتبطة بهذا العميل. غيّر عميلها أو احذفها أولاً.",
+    "deleteInUse": "مازالت فمّا حضاير مربوطة بالعميل هذا. بدّل العميل متاعها، ولا افسخها، قبل.",
     "actionFailed": "فشل الإجراء",
     "searchLabel": "بحث",
     "searchPlaceholder": "الاسم أو المدينة",
@@ -166,7 +166,7 @@
     "loadError": "تعذّر تحميل العملاء: {reason}",
     "unknownError": "خطأ غير معروف",
     "emptyTitle": "لا يوجد عملاء",
-    "emptyDescription": "أنشئ أول بطاقة لربط أوراشك بها.",
+    "emptyDescription": "اعمل أول بطاقة باش تربط بيها الحضاير متاعك.",
     "noResultTitle": "لا يوجد عميل مطابق",
     "noResultDescription": "جرّب اسماً أو مدينة أخرى، أو غيّر النوع.",
     "noClientOption": "بدون عميل",
@@ -399,7 +399,7 @@
     "invitedByName": "دعاه {name}",
     "profile": "البروفيل",
     "profileHint": "شنوّة باش ينجم يعمل الشخص. البروفيلات تتظبط في البروفيلات والصلاحيات.",
-    "onWhich": "في آنا أوراش",
+    "onWhich": "في آناهي حضاير",
     "allWorksites": "الحضاير الكل، حتى اللي باش يجيو",
     "someWorksites": "كان هاذوما:",
     "pickWorksite": "البروفيل هذا يخدم في الحضاير: أشّر على حضيرة وحدة على الأقل، ولا اختار الحضاير الكل."
@@ -739,7 +739,7 @@
     }
   },
   "myWorksites": {
-    "loadError": "تعذّر تحميل أوراشك.",
+    "loadError": "ما نجّمناش نقراو الحضاير متاعك.",
     "health": {
       "late": "متأخر",
       "control": "للمراقبة",
@@ -772,7 +772,7 @@
     },
     "phase": "المرحلة",
     "progressHint": "حرّك مهمة فرعية: المهمة والمرحلة والحضيرة يتحسبو من جديد.",
-    "progressForbidden": "لا يمكنك إدخال التقدم إلا في أوراشك.",
+    "progressForbidden": "ما تنجّمش تسجّل التقدّم كان في الحضاير متاعك.",
     "saveError": "فشل الحفظ. أعد المحاولة.",
     "noPlanTitle": "الحضيرة هذي مازال ما عندهاش تخطيط",
     "noPlanDescription": "أنشئه من مكتبة المخططات لمتابعة تقدمه.",
@@ -973,7 +973,7 @@
     "status": {
       "ordered": "متكوموندة",
       "cancelled": "مبطّلة",
-      "closed": "مُغلقة"
+      "closed": "مسكّرة"
     },
     "orderedOnDate": "متكوموندة نهار {date}",
     "expectedOnDate": "منتظرة نهار {date}",
@@ -1000,7 +1000,7 @@
     "closeOrder": "سكّر الكوموند",
     "closeTitle": "إغلاق {reference}؟",
     "closeDescription": "ما وصل يبقى مسجّلًا، والباقي لم يعد منتظرًا. اذكر السبب.",
-    "closedBecause": "مُغلقة: {reason}",
+    "closedBecause": "مسكّرة: {reason}",
     "endFailed": "تعذّرت العملية.",
     "errors": {
       "orderNotOpen": "الكوموند هذي ما عادش محلولة: عاود حمّل الصفحة.",
@@ -1405,7 +1405,7 @@
     "accessNumber": "الدخول {number}",
     "profile": "البروفيل",
     "removeAccess": "نحّي الدخول {number}",
-    "onWhich": "في آنا أوراش",
+    "onWhich": "في آناهي حضاير",
     "allWorksites": "الحضاير الكل، حتى اللي باش يجيو",
     "someWorksites": "كان هاذوما:",
     "addAccess": "زيد دخول آخر",
