@@ -119,8 +119,8 @@ describe('the banner above every screen (docs/23)', () => {
     await open('ar');
     await act(async () => goOffline());
     await settle();
-    expect(screen.getByText('ما فماش شبكة · زوز بعثات يستنّاو')).toBeTruthy();
+    expect(screen.getByText('ما فماش شبكة · زوز إدخالات يستنّاو')).toBeTruthy();
     await act(async () => setPendingWrites('quantities', 5));
-    expect(screen.getByText('ما فماش شبكة · 5 بعثات يستنّاو')).toBeTruthy();
+    expect(screen.getByText('ما فماش شبكة · 5 إدخالات يستنّاو')).toBeTruthy();
   });
 });
