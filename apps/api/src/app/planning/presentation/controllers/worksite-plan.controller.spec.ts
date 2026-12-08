@@ -6,6 +6,7 @@ import {
   InitializeWorksitePlanCommand,
   UpdateWorksiteTaskCommand,
 } from '../../application/worksite-plan.messages';
+import { GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
 import { WorksitePlanController, WorksiteTaskController } from './worksite-plan.controller';
 
 describe('the planning routes', () => {
@@ -27,6 +28,12 @@ describe('the planning routes', () => {
       new InitializeWorksitePlanCommand('org-1', 'ws-1', { templateId: 'tpl' }),
     );
     expect(command.mock.calls[1]?.[0]).toEqual(new DeleteWorksitePlanCommand('ws-1'));
+  });
+
+  it('reads the planning proposed from the schedule', async () => {
+    const controller = new WorksitePlanController({ execute: query } as unknown as QueryBus, { execute: command } as unknown as CommandBus);
+    await controller.proposal('ws-1');
+    expect(query.mock.lastCall?.[0]).toEqual(new GetPlanProposalQuery('ws-1'));
   });
 
   it('moves a line by its id', async () => {
