@@ -30,10 +30,19 @@ export interface IPlanProposal {
   skipped: IProposedSkip[];
 }
 
+/**
+ * The families a proposal groups items in, a closed list: the web names a
+ * phase from its key, in the person's language; the API's label (French) is
+ * the fallback. Not `PlanNodeLevel`: a family is only a proposal's grouping.
+ */
+export const PLAN_PROPOSAL_FAMILIES = ['roadway', 'sidewalks', 'drainage', 'signage', 'other'] as const;
+export type PlanProposalFamily = (typeof PLAN_PROPOSAL_FAMILIES)[number];
+export type PlanProposalFamilyKey = `family:${PlanProposalFamily}`;
+
 export interface IProposedPhase {
-  /** `family:roadway`, `family:sidewalks`, `family:drainage`, `family:signage`, `family:other`. */
-  key: string;
-  /** Said by the API: « Chaussée », « Trottoirs », « Assainissement », « Signalisation », « Travaux ». */
+  /** One of `PLAN_PROPOSAL_FAMILIES`, prefixed: the web translates the phase's name from it. */
+  key: PlanProposalFamilyKey;
+  /** The fallback name, in French: « Chaussée », « Trottoirs », « Assainissement », « Signalisation », « Travaux ». */
   label: string;
   tasks: IProposedTask[];
 }

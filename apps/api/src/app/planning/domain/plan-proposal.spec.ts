@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_LABEL_MAX } from '@chantia/shared';
+import { PLAN_LABEL_MAX, PLAN_PROPOSAL_FAMILIES } from '@chantia/shared';
 import { contractVersionOf, familyOf, ProposalItem, proposePlan, taskLabelOf } from './plan-proposal';
 
 let next = 0;
@@ -34,6 +34,12 @@ describe('the planning proposed from a schedule (docs/28, step 1)', () => {
       'قنوات تطهير': 'Assainissement',
     };
     expect(Object.fromEntries(Object.keys(said).map((label) => [label, familyOf(label).label]))).toEqual(said);
+  });
+
+  it('keys every phase by one of the families shared with the web, which names it in its language', () => {
+    const labels = ['Ouverture de forme', 'Bordures', 'Buses', 'Panneau', 'Base vie'];
+    const keys = proposePlan(labels.map((label) => item(label))).phases.map((phase) => phase.key);
+    expect(keys).toEqual(PLAN_PROPOSAL_FAMILIES.map((family) => `family:${family}`));
   });
 
   it('proposes a phase per family where its first item stands, « Travaux » last, the tasks in the schedule’s order', () => {

@@ -1,4 +1,4 @@
-import { IPlanProposal, IProposedPhase, IProposedSkip, PLAN_LABEL_MAX } from '@chantia/shared';
+import { IPlanProposal, IProposedPhase, IProposedSkip, PLAN_LABEL_MAX, PlanProposalFamilyKey } from '@chantia/shared';
 import { digestOf } from '@shared/digest/request-digest';
 
 /** An item of the schedule, as the proposal reads it, in the schedule's order. */
@@ -13,7 +13,7 @@ export interface ProposalItem {
 }
 
 interface Family {
-  key: string;
+  key: PlanProposalFamilyKey;
   label: string;
   /** Matched against the label lowercased, accents removed: words or their start. */
   words: RegExp;
@@ -48,7 +48,7 @@ const FAMILIES: readonly Family[] = [
   },
 ];
 
-const OTHER = { key: 'family:other', label: 'Travaux' } as const;
+const OTHER: { key: PlanProposalFamilyKey; label: string } = { key: 'family:other', label: 'Travaux' };
 
 /** Lowercased, accents and Arabic marks removed: « Enrobé » and « enrobe » alike. */
 const plain = (text: string): string =>
@@ -59,7 +59,7 @@ const plain = (text: string): string =>
     .toLowerCase();
 
 /** The family a label says, « Travaux » when none. */
-export function familyOf(label: string): { key: string; label: string } {
+export function familyOf(label: string): { key: PlanProposalFamilyKey; label: string } {
   const text = plain(label);
   const family = FAMILIES.find(({ words }) => words.test(text));
   return family ? { key: family.key, label: family.label } : OTHER;
@@ -86,7 +86,7 @@ export function contractVersionOf(items: readonly ProposalItem[]): string {
  */
 export function proposePlan(items: readonly ProposalItem[]): IPlanProposal {
   const ordered = [...items].sort((a, b) => a.position - b.position);
-  const phases = new Map<string, IProposedPhase>();
+  const phases = new Map<PlanProposalFamilyKey, IProposedPhase>();
   const skipped: IProposedSkip[] = [];
   for (const item of ordered) {
     if (item.quantity <= 0) {
