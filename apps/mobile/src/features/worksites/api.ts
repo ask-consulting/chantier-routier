@@ -1,4 +1,4 @@
-import type { ICompletionEvent, ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICompletionEvent, ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteContract, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
@@ -8,6 +8,7 @@ export const worksiteKeys = {
   list: (accountId: string) => ['worksites', 'list', accountId] as const,
   one: (accountId: string, id: string) => ['worksites', 'one', accountId, id] as const,
   costs: (accountId: string, id: string) => ['worksites', 'costs', accountId, id] as const,
+  deadline: (accountId: string, id: string) => ['worksites', 'deadline', accountId, id] as const,
   figures: (accountId: string, id: string) => ['worksites', 'figures', accountId, id] as const,
   plan: (accountId: string, id: string) => ['worksites', 'plan', accountId, id] as const,
   /** By the latest event read too: marked or reopened since, the history is read again. */
@@ -21,6 +22,11 @@ export async function fetchWorksites(): Promise<IMyWorksite[]> {
 
 export async function fetchWorksite(id: string): Promise<IMyWorksite> {
   return (await apiClient.get<IMyWorksite>(`/my-worksites/${encodeURIComponent(id)}`)).data;
+}
+
+/** The market sheet's facts (docs/28), `contract:read`: `null` while the worksite has none. Never its amounts, a route apart. */
+export async function fetchWorksiteContract(id: string): Promise<IWorksiteContract | null> {
+  return (await apiClient.get<IWorksiteContract | null>(`/worksites/${encodeURIComponent(id)}/contract`)).data;
 }
 
 /** Budget against what was spent: asked only with `budget:read` on that worksite. */

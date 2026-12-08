@@ -1,4 +1,5 @@
 import type { IMyWorksite } from '@chantia/shared';
+import type { Deadline } from './model/deadline';
 import { keep, read } from '@/shared/offline/device-store';
 
 /**
@@ -8,6 +9,7 @@ import { keep, read } from '@/shared/offline/device-store';
  */
 const LIST = 'worksites.list';
 const oneName = (id: string) => `worksites.one.${id}`;
+const deadlineName = (id: string) => `worksites.deadline.${id}`;
 
 const text = (value: unknown) => typeof value === 'string';
 const textOrNull = (value: unknown) => value === null || typeof value === 'string';
@@ -66,4 +68,31 @@ export async function readWorksiteList(accountId: string) {
 export async function readWorksite(accountId: string, id: string) {
   const stored = await read<unknown>(accountId, oneName(id));
   return stored && isKeptWorksite(stored.value) && stored.value.id === id ? { savedAt: stored.savedAt, value: stored.value } : null;
+}
+
+const DEADLINE_FIELDS = 'contractualEndDate,durationDays,orderToStartDate';
+const dayOrNull = (value: unknown) => value === null || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value));
+const daysOrNull = (value: unknown) => value === null || (Number.isInteger(value) && (value as number) > 0);
+
+/**
+ * The market's time to complete, as this app writes it: its three facts and
+ * nothing else — a field more (an amount slipped in) and it is not shown.
+ * `null` is kept too: the worksite has no market sheet, said as nothing.
+ */
+export function isKeptDeadline(value: unknown): value is Deadline | null {
+  if (value === null) {
+    return true;
+  }
+  if (typeof value !== 'object') {
+    return false;
+  }
+  const d = value as Record<string, unknown>;
+  return Object.keys(d).sort().join(',') === DEADLINE_FIELDS && daysOrNull(d.durationDays) && dayOrNull(d.orderToStartDate) && dayOrNull(d.contractualEndDate);
+}
+
+export const keepDeadline = (accountId: string, id: string, deadline: Deadline | null) => keep(accountId, deadlineName(id), deadline);
+
+export async function readDeadline(accountId: string, id: string) {
+  const stored = await read<unknown>(accountId, deadlineName(id));
+  return stored && isKeptDeadline(stored.value) ? { savedAt: stored.savedAt, value: stored.value } : null;
 }

@@ -615,6 +615,14 @@ export const fr = {
     noPlanning: 'Pas encore de planning',
     nothingPlanned: 'Rien de prévu',
     members: { one: '{count} personne', other: '{count} personnes' },
+    deadline: {
+      end: 'Fin du marché : {day}',
+      left: { one: 'J-{count}', other: 'J-{count}' },
+      lastDay: 'dernier jour',
+      late: { one: '+{count} j de retard', other: '+{count} j de retard' },
+      duration: { one: 'Délai du marché : {count} jour', other: 'Délai du marché : {count} jours' },
+      noOrder: 'ordre de service pas encore donné',
+    },
     detail: {
       back: 'Retour',
       loading: 'Lecture du chantier…',

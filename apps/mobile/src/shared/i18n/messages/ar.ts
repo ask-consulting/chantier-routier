@@ -670,6 +670,14 @@ export const ar = {
     noPlanning: 'مازال ما فماش تخطيط',
     nothingPlanned: 'حتى شي ما هو مبرمج',
     members: { zero: 'حتى حد', one: 'واحد', two: 'زوز', few: '{count} أشخاص', many: '{count} شخص', other: '{count} شخص' },
+    deadline: {
+      end: 'آخر نهار في الصفقة: {day}',
+      left: { zero: 'آخر نهار', one: 'باقي نهار', two: 'باقي يومين', few: 'باقي {count} أيام', many: 'باقي {count} نهار', other: 'باقي {count} نهار' },
+      lastDay: 'اليوم آخر نهار',
+      late: { zero: 'حتى تأخير', one: 'متأخّر نهار', two: 'متأخّر يومين', few: 'متأخّر {count} أيام', many: 'متأخّر {count} نهار', other: 'متأخّر {count} نهار' },
+      duration: { zero: 'مدّة الصفقة: حتى نهار', one: 'مدّة الصفقة: نهار', two: 'مدّة الصفقة: يومين', few: 'مدّة الصفقة: {count} أيام', many: 'مدّة الصفقة: {count} نهار', other: 'مدّة الصفقة: {count} نهار' },
+      noOrder: 'الأمر ببداية الأشغال مازال ما تعطاش',
+    },
     detail: {
       back: 'ارجع',
       loading: 'قاعدين نقراو في الحضيرة…',

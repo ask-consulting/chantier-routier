@@ -1,8 +1,9 @@
 import type { IMyWorksite } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
-import { fetchCompletions, fetchWorksite, fetchWorksiteCosts, fetchWorksiteFigures, fetchWorksites, worksiteKeys } from './api';
-import { kept, keepWorksite, keepWorksiteList, readWorksite, readWorksiteList } from './storage';
+import { fetchCompletions, fetchWorksite, fetchWorksiteContract, fetchWorksiteCosts, fetchWorksiteFigures, fetchWorksites, worksiteKeys } from './api';
+import { deadlineOf, type Deadline } from './model/deadline';
+import { keepDeadline, kept, keepWorksite, keepWorksiteList, readDeadline, readWorksite, readWorksiteList } from './storage';
 
 export function useWorksites(accountId: string) {
   return useQuery({
@@ -19,6 +20,27 @@ export function useWorksite(accountId: string, id: string) {
     queryFn: (): Promise<Read<IMyWorksite>> =>
       fromApiOrPhone(() => fetchWorksite(id), (worksite) => keepWorksite(accountId, worksite), kept, () => readWorksite(accountId, id)),
     networkMode: 'always',
+  });
+}
+
+/**
+ * The market's time to complete: three facts of its sheet, kept on the phone
+ * like the worksite — never an amount. Asked only with `contract:read` on the
+ * worksite.
+ */
+export function useDeadline(accountId: string, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: worksiteKeys.deadline(accountId, id),
+    // The sheet is cut down to its three facts before anything is kept.
+    queryFn: (): Promise<Read<Deadline | null>> =>
+      fromApiOrPhone(
+        async () => deadlineOf(await fetchWorksiteContract(id)),
+        (deadline) => keepDeadline(accountId, id, deadline),
+        (deadline) => deadline,
+        () => readDeadline(accountId, id),
+      ),
+    networkMode: 'always',
+    enabled,
   });
 }
 
