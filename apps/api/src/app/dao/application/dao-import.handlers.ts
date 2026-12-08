@@ -22,7 +22,7 @@ import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain
 import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWorkbookArchive } from '../domain/xlsx-archive';
-import { DaoUploadGate, type UploadLine } from './dao-upload.gate';
+import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
 
 export interface DaoCaller {
   id: string;
@@ -130,15 +130,20 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       throw new StorageUnavailableException();
     }
     // Past the rights, before a byte of the body is read.
-    return this.gate.alone(caller.organizationId, (cut) => this.keep(caller, files, cut), line);
+    return this.gate.alone(caller.organizationId, (watch) => this.keep(caller, files, watch), line);
   }
 
-  /** `cut`: the upload was cut, its place given back — nothing more is kept, no draft made. */
-  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, cut: AbortSignal): Promise<IDaoImport> {
+  /**
+   * `watch.cut`: the upload was cut, its place given back — nothing more is
+   * kept, and a draft made meanwhile goes. The store's and the database's
+   * time is the server's: `serverSide`, never counted against the sender.
+   */
+  private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, { cut, serverSide }: UploadWatch): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
+    let made = false;
     try {
-      const used = (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes());
+      const used = await serverSide(async () => (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes()));
       let total = 0;
       for await (const file of files) {
         const { kind, contentType, maxBytes } = kindOf(file);
@@ -156,20 +161,25 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         cut.throwIfAborted();
         const fileId = randomUUID();
         const storageKey = `${caller.organizationId}/${id}/${fileId}`;
-        await this.blobs.put(storageKey, file.bytes, contentType);
+        // Listed before it is put: a put cut halfway is taken back too.
         kept.push({ id: fileId, storageKey, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null });
+        await serverSide(() => this.blobs.put(storageKey, file.bytes, contentType));
       }
       // A PDF at least: the market sheet is read there. The .xlsx comes with one, never alone.
       if (!kept.some(({ kind }) => kind === 'pdf')) {
         throw new DaoImportFileException('noFile');
       }
+      const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
       cut.throwIfAborted();
-      const record = await this.drafts.create(
-        { id, organizationId: caller.organizationId, createdById: caller.id, createdByName: await this.drafts.authorName(caller.id) },
-        kept,
-      );
+      const record = await serverSide(() => this.drafts.create({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }, kept));
+      made = true;
+      // Cut while it was being written: its place was given back, so it goes.
+      cut.throwIfAborted();
       return toDraft(record, caller.grant);
     } catch (error) {
+      if (made) {
+        await this.drafts.remove(id).catch(() => undefined);
+      }
       // No row, no bytes: an object nothing points to is a leak nobody would find.
       await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).catch(() => undefined)));
       throw error;

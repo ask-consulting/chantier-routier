@@ -187,7 +187,13 @@ describe('a proposal shown without budget:read (docs/29)', () => {
   });
 
   it('drops a field it does not list, wherever it comes', () => {
-    const grown = { ...full, discount: 5, sections: [{ ...full.sections[0]!, total: 9 }], items: [{ ...full.items[0]!, totalPrice: 30_862 }] } as unknown as IDaoProposal;
-    expect(numbers(daoProposalWithoutAmounts(grown)).filter((path) => /discount|total/i.test(path))).toEqual([]);
+    const grown = {
+      ...full,
+      facts: { ...full.facts, guaranteeAmount: { value: 1_000_000, source } },
+      discount: 5,
+      sections: [{ ...full.sections[0]!, total: 9 }],
+      items: [{ ...full.items[0]!, totalPrice: 30_862 }],
+    } as unknown as IDaoProposal;
+    expect(numbers(daoProposalWithoutAmounts(grown)).filter((path) => /discount|total|guarantee/i.test(path))).toEqual([]);
   });
 });

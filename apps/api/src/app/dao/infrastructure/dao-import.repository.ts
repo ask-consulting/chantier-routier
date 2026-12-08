@@ -80,4 +80,8 @@ export class DaoImportRepository implements DaoImportPort {
     const row = await this.prisma.daoImport.findFirst({ where: { id, ...(createdById === null ? {} : { createdById }) }, include: { files: FILES } });
     return row ? toRecord(row) : null;
   }
+
+  async remove(id: string): Promise<void> {
+    await this.prisma.daoImport.deleteMany({ where: { id } });
+  }
 }
