@@ -16,6 +16,7 @@ import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
 import { recordTaskProgress, worksiteKeys } from '../api';
+import { useCompletions } from '../queries';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
 import { DONE_READY } from '../done-ready';
 import { useControlQueue } from '../offline/control-queue-provider';
@@ -156,12 +157,12 @@ function Line({
           )}
         </>
       ) : DONE_READY && line.progressBy === 'done' ? (
-        <DoneBox worksiteId={worksiteId} line={line} />
+        <DoneBox worksiteId={worksiteId} line={line} online={online} />
       ) : DONE_READY && line.progressBy === 'requalify' ? (
         // Requalified by marking it done, or by quantities on the web (docs/27, « La reprise »).
         <>
           <AppText variant="small">{t('progress.requalify')}</AppText>
-          <DoneBox worksiteId={worksiteId} line={line} />
+          <DoneBox worksiteId={worksiteId} line={line} online={online} />
         </>
       ) : line.isControl ? (
         // A control's progress follows its result: refused, the API sets it back to 0 % (and refuses a PATCH).
@@ -223,12 +224,64 @@ function Line({
 /** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
+/** The box « faite », and its history once it has one. */
+function DoneBox({ worksiteId, line, online }: { worksiteId: string; line: ProgressLine; online: boolean }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const latest = line.completionId ?? null;
+  return (
+    <>
+      <DoneState worksiteId={worksiteId} line={line} />
+      {latest !== null && (
+        <Button accessibilityLabel={t('progress.historyNamed', { task: line.label })} accessibilityState={{ expanded: open }} onPress={() => setOpen((was) => !was)}>
+          {t('progress.history')}
+        </Button>
+      )}
+      {open && latest !== null && <History taskId={line.id} latest={latest} online={online} />}
+    </>
+  );
+}
+
+/**
+ * Each time the box was marked or reopened, the most recent first, with the
+ * reason of a reopening — read online, when asked, never kept on the phone.
+ */
+function History({ taskId, latest, online }: { taskId: string; latest: string; online: boolean }) {
+  const { t, locale } = useI18n();
+  const { user } = useSession();
+  const events = useCompletions(user?.id ?? '', taskId, latest);
+  const colors = useColors();
+  if (!events.data) {
+    const key = events.isError ? 'progress.historyFailed' : online ? 'progress.historyLoading' : 'progress.historyOffline';
+    return <AppText variant="small">{t(key)}</AppText>;
+  }
+  if (events.data.length === 0) {
+    return <AppText variant="small">{t('progress.historyEmpty')}</AppText>;
+  }
+  return (
+    <View style={[styles.history, { borderColor: colors.border }]}>
+      {events.data.map((event) => (
+        <View key={event.id} style={{ gap: 2 }}>
+          <AppText variant="small">
+            {t(event.kind === 'done' ? 'progress.eventDone' : 'progress.eventReopened', {
+              name: isolated(event.byLabel ?? t('progress.takenOver')),
+              day: formatDay(siteToday(new Date(event.at)), locale),
+              time: siteTime(event.at, locale),
+            })}
+          </AppText>
+          {event.reason ? <AppText variant="muted">{isolated(event.reason)}</AppText> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
  * The box « faite » of a lowest line (docs/27): marked through the queue,
  * offline as well, with the latest event read — never unmarked here: reopening
  * is the site manager's, online, on the web. Asked before it is sent.
  */
-function DoneBox({ worksiteId, line }: { worksiteId: string; line: ProgressLine }) {
+function DoneState({ worksiteId, line }: { worksiteId: string; line: ProgressLine }) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const queue = useDoneQueue();
@@ -342,4 +395,5 @@ function LastCheck({ line }: { line: ProgressLine }) {
 const styles = StyleSheet.create({
   card: { padding: space.lg, gap: space.sm },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  history: { gap: space.sm, borderStartWidth: 2, paddingStart: space.sm },
 });
