@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_CURRENCY } from '@chantia/shared';
 import { RefreshToken } from '../../domain/entities/refresh-token.entity';
 import { User } from '../../domain/entities/user.entity';
+import {
+  ORGANIZATION_REPOSITORY_PORT,
+  OrganizationRepositoryPort,
+} from '../../domain/ports/organization-repository.port';
 import {
   REFRESH_TOKEN_REPOSITORY_PORT,
   RefreshTokenRepositoryPort,
@@ -16,6 +21,8 @@ export interface IssuedSession {
   refreshToken: string;
   /** Access-token lifetime in seconds. */
   expiresIn: number;
+  /** The organization's currency: what gives its amounts their meaning. */
+  currency: string;
 }
 
 /**
@@ -33,6 +40,8 @@ export class SessionIssuer {
     private readonly tokenIssuer: TokenIssuerPort,
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT)
     private readonly refreshTokens: RefreshTokenRepositoryPort,
+    @Inject(ORGANIZATION_REPOSITORY_PORT)
+    private readonly organizations: OrganizationRepositoryPort,
   ) {}
 
   async issueFor(
@@ -41,35 +50,49 @@ export class SessionIssuer {
       userAgent?: string | null;
       /** The token being rotated out, on a refresh. Revoked once the new one exists. */
       rotating?: RefreshToken;
+      /**
+       * The session being switched away from (PR 2b): revoked in the same
+       * transaction as the new one is stored — never two live, never none.
+       */
+      replacing?: RefreshToken;
+      /** `rotating` is replaced on behalf of another token presented within the grace. */
+      inGrace?: boolean;
     } = {},
   ): Promise<IssuedSession> {
+    // One device, one session: a refresh and a switch carry it on, a sign-in
+    // starts one — named after its first token.
+    const id = randomUUID();
+    const sessionId = (options.rotating ?? options.replacing)?.sessionId ?? id;
     const accessToken = await this.tokenIssuer.issueAccessToken({
       sub: user.id,
       org: user.organizationId,
       role: user.role,
       email: user.email,
+      sid: sessionId,
     });
 
     const refreshToken = this.tokenIssuer.issueRefreshToken();
-    const stored = await this.refreshTokens.save(
-      RefreshToken.issue({
-        id: randomUUID(),
-        userId: user.id,
-        tokenHash: refreshToken.tokenHash,
-        expiresAt: refreshToken.expiresAt,
-        userAgent: options.userAgent ?? null,
-      }),
-    );
+    const next = RefreshToken.issue({
+      id,
+      sessionId,
+      userId: user.id,
+      tokenHash: refreshToken.tokenHash,
+      expiresAt: refreshToken.expiresAt,
+      userAgent: options.userAgent ?? null,
+    });
+    // A rotation and a switch alike: the new token stored and the old one
+    // revoked together, the old one only if it still stands at that instant.
+    // A session revoked meanwhile (« Mes appareils », a sign-out) is not
+    // carried on by a refresh that was already under way.
+    const previous = options.replacing ?? options.rotating;
+    // Written every time, `false` but for a renewal within the grace: never left to a default.
+    await (previous ? this.refreshTokens.replace(previous, next, options.rotating !== undefined && options.inGrace === true) : this.refreshTokens.save(next));
 
-    // Revoked only after the replacement is persisted: if this write fails the
-    // client still holds a working token, which is far better than a client
-    // stranded with two dead ones.
-    if (options.rotating) {
-      await this.refreshTokens.save(options.rotating.revoke(stored.id));
-    }
+    const organization = await this.organizations.findById(user.organizationId);
 
     return {
       user,
+      currency: organization?.currency ?? DEFAULT_CURRENCY,
       accessToken: accessToken.token,
       refreshToken: refreshToken.token,
       expiresIn: accessToken.expiresIn,

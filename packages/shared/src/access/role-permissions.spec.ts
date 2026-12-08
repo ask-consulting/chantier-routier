@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
+import { EXTERNAL_PERMISSIONS } from './external-access';
+import { PERMISSION_CATALOG } from './permission-catalog';
 import {
   ROLE_PERMISSIONS,
   permissionsForRole,
@@ -47,6 +49,84 @@ describe('ROLE_PERMISSIONS', () => {
   });
 });
 
+describe('client permissions', () => {
+  it('lets the office manage the contract schedule, and the foreman only read it', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CONTRACT_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONTRACT_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONTRACT_MANAGE)).toBe(false);
+    expect(roleHasPermission(UserRole.WORKER, Permission.CONTRACT_READ)).toBe(false);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.QUANTITY_RECORD)).toBe(false);
+    // What a task used: the foreman, the site manager, the admin — not a worker (docs/25 §3).
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.ADMIN, Permission.CONSUMPTION_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.CONSUMPTION_RECORD)).toBe(false);
+    // Correcting what was recorded is the site manager's, as for the roll call.
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.QUANTITY_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_CORRECT)).toBe(false);
+  });
+
+  it('lets the office manage clients, and the foreman only read them', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CLIENT_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CLIENT_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.CLIENT_MANAGE)).toBe(false);
+  });
+
+  it('keeps clients away from a worker account', () => {
+    expect(roleHasPermission(UserRole.WORKER, Permission.CLIENT_READ)).toBe(false);
+  });
+});
+
+describe('equipment permissions', () => {
+  it('lets the office manage the fleet, and the foreman only see it', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.EQUIPMENT_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.EQUIPMENT_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.EQUIPMENT_MANAGE)).toBe(false);
+    expect(roleHasPermission(UserRole.WORKER, Permission.EQUIPMENT_READ)).toBe(false);
+  });
+
+  it('keeps correcting the planning’s past to the admin alone', () => {
+    for (const role of Object.values(UserRole)) {
+      expect(roleHasPermission(role, Permission.EQUIPMENT_CORRECT_HISTORY)).toBe(
+        role === UserRole.ADMIN,
+      );
+    }
+  });
+});
+
+describe('journal permissions (docs/19)', () => {
+  const JOURNAL = [Permission.JOURNAL_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_CLOSE];
+  const held = (role: UserRole) => JOURNAL.filter((permission) => ROLE_PERMISSIONS[role].includes(permission));
+
+  it('lets the site manager write and close the day, the foreman write it, a worker nothing', () => {
+    expect(held(UserRole.ADMIN)).toEqual(JOURNAL);
+    expect(held(UserRole.SITE_MANAGER)).toEqual(JOURNAL);
+    expect(held(UserRole.FOREMAN)).toEqual([Permission.JOURNAL_READ, Permission.JOURNAL_WRITE]);
+    expect(held(UserRole.WORKER)).toEqual([]);
+  });
+
+  it('gives an outside party no access to the journal in this step', () => {
+    for (const permission of JOURNAL) {
+      expect(EXTERNAL_PERMISSIONS.has(permission)).toBe(false);
+    }
+  });
+
+  it('shows them on the worksite, in their own domain, from reading to closing', () => {
+    const domain = PERMISSION_CATALOG.find((entry) => entry.key === 'journal');
+    expect(domain).toEqual({ key: 'journal', scope: 'worksite', permissions: JOURNAL });
+  });
+});
+
+describe('material permissions', () => {
+  it('lets the office extend the catalog, and the foreman only read it', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.MATERIAL_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.MATERIAL_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.MATERIAL_MANAGE)).toBe(false);
+    expect(roleHasPermission(UserRole.WORKER, Permission.MATERIAL_READ)).toBe(false);
+  });
+});
+
 describe('roleHasEveryPermission', () => {
   it('requires all of the listed permissions', () => {
     expect(
@@ -66,5 +146,26 @@ describe('roleHasEveryPermission', () => {
 
   it('is satisfied by an empty requirement', () => {
     expect(roleHasEveryPermission(UserRole.WORKER, [])).toBe(true);
+  });
+
+  it('lets the people who plan change plans, and the field only read them', () => {
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.PLAN_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.PLAN_READ)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.PLAN_MANAGE)).toBe(false);
+    expect(roleHasPermission(UserRole.WORKER, Permission.PLAN_READ)).toBe(false);
+  });
+
+  it('lets the field enter progress, but not a worker', () => {
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.PROGRESS_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.PROGRESS_RECORD)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.PROGRESS_RECORD)).toBe(false);
+  });
+
+  it('lets the foreman validate a roll call, and only the office correct it afterwards', () => {
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.TIMESHEET_MANAGE)).toBe(true);
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.TIMESHEET_CORRECT)).toBe(false);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.TIMESHEET_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.ADMIN, Permission.TIMESHEET_CORRECT)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.TIMESHEET_CORRECT)).toBe(false);
   });
 });

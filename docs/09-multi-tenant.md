@@ -170,7 +170,7 @@ acte volontaire, jamais la conséquence d'une variable d'environnement absente.
 Dans une API qui tourne, préfère toujours `disable()`/`enable()` : la fenêtre non
 filtrée reste bornée à une requête au lieu de valoir pour tout le serveur.
 
-## 6. Les deux limites, assumées
+## 6. Les limites, assumées
 
 ### Fail-open sans token
 
@@ -197,24 +197,115 @@ les relations chargées par ce biais ne sont pas filtrées par l'extension. Sans
 dans ce schéma : **tout chemin imbriqué descend d'une racine filtrée en suivant une clé
 étrangère**. À revérifier si une relation venait un jour à traverser les tenants.
 
-### Le cas `Timesheet` / `Expense`
+### `Timesheet` et `Expense` : dans le filtre, comme les autres
 
-Ces deux tables n'ont **pas** de colonne `organizationId` — décision de schéma, elles
-pendent à `worksite`. L'extension ne les filtre donc pas. Tant qu'on y accède depuis un
-chantier déjà filtré, c'est sûr.
+Ces deux tables ont longtemps dépendu de `worksite` sans porter leur entreprise. Une requête
+**racine** devait alors poser son filtre à la main. Ce n'est plus le cas : chacune porte
+`organization_id`, et le filtre automatique les couvre comme toute table métier.
 
-Mais une requête **racine** sur ces tables — « tous les pointages en retard, tous
-chantiers confondus », pour le gérant — doit porter son filtre à la main :
+- `Timesheet` : les pointages l'ont reçu avec le module de pointage.
+- `Expense` : la migration `20261215090000_expenses_recorded` le remplit depuis le chantier,
+  puis le rend `NOT NULL`. Une dépense d'une autre entreprise est introuvable, et son id répond
+  le même 404 qu'un id inconnu (`expenses-http.int.spec.ts`).
 
-```ts
-prisma.timesheet.findMany({
-  where: { present: false, worksite: { organizationId } },
-})
-```
+Une table qui dépend d'une autre sans porter `organization_id` reste hors du filtre. On ne doit
+alors y accéder qu'à partir d'une ligne déjà filtrée (voir « Relations imbriquées »).
 
-À traiter au moment du module `timesheet`. Si le `JOIN` devient coûteux, dénormaliser
-`organizationId` sur ces deux tables les fera basculer automatiquement dans le champ de
-l'extension — sans autre changement de code.
+### Un compte désactivé : ce qui tient, ce qui reste
+
+Chaque requête authentifiée relit l'état du compte (`JwtAuthGuard` → `ACCESS_GRANTS.standingOf`) :
+un compte désactivé reçoit 401 à sa requête suivante, sur toute route qui n'est pas
+`@Public()`. Cette lecture passe par un cache de 30 secondes, vidé par `changed()` à chaque
+changement d'activation, d'accès ou de profil fait par l'API. Deux délais restent :
+
+- **Le cache est propre à chaque instance.** Avec une seule instance de l'API, la coupure est
+  immédiate. Avec plusieurs, `changed()` ne vide que celle qui a fait le changement : les
+  autres suivent dans les 30 secondes. Le jour où il y aura plusieurs instances, l'invalidation
+  devra voyager entre elles. Un changement fait hors de l'API (script, migration) suit le même
+  délai.
+- **Un lien signé reste valable jusqu'à son expiration.** Un fichier se lit par une URL signée
+  qui vit quelques minutes (`GET /files/raw`, public par construction). Un lien obtenu avant la
+  désactivation fonctionne jusqu'à sa fin ; on ne peut plus en obtenir de nouveau.
+- **Seules les images sont nettoyées.** Une photo JPEG, PNG ou WebP perd à l'envoi ce que
+  l'appareil y ajoute (EXIF dont la position, XMP, commentaires, vignettes). Les PDF, XLSX et
+  CSV sont gardés tels quels : leurs métadonnées (auteur, logiciel) restent dans le fichier.
+
+### Toujours un administrateur
+
+« Administrateur » veut dire : un compte actif, qui a défini son mot de passe, et qui tient le
+profil administrateur. Le rôle n'est plus consulté pour cela ; un administrateur invité qui n'a
+pas encore accepté ne compte pas. Toute écriture qui peut en retirer un — désactiver, supprimer, changer
+un rôle, changer les accès de quelqu'un — passe par `AccessSync.keepingAnAdministrator` : une
+transaction qui prend un verrou consultatif propre à l'entreprise
+(`pg_advisory_xact_lock(hashtext('administrators:' || organization_id))`), compte les
+administrateurs actifs avant et après l'écriture, et annule tout si l'entreprise en avait et n'en
+a plus. Deux écritures concurrentes passent donc l'une après l'autre, et la seconde compte ce
+que la première a laissé.
+
+Seul un administrateur gère un administrateur — le désactive, le réactive, le supprime, change
+son rôle ou ses accès, relance ou annule son invitation — ou en fait un, par le rôle ou par le
+profil, invitation comprise (`AccessSync.assertMayManage`). Personne d'autre qu'un administrateur
+ne modifie un profil qu'il tient lui-même.
+
+Ce qu'une personne fait sur son propre compte — se connecter, changer son mot de passe ou sa
+langue — et le lien vers une fiche ouvrier qu'on efface s'écrivent colonne par colonne
+(`UserRepositoryPort.update`) : ces écritures ne touchent jamais l'activation ni le rôle, et ne
+peuvent donc pas remettre ce qu'un administrateur vient de changer.
+
+### Les personnes, hors tenant
+
+Depuis la 2a, une **personne** (`identity.people`) porte ce qui est à elle quelle que soit
+l'entreprise : son e-mail, son mot de passe, son nom et sa langue. Un **compte**
+(`identity.app_users`) est cette personne dans une entreprise : rôle, nature (salarié ou
+intervenant), activation, accès. Aujourd'hui, chaque personne a exactement un compte. La 2b
+permettra d'en avoir plusieurs.
+
+`people` n'a pas d'`organizationId` : le filtre du tenant ne s'y applique pas. D'où trois règles :
+
+- **Aucun module métier ne lit `people`.** Un nom passe par l'annuaire des comptes d'identity
+  (`ACCOUNT_DIRECTORY`). Celui-ci part toujours d'un compte de l'entreprise de l'appelant, et ne
+  rend de la personne que ce que ce compte justifie : un nom.
+- **Une entreprise ne modifie pas une personne qu'une autre entreprise a aussi.** Le PATCH d'un
+  compte par un administrateur ne change que le compte. Il renomme la personne seulement si
+  elle n'a aucun autre compte, et sinon il répond 409. À l'invitation d'une personne qui existe
+  déjà (2b), le nom saisi ne remplace pas le sien. L'e-mail et le mot de passe ne s'écrivent que
+  par la personne elle-même.
+- **Ce qui vaut pour la personne vaut pour tous ses comptes.** Un changement de mot de passe
+  révoque les sessions de tous ses comptes. Une désactivation ne révoque que celles du compte
+  concerné. Supprimer un compte supprime la personne seulement si c'était son dernier compte.
+
+L'e-mail est unique sans tenir compte de la casse : la colonne est en `citext`, et l'adresse est
+mise en minuscules à l'écriture.
+
+### Ce que montre un droit : le bordereau et ses exceptions
+
+À l'intérieur d'une entreprise, le filtre ne suffit plus : c'est la permission qui décide de ce
+qu'un appel montre. Les articles du bordereau (numéro, libellé, unité, quantités) sont réservés
+à `contract:read`. La vue linéaire exige en plus `worksite:read`. Un intervenant extérieur ne
+détient ni l'un ni l'autre, et il ne lit pas le bordereau. Les prix et les montants restent en
+plus derrière `budget:read`, même quand ils sont calculés.
+
+**Exception : les attachements** (`measurement:read`). Un attachement montre le numéro, le
+libellé et l'unité des articles qu'il retient, et seulement ceux-là. Il ne donne ni le reste du
+bordereau, ni un prix, ni un montant. Le maître d'œuvre en a besoin pour viser, et ces lignes
+reprennent le marché qu'il a lui-même. Avec `measurement:read` seul,
+`GET /worksites/:id/contract-items` répond 403, tandis que `GET /measurement-statements/:id`
+répond avec ses lignes (`measurement.controller.spec.ts`).
+
+Viser un attachement (`measurement:sign`), c'est l'accepter au nom du client. Un salarié de
+l'entreprise ne vise donc jamais, quel que soit son profil (403). Le visa hors ligne, c'est-à-dire
+une signature donnée sur papier, est enregistré par un administrateur, avec le nom du signataire
+et le motif. Il est journalisé, et il ne s'affiche jamais comme le visa du maître d'œuvre lui-même.
+
+**Les dépenses.** `expense:read` montre toutes les dépenses du chantier, y compris les annulées,
+avec leur motif. `expense:record` seul ne montre que les siennes (`GET …/expenses/mine`). Le
+justificatif se lit avec `expense:read`, ou par la personne qui l'a envoyé. Pour tout autre
+compte, il n'existe pas (404), car il porte un montant.
+
+Sur le téléphone, **aucune donnée LUE de montant n'est gardée ; une saisie en attente, oui.** La
+saisie en attente reste dans la file d'envoi. C'est la dépense que la personne vient d'entrer
+elle-même. Elle disparaît à l'envoi, au bout de 7 jours au plus, ou avec le compte. « Mes
+dépenses » se lit en ligne seulement.
 
 ## 7. Ce que ça ne fait pas
 
@@ -222,8 +313,32 @@ l'extension — sans autre changement de code.
   pas du multi-tenant : c'est une règle métier, à écrire dans le query handler. Une
   permission donne le verbe, le tenant donne l'organisation ; **ni l'un ni l'autre ne
   donne le périmètre**.
-- **Le SQL brut.** `$queryRaw` passe à côté de l'extension. Il n'y en a aucun
-  aujourd'hui ; en ajouter un impose d'écrire le `WHERE` soi-même.
+- **Le SQL brut.** `$queryRaw` et `$executeRaw` passent à côté de l'extension : chacun porte
+  l'entreprise lui-même (le compteur des numéros de commande, le verrou des administrateurs).
+  En ajouter un impose d'écrire le `WHERE` soi-même.
+  Les seules exceptions voulues sont celles de la personne, qui est hors tenant (§ « Les
+  personnes, hors tenant »). Elles se trouvent dans `IdentityPrismaService` et ne rendent que
+  des identifiants : le verrou de la ligne `people`, les comptes d'une personne
+  (`allAccountIdsOf`), la personne d'un compte (`personIdOfAccount`) et la personne d'une
+  adresse (`personIdByEmail`). `accountChoicesOf` lit aussi hors tenant, pour la personne
+  elle-même ; il rend le nom de l'entreprise et le rôle, et rien d'autre.
+  « Mes appareils » lit et termine aussi hors tenant, pour la personne elle-même et sur
+  ses seuls comptes (sous-requête « mêmes `person_id` » que le compte appelant) :
+  `liveSessionsOfPerson` rend des champs choisis (l'identifiant de session, l'entreprise,
+  les dates, et le user agent, qui ne sort de l'API que lu par la liste fermée de
+  `deviceOf`), jamais l'empreinte du jeton ; `revokeSessionOfPerson` et
+  `revokeOtherSessionsOfPerson` ne révoquent que des sessions de cette personne. La
+  session d'une autre personne répond comme une session inconnue.
+  `refresh_tokens` n'a pas d'`organization_id` : une session suit l'appareil d'une
+  entreprise à l'autre, lors d'une bascule.
+  Le compteur des codes d'invitation faux (#126), `identity.invitation_code_failures`,
+  porte bien `organization_id` : sa clé est (entreprise, HMAC de l'adresse invitée),
+  jamais l'adresse elle-même. Les essais d'une entreprise ne pèsent donc jamais sur
+  l'invitation d'une autre. Son exception est d'un autre ordre : la table n'a aucune
+  clé étrangère ni cascade vers le compte ou la personne, pour que supprimer un compte
+  et réinviter son adresse ne remette rien à zéro. Le SQL brut qui la lit et l'écrit
+  nomme l'entreprise.
+  Toute autre requête brute nomme l'entreprise.
 - **La défense en base.** Ce n'est pas du RLS Postgres : l'isolation est appliquée par
   l'application. Un accès direct à la base (psql, Studio) voit tout. Passer à RLS reste
   possible plus tard, au prix d'un rôle applicatif dédié et d'une transaction par

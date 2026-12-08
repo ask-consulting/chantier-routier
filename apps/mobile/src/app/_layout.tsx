@@ -1,0 +1,171 @@
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useColorScheme } from 'react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
+import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
+import { queryClient } from '@/shared/api/query-client';
+import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
+import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
+import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
+import { JournalQueueProvider } from '@/features/journal/offline/queue-provider';
+import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
+import { ConsumptionQueueProvider } from '@/features/consumptions/offline/queue-provider';
+import { ControlQueueProvider } from '@/features/worksites/offline/control-queue-provider';
+import { DoneQueueProvider } from '@/features/worksites/offline/done-queue-provider';
+import { DroppedNotesBanner } from '@/features/journal/ui/dropped-banner';
+import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
+import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
+import { DroppedExpensesBanner } from '@/features/expenses/ui/dropped-banner';
+import { followTheNetwork } from '@/shared/api/online';
+import type { SessionEnd } from '@/shared/api/session';
+import { forgetExpired } from '@/shared/offline/device-store';
+import { forgetExpiredPhotos } from '@/shared/offline/photo-store';
+import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
+import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
+import { dark, light } from '@/shared/theme/tokens';
+import { Notice } from '@/shared/ui/kit';
+
+// The splash screen stays until the stored session is known: no blank frame,
+// and no sign-in screen flashing before a session that is in fact restored.
+void SplashScreen.preventAutoHideAsync();
+
+// The cache follows the network; what the phone kept more than seven days ago goes.
+followTheNetwork();
+void forgetExpired();
+forgetExpiredPhotos();
+
+/**
+ * The app's frame: the five tabs, and what opens over them — the « + » sheet,
+ * a worksite's page, and the screens the tabs lead to.
+ *
+ * React Navigation's own theme is fed Chantia's colours, so the headers and the
+ * tab bar follow the phone's light or dark setting with the rest of the app.
+ */
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  const colors = scheme === 'dark' ? dark : light;
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const theme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.primary,
+      background: colors.surface,
+      card: colors.surfaceRaised,
+      text: colors.fg,
+      border: colors.border,
+    },
+  };
+
+  return (
+    <ThemeProvider value={theme}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <QueryClientProvider client={queryClient}>
+        {/* Whenever the account changes, nothing the API answered for the previous one stays. */}
+        <SessionProvider onEnded={ended} onSwitched={switched} onLeaving={stopWrites} onStayed={resumeWrites}>
+          <AttendanceQueueProvider>
+            <DeliveryQueueProvider>
+              <ExpenseQueueProvider>
+                <JournalQueueProvider>
+                  <QuantityQueueProvider>
+                    <ControlQueueProvider>
+                      <ConsumptionQueueProvider>
+                        <DoneQueueProvider>
+                          <Speaking>
+                            <Screens />
+                          </Speaking>
+                        </DoneQueueProvider>
+                      </ConsumptionQueueProvider>
+                    </ControlQueueProvider>
+                  </QuantityQueueProvider>
+                </JournalQueueProvider>
+              </ExpenseQueueProvider>
+            </DeliveryQueueProvider>
+          </AttendanceQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
+  );
+}
+
+/**
+ * Signed in, the app; signed out, the sign-in screen alone. The guards are
+ * the session's: when it ends — signed out, expired, revoked — the protected
+ * screens leave the navigation, history included, and nothing of the
+ * previous account stays one « back » away.
+ */
+const clearCache = () => queryClient.clear();
+const ended = (reason: SessionEnd, accountId: string | null) => sessionEnded(reason, accountId, clearCache);
+const switched = (previousAccountId: string | null) => sessionSwitched(previousAccountId, clearCache);
+
+/** The language of the account signed in — or of the phone — once the session is known. */
+function Speaking({ children }: { children: React.ReactNode }) {
+  const { status, user } = useSession();
+  return (
+    <I18nProvider accountLocale={user?.locale} known={status !== 'loading'}>
+      {children}
+    </I18nProvider>
+  );
+}
+
+function Screens() {
+  const { status, accountKey } = useSession();
+  const { ready, restartNeeded, t } = useI18n();
+  useSplashUntilKnown(status, ready);
+  if (status === 'loading' || !ready) {
+    return null;
+  }
+  const signedIn = status === 'signed-in';
+  return (
+    <>
+      {/* The direction did not take after its one reload: said, never a reload loop. */}
+      {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+      {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
+      {signedIn && <DroppedTapsBanner />}
+      {signedIn && <DroppedReceptionsBanner />}
+      {signedIn && <DroppedExpensesBanner />}
+      {signedIn && <DroppedNotesBanner />}
+      {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
+      <Stack key={accountKey}>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+          {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
+          <Stack.Screen name="invitation" options={{ title: t('screens.invitation'), headerBackTitle: t('screens.back') }} />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="planning" options={{ title: t('screens.planning'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
+          <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
+          <Stack.Screen
+            name="compose"
+            options={{
+              title: t('screens.add'),
+              presentation: 'formSheet',
+              sheetAllowedDetents: [0.6],
+              sheetGrabberVisible: true,
+              headerShown: false,
+            }}
+          />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
+}

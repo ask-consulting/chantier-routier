@@ -1,24 +1,30 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IAccessTokenClaims } from '@chantia/shared';
 import { AuthConfig } from '@config/auth.config';
 import { TenantContext } from '../tenant/tenant-context';
+import { ACCESS_GRANTS, AccessGrants } from './access-grants.port';
 import { AUTH_USER_KEY, RequestWithUser } from './authenticated-user';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { SESSION_LIVENESS, SessionLiveness } from './session-liveness.port';
 
 /**
- * Verifies the bearer access token and resolves the caller.
+ * Verifies the bearer access token and resolves the caller — on every route
+ * that is not `@Public()`, whatever else guards it.
  *
- * Stateless on purpose: no database lookup. That is what makes the identity
- * context extractable — this guard keeps working unchanged when tokens start
- * coming from a remote service, as long as the signing secret matches.
+ * The token alone would keep a deactivated account in for its whole lifetime
+ * (5 minutes). So the account's standing is read too, through the
+ * `ACCESS_GRANTS` port declared in this folder — not from identity's tables —
+ * from the same few-second cache as its permissions, which a deactivation
+ * clears at once. An inactive or vanished account gets a 401, like an expired
+ * token: the client signs it out, and its refresh tokens are revoked already.
  *
- * The trade-off is that a revoked or demoted account stays valid until its
- * access token expires — 5 minutes by default, and that default is deliberately
- * short *because* of this. Refresh tokens are checked against the database, so
- * the blast radius is one access-token lifetime and no more.
+ * The cache lives in this process. With one API instance that is exact; with
+ * several, `changed()` clears only the instance that made the change, and the
+ * others catch up within the cache's 30 seconds — the day there are several,
+ * the clearing has to travel between them.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -28,7 +34,9 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwtService: JwtService,
     private readonly tenantContext: TenantContext,
+    @Inject(ACCESS_GRANTS) private readonly grants: AccessGrants,
     configService: ConfigService,
+    @Inject(SESSION_LIVENESS) private readonly sessions: SessionLiveness,
   ) {
     this.authConfig = configService.getOrThrow<AuthConfig>('auth');
   }
@@ -60,17 +68,36 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired access token');
     }
 
+    // Publishes the tenant for the rest of the request, so the Prisma extension
+    // can scope every query without each handler passing it down — the lookup
+    // below included. `@Public()` routes return before this point and stay
+    // deliberately un-scoped.
+    this.tenantContext.set(claims.org);
+
+    // The session it was issued in, ended since: its tokens end with it — read
+    // fresh, every time, so that « disconnect this device » means now. A token
+    // issued before sessions were named carries none: it runs out on its own,
+    // within the access token's few minutes, and nobody is cut off by the
+    // deployment.
+    if (claims.sid !== undefined && !(typeof claims.sid === 'string' && (await this.sessions.isLive(claims.sid)))) {
+      throw new UnauthorizedException('Invalid or expired access token');
+    }
+
+    const standing = await this.grants.standingOf(claims.sub);
+    if (!standing.active) {
+      throw new UnauthorizedException('Account disabled');
+    }
+
     request[AUTH_USER_KEY] = {
       id: claims.sub,
       organizationId: claims.org,
+      ...(claims.sid ? { sessionId: claims.sid } : {}),
       role: claims.role,
       email: claims.email,
+      grant: standing.grant,
+      external: standing.external,
+      externalRole: standing.externalRole,
     };
-
-    // Publishes the tenant for the rest of the request, so the Prisma extension
-    // can scope every query without each handler passing it down. `@Public()`
-    // routes return before this point and stay deliberately un-scoped.
-    this.tenantContext.set(claims.org);
     return true;
   }
 }

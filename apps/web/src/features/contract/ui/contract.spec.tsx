@@ -1,0 +1,406 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ContractItemOrigin,
+  Permission,
+  PlanNodeLevel,
+  type IContractItem,
+  type IQuantityEntry,
+  type ITaskContractItem,
+} from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { renderWithProviders } from '@/test/render';
+import { ContractItems } from './contract-items';
+import { TaskQuantities } from './task-quantities';
+
+/**
+ * The schedule of items and the quantities done.
+ *
+ *   1. **A foreman reads quantities, never prices**: no price column, no action.
+ *   2. **A change sends only what changed**: once measured, price and quantity are frozen.
+ *   3. **The API's refusal is said in words.**
+ *   4. **A quantity is recorded with its PK**, « 1+200 » read as 1200 m; a day not done yet is refused.
+ *   5. **Going past what was planned shows, and stops nothing.**
+ */
+
+let granted = new Set<Permission>(Object.values(Permission));
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: Permission) => granted.has(permission),
+}));
+
+const item: IContractItem = {
+  id: 'ci-1',
+  worksiteId: 'ws-1',
+  number: '3.2.1',
+  label: 'Couche de base en grave concassée',
+  unit: 'm3',
+  unitPrice: 42_000,
+  contractQuantity: 1850,
+  contractValue: 77_700_000,
+  origin: ContractItemOrigin.CONTRACT,
+  position: 1,
+  allocated: 1900,
+  overAllocated: true,
+  done: 230,
+};
+const { unitPrice: _price, contractValue: _value, ...unpriced } = item;
+const share: ITaskContractItem = {
+  id: 's-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  number: '3.2.1',
+  label: item.label,
+  unit: 'm3',
+  plannedQuantity: 200,
+  plannedPkStartM: null,
+  plannedPkEndM: null,
+  dailyRate: null,
+  done: 230,
+};
+const entry: IQuantityEntry = {
+  id: 'q-1',
+  worksiteId: 'ws-1',
+  taskId: 't-1',
+  contractItemId: 'ci-1',
+  taskContractItemId: 's-1',
+  doneOn: '2026-12-03',
+  quantity: 230,
+  pkStartM: 1200,
+  pkEndM: 1650,
+  note: null,
+  enteredById: 'u-1',
+  createdAt: '2026-12-03T09:00:00.000Z',
+  corrections: 0,
+};
+const task = (id: string, label: string, children: unknown[] = []) => ({
+  id,
+  level: PlanNodeLevel.TASK,
+  label,
+  isControl: false,
+  plannedStart: null,
+  plannedEnd: null,
+  progress: 12,
+  children,
+});
+
+let mock: MockAdapter;
+
+beforeEach(() => {
+  granted = new Set(Object.values(Permission));
+  mock = new MockAdapter(apiClient);
+  mock.onGet('/worksites/ws-1/contract-items').reply(200, [item]);
+  mock.onGet('/worksites/ws-1/plan').reply(200, { tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base')])] });
+  mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+  mock.onGet(/\/worksites\/ws-1\/quantities/).reply(200, [entry]);
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  mock.restore();
+  cleanup();
+});
+
+describe('ContractItems', () => {
+  it('shows a foreman the quantities, no price and no action', async () => {
+    granted = new Set([Permission.CONTRACT_READ]);
+    mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+
+    expect(await screen.findByText('Couche de base en grave concassée')).toBeTruthy();
+    expect(screen.getByText('Plus que le marché')).toBeTruthy();
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Modifier|Supprimer|Ajouter un article/ })).toBeNull();
+  });
+
+  it('sends only what changed, and says why the API refused', async () => {
+    mock.onPatch('/contract-items/ci-1').reply(409, {
+      message: 'x',
+      errors: [{ field: 'unitPrice', code: 'form.errors.contractItemMeasured', message: 'x' }],
+    });
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier l’article 3.2.1' }));
+    fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '2000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0]!.data as string)).toEqual({ contractQuantity: 2000 });
+    expect(await screen.findByText(/Des quantités sont déjà saisies sur cet article/)).toBeTruthy();
+  });
+
+  it('adds an item with its price in the smallest unit', async () => {
+    mock.onPost('/worksites/ws-1/contract-items').reply(201, item);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter un article' }));
+    fireEvent.change(screen.getByLabelText(/^N°/), { target: { value: '4.1' } });
+    fireEvent.change(screen.getByLabelText(/^Unité/), { target: { value: 'm2' } });
+    fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '12,5' } });
+    fireEvent.change(screen.getByLabelText(/^Désignation/), { target: { value: 'Imprégnation' } });
+    fireEvent.change(screen.getByLabelText(/Prix unitaire/), { target: { value: '1,250' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).toEqual({
+      number: '4.1',
+      label: 'Imprégnation',
+      unit: 'm2',
+      contractQuantity: 12.5,
+      unitPrice: 1250,
+    });
+  });
+});
+
+describe('TaskQuantities', () => {
+  it('shows what a task carries, past what was planned, and its entries with their PK', async () => {
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    expect(await screen.findByText('Au-delà du prévu')).toBeTruthy();
+    expect(screen.getByText('230 / 200 m3')).toBeTruthy();
+    const stretch = await screen.findByText('PK 1+200 → 1+650');
+    expect(stretch.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('lists the tasks under their phase, each named by the rest of its path (#315)', async () => {
+    mock.onGet('/worksites/ws-1/plan').reply(200, {
+      tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base'), task('t-2', 'Revêtement')]), task('q', 'Réception', [task('t-3', 'Essais')])],
+    });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    const picker = await screen.findByLabelText('Tâche');
+    const groups = within(picker).getAllByRole('group');
+    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['Chaussée', 'Réception']);
+    // The phase is the heading: not repeated in the line.
+    expect(within(groups[0]!).getAllByRole('option').map((option) => option.textContent?.replace(/[\u2068\u2069]/g, ''))).toEqual([
+      'Couche de base · 12 %',
+      'Revêtement · 12 %',
+    ]);
+  });
+
+  it('keeps a share’s planned stretch when the list is saved again, and sends the one typed', async () => {
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, plannedPkStartM: 0, plannedPkEndM: 2400 }]);
+    mock.onPut('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relier des articles' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const start = (await within(dialog).findByLabelText('PK début prévu')) as HTMLInputElement;
+    const end = within(dialog).getByLabelText('PK fin prévu') as HTMLInputElement;
+    expect([start.value, end.value]).toEqual(['0+000', '2+400']);
+
+    // Backwards: refused before it is sent.
+    fireEvent.change(end, { target: { value: '0+000' } });
+    fireEvent.change(start, { target: { value: '1+000' } });
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(start, { target: { value: '0+000' } });
+    fireEvent.change(end, { target: { value: '2+000' } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mock.history.put).toHaveLength(1));
+    expect(JSON.parse(mock.history.put[0]!.data as string)).toEqual({
+      items: [{ contractItemId: 'ci-1', plannedQuantity: 200, plannedPkStartM: 0, plannedPkEndM: 2000, dailyRate: null }],
+    });
+  });
+
+  it('keeps a crew’s rate when the list is saved again, and refuses one of 0', async () => {
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, dailyRate: 25.5 }]);
+    mock.onPut('/worksite-tasks/t-1/contract-items').reply(200, [share]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relier des articles' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const rate = (await within(dialog).findByLabelText('Cadence (m3/jour)')) as HTMLInputElement;
+    expect(rate.value).toBe('25.5');
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer' });
+    fireEvent.change(rate, { target: { value: '0' } });
+    expect(save.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(rate, { target: { value: '40,25' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mock.history.put).toHaveLength(1));
+    expect(JSON.parse(mock.history.put[0]!.data as string).items[0]).toMatchObject({ contractItemId: 'ci-1', dailyRate: 40.25 });
+  });
+
+  it('says how long the task takes at its rates, and when that is longer than planned', async () => {
+    mock.onGet('/worksites/ws-1/plan').reply(200, {
+      tasks: [task('p', 'Chaussée', [{ ...task('t-1', 'Couche de base'), plannedStart: '2026-12-01', plannedEnd: '2026-12-05' }])],
+    });
+    // 200 m3 at 25 a day: 8 days, against 5 planned.
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [{ ...share, dailyRate: 25 }]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    expect(await screen.findByText('8 jours selon les cadences')).toBeTruthy();
+    expect(screen.getByText(/Le planning en prévoit 5/)).toBeTruthy();
+    expect(screen.getByText('Plus long que prévu')).toBeTruthy();
+  });
+
+  it('says nothing of a duration when no share has a rate', async () => {
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    await screen.findByText('230 / 200 m3');
+    expect(screen.queryByText(/selon les cadences/)).toBeNull();
+  });
+
+  it('records the day’s quantity, its PK read in metres', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
+    fireEvent.change(screen.getByLabelText('PK début'), { target: { value: '1+650' } });
+    fireEvent.change(screen.getByLabelText('PK fin'), { target: { value: '1+800' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).toMatchObject({
+      quantity: 45.5,
+      pkStartM: 1650,
+      pkEndM: 1800,
+      note: null,
+    });
+  });
+
+  it('sends the entry under a key: the same entry again under the same, a changed one under a new one', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').replyOnce(500, {}).onPost('/task-contract-items/s-1/quantities').reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
+
+    send();
+    expect(await screen.findByText(/la saisie a peut-être été enregistrée/)).toBeTruthy();
+    // The answer lost: sent again as it was, under the same key — recorded once.
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    expect(keyOf(0)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keyOf(1)).toBe(keyOf(0));
+    await screen.findByText('Quantité enregistrée.');
+
+    // Recorded: the next entry is another one, under a new key.
+    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(3));
+    expect(keyOf(2)).not.toBe(keyOf(0));
+  });
+
+  it('says an entry may have been recorded when no answer came — the network gone — and keeps its key', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').networkErrorOnce().onPost('/task-contract-items/s-1/quantities').reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '7' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+
+    send();
+    expect(await screen.findByText(/Renvoyez-la telle quelle, elle ne sera comptée qu.une fois/)).toBeTruthy();
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    const keys = mock.history.post.map((call) => (JSON.parse(call.data as string) as { clientId: string }).clientId);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('says a refusal of the entry itself as before, not as a lost answer', async () => {
+    mock.onPost('/task-contract-items/s-1/quantities').reply(400, { statusCode: 400, message: 'x', errors: [] });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
+    expect(screen.queryByText(/peut-être été enregistrée/)).toBeNull();
+  });
+
+  it('gives a changed entry a new key, and says a key refused (409) — sent again under a new one', async () => {
+    mock
+      .onPost('/task-contract-items/s-1/quantities')
+      .replyOnce(500, {})
+      .onPost('/task-contract-items/s-1/quantities')
+      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: 'quantities.errors.clientIdTaken', message: 'x' }] })
+      .onPost('/task-contract-items/s-1/quantities')
+      .reply(201, entry);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '10' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
+
+    send();
+    await screen.findByText(/la saisie a peut-être été enregistrée/);
+    // Changed after the failure: the same key with another body would be refused.
+    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '12' } });
+    send();
+    expect(await screen.findByText(/sa clé servait déjà à une autre/)).toBeTruthy();
+    expect(keyOf(1)).not.toBe(keyOf(0));
+    send();
+    await waitFor(() => expect(mock.history.post).toHaveLength(3));
+    expect(keyOf(2)).not.toBe(keyOf(1));
+  });
+
+  it('refuses a day not done yet, and a stretch with one end', async () => {
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Jour/), { target: { value: '2999-01-01' } });
+    expect(screen.getByText('Pas encore fait : au plus tard demain.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enregistrer la quantité' }).hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/^Jour/), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('PK début'), { target: { value: '1+650' } });
+    expect(screen.getByText('Un tronçon a deux bornes, ou aucune.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enregistrer la quantité' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('corrects an entry with its reason, 0 cancelling it, and lists what it said before', async () => {
+    mock.onGet('/quantity-entries/q-1/corrections').reply(200, [
+      {
+        id: 'c-1',
+        quantityEntryId: 'q-1',
+        correctedById: 'u-2',
+        correctedByLabel: 'chef@ex.tn',
+        previous: { doneOn: '2026-12-03', quantity: 250, pkStartM: null, pkEndM: null },
+        doneOn: '2026-12-03',
+        quantity: 230,
+        pkStartM: 1200,
+        pkEndM: 1650,
+        reason: 'Erreur de frappe',
+        createdAt: '2026-12-03T10:00:00.000Z',
+      },
+    ]);
+    mock.onPost('/quantity-entries/q-1/corrections').reply(201, { ...entry, quantity: 0, corrections: 2 });
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Corriger' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Erreur de frappe/)).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: 'Enregistrer la correction' });
+    fireEvent.change(within(dialog).getByLabelText(/Quantité \(m3\)/), { target: { value: '0' } });
+    // A correction says why.
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Motif/), { target: { value: 'Doublon' } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).toEqual({
+      doneOn: '2026-12-03',
+      quantity: 0,
+      pkStartM: 1200,
+      pkEndM: 1650,
+      reason: 'Doublon',
+    });
+  });
+
+  it('shows a cancelled entry struck through, and offers no correction without quantity:correct', async () => {
+    granted = new Set([Permission.CONTRACT_READ, Permission.QUANTITY_RECORD]);
+    mock.onGet(/\/worksites\/ws-1\/quantities/).reply(200, [{ ...entry, quantity: 0, corrections: 1 }]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+
+    expect(await screen.findByText('Annulée')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Corriger' })).toBeNull();
+  });
+
+  it('offers no entry to whoever may not record, nor linking to whoever may not manage', async () => {
+    granted = new Set([Permission.CONTRACT_READ]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    expect(await screen.findByText('Au-delà du prévu')).toBeTruthy();
+    expect(screen.queryByText('Quantité du jour')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Relier des articles' })).toBeNull();
+  });
+});

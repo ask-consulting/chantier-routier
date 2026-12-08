@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Organization } from '../../domain/entities/organization.entity';
 import { User } from '../../domain/entities/user.entity';
 import { OrganizationRepositoryPort } from '../../domain/ports/organization-repository.port';
-import { EmailAlreadyUsedException } from '../exceptions/identity.exceptions';
+import { EmailAlreadyUsedException } from '../../domain/exceptions/identity.exceptions';
 import { OrganizationMapper } from '../mappers/organization.mapper';
-import { UserMapper } from '../mappers/user.mapper';
+import { UserMapper, WITH_PERSON } from '../mappers/user.mapper';
 import { IdentityPrismaService } from '../persistence/identity-prisma.service';
 import { isUniqueViolationOn } from '../persistence/prisma-error';
 
@@ -36,8 +36,11 @@ export class OrganizationRepository implements OrganizationRepositoryPort {
         const organizationRow = await tx.organization.create({
           data: OrganizationMapper.toPersistence(organization),
         });
+        // The owner's person comes with their first account.
+        await tx.person.create({ data: UserMapper.toPerson(owner) });
         const ownerRow = await tx.user.create({
-          data: UserMapper.toPersistence(owner),
+          data: { ...UserMapper.toAccount(owner), personId: owner.personId },
+          ...WITH_PERSON,
         });
 
         return {

@@ -175,8 +175,11 @@ imbriquées).
 | Méthode | Route | Accès |
 |---|---|---|
 | POST | `/auth/register` | **fermé** — répond 404, voir §5 bis |
-| GET | `/auth/invitation/:token` | public — ce qu'affiche la page d'invitation |
+| POST | `/auth/invitation/preview` | public — ce qu'affiche la page d'invitation ; le jeton dans le corps (#145) |
+| POST | `/auth/invitation/code` | public — envoie le code à l'adresse invitée (#126) ; le jeton dans le corps (#145) |
 | POST | `/auth/accept-invitation` | public — choisit un mot de passe et connecte |
+
+Les anciennes routes `GET /auth/invitation/:token` et `POST /auth/invitation/:token/code` restent servies, marquées dépréciées, le temps que les pages ouvertes avant le changement se rechargent. Elles seront retirées ensuite : le jeton ne doit plus figurer dans une adresse, que les intermédiaires journalisent.
 | PATCH | `/auth/preferences` | authentifié — sa propre langue |
 | POST | `/auth/login` | public |
 | POST | `/auth/refresh` | public (le refresh token *est* la preuve) |
@@ -232,7 +235,8 @@ d'environnement est exactement ce qu'un script d'amorçage ne doit pas faire.
 ADMIN    POST /users { email, prénom, nom, rôle, langue }
          → { invitationPath: "/invitation/aB3x…", expiresAt }
 
-INVITÉ   GET  /auth/invitation/:token     → son nom, son organisation
+INVITÉ   POST /auth/invitation/preview    → son nom, son organisation   (jeton dans le corps)
+         POST /auth/invitation/code       → le code, à l'adresse invitée
          POST /auth/accept-invitation     → choisit son mot de passe
          → connecté immédiatement
 ```
@@ -251,17 +255,30 @@ resterait vivant à côté du nouveau.
 Le mot de passe n'est écrit qu'**avant** de brûler l'invitation : si l'invité se
 trompe de mot de passe, le lien reste utilisable au lieu de l'enfermer dehors.
 
-### Rien n'est envoyé
+### L'envoi, sans l'attendre
 
-L'API **émet** l'invitation, elle ne l'**achemine** pas. Elle publie un événement
-`UserInvitedEvent` et rend le lien à l'appelant ; aujourd'hui personne n'écoute et
-l'admin transmet le lien à la main.
+*Depuis le 28 août.* `InviteUserHandler` appelle le use case du module de
+notification, et **ne l'attend pas** :
 
-C'est le point de couture pour le module de notification à venir — email, SMS,
-autre. Envoyer depuis le handler laisserait un échec d'envoi annuler la création
-d'un compte, et figerait le canal dans le contexte Identity.
+```ts
+this.notifications.executeDetached(new SendNotificationCommand(…));
+```
 
-L'événement ne porte **jamais le jeton**, seulement le chemin.
+`executeDetached` rend la main immédiatement et ne rejette jamais ; un échec
+d'envoi finit en ligne de journal. La propriété exigée ici — un échec d'envoi ne
+doit pas annuler la création d'un compte — est donc tenue par **la forme de
+l'appel**, pas par un bus.
+
+`UserInvitedEvent` reste publié, mais il n'achemine plus rien : c'est un fait sur
+ce qui s'est passé, disponible pour un audit ou un fil in-app. Il ne porte
+toujours **jamais le jeton**, seulement le chemin.
+
+**Une dette assumée.** Ce handler importe un module métier, ce que le mur
+autour d'`identity/` interdit partout ailleurs. L'exception est déclarée dans
+`apps/api/eslint.config.mjs` et fait exactement un fichier de large : tout autre
+fichier d'`identity/` est refusé. Le plan reste un `POST /notifications` sur son
+propre service ; ce jour-là l'import devient un client HTTP et l'exception
+disparaît.
 
 ### Un compte sans mot de passe
 
@@ -391,7 +408,20 @@ MIN_PASSWORD_LENGTH=10
 ALLOW_SELF_REGISTRATION=false
 # Durée de vie d'une invitation, en secondes (défaut 604800 = 7 jours).
 INVITATION_TTL=604800
+
+# Développement local seulement : écrit aussi dans la console le code
+# d'invitation (#126), qui sans Brevo n'arrive dans aucune boîte. Accepté
+# seulement si NODE_ENV vaut development ou test (pas absent) ET si
+# EMAIL_PROVIDER n'est pas brevo ; partout ailleurs, l'API refuse de démarrer.
+INVITATION_CODE_TO_CONSOLE=false
+
+# Requêtes par lien d'invitation (aperçu, code, acceptations), par fenêtre.
+THROTTLE_INVITATION_LIMIT=30
+THROTTLE_INVITATION_TTL=900
 ```
+
+Le code d'invitation (#126) n'a pas de secret à lui : sa clé HMAC est dérivée de
+`JWT_ACCESS_SECRET` par HKDF. Changer ce secret annule les codes en cours (15 minutes).
 
 Pas de valeur par défaut pour le secret, volontairement : elle embarquerait une clé
 de signature publiquement connue en production. Sur Render, `render.yaml` la fait
@@ -404,8 +434,18 @@ générer par la plateforme (`generateValue: true`).
   ces deux routes ; c'est une dépendance à ajouter.
 - **Réinitialisation de mot de passe oublié.** Le mécanisme d'invitation est déjà
   la moitié du travail : même table, même modèle de jeton. Il manque l'envoi.
-- **Module de notification.** `UserInvitedEvent` l'attend : email, SMS, gabarits,
-  multi-canal. Le contexte Identity n'aura pas à changer.
+- ~~**Module de notification.**~~ Fait le 28 août : schéma `notification`, table
+  `notification_templates` par (sujet, canal, langue), semée par migration,
+  canal email seul actif.
+  Voir `14-etat-des-lieux.md` §5.2.
+- ~~**Écran des invitations.**~~ Fait le 2 septembre : `GET /invitations`
+  (filtres statut + recherche, tri « en attente » d'abord en SQL),
+  `POST /invitations/:id/resend` et `DELETE /invitations/:id`. Trois décisions
+  qui ne se lisent pas dans les routes : supprimer **expire** au lieu d'effacer
+  (la trace de qui a invité qui survit), renvoyer **émet un nouveau lien** et
+  ferme l'ancien (le jeton en clair n'a jamais été stocké), et une invitation
+  d'un autre locataire répond **404** et jamais 403 — `invitations` ne porte pas
+  d'`organization_id`, la cloison est donc dans les handlers.
 - **Purge des jetons expirés** : `deleteExpired()` existe pour les refresh tokens
   et pour les invitations, mais aucun `@Cron` ne l'appelle encore.
 - **Front web** : `apps/web` appelle encore l'API sans jeton (il envoyait

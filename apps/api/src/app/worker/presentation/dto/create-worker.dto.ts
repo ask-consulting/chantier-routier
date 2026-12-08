@@ -1,0 +1,34 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PlainText } from '@shared/validation/plain-text';
+import { IsBoolean, IsOptional, IsPositive } from 'class-validator';
+import { ICreateWorker } from '@chantia/shared';
+import { IsMoney } from '@shared/validation/is-money.decorator';
+
+export class CreateWorkerDto implements ICreateWorker {
+  @ApiProperty({ example: 'Karim Benali' })
+  @PlainText({ max: 150, required: true })
+  name: string;
+
+  @ApiPropertyOptional({ example: 'Maçon', nullable: true })
+  @PlainText({ max: 100 })
+  @IsOptional()
+  qualification?: string | null;
+
+  @ApiPropertyOptional({
+    example: 18.5,
+    description:
+      'Cost of one hour, in the organization’s currency. Feeds every labour cost. Left out, ' +
+      'it is still to be set. Sending it needs `budget:read` on every worksite.',
+  })
+  // Positive rather than merely a number: a rate of zero silently makes somebody
+  // free, which is never true and would pass unnoticed in a cost report.
+  @IsMoney()
+  @IsPositive()
+  @IsOptional()
+  hourlyRate?: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsBoolean()
+  @IsOptional()
+  active?: boolean;
+}

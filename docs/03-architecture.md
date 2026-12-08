@@ -44,7 +44,7 @@ Minimise le back-end à écrire, idéale pour tester vite et gratuitement.
 | **Web** | **Next.js (React) + TypeScript** | SSR, rapide, déploiement gratuit (Vercel) |
 | **Mobile** | **Expo (React Native) + TypeScript** | iOS + Android depuis une base, build cloud gratuit (EAS), OTA updates |
 | **Hors-ligne mobile** | **WatermelonDB** ou **SQLite (expo-sqlite) + file de sync** | Base locale, sync différée |
-| **UI** | Tailwind (web) / NativeWind (mobile) | Composants cohérents web ↔ mobile |
+| **UI** | Tailwind (web) / `StyleSheet` + jetons partagés (mobile) | Composants cohérents web ↔ mobile. NativeWind était prévu ; en décembre 2026 sa version stable ne couvrait pas encore Expo SDK 58 (voir `apps/mobile/README.md`) |
 | **État/données** | TanStack Query + Zustand | Cache, sync serveur, offline |
 
 > Avec Supabase, une bonne partie de l'« API » est générée (PostgREST) ; on ajoute des

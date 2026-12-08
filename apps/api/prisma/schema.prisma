@@ -7,12 +7,14 @@
 //   - constraints pk_ / fk_ / uq_ / ix_      `pk_worksites`, `ix_worksites_organization_id`
 //   - Prisma side stays PascalCase / camelCase; `@@map` and `@map` bridge the two.
 //
-// Two Postgres schemas, on purpose:
-//   - "identity" — the Identity bounded context (organizations, accounts, sessions).
+// Three Postgres schemas, on purpose — one per bounded context:
+//   - "identity"     — the Identity context (organizations, accounts, sessions).
 //     Self-contained and extractable into its own service: `pg_dump -n identity`.
-//   - "public"   — the business domain (worksites, workers, timesheets, expenses).
+//   - "notification" — what gets sent, in which language, on which channel.
+//     Same deal: `pg_dump -n notification` carries the whole module.
+//   - "public"       — the business domain (worksites, workers, timesheets, expenses).
 //
-// NO foreign key crosses that boundary. Business rows reference `organization_id`
+// NO foreign key crosses those boundaries. Business rows reference `organization_id`
 // (and `app_users.worker_id` references a worker) as opaque UUIDs, exactly as they
 // would across a network call. Referential integrity across contexts is the
 // application's job, not the database's. See docs/08-identity-module.md.
@@ -23,13 +25,13 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // Runtime connection — use the pooled URL in production (e.g. Supabase pooler).
   url       = env("DATABASE_URL")
   // Direct (non-pooled) connection used for migrations. Locally / on a single
   // database, set it to the same value as DATABASE_URL.
   directUrl = env("DIRECT_URL")
-  schemas   = ["identity", "public"]
+  schemas   = ["identity", "notification", "public"]
 }
 
 // ---------------------------------------------------------------------------
@@ -55,16 +57,47 @@ enum UserRole {
   @@schema("identity")
 }
 
+/// Staff, or an outside party (docs/02 §3.17): the latter sees only the
+/// worksites it is invited on, through `EXTERNAL_PERMISSIONS`.
+enum UserKind {
+  staff
+  external
+
+  @@map("user_kind")
+  @@schema("identity")
+}
+
+/// Who an outside party is on a worksite. Set exactly when `kind` is external
+/// (`ck_app_users_external_role`).
+enum ExternalRole {
+  owner
+  engineer
+  inspector
+  laboratory
+
+  @@map("external_role")
+  @@schema("identity")
+}
+
 /// Tenant registry. Source of truth for organizations; business rows only carry
 /// the id. Lives in the identity context because sign-up creates it.
 model Organization {
   id        String   @id(map: "pk_organizations") @default(uuid()) @db.Uuid
   name      String
-  currency  String   @default("EUR")
+  /// Gives every amount of the organization its meaning: it never changes once there is data.
+  currency  String   @default("TND")
+  /// What the company's papers say — shown on documents it sends. All optional.
+  legalName String?  @map("legal_name")
+  /// Matricule fiscal. Free text: its format is checked by people, not here.
+  taxId     String?  @map("tax_id")
+  address   String?
+  phone     String?
+  email     String?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users User[]
+  users             User[]
+  assistantConsents AssistantConsent[]
 
   @@map("organizations")
   @@schema("identity")
@@ -73,37 +106,80 @@ model Organization {
 /// A login account. Distinct from `Worker`: a worker is an HR record that may
 /// have no account at all (no smartphone on site), and an account may belong to
 /// office staff with no worker record.
+/// An account: a person in one company — its role, kind, activation and
+/// accesses. Tenant-scoped by `organizationId`, like every business row. Who the
+/// person is (email, password, name, language) is `Person`'s, shared by all of
+/// their accounts: no company reads or writes it except through this account.
 model User {
-  id             String    @id(map: "pk_app_users") @default(uuid()) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  /// Login identifier, stored lower-cased. Globally unique: a user belongs to
-  /// exactly one organization, so login needs no tenant selector.
-  email          String    @unique(map: "uq_app_users_email")
-  /// Encoded as `scrypt$N$r$p$salt$key` — never leaves the identity context.
-  /// NULL between the invitation and its acceptance: an invited account exists,
-  /// carries a role, and cannot yet authenticate.
-  passwordHash   String?   @map("password_hash")
-  firstName      String    @map("first_name")
-  lastName       String    @map("last_name")
-  role           UserRole  @default(worker)
-  active         Boolean   @default(true)
+  id               String        @id(map: "pk_app_users") @default(uuid()) @db.Uuid
+  organizationId   String        @map("organization_id") @db.Uuid
+  personId         String        @map("person_id") @db.Uuid
+  role             UserRole      @default(worker)
+  /// Staff or outside party. An outside account's role column stays `worker`
+  /// and grants nothing: its accesses are chosen with its invitation, within
+  /// `EXTERNAL_PERMISSIONS`, never derived from the role.
+  kind             UserKind      @default(staff)
+  externalRole     ExternalRole? @map("external_role")
+  active           Boolean       @default(true)
   /// Soft reference to `public.workers.id` — deliberately NOT a foreign key, so
   /// the identity context stays extractable. Nulled by the application when the
   /// worker is deleted.
-  workerId       String?   @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
-  /// Interface language. A preference of the person, not of their browser, so it
-  /// follows them from the office desktop to the phone on site.
-  locale         UserLocale @default(fr)
-  lastLoginAt    DateTime? @map("last_login_at")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+  workerId         String?       @unique(map: "uq_app_users_worker_id") @map("worker_id") @db.Uuid
+  /// When the person accepted this account: null while it is an invitation.
+  /// Usable means active, joined, and a person with a password (USABLE_ACCOUNT).
+  joinedAt         DateTime?     @map("joined_at")
+  /// The last sign-in to or switch to this account: sign-in opens the latest usable one.
+  lastUsedAt       DateTime?     @map("last_used_at")
+  /// What the inviting company typed, for a person who already had an account
+  /// elsewhere: shown instead of the person's own until they join (PR 2b), so
+  /// the company learns nothing it did not type. Null for everyone else.
+  invitedFirstName String?       @map("invited_first_name")
+  invitedLastName  String?       @map("invited_last_name")
+  invitedLocale    UserLocale?   @map("invited_locale")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
-  refreshTokens RefreshToken[]
-  invitations   Invitation[]
+  person            Person             @relation(fields: [personId], references: [id], onDelete: Restrict, map: "fk_app_users_people")
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_app_users_organizations")
+  refreshTokens     RefreshToken[]
+  invitations       Invitation[]       @relation("InvitationInvitee")
+  /// Invitations this account sent. Nulled — not cascaded — when it is deleted:
+  /// an invitation outlives the admin who left.
+  invitationsSent   Invitation[]       @relation("InvitationInviter")
+  assistantConsents AssistantConsent[]
 
+  @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
+  @@schema("identity")
+}
+
+/// A person, apart from the companies they work for: what they sign in with
+/// and what is theirs whichever company asks — email, password, name,
+/// language. **Outside the tenant**: no `organizationId`, so the tenant filter
+/// does not apply, and no business module reads this table. Identity reads a
+/// person only through one of their accounts in the caller's company, and a
+/// company never writes a person another company also has (docs/09).
+model Person {
+  id           String     @id(map: "pk_people") @default(uuid()) @db.Uuid
+  /// The sign-in identifier, unique whatever its case (citext); stored lower-cased.
+  email        String     @unique(map: "uq_people_email") @db.Citext
+  /// Encoded as `scrypt$N$r$p$salt$key` — never leaves the identity context.
+  /// NULL until a first invitation is accepted: nothing to sign in with yet.
+  passwordHash String?    @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  /// Interface language. A preference of the person, not of their browser, so it
+  /// follows them from the office desktop to the phone on site.
+  locale       UserLocale @default(fr)
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  accounts User[]
+
+  @@index([lastName], map: "ix_people_last_name")
+  @@map("people")
   @@schema("identity")
 }
 
@@ -120,12 +196,22 @@ model RefreshToken {
   /// Id of the token this one was rotated into — the audit trail of a family.
   replacedBy String?   @map("replaced_by") @db.Uuid
   userAgent  String?   @map("user_agent")
+  /// The chain of rotations this token belongs to — one device's session
+  /// (« Mes appareils »): kept on a refresh and on a switch of company, new on
+  /// a sign-in.
+  /// The database default is for the deployment only (the previous code writes
+  /// no session id); a later migration drops it.
+  sessionId  String    @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
   createdAt  DateTime  @default(now()) @map("created_at")
+  /// Replaced by a renewal within the grace on behalf of another token presented,
+  /// never served itself: written with `revoked_at` and `replaced_by`, in one step.
+  replacedInGrace Boolean @default(false) @map("replaced_in_grace")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_refresh_tokens_app_users")
 
-  @@index([userId], map: "ix_refresh_tokens_user_id")
   @@index([expiresAt], map: "ix_refresh_tokens_expires_at")
+  @@index([sessionId], map: "ix_refresh_tokens_session_id")
+  @@index([userId, revokedAt], map: "ix_refresh_tokens_user_id_revoked_at")
   @@map("refresh_tokens")
   @@schema("identity")
 }
@@ -136,24 +222,45 @@ model RefreshToken {
 /// handed over once and only its SHA-256 is kept, so a database leak yields
 /// nothing usable. Single-use and time-limited.
 ///
-/// Delivery is deliberately absent. The API issues the token and emits an event;
-/// sending it — email, SMS, anything else — belongs to a notification module
-/// that does not exist yet and must not be assumed here.
+/// Delivery goes through the notification module: the API issues the token and
+/// hands the render to `SendNotificationCommand` (docs/14 §5.2).
 model Invitation {
-  id          String    @id(map: "pk_invitations") @default(uuid()) @db.Uuid
-  userId      String    @map("user_id") @db.Uuid
+  id            String     @id(map: "pk_invitations") @default(uuid()) @db.Uuid
+  userId        String     @map("user_id") @db.Uuid
   /// SHA-256 of the opaque token. The token itself is never persisted.
-  tokenHash   String    @unique(map: "uq_invitations_token_hash") @map("token_hash")
-  expiresAt   DateTime  @map("expires_at")
-  acceptedAt  DateTime? @map("accepted_at")
-  /// Who invited them. A plain id, not a foreign key: a second relation to
-  /// `User` would need naming on both sides for an audit field nothing joins on.
-  invitedById String    @map("invited_by_id") @db.Uuid
-  createdAt   DateTime  @default(now()) @map("created_at")
+  tokenHash     String     @unique(map: "uq_invitations_token_hash") @map("token_hash")
+  expiresAt     DateTime   @map("expires_at")
+  acceptedAt    DateTime?  @map("accepted_at")
+  /// Who invited them.
+  ///
+  /// A real relation since 2 September 2026. It was a bare id at first — a
+  /// second relation to `User` needs naming on both sides, for an audit field
+  /// nothing joined on. The invitations screen made it something we *do* join
+  /// on, several times a page, so the reason expired.
+  ///
+  /// Nullable, and `SetNull` rather than `Cascade`: an invitation outlives the
+  /// admin who sent it and then left, and deleting a manager must never take
+  /// somebody else's pending invitation with it.
+  invitedById   String?    @map("invited_by_id") @db.Uuid
+  /// HMAC of the code sent to the invited address on request (#126), bound to
+  /// this invitation — never the code. With the link, it lets them accept.
+  codeHash      String?    @map("code_hash")
+  codeExpiresAt DateTime?  @map("code_expires_at")
+  /// Wrong tries on the current code: at 5, it is spent.
+  codeAttempts  Int        @default(0) @map("code_attempts")
+  /// Codes sent over the invitation's life: at most 10.
+  codesSent     Int        @default(0) @map("codes_sent")
+  /// When the recent codes were sent: at most 3 an hour.
+  codeSentAt    DateTime[] @default([]) @map("code_sent_at")
+  /// When the link was resent lately: at most 5 an hour.
+  reissuedAt    DateTime[] @default([]) @map("reissued_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_invitations_app_users")
+  user      User  @relation("InvitationInvitee", fields: [userId], references: [id], onDelete: Cascade, map: "fk_invitations_app_users")
+  invitedBy User? @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: SetNull, map: "fk_invitations_invited_by")
 
   @@index([userId], map: "ix_invitations_user_id")
+  @@index([invitedById], map: "ix_invitations_invited_by_id")
   @@index([expiresAt], map: "ix_invitations_expires_at")
   @@map("invitations")
   @@schema("identity")
@@ -179,8 +286,31 @@ enum ExpenseType {
   equipment
   subcontracting
   other
+  fuel
+  rental
+  advance
+  repair
 
   @@map("expense_type")
+  @@schema("public")
+}
+
+/// Where an expense's money came from. `own_pocket` is owed back to the person.
+enum ExpensePaidFrom {
+  worksite_cash
+  company
+  own_pocket
+
+  @@map("expense_paid_from")
+  @@schema("public")
+}
+
+/// How a person was paid back what they advanced (docs/21, step E).
+enum ReimbursementVia {
+  hand
+  payroll
+
+  @@map("reimbursement_via")
   @@schema("public")
 }
 
@@ -190,77 +320,2027 @@ model Worksite {
   organizationId   String         @map("organization_id") @db.Uuid
   code             String
   name             String
-  client           String?
+  /// The client this worksite is built for. `NoAction` rather than cascade:
+  /// clients are soft-deleted, so a real `DELETE` on one is never issued — and
+  /// if it ever were, it must fail rather than take worksites with it.
+  clientId         String?        @map("client_id") @db.Uuid
   address          String?
   latitude         Float?
   longitude        Float?
   plannedStartDate DateTime?      @map("planned_start_date")
   plannedEndDate   DateTime?      @map("planned_end_date")
   status           WorksiteStatus @default(upcoming)
-  totalBudget      Decimal?       @map("total_budget") @db.Decimal(14, 2)
+  totalBudget      BigInt?        @map("total_budget")
+  /// Set instead of a real delete: `timesheets` and `expenses` cascade from
+  /// this row, and an actual `DELETE` would erase hours somebody was paid for.
+  /// `null` means current; every query that lists or looks up a worksite
+  /// filters on it — the second table, after `workers`, to pay the discipline
+  /// docs/10 warns a soft delete demands, for the same reason.
+  deletedAt        DateTime?      @map("deleted_at")
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
 
-  timesheets Timesheet[]
-  expenses   Expense[]
+  client               Client?                @relation(fields: [clientId], references: [id], onDelete: NoAction, map: "fk_worksites_clients")
+  timesheets           Timesheet[]
+  expenses             Expense[]
+  purchaseOrders       PurchaseOrder[]
+  deliveries           Delivery[]
+  contractItems        ContractItem[]
+  quantityEntries      QuantityEntry[]
+  statements           MeasurementStatement[]
+  equipmentAssignments EquipmentAssignment[]
+  worksiteTasks        WorksiteTask[]
+  accessScopes         UserAccessWorksite[]
+  files                StoredFile[]
+  workers              WorksiteWorker[]
+  rateChanges          WorkerRateChange[]
+  journalDays          JournalDay[]
+  journalEntries       JournalEntry[]
 
+  /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
+  /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
+  /// code. Prisma cannot express the predicate; it reads the index back as a
+  /// plain unique one, which is why declaring it here causes no drift.
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
   @@index([organizationId], map: "ix_worksites_organization_id")
+  @@index([clientId], map: "ix_worksites_client_id")
   @@map("worksites")
   @@schema("public")
 }
 
 model Worker {
-  id             String   @id(map: "pk_workers") @default(uuid()) @db.Uuid
+  id             String    @id(map: "pk_workers") @default(uuid()) @db.Uuid
   /// Soft reference to `identity.organizations.id` — no foreign key by design.
-  organizationId String   @map("organization_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
   name           String
   qualification  String?
-  hourlyRate     Decimal  @map("hourly_rate") @db.Decimal(10, 2)
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  /// `null` until somebody who reads the budget everywhere sets it: the
+  /// person's days cost nothing until then, and the roll call says so.
+  hourlyRate     BigInt?   @map("hourly_rate")
+  /// Still on the payroll — a reversible, voluntary state the admin sets by
+  /// hand (on leave, seasonal). Distinct from `deletedAt`: that one is not
+  /// reversible from the interface and is not something the admin "sets".
+  active         Boolean   @default(true)
+  /// Set instead of a real delete: `timesheets.worker_id` cascades, and an
+  /// actual `DELETE` would erase the hours with it — silently rewriting the
+  /// labour cost of every worksite this person appeared on. `null` means
+  /// still current; every query that lists or looks up a worker filters on
+  /// it, which is the discipline docs/10 §5 warns a generalised soft delete
+  /// demands — paid here and on `worksites`, each for the reason above.
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  timesheets Timesheet[]
+  timesheets      Timesheet[]
+  taskWorkers     TaskWorker[]
+  worksiteWorkers WorksiteWorker[]
+  rateChanges     WorkerRateChange[]
+  advances        Expense[]
+  payrollLines    PayrollMonthLine[]
+  paidLumpSums    PayrollMonthLumpSum[]
+  payrollRegularizations PayrollMonthRegularization[]
+  reimbursements  ExpenseReimbursement[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
+  @@unique([id, organizationId], map: "uq_workers_id_organization_id")
   @@schema("public")
 }
 
+/// One worker, one day, on one worksite: the daily roll call. The hours are
+/// costed on `taskId` — deduced from the worker's assignments that day, or
+/// picked by the foreman when there are several (docs/02 §1: the task ties
+/// everything). Once the day is validated it is locked: only `timesheet:correct`
+/// may change it (docs/02 §6).
 model Timesheet {
-  id          String   @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
-  worksiteId  String   @map("worksite_id") @db.Uuid
-  workerId    String   @map("worker_id") @db.Uuid
-  date        DateTime @db.Date
-  hoursWorked Decimal  @map("hours_worked") @db.Decimal(6, 2)
-  present     Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id             String    @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  worksiteId     String    @map("worksite_id") @db.Uuid
+  workerId       String    @map("worker_id") @db.Uuid
+  /// `null` when the worker is absent, or on several tasks and none was picked yet.
+  taskId         String?   @map("task_id") @db.Uuid
+  date           DateTime  @db.Date
+  hoursWorked    Decimal   @map("hours_worked") @db.Decimal(6, 2)
+  present        Boolean   @default(true)
+  /// The way of paying and the rate in force on that day, frozen when it is
+  /// recorded (docs/02 §1: « figés au moment du travail »). A raise changes the
+  /// days after it, never this one. `null` when absent.
+  payMode        PayMode?  @map("pay_mode")
+  /// In the currency's smallest unit: per hour, per day, or the task's lump sum.
+  rate           BigInt?
+  validatedAt    DateTime? @map("validated_at")
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  validatedById  String?   @map("validated_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
-  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  corrections TimesheetCorrection[]
+
+  worksite Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_timesheets_worksites")
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: Cascade, map: "fk_timesheets_workers")
+  /// A task deleted from the planning leaves the day recorded, uncosted.
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_timesheets_worksite_tasks")
 
   @@unique([workerId, worksiteId, date], map: "uq_timesheets_worker_id_worksite_id_date")
-  @@index([worksiteId], map: "ix_timesheets_worksite_id")
+  @@index([organizationId], map: "ix_timesheets_organization_id")
+  @@index([worksiteId, date], map: "ix_timesheets_worksite_id_date")
+  @@index([taskId], map: "ix_timesheets_task_id")
   @@map("timesheets")
   @@schema("public")
 }
 
+/// An expense of a worksite. Never edited nor deleted: cancelled, with its
+/// reason, and entered again. Cancelled ones stay out of the costs.
 model Expense {
-  id         String      @id(map: "pk_expenses") @default(uuid()) @db.Uuid
-  worksiteId String      @map("worksite_id") @db.Uuid
-  type       ExpenseType @default(other)
-  label      String
-  amount     Decimal     @db.Decimal(14, 2)
-  date       DateTime    @db.Date
-  supplier   String?
-  createdAt  DateTime    @default(now()) @map("created_at")
-  updatedAt  DateTime    @updatedAt @map("updated_at")
+  id             String          @id(map: "pk_expenses") @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  worksiteId     String          @map("worksite_id") @db.Uuid
+  type           ExpenseType     @default(other)
+  label          String?
+  /// In millimes.
+  amount         BigInt
+  /// The day it was paid.
+  date           DateTime        @db.Date
+  supplier       String?
+  paidFrom       ExpensePaidFrom @map("paid_from")
+  /// A task of the worksite; null: the worksite's general costs.
+  taskId         String?         @map("task_id") @db.Uuid
+  /// A photo of the receipt: a `files` row of kind `expense_receipt`.
+  receiptFileId  String?         @unique(map: "uq_expenses_receipt_file_id") @map("receipt_file_id") @db.Uuid
+  /// An advance's worker: who received it, whose pay it comes off (docs/21 §3). Null otherwise, and on the advances from before.
+  workerId       String?         @map("worker_id") @db.Uuid
+  /// The entry's key, made on the phone: one expense however many times it is sent.
+  clientId       String?         @map("client_id") @db.Uuid
+  /// Soft reference to `identity.app_users.id`, like other authors. Null on the rows from before.
+  recordedById   String?         @map("recorded_by_id") @db.Uuid
+  /// Their name as it read then (`namedAuthor`), frozen like every author label.
+  recordedByLabel  String?       @map("recorded_by_label")
+  cancelledAt    DateTime?       @map("cancelled_at")
+  cancelledById  String?         @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel String?       @map("cancelled_by_label")
+  cancelReason   String?         @map("cancel_reason")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
 
-  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
+  worksite    Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
+  task        WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_expenses_worksite_tasks")
+  receiptFile StoredFile?   @relation(fields: [receiptFileId], references: [id], onDelete: Restrict, map: "fk_expenses_files")
+  worker      Worker?       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_expenses_workers")
 
+  @@unique([organizationId, clientId], map: "uq_expenses_organization_id_client_id")
+  @@index([organizationId], map: "ix_expenses_organization_id")
   @@index([worksiteId], map: "ix_expenses_worksite_id")
+  @@index([taskId], map: "ix_expenses_task_id")
+  @@index([workerId], map: "ix_expenses_worker_id")
   @@map("expenses")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Notification context — what gets sent, in which language, on which channel.
+//
+// Its own schema rather than a corner of `identity` or of `public`: delivery is
+// neither an identity concern nor business data, and the module is meant to
+// become its own service — one `pg_dump -n notification` has to carry it whole.
+// Nothing here references another schema — the recipient arrives as plain data.
+// ---------------------------------------------------------------------------
+
+/// What a notification is *about*. An enum rather than a free string because a
+/// template is looked up by it: an unknown subject must be a compile error and a
+/// migration, not a row silently missing at send time.
+enum NotificationSubject {
+  invitation
+  access_request
+  invitation_code
+
+  @@map("notification_subject")
+  @@schema("notification")
+}
+
+/// How it travels. `sms` exists in the schema and in the templates before it can
+/// be sent: the table is the thing a migration fills, and back-filling a channel
+/// later would mean re-editing every template.
+enum NotificationChannel {
+  email
+  sms
+
+  @@map("notification_channel")
+  @@schema("notification")
+}
+
+/// Mirrors `Locale` in @chantia/shared, and deliberately NOT `identity.user_locale`.
+/// No dependency crosses the schema boundary — enums included, or `pg_dump -n
+/// identity` would stop being self-contained.
+enum NotificationLocale {
+  fr
+  ar
+
+  @@map("notification_locale")
+  @@schema("notification")
+}
+
+/// One row per (subject, channel, locale).
+///
+/// No `organization_id`, on purpose: templates are product copy, not tenant data.
+/// That also keeps them out of the multi-tenant extension, which filters only
+/// models carrying the column — so a send works before any tenant is known.
+///
+/// Rows are created by migration only. A template is a contract between the code
+/// that fills placeholders and the text that reads them; letting it be edited at
+/// runtime would let the two drift with nothing to catch it.
+model NotificationTemplate {
+  id          String              @id(map: "pk_notification_templates") @default(uuid()) @db.Uuid
+  subject     NotificationSubject
+  channel     NotificationChannel
+  locale      NotificationLocale
+  /// Null on channels that carry no subject line — SMS.
+  subjectLine String?             @map("subject_line")
+  /// Placeholders are `{{name}}`. Every one must be supplied at send time.
+  body        String
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  @@unique([subject, channel, locale], map: "uq_notification_templates_subject_channel_locale")
+  @@map("notification_templates")
+  @@schema("notification")
+}
+
+enum ClientType {
+  individual
+  legal_entity
+
+  @@map("client_type")
+  @@schema("public")
+}
+
+/// Who the company buys its materials from. Known to the whole company, like
+/// `clients`. Removed by `deletedAt`, never a real delete: orders and
+/// deliveries will point here.
+model Supplier {
+  id             String    @id(map: "pk_suppliers") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  /// The matricule fiscal, normalized on write (no spaces, upper case).
+  taxId          String?   @map("tax_id")
+  phone          String?
+  email          String?
+  address        String?
+  notes          String?
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  purchaseOrders PurchaseOrder[]
+
+  /// Partial in the database — `WHERE tax_id IS NOT NULL AND deleted_at IS
+  /// NULL`, on `(organization_id, tax_id)`: two current suppliers of one
+  /// company never share a matricule fiscal. Written in the migration only.
+  @@index([organizationId], map: "ix_suppliers_organization_id")
+  @@map("suppliers")
+  @@schema("public")
+}
+
+/// Who a worksite is built for — a person, or a company / municipality /
+/// ministry. The name columns depend on `type`; `displayName` is computed on
+/// write (`clientDisplayName` in `@chantia/shared`) so lists can sort and
+/// search one column whatever the type.
+model Client {
+  id                String     @id(map: "pk_clients") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId    String     @map("organization_id") @db.Uuid
+  type              ClientType
+  /// Individuals only.
+  firstName         String?    @map("first_name")
+  /// Individuals only.
+  lastName          String?    @map("last_name")
+  /// Legal entities only — the raison sociale.
+  legalName         String?    @map("legal_name")
+  displayName       String     @map("display_name")
+  billingLine1      String?    @map("billing_line1")
+  billingLine2      String?    @map("billing_line2")
+  billingPostalCode String?    @map("billing_postal_code")
+  billingCity       String?    @map("billing_city")
+  /// ISO 3166-1 alpha-2.
+  billingCountry    String     @default("TN") @map("billing_country") @db.Char(2)
+  /// Set instead of a real delete, like `workers` and `worksites`: worksites
+  /// point here, and a client removed by mistake must not take their history
+  /// with it. `null` means current; every read filters on it.
+  deletedAt         DateTime?  @map("deleted_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+
+  contacts  ClientContact[]
+  worksites Worksite[]
+
+  @@index([organizationId], map: "ix_clients_organization_id")
+  @@map("clients")
+  @@schema("public")
+}
+
+/// A person to reach at a client. No `organizationId`: a contact only exists
+/// through its client, which carries the tenant — the same arrangement as
+/// `timesheets` under `worksites`. Written only through the client aggregate.
+model ClientContact {
+  id            String   @id(map: "pk_client_contacts") @default(uuid()) @db.Uuid
+  clientId      String   @map("client_id") @db.Uuid
+  firstName     String?  @map("first_name")
+  lastName      String   @map("last_name")
+  position      String?
+  mobilePhone   String?  @map("mobile_phone")
+  landlinePhone String?  @map("landline_phone")
+  email         String?
+  /// Exactly one per client once it has contacts — enforced by the aggregate.
+  isPrimary     Boolean  @default(false) @map("is_primary")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade, map: "fk_client_contacts_clients")
+
+  @@index([clientId], map: "ix_client_contacts_client_id")
+  @@map("client_contacts")
+  @@schema("public")
+}
+
+enum AcquisitionMethod {
+  cash_purchase
+  credit_purchase
+  leasing
+  long_term_rental
+  short_term_rental
+
+  @@map("acquisition_method")
+  @@schema("public")
+}
+
+enum EquipmentStatus {
+  in_service
+  under_maintenance
+  retired
+
+  @@map("equipment_status")
+  @@schema("public")
+}
+
+/// A machine of the organization's fleet — owned, leased or hired. Its type is
+/// a row of the shared catalog (`equipment_types`), by code.
+/// Money is a whole number of the currency's smallest unit, see `@chantia/shared` money.
+model Equipment {
+  id                 String            @id(map: "pk_equipment") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId     String            @map("organization_id") @db.Uuid
+  typeId             String            @map("type_id") @db.Uuid
+  designation        String
+  fleetNumber        String?           @map("fleet_number")
+  brand              String?
+  model              String?
+  serialNumber       String?           @map("serial_number")
+  registrationNumber String?           @map("registration_number")
+  manufactureYear    Int?              @map("manufacture_year")
+  status             EquipmentStatus   @default(in_service)
+  acquisitionMethod  AcquisitionMethod @map("acquisition_method")
+  acquisitionDate    DateTime          @map("acquisition_date") @db.Date
+  supplier           String?
+  /// Owned: price excluding tax, residual value, straight-line lifetime.
+  purchasePrice      BigInt?           @map("purchase_price")
+  residualValue      BigInt?           @map("residual_value")
+  usefulLifeMonths   Int?              @map("useful_life_months")
+  /// Leasing and long-term rental.
+  monthlyPayment     BigInt?           @map("monthly_payment")
+  /// Leasing: the price of keeping it at the end of the contract.
+  buyoutValue        BigInt?           @map("buyout_value")
+  /// Short-term rental.
+  dailyRate          BigInt?           @map("daily_rate")
+  contractEndDate    DateTime?         @map("contract_end_date") @db.Date
+  disposalDate       DateTime?         @map("disposal_date") @db.Date
+  notes              String?
+  /// Set instead of a real delete, like workers, worksites and clients:
+  /// assignments to worksites will point here.
+  deletedAt          DateTime?         @map("deleted_at")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  type        EquipmentType         @relation(fields: [typeId], references: [id], onDelete: NoAction, map: "fk_equipment_equipment_types")
+  assignments EquipmentAssignment[]
+
+  /// Partial in the database — `WHERE deleted_at IS NULL` — like the worksite
+  /// code: a deleted machine frees its fleet number. Nulls never collide.
+  @@unique([organizationId, fleetNumber], map: "uq_equipment_organization_id_fleet_number")
+  @@index([organizationId], map: "ix_equipment_organization_id")
+  @@map("equipment")
+  @@schema("public")
+}
+
+/// A machine on a worksite for a fixed period, both ends included — what puts
+/// the machine's daily cost into the worksite's cost.
+///
+/// Its own aggregate, tenant-scoped by its own `organizationId`. A real
+/// `DELETE` is fine here: nothing hangs off an assignment, and cancelling one
+/// is exactly removing it. The foreign keys are `NO ACTION` because machines
+/// and worksites are soft-deleted — a real delete of either must fail, not
+/// take the history of the other with it.
+///
+/// One machine is never in two places on the same day: checked by the API
+/// before every write (see `EquipmentAssignmentRepository.findOverlapping`).
+model EquipmentAssignment {
+  id             String   @id(map: "pk_equipment_assignments") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId String   @map("organization_id") @db.Uuid
+  equipmentId    String   @map("equipment_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  /// The machine's pricing as it stood when the assignment was made —
+  /// acquisition method, rate, payment, price, lifetime (`EquipmentCostInput`
+  /// in @chantia/shared). A rate changed afterwards applies to the next
+  /// assignments, never to this one.
+  pricing        Json
+  /// What the machine costs the worksite over the period, computed from
+  /// `pricing` whenever the dates change — stored, so the worksite's cost is
+  /// a sum of what was agreed, not a recomputation at today's rates.
+  cost           BigInt
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  equipment Equipment       @relation(fields: [equipmentId], references: [id], onDelete: NoAction, map: "fk_equipment_assignments_equipment")
+  worksite  Worksite        @relation(fields: [worksiteId], references: [id], onDelete: NoAction, map: "fk_equipment_assignments_worksites")
+  taskLinks TaskEquipment[]
+
+  @@index([organizationId], map: "ix_equipment_assignments_organization_id")
+  @@index([equipmentId, startDate], map: "ix_equipment_assignments_equipment_id_start_date")
+  @@index([worksiteId], map: "ix_equipment_assignments_worksite_id")
+  @@map("equipment_assignments")
+  @@schema("public")
+}
+
+/// The families of the equipment catalog. Global — the same for every
+/// organization, no `organizationId`, so the tenant filter leaves it alone —
+/// and written only by migrations: organizations pick from it, never edit it.
+/// Its labels live in `equipment_category_translations`, one row per language.
+model EquipmentCategory {
+  id        String @id(map: "pk_equipment_categories") @default(uuid()) @db.Uuid
+  /// Readable and stable; the primary key is the UUID.
+  code      String @unique(map: "uq_equipment_categories_code")
+  sortOrder Int    @map("sort_order")
+
+  types        EquipmentType[]
+  translations EquipmentCategoryTranslation[]
+
+  @@map("equipment_categories")
+  @@schema("public")
+}
+
+/// The equipment catalog: every type an organization can file a machine
+/// under, each category ending with an "other" type. Global and written only
+/// by migrations, like its categories. Default lifetimes follow the Tunisian
+/// maximum straight-line rates (décret 2008-492). Its labels live in
+/// `equipment_type_translations`, one row per language.
+model EquipmentType {
+  id                      String @id(map: "pk_equipment_types") @default(uuid()) @db.Uuid
+  /// Readable and stable; the primary key is the UUID.
+  code                    String @unique(map: "uq_equipment_types_code")
+  categoryId              String @map("category_id") @db.Uuid
+  /// Straight-line depreciation period proposed for a new owned machine.
+  defaultUsefulLifeMonths Int    @map("default_useful_life_months")
+  sortOrder               Int    @map("sort_order")
+
+  category     EquipmentCategory          @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_equipment_types_equipment_categories")
+  equipment    Equipment[]
+  translations EquipmentTypeTranslation[]
+
+  @@index([categoryId], map: "ix_equipment_types_category_id")
+  @@map("equipment_types")
+  @@schema("public")
+}
+
+/// A category's label in one language. Adding a language is adding rows —
+/// no column, no schema change. `locale` is a language code (`fr`, `ar`, `en`…);
+/// a reader whose language has no row falls back to French.
+model EquipmentCategoryTranslation {
+  categoryId String @map("category_id") @db.Uuid
+  locale     String
+  label      String
+
+  category EquipmentCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade, map: "fk_equipment_category_translations_equipment_categories")
+
+  @@id([categoryId, locale], map: "pk_equipment_category_translations")
+  @@map("equipment_category_translations")
+  @@schema("public")
+}
+
+/// A type's label in one language — see `EquipmentCategoryTranslation`.
+model EquipmentTypeTranslation {
+  typeId String @map("type_id") @db.Uuid
+  locale String
+  label  String
+
+  type EquipmentType @relation(fields: [typeId], references: [id], onDelete: Cascade, map: "fk_equipment_type_translations_equipment_types")
+
+  @@id([typeId, locale], map: "pk_equipment_type_translations")
+  @@map("equipment_type_translations")
+  @@schema("public")
+}
+
+enum AccessRequestKind {
+  building
+  roads
+  networks
+  earthworks
+  other
+
+  @@map("access_request_kind")
+  @@schema("public")
+}
+
+enum AccessRequestLocale {
+  ar
+  la
+  fr
+
+  @@map("access_request_locale")
+  @@schema("public")
+}
+
+/// A company asking for access from the public showcase. It belongs to no
+/// organization: none exists yet, which is the whole point of the request.
+model AccessRequest {
+  id        String              @id(map: "pk_access_requests") @default(uuid()) @db.Uuid
+  company   String
+  phone     String
+  kind      AccessRequestKind
+  locale    AccessRequestLocale
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  @@index([createdAt], map: "ix_access_requests_created_at")
+  @@map("access_requests")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Plan library — reference project plans, and each organization's own copies.
+// ---------------------------------------------------------------------------
+
+enum WorksiteKind {
+  building
+  roads
+  networks
+  earthworks
+  other
+
+  @@map("worksite_kind")
+  @@schema("public")
+}
+
+enum PlanNodeLevel {
+  phase
+  task
+  subtask
+
+  @@map("plan_node_level")
+  @@schema("public")
+}
+
+/// A reference project plan. Global — no `organizationId`, so the tenant filter
+/// leaves it alone. Every organization reads the same list and none can change
+/// it: to adapt one, an organization copies it into `OrganizationPlan`. Written
+/// by migrations for now, and by the administration app once it exists.
+model PlanTemplate {
+  id        String       @id(map: "pk_plan_templates") @default(uuid()) @db.Uuid
+  /// Readable and stable; the primary key stays the UUID.
+  code      String       @unique(map: "uq_plan_templates_code")
+  kind      WorksiteKind
+  sortOrder Int          @map("sort_order")
+
+  nodes             PlanTemplateNode[]
+  translations      PlanTemplateTranslation[]
+  organizationPlans OrganizationPlan[]
+
+  @@map("plan_templates")
+  @@schema("public")
+}
+
+/// A template's label in one language; a missing language falls back to French.
+model PlanTemplateTranslation {
+  templateId String @map("template_id") @db.Uuid
+  locale     String
+  label      String
+
+  template PlanTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade, map: "fk_plan_template_translations_plan_templates")
+
+  @@id([templateId, locale], map: "pk_plan_template_translations")
+  @@map("plan_template_translations")
+  @@schema("public")
+}
+
+/// One line of a reference plan: a phase, a task or a subtask. `isControl`
+/// marks a check that must be passed before the work continues.
+model PlanTemplateNode {
+  id              String        @id(map: "pk_plan_template_nodes") @default(uuid()) @db.Uuid
+  /// Readable and stable, built from the French labels: `villa.gros-oeuvre.etage.coulage-plancher`.
+  code            String        @unique(map: "uq_plan_template_nodes_code")
+  templateId      String        @map("template_id") @db.Uuid
+  parentId        String?       @map("parent_id") @db.Uuid
+  level           PlanNodeLevel
+  sortOrder       Int           @map("sort_order")
+  isControl       Boolean       @default(false) @map("is_control")
+  /// In percent of its parent. Absent: shared evenly with its siblings.
+  startPercent    Int?          @map("start_percent")
+  durationPercent Int?          @map("duration_percent")
+
+  template     PlanTemplate                  @relation(fields: [templateId], references: [id], onDelete: Cascade, map: "fk_plan_template_nodes_plan_templates")
+  parent       PlanTemplateNode?             @relation("PlanTemplateTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_plan_template_nodes_parent")
+  children     PlanTemplateNode[]            @relation("PlanTemplateTree")
+  translations PlanTemplateNodeTranslation[]
+
+  @@index([templateId], map: "ix_plan_template_nodes_template_id")
+  @@index([parentId], map: "ix_plan_template_nodes_parent_id")
+  @@map("plan_template_nodes")
+  @@schema("public")
+}
+
+/// A node's label in one language — see `PlanTemplateTranslation`.
+model PlanTemplateNodeTranslation {
+  nodeId String @map("node_id") @db.Uuid
+  locale String
+  label  String
+
+  node PlanTemplateNode @relation(fields: [nodeId], references: [id], onDelete: Cascade, map: "fk_plan_template_node_translations_plan_template_nodes")
+
+  @@id([nodeId, locale], map: "pk_plan_template_node_translations")
+  @@map("plan_template_node_translations")
+  @@schema("public")
+}
+
+/// An organization's own plan: a copy of a reference plan, or written from
+/// scratch. Private to it through `organizationId`. A copy, not a link: editing
+/// it never touches the reference, and a later change to the reference never
+/// rewrites it.
+model OrganizationPlan {
+  id               String       @id(map: "pk_organization_plans") @default(uuid()) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  sourceTemplateId String?      @map("source_template_id") @db.Uuid
+  name             String
+  kind             WorksiteKind
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  sourceTemplate PlanTemplate?          @relation(fields: [sourceTemplateId], references: [id], onDelete: SetNull, map: "fk_organization_plans_plan_templates")
+  nodes          OrganizationPlanNode[]
+
+  @@index([organizationId], map: "ix_organization_plans_organization_id")
+  @@map("organization_plans")
+  @@schema("public")
+}
+
+/// One line of an organization's plan. Carries `organizationId` itself so the
+/// tenant filter covers a query that starts from this table.
+model OrganizationPlanNode {
+  id              String        @id(map: "pk_organization_plan_nodes") @default(uuid()) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  planId          String        @map("plan_id") @db.Uuid
+  parentId        String?       @map("parent_id") @db.Uuid
+  level           PlanNodeLevel
+  label           String
+  sortOrder       Int           @map("sort_order")
+  isControl       Boolean       @default(false) @map("is_control")
+  startPercent    Int?          @map("start_percent")
+  durationPercent Int?          @map("duration_percent")
+
+  plan     OrganizationPlan       @relation(fields: [planId], references: [id], onDelete: Cascade, map: "fk_organization_plan_nodes_organization_plans")
+  parent   OrganizationPlanNode?  @relation("OrganizationPlanTree", fields: [parentId], references: [id], onDelete: Cascade, map: "fk_organization_plan_nodes_parent")
+  children OrganizationPlanNode[] @relation("OrganizationPlanTree")
+
+  @@index([organizationId], map: "ix_organization_plan_nodes_organization_id")
+  @@index([planId], map: "ix_organization_plan_nodes_plan_id")
+  @@index([parentId], map: "ix_organization_plan_nodes_parent_id")
+  @@map("organization_plan_nodes")
+  @@schema("public")
+}
+
+/// One line of a worksite's planning. Starts as a copy of a plan of the library
+/// and then belongs to the worksite: the library can change without touching it.
+/// Only the lowest lines hold dates; a phase runs from its first task to its last.
+model WorksiteTask {
+  id             String        @id(map: "pk_worksite_tasks") @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  worksiteId     String        @map("worksite_id") @db.Uuid
+  parentId       String?       @map("parent_id") @db.Uuid
+  level          PlanNodeLevel
+  label          String
+  sortOrder      Int           @map("sort_order")
+  isControl      Boolean       @default(false) @map("is_control")
+  /// Entered on the lowest lines, 0 to 100. A line with children takes its own from them.
+  progress       Int           @default(0)
+  /// The code of the reference line it came from, when it did.
+  sourceCode     String?       @map("source_code")
+  plannedStart   DateTime?     @map("planned_start") @db.Date
+  plannedEnd     DateTime?     @map("planned_end") @db.Date
+  /// When the progress reached 100 — the day a lump sum falls due (docs/21).
+  /// Set and cleared by the trigger `tg_worksite_tasks_completed_at`, never by
+  /// the code: whatever writes the progress, the date follows.
+  completedAt    DateTime?     @map("completed_at")
+  /// Taken over between 1 and 99 % with no quantities (docs/27): read-only until linked to quantities or marked done.
+  requalify      Boolean       @default(false)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  worksite      Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
+  /// Same company, same worksite: the key says it, not only the code (fk on the three columns).
+  parent        WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  children      WorksiteTask[]     @relation("WorksiteTaskTree")
+  /// A day's history names its lines: they are kept while it does (docs/22).
+  corrections         TimesheetCorrection[] @relation("CorrectionTask")
+  previousCorrections TimesheetCorrection[] @relation("CorrectionPreviousTask")
+  workers       TaskWorker[]
+  equipment     TaskEquipment[]
+  materials     TaskMaterial[]
+  timesheets    Timesheet[]
+  expenses      Expense[]
+  journalEntries JournalEntry[]
+  rateChanges   WorkerRateChange[]
+  /// Its lump sums paid in a closed month (docs/21): they hold it — RESTRICT.
+  paidLumpSums  PayrollMonthLumpSum[]
+  /// A task linked to contract items must stay a leaf: its quantities, and
+  /// soon its progress, are its own. A route that adds a line under a task
+  /// refuses one that carries items (form.errors.taskHasContractItems) — see
+  /// contract/task-leaf.sentinel.spec.ts.
+  contractItems TaskContractItem[]
+  budget        TaskBudget?
+  controlChecks ControlCheck[]
+  completions   TaskCompletion[]
+
+  /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
+  @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_worksite_tasks_id_organization_id_worksite_id")
+  @@index([organizationId], map: "ix_worksite_tasks_organization_id")
+  @@index([worksiteId], map: "ix_worksite_tasks_worksite_id")
+  @@index([parentId], map: "ix_worksite_tasks_parent_id")
+  @@index([organizationId, completedAt], map: "ix_worksite_tasks_organization_id_completed_at")
+  @@map("worksite_tasks")
+  @@schema("public")
+  consumptions MaterialConsumption[]
+}
+
+/// A named set of permissions — « Chef de projet », « Secrétaire » — that the
+/// administrator gives to people on a scope of worksites. `isAdmin`: the
+/// administrator's, holding every permission, present and future; locked.
+/// `baseKey`: the former role a base profile was made from, null for one the
+/// company created.
+model AccessProfile {
+  id             String    @id(map: "pk_access_profiles") @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  permissions    String[]
+  isAdmin        Boolean   @default(false) @map("is_admin")
+  baseKey        UserRole? @map("base_key")
+  /// A preset profile no role stands for — `engineer` — found again by this
+  /// key whatever the company renamed it (PRESET_PROFILES).
+  presetKey      String?   @map("preset_key")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  accesses UserAccess[]
+
+  @@unique([organizationId, name], map: "uq_access_profiles_organization_id_name")
+  @@unique([organizationId, baseKey], map: "uq_access_profiles_organization_id_base_key")
+  @@unique([organizationId, presetKey], map: "uq_access_profiles_organization_id_preset_key")
+  @@index([organizationId], map: "ix_access_profiles_organization_id")
+  @@map("access_profiles")
+  @@schema("public")
+}
+
+/// One profile held by one person, on every worksite or on those listed in
+/// `user_access_worksites`. It is also who works on a worksite: its team is the
+/// people an access covers it for. `userId` refers to `identity.app_users`
+/// with no foreign key, like every reference across contexts (docs/10).
+model UserAccess {
+  id             String   @id(map: "pk_user_accesses") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  profileId      String   @map("profile_id") @db.Uuid
+  allWorksites   Boolean  @default(false) @map("all_worksites")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  profile   AccessProfile        @relation(fields: [profileId], references: [id], onDelete: Restrict, map: "fk_user_accesses_access_profiles")
+  worksites UserAccessWorksite[]
+
+  @@unique([userId, profileId, allWorksites], map: "uq_user_accesses_user_id_profile_id_all_worksites")
+  @@index([organizationId], map: "ix_user_accesses_organization_id")
+  @@index([userId], map: "ix_user_accesses_user_id")
+  @@index([profileId], map: "ix_user_accesses_profile_id")
+  @@map("user_accesses")
+  @@schema("public")
+}
+
+/// A worksite in the scope of an access.
+model UserAccessWorksite {
+  organizationId String @map("organization_id") @db.Uuid
+  accessId       String @map("access_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  access   UserAccess @relation(fields: [accessId], references: [id], onDelete: Cascade, map: "fk_user_access_worksites_user_accesses")
+  worksite Worksite   @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_user_access_worksites_worksites")
+
+  @@id([accessId, worksiteId], map: "pk_user_access_worksites")
+  @@index([organizationId], map: "ix_user_access_worksites_organization_id")
+  @@index([worksiteId], map: "ix_user_access_worksites_worksite_id")
+  @@map("user_access_worksites")
+  @@schema("public")
+}
+
+enum PayMode {
+  task
+  day
+  hour
+
+  @@map("pay_mode")
+  @@schema("public")
+}
+
+/// A worker on a task, and how they are paid for it. The mode belongs here, not
+/// to the worker: the same person can be paid by the task on one and by the day
+/// on another. `rate` is frozen when assigned, in the currency's smallest unit:
+/// per hour, per day, or for the whole task.
+model TaskWorker {
+  id             String   @id(map: "pk_task_workers") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteTaskId String   @map("worksite_task_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  payMode        PayMode  @map("pay_mode")
+  rate           BigInt
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  task   WorksiteTask @relation(fields: [worksiteTaskId], references: [id], onDelete: Cascade, map: "fk_task_workers_worksite_tasks")
+  worker Worker       @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_task_workers_workers")
+
+  @@unique([worksiteTaskId, workerId], map: "uq_task_workers_worksite_task_id_worker_id")
+  @@index([organizationId], map: "ix_task_workers_organization_id")
+  @@index([workerId], map: "ix_task_workers_worker_id")
+  @@map("task_workers")
+  @@schema("public")
+}
+
+/// A change made to a day of the roll call after it was validated: who, when,
+/// why, and what the day said before and after. A validated day is the one the
+/// pay is computed from; changing it afterwards has to leave a trace that a
+/// payroll check can read (decided on 2 December 2026).
+model TimesheetCorrection {
+  id               String   @id(map: "pk_timesheet_corrections") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  timesheetId      String   @map("timesheet_id") @db.Uuid
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  correctedById    String   @map("corrected_by_id") @db.Uuid
+  /// The account's email when it corrected: the business context does not
+  /// read identity, and a name changed later must not rewrite who did it.
+  correctedByLabel String   @map("corrected_by_label")
+  previousPresent  Boolean  @map("previous_present")
+  previousHours    Decimal  @map("previous_hours") @db.Decimal(6, 2)
+  previousTaskId   String?  @map("previous_task_id") @db.Uuid
+  present          Boolean
+  hours            Decimal  @db.Decimal(6, 2)
+  taskId           String?  @map("task_id") @db.Uuid
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  timesheet    Timesheet     @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
+  /// Of its company too (fk on the two columns); checked at the end of the statement (NO ACTION), so a cascade from a worksite never trips on its order.
+  task         WorksiteTask? @relation("CorrectionTask", fields: [taskId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_timesheet_corrections_task")
+  previousTask WorksiteTask? @relation("CorrectionPreviousTask", fields: [previousTaskId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_timesheet_corrections_previous_task")
+
+  @@index([organizationId], map: "ix_timesheet_corrections_organization_id")
+  @@index([timesheetId], map: "ix_timesheet_corrections_timesheet_id")
+  @@index([taskId], map: "ix_timesheet_corrections_task_id")
+  @@index([previousTaskId], map: "ix_timesheet_corrections_previous_task_id")
+  @@map("timesheet_corrections")
+  @@schema("public")
+}
+
+/// What a change of rate is about.
+enum RateChangeScope {
+  worker
+  worksite
+  task
+
+  @@map("rate_change_scope")
+  @@schema("public")
+}
+
+/// A worker's rate history: every rate set or changed — on their file, a
+/// worksite they are attached to, or a task they are on — and the first day it
+/// applies. The first line of each is the rate they started on. It is the
+/// source the roll call reads the rate of a day from, and what the worker's
+/// file shows as the history of their raises.
+///
+/// Kept apart from the association tables on purpose: an attachment or an
+/// assignment keeps one row, with the latest rate, and can be removed; its
+/// history cannot. `assignmentId` therefore has no foreign key.
+model WorkerRateChange {
+  id             String          @id(map: "pk_worker_rate_changes") @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  workerId       String          @map("worker_id") @db.Uuid
+  scope          RateChangeScope
+  worksiteId     String?         @map("worksite_id") @db.Uuid
+  taskId         String?         @map("task_id") @db.Uuid
+  /// The `task_workers` or `worksite_workers` row, which may since be gone.
+  assignmentId   String?         @map("assignment_id") @db.Uuid
+  payMode        PayMode         @map("pay_mode")
+  /// In the currency's smallest unit. `null` on the first line.
+  previousRate   BigInt?         @map("previous_rate")
+  rate           BigInt
+  effectiveFrom  DateTime        @map("effective_from") @db.Date
+  reason         String?
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  changedById    String?         @map("changed_by_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  worker   Worker        @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worker_rate_changes_workers")
+  worksite Worksite?     @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worker_rate_changes_worksites")
+  task     WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_worker_rate_changes_worksite_tasks")
+
+  @@index([organizationId], map: "ix_worker_rate_changes_organization_id")
+  @@index([workerId], map: "ix_worker_rate_changes_worker_id")
+  @@index([assignmentId], map: "ix_worker_rate_changes_assignment_id")
+  @@map("worker_rate_changes")
+  @@schema("public")
+}
+
+/// A worker attached to the worksite itself, on no task: the guard, the
+/// driver, the labourer « on the site ». Their days are costed on the worksite
+/// as general costs, like an expense on no task (docs/02 §6). Paid by the day
+/// or the hour — a lump sum needs a task to be agreed for. The rate is frozen
+/// when attached, in the currency's smallest unit.
+model WorksiteWorker {
+  id             String   @id(map: "pk_worksite_workers") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  payMode        PayMode  @map("pay_mode")
+  rate           BigInt
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_workers_worksites")
+  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: NoAction, map: "fk_worksite_workers_workers")
+
+  @@unique([worksiteId, workerId], map: "uq_worksite_workers_worksite_id_worker_id")
+  @@index([organizationId], map: "ix_worksite_workers_organization_id")
+  @@index([workerId], map: "ix_worksite_workers_worker_id")
+  @@map("worksite_workers")
+  @@schema("public")
+}
+
+/// A machine booked on the worksite, put on one of its tasks. The booking keeps
+/// its dates and its cost: this only says what it is used for.
+model TaskEquipment {
+  id                    String   @id(map: "pk_task_equipment") @default(uuid()) @db.Uuid
+  organizationId        String   @map("organization_id") @db.Uuid
+  worksiteTaskId        String   @map("worksite_task_id") @db.Uuid
+  equipmentAssignmentId String   @map("equipment_assignment_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  task       WorksiteTask        @relation(fields: [worksiteTaskId], references: [id], onDelete: Cascade, map: "fk_task_equipment_worksite_tasks")
+  assignment EquipmentAssignment @relation(fields: [equipmentAssignmentId], references: [id], onDelete: Cascade, map: "fk_task_equipment_equipment_assignments")
+
+  @@unique([worksiteTaskId, equipmentAssignmentId], map: "uq_task_equipment_worksite_task_id_equipment_assignment_id")
+  @@index([organizationId], map: "ix_task_equipment_organization_id")
+  @@index([equipmentAssignmentId], map: "ix_task_equipment_equipment_assignment_id")
+  @@map("task_equipment")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Materials — what a worksite consumes: zeft, 7jar, trab, sand, cement…
+// ---------------------------------------------------------------------------
+
+/// The unit a material is counted in. Mirrors `MaterialUnit` in @chantia/shared.
+enum MaterialUnit {
+  t
+  m3
+  m2
+  m
+  kg
+  l
+  bag
+  piece
+
+  @@map("material_unit")
+  @@schema("public")
+}
+
+/// The families of the material catalog. Global and written only by
+/// migrations, like the equipment categories; an organization's own
+/// materials are filed under them too.
+model MaterialCategory {
+  id        String @id(map: "pk_material_categories") @default(uuid()) @db.Uuid
+  /// Readable and stable; the primary key is the UUID.
+  code      String @unique(map: "uq_material_categories_code")
+  sortOrder Int    @map("sort_order")
+
+  materials    CatalogMaterial[]
+  ownMaterials Material[]
+  translations MaterialCategoryTranslation[]
+
+  @@map("material_categories")
+  @@schema("public")
+}
+
+/// The common material catalog. Global, no `organizationId`, written only by
+/// migrations. Its labels live in `catalog_material_translations`.
+model CatalogMaterial {
+  id         String       @id(map: "pk_catalog_materials") @default(uuid()) @db.Uuid
+  /// Readable and stable; the primary key is the UUID.
+  code       String       @unique(map: "uq_catalog_materials_code")
+  categoryId String       @map("category_id") @db.Uuid
+  unit       MaterialUnit
+  sortOrder  Int          @map("sort_order")
+
+  category     MaterialCategory             @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_catalog_materials_material_categories")
+  translations CatalogMaterialTranslation[]
+  taskNeeds    TaskMaterial[]
+  orderLines   PurchaseOrderLine[]
+
+  @@index([categoryId], map: "ix_catalog_materials_category_id")
+  @@map("catalog_materials")
+  @@schema("public")
+  consumptions MaterialConsumption[]
+}
+
+/// A category's label in one language — see `EquipmentCategoryTranslation`.
+model MaterialCategoryTranslation {
+  categoryId String @map("category_id") @db.Uuid
+  locale     String
+  label      String
+
+  category MaterialCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade, map: "fk_material_category_translations_material_categories")
+
+  @@id([categoryId, locale], map: "pk_material_category_translations")
+  @@map("material_category_translations")
+  @@schema("public")
+}
+
+/// A catalog material's label in one language — see `EquipmentCategoryTranslation`.
+model CatalogMaterialTranslation {
+  materialId String @map("material_id") @db.Uuid
+  locale     String
+  label      String
+
+  material CatalogMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade, map: "fk_catalog_material_translations_catalog_materials")
+
+  @@id([materialId, locale], map: "pk_catalog_material_translations")
+  @@map("catalog_material_translations")
+  @@schema("public")
+}
+
+/// A material an organization added for itself, beside the common catalog:
+/// one label, in whatever words it was typed. Removed by `deletedAt`, never a
+/// real delete — the tasks that planned it keep it.
+model Material {
+  id             String       @id(map: "pk_materials") @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  categoryId     String       @map("category_id") @db.Uuid
+  label          String
+  unit           MaterialUnit
+  deletedAt      DateTime?    @map("deleted_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  category   MaterialCategory    @relation(fields: [categoryId], references: [id], onDelete: NoAction, map: "fk_materials_material_categories")
+  taskNeeds  TaskMaterial[]
+  orderLines PurchaseOrderLine[]
+
+  consumptions MaterialConsumption[]
+
+  @@unique([id, organizationId], map: "uq_materials_id_organization_id")
+  /// Partial in the database — `WHERE deleted_at IS NULL`, on `lower(label)`:
+  /// two live materials of one organization never share a name.
+  @@index([organizationId], map: "ix_materials_organization_id")
+  @@map("materials")
+  @@schema("public")
+}
+
+/// What a task is planned to need of one material: a quantity in the
+/// material's unit, and an expected price per unit. The material is either
+/// one of the catalog or one of the organization's own — exactly one of the
+/// two, checked by the database (`ck_task_materials_one_material`).
+/// What a site used of a material, task by task (docs/25): never a price.
+/// Frozen by `tg_material_consumptions_frozen`: only cancelled, once.
+model MaterialConsumption {
+  id                String    @id(map: "pk_material_consumptions") @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  worksiteId        String    @map("worksite_id") @db.Uuid
+  taskId            String    @map("task_id") @db.Uuid
+  catalogMaterialId String?   @map("catalog_material_id") @db.Uuid
+  materialId        String?   @map("material_id") @db.Uuid
+  quantity          Decimal   @db.Decimal(14, 3)
+  usedOn            DateTime  @map("used_on") @db.Date
+  clientId          String    @map("client_id") @db.Uuid
+  requestDigest     String    @map("request_digest")
+  recordedById      String    @map("recorded_by_id") @db.Uuid
+  recordedByLabel   String    @map("recorded_by_label")
+  recordedAt        DateTime  @default(now()) @map("recorded_at")
+  cancelledAt       DateTime? @map("cancelled_at")
+  cancelledById     String?   @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel  String?   @map("cancelled_by_label")
+  replacedById      String?   @map("replaced_by_id") @db.Uuid
+
+  task            WorksiteTask         @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_material_consumptions_worksite_tasks")
+  catalogMaterial CatalogMaterial?     @relation(fields: [catalogMaterialId], references: [id], onDelete: Restrict, map: "fk_material_consumptions_catalog_materials")
+  material        Material?            @relation(fields: [materialId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_material_consumptions_materials")
+  replacedBy      MaterialConsumption? @relation("ConsumptionReplacement", fields: [replacedById, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_material_consumptions_replaced_by")
+  replaces        MaterialConsumption? @relation("ConsumptionReplacement")
+
+  @@unique([organizationId, clientId], map: "uq_material_consumptions_organization_id_client_id")
+  @@unique([id, organizationId], map: "uq_material_consumptions_id_organization_id")
+  @@unique([replacedById, organizationId], map: "uq_material_consumptions_replaced_by_id_organization_id")
+  @@index([worksiteId, usedOn], map: "ix_material_consumptions_worksite_id_used_on")
+  @@index([taskId], map: "ix_material_consumptions_task_id")
+  @@index([catalogMaterialId], map: "ix_material_consumptions_catalog_material_id")
+  @@index([materialId], map: "ix_material_consumptions_material_id")
+  @@map("material_consumptions")
+  @@schema("public")
+}
+
+model TaskMaterial {
+  id                String   @id(map: "pk_task_materials") @default(uuid()) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  worksiteTaskId    String   @map("worksite_task_id") @db.Uuid
+  catalogMaterialId String?  @map("catalog_material_id") @db.Uuid
+  materialId        String?  @map("material_id") @db.Uuid
+  quantity          Decimal  @db.Decimal(14, 3)
+  /// Expected, per unit, in the currency's smallest unit. Absent until asked.
+  unitPrice         BigInt?  @map("unit_price")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  task            WorksiteTask     @relation(fields: [worksiteTaskId], references: [id], onDelete: Cascade, map: "fk_task_materials_worksite_tasks")
+  catalogMaterial CatalogMaterial? @relation(fields: [catalogMaterialId], references: [id], onDelete: NoAction, map: "fk_task_materials_catalog_materials")
+  material        Material?        @relation(fields: [materialId], references: [id], onDelete: NoAction, map: "fk_task_materials_materials")
+
+  @@unique([worksiteTaskId, catalogMaterialId], map: "uq_task_materials_worksite_task_id_catalog_material_id")
+  @@unique([worksiteTaskId, materialId], map: "uq_task_materials_worksite_task_id_material_id")
+  @@index([organizationId], map: "ix_task_materials_organization_id")
+  @@index([catalogMaterialId], map: "ix_task_materials_catalog_material_id")
+  @@index([materialId], map: "ix_task_materials_material_id")
+  @@map("task_materials")
+  @@schema("public")
+}
+
+/// A photo or a document sent to a worksite. The bytes live in object storage,
+/// under `storage_key` — which starts with the organization's id, so two
+/// companies never share a folder; the bucket is private, and a file is read
+/// only through a short-lived URL the API signs once the caller may see it.
+/// `uploadedById` refers to `identity.app_users` with no foreign key (docs/10).
+/// A row nothing refers to after a day is an abandoned upload: a cleanup will
+/// remove it, which is what `createdAt` is kept for.
+model StoredFile {
+  id             String   @id(map: "pk_files") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  storageKey     String   @map("storage_key")
+  /// What it is for — `FILE_KINDS` in `@chantia/shared`. A business document
+  /// (a delivery…) is its own table, pointing at its file.
+  kind           String
+  contentType    String   @map("content_type")
+  size           Int
+  originalName   String   @map("original_name")
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  delivery     Delivery?
+  expense      Expense?
+  journalPhoto JournalEntryPhoto?
+  controlPhoto ControlCheckPhoto?
+
+  @@unique([storageKey], map: "uq_files_storage_key")
+  /// The target of a control photo's composite key: a photo is a file of its check's company.
+  @@unique([id, organizationId], map: "uq_files_id_organization_id")
+  @@index([organizationId], map: "ix_files_organization_id")
+  @@index([worksiteId], map: "ix_files_worksite_id")
+  @@map("files")
+  @@schema("public")
+}
+
+/// Each time the company turns the AI assistant on or off: who, and when.
+/// Rows are only ever added — never changed nor removed — so that who agreed to
+/// send the company's data to an AI provider, and who withdrew, can always be
+/// shown (docs/02, question 12). The current state is the latest row. Hence no
+/// `updated_at`. `byName` keeps the name as it was: the account may go.
+model AssistantConsent {
+  id             String   @id(map: "pk_assistant_consents") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  enabled        Boolean
+  byId           String?  @map("by_id") @db.Uuid
+  byName         String   @map("by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "fk_assistant_consents_organizations")
+  by           User?        @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_assistant_consents_app_users")
+
+  @@index([organizationId, createdAt], map: "ix_assistant_consents_organization_id_created_at")
+  @@map("assistant_consents")
+  @@schema("identity")
+}
+
+/// Where a purchase order stands. Never deleted: cancelled, keeping its number.
+enum PurchaseOrderStatus {
+  ordered
+  cancelled
+  closed
+
+  @@map("purchase_order_status")
+  @@schema("public")
+}
+
+/// An order sent to a supplier for one worksite. Numbered per company and per
+/// year, with no gap and no duplicate — see `purchase_order_counters`.
+model PurchaseOrder {
+  id             String              @id(map: "pk_purchase_orders") @default(uuid()) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  worksiteId     String              @map("worksite_id") @db.Uuid
+  supplierId     String              @map("supplier_id") @db.Uuid
+  year           Int
+  number         Int
+  status         PurchaseOrderStatus @default(ordered)
+  orderedOn      DateTime            @map("ordered_on") @db.Date
+  expectedOn     DateTime?           @map("expected_on") @db.Date
+  notes          String?
+  /// Soft reference to `identity.app_users.id`, like other authors.
+  createdById    String              @map("created_by_id") @db.Uuid
+  cancelledAt    DateTime?           @map("cancelled_at")
+  cancelledById  String?             @map("cancelled_by_id") @db.Uuid
+  cancelReason   String?             @map("cancel_reason")
+  closedAt       DateTime?           @map("closed_at")
+  closedById     String?             @map("closed_by_id") @db.Uuid
+  closeReason    String?             @map("close_reason")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  worksite   Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_worksites")
+  supplier   Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, map: "fk_purchase_orders_suppliers")
+  deliveries Delivery[]
+  lines      PurchaseOrderLine[]
+
+  @@unique([organizationId, year, number], map: "uq_purchase_orders_organization_id_year_number")
+  @@index([worksiteId], map: "ix_purchase_orders_worksite_id")
+  @@index([supplierId], map: "ix_purchase_orders_supplier_id")
+  @@map("purchase_orders")
+  @@schema("public")
+}
+
+/// One material of an order. Unit, price and total are frozen when the order
+/// is issued: the catalog changing later does not rewrite what was sent.
+model PurchaseOrderLine {
+  id                String       @id(map: "pk_purchase_order_lines") @default(uuid()) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  purchaseOrderId   String       @map("purchase_order_id") @db.Uuid
+  position          Int
+  catalogMaterialId String?      @map("catalog_material_id") @db.Uuid
+  materialId        String?      @map("material_id") @db.Uuid
+  unit              MaterialUnit
+  quantity          Decimal      @db.Decimal(14, 3)
+  /// Per unit, in the currency's smallest unit.
+  unitPrice         BigInt       @map("unit_price")
+  /// `quantity × unit_price`, rounded once with `roundMinor`.
+  lineTotal         BigInt       @map("line_total")
+  createdAt         DateTime     @default(now()) @map("created_at")
+
+  purchaseOrder   PurchaseOrder    @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade, map: "fk_purchase_order_lines_purchase_orders")
+  catalogMaterial CatalogMaterial? @relation(fields: [catalogMaterialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_catalog_materials")
+  material        Material?        @relation(fields: [materialId], references: [id], onDelete: NoAction, map: "fk_purchase_order_lines_materials")
+
+  deliveryLines DeliveryLine[]
+
+  @@unique([purchaseOrderId, position], map: "uq_purchase_order_lines_purchase_order_id_position")
+  @@index([organizationId], map: "ix_purchase_order_lines_organization_id")
+  @@index([catalogMaterialId], map: "ix_purchase_order_lines_catalog_material_id")
+  @@index([materialId], map: "ix_purchase_order_lines_material_id")
+  @@map("purchase_order_lines")
+  @@schema("public")
+}
+
+/// The last order number given, per company and per year. Bumped by one
+/// `INSERT … ON CONFLICT DO UPDATE … RETURNING` inside the order's transaction,
+/// so two orders issued at once never share a number.
+model PurchaseOrderCounter {
+  organizationId String @map("organization_id") @db.Uuid
+  year           Int
+  last           Int
+
+  @@id([organizationId, year], map: "pk_purchase_order_counters")
+  @@map("purchase_order_counters")
+  @@schema("public")
+}
+
+/// What arrived on site against an order, counted by whoever received it.
+/// The supplier's delivery note is its paper trail.
+model Delivery {
+  id              String   @id(map: "pk_deliveries") @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  worksiteId      String   @map("worksite_id") @db.Uuid
+  purchaseOrderId String   @map("purchase_order_id") @db.Uuid
+  deliveredOn     DateTime @map("delivered_on") @db.Date
+  /// The number printed on the supplier's delivery note.
+  noteNumber      String?  @map("note_number")
+  /// A photo of that note: a `files` row of kind `delivery_note`.
+  noteFileId      String?  @unique(map: "uq_deliveries_note_file_id") @map("note_file_id") @db.Uuid
+  notes           String?
+  /// Soft reference to `identity.app_users.id`, like other authors.
+  receivedById    String   @map("received_by_id") @db.Uuid
+  /// Chosen by the client and sent again with every retry: one delivery per key and company.
+  clientId        String?  @map("client_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  worksite      Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_deliveries_worksites")
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict, map: "fk_deliveries_purchase_orders")
+  noteFile      StoredFile?    @relation(fields: [noteFileId], references: [id], onDelete: Restrict, map: "fk_deliveries_files")
+  lines         DeliveryLine[]
+
+  @@index([organizationId], map: "ix_deliveries_organization_id")
+  @@index([worksiteId], map: "ix_deliveries_worksite_id")
+  @@index([purchaseOrderId], map: "ix_deliveries_purchase_order_id")
+  @@unique([organizationId, clientId], map: "uq_deliveries_organization_id_client_id")
+  @@map("deliveries")
+  @@schema("public")
+}
+
+/// One material received, against the order line it answers.
+model DeliveryLine {
+  id                  String  @id(map: "pk_delivery_lines") @default(uuid()) @db.Uuid
+  organizationId      String  @map("organization_id") @db.Uuid
+  deliveryId          String  @map("delivery_id") @db.Uuid
+  purchaseOrderLineId String  @map("purchase_order_line_id") @db.Uuid
+  quantity            Decimal @db.Decimal(14, 3)
+
+  delivery  Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade, map: "fk_delivery_lines_deliveries")
+  orderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict, map: "fk_delivery_lines_purchase_order_lines")
+
+  @@unique([deliveryId, purchaseOrderLineId], map: "uq_delivery_lines_delivery_id_purchase_order_line_id")
+  @@index([organizationId], map: "ix_delivery_lines_organization_id")
+  @@index([purchaseOrderLineId], map: "ix_delivery_lines_purchase_order_line_id")
+  @@map("delivery_lines")
+  @@schema("public")
+}
+
+/// One item of a worksite's contract schedule (bordereau des prix, détail
+/// quantitatif): the contract's unit of payment. Soft-deleted, so that what
+/// was measured against it keeps its meaning.
+model ContractItem {
+  id               String             @id(map: "pk_contract_items") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId   String             @map("organization_id") @db.Uuid
+  worksiteId       String             @map("worksite_id") @db.Uuid
+  /// As printed on the schedule (« 3.2.1 »), spaces normalized on write.
+  number           String
+  label            String
+  /// As printed too: m3, m2, ml, t, u, ft, ens… — not the material units.
+  unit             String
+  /// In the currency's smallest unit.
+  unitPrice        BigInt             @map("unit_price")
+  contractQuantity Decimal            @map("contract_quantity") @db.Decimal(14, 3)
+  origin           ContractItemOrigin @default(contract)
+  position         Int
+  deletedAt        DateTime?          @map("deleted_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  worksite Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_contract_items_worksites")
+  lines    MeasurementLine[]
+  tasks    TaskContractItem[]
+
+  /// Partial in the database — `WHERE deleted_at IS NULL`, on `(worksite_id,
+  /// number)`: two current items of one worksite never share a number.
+  /// Written in the migration only.
+  @@index([organizationId], map: "ix_contract_items_organization_id")
+  @@index([worksiteId], map: "ix_contract_items_worksite_id")
+  @@map("contract_items")
+  @@schema("public")
+}
+
+/// The share of a contract item given to one task — a leaf of the planning —
+/// of the same worksite. A task may cover several items, an item be spread
+/// over several tasks.
+model TaskContractItem {
+  id              String   @id(map: "pk_task_contract_items") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId  String   @map("organization_id") @db.Uuid
+  taskId          String   @map("task_id") @db.Uuid
+  contractItemId  String   @map("contract_item_id") @db.Uuid
+  plannedQuantity Decimal  @map("planned_quantity") @db.Decimal(14, 3)
+  /// Where along the road the task is to do it, metres from the origin:
+  /// both or neither, in order (checks in the migration).
+  plannedPkStartM Int?     @map("planned_pk_start_m")
+  plannedPkEndM   Int?     @map("planned_pk_end_m")
+  /// What the crew does in a day, in the item's unit: quantity ÷ rate is the
+  /// task's duration. Positive when given (check in the migration).
+  dailyRate       Decimal? @map("daily_rate") @db.Decimal(14, 3)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  /// Restrict, not cascade: deleting a planning must not drop what the
+  /// contract says its tasks are for — the link is removed first, on purpose.
+  task         WorksiteTask    @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_worksite_tasks")
+  contractItem ContractItem    @relation(fields: [contractItemId], references: [id], onDelete: Restrict, map: "fk_task_contract_items_contract_items")
+  entries      QuantityEntry[]
+
+  @@unique([taskId, contractItemId], map: "uq_task_contract_items_task_id_contract_item_id")
+  @@index([organizationId], map: "ix_task_contract_items_organization_id")
+  @@index([contractItemId], map: "ix_task_contract_items_contract_item_id")
+  @@map("task_contract_items")
+  @@schema("public")
+}
+
+/// A quantity done on the site, on one task's share of a contract item —
+/// « couche de base, PK 1+200 à 1+650, 230 m3 ». Never changed nor deleted:
+/// a mistake is corrected by another entry (to come, like timesheets').
+model QuantityEntry {
+  id                 String   @id(map: "pk_quantity_entries") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId     String   @map("organization_id") @db.Uuid
+  /// The share's worksite, kept here so that a worksite's entries are read
+  /// without going through the share and its task.
+  worksiteId         String   @map("worksite_id") @db.Uuid
+  taskContractItemId String   @map("task_contract_item_id") @db.Uuid
+  doneOn             DateTime @map("done_on") @db.Date
+  quantity           Decimal  @db.Decimal(14, 3)
+  /// Metres from the origin: both, or neither.
+  pkStartM           Int?     @map("pk_start_m")
+  pkEndM             Int?     @map("pk_end_m")
+  note               String?
+  /// Soft reference to `identity.app_users.id`.
+  enteredById        String   @map("entered_by_id") @db.Uuid
+  /// The entry's key, made on the phone: one entry however many times it is sent. Null without one.
+  clientId           String?  @map("client_id") @db.Uuid
+  /// What the request said, as sent: the same key with another request is refused (409).
+  requestDigest      String?  @map("request_digest")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  worksite    Worksite             @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_worksites")
+  share       TaskContractItem     @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
+  corrections QuantityCorrection[]
+
+  @@index([organizationId], map: "ix_quantity_entries_organization_id")
+  @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
+  @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
+  @@unique([organizationId, clientId], map: "uq_quantity_entries_organization_id_client_id")
+  @@map("quantity_entries")
+  @@schema("public")
+}
+
+/// A change made to a recorded quantity — or its cancellation, to 0: who,
+/// when, why, and what it said before and after. The entry itself is changed;
+/// this is its trace, as `timesheet_corrections` is the roll call's.
+model QuantityCorrection {
+  id               String   @id(map: "pk_quantity_corrections") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  quantityEntryId  String   @map("quantity_entry_id") @db.Uuid
+  /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
+  correctedById    String   @map("corrected_by_id") @db.Uuid
+  /// The account's email when it corrected: a name changed later must not
+  /// rewrite who did it.
+  correctedByLabel String   @map("corrected_by_label")
+  previousDoneOn   DateTime @map("previous_done_on") @db.Date
+  previousQuantity Decimal  @map("previous_quantity") @db.Decimal(14, 3)
+  previousPkStartM Int?     @map("previous_pk_start_m")
+  previousPkEndM   Int?     @map("previous_pk_end_m")
+  doneOn           DateTime @map("done_on") @db.Date
+  quantity         Decimal  @db.Decimal(14, 3)
+  pkStartM         Int?     @map("pk_start_m")
+  pkEndM           Int?     @map("pk_end_m")
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  entry QuantityEntry @relation(fields: [quantityEntryId], references: [id], onDelete: Restrict, map: "fk_quantity_corrections_quantity_entries")
+
+  @@index([organizationId], map: "ix_quantity_corrections_organization_id")
+  @@index([quantityEntryId], map: "ix_quantity_corrections_quantity_entry_id")
+  @@map("quantity_corrections")
+  @@schema("public")
+}
+
+enum ContractItemOrigin {
+  contract
+  amendment
+  /// A task's own quantity (docs/27): price 0, never on the schedule, a statement, the cost or an export.
+  task
+
+  @@map("contract_item_origin")
+  @@schema("public")
+}
+
+/// A measurement statement (attachement): what the company and the client's
+/// side agree was done over a period, item by item (docs/02 §3.14). Periods
+/// follow one another with no gap; one statement at most is not signed yet.
+/// Signed, it never moves again: a trigger refuses it (see the migration).
+model MeasurementStatement {
+  id              String            @id(map: "pk_measurement_statements") @default(uuid()) @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId  String            @map("organization_id") @db.Uuid
+  worksiteId      String            @map("worksite_id") @db.Uuid
+  /// 1, 2, 3… on the worksite, given under the worksite's lock.
+  number          Int
+  periodStart     DateTime          @map("period_start") @db.Date
+  periodEnd       DateTime          @map("period_end") @db.Date
+  status          MeasurementStatus @default(draft)
+  /// Every write adds one: a write sent from an older reading is refused.
+  version         Int               @default(1)
+  /// Soft reference to `identity.app_users.id`, and its label then.
+  createdById     String            @map("created_by_id") @db.Uuid
+  createdByLabel  String            @map("created_by_label")
+  submittedAt     DateTime?         @map("submitted_at")
+  returnReason    String?           @map("return_reason")
+  /// Who sent it back to draft, the last time — the engineer, or the company.
+  returnerId      String?           @map("returned_by_id") @db.Uuid
+  returnerLabel   String?           @map("returned_by_label")
+  engineerReturn  Boolean           @default(false) @map("returned_by_engineer")
+  signedAt        DateTime?         @map("signed_at")
+  signatureMode   SignatureMode?    @map("signature_mode")
+  /// The engineer's account (external), or the administrator who recorded a
+  /// signature given outside (offline).
+  signedById      String?           @map("signed_by_id") @db.Uuid
+  signedByLabel   String?           @map("signed_by_label")
+  /// Offline: the name of who signed on paper, typed in.
+  signerName      String?           @map("signer_name")
+  /// Offline: why the signature was recorded that way.
+  signatureReason String?           @map("signature_reason")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  worksite Worksite          @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_measurement_statements_worksites")
+  lines    MeasurementLine[]
+
+  @@unique([worksiteId, number], map: "uq_measurement_statements_worksite_id_number")
+  @@index([organizationId], map: "ix_measurement_statements_organization_id")
+  @@map("measurement_statements")
+  @@schema("public")
+}
+
+/// One item of a statement. In a draft, only the lines adjusted by hand are
+/// stored; submitting stores them all, with the proposal of that moment.
+model MeasurementLine {
+  id               String   @id(map: "pk_measurement_lines") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  statementId      String   @map("statement_id") @db.Uuid
+  contractItemId   String   @map("contract_item_id") @db.Uuid
+  proposedQuantity Decimal  @map("proposed_quantity") @db.Decimal(14, 3)
+  /// Negative for a deduction; all statements together keep at least 0 of an
+  /// item, checked under the worksite's lock.
+  quantity         Decimal  @db.Decimal(14, 3)
+  note             String?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  statement    MeasurementStatement @relation(fields: [statementId], references: [id], onDelete: Cascade, map: "fk_measurement_lines_measurement_statements")
+  contractItem ContractItem         @relation(fields: [contractItemId], references: [id], onDelete: Restrict, map: "fk_measurement_lines_contract_items")
+
+  @@unique([statementId, contractItemId], map: "uq_measurement_lines_statement_id_contract_item_id")
+  @@index([organizationId], map: "ix_measurement_lines_organization_id")
+  @@index([contractItemId], map: "ix_measurement_lines_contract_item_id")
+  @@map("measurement_lines")
+  @@schema("public")
+}
+
+enum MeasurementStatus {
+  draft
+  submitted
+  signed
+
+  @@map("measurement_status")
+  @@schema("public")
+}
+
+enum SignatureMode {
+  external
+  offline
+
+  @@map("signature_mode")
+  @@schema("public")
+}
+
+/// Wrong invitation codes tried for an address invited by a company (#126),
+/// whatever its link, invitation or account: at most 20 in 24 hours. Keyed by
+/// the company and an HMAC of the normalized address, never the address: one
+/// company's tries never weigh on another's invitation. No foreign key, no
+/// cascade (docs/09), so that deleting an account and inviting the address
+/// again starts nothing over.
+model InvitationCodeFailure {
+  organizationId String    @map("organization_id") @db.Uuid
+  addressKey     String    @map("address_key")
+  failures       Int       @default(0)
+  since          DateTime?
+  /// An administrator's reset: at most one a day.
+  lastResetAt    DateTime? @map("last_reset_at")
+
+  @@id([organizationId, addressKey], map: "pk_invitation_code_failures")
+  @@map("invitation_code_failures")
+  @@schema("identity")
+}
+
+/// The weather of a day of the site journal (docs/19).
+enum JournalWeather {
+  sunny
+  cloudy
+  rain
+  storm
+  wind
+  heat
+
+  @@map("journal_weather")
+  @@schema("public")
+}
+
+/// What a note of the site journal is about.
+enum JournalEntryKind {
+  work_done
+  incident
+  visit
+  note
+
+  @@map("journal_entry_kind")
+  @@schema("public")
+}
+
+/// One day of a worksite's journal: its weather and its closing. Written at
+/// the first weather, note or closing of that day — a day without one has no
+/// row, and reads as an empty page. The facts of the day are never stored:
+/// they are worked out at each read.
+model JournalDay {
+  id               String          @id(map: "pk_journal_days") @default(uuid()) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  worksiteId       String          @map("worksite_id") @db.Uuid
+  /// The day, on Tunis's clock.
+  date             DateTime        @db.Date
+  weather          JournalWeather?
+  badWeatherDay    Boolean         @default(false) @map("bad_weather_day")
+  badWeatherReason String?         @map("bad_weather_reason")
+  /// 0 while the weather was never set; one more at each change — the
+  /// condition of the next update (409 `weatherChanged`).
+  version          Int             @default(0)
+  closedAt         DateTime?       @map("closed_at")
+  closedById       String?         @map("closed_by_id") @db.Uuid
+  closedByLabel    String?         @map("closed_by_label")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  worksite Worksite       @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_days_worksites")
+  entries  JournalEntry[]
+
+  @@unique([worksiteId, date], map: "uq_journal_days_worksite_id_date")
+  /// The target of the notes' composite key: a note's worksite is its day's.
+  @@unique([id, worksiteId], map: "uq_journal_days_id_worksite_id")
+  @@index([organizationId], map: "ix_journal_days_organization_id")
+  @@map("journal_days")
+  @@schema("public")
+}
+
+/// A note of a day. Never edited, never deleted: withdrawn, with its reason,
+/// and still shown; corrected by another note that cites it.
+model JournalEntry {
+  id               String           @id(map: "pk_journal_entries") @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  worksiteId       String           @map("worksite_id") @db.Uuid
+  dayId            String           @map("day_id") @db.Uuid
+  kind             JournalEntryKind
+  text             String
+  /// Null when none was sent, when the one sent was not the worksite's
+  /// (`taskDropped`), or when it was removed from the plan since.
+  taskId           String?          @map("task_id") @db.Uuid
+  taskDropped      Boolean          @default(false) @map("task_dropped")
+  correctsEntryId  String?          @map("corrects_entry_id") @db.Uuid
+  /// The author's account: not a foreign key, like an expense's — the name
+  /// as it read then is kept beside it.
+  authorId         String           @map("author_id") @db.Uuid
+  authorLabel      String           @map("author_label")
+  /// The phone's time, brought within bounds.
+  notedAt          DateTime         @map("noted_at")
+  clockAdjusted    Boolean          @default(false) @map("clock_adjusted")
+  /// The server's time: it alone is authoritative.
+  receivedAt       DateTime         @default(now()) @map("received_at")
+  /// Received after the day was closed.
+  late             Boolean          @default(false)
+  withdrawnAt      DateTime?        @map("withdrawn_at")
+  withdrawnById    String?          @map("withdrawn_by_id") @db.Uuid
+  withdrawnByLabel String?          @map("withdrawn_by_label")
+  withdrawnReason  String?          @map("withdrawn_reason")
+  /// The note's own key, made on the phone: sent twice, recorded once.
+  clientId         String?          @map("client_id") @db.Uuid
+  /// With a key: a digest of the note as it was sent — its day in the
+  /// address, its time, its task, its photos — before anything was brought
+  /// within bounds. A replay is the same request, not the same row: the day
+  /// brought back at 23:59 is no longer brought back at 00:01.
+  requestDigest    String?          @map("request_digest")
+
+  worksite    Worksite            @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_journal_entries_worksites")
+  /// On the day and its worksite together: a note cannot name one worksite and sit on another's day.
+  day         JournalDay          @relation(fields: [dayId, worksiteId], references: [id, worksiteId], onDelete: Cascade, map: "fk_journal_entries_journal_days")
+  task        WorksiteTask?       @relation(fields: [taskId], references: [id], onDelete: SetNull, map: "fk_journal_entries_worksite_tasks")
+  corrects    JournalEntry?       @relation("JournalCorrections", fields: [correctsEntryId], references: [id], onDelete: NoAction, map: "fk_journal_entries_corrects")
+  corrections JournalEntry[]      @relation("JournalCorrections")
+  photos      JournalEntryPhoto[]
+
+  @@unique([organizationId, clientId], map: "uq_journal_entries_organization_id_client_id")
+  @@index([organizationId], map: "ix_journal_entries_organization_id")
+  @@index([worksiteId], map: "ix_journal_entries_worksite_id")
+  @@index([dayId], map: "ix_journal_entries_day_id")
+  @@index([taskId], map: "ix_journal_entries_task_id")
+  @@index([correctsEntryId], map: "ix_journal_entries_corrects_entry_id")
+  @@map("journal_entries")
+  @@schema("public")
+}
+
+/// A photo of a note: a file sent beforehand as `journal_photo`, taken by one
+/// note only — the unique file is what makes a second note's claim a 409.
+model JournalEntryPhoto {
+  id             String   @id(map: "pk_journal_entry_photos") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  entryId        String   @map("entry_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  /// Its place among the note's photos, from 0.
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade, map: "fk_journal_entry_photos_journal_entries")
+  file  StoredFile   @relation(fields: [fileId], references: [id], onDelete: NoAction, map: "fk_journal_entry_photos_files")
+
+  @@unique([fileId], map: "uq_journal_entry_photos_file_id")
+  @@unique([entryId, position], map: "uq_journal_entry_photos_entry_id_position")
+  @@index([organizationId], map: "ix_journal_entry_photos_organization_id")
+  @@map("journal_entry_photos")
+  @@schema("public")
+}
+
+/// A task's budget, by cost post (docs/20, question 1): five amounts in
+/// millimes, each optional. A row from the first entry; none reads as no budget.
+/// `version` starts at 1 and goes up at each change — the condition of the next
+/// one (409 `budgetChanged`). With one budget at least, the worksite's budget is
+/// the sum of its tasks'.
+model TaskBudget {
+  taskId         String   @id(map: "pk_task_budgets") @map("task_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  labor          BigInt?
+  materials      BigInt?
+  equipment      BigInt?
+  subcontracting BigInt?
+  other          BigInt?
+  version        Int
+  updatedById    String   @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  /// On the task and its company together: a budget cannot name one company and sit on another's task.
+  task WorksiteTask @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_task_budgets_worksite_tasks")
+
+  /// One budget per task — the key a one-to-one on the composite needs.
+  @@unique([taskId, organizationId], map: "uq_task_budgets_task_id_organization_id")
+  @@index([organizationId], map: "ix_task_budgets_organization_id")
+  @@map("task_budgets")
+  @@schema("public")
+}
+
+/// What a control on the site found (docs/02 §3.7).
+enum ControlResult {
+  accepted
+  refused
+
+  @@map("control_result")
+  @@schema("public")
+}
+
+/// A control of a task, made on the site with photos. Never changed: a new
+/// one is added, the latest holds — accepted, the task went to 100 %; refused,
+/// back to 0 %, unless its progress comes from the quantities. Removed with
+/// its task.
+model ControlCheck {
+  id             String        @id(map: "pk_control_checks") @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  worksiteId     String        @map("worksite_id") @db.Uuid
+  taskId         String        @map("task_id") @db.Uuid
+  result         ControlResult
+  /// Required when refused, saying something.
+  comment        String?
+  /// The author's account: not a foreign key, like a note's — the name as it read then is kept beside it.
+  checkedById    String        @map("checked_by_id") @db.Uuid
+  checkedByLabel String        @map("checked_by_label")
+  /// The phone's time, brought within bounds.
+  checkedAt      DateTime      @map("checked_at")
+  clockAdjusted  Boolean       @default(false) @map("clock_adjusted")
+  /// The server's time: it alone is authoritative, and orders the checks.
+  receivedAt     DateTime      @default(now()) @map("received_at")
+  /// The check's own key, made on the phone: sent twice, recorded once.
+  clientId       String        @map("client_id") @db.Uuid
+  /// A digest of the check as it was sent, before anything was brought within bounds.
+  requestDigest  String        @map("request_digest")
+
+  /// On the task, its company and its worksite together: none can differ from the task's.
+  task   WorksiteTask        @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_control_checks_worksite_tasks")
+  photos ControlCheckPhoto[]
+
+  @@unique([organizationId, clientId], map: "uq_control_checks_organization_id_client_id")
+  /// The target of the photos' composite key.
+  @@unique([id, organizationId], map: "uq_control_checks_id_organization_id")
+  @@index([organizationId], map: "ix_control_checks_organization_id")
+  @@index([taskId, receivedAt], map: "ix_control_checks_task_id_received_at")
+  @@map("control_checks")
+  @@schema("public")
+}
+
+/// A photo of a check: a file sent beforehand as `control_photo`, taken by one check only.
+model ControlCheckPhoto {
+  id             String   @id(map: "pk_control_check_photos") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  checkId        String   @map("check_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  /// Its place among the check's photos, from 0.
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  check ControlCheck @relation(fields: [checkId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_control_check_photos_control_checks")
+  file  StoredFile   @relation(fields: [fileId, organizationId], references: [id, organizationId], onDelete: NoAction, map: "fk_control_check_photos_files")
+
+  @@unique([fileId], map: "uq_control_check_photos_file_id")
+  /// The key a one-to-one on the composite needs.
+  @@unique([fileId, organizationId], map: "uq_control_check_photos_file_id_organization_id")
+  @@unique([checkId, position], map: "uq_control_check_photos_check_id_position")
+  @@index([organizationId], map: "ix_control_check_photos_organization_id")
+  @@map("control_check_photos")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Payroll — a month of pay closed, and what it froze (docs/21, step D1).
+// Never updated nor deleted by any route: a correction made after a month is
+// closed is a regularization of a later month (step D2). Amounts in millimes.
+// ---------------------------------------------------------------------------
+
+model PayrollMonth {
+  id             String   @id(map: "pk_payroll_months") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// `YYYY-MM`, on the site's clock.
+  month          String   @db.Char(7)
+  closedAt       DateTime @map("closed_at")
+  closedById     String   @map("closed_by_id") @db.Uuid
+  /// Who closed it, named as then.
+  closedByLabel  String   @map("closed_by_label")
+
+  lines           PayrollMonthLine[]
+  lumpSums        PayrollMonthLumpSum[]
+  regularizations PayrollMonthRegularization[]
+
+  @@unique([organizationId, month], map: "uq_payroll_months_organization_id_month")
+  @@unique([id, organizationId], map: "uq_payroll_months_id_organization_id")
+  @@map("payroll_months")
+  @@schema("public")
+}
+
+/// One worker's line of a closed month, as it read when it closed.
+model PayrollMonthLine {
+  id                  String  @id(map: "pk_payroll_month_lines") @default(uuid()) @db.Uuid
+  organizationId      String  @map("organization_id") @db.Uuid
+  payrollMonthId      String  @map("payroll_month_id") @db.Uuid
+  workerId            String  @map("worker_id") @db.Uuid
+  workerName          String  @map("worker_name")
+  presentDays         Int     @map("present_days")
+  hours               Decimal @db.Decimal(8, 2)
+  extraHours          Decimal @map("extra_hours") @db.Decimal(8, 2)
+  gross               BigInt
+  lumpSums            BigInt  @map("lump_sums")
+  reimbursements      BigInt
+  advances            BigInt
+  carriedOwed         BigInt  @map("carried_owed")
+  regularization      BigInt
+  net                 BigInt
+  owedNext            BigInt  @map("owed_next")
+  unvalidatedDays     Int     @map("unvalidated_days")
+  unratedDays         Int     @map("unrated_days")
+  pendingLumpSumTasks Int     @map("pending_lump_sum_tasks")
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lines_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lines_workers")
+
+  @@unique([payrollMonthId, workerId], map: "uq_payroll_month_lines_payroll_month_id_worker_id")
+  @@index([organizationId], map: "ix_payroll_month_lines_organization_id")
+  @@index([workerId], map: "ix_payroll_month_lines_worker_id")
+  @@map("payroll_month_lines")
+  @@schema("public")
+}
+
+/// A lump sum paid in a closed month: never paid again — the unique key holds it.
+model PayrollMonthLumpSum {
+  id             String   @id(map: "pk_payroll_month_lump_sums") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  payrollMonthId String   @map("payroll_month_id") @db.Uuid
+  workerId       String   @map("worker_id") @db.Uuid
+  taskId         String   @map("task_id") @db.Uuid
+  taskLabel      String   @map("task_label")
+  worksiteName   String   @map("worksite_name")
+  completedOn    DateTime @map("completed_on") @db.Date
+  amount         BigInt
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_workers")
+  task         WorksiteTask @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_payroll_month_lump_sums_worksite_tasks")
+
+  @@unique([organizationId, workerId, taskId], map: "uq_payroll_month_lump_sums_organization_id_worker_id_task_id")
+  @@index([payrollMonthId], map: "ix_payroll_month_lump_sums_payroll_month_id")
+  @@index([taskId], map: "ix_payroll_month_lump_sums_task_id")
+  @@map("payroll_month_lump_sums")
+  @@schema("public")
+}
+
+/// What a closed month paid to correct an earlier closed one (docs/21, D2): by
+/// worker and by the month it corrects. Frozen with its month: what part of
+/// a month was settled already, so a difference is never paid twice.
+model PayrollMonthRegularization {
+  id             String @id(map: "pk_payroll_month_regularizations") @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  payrollMonthId String @map("payroll_month_id") @db.Uuid
+  workerId       String @map("worker_id") @db.Uuid
+  /// `YYYY-MM`: the closed month it corrects.
+  sourceMonth    String @map("source_month") @db.Char(7)
+  /// Millimes; negative when that month had paid too much.
+  amount         BigInt
+
+  payrollMonth PayrollMonth @relation(fields: [payrollMonthId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_payroll_month_regularizations_payroll_months")
+  worker       Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_payroll_month_regularizations_workers")
+
+  @@unique([payrollMonthId, workerId, sourceMonth], map: "uq_payroll_month_regularizations_month_worker_source")
+  @@index([organizationId], map: "ix_payroll_month_regularizations_organization_id")
+  @@index([workerId], map: "ix_payroll_month_regularizations_worker_id")
+  @@map("payroll_month_regularizations")
+  @@schema("public")
+}
+
+/// What a person who paid from their own pocket was paid back (docs/21, step E).
+/// Never changed: cancelled, with a reason, and entered again. Written under the
+/// company's payroll lock, as a closing.
+model ExpenseReimbursement {
+  id               String           @id(map: "pk_expense_reimbursements") @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  /// Soft reference to `identity.app_users.id`: the person paid back.
+  userId           String           @map("user_id") @db.Uuid
+  /// In millimes, above zero.
+  amount           BigInt
+  /// The day it was paid, on the site's clock.
+  paidOn           DateTime         @map("paid_on") @db.Date
+  via              ReimbursementVia
+  /// `payroll` only: their worker as it was then — whose pay of `paidOn`'s month carries it.
+  workerId         String?          @map("worker_id") @db.Uuid
+  /// The client's key: one paying back however many times it is sent.
+  clientId         String           @map("client_id") @db.Uuid
+  byId             String           @map("by_id") @db.Uuid
+  byLabel          String           @map("by_label")
+  cancelledAt      DateTime?        @map("cancelled_at")
+  cancelledById    String?          @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel String?          @map("cancelled_by_label")
+  cancelReason     String?          @map("cancel_reason")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  /// A worker of the same company: the key holds both columns.
+  worker Worker? @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_expense_reimbursements_workers")
+
+  @@unique([organizationId, clientId], map: "uq_expense_reimbursements_organization_id_client_id")
+  @@index([organizationId, userId], map: "ix_expense_reimbursements_organization_id_user_id")
+  @@index([workerId, paidOn], map: "ix_expense_reimbursements_worker_id_paid_on")
+  @@map("expense_reimbursements")
+  @@schema("public")
+}
+
+enum TaskCompletionKind {
+  done
+  reopened
+
+  @@map("task_completion_kind")
+  @@schema("public")
+}
+
+/// The box « done » of a task, its whole history (docs/27): added to, never
+/// changed (`tg_task_completions_frozen`). The latest event is the task's state.
+model TaskCompletion {
+  id             String             @id(map: "pk_task_completions") @db.Uuid
+  /// The order of the events, written one after the other under the task's lock.
+  seq            BigInt             @unique(map: "uq_task_completions_seq") @default(autoincrement())
+  organizationId String             @map("organization_id") @db.Uuid
+  worksiteId     String             @map("worksite_id") @db.Uuid
+  taskId         String             @map("task_id") @db.Uuid
+  kind           TaskCompletionKind
+  at             DateTime           @default(now())
+  /// Both null for a task taken over at 100 % by the migration.
+  byId           String?            @map("by_id") @db.Uuid
+  byLabel        String?            @map("by_label")
+  /// Reopened only: why.
+  reason         String?
+  /// Done only: the phone's key, and the print of what it sent under it.
+  clientId       String?            @map("client_id") @db.Uuid
+  requestDigest  String?            @map("request_digest")
+
+  /// Goes with its line when the plan deletes it (provisional, docs/27).
+  task WorksiteTask @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_task_completions_worksite_tasks")
+
+  @@unique([organizationId, clientId], map: "uq_task_completions_organization_id_client_id")
+  @@index([organizationId], map: "ix_task_completions_organization_id")
+  @@index([taskId, seq], map: "ix_task_completions_task_id_seq")
+  @@map("task_completions")
   @@schema("public")
 }

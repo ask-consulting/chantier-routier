@@ -1,7 +1,10 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { UserRole } from '@chantia/shared';
-import { ResourceNotFoundException } from '@shared/infrastructure/exceptions/not-found.exception';
+import { UserKind } from '@chantia/shared';
+import { ACCESS_SYNC, AccessSync } from '@shared/auth';
+import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
   REFRESH_TOKEN_REPOSITORY_PORT,
@@ -12,9 +15,10 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import {
-  LastAdminException,
+  ExternalAccountFieldException,
   SelfTargetedActionException,
-} from '../../infrastructure/exceptions/identity.exceptions';
+  UnknownWorkerException,
+} from '../../domain/exceptions/identity.exceptions';
 import { UpdateUserCommand } from './update-user.command';
 
 @CommandHandler(UpdateUserCommand)
@@ -24,10 +28,14 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     private readonly users: UserRepositoryPort,
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT)
     private readonly refreshTokens: RefreshTokenRepositoryPort,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+    @Inject(WORKER_LOOKUP) private readonly workers: WorkerLookup,
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<User> {
-    const { userId, data, actorId } = command;
+    const { userId, actorId } = command;
+    // Not a field of the account: what the change was made on.
+    const { expectedUpdatedAt, ...data } = command.data;
 
     // Tenant-scoped by the Prisma layer, so an account of another organization
     // is reported as missing rather than forbidden — "403" would confirm that
@@ -38,8 +46,6 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     }
 
     const isDeactivated = data.active === false;
-    /** The target ends up without the admin role — demoted, whatever it held before. */
-    const losesAdmin = data.role !== undefined && data.role !== UserRole.ADMIN;
     /** Any self-inflicted role change, in either direction. Resending the same role is a no-op. */
     const changesOwnRole = data.role !== undefined && data.role !== user.role;
 
@@ -53,21 +59,51 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
       );
     }
 
-    if (user.role === UserRole.ADMIN && user.active && (losesAdmin || isDeactivated)) {
-      // Losing the last admin would leave the organization with nobody able to
-      // create accounts or restore access. The count is scoped to the caller's
-      // organization like every other query.
-      if ((await this.users.countActiveAdmins()) <= 1) {
-        throw new LastAdminException();
-      }
+    if (user.kind === UserKind.EXTERNAL && data.role !== undefined && data.role !== user.role) {
+      throw new ExternalAccountFieldException('role');
+    }
+    if (user.kind === UserKind.EXTERNAL && data.workerId) {
+      throw new ExternalAccountFieldException('workerId');
+    }
+    if (data.workerId && !(await this.workers.isCompanyWorker(data.workerId))) {
+      throw new UnknownWorkerException();
     }
 
-    const updated = await this.users.save(user.withProfile(data));
+    // Only an administrator manages an administrator, or makes one — checked
+    // now, and again under the lock when the role or the activation changes.
+    await this.access.assertMayManage(actorId, userId, { role: data.role });
 
-    // Access tokens live on until they expire, but cutting the refresh tokens
-    // bounds a deactivated account's remaining access to a few minutes.
+    // Changed by someone else since it was read for this change: refused —
+    // but only after every right is checked, so that a caller without the
+    // right learns nothing of the account's version (a 403, never a 409).
+    // The write is guarded too, under the lock (the repository).
+    const expected = expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (expected && user.updatedAt?.getTime() !== expected.getTime()) {
+      throw new StaleEditException('account');
+    }
+
+    // Only what was asked is written. Leaving the company without an active
+    // administrator is refused there: counted under the lock that writes.
+    // The same rules again, on the account as it is under the lock — not as it
+    // was read above: an administrator may have changed it in between, and
+    // resending one's own former role or `active: true` must not undo that.
+    const updated = await this.users.change(userId, { ...data, expectedUpdatedAt: expected }, async (current, tx) => {
+      const ownRole = data.role !== undefined && data.role !== current.role;
+      const ownActivation = data.active !== undefined && data.active !== current.active;
+      if (userId === actorId && (ownRole || ownActivation)) {
+        throw new SelfTargetedActionException(ownActivation ? 'change the activation of' : 'change the role of');
+      }
+      await this.access.assertMayManage(actorId, userId, { role: data.role }, tx);
+    });
+
+    // Off: the next request answers 401 — every request reads the account's
+    // standing — and no refresh token brings a session back. Back on: the
+    // accesses it kept apply at once. Either way, not in half a minute.
     if (isDeactivated) {
       await this.refreshTokens.revokeAllForUser(userId);
+    }
+    if (data.active !== undefined && data.active !== user.active) {
+      this.access.changed();
     }
 
     return updated;

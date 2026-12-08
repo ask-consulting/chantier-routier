@@ -1,0 +1,234 @@
+'use client';
+
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
+import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { CreateIcon, DeleteIcon, EditIcon, ImportIcon } from '@/shared/lib/icons';
+import { formatAmount } from '@/shared/lib/format';
+import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { typed } from '@/shared/lib/typed';
+import type { Locale } from '@/shared/i18n/config';
+import { usePermission } from '@/features/auth';
+import { useContractItems, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
+import { formatQuantity, refusal } from '../model/contract-display';
+import { ContractImportDialog } from './contract-import';
+
+/**
+ * The worksite's schedule of items — what the contract asks for, how much of
+ * it the tasks share, how much is done. Prices show only when the API sent
+ * them: it withholds them without `budget:read` on the worksite.
+ */
+export function ContractItems({ worksiteId }: { worksiteId: string }) {
+  const t = useTranslations('contract');
+  const tForm = useTranslations('form.errors');
+  const locale = useLocale() as Locale;
+  const items = useContractItems(worksiteId);
+  const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
+  const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
+  const [removing, setRemoving] = useState<IContractItem | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<number | null>(null);
+  const remove = useDeleteContractItem(worksiteId);
+  const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
+  const why = refusal(remove.error, (key) => tForm.has(key));
+
+  const add = canManage && (
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setImported(null);
+          setImporting(true);
+        }}
+      >
+        <ImportIcon className="size-4 shrink-0" aria-hidden />
+        {t('import')}
+      </Button>
+      <Button variant="primary" onClick={() => setEditing('new')}>
+        <CreateIcon className="size-4 shrink-0" aria-hidden />
+        {t('addItem')}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-section">
+      <div className="flex justify-end">{add}</div>
+      {imported !== null && <Alert tone="success">{t('imported', { count: imported })}</Alert>}
+      {importing && (
+        <ContractImportDialog
+          worksiteId={worksiteId}
+          onClose={() => setImporting(false)}
+          onImported={(created) => {
+            setImporting(false);
+            setImported(created);
+          }}
+        />
+      )}
+      {editing && (
+        <ItemDialog worksiteId={worksiteId} item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t('removeTitle', { number: removing?.number ?? '' })}
+        description={t('removeDescription')}
+        confirmLabel={t('remove')}
+        cancelLabel={t('cancel')}
+        tone="danger"
+        pending={remove.isPending}
+        onConfirm={() => removing && remove.mutate(removing.id, { onSettled: () => setRemoving(null) })}
+        onCancel={() => setRemoving(null)}
+      />
+      {remove.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+
+      {items.isPending && <Skeleton className="h-24" />}
+      {items.isError && <Alert tone="danger">{t('loadError')}</Alert>}
+      {items.data?.length === 0 && <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} action={add} />}
+      {items.data && items.data.length > 0 && (
+        <Table>
+          <THead>
+            <tr>
+              <TH>{t('number')}</TH>
+              <TH>{t('label')}</TH>
+              <TH>{t('unit')}</TH>
+              <TH numeric>{t('contractQuantity')}</TH>
+              <TH numeric>{t('allocated')}</TH>
+              <TH numeric>{t('done')}</TH>
+              {priced && <TH numeric>{t('unitPrice')}</TH>}
+              {priced && <TH numeric>{t('contractValue')}</TH>}
+              {canManage && <TH />}
+            </tr>
+          </THead>
+          <tbody>
+            {items.data.map((item) => (
+              <TRow key={item.id}>
+                <TD className="font-medium tabular-nums" dir="ltr">
+                  {item.number}
+                </TD>
+                <TD className="min-w-48">{item.label}</TD>
+                <TD>{item.unit}</TD>
+                <TD numeric className="whitespace-nowrap">{formatQuantity(item.contractQuantity, locale)}</TD>
+                <TD numeric>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="whitespace-nowrap">{formatQuantity(item.allocated, locale)}</span>
+                    {item.overAllocated && <Badge tone="signal">{t('overAllocated')}</Badge>}
+                  </div>
+                </TD>
+                <TD numeric className="whitespace-nowrap">{formatQuantity(item.done, locale)}</TD>
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale, 3)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale, 3)}</TD>}
+                {canManage && (
+                  <TD className="whitespace-nowrap text-end">
+                    <Button variant="ghost" size="sm" aria-label={t('editItem', { number: item.number })} title={t('edit')} onClick={() => setEditing(item)}>
+                      <EditIcon className="size-4" aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      aria-label={t('removeItem', { number: item.number })}
+                      title={t('remove')}
+                      onClick={() => setRemoving(item)}
+                    >
+                      <DeleteIcon className="size-4" aria-hidden />
+                    </Button>
+                  </TD>
+                )}
+              </TRow>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A new item, or a change to one. Only what changed is sent: once quantities
+ * are recorded, the price and the contract quantity are frozen, and resending
+ * them unchanged would be refused. The price is asked only of whoever sees it.
+ */
+function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: IContractItem | null; onClose: () => void }) {
+  const t = useTranslations('contract');
+  const tForm = useTranslations('form.errors');
+  const save = useSaveContractItem(worksiteId);
+  const seesPrices = usePermission(Permission.BUDGET_READ, worksiteId);
+  const [number, setNumber] = useState(item?.number ?? '');
+  const [label, setLabel] = useState(item?.label ?? '');
+  const [unit, setUnit] = useState(item?.unit ?? '');
+  const [quantity, setQuantity] = useState(item ? String(item.contractQuantity) : '');
+  const [price, setPrice] = useState(item?.unitPrice !== undefined ? String(fromStoredAmount(item.unitPrice)) : '');
+  const contractQuantity = typed(quantity, 0);
+  const unitPrice = price.trim() === '' ? null : typed(price, 0);
+  const complete = number.trim() && label.trim() && unit.trim() && contractQuantity !== null && (price.trim() === '' || unitPrice !== null);
+  const why = refusal(save.error, (key) => tForm.has(key));
+
+  const submit = () => {
+    if (!complete || contractQuantity === null) {
+      return;
+    }
+    const stored = unitPrice === null ? undefined : toStoredAmount(unitPrice);
+    const all = { number: number.trim(), label: label.trim(), unit: unit.trim(), contractQuantity };
+    const data: IUpdateContractItem = item
+      ? Object.fromEntries(
+          Object.entries({ ...all, ...(seesPrices && stored !== undefined ? { unitPrice: stored } : {}) }).filter(
+            ([key, value]) => item[key as keyof IContractItem] !== value,
+          ),
+        )
+      : { ...all, ...(seesPrices && stored !== undefined ? { unitPrice: stored } : {}) };
+    if (item && Object.keys(data).length === 0) {
+      onClose();
+      return;
+    }
+    save.mutate({ id: item?.id ?? null, data }, { onSuccess: onClose });
+  };
+
+  return (
+    <Dialog
+      open
+      size="md"
+      title={item ? t('editTitle', { number: item.number }) : t('addItem')}
+      closeLabel={t('cancel')}
+      onClose={onClose}
+      busy={save.isPending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
+            {t('cancel')}
+          </Button>
+          <Button variant="primary" loading={save.isPending} disabled={!complete} onClick={submit}>
+            {t('save')}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {save.isError && <Alert tone="danger">{why ? tForm(why) : t('saveError')}</Alert>}
+        <div className="grid grid-cols-3 gap-3">
+          <Field label={t('number')} required dir="ltr" maxLength={30} value={number} onChange={(event) => setNumber(event.target.value)} />
+          <Field label={t('unit')} required maxLength={12} value={unit} onChange={(event) => setUnit(event.target.value)} />
+          <Field
+            label={t('contractQuantity')}
+            required
+            inputMode="decimal"
+            value={quantity}
+            error={quantity.trim() && contractQuantity === null ? t('invalidQuantity') : undefined}
+            onChange={(event) => setQuantity(event.target.value)}
+          />
+        </div>
+        <Field label={t('label')} required maxLength={500} value={label} onChange={(event) => setLabel(event.target.value)} />
+        {seesPrices && (
+          <Field
+            label={t('unitPrice')}
+            hint={t('unitPriceHint')}
+            inputMode="decimal"
+            value={price}
+            error={price.trim() && unitPrice === null ? t('invalidPrice') : undefined}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+        )}
+      </div>
+    </Dialog>
+  );
+}

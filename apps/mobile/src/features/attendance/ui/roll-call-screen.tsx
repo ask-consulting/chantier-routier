@@ -1,0 +1,491 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { Permission, type IRecordAttendance } from '@chantia/shared';
+import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { siteTime } from '@/features/journal/model/day';
+import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useSession } from '@/features/session/session-provider';
+import { usePermission } from '@/features/session/use-permission';
+import { useOnline } from '@/shared/api/online';
+import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useColors } from '@/shared/theme/use-colors';
+import { radius, space, text } from '@/shared/theme/tokens';
+import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { lastWorksite, rememberWorksite } from '../last-worksite';
+import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '../model/attendance';
+import { useAttendanceQueue } from '../offline/queue-provider';
+import type { KeptDay, KeptWorksite } from '../offline/storage';
+import { useAttendanceDay, useCorrectAttendance, useMyWorksites, useValidateDay } from '../queries';
+import { useSiteDay } from '../use-site-day';
+import { LikeYesterday } from './like-yesterday';
+
+type Entry = KeptDay['entries'][number];
+
+
+/** A name inside a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. Never in what is read aloud. */
+const isolated = (name: string) => `\u2068${name}\u2069`;
+
+/**
+ * The roll call of the day: the worksite first — the last one chosen by this
+ * account, if it is still one of theirs — then everybody expected on it, one
+ * tap each. Without network it goes on: the list is the one last read, and
+ * the taps wait on the phone until they can be sent.
+ */
+export function RollCallScreen() {
+  const { user } = useSession();
+  const accountId = user?.id ?? null;
+  return accountId ? <Chooser accountId={accountId} /> : null;
+}
+
+function Chooser({ accountId }: { accountId: string }) {
+  const { t } = useI18n();
+  const worksites = useMyWorksites(accountId);
+  const today = useSiteDay();
+  const [chosen, setChosen] = useState<string | null>(null);
+  // Opened from a worksite's page (« Pointer »): that worksite — shown only if it is one of the person's.
+  const { worksite: asked } = useLocalSearchParams<{ worksite?: string }>();
+  const [askedSeen, setAskedSeen] = useState<string | undefined>(undefined);
+  if (asked !== askedSeen) {
+    setAskedSeen(asked);
+    if (asked) {
+      setChosen(asked);
+    }
+  }
+
+  const list = worksites.data?.value;
+  useEffect(() => {
+    if (!list) {
+      return;
+    }
+    let live = true;
+    void lastWorksite(accountId).then((kept) => {
+      if (!live) {
+        return;
+      }
+      const still = kept !== null && list.some((worksite) => worksite.id === kept) ? kept : null;
+      // One worksite only: there is nothing to choose.
+      setChosen((current) => current ?? still ?? (list.length === 1 ? list[0]!.id : null));
+    });
+    return () => {
+      live = false;
+    };
+  }, [accountId, list]);
+
+
+  // A worksite the person is no longer on is not shown, even if it was chosen.
+  const worksite = list?.find((candidate) => candidate.id === chosen) ?? null;
+
+  const choose = (id: string) => {
+    setChosen(id);
+    void rememberWorksite(accountId, id);
+  };
+
+  if (worksites.isPending) {
+    return (
+      <Screen>
+        <AppText variant="muted">{t('attendance.loadingWorksites')}</AppText>
+      </Screen>
+    );
+  }
+  if (worksites.isError) {
+    return (
+      <Screen>
+        <Card style={styles.card}>
+          <AppText>{t(readError(worksites.error))}</AppText>
+          <Button onPress={() => void worksites.refetch()}>{t('attendance.retry')}</Button>
+        </Card>
+      </Screen>
+    );
+  }
+  if (worksites.data.value.length === 0) {
+    return (
+      <Screen>
+        <Card style={styles.card}>
+          <AppText variant="title">{t('attendance.title')}</AppText>
+          <AppText variant="muted">{t('attendance.noWorksite')}</AppText>
+        </Card>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen>
+      {worksites.data.value.length > 1 ? (
+        <View style={styles.choices} accessibilityLabel={t('attendance.worksiteToMark')}>
+          {worksites.data.value.map((candidate) => (
+            <Chip key={candidate.id} on={candidate.id === worksite?.id} label={candidate.name} onPress={() => choose(candidate.id)} />
+          ))}
+        </View>
+      ) : null}
+      {worksite ? (
+        <Readable worksiteId={worksite.id}>
+          {/* Keyed: another worksite or another day starts afresh. */}
+          <RollCall key={`${worksite.id}:${today}`} accountId={accountId} worksite={worksite} date={today} />
+        </Readable>
+      ) : (
+        <Card style={styles.card}>
+          <AppText variant="title">{t('attendance.title')}</AppText>
+          <AppText variant="muted">{t('attendance.chooseWorksite')}</AppText>
+        </Card>
+      )}
+    </Screen>
+  );
+}
+
+/**
+ * The day is read under `timesheet:read` on the worksite — the route's right.
+ * Without it nothing is asked: who marks without reading would only meet a 403.
+ */
+function Readable({ worksiteId, children }: { worksiteId: string; children: ReactNode }) {
+  const { t } = useI18n();
+  const reads = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  return reads ? (
+    <>{children}</>
+  ) : (
+    <Card style={styles.card}>
+      <AppText variant="title">{t('attendance.title')}</AppText>
+      <AppText variant="muted">{t('attendance.notReadable')}</AppText>
+    </Card>
+  );
+}
+
+function RollCall({ accountId, worksite, date }: { accountId: string; worksite: KeptWorksite; date: string }) {
+  const { t, locale } = useI18n();
+  const colors = useColors();
+  const online = useOnline();
+  const day = useAttendanceDay(accountId, worksite.id, date);
+  const queue = useAttendanceQueue();
+  const correct = useCorrectAttendance(accountId, worksite.id, date);
+  const validate = useValidateDay(accountId, worksite.id, date);
+  const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
+  const canManage = usePermission(Permission.TIMESHEET_MANAGE, worksite.id);
+  const canCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksite.id);
+
+  const [confirming, setConfirming] = useState(false);
+  // A message key, said at display: a change of language says it again.
+  const [dayError, setDayError] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState<Entry | null>(null);
+
+  if (day.isPending) {
+    return <AppText variant="muted">{t('attendance.loadingDay')}</AppText>;
+  }
+  if (day.isError) {
+    return (
+      <Card style={styles.card}>
+        <AppText>{t(readError(day.error))}</AppText>
+        <Button onPress={() => void day.refetch()}>{t('attendance.retry')}</Button>
+        {/* The day unknown, yesterday kept: still a gesture, said as such. */}
+        {canRecord ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={null} /> : null}
+      </Card>
+    );
+  }
+
+  const roll = day.data.value;
+  const keptAt = day.data.keptAt;
+  const locked = roll.validatedAt !== null;
+  // The taps of this day not yet taken by the API: shown over what was last read.
+  const queued = (entry: Entry) => queue.taps.find((tap) => tap.worksiteId === worksite.id && tap.date === date && tap.workerId === entry.workerId);
+  // A refused tap is not the day: the row shows what the API kept, and why it refused.
+  const shown = (entry: Entry): boolean | null => {
+    const tapped = queued(entry);
+    return tapped && tapped.refused === undefined ? tapped.present : entry.present;
+  };
+  const waiting = queue.taps.filter((tap) => tap.worksiteId === worksite.id && tap.date === date && tap.refused === undefined).length;
+  const present = roll.entries.filter((entry) => shown(entry) === true).length;
+  const untapped = roll.entries.filter((entry) => shown(entry) === null).length;
+
+  const tap = (entry: Entry, taskId?: string) => {
+    if (locked) {
+      setCorrecting(entry);
+      return;
+    }
+    // Present: the task is left to the API, which takes the worker's only one.
+    const next = taskId === undefined ? shown(entry) !== true : true;
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }) });
+  };
+
+  const everybody = () => {
+    for (const entry of roll.entries.filter((candidate) => shown(candidate) !== true)) {
+      queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true });
+    }
+  };
+
+  const confirmValidation = async () => {
+    setDayError(null);
+    try {
+      await validate.mutateAsync();
+      setConfirming(false);
+    } catch (error) {
+      setDayError(attendanceError(error));
+    }
+  };
+
+  const sendCorrection = async (entry: Entry, body: IRecordAttendance): Promise<string | null> => {
+    try {
+      await correct.mutateAsync({ workerId: entry.workerId, body });
+      return null;
+    } catch (error) {
+      return attendanceError(error);
+    }
+  };
+
+  return (
+    <Card style={styles.card}>
+      <View style={styles.between}>
+        <View style={{ flex: 1 }}>
+          <AppText variant="title">{t('attendance.title')}</AppText>
+          <AppText variant="muted">
+            {isolated(worksite.name)} · {dayLabel(date, locale)}
+          </AppText>
+        </View>
+        <View style={{ alignItems: 'flex-end' }} accessibilityLiveRegion="polite">
+          <AppText style={{ fontSize: text.xxl, fontWeight: '700', color: colors.success }}>
+            {present} / {roll.entries.length}
+          </AppText>
+          <AppText variant="small">{t('attendance.presentUnder')}</AppText>
+        </View>
+      </View>
+
+      {!online || keptAt !== null || waiting > 0 ? (
+        <View accessibilityLiveRegion="polite" style={[styles.notice, { backgroundColor: colors.signalSubtle }]}>
+          <CloudOff size={18} color={colors.signalOnSubtle} />
+          <AppText style={{ flex: 1, color: colors.signalOnSubtle }}>
+            {[
+              online ? null : t('attendance.offline'),
+              keptAt === null ? null : t('attendance.keptAt', { time: siteTime(new Date(keptAt).toISOString(), locale) }),
+              waiting > 0 ? t(online ? 'attendance.waiting' : 'attendance.waitingOffline', { count: waiting }) : null,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </AppText>
+        </View>
+      ) : null}
+
+      {locked ? (
+        <View style={[styles.notice, { backgroundColor: colors.successSubtle }]}>
+          <Lock size={18} color={colors.successOnSubtle} />
+          <AppText style={{ flex: 1, color: colors.successOnSubtle }}>
+            {t('attendance.validated')}{' '}
+            {t(!canCorrect ? 'attendance.correctOnlyForeman' : online ? 'attendance.correctByTap' : 'attendance.correctOnline')}
+          </AppText>
+        </View>
+      ) : null}
+
+      {roll.entries.length === 0 ? <AppText variant="muted">{t('attendance.nobody')}</AppText> : null}
+
+      {!locked && canRecord && roll.entries.length > 0 ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={roll} /> : null}
+
+      {!locked && canRecord && roll.entries.length > 0 ? (
+        <Button onPress={everybody} disabled={present === roll.entries.length}>
+          {t('attendance.everybody')}
+        </Button>
+      ) : null}
+
+      {roll.entries.map((entry) => {
+        const here = shown(entry);
+        const inQueue = queued(entry);
+        const said = here === true ? 'present' : here === false ? 'absent' : 'untapped';
+        const state = t(`attendance.state.${said}`);
+        const editable = locked ? canCorrect && online : canRecord;
+        const sending = inQueue !== undefined && inQueue.refused === undefined;
+        const taskId = (sending ? inQueue.taskId : undefined) ?? entry.taskId;
+        const task = entry.tasks.find((candidate) => candidate.id === taskId);
+        return (
+          <View key={entry.workerId} style={{ gap: space.xs }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            <Pressable
+              accessibilityRole={editable ? 'button' : undefined}
+              accessibilityLabel={`${entry.workerName}, ${state}${sending ? `, ${t('attendance.sending')}` : ''}`}
+              accessibilityState={{ selected: here === true, disabled: !editable, busy: sending }}
+              disabled={!editable}
+              onPress={() => tap(entry)}
+              style={[
+                styles.row,
+                { flex: 1 },
+                {
+                  borderColor: here === true ? colors.success : colors.border,
+                  backgroundColor: here === true ? colors.successSubtle : colors.surfaceRaised,
+                  borderStyle: sending ? 'dashed' : 'solid',
+                },
+              ]}
+            >
+              <Avatar name={entry.workerName} size="lg" decorative />
+              <View style={{ flex: 1 }}>
+                <AppText style={{ fontWeight: '700' }}>{entry.workerName}</AppText>
+                <AppText variant="muted">
+                  {[entry.qualification, here === true && task ? isolated(task.label) : null, sending ? t('attendance.sending') : null].filter(Boolean).join(' · ') || ' '}
+                </AppText>
+              </View>
+              <View
+                style={[
+                  styles.pill,
+                  { backgroundColor: here === true ? colors.success : here === false ? colors.dangerSubtle : colors.surfaceMuted },
+                ]}
+              >
+                <AppText
+                  variant="muted"
+                  style={{ fontWeight: '700', color: here === true ? colors.fgOnAccent : here === false ? colors.dangerOnSubtle : colors.fgMuted }}
+                >
+                  {t(`attendance.pill.${said}`)}
+                </AppText>
+              </View>
+            </Pressable>
+            {/* The worker's month: opened beside the row, so that it never records anything. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('attendance.sheetOf', { name: entry.workerName })}
+              hitSlop={8}
+              onPress={() => router.push({ pathname: '/team/[id]', params: { id: entry.workerId, worksite: worksite.id } })}
+              style={styles.sheet}
+            >
+              <ChevronRight size={22} color={colors.fgMuted} />
+            </Pressable>
+            </View>
+            {/* Several tasks that day: the foreman says which one the day is costed on. */}
+            {here === true && !locked && canRecord && entry.tasks.length > 1 ? (
+              <View style={styles.choices} accessibilityLabel={t('attendance.taskOf', { name: entry.workerName })}>
+                {entry.tasks.map((candidate) => (
+                  <Chip key={candidate.id} on={candidate.id === taskId} label={candidate.label} onPress={() => tap(entry, candidate.id)} />
+                ))}
+              </View>
+            ) : null}
+            {inQueue?.refused ? (
+              <View accessibilityLiveRegion="polite">
+                <AppText style={{ color: colors.danger }}>{t(inQueue.refused)}</AppText>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+
+      {!locked && canManage && roll.entries.length > 0 ? (
+        !online || waiting > 0 ? (
+          <AppText variant="muted">
+            {t(!online ? 'attendance.validateOnline' : 'attendance.validateWaits')}
+          </AppText>
+        ) : confirming ? (
+          <View style={[styles.confirm, { borderColor: colors.borderStrong }]}>
+            <AppText>
+              {untapped > 0 ? `${t('attendance.untappedBecomeAbsent', { count: untapped })} ` : ''}
+              {t('attendance.validateFinal')}
+            </AppText>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button style={{ flex: 1 }} onPress={() => setConfirming(false)} disabled={validate.isPending}>
+                {t('attendance.cancel')}
+              </Button>
+              <Button variant="primary" style={{ flex: 1 }} onPress={() => void confirmValidation()} disabled={validate.isPending}>
+                {t('attendance.confirm')}
+              </Button>
+            </View>
+          </View>
+        ) : (
+          <Button variant="primary" style={{ minHeight: 52 }} onPress={() => setConfirming(true)}>
+            {t('attendance.validate')}
+          </Button>
+        )
+      ) : null}
+
+      {locked && roll.entries.length > 0 ? (
+        <View style={[styles.notice, { backgroundColor: colors.successSubtle }]}>
+          <CircleCheck size={18} color={colors.successOnSubtle} />
+          <AppText style={{ color: colors.successOnSubtle, fontWeight: '600' }}>
+            {t('attendance.presentOf', { count: present, total: roll.entries.length })}
+          </AppText>
+        </View>
+      ) : null}
+
+      {dayError ? (
+        <View accessibilityLiveRegion="polite">
+          <AppText style={{ color: colors.danger }}>{t(dayError)}</AppText>
+        </View>
+      ) : null}
+
+      {/* Keyed: each correction starts with an empty reason. */}
+      {correcting ? <CorrectionDialog key={correcting.workerId} entry={correcting} onClose={() => setCorrecting(null)} onSend={sendCorrection} /> : null}
+    </Card>
+  );
+}
+
+/**
+ * A validated day changed by the office: the other state, and why — the
+ * reason is kept with the correction. Online only, as the validation.
+ */
+function CorrectionDialog({
+  entry,
+  onClose,
+  onSend,
+}: {
+  entry: Entry;
+  onClose: () => void;
+  onSend: (entry: Entry, body: IRecordAttendance) => Promise<string | null>;
+}) {
+  const { t } = useI18n();
+  const colors = useColors();
+  const [reason, setReason] = useState('');
+  // A message key, as the day's: said at display.
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const target = entry.present !== true;
+
+  const submit = async () => {
+    const refused = reasonError(reason);
+    if (refused) {
+      setError(refused);
+      return;
+    }
+    setSending(true);
+    const failed = await onSend(entry, { present: target, reason: reason.trim() });
+    setSending(false);
+    if (failed) {
+      setError(failed);
+    } else {
+      onClose();
+    }
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.scrim, { backgroundColor: colors.scrim }]}>
+        <Card style={styles.card}>
+          <AppText variant="title">{t('attendance.correction.title')}</AppText>
+          <AppText>{t(target ? 'attendance.correction.markPresent' : 'attendance.correction.markAbsent', { name: isolated(entry.workerName) })}</AppText>
+          <TextInput
+            value={reason}
+            onChangeText={(value) => {
+              setReason(value);
+              setError(null);
+            }}
+            maxLength={MAX_REASON}
+            multiline
+            placeholder={t('attendance.correction.reasonPlaceholder')}
+            placeholderTextColor={colors.fgSubtle}
+            accessibilityLabel={t('attendance.correction.reasonLabel')}
+            style={[styles.input, { color: colors.fg, borderColor: colors.borderStrong }]}
+          />
+          {error ? <AppText style={{ color: colors.danger }}>{t(error, { max: MAX_REASON })}</AppText> : null}
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button style={{ flex: 1 }} onPress={onClose} disabled={sending}>
+              {t('attendance.cancel')}
+            </Button>
+            <Button variant="primary" style={{ flex: 1 }} onPress={() => void submit()} disabled={sending}>
+              {t('attendance.correction.send')}
+            </Button>
+          </View>
+        </Card>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheet: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  card: { padding: space.lg, gap: space.md },
+  between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
+  pill: { height: 32, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
+  confirm: { gap: space.md, padding: space.md, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth },
+  scrim: { flex: 1, justifyContent: 'center', padding: space.lg },
+  input: { minHeight: 88, borderWidth: 1, borderRadius: radius.control, padding: space.md, fontSize: text.md, textAlignVertical: 'top' },
+});

@@ -1,0 +1,219 @@
+/**
+ * The browser's API client.
+ *
+ * Two destinations, and the split matters:
+ *
+ *   - `/api/auth/*` — Next's own handlers, which hold the refresh token in an
+ *     httpOnly cookie the page cannot read.
+ *   - the Nest API — everything else, carrying the short-lived access token.
+ *
+ * The access token lives in memory only. It dies with the tab, and is rebuilt
+ * from the cookie on the next load. Nothing worth stealing survives in
+ * `localStorage`.
+ */
+
+import axios, { type InternalAxiosRequestConfig } from 'axios';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080';
+
+/** Set by the session provider. Module-level so every call sees it without prop drilling. */
+let accessToken: string | null = null;
+/** Lets the client refresh once and retry, instead of bouncing the user to the login page. */
+let refreshSession: (() => Promise<string | null>) | null = null;
+
+/** When the access token runs out; null when unknown or none. */
+let accessTokenExpiresAt: number | null = null;
+
+/** Renewed before a call once it has less than this left — back from a laptop's sleep, typically. */
+export const RENEW_BEFORE_MS = 60_000;
+
+export function setAccessToken(token: string | null, expiresIn?: number): void {
+  accessToken = token;
+  accessTokenExpiresAt = token && expiresIn !== undefined ? Date.now() + expiresIn * 1000 : null;
+}
+
+/** An access token about to run out, or run out: the provider's timer did not fire (a sleep). */
+function accessTokenStale(): boolean {
+  return accessToken !== null && accessTokenExpiresAt !== null && accessTokenExpiresAt - Date.now() < RENEW_BEFORE_MS;
+}
+
+export function setSessionRefresher(refresher: (() => Promise<string | null>) | null): void {
+  refreshSession = refresher;
+}
+
+// One definition for the web and the mobile app (packages/shared).
+import { ApiError, type FieldError } from '@chantia/shared';
+
+export { ApiError };
+export type { FieldError };
+
+/**
+ * Where a 401 is the answer itself — a dead invitation, a wrong password —
+ * never a session to renew (#171). The sign-in and the acceptances go
+ * through Next's handlers; these are the ones that reach the API from here.
+ */
+const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invitation\/)/;
+
+/**
+ * The API's public routes, served without a session: an invitation's preview
+ * and its code, a sign-in. They carry no access token, and no renewal is
+ * asked before them — a dead session must not stand between a person and the
+ * invitation they opened.
+ */
+// Anchored at both ends where a route is whole: a later `/auth/login-…` is not public by chance.
+const NO_BEARER = /^\/auth\/(?:(?:login|demo|register)$|accept-invitation(?:\/existing-account)?$|invitation\/)/;
+
+/** Marks a request that already went through one refresh-and-retry cycle. */
+interface RetriableConfig extends InternalAxiosRequestConfig {
+  _retried?: boolean;
+}
+
+/**
+ * The Nest API instance.
+ *
+ * No default `Content-Type`: axios only sets it when `data` is a plain object,
+ * which is exactly the behaviour Fastify needs. It refuses a request that
+ * announces JSON and carries nothing — `400 Body cannot be empty when
+ * content-type is set to 'application/json'`. Both invitation actions answered
+ * 400 in production while the list beside them worked, because a hand-set
+ * header went out on every request, body or no body.
+ */
+export const apiClient = axios.create({ baseURL: API_URL });
+
+apiClient.interceptors.request.use(async (config) => {
+  // Axios defaults every POST/PUT/PATCH to `application/x-www-form-urlencoded`
+  // when nothing else claims the header first — data or not. Fastify rejects
+  // exactly that combination when there is no body, so a request with no
+  // `data` explicitly claims the header itself, the same way axios' own XHR
+  // adapter does in a real browser.
+  if (config.data === undefined && !config.headers.has('Content-Type')) {
+    config.headers.setContentType(null);
+  }
+  // Renewed first when it ran out unseen — the page woke from a sleep, the
+  // renewal timer never fired: the call goes with a live token rather than
+  // meeting a 401 (on a password change, the end of the session). The same
+  // single renewal as everywhere, under the session lock.
+  if (NO_BEARER.test(config.url ?? '')) {
+    return config;
+  }
+  if (accessTokenStale() && refreshSession && !(await refreshSession())) {
+    // Not renewed: the session is over. The call does not go with a dead
+    // token — it is answered as the API would, a 401.
+    throw new ApiError(401, 'Session expired');
+  }
+  if (accessToken) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+  return config;
+});
+
+/**
+ * On 401 it refreshes **once** and retries. Once, deliberately: if the second
+ * attempt also fails the session is genuinely over, and looping would turn an
+ * expired session into a burst of requests.
+ */
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: unknown) => {
+    if (!axios.isAxiosError(error) || error.response?.status !== 401) {
+      return Promise.reject(toApiError(error));
+    }
+
+    const original = error.config as RetriableConfig | undefined;
+    // Renewed only for a request that carried a bearer, and never where the
+    // 401 is the answer itself (#171).
+    const carriedBearer = Boolean(original?.headers?.get?.('Authorization'));
+    if (!refreshSession || !original || original._retried || !carriedBearer || NEVER_RENEW.test(original.url ?? '')) {
+      return Promise.reject(toApiError(error));
+    }
+
+    const renewed = await refreshSession();
+    if (!renewed) {
+      return Promise.reject(toApiError(error));
+    }
+
+    original._retried = true;
+    return apiClient(original);
+  },
+);
+
+function toApiError(error: unknown): unknown {
+  if (axios.isAxiosError(error) && error.response) {
+    const body = error.response.data as { message?: string; errors?: FieldError[] } | undefined;
+    return new ApiError(error.response.status, body?.message ?? 'Erreur inattendue', body?.errors);
+  }
+  // No response at all — a network failure, not an API answer. Nothing useful
+  // to translate; let the caller see what actually happened.
+  return error;
+}
+
+export interface ApiRequestConfig {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  data?: unknown;
+  headers?: Record<string, string>;
+  /** Stops the call — a session ending here, say. */
+  signal?: AbortSignal;
+}
+
+/** A call to the Nest API, carrying the access token. */
+export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): Promise<T> {
+  const response = await apiClient.request<T>({
+    url: path,
+    method: config.method ?? 'GET',
+    data: config.data,
+    headers: config.headers,
+    signal: config.signal,
+  });
+  return response.data;
+}
+
+/**
+ * Next's own auth handlers. The cookie travels on its own — same origin, but
+ * `withCredentials` keeps that explicit rather than relying on the default.
+ */
+export const authClient = axios.create({ baseURL: '/api/auth', withCredentials: true });
+
+authClient.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => Promise.reject(toApiError(error)),
+);
+
+/** A call to one of Next's own auth handlers. */
+export async function authFetch<T>(
+  path: string,
+  body?: unknown,
+  options: { withAccess?: boolean; signal?: AbortSignal } = {},
+): Promise<T> {
+  const response = await authClient.request<T>({
+    url: path,
+    method: 'POST',
+    // Always a JSON body, if only `{}`: without one the browser's XHR drops
+    // the Content-Type, and the session routes answer only JSON calls.
+    data: body ?? {},
+    signal: options.signal,
+    // Always announced, unlike `apiFetch`: these are our own Next route
+    // handlers, not Fastify, and they don't reject an empty JSON body.
+    headers: {
+      'Content-Type': 'application/json',
+      // A handler that acts as the signed-in account (a switch) is handed the
+      // access token too; the refresh token stays in its cookie.
+      ...(options.withAccess && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+  });
+  return response.data;
+}
+
+/**
+ * The envelope every list endpoint answers with.
+ *
+ * Generic on purpose: this module must not learn the name of a single business
+ * resource. `fetchWorksites` used to live here, and that is exactly the drift
+ * this layout is meant to stop — transport belongs to `shared`, endpoints belong
+ * to the feature that owns them.
+ */
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}

@@ -1,0 +1,37 @@
+import { ApiError, EXPENSE_ERRORS } from '@chantia/shared';
+import { NetworkError } from '@/shared/api/http-client';
+
+/** Every refusal a row may carry: a value read from the phone is checked against it. */
+export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
+  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'invalid'].map((key) => `expense.errors.${key}`),
+);
+
+/** What went wrong, as a message key — never the API's own words. */
+export function expenseError(error: unknown): string {
+  if (error instanceof NetworkError) {
+    return 'expense.errors.network';
+  }
+  if (!(error instanceof ApiError)) {
+    return 'expense.errors.failed';
+  }
+  const fields = error.fields ?? [];
+  if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
+    return 'expense.errors.clientIdTaken';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'expense.errors.notYours';
+  }
+  if (error.status === 429) {
+    return 'expense.errors.tooMany';
+  }
+  if (error.status === 400) {
+    // None named, once the API asks one: not « this worker », there is none.
+    if (fields.some((field) => field.code === EXPENSE_ERRORS.workerRequired)) {
+      return 'expense.errors.workerRequired';
+    }
+    const field = fields[0]?.field;
+    // `workerId`: not one of this worksite's — or, once asked, none named (`workerRequired`).
+    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' ? `expense.errors.${field}` : 'expense.errors.invalid';
+  }
+  return 'expense.errors.failed';
+}

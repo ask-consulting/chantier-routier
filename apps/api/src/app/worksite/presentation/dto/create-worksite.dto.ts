@@ -1,32 +1,30 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsISO8601,
-  IsNumber,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { IsEnum, IsNumber, IsOptional } from 'class-validator';
+import { PlainText } from '@shared/validation/plain-text';
 import { ICreateWorksite, WorksiteStatus } from '@chantia/shared';
+import { IsMoney } from '@shared/validation/is-money.decorator';
+import { CalendarDay } from '@shared/validation/calendar-day';
+import { IsUuid } from '@shared/validation/uuid';
 
 export class CreateWorksiteDto implements ICreateWorksite {
   @ApiProperty({ example: 'RN7-2026' })
-  @IsString()
-  @MaxLength(50)
+  @PlainText({ max: 50 })
   code: string;
 
   @ApiProperty({ example: 'Réfection RN7 - section nord' })
-  @IsString()
-  @MaxLength(200)
+  @PlainText({ max: 200 })
   name: string;
 
-  @ApiPropertyOptional({ nullable: true })
-  @IsString()
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'A client of the same organization. `null` detaches the worksite from it.',
+  })
+  @IsUuid()
   @IsOptional()
-  client?: string | null;
+  clientId?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsString()
+  @PlainText({ max: 300, multiline: true })
   @IsOptional()
   address?: string | null;
 
@@ -41,12 +39,12 @@ export class CreateWorksiteDto implements ICreateWorksite {
   longitude?: number | null;
 
   @ApiPropertyOptional({ nullable: true, example: '2026-09-01' })
-  @IsISO8601()
+  @CalendarDay()
   @IsOptional()
   plannedStartDate?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '2026-12-15' })
-  @IsISO8601()
+  @CalendarDay()
   @IsOptional()
   plannedEndDate?: string | null;
 
@@ -56,7 +54,7 @@ export class CreateWorksiteDto implements ICreateWorksite {
   status?: WorksiteStatus;
 
   @ApiPropertyOptional({ nullable: true, example: 250000 })
-  @IsNumber()
+  @IsMoney()
   @IsOptional()
   totalBudget?: number | null;
 }

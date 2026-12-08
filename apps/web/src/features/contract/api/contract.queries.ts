@@ -1,0 +1,131 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type {
+  ICorrectQuantity,
+  ICreateContractItem,
+  IRecordQuantity,
+  ITaskContractItemShare,
+  IUpdateContractItem,
+} from '@chantia/shared';
+import { planKey } from '@/features/planning';
+import {
+  contractKeys,
+  correctQuantity,
+  createContractItem,
+  deleteContractItem,
+  fetchContractItems,
+  fetchCorrections,
+  fetchLinearView,
+  fetchPlan,
+  fetchQuantities,
+  fetchTaskShares,
+  importContractItems,
+  previewContractImport,
+  recordQuantity,
+  setTaskShares,
+  updateContractItem,
+} from './contract.api';
+
+/**
+ * What the quantities move: every contract figure, and the progress of the
+ * tasks — the plan, and « Mes chantiers » which sums it up.
+ */
+function refresh(queryClient: QueryClient, worksiteId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
+    queryClient.invalidateQueries({ queryKey: ['my-worksites'] }),
+  ]);
+}
+
+export function useContractItems(worksiteId: string) {
+  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId) });
+}
+
+export function usePlanTasks(worksiteId: string) {
+  return useQuery({ queryKey: planKey(worksiteId), queryFn: () => fetchPlan(worksiteId) });
+}
+
+export function useTaskShares(taskId: string | null) {
+  return useQuery({
+    queryKey: contractKeys.shares(taskId ?? ''),
+    queryFn: () => fetchTaskShares(taskId!),
+    enabled: taskId !== null,
+  });
+}
+
+export function useTaskQuantities(worksiteId: string, taskId: string | null) {
+  return useQuery({
+    queryKey: contractKeys.quantities(worksiteId, taskId ?? ''),
+    queryFn: () => fetchQuantities(worksiteId, taskId!),
+    enabled: taskId !== null,
+  });
+}
+
+export function useSaveContractItem(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string | null; data: ICreateContractItem | IUpdateContractItem }) =>
+      id === null ? createContractItem(worksiteId, data as ICreateContractItem) : updateContractItem(id, data),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+export function useDeleteContractItem(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteContractItem(id),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+export function useSetTaskShares(worksiteId: string, taskId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (items: ITaskContractItemShare[]) => setTaskShares(taskId, items),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+export function useRecordQuantity(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shareId, data }: { shareId: string; data: IRecordQuantity }) => recordQuantity(shareId, data),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+export function useCorrectQuantity(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entryId, data }: { entryId: string; data: ICorrectQuantity }) => correctQuantity(entryId, data),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+/** Read when the correction dialog opens: what the entry said before. */
+export function useCorrections(entryId: string) {
+  return useQuery({ queryKey: contractKeys.corrections(entryId), queryFn: () => fetchCorrections(entryId) });
+}
+
+export function useLinearView(worksiteId: string, page: number) {
+  return useQuery({
+    queryKey: contractKeys.linear(worksiteId, page),
+    queryFn: () => fetchLinearView(worksiteId, page),
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Reads a file and says what it would add. Writes nothing: nothing to refresh. */
+export function usePreviewContractImport(worksiteId: string) {
+  return useMutation({ mutationFn: (file: File) => previewContractImport(worksiteId, file) });
+}
+
+export function useImportContractItems(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importContractItems(worksiteId, file),
+    onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}

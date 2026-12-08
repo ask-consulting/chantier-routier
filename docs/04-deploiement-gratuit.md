@@ -17,7 +17,7 @@
 | **Distribution iOS (test)** | **TestFlight** (nécessite compte dev Apple 99$/an) | — | Optionnel : viser Android d'abord |
 | **Nom de domaine** | Sous-domaine gratuit Vercel (`*.vercel.app`) | — | URL de test |
 | **Suivi erreurs** | **Sentry** (Free) | 5k événements/mois | Debug |
-| **Emails transactionnels** | **Resend** / **Brevo** (Free) | ~100-300 emails/jour | Invitations, resets |
+| **Emails transactionnels** | **Brevo** (Free) ⭐ | 300 emails/jour, API HTTP | Invitations, resets — voir [`07`](07-deploiement-render.md) §5 |
 | **CI/CD** | **GitHub Actions** (Free) | 2000 min/mois | Tests + déploiement auto |
 | **Code** | **GitHub** (Free) | — | Dépôt, monorepo |
 
@@ -70,7 +70,10 @@
 - [ ] `pnpm --filter @chantia/api prisma:migrate` pour créer les tables.
 - [ ] Déployer l'API sur **Render** (Web Service, build depuis le monorepo, `DATABASE_URL` en secret).
 - [ ] Activer **Row Level Security** Supabase + policies par `organizationId` et rôle.
-- [ ] Créer le **bucket Storage** pour les photos de factures.
+- [ ] Créer le **bucket Storage** des fichiers, **privé** (« chantia-files »), puis régler sur
+  Render `FILE_STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`,
+  `S3_ACCESS_KEY_ID` et `S3_SECRET_ACCESS_KEY` (Supabase → Storage → Settings → S3 Connection).
+  Tant que ce n'est pas fait, l'envoi de fichiers répond 503 en production.
 - [ ] Logique métier (calcul coûts, validation pointage, exports) **dans l'API** (modules DDD/CQRS).
 - [ ] Configurer l'**Auth** Supabase (email + mot de passe, invitations) ; l'API valide le JWT.
 

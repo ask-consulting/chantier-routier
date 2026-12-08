@@ -1,0 +1,202 @@
+import { ContractItemOrigin } from '../enums/contract.enums';
+import type { IPkStretch } from '../contract/linear';
+
+/**
+ * One item of a worksite's contract schedule (bordereau des prix / détail
+ * quantitatif) — « 3.2.1 Couche de base en grave concassée, m3, 42 000, 1 850 ».
+ *
+ * `unitPrice` and `contractValue` are money, in the currency's smallest unit:
+ * absent for a caller without `budget:read` on the worksite.
+ */
+export interface IContractItem {
+  id: string;
+  worksiteId: string;
+  /** As printed on the schedule — « 3.2.1 » — unique on the worksite. */
+  number: string;
+  label: string;
+  /** As printed too: m3, m2, ml, t, u, ft, ens… */
+  unit: string;
+  unitPrice?: number;
+  contractQuantity: number;
+  /** contractQuantity × unitPrice, rounded once. */
+  contractValue?: number;
+  origin: ContractItemOrigin;
+  position: number;
+  /** How much of the item the planning's tasks share between them. */
+  allocated: number;
+  /** More is shared out than the contract holds: said, never refused. */
+  overAllocated: boolean;
+  /** Recorded so far, on every task. */
+  done: number;
+}
+
+export interface ICreateContractItem {
+  number: string;
+  label: string;
+  unit: string;
+  /**
+   * Set only with `budget:read` on the worksite. Left out, the item is stored
+   * at 0 — a price still to enter, by whoever may see prices.
+   */
+  unitPrice?: number;
+  contractQuantity: number;
+}
+
+export type IUpdateContractItem = Partial<ICreateContractItem>;
+
+/** The share of an item given to one task of the planning. */
+export interface ITaskContractItem {
+  id: string;
+  taskId: string;
+  contractItemId: string;
+  number: string;
+  label: string;
+  unit: string;
+  plannedQuantity: number;
+  /** Where along the road this task is to do it, metres from the origin: both or neither. */
+  plannedPkStartM: number | null;
+  plannedPkEndM: number | null;
+  /** What the crew does in a day, in the item's unit: with the planned quantity, the task's duration. */
+  dailyRate: number | null;
+  /** Recorded so far against this share. */
+  done: number;
+  /** Money, behind `budget:read` like the item's. */
+  unitPrice?: number;
+  plannedValue?: number;
+}
+
+export interface ITaskContractItemShare {
+  contractItemId: string;
+  plannedQuantity: number;
+  /** Where along the road, both ends or neither; left out, none. */
+  plannedPkStartM?: number | null;
+  plannedPkEndM?: number | null;
+  /** In the item's unit a day, above 0; left out, none. */
+  dailyRate?: number | null;
+}
+
+/** Every item a task covers, replacing what it covered before. */
+export interface ISetTaskContractItems {
+  items: ITaskContractItemShare[];
+}
+
+/**
+ * A quantity done on the site, on one task's share of an item. Changed only
+ * by a correction, which keeps what it said before; 0 once cancelled.
+ */
+export interface IQuantityEntry {
+  id: string;
+  worksiteId: string;
+  taskId: string;
+  contractItemId: string;
+  taskContractItemId: string;
+  /** YYYY-MM-DD */
+  doneOn: string;
+  quantity: number;
+  /** Metres from the origin, both or neither: « PK 1+200 à 1+650 ». */
+  pkStartM: number | null;
+  pkEndM: number | null;
+  note: string | null;
+  enteredById: string;
+  createdAt: string;
+  /** How many times it was corrected: its history is behind `corrections`. */
+  corrections: number;
+}
+
+/** A correction of a recorded quantity: who, when, why, and both versions. */
+export interface IQuantityCorrection {
+  id: string;
+  quantityEntryId: string;
+  correctedById: string;
+  /** The account's email when it corrected. */
+  correctedByLabel: string;
+  previous: { doneOn: string; quantity: number; pkStartM: number | null; pkEndM: number | null };
+  doneOn: string;
+  quantity: number;
+  pkStartM: number | null;
+  pkEndM: number | null;
+  reason: string;
+  createdAt: string;
+}
+
+/** The entry as it should have been — 0 to cancel it — and why. */
+export interface ICorrectQuantity {
+  doneOn: string;
+  quantity: number;
+  pkStartM?: number | null;
+  pkEndM?: number | null;
+  reason: string;
+}
+
+/**
+ * `POST /task-contract-items/:id/quantities` (`quantity:record` on the
+ * worksite): 201 with the entry recorded.
+ *
+ * Sent with a `clientId`, the entry is recorded once however many times it is
+ * sent — a phone's queue sends again after a lost answer:
+ * - the same key, by the same author of the same company, for the same share
+ *   (the `:id` of the URL) and the same body: 200 with the entry already
+ *   recorded, before any business check (a worksite completed since included);
+ * - the key used by another author, on another share or with another body:
+ *   409 with `errors: [{ field: 'clientId', code: QUANTITY_ERRORS.clientIdTaken }]`,
+ *   and nothing of that entry is sent;
+ * - « the same body » is the body **as sent**, before any tidying: `doneOn`,
+ *   `quantity`, `pkStartM`, `pkEndM` (absent and `null` alike) and `note`
+ *   untrimmed — a queue sends again exactly what it kept;
+ * - two sends at once: one records (201), the other gives it back (200).
+ * The guards come first all the same: `quantity:record` on the worksite.
+ * Without a `clientId`, every send is a new entry, as before.
+ *
+ * Corrections (`ICorrectQuantity`) are not covered: no queue sends them, and
+ * a correction gives the entry's values whole — sent twice, the entry ends the
+ * same, with one more line in its history.
+ */
+export interface IRecordQuantity {
+  doneOn: string;
+  quantity: number;
+  pkStartM?: number | null;
+  pkEndM?: number | null;
+  note?: string | null;
+  /** The entry's key, a UUID made on the phone: one entry however many times it is sent. */
+  clientId?: string;
+}
+
+export const QUANTITY_ERRORS = {
+  clientIdTaken: 'quantities.errors.clientIdTaken',
+} as const;
+
+/**
+ * One layer of the linear view: a task's share of an item — « couche de base,
+ * tranche 1 » — where it was planned along the road and where it is done.
+ * Metres only: no price, no amount.
+ */
+export interface ILinearLayer {
+  taskContractItemId: string;
+  taskId: string;
+  taskLabel: string;
+  contractItemId: string;
+  number: string;
+  label: string;
+  unit: string;
+  /** `null` when the share was given no stretch. */
+  planned: IPkStretch | null;
+  /** Merged: overlapping days counted once, cancelled entries left out. */
+  done: IPkStretch[];
+  doneMetres: number;
+  /** Of `planned`, the metres done; `null` without a planned stretch. */
+  doneWithinPlannedMetres: number | null;
+  /** Entries recorded without a PK: done, but nowhere on the line. */
+  entriesWithoutPk: number;
+}
+
+/** A worksite's linear view, a page of layers at a time. */
+export interface ILinearView {
+  worksiteId: string;
+  /** From the first to the last PK on the whole worksite — every page shares it. */
+  extent: IPkStretch | null;
+  layers: ILinearLayer[];
+  total: number;
+  page: number;
+  limit: number;
+}
+

@@ -1,0 +1,389 @@
+import { randomUUID } from 'node:crypto';
+import multipart from '@fastify/multipart';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import Fastify from 'fastify';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { MAX_FILE_BYTES, Permission, UserRole, WorksiteStatus } from '@chantia/shared';
+import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
+import { ImportContractItemsCommand, ImportContractItemsHandler } from '../../src/app/contract/application/contract-import.handlers';
+import {
+  ContractItemRemovedException,
+  ScheduleClosedException,
+  ShareMeasuredException,
+  WorksiteCompletedException,
+} from '../../src/app/contract/domain/contract.exceptions';
+import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
+import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
+import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
+import { ContractImportController } from '../../src/app/contract/presentation/contract-import.controller';
+import { DomainException } from '../../src/app/shared/domain/domain.exception';
+import { ResourceNotFoundException } from '../../src/app/shared/domain/exceptions/not-found.exception';
+import { harness } from './harness';
+
+/**
+ * The schedule on a real Postgres: what one company cannot reach of
+ * another's, what stays frozen once measured, what a completed worksite
+ * refuses — read under its lock — and two lists written at once on one task.
+ */
+describe('the contract schedule, on a real database', () => {
+  const h = harness();
+  afterAll(() => h.base.$disconnect());
+  const repository = new ContractRepository(h.prisma);
+  const entry = { doneOn: '2026-12-01', quantity: 10, pkStartM: 0, pkEndM: 100, note: null };
+
+  /** A company with one worksite, one task, one item linked to it, and one quantity recorded. */
+  async function aSchedule() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+    const db = h.base;
+    const worksite = await db.worksite.create({
+      data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' },
+    });
+    const task = await db.worksiteTask.create({
+      data: { organizationId, worksiteId: worksite.id, level: 'task', label: 'Tranche 1', sortOrder: 1 },
+    });
+    const item = (number: string, position: number) =>
+      db.contractItem.create({
+        data: {
+          organizationId,
+          worksiteId: worksite.id,
+          number,
+          label: `Article ${number}`,
+          unit: 'm3',
+          unitPrice: 42_000n,
+          contractQuantity: 1000,
+          position,
+        },
+      });
+    const [measured, spare] = [await item('3.1', 1), await item('3.2', 2)];
+    const share = await db.taskContractItem.create({
+      data: { organizationId, taskId: task.id, contractItemId: measured.id, plannedQuantity: 600 },
+    });
+    const ref = {
+      id: share.id,
+      taskId: task.id,
+      contractItemId: measured.id,
+      worksiteId: worksite.id,
+      worksiteCompleted: false,
+      worksiteStartsOn: null,
+    };
+    const recorded = await h.as(organizationId, () => repository.recordQuantity(organizationId, ref, entry, accounts[0]!.id));
+    const as = <T>(work: () => Promise<T>) => h.as(organizationId, work);
+    return { organizationId, worksite, task, measured, spare, share: ref, recorded, as };
+  }
+
+  it('lets no company reach another’s item, share or quantity', async () => {
+    const theirs = await aSchedule();
+    const { organizationId: mine } = await h.company([{ role: UserRole.ADMIN }]);
+    const as = <T>(work: () => Promise<T>) => h.as(mine, work);
+
+    expect(await as(() => repository.findItem(theirs.measured.id))).toBeNull();
+    expect(await as(() => repository.findShare(theirs.share.id))).toBeNull();
+    expect(await as(() => repository.findEntry(theirs.recorded.id))).toBeNull();
+    expect(await as(() => repository.listItems(theirs.worksite.id))).toEqual([]);
+    expect(await as(() => repository.listQuantities(theirs.worksite.id, {}))).toEqual([]);
+    expect(await as(() => repository.updateItem(mine, theirs.spare.id, { label: 'pris' }, false))).toBeNull();
+    expect(await as(() => repository.deleteItem(theirs.spare.id))).toBe('missing');
+    // Their task's list, written from another company: not found, nothing touched.
+    await expect(
+      as(() => repository.replaceShares(mine, theirs.task.id, [{ contractItemId: theirs.spare.id, plannedQuantity: 1 }])),
+    ).rejects.toBeInstanceOf(ResourceNotFoundException);
+
+    const spare = await h.base.contractItem.findUniqueOrThrow({ where: { id: theirs.spare.id } });
+    expect(spare).toMatchObject({ label: 'Article 3.2', deletedAt: null });
+    expect(await h.base.taskContractItem.count({ where: { taskId: theirs.task.id } })).toBe(1);
+  });
+
+  it('writes a task’s list through the company filter: a share kept is updated, not doubled', async () => {
+    const s = await aSchedule();
+
+    const shares = await s.as(() =>
+      repository.replaceShares(s.organizationId, s.task.id, [
+        { contractItemId: s.measured.id, plannedQuantity: 650 },
+        { contractItemId: s.spare.id, plannedQuantity: 100 },
+      ]),
+    );
+
+    expect(shares.map((share) => [share.number, share.plannedQuantity])).toEqual([
+      ['3.1', 650],
+      ['3.2', 100],
+    ]);
+    const rows = await h.base.taskContractItem.findMany({ where: { taskId: s.task.id } });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.organizationId === s.organizationId)).toBe(true);
+    // The measured share keeps its id: its quantities stay on it.
+    expect(rows.some((row) => row.id === s.share.id)).toBe(true);
+  });
+
+  it('takes the mark « to requalify » off a task linked to the schedule (docs/27)', async () => {
+    const s = await aSchedule();
+    await h.base.worksiteTask.update({ where: { id: s.task.id }, data: { requalify: true } });
+
+    await s.as(() => repository.replaceShares(s.organizationId, s.task.id, [{ contractItemId: s.measured.id, plannedQuantity: 650 }]));
+
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: s.task.id } })).requalify).toBe(false);
+  });
+
+  it('keeps a crew’s daily rate on a share, drops it when left out, and the database refuses 0', async () => {
+    const s = await aSchedule();
+    const list = (dailyRate?: number) => [
+      { contractItemId: s.measured.id, plannedQuantity: 600 },
+      { contractItemId: s.spare.id, plannedQuantity: 1850, dailyRate },
+    ];
+
+    const written = await s.as(() => repository.replaceShares(s.organizationId, s.task.id, list(250.5)));
+    expect(written.find((share) => share.contractItemId === s.spare.id)?.dailyRate).toBe(250.5);
+    expect(written.find((share) => share.contractItemId === s.measured.id)?.dailyRate).toBeNull();
+
+    const dropped = await s.as(() => repository.replaceShares(s.organizationId, s.task.id, list()));
+    expect(dropped.find((share) => share.contractItemId === s.spare.id)?.dailyRate).toBeNull();
+
+    await expect(
+      h.base.taskContractItem.update({ where: { id: s.share.id }, data: { dailyRate: 0 } }),
+    ).rejects.toThrow(/ck_task_contract_items_daily_rate_positive/);
+  });
+
+  it('freezes the price and the quantity of a measured item, and keeps a measured share', async () => {
+    const s = await aSchedule();
+
+    expect(await s.as(() => repository.updateItem(s.organizationId, s.measured.id, { unitPrice: 1 }, true))).toBeNull();
+    expect((await h.base.contractItem.findUniqueOrThrow({ where: { id: s.measured.id } })).unitPrice).toBe(42_000n);
+    await expect(s.as(() => repository.replaceShares(s.organizationId, s.task.id, []))).rejects.toBeInstanceOf(
+      ShareMeasuredException,
+    );
+    expect(await s.as(() => repository.deleteItem(s.measured.id))).toBe('linked');
+  });
+
+  it('refuses, once the worksite is completed: a quantity, an item, a change of the shares', async () => {
+    const s = await aSchedule();
+    await h.base.worksite.update({ where: { id: s.worksite.id }, data: { status: WorksiteStatus.COMPLETED } });
+
+    await expect(s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, randomUUID()))).rejects.toBeInstanceOf(
+      WorksiteCompletedException,
+    );
+    await expect(
+      s.as(() => repository.createItem(s.organizationId, s.worksite.id, { number: '9.9', label: 'x', unit: 'u', contractQuantity: 1 })),
+    ).rejects.toBeInstanceOf(ScheduleClosedException);
+    await expect(
+      s.as(() => repository.replaceShares(s.organizationId, s.task.id, [{ contractItemId: s.measured.id, plannedQuantity: 1 }])),
+    ).rejects.toEqual(new ScheduleClosedException('items'));
+    expect((await h.base.taskContractItem.findUniqueOrThrow({ where: { id: s.share.id } })).plannedQuantity.toNumber()).toBe(600);
+  });
+
+  it('refuses a list naming an item deleted since it was checked', async () => {
+    const s = await aSchedule();
+    await h.base.contractItem.update({ where: { id: s.spare.id }, data: { deletedAt: new Date() } });
+
+    await expect(
+      s.as(() =>
+        repository.replaceShares(s.organizationId, s.task.id, [
+          { contractItemId: s.measured.id, plannedQuantity: 600 },
+          { contractItemId: s.spare.id, plannedQuantity: 1 },
+        ]),
+      ),
+    ).rejects.toBeInstanceOf(ContractItemRemovedException);
+  });
+
+  it('writes two lists sent at once on one task one after the other — ten times, never a deadlock', async () => {
+    const s = await aSchedule();
+    // Each list adds an item of its own: two new shares, each holding the
+    // task through its foreign key — the case that deadlocked.
+    const others = await Promise.all(
+      ['5.1', '5.2'].map((number, index) =>
+        h.base.contractItem.create({
+          data: {
+            organizationId: s.organizationId,
+            worksiteId: s.worksite.id,
+            number,
+            label: number,
+            unit: 'u',
+            unitPrice: 1n,
+            contractQuantity: 10,
+            position: 10 + index,
+          },
+        }),
+      ),
+    );
+    const only = [{ contractItemId: s.measured.id, plannedQuantity: 600 }];
+
+    for (let round = 0; round < 10; round += 1) {
+      await s.as(() => repository.replaceShares(s.organizationId, s.task.id, only));
+      const results = await Promise.allSettled(
+        others.map((other) =>
+          s.as(() =>
+            repository.replaceShares(s.organizationId, s.task.id, [...only, { contractItemId: other.id, plannedQuantity: 1 }]),
+          ),
+        ),
+      );
+      expect(results.map((result) => (result.status === 'rejected' ? String(result.reason) : 'ok'))).toEqual(['ok', 'ok']);
+      // One list or the other, whole — never both added.
+      expect(await h.base.taskContractItem.count({ where: { taskId: s.task.id } })).toBe(2);
+    }
+  });
+
+  it('records a quantity and changes a list at once on one task, without a deadlock', async () => {
+    const s = await aSchedule();
+
+    for (let round = 0; round < 10; round += 1) {
+      const results = await Promise.allSettled([
+        s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, randomUUID())),
+        s.as(() =>
+          repository.replaceShares(s.organizationId, s.task.id, [
+            { contractItemId: s.measured.id, plannedQuantity: 600 },
+            { contractItemId: s.spare.id, plannedQuantity: round + 1 },
+          ]),
+        ),
+      ]);
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    }
+  });
+
+  /** Sessions of this database waiting on a row lock right now. */
+  async function lockWaits(): Promise<number> {
+    const [row] = await h.base.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM pg_stat_activity WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`;
+    return row?.n ?? 0;
+  }
+
+  it('changes no price under a first entry: the entry waits for the price, or the price is refused — ten times', async () => {
+    const s = await aSchedule();
+
+    for (let round = 0; round < 10; round += 1) {
+      const item = await h.base.contractItem.create({
+        data: {
+          organizationId: s.organizationId,
+          worksiteId: s.worksite.id,
+          number: `9.${round}`,
+          label: `Article 9.${round}`,
+          unit: 'm3',
+          unitPrice: 42_000n,
+          contractQuantity: 1000,
+          position: 10 + round,
+        },
+      });
+      const link = await h.base.taskContractItem.create({
+        data: { organizationId: s.organizationId, taskId: s.task.id, contractItemId: item.id, plannedQuantity: 100 },
+      });
+      const share = { ...s.share, id: link.id, contractItemId: item.id };
+      const finished: string[] = [];
+
+      // A list written on another task holds the item a moment, as replaceShares does.
+      let release!: () => void;
+      let holding = false;
+      const held = h.base.$transaction(
+        async (other) => {
+          await other.$queryRaw`SELECT 1 FROM "public"."contract_items" WHERE "id" = ${item.id}::uuid FOR SHARE`;
+          holding = true;
+          await new Promise<void>((resolve) => (release = resolve));
+        },
+        { timeout: 20_000 },
+      );
+      await vi.waitFor(() => expect(holding).toBe(true));
+
+      const price = s.as(() => repository.updateItem(s.organizationId, item.id, { unitPrice: 50_000 }, true)).then((updated) => {
+        finished.push('price');
+        return updated;
+      });
+      await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
+      const recorded = s.as(() => repository.recordQuantity(s.organizationId, share, entry, randomUUID())).then(() => {
+        finished.push('entry');
+      });
+      // The entry goes as far as it may: to its end, or to a lock.
+      await vi.waitFor(async () => expect(finished.includes('entry') || (await lockWaits()) >= 2).toBe(true));
+      release();
+      await held;
+      const [updated] = await Promise.all([price, recorded]);
+
+      const stored = await h.base.contractItem.findUniqueOrThrow({ where: { id: item.id } });
+      if (updated === null) {
+        expect(stored.unitPrice).toBe(42_000n);
+      } else {
+        // Changed: then before any entry — the entry waited for it.
+        expect(finished).toEqual(['price', 'entry']);
+        expect(stored.unitPrice).toBe(50_000n);
+      }
+    }
+  }, 60_000);
+
+  describe('an import, through its controller, a real file and a real request', () => {
+    const app = Fastify();
+    const gate = new ContractImportGate();
+    const handler = new ImportContractItemsHandler(repository, new XlsxSheetReader(), gate);
+    const bus = { execute: (command: ImportContractItemsCommand) => handler.execute(command) };
+    const controller = new ContractImportController(bus as unknown as CommandBus, {} as QueryBus, gate);
+    let target: { organizationId: string; worksiteId: string; accountId: string } | undefined;
+
+    afterAll(() => app.close());
+
+    async function upload(bytes: Uint8Array) {
+      if (!app.hasRoute({ method: 'POST', url: '/import' })) {
+        await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 1, parts: 2 } });
+        app.post('/import', async (request, reply) => {
+          const { organizationId, worksiteId, accountId } = target!;
+          const grant = { accesses: [{ permissions: [Permission.CONTRACT_MANAGE, Permission.BUDGET_READ], allWorksites: true, worksiteIds: [] }] };
+          try {
+            const result = await h.as(organizationId, () =>
+              controller.import(accountId, organizationId, grant, worksiteId, request as never),
+            );
+            return reply.send(result);
+          } catch (error) {
+            if (error instanceof DomainException) {
+              return reply.status(409).send({ errors: error.fieldErrors });
+            }
+            throw error;
+          }
+        });
+        await app.ready();
+      }
+      const boundary = '----chantia-int';
+      const payload = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="bordereau.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+        ),
+        Buffer.from(bytes),
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+      return app.inject({
+        method: 'POST',
+        url: '/import',
+        payload,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      });
+    }
+
+    const file = xlsx([
+      ['N°', 'Désignation', 'Unité', 'Quantité', 'Prix unitaire'],
+      ['4.1', 'Enduit superficiel', 'm2', 1200, 3.5],
+    ]);
+
+    it('imports into an open worksite, and refuses a completed one, with nothing written', async () => {
+      const s = await aSchedule();
+      const { accounts } = await h.company([{ role: UserRole.ADMIN }]);
+      target = { organizationId: s.organizationId, worksiteId: s.worksite.id, accountId: accounts[0]!.id };
+
+      const open = await upload(file);
+      expect(open.json()).toEqual({ created: 1 });
+
+      await h.base.worksite.update({ where: { id: s.worksite.id }, data: { status: WorksiteStatus.COMPLETED } });
+      const closed = await upload(xlsx([
+        ['N°', 'Désignation', 'Unité', 'Quantité'],
+        ['4.2', 'Bicouche', 'm2', 800],
+      ]));
+      expect(closed.statusCode).toBe(409);
+      expect(closed.json().errors).toEqual([expect.objectContaining({ field: 'file', code: 'form.errors.scheduleClosed' })]);
+      expect(await h.base.contractItem.count({ where: { worksiteId: s.worksite.id, number: '4.2' } })).toBe(0);
+    });
+
+    it('takes again the number of a deleted item', async () => {
+      const s = await aSchedule();
+      const { accounts } = await h.company([{ role: UserRole.ADMIN }]);
+      target = { organizationId: s.organizationId, worksiteId: s.worksite.id, accountId: accounts[0]!.id };
+      await h.base.contractItem.update({ where: { id: s.spare.id }, data: { deletedAt: new Date() } });
+
+      const again = await upload(xlsx([
+        ['N°', 'Désignation', 'Unité', 'Quantité'],
+        ['3.2', 'Article 3.2, repris', 'm3', 10],
+      ]));
+
+      expect(again.json()).toEqual({ created: 1 });
+    });
+  });
+});

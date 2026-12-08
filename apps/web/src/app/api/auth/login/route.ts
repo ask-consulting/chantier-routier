@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/i18n/config';
-import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/lib/api-server';
-import { setRefreshToken } from '@/lib/session-cookie';
+import { refuseCrossSite } from '@/shared/api/same-origin';
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
+import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
+import { setRefreshToken } from '@/shared/api/session-cookie';
 
 /**
  * Signs in, and keeps the refresh token where the page cannot reach it.
@@ -11,6 +12,11 @@ import { setRefreshToken } from '@/lib/session-cookie';
  * could steal a session for five minutes rather than thirty days.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  // Another site's form must not sign this browser in to an account of its choosing.
+  const refused = refuseCrossSite(request);
+  if (refused) {
+    return refused;
+  }
   const credentials = (await request.json()) as { email: string; password: string };
 
   try {
@@ -25,6 +31,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       accessToken: session.accessToken,
       expiresIn: session.expiresIn,
       user: session.user,
+      currency: session.currency,
     });
 
     // The interface follows the account, not the browser: somebody who set their

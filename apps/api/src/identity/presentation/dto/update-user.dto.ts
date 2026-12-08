@@ -1,6 +1,13 @@
+import { PersonName } from '@shared/validation/person-name';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsISO8601,
+  IsOptional,
+} from 'class-validator';
 import { IUpdateUser, UserRole } from '@chantia/shared';
+import { IsUuid } from '@shared/validation/uuid';
 
 /**
  * Email is absent on purpose: it is the login identifier, and letting it change
@@ -8,18 +15,10 @@ import { IUpdateUser, UserRole } from '@chantia/shared';
  * explicit path.
  */
 export class UpdateUserDto implements IUpdateUser {
-  @ApiPropertyOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  @IsOptional()
+  @PersonName({ optional: true })
   firstName?: string;
 
-  @ApiPropertyOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  @IsOptional()
+  @PersonName({ optional: true })
   lastName?: string;
 
   @ApiPropertyOptional({ enum: UserRole })
@@ -33,7 +32,14 @@ export class UpdateUserDto implements IUpdateUser {
   active?: boolean;
 
   @ApiPropertyOptional({ nullable: true })
-  @IsUUID()
+  @IsUuid()
   @IsOptional()
   workerId?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'The `updatedAt` the change was made on: changed since by someone else, 409 rather than overwritten',
+  })
+  @IsISO8601({ strict: true })
+  @IsOptional()
+  expectedUpdatedAt?: string;
 }

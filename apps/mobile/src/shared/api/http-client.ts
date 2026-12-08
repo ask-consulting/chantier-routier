@@ -1,0 +1,163 @@
+import { create, isAxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import { ApiError, type FieldError } from '@chantia/shared';
+import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
+import { configureSession, freshAccessToken, renewSession, type SessionTokens } from './session';
+
+/**
+ * No answer from the API — offline, or past the timeout. Not an `ApiError`:
+ * the API said nothing, and the session is not over. Like `ApiError`, it
+ * keeps nothing of the request.
+ */
+export class NetworkError extends Error {
+  constructor(readonly timedOut: boolean) {
+    super(timedOut ? 'The API did not answer in time' : 'No connection to the API');
+    this.name = 'NetworkError';
+  }
+}
+
+/**
+ * Where a 401 is the answer itself — a wrong password, a dead invitation —
+ * never a reason to renew: renewing there would only try the password twice.
+ * Not `change-password`: a wrong current password is a 400 there, and a 401
+ * the session's, renewed like any other.
+ */
+const NEVER_RENEW = /^\/auth\/(login|demo|switch|accept-invitation|invitation\/)/;
+
+/**
+ * The calls that open a session or need none: no bearer sent. Changing one's
+ * password is not one of them — it needs the bearer, it only never renews.
+ */
+const NO_BEARER = /^\/auth\/(login|demo|accept-invitation|invitation\/)/;
+
+/** Only paths on the API: an absolute address never gets the bearer, nor a renewal. */
+function isApiPath(url: string | undefined): boolean {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
+}
+
+/** Marks a request that already went through one renew-and-retry. */
+interface RetriableConfig extends InternalAxiosRequestConfig {
+  _retried?: boolean;
+}
+
+/**
+ * An axios failure as the app reads it, and nothing more: the status, the
+ * message, the refused fields. The request — its `Authorization` header, its
+ * body with a password or a code — is dropped here, so that no error logged
+ * or reported carries it.
+ */
+export function toAppError(error: unknown): ApiError | NetworkError | Error {
+  if (isAxiosError(error)) {
+    if (error.response) {
+      const body = error.response.data as { message?: unknown; errors?: FieldError[] } | undefined;
+      const message = typeof body?.message === 'string' ? body.message : 'Erreur inattendue';
+      return new ApiError(error.response.status, message, Array.isArray(body?.errors) ? body.errors : undefined);
+    }
+    return new NetworkError(error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
+  }
+  return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
+}
+
+/** The API's session answer, reduced to the tokens. */
+function tokensOf(data: unknown): SessionTokens {
+  const { accessToken, refreshToken, expiresIn } = data as SessionTokens;
+  return { accessToken, refreshToken, expiresIn };
+}
+
+/**
+ * How the app names itself to the API: « Mes appareils » shows it as
+ * « Chantia mobile · Android » — read there through a closed list, so these
+ * words are the ones the list knows.
+ */
+export function appUserAgent(os: string = Platform.OS, version: string | undefined = Constants.expoConfig?.version): string {
+  const system = os === 'android' ? 'Android' : os === 'ios' ? 'ios' : 'unknown';
+  return `Chantia/${version ?? '0'} (${system})`;
+}
+
+/**
+ * The client every screen uses, and the bare one the session renews with —
+ * returned as `session` so that tests can answer for it too. Built from a
+ * base URL so that tests give their own.
+ */
+export function createApiClients(baseURL: string): { client: AxiosInstance; session: AxiosInstance } {
+  const headers = { 'User-Agent': appUserAgent() };
+  // The session's own calls: no token, no retry — they are the retry.
+  const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
+  configureSession({
+    async refresh(refreshToken) {
+      try {
+        return tokensOf((await bare.post('/auth/refresh', { refreshToken })).data);
+      } catch (error) {
+        // Any refusal of the API is the end of the session; only no answer is
+        // not — nor a timeout (408) or a limit (429): the refresh is limited
+        // by address, and a whole site behind one operator's NAT must not be
+        // signed out by a busy minute.
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          return 'refused';
+        }
+        throw toAppError(error);
+      }
+    },
+    async logout(refreshToken, accessToken) {
+      await bare.post('/auth/logout', { refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } });
+    },
+  });
+
+  const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
+
+  client.interceptors.request.use(async (config) => {
+    // As on the web: Fastify refuses a request that announces JSON and
+    // carries nothing.
+    if (config.data === undefined && !config.headers.has('Content-Type')) {
+      config.headers.setContentType(null);
+    }
+    if (!isApiPath(config.url) || (config.baseURL !== undefined && config.baseURL !== baseURL)) {
+      // A path of the API only: the bearer never leaves for another host.
+      throw new Error('Only paths of the API are requested');
+    }
+    const token = NO_BEARER.test(config.url ?? '') ? null : await freshAccessToken();
+    if (token) {
+      config.headers.set('Authorization', `Bearer ${token}`);
+    }
+    return config;
+  });
+
+  // On a 401, renewed once and retried once: a second 401 means the session
+  // is truly over, and looping would only send a burst of requests.
+  client.interceptors.response.use(
+    (response) => response,
+    async (error: unknown) => {
+      if (!isAxiosError(error) || error.response?.status !== 401) {
+        return Promise.reject(toAppError(error));
+      }
+      const original = error.config as RetriableConfig | undefined;
+      // Renewed only for a request that carried a bearer, on the API, and
+      // where a 401 means « your session », not « your password ».
+      const carriedBearer = Boolean(original?.headers?.get?.('Authorization'));
+      if (!original || original._retried || !carriedBearer || NEVER_RENEW.test(original.url ?? '')) {
+        return Promise.reject(toAppError(error));
+      }
+      const renewed = await renewSession();
+      if (!renewed) {
+        return Promise.reject(toAppError(error));
+      }
+      original._retried = true;
+      original.headers.set('Authorization', `Bearer ${renewed}`);
+      return client(original);
+    },
+  );
+
+  return { client, session: bare };
+}
+
+/** The screens' client, built alone (tests). */
+export function createApiClient(baseURL: string): AxiosInstance {
+  return createApiClients(baseURL).client;
+}
+
+/** The app's clients, on the API of this build. */
+export const { client: apiClient, session: sessionClient } = createApiClients(
+  resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__),
+);

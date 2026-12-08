@@ -23,16 +23,46 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.USER_READ,
     Permission.WORKSITE_READ,
     Permission.WORKSITE_MANAGE,
+    Permission.CLIENT_READ,
+    Permission.CLIENT_MANAGE,
+    Permission.SUPPLIER_READ,
+    Permission.SUPPLIER_MANAGE,
+    Permission.PURCHASE_READ,
+    Permission.PURCHASE_ORDER,
+    Permission.DELIVERY_RECORD,
+    Permission.CONTRACT_READ,
+    Permission.CONTRACT_MANAGE,
+    Permission.QUANTITY_RECORD,
+    // What each task used of the materials, day by day (docs/25).
+    Permission.CONSUMPTION_RECORD,
+    Permission.QUANTITY_CORRECT,
+    // Draws the statements up; signing them is the client's side.
+    Permission.MEASUREMENT_READ,
+    Permission.MEASUREMENT_MANAGE,
+    Permission.EQUIPMENT_READ,
+    Permission.EQUIPMENT_MANAGE,
+    Permission.MATERIAL_READ,
+    Permission.MATERIAL_MANAGE,
+    Permission.PLAN_READ,
+    Permission.PLAN_MANAGE,
+    Permission.PROGRESS_RECORD,
+    // Reopens a task marked done, with a reason; the foreman marks, not reopens (docs/27).
+    Permission.PROGRESS_REOPEN,
     Permission.WORKER_READ,
     Permission.WORKER_MANAGE,
     Permission.TIMESHEET_READ,
     Permission.TIMESHEET_RECORD,
     Permission.TIMESHEET_MANAGE,
+    Permission.TIMESHEET_CORRECT,
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
     Permission.EXPENSE_MANAGE,
+    Permission.JOURNAL_READ,
+    Permission.JOURNAL_WRITE,
+    Permission.JOURNAL_CLOSE,
     Permission.BUDGET_READ,
     Permission.BUDGET_MANAGE,
+    Permission.FILE_UPLOAD,
   ],
 
   /**
@@ -41,12 +71,39 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
    */
   [UserRole.FOREMAN]: [
     Permission.WORKSITE_READ,
+    // The client's contacts, not its file: who to call when the site needs
+    // the town hall is a field question.
+    Permission.CLIENT_READ,
+    // Who the deliveries come from, to receive them on site.
+    Permission.SUPPLIER_READ,
+    // What was ordered, to check a delivery against it — the quantities,
+    // not the prices: those stay behind budget:read.
+    Permission.PURCHASE_READ,
+    // Receiving it is his job: what came, how much, on which delivery note.
+    Permission.DELIVERY_RECORD,
+    // What the contract asks of each task, to know what to build and measure —
+    // its quantities, not its prices: those stay behind budget:read.
+    Permission.CONTRACT_READ,
+    // What was built today, and between which PK: the site's own measure.
+    Permission.QUANTITY_RECORD,
+    // What each task used of the materials, day by day (docs/25).
+    Permission.CONSUMPTION_RECORD,
+    // Which machines exist — not what they cost: money stays behind budget:read.
+    Permission.EQUIPMENT_READ,
+    // What the task needs, to receive it on site.
+    Permission.MATERIAL_READ,
+    Permission.PLAN_READ,
+    Permission.PROGRESS_RECORD,
     Permission.WORKER_READ,
     Permission.TIMESHEET_READ,
     Permission.TIMESHEET_RECORD,
     Permission.TIMESHEET_MANAGE,
     Permission.EXPENSE_READ,
     Permission.EXPENSE_RECORD,
+    // The day's page: he writes it; closing it is the site manager's.
+    Permission.JOURNAL_READ,
+    Permission.JOURNAL_WRITE,
+    Permission.FILE_UPLOAD,
   ],
 
   /**

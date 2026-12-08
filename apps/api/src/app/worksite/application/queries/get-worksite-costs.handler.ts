@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { calculateActualCost, IWorksiteCosts } from '@chantia/shared';
-import { ResourceNotFoundException } from '@shared/infrastructure/exceptions/not-found.exception';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   WORKSITE_REPOSITORY_PORT,
   WorksiteRepositoryPort,
@@ -21,13 +21,17 @@ export class GetWorksiteCostsHandler implements IQueryHandler<GetWorksiteCostsQu
       throw new ResourceNotFoundException('Worksite', query.worksiteId);
     }
 
-    const { timesheets, expenses } = await this.repository.findCostInputs(query.worksiteId);
+    const { timesheets, expenses, equipment, purchases } = await this.repository.findCostInputs(
+      query.worksiteId,
+    );
 
     // Shared pure computation — same function the mobile app runs offline.
     return calculateActualCost({
       worksiteId: worksite.id,
       timesheets,
       expenses,
+      equipment,
+      purchases,
       totalBudget: worksite.totalBudget,
     });
   }

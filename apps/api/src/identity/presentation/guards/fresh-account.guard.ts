@@ -4,21 +4,20 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
-import { AccountDisabledException } from '../../infrastructure/exceptions/identity.exceptions';
+import { AccountDisabledException } from '../../domain/exceptions/identity.exceptions';
 
 /**
- * Re-reads the caller's account before letting them grant or change access.
+ * Re-reads the caller's account, uncached, before letting them grant or change
+ * access.
  *
- * `JwtAuthGuard` is stateless by design: it trusts the token's claims and never
- * touches the database, which is what keeps this context liftable. The cost is
- * that a token is a photograph — a deactivated account keeps working until it
- * expires, five minutes at most.
- *
- * For reading a list of worksites, five minutes is nothing: the access ends when
- * the token does. For **granting access**, it is not. A deactivated
- * administrator could, inside that window, invite a fresh administrator and
- * hand themselves a permanent way back in. The effect outlives the token, which
- * is what makes those routes different in kind and not merely in degree.
+ * `JwtAuthGuard` already refuses a deactivated account on every route — but
+ * through a cache of a few seconds, which on several instances may lag behind
+ * a deactivation made on another one (docs/09 §6). For reading, that delay is
+ * nothing. For **granting access**, it is: an administrator deactivated a
+ * moment ago could still invite a fresh administrator and hand themselves a
+ * permanent way back in. The effect outlives the delay, which is what makes
+ * those routes different in kind and not merely in degree — hence a read of
+ * the row itself, here.
  *
  * Why this lives in `identity/` and not next to `JwtAuthGuard`: the operations
  * that grant or change access are, by definition, this context's own. It reads

@@ -12,7 +12,7 @@ import {
 import {
   AccountDisabledException,
   InvalidCredentialsException,
-} from '../../infrastructure/exceptions/identity.exceptions';
+} from '../../domain/exceptions/identity.exceptions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { LoginCommand } from './login.command';
 
@@ -30,7 +30,7 @@ export class LoginHandler implements ICommandHandler<LoginCommand> {
     const { data, userAgent } = command;
     const email = User.normalizeEmail(data.email);
 
-    const user = await this.users.findByEmail(email);
+    const user = await this.users.findSignInAccount(email);
     // An invited account that has never accepted is treated exactly like an
     // unknown email — same error, same cost. Saying "this account exists but has
     // not set a password yet" would confirm the address to anyone probing.
@@ -52,7 +52,9 @@ export class LoginHandler implements ICommandHandler<LoginCommand> {
       throw new AccountDisabledException();
     }
 
-    const authenticated = await this.users.save(user.withLastLoginAt(new Date()));
+    // Only the sign-in time: a whole-row save here could put back an activation
+    // or a role changed by an administrator in the meantime.
+    const authenticated = await this.users.update(user.id, { lastLoginAt: new Date() });
 
     return this.sessionIssuer.issueFor(authenticated, { userAgent });
   }

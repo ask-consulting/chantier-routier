@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { checkPasswordPolicy } from '@chantia/shared';
+import { checkPasswordPolicy } from '@chantia/shared/security';
 import { IdentityConfig } from '../../config/identity.config';
 import {
   INVITATION_REPOSITORY_PORT,
@@ -20,7 +20,9 @@ import {
   AccountDisabledException,
   InvalidInvitationException,
   WeakPasswordException,
-} from '../../infrastructure/exceptions/identity.exceptions';
+} from '../../domain/exceptions/identity.exceptions';
+import { checkInvitationCode } from '../services/check-invitation-code';
+import { InvitationCodes } from '../services/invitation-code.service';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { AcceptInvitationCommand } from './accept-invitation.command';
 
@@ -46,6 +48,7 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     private readonly tokenIssuer: TokenIssuerPort,
     private readonly sessionIssuer: SessionIssuer,
     configService: ConfigService,
+    private readonly codes: InvitationCodes,
   ) {
     this.config = configService.getOrThrow<IdentityConfig>('identity');
   }
@@ -65,26 +68,42 @@ export class AcceptInvitationHandler implements ICommandHandler<AcceptInvitation
     if (!user) {
       throw new InvalidInvitationException();
     }
+    // The code sent to the invited address (#126): the link alone, which its
+    // sender holds too, accepts nothing — and learns nothing, not even that
+    // the account was deactivated. Before anything else about the account.
+    const codeHash = await checkInvitationCode(this.invitations, this.codes, invitation, user, command.code);
     if (!user.active) {
       throw new AccountDisabledException();
     }
 
+    // The name the person confirmed (#132), trimmed; what they left out or
+    // blank stays the one they were invited under.
+    const name = {
+      firstName: command.name.firstName?.trim() || undefined,
+      lastName: command.name.lastName?.trim() || undefined,
+    };
     const violations = checkPasswordPolicy(command.password, {
       minLength: this.config.minPasswordLength,
-      forbiddenTerms: [user.email, user.firstName, user.lastName],
+      forbiddenTerms: [user.email, name.firstName ?? user.firstName, name.lastName ?? user.lastName],
     });
     if (violations.length > 0) {
       throw new WeakPasswordException(violations, this.config.minPasswordLength);
     }
 
     const passwordHash = await this.passwordHasher.hash(command.password);
-    const activated = await this.users.save(
-      user.withPasswordHash(passwordHash).withLastLoginAt(new Date()),
-    );
-
-    // Burned only once the password is in: a failure above must leave the link
-    // usable, or an invitee mistyping their password would be locked out.
-    await this.invitations.save(invitation.accept());
+    // The link is consumed and the password set together, and only if the
+    // invitation is still pending at that instant: one cancelled or accepted
+    // since it was read above is refused like any unusable link. A refused
+    // password, above, leaves the link usable.
+    if (
+      !(await this.invitations.acceptWithPassword(invitation.id, invitation.tokenHash, user.id, passwordHash, new Date(), codeHash, name))
+    ) {
+      throw new InvalidInvitationException();
+    }
+    const activated = await this.users.findById(user.id);
+    if (!activated) {
+      throw new InvalidInvitationException();
+    }
 
     return this.sessionIssuer.issueFor(activated, { userAgent: command.userAgent });
   }

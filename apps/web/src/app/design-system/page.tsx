@@ -3,14 +3,19 @@
 import { WorksiteStatus } from '@chantia/shared';
 import {
   Alert,
+  Avatar,
   Badge,
   Button,
   Card,
   CardBody,
   CardHeader,
   CardTitle,
+  Checkbox,
+  ConfirmDialog,
+  Drawer,
   EmptyState,
   Field,
+  Select,
   Skeleton,
   Snippet,
   TD,
@@ -18,12 +23,14 @@ import {
   THead,
   TRow,
   Table,
-} from '@/components/ui';
-import type { Tone } from '@/components/ui/badge';
-import * as Icons from '@/lib/icons';
-import { WORKSITE_STATUS_TONE, formatAmount, varianceTone } from '@/lib/domain-display';
+} from '@/shared/ui';
+import type { Tone } from '@/shared/ui/badge';
+import * as Icons from '@/shared/lib/icons';
+import { WORKSITE_STATUS_TONE, varianceTone } from '@/features/worksites';
+import { formatAmount } from '@/shared/lib/format';
 import { useLocale, useTranslations } from 'next-intl';
-import type { Locale } from '@/i18n/config';
+import { useState } from 'react';
+import type { Locale } from '@/shared/i18n/config';
 
 /**
  * The living reference for the design system.
@@ -63,6 +70,10 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 export default function DesignSystemPage() {
+  // The confirmation is the one component on this page that has a state worth
+  // showing: a dialog drawn permanently open is not the thing it documents.
+  const [confirming, setConfirming] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   // The design-system pages are internal tooling and stay in French, but the
   // components they demonstrate must be exercised with real translated data.
   const tStatus = useTranslations('worksiteStatus');
@@ -162,7 +173,7 @@ export default function DesignSystemPage() {
             </Button>
           </CardBody>
         </Card>
-        <Snippet>{`import { Button } from '@/components/ui';
+        <Snippet>{`import { Button } from '@/shared/ui';
 
 <Button variant="primary">Enregistrer</Button>   // un seul par vue
 <Button variant="secondary">Annuler</Button>     // le défaut
@@ -185,8 +196,8 @@ export default function DesignSystemPage() {
             ))}
           </CardBody>
         </Card>
-        <Snippet>{`import { Badge } from '@/components/ui';
-import { WORKSITE_STATUS } from '@/lib/domain-display';
+        <Snippet>{`import { Badge } from '@/shared/ui';
+import { WORKSITE_STATUS } from '@/features/worksites';
 
 const tStatus = useTranslations('worksiteStatus');
 
@@ -197,6 +208,25 @@ const tStatus = useTranslations('worksiteStatus');
 // Le ton vient de domain-display.ts, le libellé de messages/*.json.
 // Une couleur est une décision de design, un mot est une traduction :
 // les deux ne vivent pas au même endroit.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Avatars"
+        note="Des initiales dans un disque, en attendant les photos. Le ton ne porte aucun sens : il sépare deux voisins."
+      >
+        <Card>
+          <CardBody className="flex flex-wrap items-center gap-3">
+            <Avatar name="Karim Ben Salah" size="sm" />
+            <Avatar name="Sami Gharbi" tone="success" />
+            <Avatar name="Route RR 117" label="RR" tone="signal" size="lg" />
+            <Avatar name="Hedi Jaziri" tone="neutral" size="xl" />
+          </CardBody>
+        </Card>
+        <Snippet>{`import { Avatar } from '@/shared/ui';
+
+<Avatar name="Karim Ben Salah" />            // « KB », lu « Karim Ben Salah »
+<Avatar name={worksite.name} label="RR" />  // un code plutôt que des initiales
+<Avatar name={author} decorative />         // le nom est déjà écrit à côté`}</Snippet>
       </Section>
 
       <Section
@@ -238,7 +268,7 @@ const tStatus = useTranslations('worksiteStatus');
           <Alert tone="success">Chantier créé.</Alert>
           <Alert tone="danger">Impossible de charger les chantiers : le serveur est injoignable.</Alert>
         </div>
-        <Snippet>{`import { Alert } from '@/components/ui';
+        <Snippet>{`import { Alert } from '@/shared/ui';
 
 <Alert tone="danger">Impossible de charger les chantiers.</Alert>
 <Alert tone="signal">Ce chantier dépasse 90 % de son budget.</Alert>
@@ -262,7 +292,7 @@ const tStatus = useTranslations('worksiteStatus');
             />
           </CardBody>
         </Card>
-        <Snippet>{`import { Field } from '@/components/ui';
+        <Snippet>{`import { Field } from '@/shared/ui';
 
 <Field label="Code chantier" placeholder="RN7-2026" hint="Unique dans l'organisation." />
 <Field label="Mot de passe" type="password" error={errors.password} />
@@ -285,9 +315,9 @@ const tStatus = useTranslations('worksiteStatus');
           </THead>
           <tbody>
             {[
-              { code: 'RN7-2026', name: 'Réfection RN7 — section nord', status: WorksiteStatus.IN_PROGRESS, budget: 250000, variance: 42000 },
-              { code: 'A61-2025', name: 'Élargissement A61', status: WorksiteStatus.SUSPENDED, budget: 1800000, variance: -95000 },
-              { code: 'D12-2024', name: 'Voirie communale D12', status: WorksiteStatus.COMPLETED, budget: 74000, variance: 0 },
+              { code: 'RN7-2026', name: 'Réfection RN7 — section nord', status: WorksiteStatus.IN_PROGRESS, budget: 250000000, variance: 42000000 },
+              { code: 'A61-2025', name: 'Élargissement A61', status: WorksiteStatus.SUSPENDED, budget: 1800000000, variance: -95000000 },
+              { code: 'D12-2024', name: 'Voirie communale D12', status: WorksiteStatus.COMPLETED, budget: 74000000, variance: 0 },
             ].map((row) => (
               <TRow key={row.code}>
                 <TD className="font-mono text-xs text-fg-muted">{row.code}</TD>
@@ -315,7 +345,7 @@ const tStatus = useTranslations('worksiteStatus');
             ))}
           </tbody>
         </Table>
-        <Snippet>{`import { Table, THead, TH, TRow, TD } from '@/components/ui';
+        <Snippet>{`import { Table, THead, TH, TRow, TD } from '@/shared/ui';
 
 <Table>
   <THead>
@@ -366,7 +396,7 @@ const tStatus = useTranslations('worksiteStatus');
             </Alert>
           </CardBody>
         </Card>
-        <Snippet>{`import { WorksiteIcon, RollerIcon } from '@/lib/icons';
+        <Snippet>{`import { WorksiteIcon, RollerIcon } from '@/shared/lib/icons';
 
 <WorksiteIcon className="size-4 text-fg-muted" aria-hidden />
 <RollerIcon size={32} strokeWidth={1.5} />
@@ -388,7 +418,7 @@ const tStatus = useTranslations('worksiteStatus');
           </CardHeader>
           <CardBody className="text-sm text-fg-muted">Le contenu vit ici.</CardBody>
         </Card>
-        <Snippet>{`import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui';
+        <Snippet>{`import { Card, CardHeader, CardTitle, CardBody } from '@/shared/ui';
 
 <Card>
   <CardHeader>
@@ -420,7 +450,7 @@ const tStatus = useTranslations('worksiteStatus');
             action={<Button variant="secondary">Saisir un pointage</Button>}
           />
         </div>
-        <Snippet>{`import { Skeleton, EmptyState } from '@/components/ui';
+        <Snippet>{`import { Skeleton, EmptyState } from '@/shared/ui';
 
 // Chargement : à la hauteur finale des lignes, pour que rien ne saute
 {isPending && <Skeleton className="h-12" />}
@@ -432,6 +462,159 @@ const tStatus = useTranslations('worksiteStatus');
 />
 
 // Toujours une action : un état vide sans issue est un cul-de-sac.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Listes déroulantes"
+        note="Un <select> natif, étiqueté comme un champ. Sur téléphone, la roue du navigateur bat tout ce qu’on dessinerait."
+      >
+        <Card>
+          <CardBody className="grid gap-4 sm:grid-cols-2">
+            <Select
+              label="Statut"
+              options={[
+                { value: 'all', label: 'Tous les statuts' },
+                { value: 'pending', label: 'En attente' },
+                { value: 'accepted', label: 'Acceptée' },
+              ]}
+            />
+            <Select
+              label="Rôle"
+              hint="L’étiquette peut être masquée dans une barre de filtres."
+              options={[
+                { value: 'admin', label: 'Administrateur' },
+                { value: 'worker', label: 'Ouvrier' },
+              ]}
+            />
+          </CardBody>
+        </Card>
+        <Snippet>{`import { Select } from '@/shared/ui';
+
+<Select
+  label="Statut"
+  options={[{ value: 'pending', label: 'En attente' }]}
+  value={status}
+  onChange={(event) => setStatus(event.target.value)}
+/>
+
+// labelHidden garde l'étiquette pour les lecteurs d'écran sans la peindre.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Case à cocher"
+        note="Un input natif de type case à cocher — accent-color plutôt qu'une case redessinée."
+      >
+        <Card>
+          <CardBody className="flex flex-col gap-3">
+            <Checkbox label="Actif" hint="Décochez si la personne a quitté l’entreprise — l’historique est conservé." defaultChecked />
+          </CardBody>
+        </Card>
+        <Snippet>{`import { Checkbox } from '@/shared/ui';
+
+<Checkbox
+  label="Actif"
+  checked={active}
+  onChange={(event) => setActive(event.target.checked)}
+/>
+
+// L'étiquette est à droite de la case, comme sur un formulaire papier.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Confirmation"
+        note="Pour tout ce qui détruit ou révoque. La description dit ce qui va se passer — pas « êtes-vous sûr ? »."
+      >
+        <Card>
+          <CardBody className="flex flex-wrap items-center gap-3">
+            <Button variant="danger" onClick={() => setConfirming(true)}>
+              Supprimer l’invitation
+            </Button>
+            <span className="text-sm text-fg-muted">
+              Annuler prend le focus : le bouton dangereux n’est jamais à un Entrée d’un clic
+              accidentel.
+            </span>
+          </CardBody>
+        </Card>
+        <ConfirmDialog
+          open={confirming}
+          title="Supprimer cette invitation ?"
+          description="Le lien envoyé cessera immédiatement de fonctionner. Le compte, lui, reste : vous pourrez renvoyer une invitation plus tard."
+          confirmLabel="Supprimer l’invitation"
+          cancelLabel="Annuler"
+          tone="danger"
+          onConfirm={() => setConfirming(false)}
+          onCancel={() => setConfirming(false)}
+        />
+        <Snippet>{`import { ConfirmDialog } from '@/shared/ui';
+
+<ConfirmDialog
+  open={confirming}
+  title="Supprimer cette invitation ?"
+  description="Le lien cessera de fonctionner. Le compte, lui, reste."
+  confirmLabel="Supprimer l'invitation"
+  cancelLabel="Annuler"
+  tone="danger"
+  onConfirm={remove}
+  onCancel={() => setConfirming(false)}
+/>
+
+// <dialog> natif : piège à focus, Échap et fond inerte viennent du navigateur.`}</Snippet>
+      </Section>
+
+      <Section
+        title="Tiroir"
+        note="Pour un formulaire : la liste reste lisible à côté, et le panneau a toute la hauteur. Vient de la droite en français, de la gauche en arabe."
+      >
+        <Card>
+          <CardBody className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" onClick={() => setDrawerOpen(true)}>
+              Ouvrir le tiroir
+            </Button>
+            <span className="text-sm text-fg-muted">
+              Une question reste centrée ; un formulaire va sur le côté.
+            </span>
+          </CardBody>
+        </Card>
+        <Drawer
+          open={drawerOpen}
+          size="md"
+          title="Inviter quelqu’un"
+          closeLabel="Fermer"
+          onClose={() => setDrawerOpen(false)}
+          footer={
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+                Annuler
+              </Button>
+              <Button variant="primary" onClick={() => setDrawerOpen(false)}>
+                Envoyer l’invitation
+              </Button>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-stack">
+            <Field label="Email" type="email" />
+            <div className="grid gap-stack sm:grid-cols-2">
+              <Field label="Prénom" />
+              <Field label="Nom" />
+            </div>
+          </div>
+        </Drawer>
+        <Snippet>{`import { Drawer } from '@/shared/ui';
+
+<Drawer
+  open={open}
+  size="md"
+  title="Inviter quelqu'un"
+  closeLabel="Fermer"
+  onClose={close}
+  footer={<Button variant="primary" type="submit" form="invite-form">Envoyer</Button>}
+>
+  <form id="invite-form" onSubmit={submit}>…</form>
+</Drawer>
+
+// Le pied est hors du <form> : \`form="invite-form"\` les relie, donc Entrée
+// dans n'importe quel champ soumet.`}</Snippet>
       </Section>
     </div>
   );

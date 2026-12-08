@@ -1,0 +1,110 @@
+import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { useSession } from '@/features/session/session-provider';
+import { useI18n } from '@/shared/i18n/i18n-provider';
+import { CompanySwitcher } from '@/features/session/ui/company-switcher';
+import { usePendingWrites } from '@/shared/offline/outbox';
+import { usePendingRows } from '@/shared/offline/pending-rows';
+import { UnsentConfirm } from '@/shared/offline/unsent-confirm';
+import { useColors } from '@/shared/theme/use-colors';
+import { radius, space } from '@/shared/theme/tokens';
+import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
+
+/**
+ * The « Menu » tab: who you are, every other section as a tile, the settings.
+ *
+ * The sections exist on the web; on the phone, those without a screen yet are
+ * tiles marked « Bientôt », so the menu already shows the whole product.
+ */
+const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] = [
+  { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
+  { label: 'menu.clients', Icon: Handshake },
+  { label: 'menu.equipment', Icon: Truck },
+  { label: 'menu.materials', Icon: BrickWall },
+  { label: 'menu.costs', Icon: Wallet },
+  { label: 'menu.invitations', Icon: Mail },
+];
+
+export default function MenuScreen() {
+  const colors = useColors();
+  const scheme = useColorScheme();
+  const { user, signOut, switching } = useSession();
+  const { t } = useI18n();
+  const unsent = usePendingWrites();
+  // Refusals included: they wait for the person, not for the network.
+  const pending = usePendingRows().length;
+  const [confirming, setConfirming] = useState(false);
+  const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
+  return (
+    <Screen>
+      <Card style={styles.me}>
+        <Avatar name={name} tone="info" size="lg" decorative />
+        <View style={{ flexShrink: 1 }}>
+          <AppText variant="title">{name}</AppText>
+          <AppText variant="muted" numberOfLines={1}>
+            {user?.email ?? ''}
+          </AppText>
+        </View>
+      </Card>
+      {pending > 0 && (
+        <Card style={{ padding: space.lg }}>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/pending')} style={styles.between}>
+            <AppText style={{ fontWeight: '700' }}>{t('menu.pending', { count: pending })}</AppText>
+            <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
+          </Pressable>
+        </Card>
+      )}
+      <CompanySwitcher />
+      <View style={styles.grid}>
+        {SECTIONS.map(({ label, Icon, href }) => (
+          <Pressable
+            key={label}
+            accessibilityRole={href ? 'link' : undefined}
+            accessibilityLabel={href ? t(label) : t('menu.soonLabel', { label: t(label) })}
+            disabled={!href}
+            onPress={() => href && router.push(href)}
+            style={[styles.tile, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
+          >
+            <Icon size={24} color={colors.primary} />
+            <AppText style={{ fontWeight: '700' }}>{t(label)}</AppText>
+            {!href && <Badge>{t('menu.soon')}</Badge>}
+          </Pressable>
+        ))}
+      </View>
+      <Card style={{ padding: space.lg, gap: space.sm }}>
+        <AppText variant="title">{t('menu.settings')}</AppText>
+        <View style={styles.between}>
+          <AppText variant="muted">{t('menu.theme')}</AppText>
+          <AppText>{scheme === 'dark' ? t('menu.themeDark') : t('menu.themeLight')}</AppText>
+        </View>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/settings')} style={styles.between}>
+          <AppText variant="muted">{t('menu.settingsMe')}</AppText>
+          {/* Points forward in the reading direction: flipped right to left. */}
+          <ChevronRight size={18} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
+        </Pressable>
+      </Card>
+      {/* Everything of the session leaves this phone, even offline — what is not sent yet too, once the person has said so. */}
+      {confirming && unsent > 0 ? (
+        <UnsentConfirm
+          count={unsent}
+          reason="signOut"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void signOut()}
+        />
+      ) : (
+        <Button variant="secondary" disabled={switching} onPress={() => (unsent > 0 ? setConfirming(true) : void signOut())}>
+          {t('menu.signOut')}
+        </Button>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  me: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tile: { width: '48.5%', minHeight: 104, padding: space.md, borderRadius: radius.surface, borderWidth: StyleSheet.hairlineWidth, gap: space.sm, justifyContent: 'space-between' },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+});

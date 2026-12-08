@@ -3,6 +3,10 @@
 > Les jetons et les composants du front (`apps/web`), en Tailwind CSS v4.
 > La référence vivante est la page **`/design-system`** : elle rend chaque jeton et
 > chaque composant, dans les deux thèmes. Un contraste cassé s'y voit tout de suite.
+>
+> Ce document décrit le système tel qu'il est voulu.
+> [`15-audit-design-system.md`](15-audit-design-system.md) mesure ce qu'il fait —
+> contrastes calculés, écarts, et l'ordre dans lequel les combler.
 
 ## 1. Deux couches, et une seule règle
 
@@ -128,8 +132,10 @@ français vit ici, au bord.
 
 ## 7. Les composants
 
-Tous dans `src/components/ui/`, tous exposent `className` en dernier pour qu'un
-appelant puisse ajuster sans forker. Référence vivante avec extraits copiables :
+Tous dans `src/shared/ui/`, tous exposent `className` en dernier pour qu'un
+appelant puisse ajuster sans forker (avec la réserve mesurée en
+[`15`](15-audit-design-system.md) §3 : un `className` *ajoute*, il ne remplace
+pas une propriété que la variante possède déjà). Référence vivante avec extraits copiables :
 **`/design-system`**.
 
 ### `Button`
@@ -248,6 +254,95 @@ cul-de-sac.
 
 Bloc de code pour les pages du design system. Défile dans sa propre boîte, même
 règle que `Table`.
+
+### `Select`
+
+Un `<select>` **natif**, étiqueté comme `Field` — `htmlFor`, `aria-describedby`,
+`aria-invalid`. Une liste maison devrait réimplémenter le focus au clavier, la
+saisie prédictive, le tactile et la sémantique de lecteur d'écran que l'élément
+possède déjà ; et sur un téléphone, la roue du navigateur bat tout ce qu'on
+dessinerait. `labelHidden` garde l'étiquette pour les lecteurs d'écran sans la
+peindre — pour une barre de filtres, où une rangée d'étiquettes coûte plus de
+place qu'elle n'explique.
+
+Le jour où un filtre demande du multi-select ou de la recherche, c'est un autre
+composant avec un autre nom, pas une réécriture de celui-ci.
+
+### `Checkbox`
+
+Un `<input type="checkbox">` **natif**, étiqueté à sa droite plutôt qu'au-dessus
+— une case à cocher se lit à côté de son nom, comme sur un formulaire papier, pas
+sous une question. `accent-color` (via `accent-primary`) lui donne la couleur de
+marque sans reconstruire le focus au clavier, la barre d'espace ou la sémantique
+`role="checkbox"` qu'une case dessinée à la main devrait réimplémenter.
+
+### `Dialog`
+
+La coquille modale : `<dialog>` natif, un titre, un corps, un pied. Le navigateur
+apporte le piège à focus, Échap, l'inertie de l'arrière-plan et un vrai
+`::backdrop` ; `showModal()` est appelé depuis un effet parce que l'ouverture est
+un état React — l'attribut `open` de l'élément ouvrirait en **non-modal**, ce qui
+se voit pareil et se comporte autrement.
+
+`initialFocus` dit qui prend le focus à l'ouverture. Sans lui le navigateur
+choisit le premier élément focusable, ce qui sur une question destructrice met le
+bouton dangereux à un Tab. Le corps défile dans sa propre boîte : un formulaire
+long ne doit pas pousser ses propres boutons hors de l'écran d'un téléphone.
+
+`placement` décide de la géométrie — et le choix n'est pas décoratif :
+
+| | |
+|---|---|
+| `center` | **une question**. Une phrase et une réponse doivent tomber sous l'œil |
+| `end` (`Drawer`) | **un formulaire**. La liste reste visible à côté, donc on voit les deux invitations déjà envoyées en tapant la troisième — et le formulaire a toute la hauteur de l'écran au lieu d'une boîte qui défile dans elle-même |
+
+`ms-auto` / `me-auto` sont logiques : le tiroir vient de la droite en français et
+de la gauche en arabe, sans une seule classe directionnelle.
+
+> **Piège corrigé une fois, à ne pas réintroduire.** La feuille de style du
+> navigateur plafonne un `<dialog>` à `calc(100% - 6px - 2em)`. Sans
+> `max-h-none`, un panneau pleine hauteur fait 38 px de moins qu'il ne le croit :
+> son pied passe sous la ligne de flottaison, et il n'y a pas d'ascenseur pour
+> l'atteindre. Trouvé à l'écran, pas en test.
+
+### `ConfirmDialog`
+
+Une question modale à deux réponses, dont une destructrice — `Dialog` avec deux
+boutons et une phrase, pour qu'il n'y ait **qu'une** implémentation de `<dialog>`
+dans le dépôt.
+
+Deux règles portées par le composant plutôt que par ses appelants :
+
+- **La description dit ce qui va se passer**, pas « êtes-vous sûr ? ». Une
+  question sans information se répond par réflexe, ce qu'une confirmation est
+  censée empêcher.
+- **`Annuler` prend le focus** à l'ouverture. Le bouton dangereux n'est jamais à
+  un Entrée de quelqu'un qui a ouvert la boîte par erreur. Sur téléphone, les
+  deux boutons s'empilent et le destructeur passe sous le pouce.
+
+### `Sidebar` et `BottomTabBar`
+
+Le rail de gauche (desktop, réductible) et la barre d'onglets du téléphone. Le
+tiroir qui tenait ce rôle sur téléphone a disparu en décembre 2026 : il cachait
+toutes les destinations derrière un bouton, deux gestes par trajet. La barre en
+garde quatre sous le pouce, plus une action au centre (le « + »), et le reste
+passe par l'onglet « Menu ». Ils ne connaissent aucun domaine : les destinations et le pied sont passés par la route
+qui les compose. `SidebarNavGroup` ajoute une section repliable — l'en-tête est
+un bouton, pas un lien, parce qu'il ouvre et ne va nulle part. Rail réduit, le
+groupe s'efface et ses enfants restent : 64 px tiennent une icône, pas une icône
+plus un chevron plus une indentation.
+
+### `Avatar`
+
+Des initiales dans un disque (`initialsOf("Karim Ben Salah")` → « KB »), ou un
+code passé en `label`. Le ton ne porte aucun sens, il distingue deux voisins.
+`decorative` quand le nom est déjà écrit à côté, sinon il serait lu deux fois.
+
+### `Dialog` en feuille du bas
+
+`placement="bottom"` : une feuille qui monte du bas, toute la largeur sur un
+téléphone, une colonne centrée au-delà. Pour une courte liste de choix — le
+« + » de la barre d'onglets.
 
 ## 8. Pièges rencontrés
 
@@ -425,9 +520,12 @@ Détail complet : `12-internationalisation.md`.
 
 ## 13. Reste à faire
 
-- Composants de saisie au-delà de `Field` : `Select`, `Textarea`, `Checkbox`.
-- Navigation : barre latérale, fil d'Ariane, onglets.
-- `Dialog` et `Toast` (jetons `surface-overlay` et `shadow-overlay` déjà en place).
+- ~~`Select`~~ *(2 sept.)*, ~~`Checkbox`~~ *(3 sept.)*, `Textarea`, champ date.
+- ~~Barre latérale~~ *(1ᵉʳ sept.)* ; fil d'Ariane, onglets.
+- ~~`Dialog`~~ *(2 sept. — `ConfirmDialog`, qui consomme enfin `surface-overlay`,
+  `shadow-overlay` et le nouveau jeton `scrim`)*. `Toast` reste à faire : les
+  actions des invitations rendent leur retour à côté du bouton, ce qui suffit
+  pour une ligne et ne suffira plus pour une action de masse.
 - Graphiques budget / coûts — palette de visualisation à définir, elle ne se
   déduit pas des cinq tons.
 - La table `USER_ROLE` rejoint `domain-display.ts` quand l'authentification arrive

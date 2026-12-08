@@ -1,0 +1,375 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
+import { Card, CardBody, EmptyState } from '@/shared/ui';
+import { Can, usePermission } from '@/features/auth';
+import { ClientContacts, ClientSelect } from '@/features/clients';
+import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
+import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
+import { WorksiteEquipment } from '@/features/equipment';
+import { MaterialPicker, TaskMaterials } from '@/features/materials';
+import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
+import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
+import {
+  CurrentWorksite,
+  WorksiteHome,
+  WorksiteMembers,
+  currentPhaseIndex,
+} from '@/features/my-worksites';
+import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
+import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
+import { PurchaseOrders } from '@/features/purchases';
+import { TeamPage, WorkerMonth } from '@/features/team';
+import { useWorksite, WorksitePage } from '@/features/worksites';
+import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
+
+/**
+ * The pages of the current worksite, composed.
+ *
+ * Each feature draws a screen for *a* worksite; which one is the current one
+ * is the my-worksites feature's business. The route is where the two meet —
+ * features do not import each other (docs/13). These are client components
+ * because the composition is a function of the worksite, and a function does
+ * not cross from a server page to a client one.
+ */
+
+/**
+ * A page reached by its address without the right to it: said, rather than a
+ * page of errors. The menu already hides its entry; this is for the typed
+ * address and the shared link. The API refuses anyway — this is the words.
+ */
+function Allowed({
+  permission,
+  children,
+  worksiteId,
+}: {
+  permission: Permission | readonly Permission[];
+  children: ReactNode;
+  /** Held on this worksite — not merely on another one. */
+  worksiteId?: string;
+}) {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Can permission={permission} worksiteId={worksiteId} fallback={<EmptyState title={t('noAccess')} description={t('noAccessDescription')} />}>
+      {children}
+    </Can>
+  );
+}
+
+/** A page of the worksite that has no profile card: its name, then the section. */
+function Section({ title, name, children }: { title: string; name: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-section">
+      <header>
+        <p className="text-sm text-fg-muted">{name}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function HomeScreen() {
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <div className="flex flex-col gap-5">
+          {/* Today's journal, a tap away — for one who reads this worksite's journal. */}
+          <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+            <JournalTodayCard worksiteId={worksite.id} />
+          </Can>
+          <WorksiteHome worksite={worksite} />
+        </div>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/** The planning, told whether its worksite is completed: then it is only read (docs/22). */
+function Planning({ worksiteId }: { worksiteId: string }) {
+  const worksite = useWorksite(worksiteId);
+  return (
+    <WorksitePlanning
+      worksiteId={worksiteId}
+      completed={worksite.data?.status === WorksiteStatus.COMPLETED}
+      onCompleted={() => void worksite.refetch()}
+    />
+  );
+}
+
+export function PlanningScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('planning')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <Planning worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function TeamScreen() {
+  // A day opened from a worker's month comes as `?date=`.
+  const date = useSearchParams().get('date');
+  return <CurrentWorksite>{(worksite) => <TeamPage worksiteId={worksite.id} initialDate={date} />}</CurrentWorksite>;
+}
+
+/** A worker's month on the current worksite: read with the roll call's permission. */
+export function WorkerMonthScreen({ workerId }: { workerId: string }) {
+  return (
+    <Allowed permission={Permission.TIMESHEET_READ}>
+      <CurrentWorksite>{(worksite) => <WorkerMonth worksiteId={worksite.id} workerId={workerId} />}</CurrentWorksite>
+    </Allowed>
+  );
+}
+
+export function EquipmentScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('equipment')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <WorksiteEquipment worksiteId={worksite.id} />
+            </CardBody>
+          </Card>
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function MaterialsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('materials')} name={worksite.name}>
+          <Card>
+            <CardBody>
+              <TaskMaterials
+                worksiteId={worksite.id}
+                initialPhaseIndex={currentPhaseIndex(worksite)}
+              />
+            </CardBody>
+          </Card>
+          {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
+          {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+function UsedMaterials({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return (
+    <Card>
+      <CardBody>
+        <WorksiteConsumptions worksiteId={worksiteId} tasks={plan.data?.tasks ?? []} />
+      </CardBody>
+    </Card>
+  );
+}
+
+export function PurchasesScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('purchases')} name={worksite.name}>
+          <PurchaseOrders worksiteId={worksite.id} MaterialPicker={MaterialPicker} />
+        </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/** The schedule of items, then the quantities done task by task. */
+export function ContractScreen() {
+  const t = useTranslations('worksiteNav');
+  const tc = useTranslations('contract');
+  return (
+    <Allowed permission={Permission.CONTRACT_READ}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('contract')} name={worksite.name}>
+            <ContractItems worksiteId={worksite.id} />
+            <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
+            <TaskQuantities worksiteId={worksite.id} />
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
+  );
+}
+
+/** The statements the company draws up, and the engineer signs (attachements). */
+/** Entering an expense of the current worksite. */
+export function NewExpenseScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to record on another one does not open the form here.
+        <Allowed permission={Permission.EXPENSE_RECORD} worksiteId={worksite.id}>
+          <Section title={t('newExpense')} name={worksite.name}>
+            <ExpenseFormOnPlan worksiteId={worksite.id} worksiteName={worksite.name} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/**
+ * The form, with the worksite's tasks to book on — read here, where the two
+ * features meet (planning and expenses do not import each other). The plan
+ * not read yet, or not readable: the form still works, on the general costs.
+ */
+function ExpenseFormOnPlan({ worksiteId, worksiteName }: { worksiteId: string; worksiteName: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <ExpenseForm worksiteId={worksiteId} worksiteName={worksiteName} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
+/**
+ * The current worksite's expenses. One who reads them sees them all — cancel,
+ * receipt; one who only records sees their own (« Mes dépenses »).
+ */
+export function ExpensesScreen() {
+  return <CurrentWorksite>{(worksite) => <WorksiteExpensesFor worksite={worksite} />}</CurrentWorksite>;
+}
+
+function WorksiteExpensesFor({ worksite }: { worksite: { id: string; name: string } }) {
+  const t = useTranslations('worksiteNav');
+  const reads = usePermission(Permission.EXPENSE_READ, worksite.id);
+  const records = usePermission(Permission.EXPENSE_RECORD, worksite.id);
+  if (!reads && !records) {
+    return <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />;
+  }
+  return (
+    <Section title={t(reads ? 'expenses' : 'myExpenses')} name={worksite.name}>
+      <WorksiteExpenses worksiteId={worksite.id} mine={!reads} />
+    </Section>
+  );
+}
+
+/** The journal, with the plan's tasks to take a note on — the plan not readable, notes go on the day. */
+function JournalOnPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <WorksiteJournal worksiteId={worksiteId} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+}
+
+/** The current worksite's journal: its days, and the page of one. */
+export function JournalScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        // On this worksite: a right to read the journal of another one does not open it here.
+        <Allowed permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+          <Section title={t('journal')} name={worksite.name}>
+            <JournalOnPlan worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function MeasurementsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Allowed permission={Permission.MEASUREMENT_READ}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('measurements')} name={worksite.name}>
+            <MeasurementStatements worksiteId={worksite.id} />
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
+  );
+}
+
+/** One statement, reached from the list or by its link: the API says whether it is the caller's to read. */
+export function MeasurementScreen({ id }: { id: string }) {
+  const t = useTranslations('worksiteNav');
+  return (
+    <section className="flex flex-col gap-section">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">{t('measurements')}</h1>
+      </header>
+      <MeasurementStatement id={id} />
+    </section>
+  );
+}
+
+/** Along the road: where each layer was planned, and where it is done. */
+export function LinearScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <Allowed permission={[Permission.WORKSITE_READ, Permission.CONTRACT_READ]}>
+      <CurrentWorksite>
+        {(worksite) => (
+          <Section title={t('linear')} name={worksite.name}>
+            <Card>
+              <CardBody>
+                <LinearView worksiteId={worksite.id} />
+              </CardBody>
+            </Card>
+          </Section>
+        )}
+      </CurrentWorksite>
+    </Allowed>
+  );
+}
+
+/**
+ * The worksite's cost dashboard (docs/20): its figures for whoever reads the
+ * worksite, its money only with `budget:read` there — the dashboard reads
+ * that right itself and never asks for the money without it.
+ */
+export function CostsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
+          <Section title={t('costs')} name={worksite.name}>
+            <div className="flex flex-col gap-section">
+              <WorksiteCostDashboard worksiteId={worksite.id} />
+              {/* Shown only with budget:read on the worksite: it reads that right itself. */}
+              <TaskBudgets worksiteId={worksite.id} />
+            </div>
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+export function WorksiteSettingsScreen() {
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <WorksitePage
+          id={worksite.id}
+          ClientPicker={ClientSelect}
+          ClientContacts={ClientContacts}
+          Members={WorksiteMembers}
+        />
+      )}
+    </CurrentWorksite>
+  );
+}

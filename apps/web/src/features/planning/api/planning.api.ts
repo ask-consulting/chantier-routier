@@ -1,0 +1,50 @@
+import type {
+  IAddWorksiteTask,
+  IInitializeWorksitePlan,
+  IOrganizationPlanSummary,
+  IPlanTemplateSummary,
+  IUpdateWorksiteTask,
+  IWorksitePlan,
+  IWorksiteTask,
+} from '@chantia/shared';
+import { apiFetch } from '@/shared/api/http-client';
+
+export function fetchWorksitePlan(worksiteId: string): Promise<IWorksitePlan> {
+  return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`);
+}
+
+export function initializeWorksitePlan(
+  worksiteId: string,
+  payload: IInitializeWorksitePlan,
+): Promise<IWorksitePlan> {
+  return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`, {
+    method: 'POST',
+    data: payload,
+  });
+}
+
+export function deleteWorksitePlan(worksiteId: string): Promise<void> {
+  return apiFetch<void>(`/worksites/${worksiteId}/plan`, { method: 'DELETE' });
+}
+
+/** A line added by hand (docs/22): a phase without `parentId`; 201 with the line. */
+export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask): Promise<IWorksiteTask> {
+  return apiFetch<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, { method: 'POST', data: payload });
+}
+
+/** A line and everything under it (docs/22); refused while one of them holds a fact recorded. */
+export function deleteWorksiteTask(id: string): Promise<void> {
+  return apiFetch<void>(`/worksite-tasks/${id}`, { method: 'DELETE' });
+}
+
+export function updateWorksiteTask(id: string, payload: IUpdateWorksiteTask): Promise<void> {
+  return apiFetch<void>(`/worksite-tasks/${id}`, { method: 'PATCH', data: payload });
+}
+
+export function fetchPlanTemplates(): Promise<IPlanTemplateSummary[]> {
+  return apiFetch<IPlanTemplateSummary[]>('/plan-templates');
+}
+
+export function fetchOrganizationPlans(): Promise<IOrganizationPlanSummary[]> {
+  return apiFetch<IOrganizationPlanSummary[]>('/organization-plans');
+}

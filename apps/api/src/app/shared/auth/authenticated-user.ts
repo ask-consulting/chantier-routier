@@ -1,4 +1,4 @@
-import { UserRole } from '@chantia/shared';
+import { ExternalRole, IAccessGrant, UserRole } from '@chantia/shared';
 
 /**
  * The caller, resolved from a verified access token.
@@ -13,6 +13,20 @@ export interface AuthenticatedUser {
   organizationId: string;
   role: UserRole;
   email: string;
+  /** The session the access token was issued in; absent from tokens older than sessions. */
+  sessionId?: string;
+  /**
+   * What the caller may do, and on which worksites — loaded by the permissions
+   * guard on every authenticated request. Empty until then.
+   */
+  grant: IAccessGrant;
+  /**
+   * An outside party — client, engineer, inspector, laboratory. Read with the
+   * grant, from the account's standing; false until then.
+   */
+  external: boolean;
+  /** Which outside party; null for staff. Read with the grant. */
+  externalRole: ExternalRole | null;
 }
 
 /** Request property under which the guard stashes the resolved caller. */

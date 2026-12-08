@@ -1,4 +1,4 @@
-import { checkPasswordPolicy } from '@chantia/shared';
+import { checkPasswordPolicy } from '@chantia/shared/security';
 import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
@@ -16,9 +16,11 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import {
+  CurrentPasswordWrongException,
   InvalidCredentialsException,
   WeakPasswordException,
-} from '../../infrastructure/exceptions/identity.exceptions';
+} from '../../domain/exceptions/identity.exceptions';
+import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { ChangePasswordCommand } from './change-password.command';
 
 @CommandHandler(ChangePasswordCommand)
@@ -42,7 +44,7 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
 
     const user = await this.users.findById(userId);
     // The caller holds a valid access token, so a missing user means the account
-    // was deleted mid-session: same answer as a wrong password.
+    // was deleted mid-session: a 401, and the client ends the session.
     if (!user) {
       throw new InvalidCredentialsException();
     }
@@ -60,8 +62,9 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
 
     // Re-proving the current password is what stops a borrowed session (an
     // unlocked laptop, a stolen access token) from taking over the account.
+    // A wrong one is the form's error, on its field: the session stands.
     if (!(await this.passwordHasher.verify(data.currentPassword, user.passwordHash))) {
-      throw new InvalidCredentialsException();
+      throw new CurrentPasswordWrongException();
     }
 
     // Deactivation is not checked here: `FreshAccountGuard` on the route refuses
@@ -77,10 +80,11 @@ export class ChangePasswordHandler implements ICommandHandler<ChangePasswordComm
     }
 
     const passwordHash = await this.passwordHasher.hash(data.newPassword);
-    await this.users.save(user.withPasswordHash(passwordHash));
+    await this.users.update(user.id, { passwordHash });
 
     // The usual reason to change a password is that it may be compromised, so
-    // every session goes — including this one. The client logs in again.
-    await this.refreshTokens.revokeAllForUser(userId);
+    // every session goes — including this one, and those the same person
+    // opened in another company: the password is theirs, not one account's.
+    await revokeAllSessionsOfPerson(userId, this.users, this.refreshTokens);
   }
 }

@@ -2,7 +2,8 @@ import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
-import { UserRole, checkPasswordPolicy } from '@chantia/shared';
+import { UserRole } from '@chantia/shared';
+import { checkPasswordPolicy } from '@chantia/shared/security';
 import { IdentityConfig } from '../../config/identity.config';
 import { Organization } from '../../domain/entities/organization.entity';
 import { User } from '../../domain/entities/user.entity';
@@ -22,7 +23,7 @@ import {
   EmailAlreadyUsedException,
   RegistrationClosedException,
   WeakPasswordException,
-} from '../../infrastructure/exceptions/identity.exceptions';
+} from '../../domain/exceptions/identity.exceptions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { RegisterCommand } from './register.command';
 
@@ -88,6 +89,8 @@ export class RegisterHandler implements ICommandHandler<RegisterCommand> {
       firstName: data.firstName,
       lastName: data.lastName,
       role: UserRole.ADMIN,
+      // Signing up is joining: the owner chose their password just now.
+      joinedAt: new Date(),
     });
 
     const created = await this.organizations.createWithOwner(organization, owner);

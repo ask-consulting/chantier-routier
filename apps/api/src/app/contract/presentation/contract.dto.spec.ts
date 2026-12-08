@@ -1,0 +1,73 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { describe, expect, it } from 'vitest';
+import { CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX } from '@chantia/shared';
+import { CreateContractItemDto, GetQuantitiesDto, RecordQuantityDto, TaskContractItemShareDto, UpdateContractItemDto } from './contract.dto';
+
+const errorsOn = (dto: object) => validateSync(dto).map((error) => error.property);
+/** As the global pipe validates: a field the DTO does not declare is refused. */
+const strictErrorsOn = (dto: object) =>
+  validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).map((error) => error.property);
+const done = { doneOn: '2026-12-04', quantity: 230 };
+const item = { number: '3.2.1', label: 'Grave', unit: 'm3', contractQuantity: 1850 };
+
+describe('contract DTOs', () => {
+  it('takes an item without a price, a price and a quantity up to the schedule’s bounds, not beyond', () => {
+    expect(errorsOn(plainToInstance(CreateContractItemDto, item))).toEqual([]);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, unitPrice: CONTRACT_UNIT_PRICE_MAX }))).toEqual([]);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, unitPrice: CONTRACT_UNIT_PRICE_MAX + 1 }))).toEqual([
+      'unitPrice',
+    ]);
+    expect(errorsOn(plainToInstance(UpdateContractItemDto, { unitPrice: CONTRACT_UNIT_PRICE_MAX + 1 }))).toEqual(['unitPrice']);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: CONTRACT_QUANTITY_MAX }))).toEqual([]);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual([
+      'contractQuantity',
+    ]);
+    expect(errorsOn(plainToInstance(UpdateContractItemDto, { contractQuantity: CONTRACT_QUANTITY_MAX + 1 }))).toEqual([
+      'contractQuantity',
+    ]);
+  });
+
+  it('keeps quantities to three decimals and words to their length', () => {
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: 1.2345 }))).toEqual(['contractQuantity']);
+    expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, number: 'x'.repeat(31) }))).toEqual(['number']);
+  });
+
+  it('takes a quantity above zero, to three decimals, with a stretch in whole metres', () => {
+    expect(strictErrorsOn(plainToInstance(RecordQuantityDto, { ...done, pkStartM: 1200, pkEndM: 1650, note: 'x' }))).toEqual([]);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: 0 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: -1 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, quantity: 1.2345 }))).toEqual(['quantity']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, pkStartM: 1.5 }))).toEqual(['pkStartM']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, pkEndM: -1 }))).toEqual(['pkEndM']);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, doneOn: '04/12/2026' }))).toEqual(['doneOn']);
+  });
+
+  it('caps the note, and refuses a field it does not know', () => {
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, note: 'x'.repeat(2000) }))).toEqual([]);
+    expect(errorsOn(plainToInstance(RecordQuantityDto, { ...done, note: 'x'.repeat(2001) }))).toEqual(['note']);
+    expect(strictErrorsOn(plainToInstance(RecordQuantityDto, { ...done, enteredById: 'someone' }))).toEqual(['enteredById']);
+  });
+
+  it('narrows the list by ids only', () => {
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, {}))).toEqual([]);
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, { taskId: 'not-an-id' }))).toEqual(['taskId']);
+    expect(strictErrorsOn(plainToInstance(GetQuantitiesDto, { worksiteId: '5b7e3a0e-6c3f-4c55-9f3f-2a1d1f0a9b11' }))).toEqual([
+      'worksiteId',
+    ]);
+  });
+
+  it('takes a crew’s daily rate above 0, to the thousandth — or none', () => {
+    const share = (dailyRate: unknown) =>
+      errorsOn(plainToInstance(TaskContractItemShareDto, { contractItemId: '5b7e3a0e-6c3f-4c55-9f3f-2a1d1f0a9b11', plannedQuantity: 600, dailyRate }));
+    expect(share(undefined)).toEqual([]);
+    expect(share(null)).toEqual([]);
+    expect(share(250.5)).toEqual([]);
+    expect(share(0.001)).toEqual([]);
+    expect(share(0)).toEqual(['dailyRate']);
+    expect(share(-5)).toEqual(['dailyRate']);
+    expect(share(0.0001)).toEqual(['dailyRate']);
+    expect(share(CONTRACT_QUANTITY_MAX + 1)).toEqual(['dailyRate']);
+    expect(share('250')).toEqual(['dailyRate']);
+  });
+});

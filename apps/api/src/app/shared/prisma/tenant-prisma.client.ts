@@ -25,6 +25,9 @@ export function buildTenantPrismaClient(
  */
 export type TenantPrismaClient = ReturnType<typeof buildTenantPrismaClient>;
 
+/** The client inside an interactive transaction of the tenant client. */
+export type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+
 /**
  * Injection token for the tenant-filtered client.
  *

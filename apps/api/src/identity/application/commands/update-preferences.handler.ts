@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { ResourceNotFoundException } from '@shared/infrastructure/exceptions/not-found.exception';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { User } from '../../domain/entities/user.entity';
 import {
   USER_REPOSITORY_PORT,
@@ -30,6 +30,6 @@ export class UpdatePreferencesHandler implements ICommandHandler<UpdatePreferenc
     if (!user) {
       throw new ResourceNotFoundException('User', command.userId);
     }
-    return this.users.save(user.withLocale(command.locale));
+    return this.users.update(user.id, { locale: command.locale });
   }
 }

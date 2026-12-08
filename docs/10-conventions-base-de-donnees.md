@@ -1,7 +1,7 @@
 # 10 — Conventions de nommage en base
 
 > Inspiré des conventions de `cie-next` (`docs/architecture/database-conventions.md`),
-> adapté à ce projet : deux schémas Postgres, pas de traduction, pas de champs de
+> adapté à ce projet : trois schémas Postgres, pas de traduction, pas de champs de
 > migration legacy, et des identifiants UUID plutôt que CUID.
 >
 > **Règle générale : la base parle `snake_case`, le code parle `camelCase`.** Prisma
@@ -33,6 +33,13 @@ supprime le problème une bonne fois.
 convention de `cie-next`, ce qui évite d'avoir à changer de réflexe en passant d'un
 projet à l'autre. Le modèle Prisma, lui, reste au singulier : il représente *une*
 entité.
+
+**Les indénombrables restent tels quels.** Le pluriel suit la grammaire anglaise,
+pas une règle mécanique : `equipment` n'a pas de pluriel (« *equipments* » est une
+faute), la table s'appelle donc `equipment`, comme la route `/equipment`. Côté code, le
+mot seul ne distingue plus un engin de plusieurs — d'où `GetEquipmentListQuery`,
+`useEquipmentList`. Les tables qui en dérivent et se comptent reprennent le pluriel :
+`equipment_assignments`, `equipment_types`.
 
 ## 2. Contraintes et index
 
@@ -86,6 +93,10 @@ fixe un UUID en dur. Le `@db.Uuid` apporte en plus 16 octets au lieu de 36 carac
 de texte — index plus compacts, comparaisons plus rapides — et une **validation par la
 base** : une chaîne malformée est rejetée, elle ne peut plus s'insérer silencieusement.
 
+Les tables de référence communes suivent la même règle : un UUID comme clé primaire, et un
+`code` unique, lisible et stable. Leurs UUID sont fixes, pour être identiques dans tous les
+environnements, et les clés étrangères pointent vers l'UUID, jamais vers le code.
+
 ## 4. Clés étrangères
 
 `onDelete` est **toujours** explicite. Le défaut silencieux de Prisma est un piège :
@@ -102,11 +113,21 @@ worksite Worksite @relation(fields: [worksiteId], references: [id], onDelete: Ca
 
 ### Aucune clé étrangère ne traverse les contextes
 
-Le schéma a deux espaces Postgres : `identity` (organisations, comptes, sessions) et
-`public` (métier). **Aucune FK ne les relie.** `worksites.organization_id` et
+La base a trois espaces Postgres, un par contexte : `identity` (organisations,
+comptes, sessions), `notification` (templates d'envoi) et `public` (métier).
+**Aucune FK ne les relie.** `worksites.organization_id` et
 `app_users.worker_id` sont des UUID opaques, exactement comme au travers d'un appel
-réseau — c'est ce qui garde le contexte Identity extractible en service autonome.
+réseau — c'est ce qui garde chaque contexte extractible en service autonome
+(`pg_dump -n identity`, `pg_dump -n notification`).
 L'intégrité entre contextes est le travail de l'application.
+
+**À l'intérieur d'un contexte, en revanche, les clés étrangères sont la règle.**
+La contrainte porte sur la frontière, pas sur le nombre de relations : deux
+tables du même schéma se lient normalement — `invitations.invited_by_id` →
+`app_users.id` en est un exemple, ajouté le 2 septembre 2026 après avoir vécu
+comme un identifiant nu. Un champ qu'on finit par joindre à chaque affichage
+mérite sa relation ; la garder implicite ne fait qu'en déplacer le coût dans une
+seconde requête.
 
 ## 5. Colonnes systématiques
 
@@ -129,12 +150,26 @@ L'index n'est pas optionnel : **chaque** requête métier filtre dessus. Et la p
 cette colonne fait basculer la table dans le champ du filtre automatique — voir
 `09-multi-tenant.md`.
 
+## 5 bis. Les montants
+
+**Un montant est un nombre entier de la plus petite unité de la devise**, dans une colonne
+`BigInt` : des millimes pour le dinar, des centimes pour l'euro.
+
+- **Pas `Int`** : il s'arrête à 2 147 483 dinars en millimes, moins que le budget d'une route.
+- **Pas de décimales** : les additions restent exactes, sur le serveur comme sur le mobile.
+- **La devise de l'organisation donne son sens au nombre** : `1000` vaut 1 dinar ou 10 euros. Elle
+  ne doit plus changer dès qu'il y a des données, et aucune route ne le permet.
+- **Conversion à un seul endroit** : `money.ts` dans `@chantia/shared`. L'API échange des entiers,
+  le web convertit à la saisie et à l'affichage (`shared/lib/currency.ts`, `format.ts`).
+- **Ce qui n'est pas un montant reste décimal** : heures, quantités. Le total d'une ligne est
+  arrondi une seule fois, jamais en cours de calcul (`roundMinor`).
+
 ## 6. Ce qu'on ne reprend pas de cie-next
 
 | Convention cie-next | Ici | Pourquoi |
 |---|---|---|
 | `cuid()` | `uuid()` + `@db.Uuid` | Voir §3 |
-| Soft delete `deleted_at` | absent | On utilise `active: boolean` là où le besoin existe (`workers`, `app_users`). Le soft delete généralisé impose de filtrer `deletedAt: null` dans *chaque* requête — un oubli devient une fuite de données supprimées. À réintroduire le jour où un besoin d'audit ou de corbeille apparaît, pas avant. |
+| Soft delete `deleted_at` | **la règle**, depuis le 3 septembre 2026 | Toute entité métier qui peut être référencée ailleurs (des pointages, un budget, un historique) porte un `deletedAt: DateTime?` et n'est **jamais** vraiment supprimée — `DELETE` devient `UPDATE … SET deleted_at = now()`. `workers` l'a le premier : un vrai `DELETE` y cascaderait sur `timesheets` et effacerait, en silence, le coût main-d'œuvre de chantiers déjà clôturés. La discipline que ça impose est réelle — `deletedAt: null` dans *chaque* lecture, un oubli devient une fuite de données supprimées — mais elle coûte moins cher qu'un historique de coût qui change de valeur sans qu'on sache pourquoi. `active: boolean` reste à côté là où il existe déjà (`workers`, `app_users`) : c'est un état **volontaire et réversible** (en congé, compte désactivé), pas la même chose qu'une suppression. |
 | Tables de traduction | absent | Produit monolingue (français). Pas de table de traduction, pas de JSONB. |
 | `legacy_id`, `source_checksum` | absent | Pas de base historique à migrer. |
 
@@ -146,7 +181,7 @@ model BudgetLine {
   organizationId String   @map("organization_id") @db.Uuid
   worksiteId     String   @map("worksite_id") @db.Uuid
   label          String
-  plannedAmount  Decimal  @map("planned_amount") @db.Decimal(14, 2)
+  plannedAmount  BigInt   @map("planned_amount")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
