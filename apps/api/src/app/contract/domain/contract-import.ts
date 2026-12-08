@@ -209,6 +209,14 @@ const CHAPTER_HEADERS = new Set(['chapitre', 'chap', 'section', 'الباب', '�
 
 /** A chapter's number, as long as the table keeps one. */
 const SECTION_NUMBER_MAX = 30;
+/** As `contract_sections` holds it (`ck_contract_sections_label`), in characters. */
+export const SECTION_LABEL_MAX = 500;
+
+/** A chapter's label as it is kept: past `SECTION_LABEL_MAX`, cut and ended « … » — never a file refused for a long title. */
+export function sectionLabelOf(label: string): string {
+  const chars = [...label.trim()];
+  return chars.length <= SECTION_LABEL_MAX ? chars.join('') : `${chars.slice(0, SECTION_LABEL_MAX - 1).join('').trimEnd()}…`;
+}
 
 /** A heading's label with its number ahead: « A – Chaussées », « II. Trottoirs », « 3) Divers ». */
 const NUMBERED_HEADING = /^([A-Z]{1,3}|[IVXLC]{1,6}|\d{1,3}(?:\.\d{1,3})*)\s*[-–—.:)]\s*(\S.*)$/u;
@@ -276,7 +284,8 @@ class SectionsSeen {
     if (key !== null && !this.used.has(key)) {
       const heading = this.headings.get(key) ?? (written ? undefined : this.current!);
       const number = heading ? heading.number : key.length <= SECTION_NUMBER_MAX ? key : null;
-      const label = (number !== null ? this.labels.get(number) : undefined) ?? heading?.label ?? key;
+      // Whichever names it — a heading, the « Chapitres » sheet, a « Chapitre » cell — cut where the table stops.
+      const label = sectionLabelOf((number !== null ? this.labels.get(number) : undefined) ?? heading?.label ?? key);
       this.used.set(key, { key, number, label, row: heading?.row ?? null });
     }
     return key;

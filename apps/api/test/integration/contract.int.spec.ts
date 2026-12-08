@@ -14,6 +14,7 @@ import {
 } from '../../src/app/contract/domain/contract.exceptions';
 import { shareWithoutPrices } from '../../src/app/contract/application/contract.handlers';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
+import { planContractImport, SECTION_LABEL_MAX } from '../../src/app/contract/domain/contract-import';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from '../../src/app/contract/presentation/contract-import.controller';
@@ -146,6 +147,26 @@ describe('the contract schedule, on a real database', () => {
     ]);
     // Without budget:read, the prices go and the chapter stays.
     expect(shareWithoutPrices(shares[0]!)).toMatchObject({ section: { id: roads.id } });
+  });
+
+  it('imports a chapter whose title is longer than the table holds: cut, and written — never a failed import', async () => {
+    const mine = await aSchedule();
+    const title = `A - ${'Construction des chaussées '.repeat(30)}`;
+    const plan = planContractImport(
+      [['N°', 'Désignation', 'U', 'Quantité'], [null, title], ['20.1', 'Grave', 'm3', 10]].map((cells, index) => ({
+        row: index + 1,
+        cells: cells.map((value) => (value === null ? undefined : { text: String(value), kind: typeof value === 'number' ? ('number' as const) : ('text' as const) })),
+      })),
+      new Set(),
+      false,
+    );
+    expect(plan.problems).toEqual([]);
+    expect(await mine.as(() => repository.createItems(mine.organizationId, mine.worksite.id, plan.lines, plan.sections!))).toEqual({ created: 1, sections: 1 });
+    const [written] = await mine.as(() => repository.listSections(mine.worksite.id));
+    // Cut at a space, the space goes: at most what the table holds.
+    expect([...written!.label].length).toBeLessThanOrEqual(SECTION_LABEL_MAX);
+    expect([...written!.label].length).toBeGreaterThan(SECTION_LABEL_MAX - 30);
+    expect(written!.label.endsWith('…')).toBe(true);
   });
 
   it('imports under chapters: created after the worksite’s own, then reused — never one of another worksite or company (docs/28)', async () => {

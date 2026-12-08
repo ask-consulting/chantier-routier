@@ -5,6 +5,7 @@ import {
   chapterLabelsOf,
   isChaptersSheet,
   isQuantityHeader,
+  SECTION_LABEL_MAX,
   planContractImport,
   planWorkbookImport,
   sheetsWanted,
@@ -334,6 +335,34 @@ describe('planContractImport — chapters from heading rows and a « Chapitre »
     expect(chapterLabelsOf(rows(['الرقم', 'العنوان'], ['أ', 'الطرقات']))).toEqual(new Map([['أ', 'الطرقات']]));
     expect(chapterLabelsOf(rows(['A', 'Chaussées']))).toEqual(new Map());
     expect(['Chapitres', ' chapitre ', 'الأبواب', 'Bordereau'].map(isChaptersSheet)).toEqual([true, true, true, false]);
+  });
+
+  it('keeps a chapter’s label to what the table holds, whichever names it: cut and ended « … » past it, never refused', () => {
+    const at = 'é'.repeat(SECTION_LABEL_MAX);
+    const past = `${'é'.repeat(SECTION_LABEL_MAX - 1)}xy`;
+    const cut = `${'é'.repeat(SECTION_LABEL_MAX - 1)}…`;
+    const labelsOf = (plan: { sections?: { label: string }[] }) => plan.sections?.map(({ label }) => label);
+    // A heading row.
+    const headed = (label: string) => planContractImport(rows(H, [null, label], ['1.1', 'Grave', 'm3', 10]), new Set(), false);
+    expect(labelsOf(headed(at))).toEqual([at]);
+    expect(labelsOf(headed(past))).toEqual([cut]);
+    expect(headed(past).problems).toEqual([]);
+    // A « Chapitre » cell, too long for a number: it is the label.
+    const celled = (cell: string) => planContractImport(rows([...H, 'Chapitre'], ['1.1', 'Grave', 'm3', 10, cell]), new Set(), false);
+    expect(labelsOf(celled(at))).toEqual([at]);
+    expect(labelsOf(celled(past))).toEqual([cut]);
+    // The « Chapitres » sheet.
+    const sheet = (index: number, name: string, values: ImportRow[]): ImportSheet => ({ index, name, rows: values, problem: null });
+    const named = (label: string) =>
+      planWorkbookImport(
+        [sheet(0, 'Bordereau', rows([...H, 'Chapitre'], ['1.1', 'Grave', 'm3', 10, 'A'])), sheet(1, 'Chapitres', rows(['Numéro', 'Intitulé'], ['A', label]))],
+        {},
+        new Set(),
+        false,
+      );
+    expect(labelsOf(named(at))).toEqual([at]);
+    expect(labelsOf(named(past))).toEqual([cut]);
+    expect([...cut]).toHaveLength(SECTION_LABEL_MAX);
   });
 
   it('keeps a chapter number to what the table holds: a longer one is part of the label', () => {
