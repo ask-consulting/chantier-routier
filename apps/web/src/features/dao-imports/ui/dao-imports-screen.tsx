@@ -3,15 +3,14 @@
 import { useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, Permission, type DaoImportStatus, type IDaoImport, type IDaoImportFile } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, Permission, type DaoImportStatus, type IDaoImport, type IDaoImportFile, type IDaoImportSummary } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, Skeleton, Table, TD, TH, THead, TRow, type Tone } from '@/shared/ui';
-import { type DaoImportSummary } from '../api/dao-imports.api';
 import { useDaoImport, useDaoImports, useReadDaoImportAgain, useUploadDaoImport } from '../api/dao-imports.queries';
-import { checkDaoFiles, DAO_NO_FILE } from '../model/dao-files';
+import { checkDaoFiles } from '../model/dao-files';
 
 /** A draft's id, as the API writes it: anything else in the address opens the list. */
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +19,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STORAGE_FULL = 'form.errors.storageQuotaExceeded';
 
 /** The words of a refusal the screen knows; any other said generically. */
-const REFUSALS = new Set<string>([DAO_NO_FILE, ...Object.values(DAO_IMPORT_ERRORS)]);
+const REFUSALS = new Set<string>(Object.values(DAO_IMPORT_ERRORS));
 const FAILURES = new Set<string>(Object.values(DAO_IMPORT_FAILURES));
 
 const TONE: Record<DaoImportStatus, Tone> = { reading: 'info', ready: 'success', failed: 'danger' };
@@ -78,7 +77,7 @@ function Drafts({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-function DraftTable({ drafts, onOpen }: { drafts: readonly DaoImportSummary[]; onOpen: (id: string) => void }) {
+function DraftTable({ drafts, onOpen }: { drafts: readonly IDaoImportSummary[]; onOpen: (id: string) => void }) {
   const t = useTranslations('daoImports');
   const locale = useLocale() as Locale;
   return (

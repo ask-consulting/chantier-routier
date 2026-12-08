@@ -2,12 +2,11 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { focusManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, type IDaoImport } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import type { DaoImportSummary } from '../api/dao-imports.api';
 import { DAO_READING_POLL_MS, pollWhileReading } from '../api/dao-imports.queries';
-import { checkDaoFiles, DAO_NO_FILE } from '../model/dao-files';
+import { checkDaoFiles } from '../model/dao-files';
 
 /**
  * « Lire un DAO » (docs/28, screen 0; docs/29).
@@ -44,7 +43,7 @@ const draft = (over: Partial<IDaoImport> = {}): IDaoImport => ({
   validatedAt: null,
   ...over,
 });
-const summary = (over: Partial<DaoImportSummary> = {}): DaoImportSummary => {
+const summary = (over: Partial<IDaoImportSummary> = {}): IDaoImportSummary => {
   const { proposal: _proposal, ...rest } = draft();
   return { ...rest, itemCount: null, ...over };
 };
@@ -75,8 +74,8 @@ const gets = () => api.history.get.filter((call) => call.url === `/dao-imports/$
 
 describe('the files checked before they are sent', () => {
   it('asks for a PDF, of the two kinds only, five PDFs and one Excel at most, within their bytes', () => {
-    expect(checkDaoFiles([])).toEqual({ refused: DAO_NO_FILE });
-    expect(checkDaoFiles([sized('bpu.xlsx', 1)])).toEqual({ refused: DAO_NO_FILE });
+    expect(checkDaoFiles([])).toEqual({ refused: DAO_IMPORT_ERRORS.noFile });
+    expect(checkDaoFiles([sized('bpu.xlsx', 1)])).toEqual({ refused: DAO_IMPORT_ERRORS.noFile });
     expect(checkDaoFiles([sized('dao.pdf', 1), sized('plan.dwg', 1)])).toEqual({ refused: DAO_IMPORT_ERRORS.fileType });
     expect(checkDaoFiles(Array.from({ length: 6 }, (_, index) => sized(`${index}.pdf`, 1)))).toEqual({ refused: DAO_IMPORT_ERRORS.tooManyFiles });
     expect(checkDaoFiles([sized('dao.pdf', 1), sized('a.xlsx', 1), sized('b.xlsx', 1)])).toEqual({ refused: DAO_IMPORT_ERRORS.tooManyFiles });

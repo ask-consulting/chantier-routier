@@ -168,13 +168,18 @@ describe('WorksiteListPage', () => {
     expect(screen.getByText('2')).toBeTruthy();
   });
 
-  it('offers to read a tender only to whoever may make a worksite and its schedule', async () => {
-    renderWithProviders(<WorksiteListPage />);
+  it('offers to read a tender only to whoever may make a worksite and its schedule — and only once it is served', async () => {
+    renderWithProviders(<WorksiteListPage fromTender />);
     expect((await screen.findByRole('link', { name: 'Depuis un DAO' })).getAttribute('href')).toBe('/dao-imports');
     cleanup();
 
-    granted = new Set([Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE]);
     renderWithProviders(<WorksiteListPage />);
+    await screen.findAllByText('Réfection RN7');
+    expect(screen.queryByRole('link', { name: 'Depuis un DAO' })).toBeNull();
+    cleanup();
+
+    granted = new Set([Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE]);
+    renderWithProviders(<WorksiteListPage fromTender />);
     await screen.findAllByText('Réfection RN7');
     expect(screen.queryByRole('link', { name: 'Depuis un DAO' })).toBeNull();
   });

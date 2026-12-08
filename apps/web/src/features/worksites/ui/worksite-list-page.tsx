@@ -20,13 +20,20 @@ import { WorksiteList } from './worksite-table';
  * The route file in `app/` only mounts it — and hands in the client picker,
  * which belongs to another feature.
  */
-export function WorksiteListPage({ ClientPicker }: { ClientPicker?: ClientPicker } = {}) {
+export function WorksiteListPage({
+  ClientPicker,
+  fromTender = false,
+}: {
+  ClientPicker?: ClientPicker;
+  /** « Depuis un DAO » offered: the route says when the tender's reading is served (docs/29). */
+  fromTender?: boolean;
+} = {}) {
   const t = useTranslations('worksites');
   const tStatus = useTranslations('worksiteStatus');
   const filters = useWorksiteFilters();
   const canCreate = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
   // A tender read into a draft makes a worksite and its schedule (docs/29): both rights, on every worksite.
-  const canReadTender = usePermissionEverywhere(Permission.CONTRACT_MANAGE) && canCreate;
+  const canReadTender = usePermissionEverywhere(Permission.CONTRACT_MANAGE) && canCreate && fromTender;
   // One slot for the target, not two booleans, so the drawer can never be
   // asked to both create and edit at once.
   const [editing, setEditing] = useState<IWorksite | null>(null);
