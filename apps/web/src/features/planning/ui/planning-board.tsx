@@ -147,6 +147,8 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
               aria-label={t('board.resize')}
               aria-valuemin={TREE_MIN}
               aria-valuenow={tree.width}
+              // Half of the board, never under the least: what the keys and the pointer stop at.
+              aria-valuemax={clampTree(Number.MAX_SAFE_INTEGER, available())}
               tabIndex={0}
               className="w-1.5 shrink-0 cursor-col-resize touch-none bg-border hover:bg-primary focus-visible:bg-primary focus-visible:outline-none"
               onKeyDown={onKey}
@@ -155,7 +157,14 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
                 event.currentTarget.setPointerCapture?.(event.pointerId);
               }}
               onPointerMove={onMove}
+              // A drag ends however it ends: released, cancelled by the system, or its capture lost.
               onPointerUp={() => {
+                dragging.current = false;
+              }}
+              onPointerCancel={() => {
+                dragging.current = false;
+              }}
+              onLostPointerCapture={() => {
                 dragging.current = false;
               }}
             />
@@ -178,6 +187,9 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
                 <div key={task.id} className={cn(ROW, 'relative')}>
                   {bar && (
                     <span
+                      // Read out even with the tree hidden: the bar says its line and its dates.
+                      role="img"
+                      aria-label={`${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`}
                       title={`${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`}
                       className={cn('absolute rounded', parent ? 'inset-y-3 bg-fg-subtle' : cn('inset-y-2', task.isControl ? 'bg-signal' : 'bg-primary'))}
                       style={{ left: bar.left, width: Math.max(bar.width, 3) }}

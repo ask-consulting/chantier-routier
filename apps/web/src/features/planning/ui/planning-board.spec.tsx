@@ -87,6 +87,24 @@ describe('the planning board (behind PLANNING_V2_READY)', () => {
     // Released: moving no longer resizes.
     fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 200 });
     expect(treeWidth()).toBe(350);
+    // The bound is said: half of the board.
+    expect(separator().getAttribute('aria-valuemax')).toBe('600');
+  });
+
+  it('ends a drag the system cancels, or whose capture is lost — moving no longer resizes', () => {
+    open();
+    for (const end of [fireEvent.pointerCancel, fireEvent.lostPointerCapture]) {
+      fireEvent.pointerDown(separator(), { pointerId: 1, clientX: 600 });
+      fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 300 });
+      end(separator(), { pointerId: 1 });
+      fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 450 });
+      expect(treeWidth()).toBe(300);
+    }
+  });
+
+  it('names each bar with its line and dates, read out even with the tree hidden', () => {
+    open();
+    expect(screen.getByRole('img', { name: /^Chaussée ·/ })).toBeTruthy();
   });
 
   it('zooms by day, week or month: a day 32, 12 or 4 pixels wide', () => {
