@@ -39,10 +39,24 @@ export async function readItems(accountId: string, taskId: string): Promise<{ va
   return stored && Array.isArray(stored.value) && stored.value.every(isKeptItem) ? { value: stored.value, savedAt: stored.savedAt } : null;
 }
 
-const ITEM_FIELDS = 'contractItemId,dailyRate,done,id,label,number,plannedPkEndM,plannedPkStartM,plannedQuantity,taskId,unit';
+const ITEM_FIELDS = 'contractItemId,dailyRate,done,id,label,number,plannedPkEndM,plannedPkStartM,plannedQuantity,section,taskId,unit';
+/** Kept before the chapters (docs/28): still read, so an update does not lose the items kept for offline. */
+const ITEM_FIELDS_BEFORE = ITEM_FIELDS.replace('section,', '');
+const SECTION_FIELDS = 'id,label,number,position';
 const string = (value: unknown) => typeof value === 'string';
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
 const numberOrNull = (value: unknown) => value === null || number(value);
+
+const isKeptSection = (value: unknown) => {
+  if (value === null) {
+    return true;
+  }
+  if (typeof value !== 'object' || value === undefined) {
+    return false;
+  }
+  const section = value as Record<string, unknown>;
+  return Object.keys(section).sort().join(',') === SECTION_FIELDS && string(section.id) && (section.number === null || string(section.number)) && string(section.label) && number(section.position);
+};
 
 /** A kept item as this app writes it — and nothing of a price, should one ever have slipped in. */
 export function isKeptItem(value: unknown): value is TaskItem {
@@ -51,7 +65,7 @@ export function isKeptItem(value: unknown): value is TaskItem {
   }
   const item = value as Record<string, unknown>;
   return (
-    Object.keys(item).sort().join(',') === ITEM_FIELDS &&
+    (Object.keys(item).sort().join(',') === ITEM_FIELDS ? isKeptSection(item.section) : Object.keys(item).sort().join(',') === ITEM_FIELDS_BEFORE) &&
     string(item.id) &&
     string(item.taskId) &&
     string(item.contractItemId) &&

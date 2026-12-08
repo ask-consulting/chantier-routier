@@ -388,6 +388,7 @@ export const ar = {
     loading: 'قاعدين نقراو في الفصول…',
     failed: 'ما نجّمناش نقراو فصول المهمة هذي.',
     noItem: 'المهمة هذي ما فيها حتى فصل من البوردرو.',
+    noChapter: 'بلا باب',
     item: 'الفصل',
     planned: 'المبرمج {planned} · اللي تعمل {done} · اللي قعد {left}',
     plannedStretch: 'المبرمج من PK {start} لين PK {end}',
