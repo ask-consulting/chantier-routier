@@ -127,6 +127,13 @@ describe('« Lire un DAO » — the upload and the list', () => {
     choose([sized('dao.pdf', 10)]);
     fireEvent.click(screen.getByRole('button', { name: 'Lancer la lecture' }));
     expect(await screen.findByText('L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.')).toBeTruthy();
+
+    // Another upload of the company under way: 429, said whatever its code, and nothing opened.
+    api.onPost('/dao-imports').reply(429, { message: 'x', errors: [{ field: 'files', code: 'daoImport.errors.anything', message: 'x' }] });
+    choose([sized('dao.pdf', 10)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Lancer la lecture' }));
+    expect(await screen.findByText('Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.')).toBeTruthy();
+    expect(state.push).not.toHaveBeenCalled();
   });
 
   it('lists the drafts, a file’s name as text only — and offers no upload to whoever may not make a worksite', async () => {

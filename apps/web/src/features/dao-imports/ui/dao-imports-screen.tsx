@@ -18,6 +18,9 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The company's space full: the files' own refusal, a 409 on `file` (as for any file sent). */
 const STORAGE_FULL = 'form.errors.storageQuotaExceeded';
 
+/** Another upload of the company under way: 429, whatever its code (docs/29). Said as a key of its own. */
+const BUSY = 'busy';
+
 /** The words of a refusal the screen knows; any other said generically. */
 const REFUSALS = new Set<string>(Object.values(DAO_IMPORT_ERRORS));
 const FAILURES = new Set<string>(Object.values(DAO_IMPORT_FAILURES));
@@ -139,7 +142,8 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
   const [progress, setProgress] = useState(0);
   const upload = useUploadDaoImport(setProgress);
   const codes = upload.error instanceof ApiError ? (upload.error.fields ?? []).map((field) => field.code) : [];
-  const apiRefusal = codes.includes(STORAGE_FULL) ? STORAGE_FULL : codes.find((code) => REFUSALS.has(code));
+  const busy = upload.error instanceof ApiError && upload.error.status === 429;
+  const apiRefusal = busy ? BUSY : codes.includes(STORAGE_FULL) ? STORAGE_FULL : codes.find((code) => REFUSALS.has(code));
   const refusal = refused ?? (upload.isError ? (apiRefusal ?? 'other') : null);
 
   const choose = (chosen: File[]) => {
@@ -194,7 +198,7 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
         )}
         {refusal && (
           <Alert tone="danger">
-            {refusal === STORAGE_FULL ? t('errors.storageFull') : REFUSALS.has(refusal) ? t(`errors.${refusal.split('.').pop()}`) : t('errors.other')}
+            {refusal === BUSY ? t('errors.busy') : refusal === STORAGE_FULL ? t('errors.storageFull') : REFUSALS.has(refusal) ? t(`errors.${refusal.split('.').pop()}`) : t('errors.other')}
           </Alert>
         )}
         {upload.isPending && (

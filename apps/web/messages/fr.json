@@ -2432,6 +2432,7 @@
       "tooLarge": "Un PDF de 22 Mo au plus, un Excel de 2 Mo, 60 Mo en tout : déposez les pièces une à une.",
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
       "storageFull": "L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.",
+      "busy": "Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.",
       "other": "L’envoi n’a pas abouti. Réessayez."
     },
     "status": {
