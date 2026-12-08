@@ -64,6 +64,10 @@ export interface ICreateContractItem {
 export type IUpdateContractItem = Partial<ICreateContractItem>;
 
 /** The share of an item given to one task of the planning. */
+/**
+ * The items a task covers, its shares — `GET /worksite-tasks/:id/contract-items`,
+ * in the schedule's order (the items' position).
+ */
 export interface ITaskContractItem {
   id: string;
   taskId: string;
@@ -82,6 +86,25 @@ export interface ITaskContractItem {
   /** Money, behind `budget:read` like the item's. */
   unitPrice?: number;
   plannedValue?: number;
+  /**
+   * The item's chapter (docs/28), as `GET …/contract-sections` gives it —
+   * here so that a task's items group by chapter without a second call; no
+   * price in it, whatever `budget:read`. `id` is the key to
+   * group by (two chapters without a number may bear one label); `position`
+   * orders the groups as the schedule does. Null when the item has none.
+   * Always sent; optional in the type for the fixtures written before it,
+   * provisional like `IContractItem.sectionId`.
+   */
+  section?: IContractItemSection | null;
+}
+
+/** A chapter as a task's share names it. */
+export interface IContractItemSection {
+  id: string;
+  /** Null for a chapter without one: shown without a number. */
+  number: string | null;
+  label: string;
+  position: number;
 }
 
 export interface ITaskContractItemShare {

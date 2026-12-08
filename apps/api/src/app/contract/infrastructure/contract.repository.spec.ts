@@ -411,7 +411,13 @@ describe('ContractRepository', () => {
         contractItemId: 'ci-1',
         plannedQuantity: decimal(0.5),
         dailyRate: decimal(250.5),
-        contractItem: { number: '3.2.1', label: 'Grave', unit: 'm3', unitPrice: 1001n },
+        contractItem: {
+          number: '3.2.1',
+          label: 'Grave',
+          unit: 'm3',
+          unitPrice: 1001n,
+          section: { id: 'sec-a', number: 'A', label: 'Chaussées', position: 1 },
+        },
       },
       {
         id: 's-2',
@@ -419,12 +425,19 @@ describe('ContractRepository', () => {
         contractItemId: 'ci-2',
         plannedQuantity: decimal(1),
         dailyRate: null,
-        contractItem: { number: '3.2.2', label: 'Imprégnation', unit: 'm2', unitPrice: 1n },
+        contractItem: { number: '3.2.2', label: 'Imprégnation', unit: 'm2', unitPrice: 1n, section: null },
       },
     ]);
     const [share, unrated] = await repository.taskShares('t-1');
     expect(share).toMatchObject({ number: '3.2.1', plannedQuantity: 0.5, dailyRate: 250.5, unitPrice: 1001, plannedValue: 501 });
     expect(unrated?.dailyRate).toBeNull();
+    expect(share?.section).toEqual({ id: 'sec-a', number: 'A', label: 'Chaussées', position: 1 });
+    expect(unrated?.section).toBeNull();
+    // The chapter through the item, in the schedule's order, the share's id last.
+    expect(prisma.taskContractItem.findMany.mock.lastCall?.[0]).toMatchObject({
+      include: { contractItem: { select: { section: { select: { id: true, number: true, label: true, position: true } } } } },
+      orderBy: [{ contractItem: { position: 'asc' } }, { id: 'asc' }],
+    });
   });
 
   it('imports the lines after the last item, and turns a number taken meanwhile into that line’s problem', async () => {
