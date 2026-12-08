@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IWorksitePlan, IWorksiteTask, Permission } from '@chantia/shared';
+import { IPlanProposal, IWorksitePlan, IWorksiteTask, Permission } from '@chantia/shared';
+import { GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   AddWorksiteTaskCommand,
@@ -38,6 +39,19 @@ export class WorksitePlanController {
     return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(
       new GetWorksitePlanQuery(worksiteId),
     );
+  }
+
+  @Get('proposal')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'The planning proposed from the schedule of prices, nothing written (docs/28)',
+    description:
+      'A phase per family the items’ words say, « Travaux » last; each item with a quantity a task ' +
+      'of it, in the schedule’s order. Sent back whole, with its `contractVersion`, to create it.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
+  async proposal(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IPlanProposal> {
+    return this.queryBus.execute<GetPlanProposalQuery, IPlanProposal>(new GetPlanProposalQuery(worksiteId));
   }
 
   @Post()

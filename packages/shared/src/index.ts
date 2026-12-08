@@ -61,6 +61,7 @@ export * from './interfaces/access.interface';
 export * from './interfaces/file.interface';
 export * from './interfaces/plan.interface';
 export * from './interfaces/worksite-plan.interface';
+export * from './interfaces/plan-proposal.interface';
 export * from './interfaces/material.interface';
 export * from './interfaces/material-consumption.interface';
 export * from './interfaces/attendance.interface';
