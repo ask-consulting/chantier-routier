@@ -195,7 +195,6 @@ describe('« Lire un DAO » — one draft', () => {
   it('says each failure by its key, never by a word from elsewhere', async () => {
     const said: Record<string, string> = {
       [DAO_IMPORT_FAILURES.tooManyPages]: 'Un PDF a plus de 600 pages : déposez les pièces une à une.',
-      [DAO_IMPORT_FAILURES.aiDisabled]: 'L’assistant n’est pas activé pour l’entreprise : seul l’Excel peut être lu. Il s’active dans Paramètres › Entreprise.',
       [DAO_IMPORT_FAILURES.costCap]: 'La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.',
       'overloaded_error: upstream said no': 'La lecture n’a pas abouti.',
     };
@@ -207,6 +206,14 @@ describe('« Lire un DAO » — one draft', () => {
       cleanup();
       api.reset();
     }
+  });
+
+  it('says a PDF cannot be read without the assistant — the Excel only — and to send the tender again with it', async () => {
+    api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled }));
+    renderWithProviders(<DaoImportsScreen />);
+    expect(await screen.findByText('Les PDF ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.')).toBeTruthy();
+    // Nowhere to turn it on from here: the screen never sends to the settings.
+    expect(document.body.textContent).not.toContain('Paramètres');
   });
 
   it('reads a failed draft again — and says one no longer failed', async () => {

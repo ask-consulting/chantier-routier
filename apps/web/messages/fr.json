@@ -2448,7 +2448,7 @@
       "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
       "unreadableXlsx": "L’Excel n’a pas pu être lu.",
       "costCap": "La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.",
-      "aiDisabled": "L’assistant n’est pas activé pour l’entreprise : seul l’Excel peut être lu. Il s’active dans Paramètres › Entreprise.",
+      "aiDisabled": "Les PDF ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.",
       "providerError": "La lecture n’a pas abouti. Relisez dans quelques minutes.",
       "invalidAnswer": "La lecture n’a rien donné d’utilisable. Relisez, ou déposez les pièces une à une.",
       "other": "La lecture n’a pas abouti."
