@@ -28,6 +28,7 @@ const item: IContractItem = {
   unit: 'm3',
   contractQuantity: 100,
   origin: ContractItemOrigin.CONTRACT,
+  sectionId: null,
   position: 1,
   allocated: 0,
   overAllocated: false,
@@ -36,14 +37,22 @@ const item: IContractItem = {
 
 const PREVIEW = '/worksites/ws-1/contract-items/import/preview';
 const IMPORT = '/worksites/ws-1/contract-items/import';
+/** The import of `twoLines`: the sheet and the column it previewed, sent back. */
+const IMPORT_PREVIEWED = `${IMPORT}?sheet=0&quantityColumn=4`;
 const twoLines: IContractImportPreview = {
   lines: [
-    { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42_500 },
-    { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95_000 },
+    { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42_500, sectionKey: null },
+    { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95_000, sectionKey: null },
   ],
   problems: [],
   pricesIgnored: false,
   cleanedCells: 0,
+  // One sheet, one quantity column: nothing to choose.
+  sheets: [{ index: 0, name: 'BPU', itemRows: 2 }],
+  sheet: 0,
+  quantityColumns: [{ index: 4, header: 'Quantité' }],
+  quantityColumn: 4,
+  sections: [],
 };
 
 let mock: MockAdapter;
@@ -83,7 +92,7 @@ const fieldError = (status: number, field: string, code: string): [number, objec
 describe('ContractImportDialog', () => {
   it('previews the file, then adds its items on confirmation — the file sent both times', async () => {
     mock.onPost(PREVIEW).reply(200, twoLines);
-    mock.onPost(IMPORT).reply(201, { created: 2 });
+    mock.onPost(IMPORT_PREVIEWED).reply(201, { created: 2, sections: 0 });
     const dialog = await openAndChoose();
 
     expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
@@ -94,7 +103,7 @@ describe('ContractImportDialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
     expect(await screen.findByText('2 articles importés.')).toBeTruthy();
-    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT]);
+    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT_PREVIEWED]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
@@ -139,7 +148,7 @@ describe('ContractImportDialog', () => {
 
   it('shows the lines refused at confirmation — a number taken meanwhile — and imports nothing', async () => {
     mock.onPost(PREVIEW).reply(200, twoLines);
-    mock.onPost(IMPORT).reply(...fieldError(400, '4.number', 'contractImport.errors.numberTaken'));
+    mock.onPost(IMPORT_PREVIEWED).reply(...fieldError(400, '4.number', 'contractImport.errors.numberTaken'));
     const dialog = await openAndChoose();
 
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Importer 2 articles' }));
