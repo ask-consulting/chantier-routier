@@ -8,7 +8,8 @@ import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { RightsPending } from '@/features/session/rights-pending';
+import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -79,12 +80,16 @@ function WorksiteChoice({ worksite, on, onPress }: { worksite: IMyWorksite; on: 
 
 function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
   const { t, locale } = useI18n();
+  const access = useAccessKnown();
   const receives = usePermission(Permission.DELIVERY_RECORD, worksiteId);
   const reads = usePermission(Permission.PURCHASE_READ, worksiteId);
   const orders = useReceivableOrders(accountId, worksiteId, receives && reads);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [round, setRound] = useState(0);
 
+  if (access.state !== 'known') {
+    return <RightsPending access={access} loading="deliveries.loading" failed="deliveries.failed" />;
+  }
   if (!receives || !reads) {
     return <AppText variant="muted">{t('deliveries.notAllowed')}</AppText>;
   }
