@@ -69,8 +69,8 @@ export const fr = {
     detail: {
       expense: '{type}, {day}',
       expenseLabelled: '{type} « {label} », {day}',
-      quantity: '{task} : {quantity} {unit}, {day}',
-      consumption: '{material}, {quantity} {unit}, {task}, {day}',
+      quantity: '{task} : {amount}, {day}',
+      consumption: '{material}, {amount}, {task}, {day}',
       reception: { one: 'Commande {order}, {supplier} : {count} ligne', other: 'Commande {order}, {supplier} : {count} lignes' },
       note: { one: '{kind}, {day} — {count} photo', other: '{kind}, {day} — {count} photos' },
       noteBare: '{kind}, {day}',
@@ -295,6 +295,7 @@ export const fr = {
     stopCorrecting: 'Abandonner la correction',
     recordCorrection: 'Enregistrer la correction',
     waiting: { one: '{count} consommation pas encore envoyée', other: '{count} consommations pas encore envoyées' },
+    refusedCount: { one: '{count} consommation refusée', other: '{count} consommations refusées' },
     notYetSent: 'Pas encore envoyée : elle partira dès que possible.',
     discard: 'Retirer du téléphone',
     dropped: {
@@ -313,7 +314,10 @@ export const fr = {
       invalid: 'Cette saisie a été refusée.',
     },
   },
-  units: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'l', bag: 'sacs', piece: 'pièces' },
+  // The web's words (apps/web/messages, materials.units): one reference for both.
+  units: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: 'sac', piece: 'u' },
+  // After a number (materials.unitsCounted): the unit agrees with it — « 6 sacs ». `units` is the name alone.
+  unitsCounted: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: { one: 'sac', other: 'sacs' }, piece: 'u' },
   quantities: {
     enter: 'Saisir une quantité',
     notAllowed: 'Vous ne saisissez pas les quantités de ce chantier.',
@@ -329,7 +333,7 @@ export const fr = {
     failed: 'Les articles de cette tâche n’ont pas pu être lus.',
     noItem: 'Cette tâche ne porte aucun article du bordereau.',
     item: 'Article',
-    planned: 'Prévu {planned} {unit} · fait {done} {unit} · reste {left} {unit}',
+    planned: 'Prévu {planned} · fait {done} · reste {left}',
     plannedStretch: 'Prévu du PK {start} au PK {end}',
     today: 'Aujourd’hui',
     yesterday: 'Hier',
@@ -639,8 +643,8 @@ export const fr = {
         wholeWorksite: 'Le chantier',
         someTask: 'Une tâche',
         materials: 'Matériaux reçus',
-        received: 'Reçu : {quantity} {unit}',
-        needed: 'Besoin des tâches : {quantity} {unit}',
+        received: 'Reçu : {amount}',
+        needed: 'Besoin des tâches : {amount}',
         noNeed: 'Aucune tâche n’en a besoin.',
         notComparable: 'Unités différentes : pas comparé.',
         overconsumed: 'Plus reçu que nécessaire',
@@ -748,7 +752,7 @@ export const fr = {
     unloaded: 'Ce qui est descendu du camion',
     emptyLine: 'Une ligne laissée vide n’est pas arrivée.',
     allTheRest: 'Tout le reste est arrivé',
-    orderedSoFar: 'Commandé {ordered} {unit} · déjà reçu {delivered} {unit}',
+    orderedSoFar: 'Commandé {ordered} · déjà reçu {delivered}',
     over: 'Plus que commandé',
     quantityOf: 'Quantité reçue : {name}',
     noteNumber: 'N° du bon de livraison',
@@ -797,7 +801,6 @@ export const fr = {
     noteFailed: 'Le bon n’a pas pu être lu.',
     noteGone: 'Photo du bon introuvable.',
     noteLoading: 'Lecture du bon…',
-    unit: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'l', bag: 'sac', piece: 'pce' },
   },
   member: {
     offline: 'La fiche se lit en ligne. Elle s’affichera au retour du réseau.',

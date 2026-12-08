@@ -33,6 +33,13 @@ export function formatQuantity(value: number): string {
   return String(Math.round(value * 1000) / 1000).replace('.', ',');
 }
 
+/**
+ * A quantity with its material's unit, agreed with the number (« 6 sacs »,
+ * « 2 كياس »): one left-to-right piece, so an Arabic sentence never turns it round.
+ */
+export const amountOf = (quantity: number, unit: string, t: (key: string, values?: Record<string, string | number>) => string) =>
+  `\u2066${formatQuantity(quantity)} ${t(`unitsCounted.${unit}`, { count: quantity })}\u2069`;
+
 /** The organization's own name for its material, else the catalog's in the language, else in French. */
 export function lineName(line: Pick<ReceivableLine, 'label' | 'labels'>, locale: Locale): string {
   return line.label ?? line.labels[locale] ?? line.labels.fr ?? Object.values(line.labels)[0] ?? '';

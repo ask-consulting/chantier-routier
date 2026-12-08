@@ -231,6 +231,9 @@ async function receiveOffline(photo = true) {
 const GRAVEL_FIELD = 'Quantité reçue : Grave concassée 0/31,5';
 const posts = (url: string) => api.history.post.filter((call) => `${BASE}${call.url}` === url || call.url === url);
 
+/** A quantity with its unit, isolated left to right as the screen shows it. */
+const ltr = (text: string) => `\u2066${text}\u2069`;
+
 describe('the delivery, counted', () => {
   const receivable = receivableOrders([BITUMEN, CANCELLED, GRAVEL] as unknown as ReceivableOrder[]);
 
@@ -327,7 +330,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
     expect(screen.getByText('BC-2026-0009 · Bitumes du Sahel')).toBeTruthy();
     expect(screen.queryByText(/Ancien fournisseur/)).toBeNull();
-    expect(screen.getByText('Commandé 200 t · déjà reçu 120 t')).toBeTruthy();
+    expect(screen.getByText(`Commandé ${ltr('200 t')} · déjà reçu ${ltr('120 t')}`)).toBeTruthy();
     expect(screen.getByText('Attendue le 2026-12-05')).toBeTruthy();
     expect(screen.queryByText(NO_PRICE)).toBeNull();
     // Nor held in memory: the prices the API gives a budget reader are dropped on arrival.
@@ -757,7 +760,7 @@ describe('DeliveryScreen, on the API', () => {
     const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
     api.onGet(DELIVERIES_URL).reply(200, [delivered('d1', { lines: [] }), delivered('d2', { id: 'd2', hasNotePhoto: false })]);
     await open(RECEIVER, 'ar');
-    expect(await screen.findByText('المطلوب 200 طن · المستلم سابقا 120 طن')).toBeTruthy();
+    expect(await screen.findByText(`المطلوب ${ltr('200 طن')} · المستلم سابقا ${ltr('120 طن')}`)).toBeTruthy();
     expect(screen.getByLabelText('الكمية المستلمة: حصى مكسّر')).toBeTruthy();
     expect(await screen.findByText(/لا أسطر/)).toBeTruthy();
     expect(screen.getByText(/سطر واحد/)).toBeTruthy();

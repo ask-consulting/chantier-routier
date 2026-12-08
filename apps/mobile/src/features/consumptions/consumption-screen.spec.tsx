@@ -191,6 +191,8 @@ describe('without network', () => {
     expect(posts()).toHaveLength(0);
     await act(async () => goOnline());
     await waitFor(() => expect(posts()).toHaveLength(1));
+    // Sent: « kept on the phone » no longer says anything true, and goes.
+    await waitFor(() => expect(screen.queryByText('Gardé sur le téléphone : envoyé dès que possible.')).toBeNull());
     await screen.unmount();
   });
 });
@@ -200,6 +202,9 @@ describe('a refusal', () => {
     api.onPost(RECORD_URL).reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'materialId', code: CONSUMPTION_ERRORS.materialUnknown, message: 'x' }] });
     await open(undefined, FOREMAN, 'ar');
     await fireEvent.press(await screen.findByText('قرافة'));
+    // The day's field is named once: « اليوم » is today's chip, not its title too.
+    expect(screen.getByText('يوم الاستهلاك')).toBeTruthy();
+    expect(screen.getAllByText('اليوم')).toHaveLength(1);
     await fireEvent.changeText(screen.getByLabelText('الكمية المستهلكة من قرافة، بـطن'), '2');
     await fireEvent.press(screen.getByText('تسجيل'));
     expect(await screen.findByText('هذه المادة لم تعد موجودة، أو تمت أرشفتها.')).toBeTruthy();
@@ -226,6 +231,9 @@ describe('a refusal', () => {
     await keepQueue('u1', [queued]);
     await open();
     expect(await screen.findByText('Ce jour est hors de la période permise : aujourd’hui ou les 7 jours passés.')).toBeTruthy();
+    // Refused, said so in the title: never counted among those still to leave.
+    expect(screen.getByText('1 consommation refusée')).toBeTruthy();
+    expect(screen.queryByText(/pas encore envoyée/)).toBeNull();
     await fireEvent.press(screen.getByText('Retirer du téléphone'));
     await waitFor(() => expect(screen.queryByText(/hors de la période permise/)).toBeNull());
     await screen.unmount();

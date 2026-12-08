@@ -55,7 +55,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       queuedAt: entry.queuedAt,
       worksiteId: entry.worksiteId,
       what: 'pending.what.quantity',
-      detail: { key: 'pending.detail.quantity', values: { task: entry.taskLabel, quantity: formatQuantity(entry.quantity), unit: entry.unit, day: entry.doneOn } },
+      detail: { key: 'pending.detail.quantity', values: { task: entry.taskLabel, quantity: formatQuantity(entry.quantity), unitAsWritten: entry.unit, day: entry.doneOn } },
       ...(entry.refused === undefined ? {} : { refusal: `quantities.errors.${entry.refused}` }),
     }),
     discard: (_owner, key) => discard(key),
