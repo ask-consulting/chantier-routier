@@ -7,7 +7,7 @@ import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, LinearView, TaskQuantities } from '@/features/contract';
+import { ContractItems, LinearView, MarketSheet, TaskQuantities } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -195,7 +195,7 @@ export function PurchasesScreen() {
   );
 }
 
-/** The schedule of items, then the quantities done task by task. */
+/** The market sheet, the schedule of items, then the quantities done task by task. */
 export function ContractScreen() {
   const t = useTranslations('worksiteNav');
   const tc = useTranslations('contract');
@@ -204,6 +204,7 @@ export function ContractScreen() {
       <CurrentWorksite>
         {(worksite) => (
           <Section title={t('contract')} name={worksite.name}>
+            <MarketSheet worksiteId={worksite.id} />
             <ContractItems worksiteId={worksite.id} />
             <h2 className="text-lg font-semibold">{tc('quantitiesTitle')}</h2>
             <TaskQuantities worksiteId={worksite.id} />

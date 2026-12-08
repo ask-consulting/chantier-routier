@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
+  IPutWorksiteContract,
   IContractImportOptions,
   ICorrectQuantity,
   ICreateContractItem,
@@ -12,6 +13,8 @@ import type {
 import { planKey } from '@/features/planning';
 import {
   contractKeys,
+  fetchWorksiteContract,
+  putWorksiteContract,
   correctQuantity,
   createContractItem,
   deleteContractItem,
@@ -134,5 +137,23 @@ export function useImportContractItems(worksiteId: string) {
   return useMutation({
     mutationFn: ({ file, options }: ImportRequest) => importContractItems(worksiteId, file, options),
     onSuccess: () => refresh(queryClient, worksiteId),
+  });
+}
+
+/** The worksite's market sheet: `null` while it has none — the state every worksite starts in. */
+export function useWorksiteContract(worksiteId: string) {
+  return useQuery({ queryKey: contractKeys.sheet(worksiteId), queryFn: () => fetchWorksiteContract(worksiteId) });
+}
+
+/**
+ * Its facts, created or replaced. Whatever the answer, the sheet is read
+ * again: written, to show it as stored; refused as changed meanwhile, to
+ * start from what is there.
+ */
+export function usePutWorksiteContract(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: IPutWorksiteContract) => putWorksiteContract(worksiteId, data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: contractKeys.sheet(worksiteId) }),
   });
 }
