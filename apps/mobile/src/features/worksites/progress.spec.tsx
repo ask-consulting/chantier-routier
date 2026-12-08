@@ -17,6 +17,8 @@ import { keepChecks, readChecks } from './offline/control-storage';
 import { ProgressScreen } from './ui/progress-screen';
 import { WorksiteScreen } from './ui/worksite-screen';
 
+// Today's screen, the box off: what it shows once on is in done.spec.tsx.
+jest.mock('./done-ready', () => ({ DONE_READY: false }));
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 let mockKeys = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
@@ -126,6 +128,10 @@ describe('the progress of a worksite’s tasks', () => {
     await waitFor(() => expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 100, previousProgress: 40 } }]));
   });
 
+  it('is on: the routes of the box are served since #420', () => {
+    expect(jest.requireActual<{ DONE_READY: boolean }>('./done-ready').DONE_READY).toBe(true);
+  });
+
   it('keeps today’s screen while the box is off (DONE_READY false), even once the API says where progress comes from', async () => {
     api.onGet(PLAN_URL).reply(200, { tasks: [task('install', 'Installation de chantier', { progress: 40, progressBy: 'done', completionId: null, doneAt: null, doneByLabel: null })] });
     await open(<ProgressScreen worksiteId="rn7" />);
@@ -162,7 +168,7 @@ describe('the progress of a worksite’s tasks', () => {
     await open(<ProgressScreen worksiteId="rn7" />);
     await fireEvent.press((await screen.findAllByText('−10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 30 %'));
-    expect(await screen.findByText(/ne se saisit plus en pourcentage : rien n’a été changé/)).toBeTruthy();
+    expect(await screen.findByText(/ne se baisse plus à la main, rien n’a été changé/)).toBeTruthy();
     expect(screen.queryByText(/Pas de réponse/)).toBeNull();
   });
 

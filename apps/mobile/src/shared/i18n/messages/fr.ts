@@ -401,7 +401,7 @@ export const fr = {
       fromChildren: 'Cette ligne prend son avancement des tâches en dessous : rien n’a été changé.',
       controlByCheck: 'L’avancement d’un contrôle suit son résultat : rien n’a été changé.',
       progressChanged: 'Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.',
-      manualRemoved: 'Cet avancement ne se saisit plus en pourcentage : rien n’a été changé. Une tâche faite se rouvre sur le web, avec un motif. Mettez l’application à jour.',
+      manualRemoved: 'Cette ligne est marquée faite : son avancement ne se baisse plus à la main, rien n’a été changé. Pour la reprendre, rouvrez-la sur le web, avec un motif.',
       notYours: 'Cette tâche n’existe plus, ou vous n’y avez plus accès.',
       failed: 'Pas de réponse : l’avancement n’a peut-être pas été enregistré. Il est relu.',
     },

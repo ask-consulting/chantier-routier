@@ -190,6 +190,23 @@ describe('the box « faite » (docs/27)', () => {
   });
 });
 
+describe('a line marked done meanwhile (410 manualRemoved)', () => {
+  it('says the line is marked done, writes nothing, and reads the plan again — the box shown in place of ±', async () => {
+    // Read before the box was served: no `progressBy`, the ± offered.
+    const before: IWorksitePlan = { tasks: [task('install', 'Installation de chantier', { progress: 40 })] };
+    api.onGet(PLAN_URL).replyOnce(200, before).onGet(PLAN_URL).reply(200, DONE('Hedi Jaziri'));
+    api.onPatch(`${BASE}/worksite-tasks/install/progress`).reply(410, { message: 'x', errors: [{ field: 'progress', code: PROGRESS_ERRORS.manualRemoved, message: 'x' }] });
+    await open();
+    await fireEvent.press(await screen.findByText('−10 %'));
+    await fireEvent.press(screen.getByText('Enregistrer 30 %'));
+    expect(await screen.findByText('Cette ligne est marquée faite : son avancement ne se baisse plus à la main, rien n’a été changé. Pour la reprendre, rouvrez-la sur le web, avec un motif.')).toBeTruthy();
+    expect(screen.queryByText(/Pas de réponse/)).toBeNull();
+    // Read again: the line is done now, its box shown, no ± left to try again with.
+    expect(await screen.findByText(/^Faite le/)).toBeTruthy();
+    expect(screen.queryByText('−10 %')).toBeNull();
+  });
+});
+
 describe('a mark kept on the phone', () => {
   const entry: QueuedDone = { key: '00000000-0000-4000-8000-000000000009', worksiteId: 'rn7', taskId: 'install', taskLabel: 'Installation', basedOn: null, queuedAt: 1, attempts: 0, nextTryAt: 1 };
 
