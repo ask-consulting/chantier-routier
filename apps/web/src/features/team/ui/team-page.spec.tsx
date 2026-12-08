@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
+import { Permission, siteToday, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { describeState, localToday, nextPresence, placementOf, shiftDay } from '../model/team';
+import { describeState, nextPresence, placementOf, shiftDay } from '../model/team';
 import { TeamPage } from './team-page';
 
 let granted = new Set<Permission>();
@@ -16,7 +16,7 @@ vi.mock('@/features/auth', () => ({
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
-const TODAY = localToday();
+const TODAY = siteToday(new Date());
 const dayUrl = (worksite = WS, date = TODAY) => `/worksites/${worksite}/attendance/${date}`;
 
 const entry = (over: Partial<IAttendanceEntry>): IAttendanceEntry => ({
@@ -92,10 +92,6 @@ describe('the roll call rules', () => {
     expect(describeState({ present: true, taskId: 'gone' }, tasks, words)).toBe('tâche supprimée');
   });
 
-  it('reads today in the local calendar', () => {
-    expect(localToday(new Date(2026, 11, 2, 23, 30))).toBe('2026-12-02');
-  });
-
   it('says where a present day is costed: a task, the worksite, or still to pick', () => {
     expect(placementOf(entry({ present: true }))).toEqual({ kind: 'task', label: 'Couche de base' });
     expect(placementOf(entry({ present: true, taskId: null, tasks: [] }))).toEqual({ kind: 'worksite' });
@@ -115,6 +111,28 @@ describe('TeamPage', () => {
       await waitFor(() => expect(api.history.get).toHaveLength(1));
       expect(api.history.get[0]?.url).toBe(dayUrl(WS, expected));
       cleanup();
+    }
+  });
+
+  it('opens on the site’s day, wherever the browser is — Tunis keeps UTC+1 all year', async () => {
+    // Winter: 23:30 in UTC is already the 3rd in Tunis. Summer: 22:30 in UTC is still the 2nd in
+    // Tunis, already the 3rd in summer time. Between them, a browser's day fails in UTC as in Europe.
+    for (const [instant, expected] of [
+      ['2026-12-02T23:30:00.000Z', '2026-12-03'],
+      ['2026-07-02T22:30:00.000Z', '2026-07-02'],
+    ] as const) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(instant));
+      try {
+        api.reset();
+        api.onGet(dayUrl(WS, expected)).reply(200, day({ date: expected }));
+        renderWithProviders(<TeamPage worksiteId={WS} />);
+        await waitFor(() => expect(api.history.get).toHaveLength(1));
+        expect(api.history.get[0]?.url).toBe(dayUrl(WS, expected));
+        cleanup();
+      } finally {
+        vi.useRealTimers();
+      }
     }
   });
 

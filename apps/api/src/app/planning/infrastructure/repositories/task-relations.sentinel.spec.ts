@@ -23,7 +23,7 @@ const COUNTED = [
   'WorkerRateChange.task',
 ];
 /** Taken off first (its quantities, counted, hold it) or by the cascade: what only describes the line. */
-const GO_WITH = ['TaskBudget.task', 'TaskContractItem.task', 'TaskEquipment.task', 'TaskMaterial.task', 'TaskWorker.task', 'WorksiteTask.parent'];
+const GO_WITH = ['TaskBudget.task', 'TaskCompletion.task', 'TaskContractItem.task', 'TaskEquipment.task', 'TaskMaterial.task', 'TaskWorker.task', 'WorksiteTask.parent'];
 
 describe('what points at a line of the plan', () => {
   it('is known to the delete, each relation: counted or gone with it', () => {

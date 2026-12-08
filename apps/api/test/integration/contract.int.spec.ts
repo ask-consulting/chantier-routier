@@ -114,6 +114,15 @@ describe('the contract schedule, on a real database', () => {
     expect(rows.some((row) => row.id === s.share.id)).toBe(true);
   });
 
+  it('takes the mark « to requalify » off a task linked to the schedule (docs/27)', async () => {
+    const s = await aSchedule();
+    await h.base.worksiteTask.update({ where: { id: s.task.id }, data: { requalify: true } });
+
+    await s.as(() => repository.replaceShares(s.organizationId, s.task.id, [{ contractItemId: s.measured.id, plannedQuantity: 650 }]));
+
+    expect((await h.base.worksiteTask.findUniqueOrThrow({ where: { id: s.task.id } })).requalify).toBe(false);
+  });
+
   it('keeps a crew’s daily rate on a share, drops it when left out, and the database refuses 0', async () => {
     const s = await aSchedule();
     const list = (dailyRate?: number) => [

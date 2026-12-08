@@ -47,6 +47,12 @@ jest.mock('./ready', () => ({
 }));
 
 const BASE = 'https://api.test';
+
+describe('the switch', () => {
+  it('is open: the routes are served on dev (#397) — the tests above set it as each needs', () => {
+    expect(jest.requireActual<typeof import('./ready')>('./ready').CONSUMPTION_READY).toBe(true);
+  });
+});
 const NEEDS_URL = `${BASE}/worksites/rn7/task-materials`;
 const RECORD_URL = `${BASE}/worksites/rn7/material-consumptions`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD, Permission.MATERIAL_READ, Permission.CONSUMPTION_RECORD];

@@ -47,7 +47,7 @@ export function progressLines(tasks: readonly PlanLine[], above: readonly string
 export const stepped = (value: number, step: number) => Math.min(100, Math.max(0, value + step));
 
 /** Why a progress was refused, as a key under `progress.errors` — never the API's own words. */
-export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'progressChanged' | 'notYours' | 'failed' {
+export function progressError(error: unknown): 'fromQuantities' | 'fromChildren' | 'controlByCheck' | 'progressChanged' | 'manualRemoved' | 'notYours' | 'failed' {
   if (!(error instanceof ApiError)) {
     return 'failed';
   }
@@ -65,6 +65,11 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
   // Changed elsewhere since it was read: nothing written; the screen reads the plan again.
   if (codes.includes(PROGRESS_ERRORS.progressChanged)) {
     return 'progressChanged';
+  }
+  // 410: a percentage no longer entered by hand (docs/27) — a done box lowered, or every one after step 4.
+  // Final, nothing written: never « no answer », which would have the person try again.
+  if (codes.includes(PROGRESS_ERRORS.manualRemoved) || error.status === 410) {
+    return 'manualRemoved';
   }
   return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
 }

@@ -1040,6 +1040,8 @@ model WorksiteTask {
   /// Set and cleared by the trigger `tg_worksite_tasks_completed_at`, never by
   /// the code: whatever writes the progress, the date follows.
   completedAt    DateTime?     @map("completed_at")
+  /// Taken over between 1 and 99 % with no quantities (docs/27): read-only until linked to quantities or marked done.
+  requalify      Boolean       @default(false)
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
@@ -1066,6 +1068,7 @@ model WorksiteTask {
   contractItems TaskContractItem[]
   budget        TaskBudget?
   controlChecks ControlCheck[]
+  completions   TaskCompletion[]
 
   /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
   @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
@@ -1821,6 +1824,8 @@ model QuantityCorrection {
 enum ContractItemOrigin {
   contract
   amendment
+  /// A task's own quantity (docs/27): price 0, never on the schedule, a statement, the cost or an export.
+  task
 
   @@map("contract_item_origin")
   @@schema("public")
@@ -2299,5 +2304,43 @@ model ExpenseReimbursement {
   @@index([organizationId, userId], map: "ix_expense_reimbursements_organization_id_user_id")
   @@index([workerId, paidOn], map: "ix_expense_reimbursements_worker_id_paid_on")
   @@map("expense_reimbursements")
+  @@schema("public")
+}
+
+enum TaskCompletionKind {
+  done
+  reopened
+
+  @@map("task_completion_kind")
+  @@schema("public")
+}
+
+/// The box « done » of a task, its whole history (docs/27): added to, never
+/// changed (`tg_task_completions_frozen`). The latest event is the task's state.
+model TaskCompletion {
+  id             String             @id(map: "pk_task_completions") @db.Uuid
+  /// The order of the events, written one after the other under the task's lock.
+  seq            BigInt             @unique(map: "uq_task_completions_seq") @default(autoincrement())
+  organizationId String             @map("organization_id") @db.Uuid
+  worksiteId     String             @map("worksite_id") @db.Uuid
+  taskId         String             @map("task_id") @db.Uuid
+  kind           TaskCompletionKind
+  at             DateTime           @default(now())
+  /// Both null for a task taken over at 100 % by the migration.
+  byId           String?            @map("by_id") @db.Uuid
+  byLabel        String?            @map("by_label")
+  /// Reopened only: why.
+  reason         String?
+  /// Done only: the phone's key, and the print of what it sent under it.
+  clientId       String?            @map("client_id") @db.Uuid
+  requestDigest  String?            @map("request_digest")
+
+  /// Goes with its line when the plan deletes it (provisional, docs/27).
+  task WorksiteTask @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_task_completions_worksite_tasks")
+
+  @@unique([organizationId, clientId], map: "uq_task_completions_organization_id_client_id")
+  @@index([organizationId], map: "ix_task_completions_organization_id")
+  @@index([taskId, seq], map: "ix_task_completions_task_id_seq")
+  @@map("task_completions")
   @@schema("public")
 }

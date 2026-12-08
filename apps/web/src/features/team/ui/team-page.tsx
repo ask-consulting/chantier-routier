@@ -9,6 +9,7 @@ import {
   Permission,
   type IAttendanceEntry,
   type IRecordAttendance,
+  siteToday,
 } from '@chantia/shared';
 import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
@@ -22,7 +23,7 @@ import {
   useRecordAttendance,
   useValidateAttendanceDay,
 } from '../api/team.queries';
-import { describeState, localToday, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
+import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
 
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
@@ -44,7 +45,8 @@ export interface TeamPageProps {
 export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
-  const today = localToday();
+  // The site's day (Africa/Tunis), as the API and a worker's month read it — not the browser's.
+  const today = siteToday(new Date());
   const [date, setDate] = useState(() => (isCalendarDay(initialDate) && initialDate <= today ? initialDate : today));
   const [correcting, setCorrecting] = useState<{
     entry: IAttendanceEntry;

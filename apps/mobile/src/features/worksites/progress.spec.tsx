@@ -156,6 +156,16 @@ describe('the progress of a worksite’s tasks', () => {
     await waitFor(() => expect(plans()).toHaveLength(2));
   });
 
+  it('says a percentage no longer entered by hand (410 manualRemoved) as final — never « no answer », which would have one try again', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    api.onPatch(progressOf('base')).reply(410, { message: 'x', errors: [{ field: 'progress', code: 'progress.errors.manualRemoved', message: 'x' }] });
+    await open(<ProgressScreen worksiteId="rn7" />);
+    await fireEvent.press((await screen.findAllByText('−10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 30 %'));
+    expect(await screen.findByText(/ne se saisit plus en pourcentage : rien n’a été changé/)).toBeTruthy();
+    expect(screen.queryByText(/Pas de réponse/)).toBeNull();
+  });
+
   it('writes nothing over a value changed elsewhere since it was read — says so, and shows the value now', async () => {
     const now = { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 70 }), ...PLAN.tasks[0]!.children.slice(1)] }] };
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, now);
