@@ -205,9 +205,9 @@ describe('a refusal', () => {
     // The day's field is named once: « اليوم » is today's chip, not its title too.
     expect(screen.getByText('يوم الاستهلاك')).toBeTruthy();
     expect(screen.getAllByText('اليوم')).toHaveLength(1);
-    await fireEvent.changeText(screen.getByLabelText('الكمية المستهلكة من قرافة، بـطن'), '2');
-    await fireEvent.press(screen.getByText('تسجيل'));
-    expect(await screen.findByText('هذه المادة لم تعد موجودة، أو تمت أرشفتها.')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('الكمية اللي تستهلكت من قرافة، بـطن'), '2');
+    await fireEvent.press(screen.getByText('سجّل'));
+    expect(await screen.findByText('المادة هذي ما عادش موجودة، ولا تأرشفت.')).toBeTruthy();
     expect(posts()).toHaveLength(1);
     await screen.unmount();
   });

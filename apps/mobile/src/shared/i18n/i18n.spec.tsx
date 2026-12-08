@@ -160,9 +160,9 @@ describe('plurals and formats', () => {
   it('says the unread notifications with the right plural, in both languages', () => {
     expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 1 })).toBe('Notifications, 1 nouvelle');
     expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 3 })).toBe('Notifications, 3 nouvelles');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، إشعاران جديدان');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جديدة');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 11 })).toBe('الإشعارات، 11 إشعارا جديدا');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، زوز إشعارات جدد');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جدد');
+    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 11 })).toBe('الإشعارات، 11 إشعار جديد');
     expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 100 })).toBe('الإشعارات، 100 إشعار جديد');
   });
 

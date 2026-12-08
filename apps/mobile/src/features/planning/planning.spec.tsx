@@ -200,9 +200,9 @@ describe('the planning, read (docs/24)', () => {
     await open('ar');
     expect(await screen.findByText('متأخّر')).toBeTruthy();
     // The worksite's delay in its head, and the line's.
-    expect(screen.getAllByText('تأخير 5 أيام')).toHaveLength(2);
+    expect(screen.getAllByText('متأخّر 5 أيام')).toHaveLength(2);
     const path = screen.getAllByText(/Terrassement/).find((node) => typeof node.props.children === 'string' && node.props.children.startsWith('\u2068'))!;
     expect(path.props.children).toBe('\u2068Terrassement\u2069');
-    expect(screen.getAllByText('الأيام السبعة القادمة')).toHaveLength(1);
+    expect(screen.getAllByText('السبعة أيام الجايين')).toHaveLength(1);
   });
 });
