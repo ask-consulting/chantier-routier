@@ -1912,7 +1912,7 @@
     "entryCount": "{count, plural, zero {حتى ملاحظة} one {ملاحظة وحدة} two {زوز ملاحظات} few {# ملاحظات} many {# ملاحظة} other {# ملاحظة}}",
     "incidentCount": "{count, plural, zero {حتى حادث} one {حادث واحد} two {زوز حوادث} few {# حوادث} many {# حادث} other {# حادث}}",
     "lateCount": "{count, plural, zero {حتى وحدة متأخّرة} one {وحدة متأخّرة} two {زوز متأخّرين} few {# متأخّرين} many {# متأخّرة} other {# متأخّرة}}",
-    "closed": "يوم مغلق",
+    "closed": "نهار مسكّر",
     "closedBy": "أغلقه {name} على الساعة {time}",
     "badWeatherDay": "سوء الأحوال الجوية",
     "back": "كل الأيام",
