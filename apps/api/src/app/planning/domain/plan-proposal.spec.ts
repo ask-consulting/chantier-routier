@@ -5,7 +5,7 @@ import { checkProposal, contractVersionOf, familyOf, ProposalItem, proposePlan, 
 let next = 0;
 const item = (label: string, over: Partial<ProposalItem> = {}): ProposalItem => {
   next += 1;
-  return { id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`, number: String(next), label, unit: 'm2', quantity: 10, position: next, ...over };
+  return { id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`, number: String(next), label, unit: 'm2', quantity: 10, position: next, section: null, ...over };
 };
 
 describe('the planning proposed from a schedule (docs/28, step 1)', () => {
@@ -134,5 +134,67 @@ describe('a proposal sent back, checked (docs/28, step 1)', () => {
     expect(checkProposal(input(many), items)).toEqual({ code: 'tooManyLines' });
     const tasks = Array.from({ length: PLAN_PROPOSAL_LIMITS.tasks + 1 }, () => task(opening));
     expect(checkProposal(input([{ key: 'p', label: 'P', tasks }]), items)).toEqual({ code: 'tooManyLines' });
+  });
+});
+
+describe('the planning proposed by chapter (docs/28)', () => {
+  const chapter = (id: string, number: string | null, label: string, position: number) => ({
+    id: `00000000-0000-4000-8000-0000000000${id}`,
+    number,
+    label,
+    position,
+  });
+  const roads = chapter('a1', 'A', 'Construction des chaussées', 2);
+  const walks = chapter('b2', 'B', 'Construction de trottoirs', 1);
+  const misc = chapter('c3', null, 'Travaux divers', 3);
+
+  it('makes a phase per chapter, in the chapters’ order; the items under none go to their families, « Travaux » last', () => {
+    const plan = proposePlan([
+      item('Ouverture de forme', { section: roads }),
+      item('Panneau B1'),
+      item('Bordures T2', { section: walks }),
+      item('Radier en béton armé'),
+      item('Enrobé', { section: roads }),
+      item('Débroussaillage', { section: misc }),
+    ]);
+    expect(plan.phases.map(({ key, label, tasks }) => [key, label, tasks.map((task) => task.label)])).toEqual([
+      [`section:${walks.id}`, 'B · Construction de trottoirs', ['Bordures T2']],
+      [`section:${roads.id}`, 'A · Construction des chaussées', ['Ouverture de forme', 'Enrobé']],
+      [`section:${misc.id}`, 'Travaux divers', ['Débroussaillage']],
+      ['family:signage', 'Signalisation', ['Panneau B1']],
+      ['family:other', 'Travaux', ['Radier en béton armé']],
+    ]);
+  });
+
+  it('cuts a chapter’s name to the planning’s length, and makes no phase of a chapter whose items are all skipped', () => {
+    const long = chapter('d4', 'C', 'x'.repeat(500), 4);
+    const empty = chapter('e5', 'D', 'Options', 5);
+    const plan = proposePlan([item('Grave', { section: long }), item('Option', { section: empty, quantity: 0 })]);
+    expect(plan.phases).toHaveLength(1);
+    expect([...plan.phases[0]!.label]).toHaveLength(PLAN_LABEL_MAX);
+    expect(plan.phases[0]!.label.endsWith('…')).toBe(true);
+    expect(plan.skipped.map(({ label }) => label)).toEqual(['Option']);
+  });
+
+  it('changes the schedule’s version when an item moves to another chapter, or out of one', () => {
+    const base = item('Grave', { section: roads });
+    const version = contractVersionOf([base]);
+    expect(contractVersionOf([{ ...base, section: walks }])).not.toBe(version);
+    expect(contractVersionOf([{ ...base, section: null }])).not.toBe(version);
+    // A chapter renamed does not: the phase's name is the person's to change.
+    expect(contractVersionOf([{ ...base, section: { ...roads, label: 'Chaussées' } }])).toBe(version);
+  });
+
+  it('takes a proposal by chapter back as sent: the phase’s key only names it', () => {
+    const items = [item('Grave', { section: roads })];
+    const proposal = proposePlan(items);
+    const checked = checkProposal(
+      {
+        contractVersion: proposal.contractVersion,
+        phases: proposal.phases.map(({ key, label, tasks }) => ({ key, label, tasks: tasks.map(({ key: task, contractItemId, label: name }) => ({ key: task, contractItemId, label: name })) })),
+      },
+      items,
+    );
+    expect(checked).toEqual({ phases: [{ label: 'A · Construction des chaussées', tasks: [{ contractItemId: items[0]!.id, label: 'Grave' }] }] });
   });
 });

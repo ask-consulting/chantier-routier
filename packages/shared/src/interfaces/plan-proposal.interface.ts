@@ -11,15 +11,20 @@
  *   the item's whole quantity; 201, the planning as `GET …/plan` reads it.
  *
  * Order: the arrays' order is the planning's — phases, then the tasks of each.
- * The proposal follows the schedule: a phase where its first item stands, the
- * tasks in the items' order; « Travaux » (`family:other`) last. No position
- * field: the order sent is the order created.
+ * The proposal follows the schedule: an item under a chapter (docs/28) goes
+ * to its chapter's phase, the chapters in their order (`position`); an item
+ * under none to its family's, a family where its first item stands; « Travaux »
+ * (`family:other`) last. A schedule without chapters proposes families only.
+ * The tasks in the items' order. A chapter whose items are all skipped makes
+ * no phase. No position field: the order sent is the order created.
  *
  * Keys: a task's is its item's id (a uuid); a phase's is never one —
- * `family:<name>` from the API, `new:` and 1 to 40 letters, digits, `_` or
- * `-` for a phase the person adds (a uuid fits) — any other: 400, as a body
- * malformed. Later `section:<id>`. One `params.key` names the line a 400 refuses,
- * either kind: never build a phase's key from a uuid alone.
+ * `family:<name>` or `section:<chapter id>` from the API, `new:` and 1 to 40
+ * letters, digits, `_` or `-` for a phase the person adds (a uuid fits) — any
+ * other: 400, as a body malformed. A phase's key only groups and names a line:
+ * nothing is written from it, a chapter's id included. One `params.key` names
+ * the line a 400 refuses, either kind: never build a phase's key from a uuid
+ * alone.
  *
  * No dates and no dependencies at this step: they come with the plan of the
  * library (docs/28, step 7). A phase sent empty is not created.
@@ -40,11 +45,21 @@ export interface IPlanProposal {
 export const PLAN_PROPOSAL_FAMILIES = ['roadway', 'sidewalks', 'drainage', 'signage', 'other'] as const;
 export type PlanProposalFamily = (typeof PLAN_PROPOSAL_FAMILIES)[number];
 export type PlanProposalFamilyKey = `family:${PlanProposalFamily}`;
+/** A phase from a chapter of the schedule (docs/28): its key carries the chapter's id. */
+export type PlanProposalSectionKey = `section:${string}`;
 
 export interface IProposedPhase {
-  /** One of `PLAN_PROPOSAL_FAMILIES`, prefixed: the web translates the phase's name from it. */
-  key: PlanProposalFamilyKey;
-  /** The fallback name, in French: « Chaussée », « Trottoirs », « Assainissement », « Signalisation », « Travaux ». */
+  /**
+   * One of `PLAN_PROPOSAL_FAMILIES`, prefixed: the web translates the phase's
+   * name from it. Or a chapter's: named by its label, as is.
+   */
+  key: PlanProposalFamilyKey | PlanProposalSectionKey;
+  /**
+   * A family's: the fallback name, in French — « Chaussée », « Trottoirs »,
+   * « Assainissement », « Signalisation », « Travaux ». A chapter's: its
+   * number then its label (« A · Construction des chaussées », the separator of the phone's chapters), or its label
+   * alone — cut to `PLAN_LABEL_MAX` characters, ending « … », as a task's.
+   */
   label: string;
   tasks: IProposedTask[];
 }
@@ -91,7 +106,7 @@ export const PLAN_PROPOSAL_LIMITS = {
 
 /** The codes of a proposal refused; a 400 names its line by `params.key`. */
 export const PLAN_PROPOSAL_ERRORS = {
-  /** 409: the schedule changed since the proposal — read a new one. */
+  /** 409: the schedule changed since the proposal — an item's chapter included: read a new one. */
   contractChanged: 'planning.errors.contractChanged',
   /** 409: the worksite has a planning already — two are never merged. */
   planExists: 'planning.errors.planExists',
