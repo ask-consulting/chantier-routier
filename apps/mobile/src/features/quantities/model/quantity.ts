@@ -68,3 +68,26 @@ export function quantityError(error: unknown): QuantityError {
 export function dayBefore(day: string): string {
   return new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 }
+
+/** A chapter of the schedule and the task's items under it, `null`: those without one. */
+export interface ChapterGroup<T> {
+  section: { id: string; number: string | null; label: string; position: number } | null;
+  items: T[];
+}
+
+/**
+ * A task's items by chapter (docs/28), the chapters in the schedule's order and
+ * those without one last; in each, the items as the API sends them — already in
+ * the schedule's order. No chapter at all: one group, the list as it was.
+ */
+export function byChapter<T extends { section?: ChapterGroup<T>['section'] }>(items: readonly T[]): ChapterGroup<T>[] {
+  const groups = new Map<string | null, ChapterGroup<T>>();
+  for (const item of items) {
+    const section = item.section ?? null;
+    const key = section?.id ?? null;
+    const group = groups.get(key) ?? { section, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => (a.section === null ? 1 : 0) - (b.section === null ? 1 : 0) || (a.section && b.section ? a.section.position - b.section.position : 0));
+}
