@@ -36,7 +36,11 @@ import {
 const amount = (task: Pick<IProposedTask, 'quantity' | 'unit'>) => `\u2066${task.quantity}\u00a0${task.unit}\u2069`;
 
 /** A 400's line, by the key the API names (`params.key`), and the code under `planning.proposal.errors`. */
-type Refusal = { kind: 'changed' | 'exists' | 'completed' | 'failed' } | { kind: 'line'; key: string; code: string };
+type Refusal =
+  | { kind: 'changed' | 'exists' | 'completed' | 'failed' }
+  | { kind: 'line'; key: string; code: string }
+  /** A 400 on the whole proposal, no line named: `emptyContract`, `tooManyLines`. */
+  | { kind: 'whole'; code: 'emptyContract' | 'tooManyLines' };
 
 function refusalOf(error: unknown): Refusal {
   const field = error instanceof ApiError ? error.fields?.[0] : undefined;
@@ -48,6 +52,10 @@ function refusalOf(error: unknown): Refusal {
     case PLAN_EDIT_ERRORS.worksiteCompleted:
     case 'form.errors.worksiteCompleted':
       return { kind: 'completed' };
+    case PLAN_PROPOSAL_ERRORS.emptyContract:
+      return { kind: 'whole', code: 'emptyContract' };
+    case PLAN_PROPOSAL_ERRORS.tooManyLines:
+      return { kind: 'whole', code: 'tooManyLines' };
   }
   const key = (field?.params as { key?: unknown } | undefined)?.key;
   const code = Object.entries(PLAN_PROPOSAL_ERRORS).find(([, value]) => value === field?.code)?.[0];
@@ -240,7 +248,8 @@ function ProposalEditor({
       )}
       <SkippedItems skipped={proposal.skipped} />
 
-      {refusal && refusal.kind !== 'line' && <Alert tone="danger">{t('errors.failed')}</Alert>}
+      {refusal?.kind === 'whole' && <Alert tone="danger">{t(`errors.${refusal.code}`, PLAN_PROPOSAL_LIMITS)}</Alert>}
+      {refusal?.kind === 'failed' && <Alert tone="danger">{t('errors.failed')}</Alert>}
       {refusal?.kind === 'line' && <Alert tone="danger">{t('errors.lineRefused')}</Alert>}
       {problems.tooMany && <Alert tone="danger">{t('errors.tooManyLines', PLAN_PROPOSAL_LIMITS)}</Alert>}
       <div className="flex flex-wrap items-center gap-2">

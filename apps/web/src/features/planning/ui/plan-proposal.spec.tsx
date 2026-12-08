@@ -106,6 +106,16 @@ describe('the planning proposed from the schedule', () => {
     expect(screen.getByText('Une ligne a été refusée : corrigez-la puis réessayez.')).toBeTruthy();
   });
 
+  it('says a refusal of the whole proposal (400 tooManyLines, no line named) in its own words', async () => {
+    mock.onGet(PROPOSAL_URL).reply(200, PROPOSAL);
+    mock.onPost(CREATE_URL).reply(...refusal(400, PLAN_PROPOSAL_ERRORS.tooManyLines));
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Créer le planning' }));
+    expect(await screen.findByText('Trop de lignes : 100 phases et 2000 tâches au plus.')).toBeTruthy();
+    expect(screen.queryByText('La création a échoué. Réessayez.')).toBeNull();
+  });
+
   it('reads a new proposal when the schedule changed meanwhile (409), and says so', async () => {
     mock.onGet(PROPOSAL_URL).replyOnce(200, PROPOSAL).onGet(PROPOSAL_URL).reply(200, { ...PROPOSAL, contractVersion: 'v2' });
     mock.onPost(CREATE_URL).reply(...refusal(409, PLAN_PROPOSAL_ERRORS.contractChanged));
