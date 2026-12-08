@@ -170,6 +170,15 @@ describe('TaskQuantities', () => {
     expect(stretch.getAttribute('dir')).toBe('ltr');
   });
 
+  it('names a task’s own quantity as such — never its inner number — in its shares, its entries and the choice to record on', async () => {
+    const own = { ...share, number: 'task:0b6f3a2e-6c1d-4c5e-9a1b-2f3e4d5c6b7a', label: 'Curage', unit: 'ml', ownMeasure: true };
+    mock.onGet('/worksite-tasks/t-1/contract-items').reply(200, [own]);
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    expect((await screen.findAllByText('Quantité de la tâche')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/task:/)).toBeNull();
+    expect(document.body.textContent).not.toContain('task:');
+  });
+
   it('lists the tasks under their phase, each named by the rest of its path (#315)', async () => {
     mock.onGet('/worksites/ws-1/plan').reply(200, {
       tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base'), task('t-2', 'Revêtement')]), task('q', 'Réception', [task('t-3', 'Essais')])],
