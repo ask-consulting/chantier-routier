@@ -222,8 +222,8 @@ describe('the progress of a worksite’s tasks', () => {
   it('speaks Arabic', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     await open(<ProgressScreen worksiteId="rn7" />, FOREMAN, 'ar');
-    await fireEvent.press((await screen.findAllByText('منتهية'))[0]!);
-    expect(screen.getByText('حفظ 100 %')).toBeTruthy();
+    await fireEvent.press((await screen.findAllByText('كمّلت'))[0]!);
+    expect(screen.getByText('سجّل 100 %')).toBeTruthy();
   });
 });
 

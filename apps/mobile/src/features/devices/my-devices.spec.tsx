@@ -66,8 +66,8 @@ describe('my devices on the phone', () => {
   it('says it in Arabic too', async () => {
     api.onGet('/auth/sessions').reply(200, [here, odd]);
     await open('ar');
-    expect(await screen.findByText('تطبيق Chantia · Android')).toBeTruthy();
-    expect(screen.getByText('جهاز غير معروف')).toBeTruthy();
+    expect(await screen.findByText('تطبيقة Chantia · Android')).toBeTruthy();
+    expect(screen.getByText('جهاز ما نعرفوهش')).toBeTruthy();
   });
 
   it('signs another device out after a confirmation in place, and reads the list again — this phone stays signed in', async () => {

@@ -679,6 +679,6 @@ describe('an expense, online', () => {
     await open('ar');
     expect(await screen.findByText('المحروقات')).toBeTruthy();
     expect(screen.getByText('من جيبي')).toBeTruthy();
-    expect(screen.getByText('تسجيل المصروف')).toBeTruthy();
+    expect(screen.getByText('سجّل المصروف')).toBeTruthy();
   });
 });

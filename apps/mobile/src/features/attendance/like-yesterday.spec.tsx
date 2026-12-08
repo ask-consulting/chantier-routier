@@ -223,8 +223,8 @@ describe('« comme hier » on the roll call', () => {
   it('speaks Arabic, the day named in it', async () => {
     api.onGet(dayUrl(MONDAY)).reply(200, dayOf(MONDAY, [entry(W1, 'Hedi Jaziri'), entry(W4, 'Karim Trabelsi')]));
     await open('ar');
-    await fireEvent.press(await screen.findByText(/^مثل يوم السبت/));
-    expect(screen.getByText(/^تسجيل حضور عاملين مثل يوم السبت/)).toBeTruthy();
+    await fireEvent.press(await screen.findByText(/^كيف نهار السبت/));
+    expect(screen.getByText(/^نسجّلو حضور زوز عمّال كيف نهار السبت/)).toBeTruthy();
   });
 });
 

@@ -230,8 +230,8 @@ describe('« Envois en attente » (docs/23)', () => {
     await keepQueue('u1', [expense({ refused: 'expense.errors.notYours' })]);
     await open('ar');
     expect(await screen.findByText('مصروف')).toBeTruthy();
-    expect(screen.getByText(/^رفض: /)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^تخلَّ عنه: مصروف/ })).toBeTruthy();
+    expect(screen.getByText(/^ترفض: /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^نحّيه: مصروف/ })).toBeTruthy();
   });
 
   describe('the roll call’s taps (PR 3)', () => {
