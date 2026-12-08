@@ -344,9 +344,9 @@ describe('the quantities of the day, on the phone', () => {
   it('speaks Arabic, the stretch kept as the site writes it', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     await open(undefined, FOREMAN, 'ar');
-    expect(await screen.findByText(`المقرّر ${ltr('100 ml')} · المنجز ${ltr('40 ml')} · الباقي ${ltr('60 ml')}`)).toBeTruthy();
-    expect(screen.getByText('المقرّر من النقطة 1+200 إلى النقطة 1+650')).toBeTruthy();
-    expect(screen.getByText('تسجيل الكمية')).toBeTruthy();
+    expect(await screen.findByText(`المبرمج ${ltr('100 ml')} · اللي تعمل ${ltr('40 ml')} · اللي قعد ${ltr('60 ml')}`)).toBeTruthy();
+    expect(screen.getByText('المبرمج من النقطة 1+200 لين النقطة 1+650')).toBeTruthy();
+    expect(screen.getByText('سجّل الكمية')).toBeTruthy();
   });
 });
 
