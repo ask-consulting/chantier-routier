@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IPlanProposal, IWorksitePlan, IWorksiteTask, Permission } from '@chantia/shared';
-import { GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
+import { CreatePlanFromProposalCommand, GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
+import { PlanProposalInputDto } from '../dto/plan-proposal.dto';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   AddWorksiteTaskCommand,
@@ -52,6 +53,20 @@ export class WorksitePlanController {
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
   async proposal(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IPlanProposal> {
     return this.queryBus.execute<GetPlanProposalQuery, IPlanProposal>(new GetPlanProposalQuery(worksiteId));
+  }
+
+  @Post('from-proposal')
+  @RequirePermissions(Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Create the planning proposed from the schedule, as the person left it (docs/28)',
+    description: 'One transaction: the phases, their tasks, each linked to its item with its whole quantity.',
+  })
+  @ApiResponse({ status: 201, description: 'Created: the planning as `GET …/plan` reads it' })
+  @ApiResponse({ status: 400, description: 'A line breaks a rule (`PLAN_PROPOSAL_ERRORS`), named by `params.key`' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
+  @ApiResponse({ status: 409, description: 'The schedule changed (`contractChanged`), a planning exists (`planExists`), or the worksite is completed' })
+  async fromProposal(@Param('worksiteId', UuidPipe) worksiteId: string, @Body() dto: PlanProposalInputDto): Promise<IWorksitePlan> {
+    return this.commandBus.execute<CreatePlanFromProposalCommand, IWorksitePlan>(new CreatePlanFromProposalCommand(worksiteId, dto));
   }
 
   @Post()

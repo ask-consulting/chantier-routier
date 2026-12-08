@@ -6,7 +6,7 @@ import {
   InitializeWorksitePlanCommand,
   UpdateWorksiteTaskCommand,
 } from '../../application/worksite-plan.messages';
-import { GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
+import { CreatePlanFromProposalCommand, GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
 import { WorksitePlanController, WorksiteTaskController } from './worksite-plan.controller';
 
 describe('the planning routes', () => {
@@ -34,6 +34,9 @@ describe('the planning routes', () => {
     const controller = new WorksitePlanController({ execute: query } as unknown as QueryBus, { execute: command } as unknown as CommandBus);
     await controller.proposal('ws-1');
     expect(query.mock.lastCall?.[0]).toEqual(new GetPlanProposalQuery('ws-1'));
+    const sent = { contractVersion: 'v', phases: [] };
+    await controller.fromProposal('ws-1', sent);
+    expect(command.mock.lastCall?.[0]).toEqual(new CreatePlanFromProposalCommand('ws-1', sent));
   });
 
   it('moves a line by its id', async () => {
