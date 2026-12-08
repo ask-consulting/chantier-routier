@@ -45,6 +45,7 @@
   },
   "worksites": {
     "title": "Chantiers",
+    "fromTender": "Depuis un DAO",
     "create": "Nouveau chantier",
     "code": "Code",
     "name": "Nom",
@@ -2403,5 +2404,58 @@
     },
     "cancelledOn": "Annulé le {date}",
     "replacedOn": "Corrigé le {date}"
+  },
+  "daoImports": {
+    "title": "Lire un DAO",
+    "intro": "Le DAO est lu en arrière-plan, puis vous vérifiez ce qui a été lu. Rien n’est créé avant votre validation.",
+    "loadError": "Les brouillons n’ont pas pu être chargés. Réessayez.",
+    "upload": {
+      "title": "Déposer un DAO",
+      "hint": "De 1 à 5 PDF (le DAO entier, ou ses pièces : avis, CCAP, CCTP, bordereau), et l’Excel du bordereau s’il existe. Un PDF scanné est accepté.",
+      "choose": "Choisir les fichiers",
+      "chooseAgain": "Choisir d’autres fichiers",
+      "send": "Lancer la lecture",
+      "sending": "Envoi : {percent} %"
+    },
+    "errors": {
+      "noFile": "Choisissez au moins un PDF du DAO.",
+      "fileType": "Seuls des PDF et un fichier .xlsx sont acceptés.",
+      "tooManyFiles": "5 PDF et un seul Excel au plus.",
+      "tooLarge": "Un PDF de 22 Mo au plus, un Excel de 2 Mo, 60 Mo en tout : déposez les pièces une à une.",
+      "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
+      "other": "L’envoi n’a pas abouti. Réessayez."
+    },
+    "status": {
+      "reading": "Lecture en cours",
+      "ready": "Lu",
+      "failed": "Échec"
+    },
+    "reading": "Lecture en cours : elle prend quelques minutes. Vous pouvez quitter cet écran, elle continue et le brouillon reste dans la liste.",
+    "ready": "{count, plural, =0 {Lecture terminée : aucun article lu.} one {Lecture terminée : # article lu.} other {Lecture terminée : # articles lus.}}",
+    "failures": {
+      "tooManyPages": "Un PDF a plus de 600 pages : déposez les pièces une à une.",
+      "unreadablePdf": "Un PDF n’a pas pu être lu : il est peut-être abîmé.",
+      "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
+      "unreadableXlsx": "L’Excel n’a pas pu être lu.",
+      "costCap": "La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.",
+      "aiDisabled": "L’assistant n’est pas activé pour l’entreprise : seul l’Excel peut être lu. Il s’active dans Paramètres › Entreprise.",
+      "providerError": "La lecture n’a pas abouti. Relisez dans quelques minutes.",
+      "invalidAnswer": "La lecture n’a rien donné d’utilisable. Relisez, ou déposez les pièces une à une.",
+      "other": "La lecture n’a pas abouti."
+    },
+    "readAgain": "Relire",
+    "draftTitle": "DAO déposé le {date}",
+    "back": "Tous les brouillons",
+    "notFound": "Ce brouillon n’existe pas, ou ne vous est pas ouvert.",
+    "list": {
+      "title": "Brouillons",
+      "empty": "Aucun brouillon",
+      "emptyHint": "Un DAO déposé reste ici jusqu’à sa validation.",
+      "date": "Déposé le",
+      "files": "Fichiers",
+      "by": "Par",
+      "status": "État",
+      "items": "Articles"
+    }
   }
 }
