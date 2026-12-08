@@ -16,12 +16,9 @@ export interface IContractImportLine {
    * « Chapitre » column: no chapter — the planning proposed puts it in a
    * family, as before.
    *
-   * Not yet: always null until the API reads chapters (docs/28, B1b-2) — the
-   * type does not change then, only the value. Always sent by the API;
-   * optional in the type for the fixtures written before it (provisional,
-   * like `IContractItem.sectionId`).
+   * Always null until the API reads chapters (docs/28, B1b-2).
    */
-  sectionKey?: string | null;
+  sectionKey: string | null;
 }
 
 /**
@@ -83,25 +80,19 @@ export interface IContractImportPreview {
   pricesIgnored: boolean;
   /** Cells of the number, label or unit whose line breaks or hidden marks were taken out. */
   cleanedCells: number;
-  /*
-   * The five fields below are always sent by the API (docs/28, step 3).
-   * Optional in the type only, for the fixtures written before them —
-   * provisional, like `IContractItem.sectionId`: required again once the
-   * web's fixtures carry them.
-   */
   /** Every sheet of the workbook, in its order. */
-  sheets?: IContractImportSheet[];
+  sheets: IContractImportSheet[];
   /** The sheet read: sent back as is to import. */
-  sheet?: number;
+  sheet: number;
   /** The columns of the sheet read whose header names a quantity: « Quantité », « Qté Maj », « Lot 2 »… */
-  quantityColumns?: IContractImportQuantityColumn[];
+  quantityColumns: IContractImportQuantityColumn[];
   /** The column read: sent back as is to import. */
-  quantityColumn?: number;
+  quantityColumn: number;
   /**
    * The chapters, in the order they first appear in the sheet. Not yet:
    * always empty until the API reads chapters (docs/28, B1b-2).
    */
-  sections?: IContractImportSection[];
+  sections: IContractImportSection[];
 }
 
 /**
