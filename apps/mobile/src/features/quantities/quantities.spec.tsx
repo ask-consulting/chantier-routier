@@ -49,6 +49,8 @@ const share = (id: string, more: Partial<ITaskContractItem> = {}): ITaskContract
   plannedPkEndM: 1650,
   dailyRate: null,
   done: 40,
+  section: null,
+  ownMeasure: false,
   ...more,
 });
 const entry = (more: Partial<IQuantityEntry> = {}): IQuantityEntry => ({
@@ -138,6 +140,14 @@ describe('a task’s items by chapter (docs/28)', () => {
   it('is one group, the list as it was, when no item has a chapter', () => {
     const plain: { id: string; section?: null }[] = [item('1', null) as { id: string; section: null }, { id: '2' }];
     expect(byChapter(plain)).toEqual([{ section: null, items: plain }]);
+  });
+
+  it('reads back a task’s own quantity kept on the phone, the flag only as a yes or a no', () => {
+    const kept = { id: 's1', taskId: 't', contractItemId: 'c', number: 'task:x', label: 'Enrobés', unit: 'm²', plannedQuantity: 1, plannedPkStartM: null, plannedPkEndM: null, dailyRate: null, done: 0, section: null };
+    expect(isKeptItem({ ...kept, ownMeasure: true })).toBe(true);
+    expect(isKeptItem({ ...kept, ownMeasure: false })).toBe(true);
+    expect(isKeptItem(kept)).toBe(true);
+    expect(isKeptItem({ ...kept, ownMeasure: 'yes' })).toBe(false);
   });
 
   it('reads back a copy kept before the chapters, and a chapter only as this app writes it', () => {
@@ -374,6 +384,25 @@ describe('the quantities of the day, on the phone', () => {
     expect(api.history.get.find((call) => full(call.url) === RECENT_URL)?.params).toEqual({ taskId: 'enrobe' });
   });
 
+  it('names a task’s own quantity as such — never its internal number — and keeps an entry on it offline', async () => {
+    const own = share('own', { number: 'task:0b6f3a2e-6c1d-4c5e-9a1b-2f3e4d5c6b7a', label: 'Enrobés', unit: 'm²', section: null, ownMeasure: true });
+    api.onGet(ITEMS_URL).reply(200, [own]);
+    api.onPost(recordUrl('own')).reply(201, entry({ taskContractItemId: 'own' }));
+    await open();
+    expect(await screen.findByText('Quantité de la tâche')).toBeTruthy();
+    expect(screen.queryByText(/task:/)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Quantité réalisée, en m²'), '5');
+    await act(async () => goOffline());
+    await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+    expect(await screen.findByText(`Quantité de la tâche · ${ltr('5 m²')}`)).toBeTruthy();
+    expect(screen.queryByText(/task:/)).toBeNull();
+    // Read back from the phone: its 41-character number does not leave it out of the queue.
+    const { queue } = await readQueue('u1');
+    expect(queue).toEqual([expect.objectContaining({ shareId: 'own', ownMeasure: true })]);
+    await act(async () => goOnline());
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
   it('keeps an entry made offline, says it waits, and sends it once online', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     api.onPost(recordUrl('s1')).reply(201, entry());
@@ -500,6 +529,9 @@ describe('the entries kept on the phone', () => {
     expect(isQueuedQuantity(queued({ key: '../x' }))).toBe(false);
     expect(isQueuedQuantity(queued({ doneOn: 'hier' }))).toBe(false);
     expect(isQueuedQuantity({ ...queued(), refused: 'Texte libre' })).toBe(false);
+    // A task's own quantity: flagged, its internal number 41 characters long.
+    expect(isQueuedQuantity(queued({ itemNumber: 'task:0b6f3a2e-6c1d-4c5e-9a1b-2f3e4d5c6b7a', ownMeasure: true }))).toBe(true);
+    expect(isQueuedQuantity({ ...queued(), ownMeasure: false })).toBe(false);
   });
 
   it('tries again on no answer or a server error, stops on a 401, and says any other refusal', () => {

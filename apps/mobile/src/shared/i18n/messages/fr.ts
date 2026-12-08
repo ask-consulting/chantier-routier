@@ -333,6 +333,7 @@ export const fr = {
     failed: 'Les articles de cette tâche n’ont pas pu être lus.',
     noItem: 'Cette tâche ne porte aucun article du bordereau.',
     noChapter: 'Sans chapitre',
+    ownMeasure: 'Quantité de la tâche',
     item: 'Article',
     planned: 'Prévu {planned} · fait {done} · reste {left}',
     plannedStretch: 'Prévu du PK {start} au PK {end}',

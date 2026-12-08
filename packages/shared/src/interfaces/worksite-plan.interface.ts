@@ -55,6 +55,15 @@ export interface ITaskMeasureFigures {
   planned: number;
   done: number;
   unit: string;
+  /**
+   * `true`: the task's own quantity (docs/27), changed by `PATCH …/measure`;
+   * `false`: items of the schedule. Only a line whose `progressBy` is `done`
+   * or `requalify` may be given one by `POST …/measure` — not by the absence
+   * of `measure`: items in several units give `progressBy: 'quantities'` and
+   * no `measure`, and a `POST` there is refused (`taskMeasureMixed`). Always
+   * sent; optional in the type, provisional like `ITaskContractItem.ownMeasure`.
+   */
+  ownMeasure?: boolean;
 }
 
 /** The `params` of a `doneChanged` refusal: the latest event, who made it, and what it was. */

@@ -28,13 +28,8 @@ export interface IContractItem {
   overAllocated: boolean;
   /** Recorded so far, on every task. */
   done: number;
-  /**
-   * Its chapter (docs/28): `GET /worksites/:id/contract-sections` names them.
-   * Always sent by the API, null without a chapter; optional in the type for
-   * the clients and fixtures written before it (provisional: required once
-   * the web groups the schedule by chapter).
-   */
-  sectionId?: string | null;
+  /** Its chapter (docs/28), null without one: `GET /worksites/:id/contract-sections` names them. */
+  sectionId: string | null;
 }
 
 /**
@@ -63,10 +58,10 @@ export interface ICreateContractItem {
 
 export type IUpdateContractItem = Partial<ICreateContractItem>;
 
-/** The share of an item given to one task of the planning. */
 /**
- * The items a task covers, its shares — `GET /worksite-tasks/:id/contract-items`,
- * in the schedule's order (the items' position).
+ * The share of an item given to one task of the planning: the items a task
+ * covers — `GET /worksite-tasks/:id/contract-items`, in the schedule's order
+ * (the items' position), then the share's id.
  */
 export interface ITaskContractItem {
   id: string;
@@ -92,14 +87,15 @@ export interface ITaskContractItem {
    * price in it, whatever `budget:read`. `id` is the key to
    * group by (two chapters without a number may bear one label); `position`
    * orders the groups as the schedule does. Null when the item has none.
-   * Always sent; optional in the type for the fixtures written before it,
-   * provisional like `IContractItem.sectionId`.
+   * Always sent; optional in the type until the web's fixtures carry it
+   * (provisional).
    */
   section?: IContractItemSection | null;
   /**
    * The task's own quantity (docs/27), not an item of the schedule: show the
-   * unit, never `number` (an inner key) nor `section` (null). Always sent;
-   * optional in the type, provisional like `section`.
+   * unit, never `number` (an inner key) nor `section` (null); `label` is the
+   * task's, as it is called now. Always sent; optional in the type,
+   * provisional like `section`.
    */
   ownMeasure?: boolean;
 }

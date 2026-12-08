@@ -6,7 +6,7 @@ import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 export const BOX_READ = {
   _count: { select: { contractItems: true, children: true } },
   // Its quantities' shares, for `measure`: planned, in the item's unit.
-  contractItems: { select: { id: true, plannedQuantity: true, contractItem: { select: { unit: true } } } },
+  contractItems: { select: { id: true, plannedQuantity: true, contractItem: { select: { unit: true, origin: true } } } },
   // The box's latest event: its state, and the `basedOn` to send back.
   completions: { orderBy: { seq: 'desc' }, take: 1, select: { id: true, kind: true, at: true, byLabel: true } },
 } as const satisfies Prisma.WorksiteTaskInclude;
@@ -32,7 +32,7 @@ export function boxOf(
     isControl: boolean;
     requalify: boolean;
     _count: { children: number };
-    contractItems: { id: string; plannedQuantity: Prisma.Decimal; contractItem: { unit: string } }[];
+    contractItems: { id: string; plannedQuantity: Prisma.Decimal; contractItem: { unit: string; origin: string } }[];
     completions: { id: string; kind: string; at: Date; byLabel: string | null }[];
   },
   done: Map<string, number>,
@@ -51,6 +51,8 @@ export function boxOf(
             planned: row.contractItems.reduce((sum, share) => sum + share.plannedQuantity.toNumber(), 0),
             done: row.contractItems.reduce((sum, share) => sum + (done.get(share.id) ?? 0), 0),
             unit: [...units][0]!,
+            // Its own quantity (docs/27): never mixed with items, so the only share.
+            ownMeasure: row.contractItems.some((share) => share.contractItem.origin === 'task'),
           }
         : null,
     doneAt: marked?.at.toISOString() ?? null,
