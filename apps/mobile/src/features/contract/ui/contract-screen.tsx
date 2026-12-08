@@ -2,7 +2,7 @@ import { ApiError, contractualEndDateOf, Permission } from '@chantia/shared';
 import { StyleSheet, View } from 'react-native';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksite } from '@/features/worksites/queries';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -25,10 +25,18 @@ export function ContractScreen({ worksiteId }: { worksiteId: string }) {
 
 function ContractOf({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
   const { t, locale } = useI18n();
+  const known = useAccessKnown();
   const reads = usePermission(Permission.CONTRACT_READ, worksiteId);
   const facts = useMarketFacts(accountId, worksiteId, reads);
   const client = useWorksite(accountId, worksiteId).data?.value.client ?? null;
 
+  if (!known) {
+    return (
+      <Screen>
+        <AppText variant="muted">{t('contract.loading')}</AppText>
+      </Screen>
+    );
+  }
   if (!reads) {
     return (
       <Screen>

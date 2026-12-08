@@ -41,15 +41,29 @@ export function usePermission(permission: Permission, worksiteId?: string): bool
   return useAllows()(permission, worksiteId);
 }
 
-/** The same check, for several worksites at once (a list to choose from). */
-export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
+function useGrant() {
   const { user } = useSession();
-  const grant = useQuery({
+  return useQuery({
     queryKey: [...MY_ACCESS_KEY, user?.id],
     queryFn: () => fetchMyAccess(user!.id),
     enabled: user !== null,
     staleTime: 60_000,
     networkMode: 'always',
   });
+}
+
+/**
+ * Whether what the account may do is known yet — read, or failed to be read.
+ * Until then, a screen says it is loading, never « not allowed ».
+ */
+export function useAccessKnown(): boolean {
+  const grant = useGrant();
+  return grant.data !== undefined || grant.isError;
+}
+
+/** The same check, for several worksites at once (a list to choose from). */
+export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
+  const { user } = useSession();
+  const grant = useGrant();
   return (permission, worksiteId) => user !== null && grant.data !== undefined && grantAllows(grant.data, permission, worksiteId);
 }

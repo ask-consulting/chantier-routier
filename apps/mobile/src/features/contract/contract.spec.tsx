@@ -82,8 +82,17 @@ afterEach(() => {
   renewals.restore();
 });
 
-async function open(ui: React.ReactElement, permissions: Permission[] = READER, locale: string | null = null, worksiteIds = ['rn7']) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds }] });
+const grantOf = (permissions: Permission[], worksiteIds: string[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds }] });
+
+/** `access`: how the account's rights are answered — at once by default. */
+async function open(
+  ui: React.ReactElement,
+  permissions: Permission[] = READER,
+  locale: string | null = null,
+  worksiteIds = ['rn7'],
+  access: () => Promise<[number, unknown]> = async () => [200, grantOf(permissions, worksiteIds)],
+) {
+  api.onGet(`${BASE}/me/access`).reply(access);
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
@@ -190,6 +199,17 @@ describe('the market sheet, read only (docs/28)', () => {
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.getByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
     expect(sheetGets()).toBe(0);
+  });
+
+  it('says it is loading, never « not allowed », while the account’s rights are being read', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], () => new Promise((resolve) => (answer = resolve)));
+    expect(await screen.findByText('Lecture de la fiche du marché…')).toBeTruthy();
+    expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
+    await act(async () => answer([200, grantOf(READER, ['rn7'])]));
+    expect(await screen.findByText('Marché RN7')).toBeTruthy();
+    expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
   });
 
   it('is opened from the worksite with contract:read', async () => {
