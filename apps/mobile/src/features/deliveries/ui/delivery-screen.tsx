@@ -20,7 +20,7 @@ import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
 import {
   deliveryOf,
-  formatQuantity,
+  amountOf,
   lineName,
   previewLine,
   remainingOf,
@@ -158,7 +158,7 @@ function OrderForm({
   // This reception's key: every try of it carries the same one.
   const [clientId] = useState(() => randomUUID());
 
-  const unit = (value: string) => t(`deliveries.unit.${value}`);
+  const unit = (value: string) => t(`units.${value}`);
   const submit = () => {
     const problem = validateDelivery(order, quantities);
     setError(problem);
@@ -239,9 +239,8 @@ function OrderForm({
                 <AppText style={{ fontWeight: '600' }}>{name}</AppText>
                 <AppText variant="muted">
                   {t('deliveries.orderedSoFar', {
-                    ordered: formatQuantity(line.receipt.ordered),
-                    delivered: formatQuantity(line.receipt.delivered),
-                    unit: unit(line.unit),
+                    ordered: amountOf(line.receipt.ordered, line.unit, t),
+                    delivered: amountOf(line.receipt.delivered, line.unit, t),
                   })}
                 </AppText>
                 {preview.status === 'over' && (
