@@ -161,6 +161,11 @@ export const CONTRACT_IMPORT_WARNINGS = {
   sectionLabelDiffers: 'contractImport.warnings.sectionLabelDiffers',
   /** A cell in error (`#REF!`…) on an item's row, out of the columns read. */
   errorCellOutside: 'contractImport.warnings.errorCellOutside',
+  /**
+   * A row starting « Total », with no unit nor quantity, that is no grand
+   * total nor a chapter's subtotal: skipped — it may be an item short of both.
+   */
+  totalRowSkipped: 'contractImport.warnings.totalRowSkipped',
 } as const;
 
 /**
