@@ -319,7 +319,7 @@ describe('the box « done », through HTTP', () => {
     expect(codes(await reopen(c.manager.token, c.box.id, mark.id, '   '))).toEqual([`reason:${PROGRESS_ERRORS.reasonRequired}`]);
     const long = await reopen(c.manager.token, c.box.id, mark.id, ` ${'x'.repeat(501)} `);
     expect(long.json()).toMatchObject({ errors: [{ field: 'reason', code: PROGRESS_ERRORS.reasonTooLong, params: { max: 500 } }] });
-    expect((await reopen(c.manager.token, c.box.id, mark.id, 'Panneau‮tombé')).statusCode).toBe(400);
+    expect((await reopen(c.manager.token, c.box.id, mark.id, 'Panneau\u202Etombé')).statusCode).toBe(400);
     expect(await progressOf(c.box.id)).toBe(100);
 
     const reopened = await reopen(c.manager.token, c.box.id, mark.id, `  ${'x'.repeat(500)}  `);
