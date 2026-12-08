@@ -6,7 +6,14 @@ import ar from '../../../messages/ar.json';
  * too (apps/mobile/src/test/guards/tounsi.spec.ts) — one table for both apps,
  * in the PR that brought this guard. Each pattern, and what is said instead:
  */
-const LETTER = '[\\u0621-\\u064A\\u0660-\\u0669\\u066E-\\u06D3\\u0640]';
+/** An Arabic letter, its marks included (as on the phone, #460), its digits, the letters beyond it, the tatweel. */
+const LETTER = '[\\u0621-\\u0652\\u0660-\\u0669\\u066E-\\u06D3\\u0640]';
+/**
+ * The vowel marks, the shadda and the sukun, taken off before a pattern is
+ * tried: « لَمْ » and « تمَّ » read as « لم » and « تم », « لمّا » as « لما ».
+ * The tanween stays: a pattern of its own looks for it.
+ */
+const bare = (message: string) => message.replace(/[\u064E-\u0652]/gu, '');
 /** A whole word: no Arabic letter just before nor just after. */
 const word = (text: string) => new RegExp(`(?<!${LETTER})(?:${text})(?!${LETTER})`, 'u');
 const LITERARY: [RegExp, string][] = [
@@ -129,7 +136,7 @@ const messagesOf = (tree: Tree, path = ''): [string, string][] =>
   Object.entries(tree).flatMap(([key, value]) => (typeof value === 'string' ? [[`${path}${key}`, value] as [string, string]] : messagesOf(value, `${path}${key}.`)));
 
 const literary = messagesOf(ar as Tree)
-  .filter(([, message]) => LITERARY.some(([pattern]) => pattern.test(message)))
+  .filter(([, message]) => LITERARY.some(([pattern]) => pattern.test(pattern.source.startsWith('[\\u064B') ? message : bare(message))))
   .map(([key]) => key);
 
 describe('the web in tounsi', () => {
@@ -138,6 +145,11 @@ describe('the web in tounsi', () => {
     expect(word('لم').test('العلم')).toBe(false);
     expect(word('تمّ?ت?').test('تمت المصادقة')).toBe(true);
     expect(word('تمّ?ت?').test('تمام')).toBe(false);
+    // The marks: « لمّا » (when) is no « لم »; « لَمْ » and « تمَّ » are.
+    const said = (text: string) => LITERARY.some(([pattern]) => pattern.test(pattern.source.startsWith('[\\u064B') ? text : bare(text)));
+    expect(said('لمّا يوصل')).toBe(false);
+    expect(said('لَمْ يصل')).toBe(true);
+    expect(said('تمَّ الحفظ')).toBe(true);
     const click = LITERARY.find(([, instead]) => instead === 'اضغط على')![0];
     expect(click.test('كي تنقر على السطر')).toBe(true);
     expect(click.test('ما نجّمناش نقراو')).toBe(false);
