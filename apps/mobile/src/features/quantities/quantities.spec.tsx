@@ -328,6 +328,19 @@ describe('the quantities of the day, on the phone', () => {
     expect(screen.getByLabelText('Quantité réalisée, en ml')).toBeTruthy();
   });
 
+  it('still enters offline when the API sends a field this app does not know yet, such as a chapter', async () => {
+    // A field added by the API is not kept: the copy on the phone stays the one this app reads back.
+    api.onGet(ITEMS_URL).replyOnce(200, [{ ...share('s1'), sectionId: 'sec-1' }]).onGet(ITEMS_URL).networkError();
+    await open();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
+    await screen.unmount();
+
+    await act(async () => goOffline());
+    await open();
+    expect(await screen.findByText(/Hors réseau : articles lus le/)).toBeTruthy();
+    expect(screen.getByLabelText('Quantité réalisée, en ml')).toBeTruthy();
+  });
+
   it('says so when the items were never read on this phone', async () => {
     api.onGet(ITEMS_URL).networkError();
     await act(async () => goOffline());

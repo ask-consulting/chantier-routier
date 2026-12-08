@@ -10,10 +10,27 @@ export const quantityKeys = {
   recent: (accountId: string, worksiteId: string, taskId: string) => ['quantities', accountId, 'recent', worksiteId, taskId] as const,
 };
 
-/** The items a task covers — the prices a `budget:read` caller is given dropped on arrival, never kept nor shown. */
+/**
+ * The items a task covers, field by field: the prices a `budget:read` caller
+ * is given are never kept nor shown, and a field the API adds later (a chapter,
+ * docs/28) is not kept either — the copy on the phone is read back only as this
+ * app writes it, so one field more would lose it offline.
+ */
 export async function fetchTaskItems(taskId: string): Promise<TaskItem[]> {
   const items = (await apiClient.get<ITaskContractItem[]>(`/worksite-tasks/${encodeURIComponent(taskId)}/contract-items`)).data;
-  return items.map(({ unitPrice: _price, plannedValue: _value, ...item }) => item);
+  return items.map((item) => ({
+    id: item.id,
+    taskId: item.taskId,
+    contractItemId: item.contractItemId,
+    number: item.number,
+    label: item.label,
+    unit: item.unit,
+    plannedQuantity: item.plannedQuantity,
+    plannedPkStartM: item.plannedPkStartM,
+    plannedPkEndM: item.plannedPkEndM,
+    dailyRate: item.dailyRate,
+    done: item.done,
+  }));
 }
 
 /** The task's latest quantities (newest first): what was entered today is shown before entering it again. */
