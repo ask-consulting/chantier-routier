@@ -22,7 +22,8 @@
  *   `worksiteContract.errors.none`.
  *
  * Both writes: 409 `form.errors.stale` when `expectedUpdatedAt` is no longer
- * the sheet's, 409 `form.errors.worksiteCompleted` on a completed worksite. A
+ * the date of what they change — each its own, the facts' `updatedAt` or the
+ * amounts' — so that neither refuses the other; 409 `form.errors.worksiteCompleted` on a completed worksite. A
  * field refused: 400 with the field's exact name (`label`, `vatPermille`…) as
  * `field`.
  * Rates are in thousandths (`50` is 5 %), amounts in millimes: whole numbers.
@@ -65,11 +66,14 @@ export interface IWorksiteContract {
    * Empty until the tender file is read.
    */
   sources: Partial<Record<WorksiteContractFactField, IWorksiteContractSource>>;
-  /** Sent back as `expectedUpdatedAt`. */
+  /**
+   * The facts' last change — never the amount's, which has its own: sent back
+   * as `expectedUpdatedAt` of `PUT …/contract`.
+   */
   updatedAt: string;
 }
 
-/** Where a value was read: a file of the worksite and its page, from 1. */
+/** Where a value was read: a file of the worksite and its page, from 1 to `WORKSITE_CONTRACT_LIMITS.sourcePage`. */
 export interface IWorksiteContractSource {
   fileId: string;
   page: number;
@@ -109,6 +113,7 @@ export interface IWorksiteContractAmounts {
   penaltyCap: number | null;
   /** Where the amount was read, when it was. */
   source: IWorksiteContractSource | null;
+  /** The amount's last change — never the facts': sent back as `expectedUpdatedAt` of `PUT …/contract/amounts`. */
   updatedAt: string;
 }
 
@@ -158,6 +163,8 @@ export const WORKSITE_CONTRACT_LIMITS = {
   warrantyMonthsMin: 0,
   warrantyMonths: 120,
   amountExclTaxMin: 0,
+  /** A source's page, from 1. */
+  sourcePage: 10_000,
   /** One billion dinars, in millimes: × 1000 stays exact in a bigint, and the result under 2^53. */
   amountExclTax: 1_000_000_000_000,
 } as const;

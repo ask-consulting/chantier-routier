@@ -24,10 +24,14 @@ import { XlsxSheetReader } from './infrastructure/xlsx-sheet-reader';
 import { ContractImportController } from './presentation/contract-import.controller';
 import { ContractImportGate } from './application/contract-import.gate';
 import { ContractController } from './presentation/contract.controller';
+import { GetWorksiteContractHandler } from './application/worksite-contract.handlers';
+import { WORKSITE_CONTRACT_PORT } from './domain/worksite-contract.port';
+import { WorksiteContractRepository } from './infrastructure/worksite-contract.repository';
+import { WorksiteContractController } from './presentation/worksite-contract.controller';
 
 @Module({
   imports: [CqrsModule, PrismaModule],
-  controllers: [ContractController, ContractImportController],
+  controllers: [ContractController, ContractImportController, WorksiteContractController],
   providers: [
     GetContractItemsHandler,
     GetContractSectionsHandler,
@@ -44,7 +48,9 @@ import { ContractController } from './presentation/contract.controller';
     ImportContractItemsHandler,
     CorrectQuantityHandler,
     GetQuantityCorrectionsHandler,
+    GetWorksiteContractHandler,
     { provide: CONTRACT_PORT, useClass: ContractRepository },
+    { provide: WORKSITE_CONTRACT_PORT, useClass: WorksiteContractRepository },
     { provide: SHEET_READER, useClass: XlsxSheetReader },
     { provide: ContractImportGate, useFactory: () => new ContractImportGate() },
   ],
