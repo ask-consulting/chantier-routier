@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { CONTRACT_IMPORT_LIMITS } from '../contract/contract-import';
+import { DAO_IMPORT_LIMITS } from '../interfaces/dao-import.interface';
+import { daoProposalOf, type IDaoProposalFile } from './dao-proposal';
+
+/** A tender of the same shape as a real one, made up: no real data. */
+const FILES: IDaoProposalFile[] = [
+  { id: 'f-pdf', pages: 12 },
+  { id: 'f-xlsx', pages: null },
+];
+const at = (page: number) => ({ fileId: 'f-pdf', page });
+const LS = String.fromCodePoint(0x2028);
+const RLM = String.fromCodePoint(0x200f);
+
+function answer(): Record<string, unknown> {
+  return {
+    lots: ['Lot 1', 'Lot 2'],
+    facts: {
+      label: { value: `Route${LS}d'essai  ${RLM}de Test`, source: at(1) },
+      tenderNumber: { value: 'AO 01/2099', source: at(1) },
+      durationDays: { value: 180, source: at(4) },
+      vatPermille: { value: 190, source: at(5) },
+      priceRevision: { value: false, source: null },
+      warrantyMonths: { value: null, source: at(6) },
+    },
+    amountExclTax: { value: 79_767_500, source: at(11) },
+    sections: [{ number: ' 1 ', label: 'Terrassements', source: at(8) }],
+    items: [
+      { section: '1', number: '1.1', label: 'Déblai', unit: 'm³', contractQuantity: 1250.5, unitPrice: 12_500, source: at(8) },
+      { section: null, number: '2', label: 'Installation', unit: 'ff', contractQuantity: 1, unitPrice: null, source: null },
+    ],
+    printedTotals: { exclTax: { value: 79_767_500, source: at(11) }, vat: null },
+  };
+}
+
+function refusedPath(value: unknown, files = FILES): string | undefined {
+  const check = daoProposalOf(value, files);
+  return 'refused' in check ? check.refused : undefined;
+}
+
+/** The answer, with the value at `path` (« items.0.source ») set: a test changes one thing at a time. */
+function changed(path: string, value: unknown): Record<string, unknown> {
+  const raw = answer();
+  const keys = path.split('.');
+  const last = keys.pop() as string;
+  const parent = keys.reduce<Record<string, unknown>>((node, key) => node[key] as Record<string, unknown>, raw);
+  parent[last] = value;
+  return raw;
+}
+
+describe('a tender file’s reading, checked before it is kept (docs/29)', () => {
+  it('builds the proposal anew from what it knows: texts cleaned, numbers normalized, the rest left behind', () => {
+    const raw = changed('items.0.extra', 'kept nowhere');
+    raw.injected = 'kept nowhere';
+    (raw.facts as Record<string, unknown>).notAFact = { value: 'kept nowhere', source: null };
+    const check = daoProposalOf(raw, FILES);
+    expect(check).toEqual({
+      proposal: {
+        lots: ['Lot 1', 'Lot 2'],
+        facts: {
+          label: { value: "Route d'essai de Test", source: at(1) },
+          tenderNumber: { value: 'AO 01/2099', source: at(1) },
+          durationDays: { value: 180, source: at(4) },
+          vatPermille: { value: 190, source: at(5) },
+          priceRevision: { value: false, source: null },
+        },
+        amountExclTax: { value: 79_767_500, source: at(11) },
+        sections: [{ number: '1', label: 'Terrassements', source: at(8) }],
+        items: [
+          { section: '1', number: '1.1', label: 'Déblai', unit: 'm³', contractQuantity: 1250.5, unitPrice: 12_500, source: at(8) },
+          { section: null, number: '2', label: 'Installation', unit: 'ff', contractQuantity: 1, unitPrice: null, source: null },
+        ],
+        printedTotals: { exclTax: { value: 79_767_500, source: at(11) }, vat: null, inclTax: null },
+      },
+    });
+    expect(JSON.stringify(check)).not.toContain('kept nowhere');
+  });
+
+  it('leaves out what was not found, and gives null amounts when none was read', () => {
+    const check = daoProposalOf({ facts: { label: null } }, FILES);
+    expect(check).toEqual({
+      proposal: { lots: [], facts: {}, amountExclTax: null, sections: [], items: [], printedTotals: { exclTax: null, vat: null, inclTax: null } },
+    });
+  });
+
+  it('refuses a source on a page the file does not have, on a file of no draft, or on a file whose pages are not counted', () => {
+    expect(refusedPath(changed('items.0.source', at(13)))).toBe('items.0.source.page');
+    expect(refusedPath(changed('items.0.source', at(0)))).toBe('items.0.source.page');
+    expect(refusedPath(changed('facts.label.source', { fileId: 'f-other', page: 1 }))).toBe('facts.label.source.fileId');
+    expect(refusedPath(changed('sections.0.source', { fileId: 'f-xlsx', page: 1 }))).toBe('sections.0.source.fileId');
+    expect(refusedPath(changed('amountExclTax.source', at(2.5)))).toBe('amountExclTax.source.page');
+  });
+
+  it('refuses a text past its bound, or one that says nothing once cleaned', () => {
+    expect(refusedPath(changed('items.0.label', 'x'.repeat(501)))).toBe('items.0.label');
+    expect(refusedPath(changed('items.0.unit', 'x'.repeat(13)))).toBe('items.0.unit');
+    expect(refusedPath(changed('facts.tenderNumber.value', 'x'.repeat(101)))).toBe('facts.tenderNumber.value');
+    expect(refusedPath(changed('lots.1', ` ${RLM}${LS} `))).toBe('lots.1');
+    expect(refusedPath(changed('items.1.number', 2))).toBe('items.1.number');
+  });
+
+  it('refuses a number outside the sheet’s or the schedule’s bounds', () => {
+    expect(refusedPath(changed('items.0.contractQuantity', 1.2345))).toBe('items.0.contractQuantity');
+    expect(refusedPath(changed('items.0.contractQuantity', -1))).toBe('items.0.contractQuantity');
+    expect(refusedPath(changed('items.0.contractQuantity', '12'))).toBe('items.0.contractQuantity');
+    expect(refusedPath(changed('items.0.unitPrice', 12.5))).toBe('items.0.unitPrice');
+    expect(refusedPath(changed('items.0.unitPrice', 900_000_001))).toBe('items.0.unitPrice');
+    expect(refusedPath(changed('facts.vatPermille.value', 1001))).toBe('facts.vatPermille.value');
+    expect(refusedPath(changed('facts.durationDays.value', 0))).toBe('facts.durationDays.value');
+    expect(refusedPath(changed('facts.priceRevision.value', 'non'))).toBe('facts.priceRevision.value');
+    expect(refusedPath(changed('facts.orderToStartDate', { value: '2099-02-30', source: null }))).toBe('facts.orderToStartDate.value');
+    expect(refusedPath(changed('amountExclTax.value', 1_000_000_000_001))).toBe('amountExclTax.value');
+    expect(refusedPath(changed('printedTotals.vat', { value: -1, source: null }))).toBe('printedTotals.vat.value');
+  });
+
+  it('accepts a date that exists', () => {
+    const check = daoProposalOf(changed('facts.orderToStartDate', { value: '2096-02-29', source: null }), FILES);
+    expect('proposal' in check && check.proposal.facts.orderToStartDate).toEqual({ value: '2096-02-29', source: null });
+  });
+
+  it('refuses more chapters, lines or lots than an import reads', () => {
+    const line = answer().items as unknown[];
+    expect(refusedPath(changed('items', Array.from({ length: CONTRACT_IMPORT_LIMITS.rows + 1 }, () => line[1])))).toBe('items');
+    expect(
+      refusedPath(changed('sections', Array.from({ length: CONTRACT_IMPORT_LIMITS.sections + 1 }, (_, index) => ({ number: `${index}`, label: 'C' })))),
+    ).toBe('sections');
+    expect(refusedPath(changed('lots', Array.from({ length: DAO_IMPORT_LIMITS.lots + 1 }, () => 'Lot')))).toBe('lots');
+  });
+
+  it('refuses a line under a chapter not listed, and a chapter listed twice', () => {
+    expect(refusedPath(changed('items.0.section', '9'))).toBe('items.0.section');
+    expect(refusedPath(changed('sections.1', { number: '1', label: 'Encore' }))).toBe('sections.1.number');
+  });
+
+  it('refuses an answer of another shape', () => {
+    expect(refusedPath(null)).toBe('answer');
+    expect(refusedPath([])).toBe('answer');
+    expect(refusedPath(changed('items', {}))).toBe('items');
+    expect(refusedPath(changed('facts', []))).toBe('facts');
+    expect(refusedPath(changed('items.0', 'Déblai'))).toBe('items.0');
+    expect(refusedPath(changed('facts.label', 'Route'))).toBe('facts.label');
+  });
+});

@@ -1,17 +1,15 @@
 import { applyDecorators } from '@nestjs/common';
 import { IsString, Matches, MaxLength } from 'class-validator';
-import { SOMETHING_SAID } from '@chantia/shared';
+import { LINE_SEPARATORS, SOMETHING_SAID, TEXT_DIRECTION_MARKS } from '@chantia/shared';
 
 /**
  * What a text shown to others may not hold: control characters, the line and
  * paragraph separators U+2028-2029, and the bidirectional marks that turn
  * text around on screen — U+061C, U+200E-200F, U+202A-202E, U+2066-2069. The
- * same set as `PersonName`'s. Exported as pieces of a class, written out —
- * never hidden — so that the import's cleaner takes out the same set.
+ * same set as `PersonName`'s, from `@chantia/shared`, where the import's
+ * cleaner takes out the same set.
  */
-export const TEXT_DIRECTION_MARKS = String.raw`\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069`;
-/** The line and paragraph separators, U+2028-2029: a line break by another name. */
-export const LINE_SEPARATORS = String.raw`\u2028\u2029`;
+export { LINE_SEPARATORS, TEXT_DIRECTION_MARKS };
 
 const ONE_LINE = new RegExp(String.raw`^[^\p{Cc}` + TEXT_DIRECTION_MARKS + LINE_SEPARATORS + ']*$', 'u');
 /** The same, but line breaks and tabs stay: a reason or a note may run over lines. */
