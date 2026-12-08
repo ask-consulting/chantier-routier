@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ContractImportColumn, IContractImportOptions, IContractImportPreview, IContractImportProblem } from '@chantia/shared';
+import type { ContractImportColumn, IContractImportOptions, IContractImportPreview, IContractImportProblem, IContractImportSection } from '@chantia/shared';
 import { Alert, Button, Dialog, Select, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
@@ -217,6 +217,7 @@ export function ContractImportDialog({
         {plan && plan.problems.length === 0 && plan.lines.length > 0 && (
           <>
             <p className="text-sm font-medium">{t('importLines', { count: plan.lines.length })}</p>
+            <ImportSections sections={plan.sections ?? []} />
             <Table>
               <THead>
                 <tr>
@@ -248,6 +249,32 @@ export function ContractImportDialog({
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The chapters the file names (docs/28): a row with no unit nor quantity is
+ * read as a heading, so the person sees which rows became one before
+ * importing. Their names are the file's, shown as text only.
+ */
+function ImportSections({ sections }: { sections: readonly IContractImportSection[] }) {
+  const t = useTranslations('contract');
+  if (sections.length === 0) {
+    return null;
+  }
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">{t('importSections', { count: sections.length })}</summary>
+      <p className="mt-1 text-muted">{t('importSectionsHint')}</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {sections.map((section) => (
+          <li key={section.key} dir="auto" className="break-words">
+            {section.number ? `${section.number} · ${section.label}` : section.label}
+            {section.row !== null && <span className="text-muted"> — {t('importSectionRow', { row: section.row })}</span>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
