@@ -17,22 +17,28 @@ function textsOf(node: Messages, path = ''): [string, string][] {
  * used to have stay out — the words the site says instead in comments. The
  * same list as the web's guard, agreed with the front.
  */
+/**
+ * An Arabic letter: the alphabet and its marks, its digits, the letters
+ * beyond it, the tatweel. The marks count, so « لمّا » (when) is never read as
+ * « لم ».
+ */
+const LETTER = '[\\u0621-\\u0652\\u0660-\\u0669\\u066E-\\u06D3\\u0640]';
 /** A word on its own: no Arabic letter right before or after it, whatever stands there — a space, a stop, the end. */
-const word = (words: string) => new RegExp(`(?<![\\u0621-\\u064A])(${words})(?![\\u0621-\\u064A])`);
+const word = (words: string) => new RegExp(`(?<!${LETTER})(?:${words})(?!${LETTER})`, 'u');
 
 const WRITTEN = [
   /[\u064B-\u064D]/, // tanween (« حاضرًا »)
   /لا يوجد/, // ما فماش, حتى
   /يمكن/, // ينجّم
   /تعذّ?ر/, // ما نجّمناش
-  word('انقر|تنقر|ينقر|النقر|بالنقر'), // اضغط
+  word('(?:ا|ت|ي|بال|ال)?نقر(?:ة|ت)?'), // اضغط — never « نقراو », we read
   /اتصل ب/, // كلّم
   /يرجى|الرجاء/, // —
   word('سوف|لقد'), // —
   word('هذه'), // هذي
   word('ليس'), // موش
   /جار\u064D|أعد المحاولة|البريد الإلكتروني|كلمة المرور|الخادم/, // قاعدين, عاود جرّب, الإيميل, كلمة السر, السيرفور
-  word('تمّ?'), // a passive in tounsi: تسجّل, تبدّل
+  word('تمّ?ت?'), // a passive in tounsi: تسجّل, تبدّل
   word('لن|لم'), // ما…ش, مازال ما…
   /حاليا/, // توّا
   /فشل/, // ما تعداش
