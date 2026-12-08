@@ -165,21 +165,21 @@ describe('« Envois en attente » (docs/23)', () => {
     expect(read).toContain('Gasoil groupe');
   });
 
-  it('says a quantity with its unit as one amount, isolated left to right in Arabic — a material’s unit in the web’s words, the schedule’s as written', async () => {
+  it('says a quantity with its unit as one amount, isolated left to right in Arabic — a material’s unit agreed with its number (« 5 كياس »), the schedule’s as written', async () => {
     const LTR = (text: string) => `\u2066${text}\u2069`;
     const refusedLater = { queuedAt: Date.now() - 20_000, attempts: 1, nextTryAt: Date.now() };
     await keepConsumptions('u1', [
-      { key: K(20), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Couche de base', materialId: 'm1', materialName: 'Ciment', unit: MaterialUnit.BAG, quantity: 12, usedOn: '2026-12-07', ...refusedLater, refused: 'materialUnknown' },
+      { key: K(20), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Couche de base', materialId: 'm1', materialName: 'Ciment', unit: MaterialUnit.BAG, quantity: 5, usedOn: '2026-12-07', ...refusedLater, refused: 'materialUnknown' },
     ]);
     await keepQuantities('u1', [
       { key: K(21), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Bordures', shareId: 's1', itemNumber: '3.1', unit: 'ml', doneOn: '2026-12-07', quantity: 40, pkStartM: null, pkEndM: null, note: null, ...refusedLater, refused: 'invalid' },
     ]);
     await open('ar');
-    expect(await screen.findByText(new RegExp(`${LTR('12 كيس')}`))).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`${LTR('5 كياس')}`))).toBeTruthy();
     expect(screen.getByText(new RegExp(`${LTR('40 ml')}`))).toBeTruthy();
     // Read aloud, the same amount without the marks.
     const read = said();
-    expect(read).toContain('12 كيس');
+    expect(read).toContain('5 كياس');
     expect(screen.queryByText(/units\./)).toBeNull();
   });
 

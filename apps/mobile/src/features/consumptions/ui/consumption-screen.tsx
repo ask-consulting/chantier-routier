@@ -19,8 +19,9 @@ import { daysOffered, materialName, quantityOf, type MaterialChoice } from '../m
 import { useConsumptionQueue } from '../offline/queue-provider';
 import { keepChoices, readChoices } from '../offline/storage';
 
-/** A quantity with its unit: one left-to-right piece, in an Arabic sentence too. */
-export const amountOf = (quantity: number, unit: string) => `\u2066${formatQuantity(quantity)} ${unit}\u2069`;
+/** A quantity with its unit, agreed with the number (« 6 sacs »): one left-to-right piece, in an Arabic sentence too. */
+export const amountOf = (quantity: number, unit: string, t: (key: string, values?: Record<string, string | number>) => string) =>
+  `\u2066${formatQuantity(quantity)} ${t(`unitsCounted.${unit}`, { count: quantity })}\u2069`;
 /** A name in a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
@@ -188,7 +189,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
           <Chip key={choice.materialId} on={choice.materialId === materialId} label={materialName(choice, locale)} onPress={() => (setMaterialId(choice.materialId), setSaid(null))} />
         ))}
       </View>
-      {chosen?.planned != null && <AppText variant="small">{t('consumptions.planned', { amount: amountOf(chosen.planned, unit) })}</AppText>}
+      {chosen?.planned != null && <AppText variant="small">{t('consumptions.planned', { amount: amountOf(chosen.planned, chosen.unit, t) })}</AppText>}
       <AppText variant="muted">{t('consumptions.day')}</AppText>
       <View style={styles.row}>
         {days.map((day, index) => (
@@ -249,7 +250,7 @@ function Waiting({ taskId }: { taskId: string }) {
       {waiting.length > 0 && <AppText variant="title">{t('consumptions.waiting', { count: waiting.length })}</AppText>}
       {here.map((entry) => (
         <View key={entry.key} style={{ gap: 4 }}>
-          <AppText>{t(entry.cancels ? 'consumptions.cancelLine' : entry.replaces ? 'consumptions.replaceLine' : 'consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, t(`units.${entry.unit}`)), day: formatDay(entry.usedOn, locale) })}</AppText>
+          <AppText>{t(entry.cancels ? 'consumptions.cancelLine' : entry.replaces ? 'consumptions.replaceLine' : 'consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, entry.unit, t), day: formatDay(entry.usedOn, locale) })}</AppText>
           <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>
             {t(entry.refused ? `consumptions.errors.${entry.refused}` : 'consumptions.notYetSent')}
           </AppText>
@@ -264,7 +265,7 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 
 /** A line as said in a sentence: its material, its quantity with its unit, its day. */
 function lineOf(line: IMaterialConsumption, t: T, locale: 'fr' | 'ar'): string {
-  return t('consumptions.line', { material: isolated(materialName(line, locale)), amount: amountOf(line.quantity, t(`units.${line.unit}`)), day: formatDay(line.usedOn, locale) });
+  return t('consumptions.line', { material: isolated(materialName(line, locale)), amount: amountOf(line.quantity, line.unit, t), day: formatDay(line.usedOn, locale) });
 }
 
 /**

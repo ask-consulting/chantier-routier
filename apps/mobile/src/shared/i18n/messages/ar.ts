@@ -363,6 +363,17 @@ export const ar = {
   },
   // The web's words (apps/web/messages, materials.units): one reference for both.
   units: { t: 'طن', m3: 'م³', m2: 'م²', m: 'م', kg: 'كغ', l: 'ل', bag: 'كيس', piece: 'وحدة' },
+  // After a number (materials.unitsCounted): « 2 كياس », « 12 كيس ». `units` is the name alone.
+  unitsCounted: {
+    t: 'طن',
+    m3: 'م³',
+    m2: 'م²',
+    m: 'م',
+    kg: 'كغ',
+    l: 'ل',
+    bag: { zero: 'كيس', one: 'كيس', two: 'كياس', few: 'كياس', many: 'كيس', other: 'كيس' },
+    piece: { zero: 'وحدة', one: 'وحدة', two: 'وحدات', few: 'وحدات', many: 'وحدة', other: 'وحدة' },
+  },
   quantities: {
     enter: 'إدخال كمية',
     notAllowed: 'لا يمكنك إدخال كميات هذه الورشة.',

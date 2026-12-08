@@ -44,7 +44,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       queuedAt: entry.queuedAt,
       worksiteId: entry.worksiteId,
       what: entry.cancels ? 'pending.what.consumptionCancel' : entry.replaces ? 'pending.what.consumptionReplace' : 'pending.what.consumption',
-      detail: { key: 'pending.detail.consumption', values: { material: entry.materialName, quantity: formatQuantity(entry.quantity), unit: entry.unit, task: entry.taskLabel, day: entry.usedOn } },
+      detail: { key: 'pending.detail.consumption', values: { material: entry.materialName, quantity: formatQuantity(entry.quantity), count: entry.quantity, unit: entry.unit, task: entry.taskLabel, day: entry.usedOn } },
       ...(entry.refused === undefined ? {} : { refusal: `consumptions.errors.${entry.refused}` }),
     }),
     discard: (_owner, key) => discard(key),
