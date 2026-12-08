@@ -389,6 +389,7 @@ export const ar = {
     failed: 'ما نجّمناش نقراو فصول المهمة هذي.',
     noItem: 'المهمة هذي ما فيها حتى فصل من البوردرو.',
     noChapter: 'بلا باب',
+    ownMeasure: 'الكمية متاع المهمة',
     item: 'الفصل',
     planned: 'المبرمج {planned} · اللي تعمل {done} · اللي قعد {left}',
     plannedStretch: 'المبرمج من PK {start} لين PK {end}',

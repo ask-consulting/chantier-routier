@@ -17,6 +17,8 @@ export interface QueuedQuantity {
   /** The task's share of the item: the `:id` of the request. */
   shareId: string;
   itemNumber: string;
+  /** The task's own quantity (docs/27): its number is internal, never shown. */
+  ownMeasure?: true;
   unit: string;
   doneOn: string;
   quantity: number;
@@ -36,7 +38,7 @@ export type QueuedRefusal = (typeof REFUSALS)[number];
 /** An id as the API gives them: letters, digits, hyphens — never a slash or a dot. The API checks the rest. */
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const FIELDS = new Set(['key', 'worksiteId', 'taskId', 'taskLabel', 'shareId', 'itemNumber', 'unit', 'doneOn', 'quantity', 'pkStartM', 'pkEndM', 'note', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'taskId', 'taskLabel', 'shareId', 'itemNumber', 'ownMeasure', 'unit', 'doneOn', 'quantity', 'pkStartM', 'pkEndM', 'note', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
 const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -59,7 +61,9 @@ export function isQueuedQuantity(value: unknown): value is QueuedQuantity {
     id(entry.taskId) &&
     text(entry.taskLabel, 500) &&
     id(entry.shareId) &&
-    text(entry.itemNumber, 40) &&
+    // « task:<uuid> » for a task's own quantity: 41 characters.
+    text(entry.itemNumber, 64) &&
+    (entry.ownMeasure === undefined || entry.ownMeasure === true) &&
     text(entry.unit, 20) &&
     typeof entry.doneOn === 'string' &&
     DAY.test(entry.doneOn) &&
