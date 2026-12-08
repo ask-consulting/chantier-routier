@@ -119,6 +119,7 @@ const HEADER = ['N°', 'Désignation', 'Unité', 'Quantité', 'P.U.'];
 describe('ContractImportController', () => {
   const port = {
     itemNumbers: vi.fn(async (..._args: unknown[]) => new Set(['9'])),
+    sectionLabels: vi.fn(async (..._args: unknown[]) => new Map<string, string>()),
     createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => ({ created: lines.length, sections: 0 })),
   };
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
@@ -142,6 +143,36 @@ describe('ContractImportController', () => {
   it('previews the lines, prices included for whoever sees them', async () => {
     const preview = await controller.preview('u-1', 'org-1', manager, 'ws-1', {}, request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(preview.lines).toEqual([{ row: 2, number: '1', label: 'Grave', unit: 'm3', contractQuantity: 10, unitPrice: 42000, sectionKey: null }]);
+  });
+
+  it('skips the lines at 0 in the preview and the import alike, unless both are asked to keep them', async () => {
+    const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42], ['2', 'Autre lot', 'm3', 0, 42]])) as never;
+    expect(await controller.preview('u-zero', 'org-1', manager, 'ws-1', {}, file())).toMatchObject({ zeroQuantityRows: 1, lines: [{ number: '1' }] });
+    port.createItems.mockClear();
+    await controller.import('u-zero', 'org-1', manager, 'ws-1', {}, file());
+    expect((port.createItems.mock.calls[0]![2] as { number: string }[]).map(({ number }) => number)).toEqual(['1']);
+    port.createItems.mockClear();
+    await controller.import('u-zero', 'org-1', manager, 'ws-1', { includeZeroRows: true }, file());
+    expect(port.createItems.mock.calls[0]![2]).toEqual([
+      expect.objectContaining({ number: '1', contractQuantity: 10 }),
+      expect.objectContaining({ number: '2', contractQuantity: 0, zeroQuantity: true }),
+    ]);
+  });
+
+  it('warns of the worksite’s chapter under another label, giving its label as text — and no amount in any warning', async () => {
+    port.sectionLabels.mockResolvedValueOnce(new Map([['A', 'Chaussées']]));
+    const preview = await controller.preview(
+      'u-warn',
+      'org-1',
+      blind,
+      'ws-1',
+      {},
+      request(xlsx([[...HEADER, 'Chapitre'], ['A', 'Terrassements'], ['1', 'Grave', 'palette', 10, 42], ['2', 'Enrobé', 't', 5, 42]])) as never,
+    );
+    expect(preview.warnings).toEqual([
+      { row: 2, code: 'contractImport.warnings.sectionLabelDiffers', params: { label: 'Chaussées' } },
+      { row: 3, code: 'contractImport.warnings.unknownUnit' },
+    ]);
   });
 
   it('previews no price — not even the file’s — for whoever does not see the worksite’s', async () => {
@@ -244,6 +275,7 @@ describe('ContractImportController', () => {
     let written!: () => void;
     const writing = {
       itemNumbers: port.itemNumbers,
+      sectionLabels: port.sectionLabels,
       createItems: vi.fn(() => new Promise<{ created: number; sections: number }>((resolve) => (written = () => resolve({ created: 1, sections: 0 })))),
     };
     const importer = new ImportContractItemsHandler(writing as unknown as ContractPort, reader, gate);

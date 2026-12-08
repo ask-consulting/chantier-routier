@@ -10,7 +10,10 @@ import {
   parseTypedNumber,
   QUANTITY_DECIMALS,
   CONTRACT_IMPORT_LIMITS,
+  CONTRACT_IMPORT_WARNINGS,
+  isKnownUnit,
   type ContractImportColumn,
+  type IContractImportWarning,
   type IContractImportLine,
   type IContractImportOptions,
   type IContractImportPreview,
@@ -57,7 +60,7 @@ export function planContractImport(
   rows: readonly ImportRow[],
   existingNumbers: ReadonlySet<string>,
   withPrices: boolean,
-  choice: { quantityColumn?: number; chapterLabels?: ReadonlyMap<string, string> } = {},
+  choice: { quantityColumn?: number; chapterLabels?: ReadonlyMap<string, string>; includeZeroRows?: boolean } = {},
 ): SheetPlan {
   const headerIndex = rows.slice(0, HEADER_SEARCH_ROWS).findIndex((row) => {
     const named = new Set(row.cells.map((cell) => (cell ? importColumnOf(cell.text) : null)));
@@ -91,6 +94,9 @@ export function planContractImport(
 
   const lines: IContractImportLine[] = [];
   const problems: IContractImportProblem[] = [];
+  const warnings: IContractImportWarning[] = [];
+  // Lines at 0 left out, as a tender's file lists what another lot buys.
+  let zeroQuantityRows = 0;
   const seen = new Set<string>();
   // Cells whose text was cleaned — line breaks, hidden marks: said in the report.
   let cleanedCells = 0;
@@ -152,6 +158,11 @@ export function planContractImport(
         : null;
     const unitPrice = price === null ? undefined : Math.round(price * MINOR_PER_UNIT);
 
+    // Left out before its number is checked: a line not imported takes no number.
+    if (problems.length === before && contractQuantity === 0 && !choice.includeZeroRows) {
+      zeroQuantityRows += 1;
+      continue;
+    }
     if (number) {
       if (seen.has(number)) {
         problem('number', 'contractImport.errors.duplicateNumber');
@@ -162,8 +173,26 @@ export function planContractImport(
     }
     if (problems.length === before && contractQuantity !== null) {
       const written = sectionColumn === undefined ? undefined : row.cells[sectionColumn];
-      const sectionKey = sections.line(written ? cleanImportedText(written.text).text : '');
-      lines.push({ row: row.row, number, label, unit, contractQuantity, ...(unitPrice === undefined ? {} : { unitPrice }), sectionKey });
+      // A « Chapitre » cell in error names no chapter: the line stands under the heading above, and it is said.
+      const sectionKey = sections.line(written && written.kind !== 'error' ? cleanImportedText(written.text).text : '');
+      lines.push({
+        row: row.row,
+        number,
+        label,
+        unit,
+        contractQuantity,
+        ...(unitPrice === undefined ? {} : { unitPrice }),
+        sectionKey,
+        ...(contractQuantity === 0 ? { zeroQuantity: true } : {}),
+      });
+      if (!isKnownUnit(unit)) {
+        warnings.push({ row: row.row, code: CONTRACT_IMPORT_WARNINGS.unknownUnit });
+      }
+      // A column the import does not take from — a total, a note, the chapter's — in error: the file may be broken there.
+      const read = new Set(columns.values());
+      if (row.cells.some((cell, index) => cell?.kind === 'error' && !read.has(index))) {
+        warnings.push({ row: row.row, code: CONTRACT_IMPORT_WARNINGS.errorCellOutside });
+      }
     }
   }
 
@@ -182,6 +211,8 @@ export function planContractImport(
     quantityColumns,
     quantityColumn,
     sections: sections.list(),
+    zeroQuantityRows,
+    warnings,
   };
 }
 
@@ -366,6 +397,8 @@ export function planWorkbookImport(
   options: IContractImportOptions,
   existingNumbers: ReadonlySet<string>,
   withPrices: boolean,
+  /** The worksite's chapters, number → label: one of the file under another label is said. */
+  existingSections: ReadonlyMap<string, string> = new Map(),
 ): IContractImportPreview {
   if (options.sheet !== undefined && options.sheet >= sheets.length) {
     throw new ContractImportOptionException('sheetUnknown');
@@ -383,9 +416,20 @@ export function planWorkbookImport(
   const plan = planContractImport(chosen.rows, existingNumbers, withPrices, {
     quantityColumn: options.quantityColumn,
     chapterLabels: chapters ? chapterLabelsOf(chapters.rows!) : undefined,
+    includeZeroRows: options.includeZeroRows,
   });
+  // The worksite's label is kept (`placeSections` finds a chapter by its number): the file's is said to differ.
+  const renamed = (plan.sections ?? []).flatMap((section): IContractImportWarning[] => {
+    const kept = section.number === null ? undefined : existingSections.get(section.number);
+    return kept !== undefined && plainHeader(kept) !== plainHeader(section.label)
+      ? [{ row: section.row, code: CONTRACT_IMPORT_WARNINGS.sectionLabelDiffers, params: { label: kept } }]
+      : [];
+  });
+  const warnings = [...renamed, ...(plan.warnings ?? [])].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
   return {
     ...plan,
+    warnings: warnings.slice(0, CONTRACT_IMPORT_LIMITS.warnings),
+    ...(warnings.length > CONTRACT_IMPORT_LIMITS.warnings ? { warningsTruncated: warnings.length - CONTRACT_IMPORT_LIMITS.warnings } : {}),
     sheets: sheets.map(({ index, name }) => ({ index, name, itemRows: counted[index] ?? null })),
     sheet,
   };

@@ -139,6 +139,7 @@ const port = {
   findQuantityByClientId: vi.fn(async (..._args: unknown[]): Promise<{ entry: IQuantityEntry; enteredById: string; requestDigest: string | null } | null> => null),
   listQuantities: vi.fn(async (..._args: unknown[]) => [entry]),
   itemNumbers: vi.fn(async (..._args: unknown[]) => new Set<string>()),
+  sectionLabels: vi.fn(async (..._args: unknown[]) => new Map<string, string>()),
   createItems: vi.fn(async (..._args: unknown[]) => ({ created: 0, sections: 0 })),
   findEntry: vi.fn(async (..._args: unknown[]): Promise<typeof entryRef | null> => entryRef),
   correctQuantity: vi.fn(async (..._args: unknown[]) => entry),

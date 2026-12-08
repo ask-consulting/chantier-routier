@@ -398,3 +398,98 @@ describe('planContractImport — chapters from heading rows and a « Chapitre »
     expect(plan.sections).toEqual([{ key: 'row:2', number: null, label: `${long} Chapitre long`, row: 2 }]);
   });
 });
+
+describe('planWorkbookImport — lines at 0 and warnings (docs/28, B2)', () => {
+  const sheet = (index: number, name: string, sheetRows: ImportRow[]): ImportSheet => ({ index, name, rows: sheetRows, problem: null });
+  const plan = (sheetRows: ImportRow[], options = {}, existingNumbers = new Set<string>(), existingSections = new Map<string, string>()) =>
+    planWorkbookImport([sheet(0, 'Bordereau', sheetRows)], options, existingNumbers, true, existingSections);
+
+  it('skips the lines at 0 and counts them, unless asked to import them at 0, marked', () => {
+    const schedule = rows(HEADER, ['1.1', 'Déblais', 'm3', 10, 1], ['1.2', 'Remblais', 'm3', 0, 1], ['1.3', 'Purge', 'm3', '0,000', 1]);
+
+    const skipped = plan(schedule);
+    expect(skipped.lines.map(({ number }) => number)).toEqual(['1.1']);
+    expect(skipped.zeroQuantityRows).toBe(2);
+    expect(skipped.lines[0]).not.toHaveProperty('zeroQuantity');
+
+    const kept = plan(schedule, { includeZeroRows: true });
+    expect(kept.lines.map(({ number, contractQuantity, zeroQuantity }) => ({ number, contractQuantity, zeroQuantity }))).toEqual([
+      { number: '1.1', contractQuantity: 10, zeroQuantity: undefined },
+      { number: '1.2', contractQuantity: 0, zeroQuantity: true },
+      { number: '1.3', contractQuantity: 0, zeroQuantity: true },
+    ]);
+    expect(kept.zeroQuantityRows).toBe(0);
+  });
+
+  it('takes no number for a line at 0 it skips: one already on the worksite, or twice, refuses nothing', () => {
+    const skipped = plan(rows(HEADER, ['1.1', 'Déblais', 'm3', 10, 1], ['2', 'Autre lot', 'm3', 0, 1], ['1.1', 'Autre lot', 'm3', 0, 1]), {}, new Set(['2']));
+    expect(skipped.problems).toEqual([]);
+    expect(skipped.zeroQuantityRows).toBe(2);
+    // Imported at 0, they are lines like any other: their numbers are checked.
+    const kept = plan(rows(HEADER, ['1.1', 'Déblais', 'm3', 10, 1], ['2', 'Autre lot', 'm3', 0, 1]), { includeZeroRows: true }, new Set(['2']));
+    expect(kept.problems).toEqual([{ row: 3, field: 'number', code: 'contractImport.errors.numberTaken' }]);
+  });
+
+  it('still says the problem of a line at 0: skipped only once it reads right', () => {
+    const read = plan(rows(HEADER, ['1.1', 'Déblais', 'm3', 10, 1], ['1.2', '', 'm3', 0, 1]));
+    expect(read.problems).toEqual([{ row: 3, field: 'label', code: 'form.errors.required' }]);
+    expect(read.zeroQuantityRows).toBe(0);
+  });
+
+  it('warns of a unit off the list, kept as written — French, Arabic, the web’s own and « م٢ » are known', () => {
+    const read = plan(rows(HEADER, ['1', 'a', 'M²', 1, 1], ['2', 'b', 'م٢', 1, 1], ['3', 'c', 'sac', 1, 1], ['4', 'd', 'palette', 1, 1], ['5', 'e', 'طن', 1, 1]));
+    expect(read.warnings).toEqual([{ row: 5, code: 'contractImport.warnings.unknownUnit' }]);
+    expect(read.lines.find(({ number }) => number === '4')?.unit).toBe('palette');
+  });
+
+  it('warns of a cell in error out of the columns read, once a row — never of one in a column read, which is a problem', () => {
+    const error = (text: string): ImportCell => ({ text, kind: 'error' });
+    const read = plan(
+      rows(
+        [...HEADER, 'Montant'],
+        ['1', 'a', 'm', 1, 1, error('#REF!')],
+        ['2', 'b', 'm', 1, 1, 2],
+        ['3', 'c', 'm', error('#DIV/0!'), 1, error('#REF!')],
+      ),
+    );
+    expect(read.warnings).toEqual([{ row: 2, code: 'contractImport.warnings.errorCellOutside' }]);
+    expect(read.problems).toEqual([{ row: 4, field: 'contractQuantity', code: 'contractImport.errors.cellError' }]);
+  });
+
+  it('reads a price cell in error as nothing without the right to prices — no problem, no warning, nothing told of it', () => {
+    const read = planWorkbookImport([sheet(0, 'Bordereau', rows(HEADER, ['1', 'a', 'm', 1, { text: '#REF!', kind: 'error' }]))], {}, new Set(), false);
+    expect(read.problems).toEqual([]);
+    expect(read.warnings).toEqual([]);
+  });
+
+  it('makes no chapter of a « Chapitre » cell in error: the line stands under the heading above, and it is said', () => {
+    const read = plan(rows([...HEADER, 'Chapitre'], ['A', 'Terrassements'], ['1', 'a', 'm', 1, 1, { text: '#REF!', kind: 'error' }]));
+    expect(read.sections!.map(({ key }) => key)).toEqual(['A']);
+    expect(read.lines[0]?.sectionKey).toBe('A');
+    expect(read.warnings).toEqual([{ row: 3, code: 'contractImport.warnings.errorCellOutside' }]);
+  });
+
+  it('warns of a chapter the worksite holds under another label: the worksite’s is kept, and given', () => {
+    const read = plan(
+      rows(HEADER, ['A', 'Terrassements'], ['A.1', 'Déblais', 'm3', 1, 1], ['B', 'CHAUSSÉE'], ['B.1', 'Grave', 'm3', 1, 1], ['C', 'Divers'], ['C.1', 'x', 'u', 1, 1]),
+      {},
+      new Set(),
+      new Map([
+        ['A', 'Terrassements généraux'],
+        ['B', 'Chaussee'],
+      ]),
+    );
+    // « CHAUSSÉE » and « Chaussee » are one label: as headers are compared.
+    expect(read.warnings).toEqual([{ row: 2, code: 'contractImport.warnings.sectionLabelDiffers', params: { label: 'Terrassements généraux' } }]);
+  });
+
+  it('lists the warnings in the sheet’s order up to the bound, and counts those past it', () => {
+    const many = CONTRACT_IMPORT_LIMITS.warnings + 3;
+    const read = plan(rows(HEADER, ...Array.from({ length: many }, (_, index) => [String(index + 1), 'x', 'palette', 1, 1])));
+    expect(read.warnings).toHaveLength(CONTRACT_IMPORT_LIMITS.warnings);
+    expect(read.warnings!.map(({ row }) => row)).toEqual(Array.from({ length: CONTRACT_IMPORT_LIMITS.warnings }, (_, index) => index + 2));
+    expect(read.warningsTruncated).toBe(3);
+    const few = plan(rows(HEADER, ['1', 'x', 'palette', 1, 1]));
+    expect(few).not.toHaveProperty('warningsTruncated');
+  });
+});

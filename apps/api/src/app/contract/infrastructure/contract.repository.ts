@@ -356,6 +356,12 @@ export class ContractRepository implements ContractPort {
     return new Set(items.map((item) => item.number));
   }
 
+  async sectionLabels(worksiteId: string): Promise<Map<string, string>> {
+    // As `placeSections` reads them: a numbered chapter is found again by its number.
+    const sections = await this.prisma.contractSection.findMany({ where: { worksiteId, number: { not: null } }, select: { number: true, label: true } });
+    return new Map(sections.map((section) => [section.number!, section.label]));
+  }
+
   async createItems(
     organizationId: string,
     worksiteId: string,

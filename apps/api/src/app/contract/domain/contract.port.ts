@@ -68,6 +68,8 @@ export interface ContractPort {
   createItem(organizationId: string, worksiteId: string, data: ICreateContractItem): Promise<IContractItem>;
   /** The numbers the worksite's schedule already uses. */
   itemNumbers(worksiteId: string): Promise<Set<string>>;
+  /** The worksite's numbered chapters, number → label. */
+  sectionLabels(worksiteId: string): Promise<Map<string, string>>;
   /**
    * The lines of an imported file, after the last item, all or none. A number
    * taken in the meantime refuses the whole import, on that line's row. Their

@@ -38,6 +38,14 @@ describe('contract DTOs', () => {
     expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, { lot: '1' }))).toEqual(['lot']);
   });
 
+  it('reads includeZeroRows from the query as « true » or « false » only — anything else refused, never read as false', () => {
+    expect(plainToInstance(ContractImportOptionsDto, { includeZeroRows: 'true' })).toEqual({ includeZeroRows: true });
+    expect(plainToInstance(ContractImportOptionsDto, { includeZeroRows: 'false' })).toEqual({ includeZeroRows: false });
+    for (const value of ['1', 'yes', 'TRUE', '']) {
+      expect(strictErrorsOn(plainToInstance(ContractImportOptionsDto, { includeZeroRows: value })), value).toEqual(['includeZeroRows']);
+    }
+  });
+
   it('keeps quantities to three decimals and words to their length', () => {
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, contractQuantity: 1.2345 }))).toEqual(['contractQuantity']);
     expect(errorsOn(plainToInstance(CreateContractItemDto, { ...item, number: 'x'.repeat(31) }))).toEqual(['number']);
