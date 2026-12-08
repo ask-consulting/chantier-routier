@@ -61,6 +61,37 @@ describe('the drafts of a tender file, in Postgres', () => {
     await expect(h.base.daoImport.update({ where: { id: a.id }, data: { status: 'done' } })).rejects.toThrow();
   });
 
+  it('refuses a draft of one company tied to another company’s worksite', async () => {
+    const [a, b] = [await aDraft(), await aDraft()];
+    const theirs = await h.base.worksite.create({ data: { organizationId: b.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN8', status: 'in_progress' } });
+    const ours = await h.base.worksite.create({ data: { organizationId: a.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+    const validated = (worksiteId: string) =>
+      h.base.daoImport.update({ where: { id: a.id }, data: { status: 'ready', worksiteId, validatedById: a.author, validatedAt: new Date() } });
+    await expect(validated(theirs.id)).rejects.toThrow();
+    await expect(validated(ours.id)).resolves.toMatchObject({ worksiteId: ours.id });
+  });
+
+  it('refuses what the draft can never hold', async () => {
+    const a = await aDraft();
+    const update = (data: object) => h.base.daoImport.update({ where: { id: a.id }, data });
+    await expect(update({ status: 'failed', failure: 'the provider said so' })).rejects.toThrow();
+    await expect(update({ status: 'failed', failure: 'daoImport.errors.tooLarge' })).rejects.toThrow();
+    await expect(update({ attempts: 11 })).rejects.toThrow();
+    await expect(update({ promptVersion: 0 })).rejects.toThrow();
+    await expect(update({ lot: ' Lot 2' })).rejects.toThrow();
+    await expect(update({ status: 'ready', validatedAt: new Date() })).rejects.toThrow();
+    await expect(update({ status: 'failed', failure: 'daoImport.failures.costCap', attempts: 10 })).resolves.toMatchObject({ status: 'failed' });
+
+    const write = (change: Partial<DaoImportFileRecord>) =>
+      h.base.daoImportFile.create({ data: { ...file(a.organizationId, a.id), ...change, daoImportId: a.id, organizationId: a.organizationId } });
+    await expect(write({ storageKey: `${a.organizationId}/${a.id}/${randomUUID()}` })).rejects.toThrow();
+    await expect(write({ storageKey: `elsewhere/${randomUUID()}` })).rejects.toThrow();
+    await expect(write({ size: 22 * 1024 * 1024 + 1 })).rejects.toThrow();
+    await expect(write({ kind: 'xlsx' })).rejects.toThrow();
+    await expect(write({ contentType: 'text/html' })).rejects.toThrow();
+    await expect(write({ size: 22 * 1024 * 1024 })).resolves.toMatchObject({ kind: 'pdf' });
+  });
+
   it('takes a draft’s files with it when it goes', async () => {
     const a = await aDraft();
     await h.base.daoImport.delete({ where: { id: a.id } });

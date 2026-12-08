@@ -2472,7 +2472,8 @@ model DaoImport {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
 
-  worksite Worksite?       @relation(fields: [worksiteId], references: [id], onDelete: Restrict, map: "fk_dao_imports_worksites")
+  /// Its worksite is of its own company: the key names both.
+  worksite Worksite?       @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_dao_imports_worksites")
   files    DaoImportFile[]
 
   /// What a draft's file names: a draft of its own company.

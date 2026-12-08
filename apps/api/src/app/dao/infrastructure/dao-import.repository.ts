@@ -4,6 +4,9 @@ import type { DaoImportFailure, DaoImportStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 
+/** `ck_dao_imports_created_by_name`. */
+const AUTHOR_NAME_MAX = 200;
+
 /** The newest drafts listed: older ones wait for the purge. */
 const LIST_MAX = 200;
 
@@ -37,7 +40,9 @@ export class DaoImportRepository implements DaoImportPort {
 
   async authorName(userId: string): Promise<string> {
     const user = await this.prisma.user.findFirst({ where: { id: userId }, select: { person: { select: { firstName: true, lastName: true } } } });
-    return user ? `${user.person.firstName} ${user.person.lastName}`.trim() : userId;
+    // The caller always has an account; a dash rather than an id, should it go meanwhile.
+    const name = user ? `${user.person.firstName} ${user.person.lastName}`.trim() : '';
+    return (name || '—').slice(0, AUTHOR_NAME_MAX);
   }
 
   async draftBytes(): Promise<number> {

@@ -28,14 +28,22 @@ CREATE TABLE "public"."dao_imports" (
 
     CONSTRAINT "pk_dao_imports" PRIMARY KEY ("id"),
     CONSTRAINT "ck_dao_imports_status" CHECK ("status" IN ('reading', 'ready', 'failed')),
-    -- A reason exactly when it failed.
+    -- A reason exactly when it failed, one of DAO_IMPORT_FAILURES.
     CONSTRAINT "ck_dao_imports_failure" CHECK (("status" = 'failed') = ("failure" IS NOT NULL)),
-    CONSTRAINT "ck_dao_imports_attempts" CHECK ("attempts" >= 0),
+    CONSTRAINT "ck_dao_imports_failure_key" CHECK ("failure" IS NULL OR "failure" IN (
+        'daoImport.failures.tooManyPages', 'daoImport.failures.unreadablePdf', 'daoImport.failures.encryptedPdf',
+        'daoImport.failures.unreadableXlsx', 'daoImport.failures.costCap', 'daoImport.failures.aiDisabled',
+        'daoImport.failures.providerError', 'daoImport.failures.invalidAnswer'
+    )),
+    CONSTRAINT "ck_dao_imports_created_by_name" CHECK (char_length("created_by_name") BETWEEN 1 AND 200),
+    CONSTRAINT "ck_dao_imports_lot" CHECK ("lot" IS NULL OR ("lot" = btrim("lot") AND char_length("lot") BETWEEN 1 AND 100)),
+    CONSTRAINT "ck_dao_imports_attempts" CHECK ("attempts" BETWEEN 0 AND 10),
+    CONSTRAINT "ck_dao_imports_prompt_version" CHECK ("prompt_version" IS NULL OR "prompt_version" > 0),
     CONSTRAINT "ck_dao_imports_cost" CHECK ("cost_micro_usd" >= 0 AND "input_tokens" >= 0 AND "output_tokens" >= 0),
     -- Validated: a ready draft, its worksite, who and when, all four together.
     CONSTRAINT "ck_dao_imports_validated" CHECK (
         ("validated_at" IS NULL AND "validated_by_id" IS NULL AND "worksite_id" IS NULL)
-        OR ("validated_at" IS NOT NULL AND "worksite_id" IS NOT NULL AND "status" = 'ready')
+        OR ("validated_at" IS NOT NULL AND "validated_by_id" IS NOT NULL AND "worksite_id" IS NOT NULL AND "status" = 'ready')
     )
 );
 
@@ -44,9 +52,11 @@ CREATE INDEX "ix_dao_imports_worksite_id" ON "public"."dao_imports"("worksite_id
 -- What a draft's file names: a draft of its own company.
 CREATE UNIQUE INDEX "uq_dao_imports_id_organization_id" ON "public"."dao_imports"("id", "organization_id");
 
--- Restrict: a validated draft keeps its worksite, which is soft-deleted, never removed.
+-- A validated draft's worksite is of its own company: the key names both
+-- (a null worksite passes, MATCH SIMPLE). Restrict: a worksite is
+-- soft-deleted, never removed.
 ALTER TABLE "public"."dao_imports" ADD CONSTRAINT "fk_dao_imports_worksites"
-    FOREIGN KEY ("worksite_id") REFERENCES "public"."worksites"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+    FOREIGN KEY ("worksite_id", "organization_id") REFERENCES "public"."worksites"("id", "organization_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- A file of a draft, apart from "files", whose every row has a worksite. At
 -- validation its storage key moves to a "files" row of the worksite made.
@@ -63,8 +73,13 @@ CREATE TABLE "public"."dao_import_files" (
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "pk_dao_import_files" PRIMARY KEY ("id"),
-    CONSTRAINT "ck_dao_import_files_kind" CHECK ("kind" IN ('pdf', 'xlsx')),
-    CONSTRAINT "ck_dao_import_files_size" CHECK ("size" > 0),
+    -- A PDF of at most 22 MiB, or the .xlsx of at most 2 MiB (DAO_IMPORT_LIMITS, CONTRACT_IMPORT_LIMITS).
+    CONSTRAINT "ck_dao_import_files_kind" CHECK (
+        ("kind" = 'pdf' AND "content_type" = 'application/pdf' AND "size" BETWEEN 1 AND 23068672)
+        OR ("kind" = 'xlsx' AND "content_type" = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' AND "size" BETWEEN 1 AND 2097152)
+    ),
+    -- organization / draft / file: three ids, nothing the sender chose.
+    CONSTRAINT "ck_dao_import_files_storage_key" CHECK ("storage_key" = "organization_id"::text || '/' || "dao_import_id"::text || '/' || "id"::text),
     CONSTRAINT "ck_dao_import_files_pages" CHECK ("pages" IS NULL OR ("kind" = 'pdf' AND "pages" BETWEEN 1 AND 600)),
     CONSTRAINT "ck_dao_import_files_original_name" CHECK (char_length("original_name") BETWEEN 1 AND 255)
 );
