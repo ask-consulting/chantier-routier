@@ -28,6 +28,7 @@ const item: IContractItem = {
   unit: 'm3',
   contractQuantity: 100,
   origin: ContractItemOrigin.CONTRACT,
+  sectionId: null,
   position: 1,
   allocated: 0,
   overAllocated: false,
@@ -36,14 +37,22 @@ const item: IContractItem = {
 
 const PREVIEW = '/worksites/ws-1/contract-items/import/preview';
 const IMPORT = '/worksites/ws-1/contract-items/import';
+/** The import of `twoLines`: the sheet and the column it previewed, sent back. */
+const IMPORT_PREVIEWED = `${IMPORT}?sheet=0&quantityColumn=4`;
 const twoLines: IContractImportPreview = {
   lines: [
-    { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42_500 },
-    { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95_000 },
+    { row: 3, number: '3.10', label: 'Grave concassée', unit: 'm3', contractQuantity: 1850, unitPrice: 42_500, sectionKey: null },
+    { row: 4, number: '3.2', label: 'Enrobé', unit: 't', contractQuantity: 12, unitPrice: 95_000, sectionKey: null },
   ],
   problems: [],
   pricesIgnored: false,
   cleanedCells: 0,
+  // One sheet, one quantity column: nothing to choose.
+  sheets: [{ index: 0, name: 'BPU', itemRows: 2 }],
+  sheet: 0,
+  quantityColumns: [{ index: 4, header: 'Quantité' }],
+  quantityColumn: 4,
+  sections: [],
 };
 
 let mock: MockAdapter;
@@ -83,7 +92,7 @@ const fieldError = (status: number, field: string, code: string): [number, objec
 describe('ContractImportDialog', () => {
   it('previews the file, then adds its items on confirmation — the file sent both times', async () => {
     mock.onPost(PREVIEW).reply(200, twoLines);
-    mock.onPost(IMPORT).reply(201, { created: 2 });
+    mock.onPost(IMPORT_PREVIEWED).reply(201, { created: 2, sections: 0 });
     const dialog = await openAndChoose();
 
     expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
@@ -94,7 +103,7 @@ describe('ContractImportDialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
     expect(await screen.findByText('2 articles importés.')).toBeTruthy();
-    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT]);
+    expect(mock.history.post.map((post) => post.url)).toEqual([PREVIEW, IMPORT_PREVIEWED]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
@@ -139,7 +148,7 @@ describe('ContractImportDialog', () => {
 
   it('shows the lines refused at confirmation — a number taken meanwhile — and imports nothing', async () => {
     mock.onPost(PREVIEW).reply(200, twoLines);
-    mock.onPost(IMPORT).reply(...fieldError(400, '4.number', 'contractImport.errors.numberTaken'));
+    mock.onPost(IMPORT_PREVIEWED).reply(...fieldError(400, '4.number', 'contractImport.errors.numberTaken'));
     const dialog = await openAndChoose();
 
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Importer 2 articles' }));
@@ -163,5 +172,87 @@ describe('ContractImportDialog', () => {
     renderWithProviders(<ContractItems worksiteId="ws-1" />);
     expect(await screen.findByText('Déblais')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Importer' })).toBeNull();
+  });
+});
+
+describe('ContractImportDialog — the sheet and the quantity column (docs/28)', () => {
+  const ANY_PREVIEW = /^\/worksites\/ws-1\/contract-items\/import\/preview(\?.*)?$/;
+  const ANY_IMPORT = /^\/worksites\/ws-1\/contract-items\/import(\?.*)?$/;
+  const HOSTILE = '<img src=x onerror=alert(1)>';
+  const workbook = (sheet: number, quantityColumn: number): IContractImportPreview => ({
+    ...twoLines,
+    sheets: [
+      { index: 0, name: 'Notice', itemRows: 0 },
+      { index: 1, name: 'BPU', itemRows: 2 },
+      { index: 2, name: HOSTILE, itemRows: null },
+    ],
+    sheet,
+    quantityColumns: [
+      { index: 4, header: 'Qté marché' },
+      { index: 6, header: '' },
+    ],
+    quantityColumn,
+    sections: [],
+  });
+  const urls = (method: 'post') => mock.history[method].map((request) => request.url);
+
+  it('proposes, then reads the file again with the sheet or the column chosen — a new sheet’s column proposed by the API — and imports with what was previewed', async () => {
+    mock.onPost(PREVIEW).reply(200, workbook(1, 6));
+    mock.onPost(`${PREVIEW}?sheet=0`).reply(200, workbook(0, 6));
+    mock.onPost(`${PREVIEW}?sheet=0&quantityColumn=4`).reply(200, workbook(0, 4));
+    mock.onPost(`${IMPORT}?sheet=0&quantityColumn=4`).reply(201, { created: 2, sections: 0 });
+    const dialog = await openAndChoose();
+
+    const sheetField = (await within(dialog).findByLabelText('Feuille')) as HTMLSelectElement;
+    expect(sheetField.value).toBe('1');
+    expect([...sheetField.options].map((option) => option.textContent)).toEqual(['Notice · aucun article', 'BPU · 2 articles', HOSTILE]);
+    const columnField = within(dialog).getByLabelText('Colonne de quantité') as HTMLSelectElement;
+    expect([...columnField.options].map((option) => option.textContent)).toEqual(['Qté marché (colonne E)', 'Colonne G']);
+    expect(columnField.value).toBe('6');
+
+    // Another sheet: its own columns, the one chosen before not sent.
+    fireEvent.change(sheetField, { target: { value: '0' } });
+    await waitFor(() => expect((within(dialog).getByLabelText('Feuille') as HTMLSelectElement).value).toBe('0'));
+    fireEvent.change(within(dialog).getByLabelText('Colonne de quantité'), { target: { value: '4' } });
+    await waitFor(() => expect((within(dialog).getByLabelText('Colonne de quantité') as HTMLSelectElement).value).toBe('4'));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
+    expect(await screen.findByText('2 articles importés.')).toBeTruthy();
+    expect(urls('post')).toEqual([PREVIEW, `${PREVIEW}?sheet=0`, `${PREVIEW}?sheet=0&quantityColumn=4`, `${IMPORT}?sheet=0&quantityColumn=4`]);
+  });
+
+  it('shows a sheet’s name from the file as text, never as markup', async () => {
+    mock.onPost(ANY_PREVIEW).reply(200, workbook(2, 6));
+    const dialog = await openAndChoose();
+
+    const sheetField = (await within(dialog).findByLabelText('Feuille')) as HTMLSelectElement;
+    expect(sheetField.selectedOptions[0]?.textContent).toBe(HOSTILE);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('goes back to the proposal when the file no longer has the column chosen, and imports nothing', async () => {
+    mock.onPost(PREVIEW).reply(200, workbook(1, 6));
+    mock.onPost(`${PREVIEW}?sheet=1&quantityColumn=4`).reply(200, workbook(1, 4));
+    mock.onPost(ANY_IMPORT).reply(...fieldError(400, 'quantityColumn', 'contractImport.errors.columnUnknown'));
+    const dialog = await openAndChoose();
+
+    fireEvent.change(await within(dialog).findByLabelText('Colonne de quantité'), { target: { value: '4' } });
+    await waitFor(() => expect((within(dialog).getByLabelText('Colonne de quantité') as HTMLSelectElement).value).toBe('4'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importer 2 articles' }));
+
+    expect(await within(dialog).findByText(/voici la proposition/)).toBeTruthy();
+    await waitFor(() => expect((within(dialog).getByLabelText('Colonne de quantité') as HTMLSelectElement).value).toBe('6'));
+    expect(urls('post')).toEqual([PREVIEW, `${PREVIEW}?sheet=1&quantityColumn=4`, `${IMPORT}?sheet=1&quantityColumn=4`, PREVIEW]);
+    expect(within(dialog).queryByText("L'import a échoué. Réessayez.")).toBeNull();
+    expect(screen.queryByText('2 articles importés.')).toBeNull();
+  });
+
+  it('offers no choice for a workbook of one sheet and one quantity column', async () => {
+    mock.onPost(PREVIEW).reply(200, { ...twoLines, sheets: [{ index: 0, name: 'BPU', itemRows: 2 }], sheet: 0, quantityColumns: [{ index: 4, header: 'Quantité' }], quantityColumn: 4, sections: [] });
+    const dialog = await openAndChoose();
+
+    expect(await within(dialog).findByText('2 articles à ajouter')).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Feuille')).toBeNull();
+    expect(within(dialog).queryByLabelText('Colonne de quantité')).toBeNull();
   });
 });

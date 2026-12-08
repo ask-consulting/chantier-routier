@@ -52,6 +52,11 @@ const open = async () => {
 };
 
 describe('the planning proposed from the schedule', () => {
+  it('is open in the code shipped: the switch as written, not as mocked here (#446)', async () => {
+    const shipped = await vi.importActual<typeof import('../model/proposal')>('../model/proposal');
+    expect(shipped.PLAN_PROPOSAL_READY).toBe(true);
+  });
+
   it('is not offered while its switch is off', async () => {
     flags.ready = false;
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);

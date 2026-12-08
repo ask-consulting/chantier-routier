@@ -39,6 +39,7 @@ const item: IContractItem = {
   contractQuantity: 1850,
   contractValue: 77_700_000,
   origin: ContractItemOrigin.CONTRACT,
+  sectionId: null,
   position: 1,
   allocated: 1900,
   overAllocated: true,
