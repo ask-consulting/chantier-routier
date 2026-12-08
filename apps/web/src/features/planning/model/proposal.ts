@@ -1,12 +1,10 @@
 import { PLAN_LABEL_MAX, PLAN_PROPOSAL_LIMITS, type IPlanProposal, type IPlanProposalInput, type IProposedTask } from '@chantia/shared';
-import { ALL_READY } from '@/shared/config/readiness';
 
 /**
- * The planning proposed from the schedule (docs/28, step 1). Its proposal is
- * served by the back's #422; the validation by the next one: until it is
- * served on dev, nothing offers it.
+ * The planning proposed from the schedule (docs/28, step 1): the proposal
+ * served by the back's #422, its validation by #426, both on dev.
  */
-export const PLAN_PROPOSAL_READY: boolean = ALL_READY || false;
+export const PLAN_PROPOSAL_READY = true as boolean;
 
 /** A line as the person leaves it: the proposal's, renamed, moved or taken out. */
 export interface DraftPhase {
