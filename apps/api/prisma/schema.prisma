@@ -357,12 +357,15 @@ model Worksite {
   rateChanges          WorkerRateChange[]
   journalDays          JournalDay[]
   journalEntries       JournalEntry[]
+  contract             WorksiteContract?
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
   /// code. Prisma cannot express the predicate; it reads the index back as a
   /// plain unique one, which is why declaring it here causes no drift.
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
+  /// What a market sheet's key names: its worksite, of the same company.
+  @@unique([id, organizationId], map: "uq_worksites_id_organization_id")
   @@index([organizationId], map: "ix_worksites_organization_id")
   @@index([clientId], map: "ix_worksites_client_id")
   @@map("worksites")
@@ -1515,8 +1518,11 @@ model StoredFile {
   expense      Expense?
   journalPhoto JournalEntryPhoto?
   controlPhoto ControlCheckPhoto?
+  contractSources WorksiteContractSource[]
 
   @@unique([storageKey], map: "uq_files_storage_key")
+  /// What a market sheet's source names: a file of its own company and worksite.
+  @@unique([id, organizationId, worksiteId], map: "uq_files_id_organization_id_worksite_id")
   /// The target of a control photo's composite key: a photo is a file of its check's company.
   @@unique([id, organizationId], map: "uq_files_id_organization_id")
   @@index([organizationId], map: "ix_files_organization_id")
@@ -2372,5 +2378,66 @@ model TaskCompletion {
   @@index([organizationId], map: "ix_task_completions_organization_id")
   @@index([taskId, seq], map: "ix_task_completions_task_id_seq")
   @@map("task_completions")
+  @@schema("public")
+}
+
+/// A worksite's market sheet (docs/28, step 5): the clauses of the contract it
+/// was won with, at most one per worksite. Rates in thousandths, the amount in
+/// millimes — whole numbers (docs/02, rule 5). The amounts worked out from them
+/// are never stored: `worksiteContractAmountsOf` in `@chantia/shared`.
+model WorksiteContract {
+  worksiteId              String    @id(map: "pk_worksite_contracts") @map("worksite_id") @db.Uuid
+  /// Soft reference to `identity.organizations.id` — no foreign key by design.
+  organizationId          String    @map("organization_id") @db.Uuid
+  label                   String
+  tenderNumber            String?   @map("tender_number")
+  lot                     String?
+  durationDays            Int?      @map("duration_days")
+  orderToStartDate        DateTime? @map("order_to_start_date") @db.Date
+  vatPermille             Int?      @map("vat_permille")
+  retentionPermille       Int?      @map("retention_permille")
+  performanceBondPermille Int?      @map("performance_bond_permille")
+  penaltyPerDayDivisor    Int?      @map("penalty_per_day_divisor")
+  penaltyCapPermille      Int?      @map("penalty_cap_permille")
+  warrantyMonths          Int?      @map("warranty_months")
+  priceRevision           Boolean?  @map("price_revision")
+  /// Behind `budget:read`: never in the facts' read.
+  amountExclTax           BigInt?   @map("amount_excl_tax")
+  updatedById             String    @map("updated_by_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at")
+  /// The facts' last change, set by their write alone — never by the amount's.
+  updatedAt               DateTime  @default(now()) @map("updated_at")
+  /// The amount's last change, set by its write alone: a reader without
+  /// `budget:read` never learns from the facts that it changed.
+  amountUpdatedAt         DateTime  @default(now()) @map("amount_updated_at")
+
+  /// Its company is its worksite's: the sources rest on it.
+  worksite Worksite                 @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_worksite_contracts_worksites")
+  sources  WorksiteContractSource[]
+
+  @@unique([worksiteId, organizationId], map: "uq_worksite_contracts_worksite_id_organization_id")
+  @@index([organizationId], map: "ix_worksite_contracts_organization_id")
+  @@map("worksite_contracts")
+  @@schema("public")
+}
+
+/// Where a field of a sheet was read in the tender file (docs/28, step 6): a
+/// file of the same company and worksite, and its page. Written by reading
+/// the tender file only; a field changed by hand loses its source.
+model WorksiteContractSource {
+  worksiteId     String @map("worksite_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  /// One of `WORKSITE_CONTRACT_FIELDS` — the check is generated from that list.
+  field          String
+  fileId         String @map("file_id") @db.Uuid
+  page           Int
+
+  contract WorksiteContract @relation(fields: [worksiteId, organizationId], references: [worksiteId, organizationId], onDelete: Cascade, map: "fk_worksite_contract_sources_worksite_contracts")
+  file     StoredFile       @relation(fields: [fileId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, onUpdate: NoAction, map: "fk_worksite_contract_sources_files")
+
+  @@id([worksiteId, field], map: "pk_worksite_contract_sources")
+  @@index([organizationId], map: "ix_worksite_contract_sources_organization_id")
+  @@index([fileId], map: "ix_worksite_contract_sources_file_id")
+  @@map("worksite_contract_sources")
   @@schema("public")
 }
