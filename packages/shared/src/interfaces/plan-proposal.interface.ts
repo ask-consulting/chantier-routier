@@ -2,9 +2,10 @@
  * The planning proposed from a worksite's schedule of prices (docs/28, step 1:
  * without a plan of the library).
  *
- * - `GET /worksites/:worksiteId/plan/proposal` (`worksite:manage`): computed,
+ * - `GET /worksites/:worksiteId/plan/proposal` (`worksite:manage` and `contract:read`): computed,
  *   nothing written. Read again after a 409 `contractChanged`.
- * - `POST /worksites/:worksiteId/plan/from-proposal` (`worksite:manage`), the
+ * - `POST /worksites/:worksiteId/plan/from-proposal` (`worksite:manage` and `contract:manage`,
+ *   the right that links tasks to the schedule everywhere), the
  *   proposal as the person left it (`IPlanProposalInput`): one transaction
  *   creates the phases, their tasks and each task's link to its item, with
  *   the item's whole quantity; 201, the planning as `GET …/plan` reads it.
@@ -15,8 +16,9 @@
  * field: the order sent is the order created.
  *
  * Keys: a task's is its item's id (a uuid); a phase's is never one —
- * `family:<name>` from the API, `new:<anything>` for a phase the person adds
- * (later `section:<id>`). One `params.key` names the line a 400 refuses,
+ * `family:<name>` from the API, `new:` and 1 to 40 letters, digits, `_` or
+ * `-` for a phase the person adds (a uuid fits) — any other: 400, as a body
+ * malformed. Later `section:<id>`. One `params.key` names the line a 400 refuses,
  * either kind: never build a phase's key from a uuid alone.
  *
  * No dates and no dependencies at this step: they come with the plan of the
