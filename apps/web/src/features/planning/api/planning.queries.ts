@@ -1,12 +1,14 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAddWorksiteTask, IInitializeWorksitePlan, IUpdateWorksiteTask } from '@chantia/shared';
+import type { IAddWorksiteTask, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
+  createPlanFromProposal,
   deleteWorksitePlan,
   deleteWorksiteTask,
   fetchOrganizationPlans,
+  fetchPlanProposal,
   fetchPlanTemplates,
   fetchWorksitePlan,
   initializeWorksitePlan,
@@ -102,6 +104,26 @@ export function useDeleteWorksiteTask(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => deleteWorksiteTask(id),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
+        queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
+      ]),
+  });
+}
+
+export const proposalKey = (worksiteId: string) => ['planning', 'proposal', worksiteId] as const;
+
+/** The planning proposed from the schedule: read once, kept while the person edits it — never refetched under them. */
+export function usePlanProposal(worksiteId: string) {
+  return useQuery({ queryKey: proposalKey(worksiteId), queryFn: () => fetchPlanProposal(worksiteId), staleTime: Infinity, refetchOnWindowFocus: false, gcTime: 0 });
+}
+
+/** The proposal created: the planning and « Mes chantiers » read again; the proposal is not kept. */
+export function useCreatePlanFromProposal(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: IPlanProposalInput) => createPlanFromProposal(worksiteId, input),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),

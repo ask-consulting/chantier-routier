@@ -2,6 +2,8 @@ import type {
   IAddWorksiteTask,
   IInitializeWorksitePlan,
   IOrganizationPlanSummary,
+  IPlanProposal,
+  IPlanProposalInput,
   IPlanTemplateSummary,
   IUpdateWorksiteTask,
   IWorksitePlan,
@@ -39,6 +41,16 @@ export function deleteWorksiteTask(id: string): Promise<void> {
 
 export function updateWorksiteTask(id: string, payload: IUpdateWorksiteTask): Promise<void> {
   return apiFetch<void>(`/worksite-tasks/${id}`, { method: 'PATCH', data: payload });
+}
+
+/** The planning proposed from the schedule (docs/28): computed, nothing written. */
+export function fetchPlanProposal(worksiteId: string): Promise<IPlanProposal> {
+  return apiFetch<IPlanProposal>(`/worksites/${worksiteId}/plan/proposal`);
+}
+
+/** The proposal as the person left it, created in one go: 201, the planning. */
+export function createPlanFromProposal(worksiteId: string, input: IPlanProposalInput): Promise<IWorksitePlan> {
+  return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan/from-proposal`, { method: 'POST', data: input });
 }
 
 export function fetchPlanTemplates(): Promise<IPlanTemplateSummary[]> {
