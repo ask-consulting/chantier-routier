@@ -20,6 +20,8 @@ import { QuantityScreen } from './ui/quantity-screen';
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 let mockKeys = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+/** A quantity with its unit, isolated left to right as the screen shows it. */
+const ltr = (text: string) => `\u2066${text}\u2069`;
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -165,7 +167,7 @@ describe('the quantities of the day, on the phone', () => {
     api.onPost(recordUrl('s1')).reply(201, entry());
     await open();
 
-    expect(await screen.findByText('Prévu 100 ml · fait 40 ml · reste 60 ml')).toBeTruthy();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     expect(screen.getByText('Prévu du PK 1+200 au PK 1+650')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Quantité réalisée, en ml'), '12,5');
     await fireEvent.changeText(screen.getByLabelText('PK de début'), '1+200');
@@ -176,7 +178,7 @@ describe('the quantities of the day, on the phone', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()).toEqual([{ url: recordUrl('s1'), body: { clientId: '00000000-0000-4000-8000-000000000001', doneOn: siteDay(), quantity: 12.5, pkStartM: 1200, pkEndM: 1250, note: null } }]);
     // Taken by the API: off the phone, and what is done read again.
-    expect(await screen.findByText('Prévu 100 ml · fait 52,5 ml · reste 47,5 ml')).toBeTruthy();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('52,5 ml')} · reste ${ltr('47,5 ml')}`)).toBeTruthy();
     expect(screen.queryByText(/pas encore envoyée/)).toBeNull();
     // Cleared for the next one, the day kept.
     expect(screen.getByLabelText('Quantité réalisée, en ml').props.value).toBe('');
@@ -185,7 +187,7 @@ describe('the quantities of the day, on the phone', () => {
   it('never keeps nor shows a price, even when the account reads the budget', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1', { unitPrice: 45_000, plannedValue: 4_500_000 })]);
     await open();
-    expect(await screen.findByText('Prévu 100 ml · fait 40 ml · reste 60 ml')).toBeTruthy();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     const kept = client.getQueryCache().findAll({ queryKey: ['quantities'] }).map((query) => query.state.data);
     expect(JSON.stringify(kept)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
     // Nor on the phone, where the items are kept for an entry without network.
@@ -225,11 +227,11 @@ describe('the quantities of the day, on the phone', () => {
     await fireEvent.press(screen.getByText('Enregistrer la quantité'));
     // Refused by the API: said on its row, kept until given up, never sent again.
     expect(await screen.findByText('Ce chantier est terminé : il ne prend plus de quantités.')).toBeTruthy();
-    expect(screen.getByText('3.1 · 5 ml')).toBeTruthy();
+    expect(screen.getByText(`3.1 · ${ltr('5 ml')}`)).toBeTruthy();
     await later();
     expect(posts()).toHaveLength(1);
     await fireEvent.press(screen.getByText('Abandonner cette saisie'));
-    await waitFor(() => expect(screen.queryByText('3.1 · 5 ml')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(`3.1 · ${ltr('5 ml')}`)).toBeNull());
   });
 
   it('keeps one entry for a tap pressed twice: the form is emptied once it is kept', async () => {
@@ -317,7 +319,7 @@ describe('the quantities of the day, on the phone', () => {
   it('enters without network on the items read last, and says when they were read', async () => {
     api.onGet(ITEMS_URL).replyOnce(200, [share('s1')]).onGet(ITEMS_URL).networkError();
     await open();
-    expect(await screen.findByText('Prévu 100 ml · fait 40 ml · reste 60 ml')).toBeTruthy();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     await screen.unmount();
 
     await act(async () => goOffline());
@@ -342,7 +344,7 @@ describe('the quantities of the day, on the phone', () => {
   it('speaks Arabic, the stretch kept as the site writes it', async () => {
     api.onGet(ITEMS_URL).reply(200, [share('s1')]);
     await open(undefined, FOREMAN, 'ar');
-    expect(await screen.findByText('المقرّر 100 ml · المنجز 40 ml · الباقي 60 ml')).toBeTruthy();
+    expect(await screen.findByText(`المقرّر ${ltr('100 ml')} · المنجز ${ltr('40 ml')} · الباقي ${ltr('60 ml')}`)).toBeTruthy();
     expect(screen.getByText('المقرّر من النقطة 1+200 إلى النقطة 1+650')).toBeTruthy();
     expect(screen.getByText('تسجيل الكمية')).toBeTruthy();
   });

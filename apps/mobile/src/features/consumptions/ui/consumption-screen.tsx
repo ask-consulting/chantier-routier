@@ -19,8 +19,9 @@ import { daysOffered, materialName, quantityOf, type MaterialChoice } from '../m
 import { useConsumptionQueue } from '../offline/queue-provider';
 import { keepChoices, readChoices } from '../offline/storage';
 
-/** A quantity with its unit: one left-to-right piece, in an Arabic sentence too. */
-export const amountOf = (quantity: number, unit: string) => `\u2066${formatQuantity(quantity)} ${unit}\u2069`;
+/** A quantity with its unit, agreed with the number (« 6 sacs »): one left-to-right piece, in an Arabic sentence too. */
+export const amountOf = (quantity: number, unit: string, t: (key: string, values?: Record<string, string | number>) => string) =>
+  `\u2066${formatQuantity(quantity)} ${t(`unitsCounted.${unit}`, { count: quantity })}\u2069`;
 /** A name in a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
@@ -125,8 +126,11 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
   const [usedOn, setUsedOn] = useState(correcting?.usedOn ?? today);
   const [materialId, setMaterialId] = useState<string | null>(correcting?.materialId ?? (choices.length === 1 ? choices[0]!.materialId : null));
   const [typed, setTyped] = useState(correcting ? formatQuantity(correcting.quantity) : '');
-  const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
+  const [said, setSaid] = useState<{ key: string; error: boolean; entry?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // « Kept on the phone » says the entry waits: once it has left the queue — sent, or refused and said in
+  // the list below — it no longer does, and the words go.
+  const shown = said?.entry !== undefined && !queue.entries.some((entry) => entry.key === said.entry && entry.refused === undefined) ? null : said;
   const chosen = choices.find((choice) => choice.materialId === materialId);
   const unit = chosen ? t(`units.${chosen.unit}`) : '';
 
@@ -148,8 +152,9 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
     setBusy(true);
     try {
       // Its key made now, once: however many times it leaves, the API records it once.
+      const key = randomUUID();
       await queue.record({
-        key: randomUUID(),
+        key,
         worksiteId,
         taskId,
         taskLabel,
@@ -161,7 +166,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
         ...(correcting ? { replaces: correcting.id } : {}),
       });
       setTyped('');
-      setSaid({ key: 'consumptions.kept', error: false });
+      setSaid({ key: 'consumptions.kept', error: false, entry: key });
       if (correcting) {
         onDone();
       }
@@ -184,7 +189,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
           <Chip key={choice.materialId} on={choice.materialId === materialId} label={materialName(choice, locale)} onPress={() => (setMaterialId(choice.materialId), setSaid(null))} />
         ))}
       </View>
-      {chosen?.planned != null && <AppText variant="small">{t('consumptions.planned', { amount: amountOf(chosen.planned, unit) })}</AppText>}
+      {chosen?.planned != null && <AppText variant="small">{t('consumptions.planned', { amount: amountOf(chosen.planned, chosen.unit, t) })}</AppText>}
       <AppText variant="muted">{t('consumptions.day')}</AppText>
       <View style={styles.row}>
         {days.map((day, index) => (
@@ -205,9 +210,9 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
         />
         <AppText variant="muted">{unit}</AppText>
       </View>
-      {said && (
-        <View accessibilityRole={said.error ? 'alert' : undefined}>
-          <AppText style={said.error ? { color: colors.danger } : undefined}>{t(said.key)}</AppText>
+      {shown && (
+        <View accessibilityRole={shown.error ? 'alert' : undefined}>
+          <AppText style={shown.error ? { color: colors.danger } : undefined}>{t(shown.key)}</AppText>
         </View>
       )}
       <Button variant="primary" onPress={() => void send()} disabled={busy}>
@@ -223,6 +228,8 @@ function Waiting({ taskId }: { taskId: string }) {
   const colors = useColors();
   const { entries, dropped, acknowledgeDropped, discard } = useConsumptionQueue();
   const here = entries.filter((entry) => entry.taskId === taskId);
+  const refused = here.filter((entry) => entry.refused !== undefined);
+  const waiting = here.filter((entry) => entry.refused === undefined);
   if (here.length === 0 && dropped === 0) {
     return null;
   }
@@ -234,10 +241,16 @@ function Waiting({ taskId }: { taskId: string }) {
           <Button onPress={acknowledgeDropped}>{t('consumptions.understood')}</Button>
         </>
       )}
-      {here.length > 0 && <AppText variant="title">{t('consumptions.waiting', { count: here.length })}</AppText>}
+      {/* Refused, said as such: never counted among those still to leave. */}
+      {refused.length > 0 && (
+        <AppText variant="title" style={{ color: colors.danger }}>
+          {t('consumptions.refusedCount', { count: refused.length })}
+        </AppText>
+      )}
+      {waiting.length > 0 && <AppText variant="title">{t('consumptions.waiting', { count: waiting.length })}</AppText>}
       {here.map((entry) => (
         <View key={entry.key} style={{ gap: 4 }}>
-          <AppText>{t(entry.cancels ? 'consumptions.cancelLine' : entry.replaces ? 'consumptions.replaceLine' : 'consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, t(`units.${entry.unit}`)), day: formatDay(entry.usedOn, locale) })}</AppText>
+          <AppText>{t(entry.cancels ? 'consumptions.cancelLine' : entry.replaces ? 'consumptions.replaceLine' : 'consumptions.line', { material: isolated(entry.materialName), amount: amountOf(entry.quantity, entry.unit, t), day: formatDay(entry.usedOn, locale) })}</AppText>
           <AppText variant="small" style={entry.refused ? { color: colors.danger } : undefined}>
             {t(entry.refused ? `consumptions.errors.${entry.refused}` : 'consumptions.notYetSent')}
           </AppText>
@@ -252,7 +265,7 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 
 /** A line as said in a sentence: its material, its quantity with its unit, its day. */
 function lineOf(line: IMaterialConsumption, t: T, locale: 'fr' | 'ar'): string {
-  return t('consumptions.line', { material: isolated(materialName(line, locale)), amount: amountOf(line.quantity, t(`units.${line.unit}`)), day: formatDay(line.usedOn, locale) });
+  return t('consumptions.line', { material: isolated(materialName(line, locale)), amount: amountOf(line.quantity, line.unit, t), day: formatDay(line.usedOn, locale) });
 }
 
 /**
