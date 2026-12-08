@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   IPutWorksiteContract,
+  IPutWorksiteContractAmounts,
   IContractImportOptions,
   ICorrectQuantity,
   ICreateContractItem,
@@ -14,7 +15,9 @@ import { planKey } from '@/features/planning';
 import {
   contractKeys,
   fetchWorksiteContract,
+  fetchWorksiteContractAmounts,
   putWorksiteContract,
+  putWorksiteContractAmounts,
   correctQuantity,
   createContractItem,
   deleteContractItem,
@@ -154,6 +157,21 @@ export function usePutWorksiteContract(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: IPutWorksiteContract) => putWorksiteContract(worksiteId, data),
+    // The sheet's key holds its amounts' too: a rate moves them without moving their date.
     onSettled: () => queryClient.invalidateQueries({ queryKey: contractKeys.sheet(worksiteId) }),
+  });
+}
+
+/** The amounts, read only when the account has `budget:read` on the worksite: otherwise never asked for. */
+export function useWorksiteContractAmounts(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: contractKeys.amounts(worksiteId), queryFn: () => fetchWorksiteContractAmounts(worksiteId), enabled });
+}
+
+/** The amount excluding tax: whatever the answer, the amounts are read again. */
+export function usePutWorksiteContractAmounts(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: IPutWorksiteContractAmounts) => putWorksiteContractAmounts(worksiteId, data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: contractKeys.amounts(worksiteId) }),
   });
 }

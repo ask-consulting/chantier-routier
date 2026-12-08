@@ -12,6 +12,7 @@ import { usePermission } from '@/features/auth';
 import { usePutWorksiteContract, useWorksiteContract } from '../api/contract.queries';
 import { formatQuantity } from '../model/contract-display';
 import { factsOf, formOf, type MarketSheetForm } from '../model/market-sheet';
+import { MarketAmounts } from './market-amounts';
 
 /**
  * The worksite's market sheet (docs/28, screen 1): the clauses of the contract
@@ -59,6 +60,9 @@ export function MarketSheet({ worksiteId }: { worksiteId: string }) {
             <Facts sheet={sheet.data} />
           </CardBody>
         </Card>
+      ) : null}
+      {sheet.data ? (
+        <MarketAmounts worksiteId={worksiteId} sheet={sheet.data} />
       ) : (
         <EmptyState title={t('none')} description={t('noneHint')} action={edit || undefined} />
       )}

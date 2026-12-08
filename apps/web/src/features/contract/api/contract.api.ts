@@ -14,7 +14,9 @@ import type {
   IUpdateContractItem,
   IWorksitePlan,
   IPutWorksiteContract,
+  IPutWorksiteContractAmounts,
   IWorksiteContract,
+  IWorksiteContractAmounts,
 } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
@@ -28,6 +30,7 @@ export const contractKeys = {
   corrections: (entryId: string) => [...contractKeys.all, 'corrections', entryId] as const,
   linear: (worksiteId: string, page: number) => [...contractKeys.all, 'linear', worksiteId, page] as const,
   sheet: (worksiteId: string) => [...contractKeys.all, 'sheet', worksiteId] as const,
+  amounts: (worksiteId: string) => [...contractKeys.all, 'sheet', worksiteId, 'amounts'] as const,
 };
 
 /** Prices and amounts are absent without `budget:read` on the worksite: never computed here. */
@@ -133,4 +136,14 @@ export function fetchWorksiteContract(worksiteId: string): Promise<IWorksiteCont
 /** Creates the sheet (without `expectedUpdatedAt`) or replaces its facts: every one, each time. */
 export function putWorksiteContract(worksiteId: string, data: IPutWorksiteContract): Promise<IWorksiteContract> {
   return apiFetch<IWorksiteContract>(`/worksites/${encodeURIComponent(worksiteId)}/contract`, { method: 'PUT', data });
+}
+
+/** The market sheet's amounts, in millimes (`contract:read` and `budget:read`): `null` without a sheet. Asked for only with `budget:read`. */
+export function fetchWorksiteContractAmounts(worksiteId: string): Promise<IWorksiteContractAmounts | null> {
+  return apiFetch<IWorksiteContractAmounts | null>(`/worksites/${encodeURIComponent(worksiteId)}/contract/amounts`);
+}
+
+/** The amount excluding tax alone, against the amounts' own date — never the facts'. */
+export function putWorksiteContractAmounts(worksiteId: string, data: IPutWorksiteContractAmounts): Promise<IWorksiteContractAmounts> {
+  return apiFetch<IWorksiteContractAmounts>(`/worksites/${encodeURIComponent(worksiteId)}/contract/amounts`, { method: 'PUT', data });
 }
