@@ -27,6 +27,7 @@ import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
+import { OfflineBanner } from '@/features/pending/offline-banner';
 
 // The splash screen stays until the stored session is known: no blank frame,
 // and no sign-in screen flashing before a session that is in fact restored.
@@ -124,6 +125,8 @@ function Screens() {
       {/* The direction did not take after its one reload: said, never a reload loop. */}
       {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
       {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
+      {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
+      {signedIn && <OfflineBanner />}
       {signedIn && <DroppedTapsBanner />}
       {signedIn && <DroppedReceptionsBanner />}
       {signedIn && <DroppedExpensesBanner />}
