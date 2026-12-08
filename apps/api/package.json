@@ -18,7 +18,8 @@
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
     "seed:demo": "node dist/scripts/seed-demo.js",
     "images:normalize": "node dist/scripts/normalize-stored-images.js",
-    "test:int": "vitest run --config vitest.int.config.mts"
+    "test:int": "vitest run --config vitest.int.config.mts",
+    "test:scripts": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",
