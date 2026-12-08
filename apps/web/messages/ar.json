@@ -711,7 +711,7 @@
       "taskDown": "هبّط {label}",
       "removePhase": "نحّي المرحلة",
       "removeTask": "نحّي",
-      "emptyPhase": "حتى مهمة: المرحلة هاذي ما تتعملش.",
+      "emptyPhase": "ما فيها حتى مهمة: المرحلة هاذي ما تتعملش.",
       "addPhase": "زيد مرحلة",
       "removedTitle": "فصول منحّية",
       "restoreTask": "رجّعها",

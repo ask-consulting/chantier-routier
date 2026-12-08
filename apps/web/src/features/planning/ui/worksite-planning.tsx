@@ -200,6 +200,8 @@ export function WorksitePlanning({
   const t = useTranslations('planning');
   const plan = useWorksitePlan(worksiteId);
   const canManage = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
+  // The proposal reads the schedule and links its items to the tasks: the contract's own right too (#426).
+  const canManageContract = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const remove = useDeleteWorksitePlan(worksiteId);
   const [editing, setEditing] = useState<IWorksiteTask | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -224,7 +226,8 @@ export function WorksitePlanning({
     return <Alert tone="danger">{t('loadError')}</Alert>;
   }
   const tasks = plan.data?.tasks ?? [];
-  if (canChange && editMode === 'proposal') {
+  const canPropose = PLAN_PROPOSAL_READY && canChange && canManageContract;
+  if (canPropose && editMode === 'proposal') {
     // Leaves on « Créer », on cancel, or when someone else started a planning meanwhile: the planning read again shows it.
     return <PlanProposal worksiteId={worksiteId} onDone={() => setEditMode('off')} onCompleted={endOnCompleted} />;
   }
@@ -253,7 +256,7 @@ export function WorksitePlanning({
       <StartPlan
         worksiteId={worksiteId}
         onFromScratch={canEdit ? () => setEditMode('fromScratch') : undefined}
-        onFromContract={PLAN_PROPOSAL_READY ? () => setEditMode('proposal') : undefined}
+        onFromContract={canPropose ? () => setEditMode('proposal') : undefined}
       />
     ) : (
       <p className="text-sm text-fg-muted">{t('empty')}</p>

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PLAN_PROPOSAL_ERRORS, type IPlanProposal, type IProposedTask } from '@chantia/shared';
+import { PLAN_PROPOSAL_ERRORS, Permission, type IPlanProposal, type IProposedTask } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 
@@ -13,7 +13,9 @@ vi.mock('../model/proposal', async (original) => ({
     return flags.ready;
   },
 }));
-vi.mock('@/features/auth', () => ({ usePermission: () => true }));
+/** The rights held, per test: `worksite:manage` and `contract:manage` both open the proposal. */
+const rights = vi.hoisted(() => ({ held: new Set<string>() }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => rights.held.has(permission) }));
 import { WorksitePlanning } from './worksite-planning';
 
 const PLAN_URL = '/worksites/ws-1/plan';
@@ -33,6 +35,7 @@ const refusal = (status: number, code: string, params?: object) => [status, { me
 let mock: MockAdapter;
 beforeEach(() => {
   flags.ready = true;
+  rights.held = new Set([Permission.WORKSITE_MANAGE, Permission.CONTRACT_MANAGE]);
   mock = new MockAdapter(apiClient);
   mock.onGet('/plan-templates').reply(200, []);
   mock.onGet('/organization-plans').reply(200, []);
@@ -55,6 +58,14 @@ describe('the planning proposed from the schedule', () => {
     // The start from a template is there; the proposal is not.
     expect(await screen.findByRole('button', { name: 'Partir de zéro' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Proposer depuis le bordereau' })).toBeNull();
+  });
+
+  it('is offered only with the contract’s right too: worksite:manage alone starts from a template, not from the schedule', async () => {
+    rights.held = new Set([Permission.WORKSITE_MANAGE]);
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    expect(await screen.findByRole('button', { name: 'Partir de zéro' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Proposer depuis le bordereau' })).toBeNull();
+    expect(mock.history.get.some((request) => request.url === PROPOSAL_URL)).toBe(false);
   });
 
   it('sends the proposal as left — renamed, moved, one taken out, an empty phase left out — and reads the planning again', async () => {
