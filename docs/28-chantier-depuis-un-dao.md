@@ -12,6 +12,10 @@ Un conducteur de travaux vient de gagner un lot d'un appel d'offres. Il a dans l
 
 1. **Un lot gagné = un chantier.** Un DAO à trois lots donne au plus trois chantiers, souvent à des entreprises différentes.
 2. **Chantia sert l'entreprise qui exécute.** Ni le bureau d'études qui rédige le DAO, ni le maître d'ouvrage qui le publie, pour le MVP.
+3. **L'initialisation commence par le dépôt du DAO en PDF.** C'est la forme sous laquelle l'entreprise reçoit le dossier. L'Excel du bordereau reste accepté, en complément ou à la place.
+4. **Les rendements s'apprennent du chantier.** Une valeur de départ, puis le rendement réel de chaque équipe, calculé au fil des jours (§ « Les rendements appris »).
+
+**Conséquence** : le socle de l'assistant IA (LIA, docs/05) passe devant. La décision du 2026-12-07, qui renvoyait l'import PDF à LIA, tient toujours : c'est LIA qui avance, avec ce parcours pour première fonction.
 
 ## Ce qu'on trouve dans un vrai DAO
 
@@ -35,11 +39,27 @@ Relevé sur deux DAO réels de voirie communale, en Tunisie (rendus anonymes ici
 
 ## Le parcours « Nouveau chantier depuis un DAO »
 
-Quatre écrans, sur le web. **Rien n'est créé tant que la personne n'a pas validé l'écran** (règle 8 de docs/02, même sans IA).
+Un dépôt, puis quatre écrans, sur le web. **Rien n'est créé tant que la personne n'a pas validé l'écran** (règle 8 de docs/02 : l'IA propose, une personne valide).
+
+### 0. Déposer le DAO
+
+- **Ce qu'on dépose** : un ou plusieurs PDF (le DAO entier, ou ses pièces : avis, règlement, CCAP, CCTP, bordereau), et facultativement l'Excel du bordereau. Un PDF scanné est accepté.
+- **Où il va** : dans le stockage des fichiers existant, isolé par entreprise, rattaché à un **brouillon d'initialisation** (`dao_imports`), pas encore à un chantier. Le brouillon garde les fichiers, ce que l'IA a proposé, qui a validé quoi et quand.
+- **La lecture** : un module de l'API envoie le PDF au fournisseur d'IA, côté serveur uniquement, et reçoit une réponse **structurée, validée contre un schéma** avant d'être proposée :
+  - la fiche du marché (écran 1) ;
+  - la liste des lots, et pour le lot choisi : chapitres, articles (numéro, désignation, unité, quantité, prix unitaire), totaux imprimés (écran 2) ;
+  - la structure de chaussée, les dosages et le matériel exigé, tirés du CCTP (écran 4) ;
+  - **pour chaque valeur, la page du PDF d'où elle vient**, affichée à côté pour que la personne vérifie.
+- **Le lot** : si le DAO en a plusieurs, la personne choisit le sien avant la lecture détaillée.
+- **Quand l'Excel est fourni**, il fait foi pour le bordereau : l'IA ne lit le PDF que pour la fiche du marché et le CCTP, et l'écran 2 signale les écarts entre les deux.
+- **Le modèle** : Claude Opus 5.5 (`claude-opus-5-5`), décision provisoire du tech lead. Un PDF jusqu'à 600 pages et 32 Mo par requête ; au-delà, le dépôt est refusé avec ce motif, et la personne dépose les pièces une à une.
+- **Le coût** est suivi par entreprise (docs/05, LIA). Ordre de grandeur à mesurer sur les DAO réels avant d'ouvrir à tous.
+- **L'activation** se fait par entreprise, dans Paramètres › Entreprise (question 12 de docs/02). Sans IA activée, le parcours commence directement à l'écran 1, avec l'import Excel.
+- **Ce qui part chez le fournisseur** : le DAO seul. C'est un document public (publié par le maître d'ouvrage). Jamais la paie, les marges ni les prix de l'entreprise.
 
 ### 1. La fiche du marché
 
-Les champs du chantier, plus ceux du marché :
+Pré-remplie par la lecture du DAO, sinon saisie. Les champs du chantier, plus ceux du marché :
 
 | Champ | Exemple | Sert à |
 |---|---|---|
@@ -58,7 +78,7 @@ Les champs du chantier, plus ceux du marché :
 
 ### 2. Le bordereau
 
-L'import existant, élargi :
+Les articles lus dans le PDF, ou l'import Excel existant, élargi. Dans les deux cas, le même aperçu et les mêmes alertes :
 
 - **Choisir la feuille.** L'aperçu liste les feuilles du classeur, avec le nombre de lignes reconnues comme articles dans chacune ; la plus probable est proposée.
 - **Choisir la colonne de quantité** quand il y en a plusieurs : par lot (« Lot 1 », « Lot 2 », « Lot 3 »), ou « Quantité » contre « Quantité Maj ». La personne choisit ; la plus à droite est proposée (**provisoire**).
@@ -90,13 +110,23 @@ L'import existant, élargi :
 
 Cet écran peut être passé : on y revient depuis le chantier.
 
+## Les rendements appris
+
+**Une valeur de départ, puis le réel.**
+
+- **La valeur de départ** est une cadence par étape du modèle de planning (« Tricouche : m² par jour »), marquée **à confirmer**. Peu de chiffres fiables sont publics ; la bibliothèque commune n'en donne que quand une source les étaye, et l'entreprise les corrige dans son propre modèle.
+- **Le rendement réel d'une équipe** se calcule à partir de ce que Chantia enregistre déjà, chaque jour et pour chaque tâche : les quantités réalisées (`quantity_entries`), qui était pointé dessus (pointage) et quels engins y étaient affectés. Pour une sorte de travail (l'étape du modèle) : quantité réalisée ÷ jours travaillés, avec la composition de l'équipe ce jour-là (« 4 ouvriers et 1 tracteur : 850 m² par jour »).
+- **Une équipe n'est pas la somme de ses membres.** Quand une machine mène le travail (répandeuse, finisseur, niveleuse et compacteur), c'est elle qui fixe la cadence ; quand le travail est manuel (bordures, pavés), il suit le nombre d'ouvriers, avec un plafond. On ne calcule donc pas un rendement d'équipe en additionnant des rendements individuels : on **mesure** l'équipe.
+- **Ce qui s'en sert** : la durée proposée d'une tâche, au planning d'un chantier suivant (écran 3), prend le rendement réel le plus proche (même sorte de travail, équipe semblable) quand il existe, sinon la valeur de départ.
+- **Le rendement par ouvrier ou par engin** n'est **pas** dans le MVP. Il ne se mesure pas directement quand plusieurs personnes travaillent ensemble ; il s'estimerait plus tard, sur beaucoup de journées, et serait visible sous un droit dédié, réservé à la direction (décision à prendre par le PO le moment venu).
+
 ## Ce qui n'est pas dans la première livraison
 
 | Sujet | Quand |
 |---|---|
 | **Les quantités par voie**, devenues des tronçons, chaque rue avec son propre axe et son PK 0 | deuxième livraison. Chantia ne connaît aujourd'hui qu'un axe par chantier : c'est le changement de modèle à étudier d'abord |
 | **Les dosages et le matériel** de l'écran 4 | deuxième livraison, si la première tarde |
-| **Lire le DAO en PDF ou en Word** (CCAP, CCTP, bordereau scanné) | avec l'assistant IA (LIA), comme décidé le 2026-12-07 pour l'import PDF |
+| **Le DAO en Word** | après le PDF ; un Word s'enregistre en PDF en attendant |
 | **Les avenants** : un second bordereau (DAO2 contre DAO1, quantités revues) | L1b, avenants et prix nouveaux |
 | Les contrôles et essais tirés du CCTP | L4 |
 
@@ -104,23 +134,27 @@ Cet écran peut être passé : on y revient depuis le chantier.
 
 Chaque PR sous 400 lignes hors tests, une migration ouverte à la fois.
 
-1. **shared** : le contrat de `worksite_contracts`, des chapitres et de l'aperçu élargi (feuille, colonne de quantité, alertes, totaux).
+1. **shared** : le contrat de `worksite_contracts`, des chapitres, de l'aperçu élargi (feuille, colonne de quantité, alertes, totaux) et du brouillon d'initialisation (`dao_imports`, avec le schéma de ce que l'IA propose).
 2. **API A** : migration `worksite_contracts` + `contract_sections`, routes de la fiche du marché.
-3. **API B** : l'aperçu et l'import élargis (feuille, colonne, chapitres, alertes, totaux).
-4. **Web A** : la fiche du marché (écran 1).
-5. **Web B** : l'aperçu élargi (écran 2).
-6. **API C + web C** : le planning proposé (écran 3), puis les besoins (écran 4).
+3. **API B** : l'aperçu et l'import Excel élargis (feuille, colonne, chapitres, alertes, totaux). Ils servent aussi de contrôle à ce que l'IA propose.
+4. **API C, le socle IA** : le module qui appelle le fournisseur, la validation contre le schéma, le brouillon `dao_imports`, le coût par entreprise, l'activation. Note de conception propre avant le code, et **jeu d'essai de vrais DAO** (rendus anonymes, hors du dépôt public) pour mesurer la fiabilité.
+5. **Web A** : le dépôt (écran 0) et la fiche du marché (écran 1), avec la page source de chaque valeur.
+6. **Web B** : l'aperçu élargi (écran 2).
+7. **API D + web C** : le planning proposé (écran 3), puis les besoins (écran 4).
+8. **Plus tard** : les rendements réels par équipe, une fois qu'un chantier aura tourné quelques semaines.
 
 Le mobile n'est pas concerné : il lit le chantier, les tâches et les quantités comme aujourd'hui.
 
 ## Ce que la sécurité regarde
 
+- **Le texte d'un DAO est une donnée, jamais une instruction** : la réponse de l'IA est validée contre le schéma, rien n'est créé sans validation par une personne, et l'IA n'a aucun outil qui agisse sur les données.
+- Le PDF est stocké comme les autres fichiers (isolé par entreprise) et n'est lisible que sous `contract:read`.
 - L'import lit un fichier envoyé par l'utilisateur : les limites de `CONTRACT_IMPORT_LIMITS` restent, et valent pour toutes les feuilles lues, pas seulement la première.
 - Aucune formule n'est évaluée : seule la valeur mise en cache par Excel est lue, comme aujourd'hui.
 - Les montants du marché ne sortent que sous `budget:read`.
 
 ## Questions ouvertes
 
-1. **Les cadences** : combien de m² de tricouche, de m³ de grave, de ml de bordures une équipe fait-elle par jour ? Sans réponse, les durées viennent des parts du modèle.
+1. **Les cadences de départ** : sans valeur donnée par le PO, les durées viennent des parts du modèle, puis des rendements appris.
 2. **Les dosages** : ceux du CCTP relevé conviennent-ils comme valeurs de départ pour toutes les entreprises ?
 3. **Le sous-détail des prix** : l'entreprise a-t-elle besoin, dès le MVP, de décomposer un prix unitaire en main-d'œuvre, matériaux et engins ? Proposé : non, plus tard (L6).
