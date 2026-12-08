@@ -6,21 +6,25 @@ import ar from '../../../messages/ar.json';
  * too (apps/mobile/src/test/guards/tounsi.spec.ts) — one table for both apps,
  * in the PR that brought this guard. Each pattern, and what is said instead:
  */
-/** An Arabic letter, its marks included (as on the phone, #460), its digits, the letters beyond it, the tatweel. */
-const LETTER = '[\\u0621-\\u0652\\u0660-\\u0669\\u066E-\\u06D3\\u0640]';
+const LETTER = '[\\u0621-\\u064A\\u0660-\\u0669\\u066E-\\u06D3\\u0640]';
 /**
- * The vowel marks, the shadda and the sukun, taken off before a pattern is
- * tried: « لَمْ » and « تمَّ » read as « لم » and « تم », « لمّا » as « لما ».
- * The tanween stays: a pattern of its own looks for it.
+ * The marks (tanween, vowels, shadda, sukun) taken off before the written
+ * patterns are tried, as on the phone (#460): « لَمْ » and « تمَّ » read as
+ * « لم » and « تم », « لمّا » as « لما ». The tanween is looked for on the raw text.
  */
-const bare = (message: string) => message.replace(/[\u064E-\u0652]/gu, '');
+const plain = (text: string) => text.replace(/[\u064B-\u0652]/gu, '');
 /** A whole word: no Arabic letter just before nor just after. */
 const word = (text: string) => new RegExp(`(?<!${LETTER})(?:${text})(?!${LETTER})`, 'u');
-const LITERARY: [RegExp, string][] = [
+/** Looked for on the raw text: the marks themselves. */
+const RAW: [RegExp, string][] = [
   [/[\u064B-\u064D]/u, 'tanween: the word as said, without it'],
+  [/جار\u064D/u, 'قاعدين + verb'],
+];
+/** Looked for on the text without its marks. */
+const WRITTEN: [RegExp, string][] = [
   [/لا [يت]وجد/u, 'ما فماش / حتى X'],
   [/يمكن/u, 'ينجّم / ما ينجّمش / ما تنجّمش'],
-  [/تعذّ?ر/u, 'ما نجّمناش + verb'],
+  [/تعذر/u, 'ما نجّمناش + verb'],
   // To click (انقر, تنقر, بالنقر, نقرة), never « نقراو », we read.
   [word('(?:ا|ت|ي|بال|ال)?نقر(?:ة|ت)?'), 'اضغط على'],
   [/اتصل ب/u, 'كلّم'],
@@ -29,7 +33,7 @@ const LITERARY: [RegExp, string][] = [
   [word('لقد'), 'left out'],
   [word('هذه'), 'هذي, after its noun'],
   [word('ليس'), 'موش'],
-  [word('تمّ?ت?'), 'a tounsi passive: تسجّل, تبدّل, تسكّر'],
+  [word('تمت?'), 'a tounsi passive: تسجّل, تبدّل, تسكّر'],
   [/أعد المحاولة/u, 'عاود جرّب'],
   [/البريد الإلكتروني/u, 'الإيميل'],
   [/كلمة المرور/u, 'كلمة السر'],
@@ -40,6 +44,7 @@ const LITERARY: [RegExp, string][] = [
   [/فشل/u, 'ما تعداش'],
   [word('أعد'), 'عاود'],
 ];
+const isLiterary = (text: string) => RAW.some(([pattern]) => pattern.test(text)) || WRITTEN.some(([pattern]) => pattern.test(plain(text)));
 
 /**
  * Still literary, to say in tounsi screen by screen: this list only shrinks.
@@ -48,13 +53,6 @@ const LITERARY: [RegExp, string][] = [
 const NOT_YET = [
   'access.deleteError',
   'addSheet.soon',
-  'clients.actionFailed',
-  'clients.contactsError',
-  'clients.email',
-  'clients.emptyTitle',
-  'clients.loadError',
-  'clients.noResultDescription',
-  'clients.noResultTitle',
   'common.loading',
   'companySwitcher.failed',
   'contract.mayBeRecorded',
@@ -76,7 +74,6 @@ const NOT_YET = [
   'materials.errors.unitInUse',
   'materials.loadError',
   'materials.removeDescription',
-  'measurements.saveError',
   'member.from',
   'member.loadError',
   'myWorksites.chooseWorker',
@@ -113,12 +110,6 @@ const NOT_YET = [
   'team.reasonPlaceholder',
   'team.saveError',
   'workerMonth.loadError',
-  'workers.actionFailed',
-  'workers.activeHint',
-  'workers.emptyTitle',
-  'workers.loadError',
-  'workers.noResultDescription',
-  'workers.noResultTitle',
   'worksiteExpenses.cancelDescription',
   'worksiteExpenses.cancelFailed',
   'worksiteExpenses.loadError',
@@ -136,23 +127,20 @@ const messagesOf = (tree: Tree, path = ''): [string, string][] =>
   Object.entries(tree).flatMap(([key, value]) => (typeof value === 'string' ? [[`${path}${key}`, value] as [string, string]] : messagesOf(value, `${path}${key}.`)));
 
 const literary = messagesOf(ar as Tree)
-  .filter(([, message]) => LITERARY.some(([pattern]) => pattern.test(pattern.source.startsWith('[\\u064B') ? message : bare(message))))
+  .filter(([, message]) => isLiterary(message))
   .map(([key]) => key);
 
 describe('the web in tounsi', () => {
   it('reads the patterns as words', () => {
     expect(word('لم').test('ما لم يصل')).toBe(true);
     expect(word('لم').test('العلم')).toBe(false);
-    expect(word('تمّ?ت?').test('تمت المصادقة')).toBe(true);
-    expect(word('تمّ?ت?').test('تمام')).toBe(false);
-    // The marks: « لمّا » (when) is no « لم »; « لَمْ » and « تمَّ » are.
-    const said = (text: string) => LITERARY.some(([pattern]) => pattern.test(pattern.source.startsWith('[\\u064B') ? text : bare(text)));
-    expect(said('لمّا يوصل')).toBe(false);
-    expect(said('لَمْ يصل')).toBe(true);
-    expect(said('تمَّ الحفظ')).toBe(true);
-    const click = LITERARY.find(([, instead]) => instead === 'اضغط على')![0];
-    expect(click.test('كي تنقر على السطر')).toBe(true);
-    expect(click.test('ما نجّمناش نقراو')).toBe(false);
+    // Marks written as escapes, as on the phone (#460): « لما » (when) is no « لم ».
+    for (const text of ['ل\u064Eم\u0652 يصل', 'لم\u0652 يصل', 'لن\u0652 يصل', 'تم\u064E\u0651.', 'تم\u0651ت.', 'نقرة', 'لا توجد', 'جار\u064D', 'شكر\u064Bا']) {
+      expect({ text, literary: isLiterary(text) }).toEqual({ text, literary: true });
+    }
+    for (const text of ['لم\u0651ا يوصل', 'لما يوصل', 'ما نج\u0651مناش نقراو', 'جاري الخدمة', 'بالريتم', 'القديمة']) {
+      expect({ text, literary: isLiterary(text) }).toEqual({ text, literary: false });
+    }
   });
 
   it('says nothing new in literary Arabic', () => {
