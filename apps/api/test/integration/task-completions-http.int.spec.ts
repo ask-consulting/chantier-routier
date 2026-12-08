@@ -261,6 +261,19 @@ describe('the box « done », through HTTP', () => {
       expect((await reopen(c.manager.token, c.box.id, mark.id)).statusCode).toBe(201);
     });
 
+    it('takes over a task found at 100 with no mark, and refuses lowering it — 410, reopening says why', async () => {
+      const c = await aCompany();
+      const before = await c.task(c.first.id, 'Ancienne saisie', { progress: 100 });
+      const answer = await percentage(c.marker.token, before.id, 40);
+      expect(answer.statusCode).toBe(410);
+      expect(codes(answer)).toEqual([`progress:${PROGRESS_ERRORS.manualRemoved}`]);
+      expect(await progressOf(before.id)).toBe(100);
+      const [takenOver] = (await call(c.reader.token, 'GET', `/worksite-tasks/${before.id}/completions`)).json() as ICompletionEvent[];
+      expect(takenOver).toMatchObject({ kind: 'done', byLabel: null });
+      expect((await reopen(c.manager.token, before.id, takenOver!.id)).statusCode).toBe(201);
+      expect(await progressOf(before.id)).toBe(0);
+    });
+
     it('writes 1 to 99 on a box not done as « to requalify », and 0 as nothing more', async () => {
       const c = await aCompany();
       expect((await percentage(c.marker.token, c.box.id, 0)).statusCode).toBe(204);

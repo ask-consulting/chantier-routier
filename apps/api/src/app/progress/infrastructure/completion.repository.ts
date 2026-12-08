@@ -24,7 +24,7 @@ interface Locked {
 }
 
 /** A mark written: the event, the progress at 100, no longer to requalify — one way for `done` and for a percentage at 100. */
-async function writeDone(tx: Tx, task: TaskRef, locked: Locked, by: NamedAuthor, key: { clientId: string; digest: string } | null): Promise<ICompletionEvent> {
+async function writeDone(tx: Tx, task: TaskRef, locked: Locked, by: NamedAuthor | null, key: { clientId: string; digest: string } | null): Promise<ICompletionEvent> {
   const event = await tx.taskCompletion.create({
     data: {
       id: randomUUID(),
@@ -32,8 +32,9 @@ async function writeDone(tx: Tx, task: TaskRef, locked: Locked, by: NamedAuthor,
       worksiteId: locked.worksiteId,
       taskId: task.id,
       kind: 'done',
-      byId: by.id,
-      byLabel: by.label,
+      // No author: a task found at 100 with no mark, taken over as the migration did.
+      byId: by?.id ?? null,
+      byLabel: by?.label ?? null,
       ...(key ? { clientId: key.clientId, requestDigest: key.digest } : {}),
     },
     select: SHOWN,
@@ -107,6 +108,12 @@ export class CompletionRepository implements CompletionPort {
       if (progress === 100) {
         await writeDone(tx, task, locked, by, null);
         return 'written';
+      }
+      if (locked.progress >= 100) {
+        // At 100 with no mark (an older entry, children or items removed since):
+        // done all the same — taken over here, under the lock; lowering it is reopening.
+        await writeDone(tx, task, locked, null, null);
+        return 'manualRemoved';
       }
       // A percentage between: entered by hand, so to requalify; 0 is simply « to do ».
       await tx.worksiteTask.update({ where: { id: taskId }, data: { progress, ...(progress > 0 ? { requalify: true } : {}) } });

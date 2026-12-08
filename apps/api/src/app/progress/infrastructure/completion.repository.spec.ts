@@ -53,6 +53,13 @@ describe('the box « done », its repository', () => {
       expect(tx.worksiteTask.update).not.toHaveBeenCalled();
     });
 
+    it('takes over a task found at 100 with no mark, by no one, and refuses lowering it', async () => {
+      tx.$queryRaw.mockResolvedValueOnce([{ ...box, progress: 100 }]);
+      expect(await repository.enterPercentage('t', by, 60)).toBe('manualRemoved');
+      expect(tx.taskCompletion.create.mock.calls[0]?.[0].data).toMatchObject({ kind: 'done', byId: null, byLabel: null });
+      expect(tx.worksiteTask.update).toHaveBeenCalledWith({ where: { id: 't' }, data: { progress: 100, requalify: false } });
+    });
+
     it('says unknown a task the tenant filter does not show, and refuses under the lock as the box does', async () => {
       prisma.worksiteTask.findFirst.mockResolvedValueOnce(null);
       expect(await repository.enterPercentage('t', by, 100)).toBe('unknown');

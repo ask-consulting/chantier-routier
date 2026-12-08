@@ -50,6 +50,9 @@ describe('the box « done », its handlers', () => {
     port.markDone.mockRejectedValueOnce(new CompletionClientIdClash());
     port.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ event: EVENT, taskId: 't', authorId: 'u', requestDigest: digestOf({ taskId: 't', basedOn: null }) });
     expect(await mark.execute(marking())).toEqual({ event: EVENT, replayed: true });
+    port.markDone.mockRejectedValueOnce(new CompletionClientIdClash());
+    port.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    expect(await codesOf(mark.execute(marking()))).toEqual({ kind: 'conflict', errors: [{ field: 'clientId', code: PROGRESS_ERRORS.clientIdTaken }] });
     const down = new Error('down');
     port.markDone.mockRejectedValueOnce(down);
     await expect(mark.execute(marking())).rejects.toBe(down);

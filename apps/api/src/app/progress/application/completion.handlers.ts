@@ -95,7 +95,12 @@ export class MarkTaskDoneHandler implements ICommandHandler<MarkTaskDoneCommand>
     } catch (error) {
       if (error instanceof CompletionClientIdClash) {
         // Written meanwhile under that key: the same mark, or another's.
-        return replayOf(await this.port.findByClientId(clientId), taskId, by, digest)!;
+        // Not found again (another company's key): taken, never a 500.
+        const replay = replayOf(await this.port.findByClientId(clientId), taskId, by, digest);
+        if (!replay) {
+          throw new DoneClientIdTakenException();
+        }
+        return replay;
       }
       throw error;
     }
