@@ -15,9 +15,10 @@ const isolate = (name: string) => `\u2068${name}\u2069`;
 /** A quantity and its unit, one piece read left to right in either language: « 12,5 m³ ». */
 function useQuantity() {
   const locale = useLocale() as Locale;
-  const tUnits = useTranslations('materials.units');
+  // Agreed with its number: « 1 sac », « 6 sacs ».
+  const tUnits = useTranslations('materials.unitsCounted');
   const number = new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 });
-  return (quantity: number, unit: string) => `\u2066${number.format(quantity)}\u00a0${tUnits(unit)}\u2069`;
+  return (quantity: number, unit: string) => `\u2066${number.format(quantity)}\u00a0${tUnits(unit, { count: quantity })}\u2069`;
 }
 
 function Line({ line, taskLabel }: { line: IMaterialConsumption; taskLabel: string | undefined }) {
@@ -94,18 +95,21 @@ export function WorksiteConsumptions({ worksiteId, tasks }: { worksiteId: string
         <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
       ) : (
         <>
-          <section className="flex flex-col gap-1" aria-labelledby="consumptions-totals">
-            <h4 id="consumptions-totals" className="text-sm font-medium">
-              {t('totals')}
-            </h4>
-            <ul className="flex flex-wrap gap-2 text-sm">
-              {summed.map((total) => (
-                <li key={`${total.materialId}:${total.unit}`} className="rounded-control bg-surface-muted px-2 py-1">
-                  {t('totalLine', { name: isolate(total.name), quantity: quantity(total.quantity, total.unit) })}
-                </li>
-              ))}
-            </ul>
-          </section>
+          {/* Every line cancelled: nothing to sum, no heading over an empty list. */}
+          {summed.length > 0 && (
+            <section className="flex flex-col gap-1" aria-labelledby="consumptions-totals">
+              <h4 id="consumptions-totals" className="text-sm font-medium">
+                {t('totals')}
+              </h4>
+              <ul className="flex flex-wrap gap-2 text-sm">
+                {summed.map((total) => (
+                  <li key={`${total.materialId}:${total.unit}`} className="rounded-control bg-surface-muted px-2 py-1">
+                    {t('totalLine', { name: isolate(total.name), quantity: quantity(total.quantity, total.unit) })}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <Table>
             <THead>
               <tr>
