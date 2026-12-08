@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORKSITE_CONTRACT_LIMITS } from '../interfaces/worksite-contract.interface';
-import { contractualEndDateOf, worksiteContractAmountsOf } from './worksite-contract-rules';
+import { contractualEndDateOf, daysUntil, worksiteContractAmountsOf } from './worksite-contract-rules';
 
 const none = { vatPermille: null, retentionPermille: null, performanceBondPermille: null, penaltyPerDayDivisor: null, penaltyCapPermille: null };
 const tunisian = { vatPermille: 190, retentionPermille: 50, performanceBondPermille: 30, penaltyPerDayDivisor: 2000, penaltyCapPermille: 50 };
@@ -94,5 +94,19 @@ describe('contractualEndDateOf', () => {
   it('is null without the order to start or the duration', () => {
     expect(contractualEndDateOf(null, 120)).toBeNull();
     expect(contractualEndDateOf('2027-02-01', null)).toBeNull();
+  });
+});
+
+describe('daysUntil', () => {
+  it('counts whole days to the last day: 0 on it, below 0 past it — across a month and a leap day', () => {
+    expect(daysUntil('2027-01-30', '2027-01-18')).toBe(12);
+    expect(daysUntil('2027-01-30', '2027-01-30')).toBe(0);
+    expect(daysUntil('2027-01-30', '2027-02-02')).toBe(-3);
+    expect(daysUntil('2028-03-01', '2028-02-28')).toBe(2);
+  });
+
+  it('says nothing of what is not a day', () => {
+    expect(daysUntil('2027-1-30', '2027-01-18')).toBeNull();
+    expect(daysUntil('2027-01-30', 'today')).toBeNull();
   });
 });

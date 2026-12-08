@@ -293,7 +293,11 @@ const TABS: Tab[] = ['overview', 'progress', 'tasks'];
  * The worksite comes from the route, which reads the current one: this page
  * never chooses which worksite it is about.
  */
-export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
+/**
+ * `deadline`: the market's last day, from the contract feature — handed in by
+ * the route, where features meet (docs/13).
+ */
+export function WorksiteHome({ worksite, deadline }: { worksite: IMyWorksite; deadline?: ReactNode }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
   // On this worksite: a right to record progress on another one does not open it here.
@@ -368,6 +372,7 @@ export function WorksiteHome({ worksite }: { worksite: IMyWorksite }) {
             </div>
             <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{worksite.name}</h1>
             <p className="text-fg-muted">{worksite.client ?? t('noClient')}</p>
+            {deadline}
           </header>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

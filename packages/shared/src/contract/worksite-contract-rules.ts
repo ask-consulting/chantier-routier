@@ -68,3 +68,18 @@ export function contractualEndDateOf(orderToStartDate: string | null, durationDa
   day.setUTCDate(day.getUTCDate() + durationDays - 1);
   return day.toISOString().slice(0, 10);
 }
+
+/**
+ * Whole days from `today` to the market's last day, both `YYYY-MM-DD` on the
+ * site's calendar (docs/28): 0 on the last day, below 0 once past it; null
+ * when either is not a day. The web's and the phone's « J-12 ».
+ */
+export function daysUntil(end: string, today: string): number | null {
+  const a = DATE.exec(end);
+  const b = DATE.exec(today);
+  if (a === null || b === null) {
+    return null;
+  }
+  const utc = (parts: RegExpExecArray) => Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+  return Math.round((utc(a) - utc(b)) / 86_400_000);
+}
