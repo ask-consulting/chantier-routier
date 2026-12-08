@@ -414,6 +414,9 @@ export const fr = {
     reopened: 'La tâche est rouverte.',
     reopenErrors: {
       changed: 'Quelqu’un l’a changée entre-temps : rien n’a été écrit. Voici son état actuel.',
+      alreadyReopened: 'Elle a déjà été rouverte entre-temps : rien n’a été écrit. Voici son état actuel.',
+      worksiteCompleted: 'Le chantier est terminé : plus rien n’y change.',
+      refused: 'La réouverture a été refusée : rien n’a été écrit.',
       reasonRequired: 'Écrivez le motif de la réouverture.',
       reasonTooLong: 'Le motif est trop long.',
       notYours: 'Cette tâche n’existe plus, ou vous ne pouvez plus la rouvrir.',

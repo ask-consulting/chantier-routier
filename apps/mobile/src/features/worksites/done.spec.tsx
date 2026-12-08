@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ApiError, Locale, Permission, PlanNodeLevel, PROGRESS_ERRORS, PROGRESS_REASON_MAX, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ApiError, Locale, Permission, PLAN_EDIT_ERRORS, PlanNodeLevel, PROGRESS_ERRORS, PROGRESS_REASON_MAX, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -15,6 +15,7 @@ import { DoneQueueProvider } from './offline/done-queue-provider';
 import { readDoneQueue } from './offline/done-storage';
 import { ControlQueueProvider } from './offline/control-queue-provider';
 import { ProgressScreen } from './ui/progress-screen';
+import { reopenError } from './model/progress';
 
 jest.mock('./done-ready', () => ({ DONE_READY: true }));
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -424,13 +425,37 @@ describe('reopening a line marked done (docs/27)', () => {
     await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), 'Bordure à refaire');
     const before = plans();
     await fireEvent.press(screen.getByLabelText(BUTTON));
-    expect(await screen.findByText('Quelqu’un l’a changée entre-temps : rien n’a été écrit. Voici son état actuel.')).toBeTruthy();
+    expect(await screen.findByText('Elle a déjà été rouverte entre-temps : rien n’a été écrit. Voici son état actuel.')).toBeTruthy();
     await waitFor(() => expect(plans()).toBe(before + 1));
+  });
+
+  it('says a finished worksite in its own words — never « no answer »', async () => {
+    api.onGet(PLAN_URL).reply(200, DONE('Amel B.'));
+    api.onPost(REOPEN_URL).reply(409, { message: 'x', errors: [{ field: 'id', code: PLAN_EDIT_ERRORS.worksiteCompleted, message: 'x' }] });
+    await open(null, [REOPENER]);
+    await fireEvent.press(await screen.findByLabelText(BUTTON));
+    await fireEvent.changeText(screen.getByLabelText('Motif de la réouverture'), 'Bordure à refaire');
+    await fireEvent.press(screen.getByLabelText(BUTTON));
+    expect(await screen.findByText('Le chantier est terminé : plus rien n’y change.')).toBeTruthy();
+    expect(screen.queryByText(/Pas de réponse/)).toBeNull();
+  });
+
+  it('keeps « no answer » for no answer and the server’s errors; any other refusal said as one', () => {
+    const refusal = (status: number, code?: string, params?: Record<string, unknown>) => new ApiError(status, 'x', code ? [{ field: 'id', code, message: 'x', ...(params ? { params } : {}) }] : undefined);
+    expect(reopenError(new Error('network'))).toBe('failed');
+    expect(reopenError(refusal(503))).toBe('failed');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.doneChanged, { byLabel: 'Sami K.', kind: 'done' }))).toBe('changed');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.doneChanged, { byLabel: 'Sami K.', kind: 'reopened' }))).toBe('alreadyReopened');
+    expect(reopenError(refusal(409, PROGRESS_ERRORS.notDone))).toBe('alreadyReopened');
+    expect(reopenError(refusal(409, PLAN_EDIT_ERRORS.worksiteCompleted))).toBe('worksiteCompleted');
+    expect(reopenError(refusal(400, PROGRESS_ERRORS.measured))).toBe('refused');
+    expect(reopenError(refusal(422))).toBe('refused');
+    expect(reopenError(refusal(403))).toBe('notYours');
   });
 
   it('has its words in French and in Arabic for every refusal — never its key', () => {
     for (const locale of Object.values(Locale)) {
-      for (const reason of ['changed', 'reasonRequired', 'reasonTooLong', 'notYours', 'failed']) {
+      for (const reason of ['changed', 'alreadyReopened', 'worksiteCompleted', 'reasonRequired', 'reasonTooLong', 'notYours', 'refused', 'failed']) {
         const key = `progress.reopenErrors.${reason}`;
         expect({ locale, key, said: translate(locale, key) !== key }).toEqual({ locale, key, said: true });
       }

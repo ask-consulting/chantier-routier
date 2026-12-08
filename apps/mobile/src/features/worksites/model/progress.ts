@@ -78,15 +78,27 @@ export function progressError(error: unknown): 'fromQuantities' | 'fromChildren'
   return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
 }
 
-/** Why a reopening was refused, as a key under `progress.reopenErrors`. */
-export function reopenError(error: unknown): 'changed' | 'reasonRequired' | 'reasonTooLong' | 'notYours' | 'failed' {
-  if (!(error instanceof ApiError)) {
+/**
+ * Why a reopening was refused, as a key under `progress.reopenErrors`.
+ * « No answer » only without one, or for a server error: any other refusal is
+ * said as one, never as « perhaps ».
+ */
+export function reopenError(error: unknown): 'changed' | 'alreadyReopened' | 'worksiteCompleted' | 'reasonRequired' | 'reasonTooLong' | 'notYours' | 'refused' | 'failed' {
+  if (!(error instanceof ApiError) || error.status >= 500) {
     return 'failed';
   }
-  const codes = (error.fields ?? []).map((field) => field.code);
-  // Marked or reopened by someone else since it was read: nothing written; the screen reads the plan again.
-  if (codes.includes(PROGRESS_ERRORS.doneChanged) || codes.includes(PROGRESS_ERRORS.notDone)) {
-    return 'changed';
+  const fields = error.fields ?? [];
+  const codes = fields.map((field) => field.code);
+  // Changed by someone else since it was read: nothing written; the screen reads the plan again.
+  const changed = fields.find((field) => field.code === PROGRESS_ERRORS.doneChanged);
+  if (changed) {
+    return changed.params?.kind === 'reopened' ? 'alreadyReopened' : 'changed';
+  }
+  if (codes.includes(PROGRESS_ERRORS.notDone)) {
+    return 'alreadyReopened';
+  }
+  if (codes.includes(PLAN_EDIT_ERRORS.worksiteCompleted)) {
+    return 'worksiteCompleted';
   }
   if (codes.includes(PROGRESS_ERRORS.reasonRequired)) {
     return 'reasonRequired';
@@ -94,7 +106,7 @@ export function reopenError(error: unknown): 'changed' | 'reasonRequired' | 'rea
   if (codes.includes(PROGRESS_ERRORS.reasonTooLong)) {
     return 'reasonTooLong';
   }
-  return error.status === 403 || error.status === 404 ? 'notYours' : 'failed';
+  return error.status === 403 || error.status === 404 ? 'notYours' : 'refused';
 }
 
 /**
