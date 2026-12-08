@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type IWorksiteContract } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import { contractKeys } from '../api/contract.api';
 import { factsOf, formOf } from '../model/market-sheet';
 
 const held = vi.hoisted(() => ({ granted: new Set<string>() }));
@@ -125,6 +126,23 @@ describe('the market sheet (docs/28, screen 1)', () => {
     expect(sent()[0]).toMatchObject({ expectedUpdatedAt: SHEET.updatedAt, lot: null, orderToStartDate: '2027-02-01', label: SHEET.label, vatPermille: 190 });
   });
 
+  it('sends the date of the copy it was opened on, even when the sheet is read again meanwhile — 409, never written over', async () => {
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onPut(URL).reply(200, SHEET);
+    const { queryClient } = renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
+    // Someone else's change, read while the form is open (the focus back).
+    await act(async () => {
+      queryClient.setQueryData(contractKeys.sheet('ws-1'), { ...SHEET, lot: 'Lot 3', updatedAt: '2026-12-08T11:00:00.000Z' });
+      // The cache tells its readers on the next tick: the card behind shows it before the click.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText('Lot 3')).toBeTruthy();
+    save();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ expectedUpdatedAt: SHEET.updatedAt, lot: 'Lot 2' });
+  });
+
   it('sends nothing typed wrong, and says where', async () => {
     mock.onGet(URL).reply(200, SHEET);
     renderWithProviders(<MarketSheet worksiteId="ws-1" />);
@@ -144,6 +162,9 @@ describe('the market sheet (docs/28, screen 1)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
     save();
     expect(await within(dialog()).findByText('Un pourcentage de 0 à 100, une décimale au plus.')).toBeTruthy();
+    // Typed again: the refusal of the form as sent goes.
+    type('TVA', '18');
+    expect(within(dialog()).queryByText('Un pourcentage de 0 à 100, une décimale au plus.')).toBeNull();
   });
 
   it('changed meanwhile (409 stale): closes, says so, and reads the sheet again — never writes over it', async () => {

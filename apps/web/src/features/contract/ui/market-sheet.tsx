@@ -119,7 +119,10 @@ function Facts({ sheet }: { sheet: IWorksiteContract }) {
  * `expectedUpdatedAt`; changed with the facts' date as read — changed since by
  * someone else, refused rather than written over theirs.
  */
-function SheetDialog({ worksiteId, sheet, onClose, onStale }: { worksiteId: string; sheet: IWorksiteContract | null; onClose: () => void; onStale: () => void }) {
+function SheetDialog({ worksiteId, sheet: opened, onClose, onStale }: { worksiteId: string; sheet: IWorksiteContract | null; onClose: () => void; onStale: () => void }) {
+  // The copy the form was opened on, held: a refetch meanwhile (the focus back)
+  // never sends a fresher date with these older values — theirs would be written over.
+  const [sheet] = useState(opened);
   const t = useTranslations('contract.sheet');
   const save = usePutWorksiteContract(worksiteId);
   const [form, setForm] = useState<MarketSheetForm>(() => formOf(sheet));
@@ -130,7 +133,13 @@ function SheetDialog({ worksiteId, sheet, onClose, onStale }: { worksiteId: stri
   const apiFields = save.error instanceof ApiError ? (save.error.fields ?? []) : [];
   const refusedField = new Set(apiFields.map((field) => field.field));
   const error = (field: WorksiteContractFactField, message: string) => ((shown && wrong.has(field)) || refusedField.has(field) ? message : undefined);
-  const set = (key: keyof MarketSheetForm) => (event: { target: { value: string } }) => setForm((before) => ({ ...before, [key]: event.target.value }));
+  const set = (key: keyof MarketSheetForm) => (event: { target: { value: string } }) => {
+    setForm((before) => ({ ...before, [key]: event.target.value }));
+    // A refusal answered a form as sent: once it is typed in again, it no longer stands.
+    if (save.isError) {
+      save.reset();
+    }
+  };
 
   const submit = () => {
     setShown(true);
