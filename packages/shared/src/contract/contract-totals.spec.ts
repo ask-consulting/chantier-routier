@@ -48,6 +48,13 @@ describe('isKnownUnit', () => {
     }
   });
 
+  it('reads Arabic-Indic digits as 0–9: « م٢ » is « م2 », « م۳ » is « م3 »', () => {
+    expect(unitKey('م\u0662')).toBe(unitKey('م2'));
+    expect(unitKey('م\u06F3')).toBe(unitKey('م3'));
+    expect(isKnownUnit('م\u0662')).toBe(true);
+    expect(unitKey('\u0660\u0669')).toBe('09');
+  });
+
   it('does not know a unit off the list: kept as written, with a warning', () => {
     for (const unit of ['palette', 'm4', '']) {
       expect(isKnownUnit(unit), unit).toBe(false);

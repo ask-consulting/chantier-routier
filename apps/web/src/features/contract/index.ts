@@ -4,6 +4,7 @@
  */
 
 export { ContractItems } from './ui/contract-items';
+export { MarketSheet } from './ui/market-sheet';
 export { TaskQuantities } from './ui/task-quantities';
 export { LinearView } from './ui/linear-view';
 export { contractKeys } from './api/contract.api';

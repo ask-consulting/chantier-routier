@@ -40,9 +40,14 @@ export const CONTRACT_UNITS = [
   'م', 'مط', 'م2', 'م3', 'كم', 'كغ', 'طن', 'ل', 'وحدة', 'عدد', 'جملي', 'جملة', 'ساعة', 'يوم', 'شهر',
 ] as const;
 
-/** A unit as compared: lower case, no accents, « ² » as « 2 », dots and spaces out — « M² », « m2 », « m 2 » alike. */
+/**
+ * A unit as compared: lower case, no accents, « ² » as « 2 », Arabic-Indic
+ * digits as 0–9, dots and spaces out — « M² », « m2 », « m 2 », « م٢ » and
+ * « م2 » alike.
+ */
 export function unitKey(unit: string): string {
   return unit
+    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) % 16))
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/²/g, '2')
