@@ -163,7 +163,18 @@ function toItem(row: ItemRow, done: Map<string, number>): IContractItem {
   };
 }
 
-const shareInclude = { contractItem: { select: { number: true, label: true, unit: true, unitPrice: true } } } as const;
+const shareInclude = {
+  contractItem: {
+    select: {
+      number: true,
+      label: true,
+      unit: true,
+      unitPrice: true,
+      // Through the item's own link: the composite key keeps it on its worksite and company.
+      section: { select: { id: true, number: true, label: true, position: true } },
+    },
+  },
+} as const;
 type ShareRow = Prisma.TaskContractItemGetPayload<{ include: typeof shareInclude }>;
 
 function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
@@ -183,6 +194,7 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
     done: done.get(row.id) ?? 0,
     unitPrice,
     plannedValue: lineValue(plannedQuantity, unitPrice),
+    section: row.contractItem.section,
   };
 }
 
@@ -498,7 +510,7 @@ export class ContractRepository implements ContractPort {
     const rows = await this.prisma.taskContractItem.findMany({
       where: { taskId },
       include: shareInclude,
-      orderBy: { contractItem: { position: 'asc' } },
+      orderBy: [{ contractItem: { position: 'asc' } }, { id: 'asc' }],
     });
     const done = await doneByShare(
       this.prisma,

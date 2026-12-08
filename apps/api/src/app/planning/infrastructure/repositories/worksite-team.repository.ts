@@ -3,6 +3,7 @@ import { IWorksiteMember, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { treeOf } from '../../domain/plan-tree';
+import { BOX_READ, boxOf, doneByShare } from './task-box';
 import { WorksiteTeamPort, WorksiteWithPlan } from '../../domain/ports/worksite-team.port';
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
@@ -75,11 +76,17 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
       take: MAX_VISIBLE,
       include: {
         client: { select: { displayName: true } },
-        worksiteTasks: { orderBy: { sortOrder: 'asc' }, include: { _count: { select: { contractItems: true } } } },
+        // With each line's box, as the plan reads it (docs/27): the screen marks it from here.
+        worksiteTasks: { orderBy: { sortOrder: 'asc' }, include: BOX_READ },
         // Its team: those whose access names it — not everyone who holds them all.
         _count: { select: { accessScopes: true } },
       },
     });
+    // What every share measured so far, for all the worksites in one read.
+    const done = await doneByShare(
+      this.prisma,
+      rows.flatMap((row) => row.worksiteTasks.flatMap((task) => task.contractItems.map((share) => share.id))),
+    );
     return rows.map((row) => ({
       id: row.id,
       code: row.code,
@@ -101,6 +108,7 @@ export class WorksiteTeamRepository implements WorksiteTeamPort {
           plannedEnd: day(task.plannedEnd),
           progress: task.progress,
           progressFromQuantities: task._count.contractItems > 0,
+          ...boxOf(task, done),
           children,
         }),
       ),

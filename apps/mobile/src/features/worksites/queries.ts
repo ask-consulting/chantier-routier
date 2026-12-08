@@ -1,7 +1,7 @@
 import type { IMyWorksite } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
-import { fetchWorksite, fetchWorksiteCosts, fetchWorksiteFigures, fetchWorksites, worksiteKeys } from './api';
+import { fetchCompletions, fetchWorksite, fetchWorksiteCosts, fetchWorksiteFigures, fetchWorksites, worksiteKeys } from './api';
 import { kept, keepWorksite, keepWorksiteList, readWorksite, readWorksiteList } from './storage';
 
 export function useWorksites(accountId: string) {
@@ -41,6 +41,19 @@ export function useWorksiteFigures(accountId: string, id: string) {
   return useQuery({
     queryKey: worksiteKeys.figures(accountId, id),
     queryFn: () => fetchWorksiteFigures(id),
+    networkMode: 'online',
+    gcTime: 60_000,
+  });
+}
+
+/**
+ * A line's history, read when asked for: names and reasons, so like the
+ * quantities — online only, a minute in memory, never on the phone.
+ */
+export function useCompletions(accountId: string, taskId: string, latest: string | null) {
+  return useQuery({
+    queryKey: worksiteKeys.completions(accountId, taskId, latest),
+    queryFn: () => fetchCompletions(taskId),
     networkMode: 'online',
     gcTime: 60_000,
   });

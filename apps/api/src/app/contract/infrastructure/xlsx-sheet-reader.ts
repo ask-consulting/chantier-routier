@@ -2,6 +2,7 @@ import { Unzip, UnzipInflate } from 'fflate';
 import { SaxesParser, type SaxesTagPlain } from 'saxes';
 import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
+import { cleanImportedText } from '../../shared/validation/clean-imported-text';
 import type { SheetReader } from '../domain/sheet-reader.port';
 
 /**
@@ -153,7 +154,14 @@ async function inflateParts(
   pick: (name: string) => Sink | null,
   pace: ReadPace,
 ): Promise<void> {
+  // A part is opened once: a sheet listed twice in the zip would read into
+  // the same rows twice over, each copy with limits of its own.
+  const seen = new Set<string>();
   const unzip = new Unzip((file) => {
+    if (seen.has(file.name)) {
+      budget.refuse('unreadable');
+    }
+    seen.add(file.name);
     const sink = pick(file.name);
     if (!sink) {
       return;
@@ -222,6 +230,14 @@ function xmlSink(budget: Budget, handlers: {
   return { write: (chunk) => void parser.write(chunk), close: () => void parser.close() };
 }
 
+/** A sheet's name as shown: cleaned as any imported text, and cut — the file says how long it is, not the reader. */
+export const SHEET_NAME_MAX = 100;
+
+function sheetName(raw: string): string {
+  const clean = cleanImportedText(raw.slice(0, SHEET_NAME_MAX * 4)).text;
+  return [...clean].slice(0, SHEET_NAME_MAX).join('');
+}
+
 /** A sheet of the workbook, as listed: its name, and its part in the zip (null when its link is missing). */
 interface ListedSheet {
   index: number;
@@ -256,7 +272,7 @@ async function listSheets(bytes: Uint8Array, budget: Budget, limits: SheetLimits
               budget.refuse('tooManySheets');
             }
             const id = Object.entries(tag.attributes).find(([attribute]) => /(^|:)id$/.test(attribute));
-            listed.push({ name: String(tag.attributes.name ?? ''), id: id ? String(id[1]) : null });
+            listed.push({ name: sheetName(String(tag.attributes.name ?? '')), id: id ? String(id[1]) : null });
           }
         },
       });

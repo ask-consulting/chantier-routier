@@ -1,9 +1,17 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, Zip, ZipDeflate, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
-import { type ReadPace, readFirstSheet, readWorkbook, SHEET_LIMITS, type SheetLimits, XlsxSheetReader } from './xlsx-sheet-reader';
+import {
+  type ReadPace,
+  readFirstSheet,
+  readWorkbook,
+  SHEET_LIMITS,
+  SHEET_NAME_MAX,
+  type SheetLimits,
+  XlsxSheetReader,
+} from './xlsx-sheet-reader';
 import { planWorkbookImport, sheetsWanted } from '../domain/contract-import';
 
 /**
@@ -226,6 +234,48 @@ describe('readWorkbook — several sheets (docs/28)', () => {
     expect(() => planWorkbookImport(sheets, { sheet: 1 }, new Set(), false)).toThrow(
       expect.objectContaining({ problem: 'tooManyRows' }),
     );
+  });
+
+  it('opens a part of the zip once: a part written twice refuses the file, its rows never read twice over', async () => {
+    const sound = unzipSync(xlsxOf([schedule], undefined, ['Bordereau']));
+    /** The parts given, in order, the same name allowed twice: a zip program never writes that, a forged file may. */
+    const zipOf = (parts: [string, Uint8Array][]): Uint8Array => {
+      const chunks: Uint8Array[] = [];
+      const zip = new Zip((error, chunk) => {
+        if (error) {
+          throw error;
+        }
+        chunks.push(chunk);
+      });
+      for (const [name, data] of parts) {
+        const file = new ZipDeflate(name);
+        zip.add(file);
+        file.push(data, true);
+      }
+      zip.end();
+      return Uint8Array.from(chunks.flatMap((chunk) => [...chunk]));
+    };
+    const sheetPart = 'xl/worksheets/sheet1.xml';
+    const base = Object.entries(sound).filter(([name]) => name !== sheetPart) as [string, Uint8Array][];
+    const once = zipOf([...base, [sheetPart, sound[sheetPart]!]]);
+    const twice = zipOf([...base, [sheetPart, sound[sheetPart]!], [sheetPart, sound[sheetPart]!]]);
+
+    expect(await refusal(() => readWorkbook(once, () => true, ROOMY))).toBeNull();
+    expect(await refusal(() => readWorkbook(twice, () => true, ROOMY))).toBe('unreadable');
+    // Twice the workbook itself: the same.
+    const workbook = 'xl/workbook.xml';
+    const rest = Object.entries(sound).filter(([name]) => name !== workbook) as [string, Uint8Array][];
+    expect(await refusal(() => readWorkbook(zipOf([[workbook, sound[workbook]!], [workbook, sound[workbook]!], ...rest]), () => true, ROOMY))).toBe(
+      'unreadable',
+    );
+  });
+
+  it('gives a sheet’s name cleaned as any imported text, and cut to its maximum', async () => {
+    const long = `${'B'.repeat(SHEET_NAME_MAX)}${'x'.repeat(5_000)}`;
+    const bytes = xlsxOf([schedule, empty], undefined, [long, 'Lot\n2\u200f']);
+    const [first, second] = await readWorkbook(bytes, () => false, ROOMY);
+    expect(first!.name).toBe('B'.repeat(SHEET_NAME_MAX));
+    expect(second!.name).toBe('Lot 2');
   });
 
   it('refuses a workbook listing more sheets than the limit', async () => {

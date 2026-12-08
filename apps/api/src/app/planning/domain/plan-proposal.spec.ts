@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_LABEL_MAX, PLAN_PROPOSAL_FAMILIES } from '@chantia/shared';
-import { contractVersionOf, familyOf, ProposalItem, proposePlan, taskLabelOf } from './plan-proposal';
+import { PLAN_LABEL_MAX, PLAN_PROPOSAL_FAMILIES, PLAN_PROPOSAL_LIMITS } from '@chantia/shared';
+import { checkProposal, contractVersionOf, familyOf, ProposalItem, proposePlan, taskLabelOf } from './plan-proposal';
 
 let next = 0;
 const item = (label: string, over: Partial<ProposalItem> = {}): ProposalItem => {
   next += 1;
-  return { id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`, number: String(next), label, unit: 'm2', quantity: 10, position: next, ...over };
+  return { id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`, number: String(next), label, unit: 'm2', quantity: 10, position: next, section: null, ...over };
 };
 
 describe('the planning proposed from a schedule (docs/28, step 1)', () => {
@@ -79,5 +79,122 @@ describe('the planning proposed from a schedule (docs/28, step 1)', () => {
       expect(contractVersionOf([items[0]!, { ...items[1]!, ...change }])).not.toBe(version);
     }
     expect(contractVersionOf(items.slice(0, 1))).not.toBe(version);
+  });
+});
+
+describe('a proposal sent back, checked (docs/28, step 1)', () => {
+  const opening = item('Ouverture de forme');
+  const kerbs = item('Bordures T2');
+  const zero = item('Couche de roulement', { quantity: 0 });
+  const items = [opening, kerbs, zero];
+  const task = (of: ProposalItem, over: object = {}) => ({ key: of.id, contractItemId: of.id, label: of.label, ...over });
+  const input = (phases: { key: string; label: string; tasks: object[] }[]) => ({ contractVersion: 'v', phases }) as never;
+
+  it('creates the phases as sent — renamed, moved, trimmed — and leaves out an empty one', () => {
+    expect(
+      checkProposal(
+        input([
+          { key: 'family:roadway', label: '  Chaussée  ', tasks: [task(kerbs, { label: ' Bordures ' })] },
+          { key: 'new:1', label: '', tasks: [] },
+          { key: 'family:other', label: 'Divers', tasks: [task(opening)] },
+        ]),
+        items,
+      ),
+    ).toEqual({
+      phases: [
+        { label: 'Chaussée', tasks: [{ contractItemId: kerbs.id, label: 'Bordures' }] },
+        { label: 'Divers', tasks: [{ contractItemId: opening.id, label: 'Ouverture de forme' }] },
+      ],
+    });
+  });
+
+  it('names the first line at fault by its key', () => {
+    const refused = (phases: { key: string; label: string; tasks: object[] }[]) => checkProposal(input(phases), items);
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening)] }, { key: 'p', label: 'B', tasks: [] }])).toEqual({ code: 'duplicateKey', key: 'p' });
+    expect(refused([{ key: opening.id, label: 'A', tasks: [task(opening)] }])).toEqual({ code: 'duplicateKey', key: opening.id });
+    expect(refused([{ key: 'p', label: ' ', tasks: [task(opening)] }])).toEqual({ code: 'labelInvalid', key: 'p' });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening, { label: 'x'.repeat(PLAN_LABEL_MAX + 1) })] }])).toEqual({ code: 'labelInvalid', key: opening.id });
+    expect(refused([{ key: 'p', label: 'A\u202Eevil', tasks: [task(opening)] }])).toEqual({ code: 'labelInvalid', key: 'p' });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening, { label: 'a\nb' })] }])).toEqual({ code: 'labelInvalid', key: opening.id });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(zero)] }])).toEqual({ code: 'unknownItem', key: zero.id });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening, { contractItemId: '00000000-0000-4000-8000-ffffffffffff', key: '00000000-0000-4000-8000-ffffffffffff' })] }])).toEqual({
+      code: 'unknownItem',
+      key: '00000000-0000-4000-8000-ffffffffffff',
+    });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening, { key: 'other' })] }])).toEqual({ code: 'unknownItem', key: 'other' });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening)] }, { key: 'q', label: 'B', tasks: [task(opening, { key: 'k2' })] }])).toEqual({ code: 'unknownItem', key: 'k2' });
+    expect(refused([{ key: 'p', label: 'A', tasks: [task(opening, { label: ' ' })] }])).toEqual({ code: 'labelInvalid', key: opening.id });
+    expect(refused([{ key: 'p', label: 'A', tasks: [] }])).toEqual({ code: 'emptyContract' });
+  });
+
+  it('refuses an item twice, and more lines than the limits', () => {
+    const twice = { contractVersion: 'v', phases: [{ key: 'p', label: 'A', tasks: [task(opening)] }, { key: 'q', label: 'B', tasks: [{ key: `${opening.id}`, contractItemId: opening.id, label: 'Encore' }] }] };
+    expect(checkProposal(twice as never, items)).toEqual({ code: 'duplicateItem', key: opening.id });
+    const many = Array.from({ length: PLAN_PROPOSAL_LIMITS.phases + 1 }, (_, index) => ({ key: `new:${index}`, label: 'P', tasks: [] }));
+    expect(checkProposal(input(many), items)).toEqual({ code: 'tooManyLines' });
+    const tasks = Array.from({ length: PLAN_PROPOSAL_LIMITS.tasks + 1 }, () => task(opening));
+    expect(checkProposal(input([{ key: 'p', label: 'P', tasks }]), items)).toEqual({ code: 'tooManyLines' });
+  });
+});
+
+describe('the planning proposed by chapter (docs/28)', () => {
+  const chapter = (id: string, number: string | null, label: string, position: number) => ({
+    id: `00000000-0000-4000-8000-0000000000${id}`,
+    number,
+    label,
+    position,
+  });
+  const roads = chapter('a1', 'A', 'Construction des chaussées', 2);
+  const walks = chapter('b2', 'B', 'Construction de trottoirs', 1);
+  const misc = chapter('c3', null, 'Travaux divers', 3);
+
+  it('makes a phase per chapter, in the chapters’ order; the items under none go to their families, « Travaux » last', () => {
+    const plan = proposePlan([
+      item('Ouverture de forme', { section: roads }),
+      item('Panneau B1'),
+      item('Bordures T2', { section: walks }),
+      item('Radier en béton armé'),
+      item('Enrobé', { section: roads }),
+      item('Débroussaillage', { section: misc }),
+    ]);
+    expect(plan.phases.map(({ key, label, tasks }) => [key, label, tasks.map((task) => task.label)])).toEqual([
+      [`section:${walks.id}`, 'B · Construction de trottoirs', ['Bordures T2']],
+      [`section:${roads.id}`, 'A · Construction des chaussées', ['Ouverture de forme', 'Enrobé']],
+      [`section:${misc.id}`, 'Travaux divers', ['Débroussaillage']],
+      ['family:signage', 'Signalisation', ['Panneau B1']],
+      ['family:other', 'Travaux', ['Radier en béton armé']],
+    ]);
+  });
+
+  it('cuts a chapter’s name to the planning’s length, and makes no phase of a chapter whose items are all skipped', () => {
+    const long = chapter('d4', 'C', 'x'.repeat(500), 4);
+    const empty = chapter('e5', 'D', 'Options', 5);
+    const plan = proposePlan([item('Grave', { section: long }), item('Option', { section: empty, quantity: 0 })]);
+    expect(plan.phases).toHaveLength(1);
+    expect([...plan.phases[0]!.label]).toHaveLength(PLAN_LABEL_MAX);
+    expect(plan.phases[0]!.label.endsWith('…')).toBe(true);
+    expect(plan.skipped.map(({ label }) => label)).toEqual(['Option']);
+  });
+
+  it('changes the schedule’s version when an item moves to another chapter, or out of one', () => {
+    const base = item('Grave', { section: roads });
+    const version = contractVersionOf([base]);
+    expect(contractVersionOf([{ ...base, section: walks }])).not.toBe(version);
+    expect(contractVersionOf([{ ...base, section: null }])).not.toBe(version);
+    // A chapter renamed does not: the phase's name is the person's to change.
+    expect(contractVersionOf([{ ...base, section: { ...roads, label: 'Chaussées' } }])).toBe(version);
+  });
+
+  it('takes a proposal by chapter back as sent: the phase’s key only names it', () => {
+    const items = [item('Grave', { section: roads })];
+    const proposal = proposePlan(items);
+    const checked = checkProposal(
+      {
+        contractVersion: proposal.contractVersion,
+        phases: proposal.phases.map(({ key, label, tasks }) => ({ key, label, tasks: tasks.map(({ key: task, contractItemId, label: name }) => ({ key: task, contractItemId, label: name })) })),
+      },
+      items,
+    );
+    expect(checked).toEqual({ phases: [{ label: 'A · Construction des chaussées', tasks: [{ contractItemId: items[0]!.id, label: 'Grave' }] }] });
   });
 });

@@ -37,7 +37,6 @@ const plans = {
   addLine: vi.fn(),
   updateTask: vi.fn(),
   deleteLine: vi.fn(),
-  updateProgress: vi.fn(),
 };
 const NEED = {
   id: 'n',

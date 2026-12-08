@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { WorksiteTeamRepository } from './worksite-team.repository';
@@ -11,6 +12,7 @@ const prisma = {
   accessProfile: { findMany: vi.fn() },
   user: { findMany: vi.fn() },
   worksite: { findMany: vi.fn() },
+  quantityEntry: { groupBy: vi.fn() },
   $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
 };
 /** Identity's directory: names come from it, never from its tables. */
@@ -110,7 +112,10 @@ describe('WorksiteTeamRepository', () => {
             plannedStart: null,
             plannedEnd: null,
             progress: 0,
-            _count: { contractItems: 0 },
+            requalify: false,
+            _count: { contractItems: 0, children: 1 },
+            contractItems: [],
+            completions: [],
           },
           {
             id: 's',
@@ -121,12 +126,30 @@ describe('WorksiteTeamRepository', () => {
             plannedStart: new Date('2026-01-02T00:00:00Z'),
             plannedEnd: new Date('2026-01-03T00:00:00Z'),
             progress: 40,
-            _count: { contractItems: 1 },
+            requalify: false,
+            _count: { contractItems: 1, children: 0 },
+            contractItems: [{ id: 'sh', plannedQuantity: new Prisma.Decimal('10'), contractItem: { unit: 't' } }],
+            completions: [],
+          },
+          {
+            id: 'd',
+            parentId: 'p',
+            level: 'subtask',
+            label: 'D',
+            isControl: false,
+            plannedStart: null,
+            plannedEnd: null,
+            progress: 100,
+            requalify: false,
+            _count: { contractItems: 0, children: 0 },
+            contractItems: [],
+            completions: [{ id: 'e1', kind: 'done', at: new Date('2026-01-02T10:00:00Z'), byLabel: 'Sami' }],
           },
         ],
       },
     ]);
 
+    prisma.quantityEntry.groupBy.mockResolvedValue([{ taskContractItemId: 'sh', _sum: { quantity: new Prisma.Decimal('4') } }]);
     const [worksite] = await repository.findVisible({ worksiteIds: 'all' });
 
     expect(worksite).toMatchObject({
@@ -140,6 +163,11 @@ describe('WorksiteTeamRepository', () => {
       progressFromQuantities: true,
       plannedStart: '2026-01-02',
       isControl: true,
+      progressBy: 'control',
     });
+    // Each line's box, read as the plan reads it (docs/27): the screen marks it from here.
+    expect(prisma.quantityEntry.groupBy.mock.calls[0]![0].where).toEqual({ taskContractItemId: { in: ['sh'] } });
+    expect(worksite?.tasks[0]).toMatchObject({ progressBy: 'children', completionId: null });
+    expect(worksite?.tasks[0]?.children[1]).toMatchObject({ progressBy: 'done', doneAt: '2026-01-02T10:00:00.000Z', doneByLabel: 'Sami', completionId: 'e1', measure: null });
   });
 });

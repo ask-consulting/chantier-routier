@@ -12,6 +12,7 @@ import {
   ShareMeasuredException,
   WorksiteCompletedException,
 } from '../../src/app/contract/domain/contract.exceptions';
+import { shareWithoutPrices } from '../../src/app/contract/application/contract.handlers';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
@@ -125,6 +126,26 @@ describe('the contract schedule, on a real database', () => {
     // A chapter is kept while an item stands under it; its label is checked.
     await expect(h.base.contractSection.delete({ where: { id: roads.id } })).rejects.toThrow();
     await expect(section(mine, 'B', '  Trottoirs', 5)).rejects.toThrow();
+  });
+
+  it('names each share’s chapter through its item — id, number, label, position — in the schedule’s order (docs/28)', async () => {
+    const mine = await aSchedule();
+    const roads = await h.base.contractSection.create({
+      data: { organizationId: mine.organizationId, worksiteId: mine.worksite.id, number: null, label: 'Travaux divers', position: 3 },
+    });
+    // The spare item first in the schedule, under the chapter; the measured one after, under none.
+    await h.base.contractItem.update({ where: { id: mine.spare.id }, data: { sectionId: roads.id, position: 0 } });
+    await h.base.taskContractItem.create({
+      data: { organizationId: mine.organizationId, taskId: mine.task.id, contractItemId: mine.spare.id, plannedQuantity: 5 },
+    });
+
+    const shares = await mine.as(() => repository.taskShares(mine.task.id));
+    expect(shares.map(({ number, section }) => [number, section])).toEqual([
+      ['3.2', { id: roads.id, number: null, label: 'Travaux divers', position: 3 }],
+      ['3.1', null],
+    ]);
+    // Without budget:read, the prices go and the chapter stays.
+    expect(shareWithoutPrices(shares[0]!)).toMatchObject({ section: { id: roads.id } });
   });
 
   it('writes a task’s list through the company filter: a share kept is updated, not doubled', async () => {

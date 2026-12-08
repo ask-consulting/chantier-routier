@@ -1,5 +1,5 @@
 import { PLAN_EDIT_ERRORS } from '@chantia/shared';
-import { PROGRESS_ERRORS } from '@chantia/shared';
+import { PLAN_PROPOSAL_ERRORS, PROGRESS_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** The dates of a planning are proposed over the worksite's period: it needs one. */
@@ -106,6 +106,18 @@ export class TaskProgressFromChildrenException extends DomainException {
   constructor() {
     const message = 'This line takes its progress from the lines under it';
     super(message, [{ field: 'progress', code: 'form.errors.taskProgressFromChildren', message }]);
+  }
+}
+
+/**
+ * 410: lowering a box marked done by a percentage — reopening says why, under
+ * its own right (docs/27). Provisional, until step 4 serves 410 for all.
+ */
+export class ManualProgressRemovedException extends DomainException {
+  readonly kind: DomainErrorKind = 'gone';
+  constructor() {
+    const message = 'A task marked done is reopened with a reason, not by a percentage: update the app';
+    super(message, [{ field: 'progress', code: PROGRESS_ERRORS.manualRemoved, message }]);
   }
 }
 
@@ -314,5 +326,23 @@ export class TaskHasRecordsException extends DomainException {
   constructor() {
     const message = 'Records are kept on this line or one under it: it is not deleted';
     super(message, [{ field: 'id', code: PLAN_EDIT_ERRORS.taskHasRecords, message }]);
+  }
+}
+
+/** 400, `phases`: the proposal sent back breaks a rule — the line at fault in `params.key` (docs/28). */
+export class PlanProposalRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(code: keyof typeof PLAN_PROPOSAL_ERRORS, key?: string) {
+    const message = 'The planning proposed cannot be created as sent';
+    super(message, [{ field: 'phases', code: PLAN_PROPOSAL_ERRORS[code], message, ...(key === undefined ? {} : { params: { key } }) }]);
+  }
+}
+
+/** 409: the schedule changed since the proposal, or the worksite has a planning now (docs/28). */
+export class PlanProposalConflictException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor(reason: 'contractChanged' | 'planExists') {
+    const message = reason === 'contractChanged' ? 'The schedule changed since the proposal: read a new one' : 'This worksite already has a planning';
+    super(message, [{ field: reason === 'contractChanged' ? 'contractVersion' : 'worksiteId', code: PLAN_PROPOSAL_ERRORS[reason], message }]);
   }
 }

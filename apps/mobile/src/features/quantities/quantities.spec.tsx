@@ -11,10 +11,10 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
+import { byChapter, dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
 import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
 import { QuantityQueueProvider } from './offline/queue-provider';
-import { keepQueue, readQueue } from './offline/storage';
+import { isKeptItem, keepQueue, readQueue } from './offline/storage';
 import { QuantityScreen } from './ui/quantity-screen';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -113,6 +113,45 @@ async function open(ui: React.ReactElement = <QuantityScreen worksiteId="rn7" ta
 const posts = () => api.history.post.filter((call) => call.url?.includes('/task-contract-items/')).map((call) => ({ url: full(call.url), body: JSON.parse(call.data) }));
 const form = (more: Partial<QuantityForm> = {}): QuantityForm => ({ doneOn: '2026-12-07', quantity: '12,5', pkStart: '', pkEnd: '', note: '', ...more });
 
+const ROADS = { id: 'sec-b', number: 'B', label: 'Chaussées', position: 2 };
+const EARTH = { id: 'sec-a', number: 'A', label: 'Terrassements', position: 1 };
+const MISC = { id: 'sec-c', number: null, label: 'Travaux divers', position: 3 };
+const MISC_TOO = { id: 'sec-d', number: null, label: 'Travaux divers', position: 4 };
+const ldi = (text: string) => `\u2068${text}\u2069`;
+
+describe('a task’s items by chapter (docs/28)', () => {
+  const item = (id: string, section: typeof ROADS | typeof MISC | null) => ({ id, section });
+
+  it('orders the chapters as the schedule does, those without one last, the items as sent', () => {
+    const groups = byChapter([item('1', ROADS), item('2', null), item('3', EARTH), item('4', ROADS)]);
+    expect(groups.map((group) => [group.section?.id ?? null, group.items.map((one) => one.id)])).toEqual([
+      ['sec-a', ['3']],
+      ['sec-b', ['1', '4']],
+      [null, ['2']],
+    ]);
+  });
+
+  it('keeps apart two chapters of one name — grouped by their id', () => {
+    expect(byChapter([item('1', MISC), item('2', MISC_TOO)])).toHaveLength(2);
+  });
+
+  it('is one group, the list as it was, when no item has a chapter', () => {
+    const plain: { id: string; section?: null }[] = [item('1', null) as { id: string; section: null }, { id: '2' }];
+    expect(byChapter(plain)).toEqual([{ section: null, items: plain }]);
+  });
+
+  it('reads back a copy kept before the chapters, and a chapter only as this app writes it', () => {
+    const kept = { id: 's1', taskId: 't', contractItemId: 'c', number: '3.1', label: 'Bordures', unit: 'ml', plannedQuantity: 1, plannedPkStartM: null, plannedPkEndM: null, dailyRate: null, done: 0 };
+    expect(isKeptItem(kept)).toBe(true);
+    expect(isKeptItem({ ...kept, section: null })).toBe(true);
+    expect(isKeptItem({ ...kept, section: ROADS })).toBe(true);
+    expect(isKeptItem({ ...kept, section: MISC })).toBe(true);
+    expect(isKeptItem({ ...kept, section: { ...ROADS, total: 12_000 } })).toBe(false);
+    expect(isKeptItem({ ...kept, section: { ...ROADS, position: '2' } })).toBe(false);
+    expect(isKeptItem({ ...kept, section: undefined })).toBe(false);
+  });
+});
+
 describe('a quantity, checked before it is sent', () => {
   it('sends a quantity typed the site’s way, a stretch with both ends, a note trimmed', () => {
     expect(entryOf(form({ pkStart: '1+200', pkEnd: ' 1 + 250 ', note: '  Côté droit ' }))).toEqual({
@@ -195,6 +234,39 @@ describe('the quantities of the day, on the phone', () => {
     expect(stored.some(([key]) => key.includes('quantities.items.enrobe'))).toBe(true);
     expect(JSON.stringify(stored)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
     expect(screen.queryByText(/45/)).toBeNull();
+  });
+
+  it('groups the items by chapter, headed by its number and name — those without one under « Sans chapitre »', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1', { section: ROADS }), share('s2', { number: '9.1', label: 'Nettoyage', section: null }), share('s3', { number: '1.4', label: 'Déblais', section: MISC })]);
+    await open();
+    expect(await screen.findByText(ldi('B · Chaussées'))).toBeTruthy();
+    expect(screen.getByText(ldi('Travaux divers'))).toBeTruthy();
+    expect(screen.getByText('Sans chapitre')).toBeTruthy();
+    // Headings, in the schedule's order; their labels never carry the isolates.
+    const order = screen.getAllByRole('header').map((heading) => heading.props.accessibilityLabel);
+    expect(order).toEqual(['B · Chaussées', 'Travaux divers', 'Sans chapitre']);
+    await fireEvent.press(screen.getByText('1.4 · Déblais'));
+    expect(screen.getByLabelText('Quantité réalisée, en ml')).toBeTruthy();
+  });
+
+  it('heads nothing when no item has a chapter: the list as it was', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1', { section: null }), share('s2', { number: '3.2', label: 'Caniveaux' })]);
+    await open();
+    expect(await screen.findByText('3.2 · Caniveaux')).toBeTruthy();
+    expect(screen.queryAllByRole('header')).toEqual([]);
+    expect(screen.queryByText('Sans chapitre')).toBeNull();
+  });
+
+  it('keeps the chapters for offline, and says « بلا باب » in tounsi', async () => {
+    api.onGet(ITEMS_URL).replyOnce(200, [share('s1', { section: ROADS }), share('s2', { number: '9.1', label: 'Nettoyage', section: null })]).onGet(ITEMS_URL).networkError();
+    await open(undefined, undefined, 'ar');
+    expect(await screen.findByText(ldi('B · Chaussées'))).toBeTruthy();
+    await screen.unmount();
+
+    await act(async () => goOffline());
+    await open(undefined, undefined, 'ar');
+    expect(await screen.findByText(ldi('B · Chaussées'))).toBeTruthy();
+    expect(screen.getByText('بلا باب')).toBeTruthy();
   });
 
   it('asks which item when the task covers several, on the day chosen', async () => {
@@ -318,6 +390,19 @@ describe('the quantities of the day, on the phone', () => {
 
   it('enters without network on the items read last, and says when they were read', async () => {
     api.onGet(ITEMS_URL).replyOnce(200, [share('s1')]).onGet(ITEMS_URL).networkError();
+    await open();
+    expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
+    await screen.unmount();
+
+    await act(async () => goOffline());
+    await open();
+    expect(await screen.findByText(/Hors réseau : articles lus le/)).toBeTruthy();
+    expect(screen.getByLabelText('Quantité réalisée, en ml')).toBeTruthy();
+  });
+
+  it('still enters offline when the API sends a field this app does not know yet, such as a chapter', async () => {
+    // A field added by the API is not kept: the copy on the phone stays the one this app reads back.
+    api.onGet(ITEMS_URL).replyOnce(200, [{ ...share('s1'), sectionId: 'sec-1' }]).onGet(ITEMS_URL).networkError();
     await open();
     expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     await screen.unmount();

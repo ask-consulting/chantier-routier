@@ -193,7 +193,7 @@ describe('a worker’s month on the worksite', () => {
         </QueryClientProvider>
       </NextIntlClientProvider>,
     );
-    expect(await screen.findByText('يوما حضور')).toBeTruthy();
+    expect(await screen.findByText('يومين حضور')).toBeTruthy();
     expect(screen.getAllByText('حاضر').length).toBeGreaterThan(0);
     const heads = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
     expect(heads[0]).toMatch(/الاثنين|إثنين|الإثنين/);

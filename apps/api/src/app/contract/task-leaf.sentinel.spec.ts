@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * it would silently turn it into a sum.
  *
  * Planning lines are created all at once on a worksite that has none
- * (`createIfEmpty`), by the demo seeder on fresh data, and one by one by hand
+ * (`createIfEmpty`, and from the proposal of docs/28), by the demo seeder on fresh data, and one by one by hand
  * (`addLine`, docs/22) — which refuses a parent that carries items, or holds
  * anything else, with 409 `taskInUse` (tested in planning-edit.int). No line
  * is ever moved.
@@ -33,6 +33,9 @@ function sources(dir: string): string[] {
 const KNOWN_CREATIONS: Record<string, number> = {
   // createIfEmpty: the whole planning, on a worksite without one; addLine: one line, under an untouched one.
   'app/planning/infrastructure/repositories/worksite-plan.repository.ts': 2,
+  // The planning proposed from the schedule (docs/28): a whole planning, under the worksite's lock,
+  // on a worksite without one — each linked task a leaf, nothing under it (plan-proposal-http.int).
+  'app/planning/infrastructure/repositories/plan-proposal.repository.ts': 1,
   // The demonstration, written on fresh data.
   'scripts/seed/demo-seeder.ts': 1,
 };

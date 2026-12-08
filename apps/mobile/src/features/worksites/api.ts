@@ -1,4 +1,4 @@
-import type { ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
+import type { ICompletionEvent, ICreateControlCheck, IControlCheck, IMarkTaskDone, IMyWorksite, IUpdateTaskProgress, IWorksiteCosts, IWorksiteFigures, IWorksitePlan } from '@chantia/shared';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
@@ -10,6 +10,8 @@ export const worksiteKeys = {
   costs: (accountId: string, id: string) => ['worksites', 'costs', accountId, id] as const,
   figures: (accountId: string, id: string) => ['worksites', 'figures', accountId, id] as const,
   plan: (accountId: string, id: string) => ['worksites', 'plan', accountId, id] as const,
+  /** By the latest event read too: marked or reopened since, the history is read again. */
+  completions: (accountId: string, taskId: string, latest: string | null) => ['worksites', 'completions', accountId, taskId, latest] as const,
 };
 
 /** The worksites under way or upcoming the person works on, their figures from the planning. */
@@ -50,6 +52,11 @@ export async function recordTaskProgress(taskId: string, progress: number, previ
 /** A lowest line marked done (docs/27): taken once per `clientId` — 201, then 200 when sent again. */
 export async function markTaskDone(taskId: string, body: IMarkTaskDone, signal?: AbortSignal): Promise<void> {
   await apiClient.post(`/worksite-tasks/${encodeURIComponent(taskId)}/done`, body, { signal });
+}
+
+/** The box's history of a line (docs/27), the most recent first: who marked it, who reopened it and why. */
+export async function fetchCompletions(taskId: string): Promise<ICompletionEvent[]> {
+  return (await apiClient.get<ICompletionEvent[]>(`/worksite-tasks/${encodeURIComponent(taskId)}/completions`)).data;
 }
 
 /** A photo of a check, sent to the worksite before the check that points at it — EXIF and GPS taken off by the API. */

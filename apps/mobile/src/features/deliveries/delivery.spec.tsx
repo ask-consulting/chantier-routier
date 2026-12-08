@@ -339,6 +339,17 @@ describe('DeliveryScreen, on the API', () => {
     expect(held).not.toMatch(/unitPrice|lineTotal|"total"/);
   });
 
+  it('keeps of a line’s receipt only what this app reads — never a field the API adds to it, an amount included', async () => {
+    const withMore = { ...GRAVEL, lines: GRAVEL.lines.map((one) => ({ ...one, receipt: { ...one.receipt, deliveredValue: 98765 } })) };
+    api.onGet(ORDERS_URL).reply(200, [BITUMEN, CANCELLED, withMore]);
+    await open();
+    expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
+    await waitFor(async () => expect(await kept()).toContain('BC-2026-0007'));
+    expect(await kept()).not.toMatch(/deliveredValue|98765/);
+    const held = JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data));
+    expect(held).not.toMatch(/deliveredValue|98765/);
+  });
+
   it('offers only the worksites where the person receives', async () => {
     await open();
     expect(await screen.findByText('RN7 nord')).toBeTruthy();

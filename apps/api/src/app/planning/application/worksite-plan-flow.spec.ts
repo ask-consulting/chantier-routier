@@ -44,7 +44,6 @@ const repository = {
   addLine: vi.fn(),
   updateTask: vi.fn(),
   deleteLine: vi.fn(),
-  updateProgress: vi.fn(),
 };
 const sources = { findTemplate: vi.fn(), findOrganizationPlan: vi.fn() };
 const node = (label: string, children: SourceNode[] = [], isControl = false): SourceNode => ({
