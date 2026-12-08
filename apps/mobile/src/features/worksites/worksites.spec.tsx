@@ -10,9 +10,10 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { keep } from '@/shared/offline/device-store';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { clockOf, currentPhaseIndex, filterWorksites, sortByRisk } from './model/worksites';
-import { formatDay } from '@/features/journal/model/day';
+import { formatDay, keptWhen } from '@/features/journal/model/day';
+import { dayOf } from '@/shared/lib/site-day';
 import { daysUntil, deadlineOf } from './model/deadline';
+import { currentPhaseIndex, filterWorksites, sortByRisk } from './model/worksites';
 import { isKeptDeadline, isKeptWorksite } from './storage';
 import { WorksiteScreen } from './ui/worksite-screen';
 import { WorksitesScreen } from './ui/worksites-screen';
@@ -413,6 +414,25 @@ describe('a worksite’s quantities, on the API', () => {
   });
 });
 
+describe('a copy kept on another day', () => {
+  const YESTERDAY = Date.now() - 86_400_000;
+  const said = `Hors réseau : lu le ${formatDay(dayOf(new Date(YESTERDAY), 0), 'fr')} à `;
+
+  it('says the day it was read, the list and the worksite — never as this morning’s', async () => {
+    await keep('u1', 'worksites.list', [RN7], YESTERDAY);
+    await keep('u1', 'worksites.one.rn7', RN7, YESTERDAY);
+    goOffline();
+    api.onGet(`${BASE}/my-worksites`).networkError();
+    api.onGet(`${BASE}/my-worksites/rn7`).networkError();
+    await open(<WorksitesScreen />);
+    expect(await screen.findByText(new RegExp(`^${said}\\d\\d:\\d\\d\\.$`))).toBeTruthy();
+    await screen.unmount();
+
+    await open(<WorksiteScreen id="rn7" />);
+    expect(await screen.findByText(new RegExp(`^${said}\\d\\d:\\d\\d\\.$`))).toBeTruthy();
+  });
+});
+
 describe('the market’s time to complete (docs/28)', () => {
   const ONE = `/my-worksites/rn7`;
   const CONTRACT_URL = `/worksites/rn7/contract`;
@@ -526,7 +546,10 @@ describe('the worksites’ rules', () => {
     expect(currentPhaseIndex({ phases: [] })).toBe(0);
   });
 
-  it('writes a time as hours and minutes, Latin digits', () => {
-    expect(clockOf(new Date(2026, 11, 5, 8, 5).getTime())).toBe('08:05');
+  it('dates a copy on the site’s clock: read at 23:50 and shown at 00:10, it is yesterday’s', () => {
+    // Tunis is UTC+1: 22:50Z is 23:50 on the 7th there, 23:10Z already 00:10 on the 8th — the same UTC day.
+    expect(keptWhen(Date.parse('2026-12-07T22:50:00Z'), 'fr', new Date('2026-12-07T23:10:00Z'))).toEqual({ today: false, day: formatDay('2026-12-07', 'fr'), time: '23:50' });
+    expect(keptWhen(Date.parse('2026-12-07T23:05:00Z'), 'fr', new Date('2026-12-07T23:10:00Z'))).toEqual({ today: true, day: formatDay('2026-12-08', 'fr'), time: '00:05' });
+    expect(keptWhen(Date.parse('2026-12-07T06:45:00Z'), 'ar', new Date('2026-12-07T16:00:00Z'))).toMatchObject({ today: true, time: '07:45' });
   });
 });

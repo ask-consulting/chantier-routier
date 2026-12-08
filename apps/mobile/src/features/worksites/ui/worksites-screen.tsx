@@ -10,7 +10,8 @@ import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { toneFor } from '@/shared/lib/format';
 import { AppText, Avatar, Badge, Button, Card, Chip, Cover, Notice, Screen } from '@/shared/ui/kit';
-import { clockOf, currentPhaseIndex, filterWorksites, HEALTH_TONE, sortByRisk, type HealthFilter } from '../model/worksites';
+import { keptSaid } from '@/features/journal/model/day';
+import { currentPhaseIndex, filterWorksites, HEALTH_TONE, sortByRisk, type HealthFilter } from '../model/worksites';
 import { useWorksites } from '../queries';
 
 const FILTERS: HealthFilter[] = ['all', 'late', 'control', 'ok'];
@@ -130,7 +131,7 @@ export function WorksitesScreen() {
 
 function WorksitesOf({ accountId }: { accountId: string }) {
   const colors = useColors();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const read = useWorksites(accountId);
   const [filter, setFilter] = useState<HealthFilter>('all');
   const [search, setSearch] = useState('');
@@ -157,7 +158,7 @@ function WorksitesOf({ accountId }: { accountId: string }) {
 
   return (
     <Screen>
-      {read.data.keptAt !== null && <Notice>{t('worksites.keptAt', { time: clockOf(read.data.keptAt) })}</Notice>}
+      {read.data.keptAt !== null && <Notice>{keptSaid(t, 'worksites', read.data.keptAt, locale)}</Notice>}
       {all.length === 0 ? (
         <Card style={{ padding: space.xl }}>
           <AppText variant="muted" style={{ textAlign: 'center' }}>
