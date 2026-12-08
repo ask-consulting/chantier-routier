@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ContractImportColumn, IContractImportProblem } from '@chantia/shared';
-import { Alert, Button, Dialog, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import type { ContractImportColumn, IContractImportOptions, IContractImportPreview, IContractImportProblem } from '@chantia/shared';
+import { Alert, Button, Dialog, Select, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -34,6 +34,34 @@ export function importFileProblemOf(error: unknown): string | null {
 }
 
 /**
+ * A choice the file no longer has — a sheet, or a quantity column, it was
+ * read with: `sheetUnknown`, `columnUnknown`. The screen goes back to the
+ * API's proposal.
+ */
+export function importChoiceRefused(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  return (error.fields ?? []).some(
+    (field) =>
+      (field.field === 'sheet' && field.code === 'contractImport.errors.sheetUnknown') ||
+      (field.field === 'quantityColumn' && field.code === 'contractImport.errors.columnUnknown'),
+  );
+}
+
+/** A column's letters from its index: 0 is A, 25 is Z, 26 is AA. */
+export function columnLetters(index: number): string {
+  let letters = '';
+  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
+/** The choices of the preview, sent back as they are to import: the sheet and the quantity column read. */
+const choiceOf = (plan: IContractImportPreview): IContractImportOptions => ({ sheet: plan.sheet, quantityColumn: plan.quantityColumn });
+
+/**
  * The schedule from a spreadsheet: a file chosen, what it would add looked
  * at — every problem on its row — then added, all of it or none.
  */
@@ -53,16 +81,35 @@ export function ContractImportDialog({
   const preview = usePreviewContractImport(worksiteId);
   const importing = useImportContractItems(worksiteId);
   const [file, setFile] = useState<File | null>(null);
+  // Said once a choice the file no longer has was dropped for the API's proposal.
+  const [choiceReset, setChoiceReset] = useState(false);
 
   const say = (code: string) => (tAll.has(code) ? tAll(code) : t('importInvalid'));
   const column = (field: ContractImportColumn | null) => (field ? t(field) : '');
 
+  /** The file read again with these choices; one it no longer has, read with the API's proposal. */
+  const read = (chosen: File, options: IContractImportOptions) => {
+    importing.reset();
+    preview.mutate(
+      { file: chosen, options },
+      {
+        onError: (error) => {
+          if (importChoiceRefused(error) && (options.sheet !== undefined || options.quantityColumn !== undefined)) {
+            setChoiceReset(true);
+            read(chosen, {});
+          }
+        },
+      },
+    );
+  };
+
   const choose = (chosen: File | null) => {
     setFile(chosen);
+    setChoiceReset(false);
     importing.reset();
     preview.reset();
     if (chosen) {
-      preview.mutate(chosen);
+      read(chosen, {});
     }
   };
 
@@ -70,13 +117,25 @@ export function ContractImportDialog({
   const problems = importing.isError ? importProblemsOf(importing.error) : (plan?.problems ?? []);
   const failed = importing.isError ? importing.error : preview.isError ? preview.error : null;
   const fileProblem = importFileProblemOf(failed);
-  const otherFailure = failed !== null && fileProblem === null && problems.length === 0;
+  const otherFailure = failed !== null && fileProblem === null && problems.length === 0 && !importChoiceRefused(failed);
   const priced = plan?.lines.some((line) => line.unitPrice !== undefined) ?? false;
   const ready = file !== null && plan !== undefined && plan.problems.length === 0 && plan.lines.length > 0 && !importing.isError;
 
   const confirm = () => {
     if (ready) {
-      importing.mutate(file, { onSuccess: ({ created }) => onImported(created) });
+      importing.mutate(
+        { file, options: choiceOf(plan) },
+        {
+          onSuccess: ({ created }) => onImported(created),
+          // The file changed since the preview: read again with the proposal, nothing written.
+          onError: (error) => {
+            if (importChoiceRefused(error)) {
+              setChoiceReset(true);
+              read(file, {});
+            }
+          },
+        },
+      );
     }
   };
 
@@ -124,6 +183,8 @@ export function ContractImportDialog({
           />
         </div>
 
+        {file && plan && <ImportChoices plan={plan} disabled={preview.isPending || importing.isPending} onChoose={(options) => read(file, options)} />}
+        {choiceReset && <Alert tone="info">{t('importChoiceReset')}</Alert>}
         {fileProblem && <Alert tone="danger">{say(fileProblem)}</Alert>}
         {otherFailure && <Alert tone="danger">{t('importError')}</Alert>}
         {plan?.pricesIgnored && <Alert tone="info">{t('importPricesIgnored')}</Alert>}
@@ -187,5 +248,56 @@ export function ContractImportDialog({
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The sheet and the quantity column the file is read with, when it has more
+ * than one. Their names are the file's, shown as text only, cut by the
+ * field's width.
+ */
+function ImportChoices({ plan, disabled, onChoose }: { plan: IContractImportPreview; disabled: boolean; onChoose: (options: IContractImportOptions) => void }) {
+  const t = useTranslations('contract');
+  const sheets = plan.sheets ?? [];
+  const columns = plan.quantityColumns ?? [];
+  if (sheets.length < 2 && columns.length < 2) {
+    return null;
+  }
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {sheets.length > 1 && plan.sheet !== undefined && (
+        <div className="min-w-0">
+          <Select
+            label={t('importSheet')}
+            className="w-full truncate"
+            value={String(plan.sheet)}
+            disabled={disabled}
+            options={sheets.map((sheet) => ({
+              value: String(sheet.index),
+              label: sheet.itemRows === null ? sheet.name : t('importSheetRows', { name: sheet.name, count: sheet.itemRows }),
+            }))}
+            // Another sheet, its own columns: the API proposes one again.
+            onChange={(event) => onChoose({ sheet: Number(event.target.value) })}
+          />
+        </div>
+      )}
+      {columns.length > 1 && plan.quantityColumn !== undefined && (
+        <div className="min-w-0">
+          <Select
+            label={t('importQuantityColumn')}
+            className="w-full truncate"
+            value={String(plan.quantityColumn)}
+            disabled={disabled}
+            options={columns.map((column) => ({
+              value: String(column.index),
+              label: column.header
+                ? t('importColumnNamed', { header: column.header, letter: columnLetters(column.index) })
+                : t('importColumnLetter', { letter: columnLetters(column.index) }),
+            }))}
+            onChange={(event) => onChoose({ sheet: plan.sheet, quantityColumn: Number(event.target.value) })}
+          />
+        </div>
+      )}
+    </div>
   );
 }
