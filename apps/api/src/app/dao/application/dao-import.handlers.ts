@@ -5,6 +5,7 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import {
   cleanImportedText,
   CONTRACT_IMPORT_LIMITS,
+  daoProposalWithoutAmounts,
   DAO_IMPORT_LIMITS,
   grantAllowsCompanyWide,
   IAccessGrant,
@@ -75,12 +76,6 @@ function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string
   throw new DaoImportFileException('fileType');
 }
 
-/** What `budget:read` hides: the amounts, absent — never a zero. */
-function withoutAmounts(proposal: IDaoProposal): IDaoProposal {
-  const { amountExclTax: _amount, printedTotals: _totals, ...rest } = proposal;
-  return { ...rest, items: rest.items.map(({ unitPrice: _price, ...item }) => item) };
-}
-
 function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary {
   return {
     id: record.id,
@@ -102,7 +97,7 @@ function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
   const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
   return {
     ...summary,
-    proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? withoutAmounts(proposal) : proposal,
+    proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? daoProposalWithoutAmounts(proposal) : proposal,
   };
 }
 
