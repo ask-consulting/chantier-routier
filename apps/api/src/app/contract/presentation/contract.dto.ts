@@ -10,6 +10,7 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { PlainText } from '@shared/validation/plain-text';
@@ -66,41 +67,44 @@ export class CreateContractItemDto implements ICreateContractItem {
   contractQuantity: number;
 }
 
+/** Left out, nothing to change; sent, checked — `null` included, never let through as absent. */
+const present = (_: object, value: unknown): boolean => value !== undefined;
+
 export class UpdateContractItemDto implements IUpdateContractItem {
   @ApiPropertyOptional({ example: '3.2.1' })
   @PlainText({ max: CONTRACT_ITEM_NUMBER_MAX })
-  @IsOptional()
+  @ValidateIf(present)
   number?: string;
 
   @ApiPropertyOptional()
   @PlainText({ max: CONTRACT_ITEM_LABEL_MAX })
-  @IsOptional()
+  @ValidateIf(present)
   label?: string;
 
   @ApiPropertyOptional({ example: 'm3' })
   @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
-  @IsOptional()
+  @ValidateIf(present)
   unit?: string;
 
   @ApiPropertyOptional({ description: 'Refused without `budget:read` on the worksite' })
   @IsMoney()
   @Min(0)
   @Max(CONTRACT_UNIT_PRICE_MAX)
-  @IsOptional()
+  @ValidateIf(present)
   unitPrice?: number;
 
   @ApiPropertyOptional()
   @IsNumber(QUANTITY)
   @Min(0)
   @Max(CONTRACT_QUANTITY_MAX)
-  @IsOptional()
+  @ValidateIf(present)
   contractQuantity?: number;
 }
 
 /** A task's own quantity (docs/27): a unit and what is planned, never a price. */
 export class TaskOwnMeasureDto implements ITaskOwnMeasure {
   @ApiProperty({ description: 'As an item’s: m3, m2, ml, u…', example: 'ml' })
-  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX, required: true })
   unit: string;
 
   @ApiProperty({ description: 'What the task is to do, in that unit: more than 0, three decimals at most', example: 120 })
@@ -113,15 +117,15 @@ export class TaskOwnMeasureDto implements ITaskOwnMeasure {
 /** One of them at least: the unit no longer changes once a quantity is recorded. */
 export class UpdateTaskOwnMeasureDto implements IUpdateTaskOwnMeasure {
   @ApiPropertyOptional({ example: 'ml' })
-  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX })
-  @IsOptional()
+  @PlainText({ max: CONTRACT_ITEM_UNIT_MAX, required: true })
+  @ValidateIf(present)
   unit?: string;
 
   @ApiPropertyOptional({ example: 150 })
   @IsNumber(QUANTITY)
   @IsPositive()
   @Max(CONTRACT_QUANTITY_MAX)
-  @IsOptional()
+  @ValidateIf(present)
   plannedQuantity?: number;
 }
 

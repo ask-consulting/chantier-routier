@@ -39,9 +39,13 @@ export async function readItems(accountId: string, taskId: string): Promise<{ va
   return stored && Array.isArray(stored.value) && stored.value.every(isKeptItem) ? { value: stored.value, savedAt: stored.savedAt } : null;
 }
 
-const ITEM_FIELDS = 'contractItemId,dailyRate,done,id,label,number,plannedPkEndM,plannedPkStartM,plannedQuantity,section,taskId,unit';
-/** Kept before the chapters (docs/28): still read, so an update does not lose the items kept for offline. */
-const ITEM_FIELDS_BEFORE = ITEM_FIELDS.replace('section,', '');
+const ITEM_FIELDS = 'contractItemId,dailyRate,done,id,label,number,plannedPkEndM,plannedPkStartM,plannedQuantity,taskId,unit';
+/**
+ * Added since, each checked when there: the chapter (docs/28), the task's own
+ * quantity (docs/27). A copy kept before them is still read, so an update does
+ * not lose the items kept for offline.
+ */
+const LATER_FIELDS = new Set(['section', 'ownMeasure']);
 const SECTION_FIELDS = 'id,label,number,position';
 const string = (value: unknown) => typeof value === 'string';
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
@@ -65,7 +69,9 @@ export function isKeptItem(value: unknown): value is TaskItem {
   }
   const item = value as Record<string, unknown>;
   return (
-    (Object.keys(item).sort().join(',') === ITEM_FIELDS ? isKeptSection(item.section) : Object.keys(item).sort().join(',') === ITEM_FIELDS_BEFORE) &&
+    Object.keys(item).filter((key) => !LATER_FIELDS.has(key)).sort().join(',') === ITEM_FIELDS &&
+    (!('section' in item) || isKeptSection(item.section)) &&
+    (!('ownMeasure' in item) || typeof item.ownMeasure === 'boolean') &&
     string(item.id) &&
     string(item.taskId) &&
     string(item.contractItemId) &&

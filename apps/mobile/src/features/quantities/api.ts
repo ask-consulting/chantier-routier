@@ -31,6 +31,7 @@ export async function fetchTaskItems(taskId: string): Promise<TaskItem[]> {
     dailyRate: item.dailyRate,
     done: item.done,
     // Its chapter, to group the list by (docs/28): always kept, `null` without one.
+    ownMeasure: item.ownMeasure === true,
     section: item.section ? { id: item.section.id, number: item.section.number, label: item.section.label, position: item.section.position } : null,
   }));
 }

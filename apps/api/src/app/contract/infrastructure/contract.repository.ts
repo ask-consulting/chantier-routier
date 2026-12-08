@@ -184,6 +184,8 @@ const shareInclude = {
       origin: true,
     },
   },
+  // A task's own quantity is named by its task, as it is called now (docs/27).
+  task: { select: { label: true } },
 } as const;
 type ShareRow = Prisma.TaskContractItemGetPayload<{ include: typeof shareInclude }>;
 
@@ -195,7 +197,7 @@ function toShare(row: ShareRow, done: Map<string, number>): ITaskContractItem {
     taskId: row.taskId,
     contractItemId: row.contractItemId,
     number: row.contractItem.number,
-    label: row.contractItem.label,
+    label: row.contractItem.origin === 'task' ? row.task.label : row.contractItem.label,
     unit: row.contractItem.unit,
     plannedQuantity,
     plannedPkStartM: row.plannedPkStartM,
@@ -672,7 +674,11 @@ export class ContractRepository implements ContractPort {
         return 'completed';
       }
       await lockTask(tx, organizationId, taskId);
-      // Read under the task's lock: a list of items or a box written at the same time is seen.
+      // Read under the task's lock: a list of items or a box written at the same time is seen,
+      // and a line deleted while this waited is gone.
+      if ((await tx.worksiteTask.count({ where: { id: taskId } })) === 0) {
+        return 'unknown';
+      }
       if ((await tx.worksiteTask.count({ where: { parentId: taskId } })) > 0) {
         return 'children';
       }

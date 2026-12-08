@@ -132,14 +132,17 @@ export class CompletionRepository implements CompletionPort {
    */
   private write<T>(task: TaskRef, work: (tx: Tx, locked: Locked) => Promise<T>): Promise<T | TaskRefusal> {
     return this.prisma.$transaction(async (tx) => {
+      // The lock first, alone: a statement reads as it began, so what decides is
+      // read by the next one — a list of items or a quantity of its own written
+      // while this waited is seen (docs/27).
+      await tx.$queryRaw`SELECT 1 FROM "public"."worksite_tasks" WHERE "id" = ${task.id}::uuid AND "organization_id" = ${task.organizationId}::uuid FOR UPDATE`;
       const [row] = await tx.$queryRaw<{ worksiteId: string; progress: number; status: string; isControl: boolean; hasChildren: boolean; measured: boolean }[]>`
         SELECT t."worksite_id" AS "worksiteId", t."progress" AS "progress", w."status"::text AS "status", t."is_control" AS "isControl",
                EXISTS (SELECT 1 FROM "public"."worksite_tasks" "c" WHERE "c"."parent_id" = t."id" AND "c"."organization_id" = ${task.organizationId}::uuid) AS "hasChildren",
                EXISTS (SELECT 1 FROM "public"."task_contract_items" "s" WHERE "s"."task_id" = t."id" AND "s"."organization_id" = ${task.organizationId}::uuid) AS "measured"
         FROM "public"."worksite_tasks" "t"
         JOIN "public"."worksites" "w" ON "w"."id" = "t"."worksite_id" AND "w"."organization_id" = ${task.organizationId}::uuid AND "w"."deleted_at" IS NULL
-        WHERE "t"."id" = ${task.id}::uuid AND "t"."organization_id" = ${task.organizationId}::uuid
-        FOR UPDATE OF "t"`;
+        WHERE "t"."id" = ${task.id}::uuid AND "t"."organization_id" = ${task.organizationId}::uuid`;
       const refusal: TaskRefusal | null = !row
         ? 'unknown'
         : row.status === WorksiteStatus.COMPLETED

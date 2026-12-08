@@ -215,11 +215,12 @@ describe('WorksitePlanRepository', () => {
       controlChecks: [],
       ...over,
     });
-    const share = (id: string, planned: string, unit: string) => ({ id, plannedQuantity: new Prisma.Decimal(planned), contractItem: { unit } });
+    const share = (id: string, planned: string, unit: string, origin = 'contract') => ({ id, plannedQuantity: new Prisma.Decimal(planned), contractItem: { unit, origin } });
     const at = new Date('2026-12-07T09:00:00Z');
     worksiteTask.findMany.mockResolvedValue([
       lowest('measured', { _count: { contractItems: 2, children: 0 }, contractItems: [share('s1', '100', 't'), share('s2', '50.5', 't')] }),
       lowest('mixed', { _count: { contractItems: 2, children: 0 }, contractItems: [share('s3', '10', 't'), share('s4', '3', 'm3')] }),
+      lowest('own', { _count: { contractItems: 1, children: 0 }, contractItems: [share('s5', '120', 'ml', 'task')] }),
       lowest('done', { completions: [{ id: 'e2', kind: 'done', at, byLabel: 'Ali B.' }] }),
       lowest('taken', { completions: [{ id: 'e0', kind: 'done', at, byLabel: null }] }),
       lowest('reopened', { completions: [{ id: 'e3', kind: 'reopened', at, byLabel: 'Sami' }] }),
@@ -233,8 +234,10 @@ describe('WorksitePlanRepository', () => {
 
     const lines = Object.fromEntries((await repository.findTree('ws')).map((task) => [task.id, task]));
 
-    expect(quantityEntry.groupBy.mock.calls[0]![0].where).toEqual({ taskContractItemId: { in: ['s1', 's2', 's3', 's4'] } });
-    expect(lines.measured).toMatchObject({ progressBy: 'quantities', measure: { planned: 150.5, done: 50.25, unit: 't' }, completionId: null });
+    expect(quantityEntry.groupBy.mock.calls[0]![0].where).toEqual({ taskContractItemId: { in: ['s1', 's2', 's3', 's4', 's5'] } });
+    expect(lines.measured).toMatchObject({ progressBy: 'quantities', measure: { planned: 150.5, done: 50.25, unit: 't', ownMeasure: false }, completionId: null });
+    // Its own quantity (docs/27): said, for whoever plans without reading the schedule.
+    expect(lines.own).toMatchObject({ progressBy: 'quantities', measure: { planned: 120, done: 0, unit: 'ml', ownMeasure: true } });
     expect(lines.mixed).toMatchObject({ progressBy: 'quantities', measure: null });
     expect(lines.done).toMatchObject({ progressBy: 'done', measure: null, doneAt: '2026-12-07T09:00:00.000Z', doneByLabel: 'Ali B.', completionId: 'e2' });
     expect(lines.taken).toMatchObject({ progressBy: 'done', doneAt: '2026-12-07T09:00:00.000Z', doneByLabel: null, completionId: 'e0' });
