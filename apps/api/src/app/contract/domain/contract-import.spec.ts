@@ -493,3 +493,85 @@ describe('planWorkbookImport — lines at 0 and warnings (docs/28, B2)', () => {
     expect(few).not.toHaveProperty('warningsTruncated');
   });
 });
+
+describe('planWorkbookImport — the printed totals and the totals worked out (docs/28, B2)', () => {
+  const sheet = (sheetRows: ImportRow[]): ImportSheet => ({ index: 0, name: 'Bordereau', rows: sheetRows, problem: null });
+  /** A made-up schedule, of the shape of a tender's: amounts in dinars, a subtotal, the grand totals at the bottom. */
+  const SCHEDULE = rows(
+    [...HEADER, 'Montant'],
+    ['A', 'Terrassements'],
+    ['A.1', 'Déblais', 'm3', 100, 12.5, 1250],
+    ['A.2', 'Grave', 'm3', 40, 30.125, 1205],
+    ['', 'Sous-total chapitre A', '', '', '', 2455],
+    ['', 'Total HT', '', '', '', 2455],
+    ['', 'TVA 19 %', '', '', '', 466.45],
+    ['', 'Total TTC', '', '', '', '2 921,460'],
+  );
+  const MARKET = { vatPermille: 190, amountExclTax: 1_000_000 };
+
+  it('reads the grand totals from the amount column — a subtotal is neither a total nor a chapter', () => {
+    const read = planWorkbookImport([sheet(SCHEDULE)], {}, new Set(), true, new Map(), MARKET);
+    expect(read.printedTotals).toEqual({ exclTax: 2_455_000, vat: 466_450, inclTax: 2_921_460 });
+    expect(read.sections!.map(({ label }) => label)).toEqual(['Terrassements']);
+    expect(read.lines.map(({ number }) => number)).toEqual(['A.1', 'A.2']);
+    expect(read.problems).toEqual([]);
+  });
+
+  it('works the totals out line by line, the VAT from the market sheet’s rate, and says each one that differs — on its row, or the sheet’s', () => {
+    const read = planWorkbookImport([sheet(SCHEDULE)], {}, new Set(), true, new Map(), MARKET);
+    expect(read.totals).toEqual({ exclTax: 2_455_000, vat: 466_450, inclTax: 2_921_450 });
+    expect(read.warnings).toEqual([
+      { row: null, code: 'contractImport.warnings.totalMismatch', params: { total: 'exclTax', printed: 1_000_000, computed: 2_455_000, source: 'sheet' } },
+      { row: 8, code: 'contractImport.warnings.totalMismatch', params: { total: 'inclTax', printed: 2_921_460, computed: 2_921_450 } },
+    ]);
+  });
+
+  it('works out no VAT without the market sheet’s rate, and says no gap it cannot know', () => {
+    const read = planWorkbookImport([sheet(SCHEDULE)], {}, new Set(), true, new Map(), null);
+    expect(read.totals).toEqual({ exclTax: 2_455_000, vat: null, inclTax: null });
+    expect(read.warnings).toEqual([]);
+  });
+
+  it('reads a total without an amount column as the row’s rightmost number, and in Arabic', () => {
+    const read = planWorkbookImport(
+      [sheet(rows(HEADER, ['1', 'a', 'u', 2, 10], ['', 'المجموع دون اعتبار الأداءات', '', '', 20], ['', 'الأداء على القيمة المضافة', '', '', 3.8], ['', 'المجموع باعتبار الأداءات', '', '', 23.8]))],
+      {},
+      new Set(),
+      true,
+      new Map(),
+      { vatPermille: 190, amountExclTax: null },
+    );
+    expect(read.printedTotals).toEqual({ exclTax: 20_000, vat: 3_800, inclTax: 23_800 });
+    expect(read.warnings).toEqual([]);
+  });
+
+  it('tells no amount at all without the right to prices: no totals, printed or worked out, no gap — the rows still skipped', () => {
+    const read = planWorkbookImport([sheet(SCHEDULE)], {}, new Set(), false, new Map(), MARKET);
+    expect(read).not.toHaveProperty('printedTotals');
+    expect(read).not.toHaveProperty('totals');
+    expect(read.warnings).toEqual([]);
+    expect(read.lines.map(({ number }) => number)).toEqual(['A.1', 'A.2']);
+    expect(JSON.stringify(read)).not.toMatch(/2455|2921|466|1000000/);
+  });
+
+  it('takes no subtotal for the grand total: a sheet printing only a chapter’s prints no total', () => {
+    const read = planWorkbookImport(
+      [sheet(rows([...HEADER, 'Montant'], ['1', 'a', 'u', 2, 10, 20], ['', 'Sous-total', '', '', '', 15], ['', 'Total du chapitre 1', '', '', '', 15]))],
+      {},
+      new Set(),
+      true,
+      new Map(),
+      MARKET,
+    );
+    expect(read.printedTotals).toBeNull();
+    expect(read.sections).toEqual([]);
+    expect(read.warnings!.filter(({ row }) => row !== null)).toEqual([]);
+  });
+
+  it('works out no total from a file without prices, and says null when the sheet prints none', () => {
+    const read = planWorkbookImport([sheet(rows(['N°', 'Désignation', 'Unité', 'Quantité'], ['1', 'a', 'u', 2]))], {}, new Set(), true, new Map(), MARKET);
+    expect(read).not.toHaveProperty('totals');
+    expect(read.printedTotals).toBeNull();
+    expect(read.warnings).toEqual([]);
+  });
+});

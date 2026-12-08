@@ -12,6 +12,7 @@ import {
   PreviewContractImportQuery,
 } from '../application/contract-import.handlers';
 import { ContractImportFileException, ContractImportRejectedException } from '../domain/contract-import.exceptions';
+import type { WorksiteContractPort } from '../domain/worksite-contract.port';
 import type { ContractPort } from '../domain/contract.port';
 import type { ImportRow } from '../domain/contract-import';
 import type { SheetReader } from '../domain/sheet-reader.port';
@@ -117,13 +118,18 @@ describe('receiveXlsx, on a real multipart request', () => {
 const HEADER = ['N°', 'Désignation', 'Unité', 'Quantité', 'P.U.'];
 
 describe('ContractImportController', () => {
+  /** The market sheet: 19 % VAT, its amount typed 1 000 000 millimes. */
+  const market = {
+    facts: vi.fn(async (..._args: unknown[]) => ({ vatPermille: 190 })),
+    amounts: vi.fn(async (..._args: unknown[]) => ({ amountExclTax: 1_000_000 })),
+  };
   const port = {
     itemNumbers: vi.fn(async (..._args: unknown[]) => new Set(['9'])),
     sectionLabels: vi.fn(async (..._args: unknown[]) => new Map<string, string>()),
     createItems: vi.fn(async (_org: string, _ws: string, lines: readonly unknown[]) => ({ created: lines.length, sections: 0 })),
   };
   const handlers = new Map<unknown, { execute: (message: never) => Promise<unknown> }>([
-    [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader, new ContractImportGate())],
+    [PreviewContractImportQuery, new PreviewContractImportHandler(port as unknown as ContractPort, reader, new ContractImportGate(), market as unknown as WorksiteContractPort)],
     [ImportContractItemsCommand, new ImportContractItemsHandler(port as unknown as ContractPort, reader, new ContractImportGate())],
   ]);
   const bus = { execute: (message: object) => handlers.get(message.constructor)!.execute(message as never) };
@@ -175,6 +181,50 @@ describe('ContractImportController', () => {
     ]);
   });
 
+  /** A made-up schedule with an amount column and its grand totals, the TTC printed 10 millimes off. */
+  const TOTALS = [
+    [...HEADER, 'Montant'],
+    ['A.1', 'Déblais', 'm3', 100, 12.5, 1250],
+    ['A.2', 'Grave', 'm3', 40, 30.125, 1205],
+    ['', 'Total HT', '', '', '', 2455],
+    ['', 'TVA 19 %', '', '', '', 466.45],
+    ['', 'Total TTC', '', '', '', 2921.46],
+  ];
+  const AMOUNTS = /2455|2921|466|1000000|1250|1205|12500|30125/;
+
+  it('previews the totals, printed and worked out, and their gaps, for whoever sees the worksite’s prices', async () => {
+    const preview = await controller.preview('u-sum', 'org-1', manager, 'ws-1', {}, request(xlsx(TOTALS)) as never);
+    expect(preview.printedTotals).toEqual({ exclTax: 2_455_000, vat: 466_450, inclTax: 2_921_460 });
+    expect(preview.totals).toEqual({ exclTax: 2_455_000, vat: 466_450, inclTax: 2_921_450 });
+    expect(preview.warnings!.map(({ code, params }) => [code, params?.total])).toEqual([
+      ['contractImport.warnings.totalMismatch', 'exclTax'],
+      ['contractImport.warnings.totalMismatch', 'inclTax'],
+    ]);
+  });
+
+  it('tells no amount without budget:read — no total, no gap, not the market sheet’s — on the preview and the import alike', async () => {
+    market.facts.mockClear();
+    market.amounts.mockClear();
+    const preview = await controller.preview('u-blind', 'org-1', blind, 'ws-1', {}, request(xlsx(TOTALS)) as never);
+    expect(preview).not.toHaveProperty('printedTotals');
+    expect(preview).not.toHaveProperty('totals');
+    expect(preview.warnings).toEqual([]);
+    expect(JSON.stringify(preview)).not.toMatch(AMOUNTS);
+    // The market sheet's amount is not even read.
+    expect(market.facts).not.toHaveBeenCalled();
+    expect(market.amounts).not.toHaveBeenCalled();
+
+    const imported = await controller.import('u-blind', 'org-1', blind, 'ws-1', {}, request(xlsx(TOTALS)) as never);
+    expect(imported).toEqual({ created: 2, sections: 0 });
+    // Refused, the import says its problems — never an amount either.
+    const refused = await controller
+      .import('u-blind', 'org-1', blind, 'ws-1', {}, request(xlsx([...TOTALS, ['9', 'Déjà là', 'm3', 1, 1, 1]])) as never)
+      .catch((error: unknown) => error);
+    expect(JSON.stringify(refused)).toContain('numberTaken');
+    expect(JSON.stringify(refused)).not.toMatch(AMOUNTS);
+    expect(market.amounts).not.toHaveBeenCalled();
+  });
+
   it('previews no price — not even the file’s — for whoever does not see the worksite’s', async () => {
     const preview = await controller.preview('u-1', 'org-1', blind, 'ws-1', {}, request(xlsx([HEADER, ['1', 'Grave', 'm3', 10, 42]])) as never);
     expect(preview.lines[0]).not.toHaveProperty('unitPrice');
@@ -224,7 +274,7 @@ describe('ContractImportController', () => {
     const slow: SheetReader = {
       read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes, () => true) as never))),
     };
-    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, new ContractImportGate());
+    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, new ContractImportGate(), market as unknown as WorksiteContractPort);
     const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
     const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, new ContractImportGate());
     const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
@@ -248,7 +298,7 @@ describe('ContractImportController', () => {
     const slow: SheetReader = {
       read: (bytes) => new Promise((resolve) => (release = () => resolve(reader.read(bytes, () => true) as never))),
     };
-    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, gate);
+    const slowHandler = new PreviewContractImportHandler(port as unknown as ContractPort, slow, gate, market as unknown as WorksiteContractPort);
     const slowBus = { execute: (message: object) => slowHandler.execute(message as never) };
     const gated = new ContractImportController(bus as unknown as CommandBus, slowBus as unknown as QueryBus, gate);
     const file = () => request(xlsx([HEADER, ['1', 'Grave', 'm3', 10]])) as never;
@@ -262,7 +312,7 @@ describe('ContractImportController', () => {
     await first;
 
     // Thirty turned away, none counted: the account still has its ten.
-    const quick = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate);
+    const quick = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate, market as unknown as WorksiteContractPort);
     const quickBus = { execute: (message: object) => quick.execute(message as never) };
     const open = new ContractImportController(bus as unknown as CommandBus, quickBus as unknown as QueryBus, gate);
     for (let i = 0; i < IMPORT_RATE.limit; i += 1) {
@@ -279,7 +329,7 @@ describe('ContractImportController', () => {
       createItems: vi.fn(() => new Promise<{ created: number; sections: number }>((resolve) => (written = () => resolve({ created: 1, sections: 0 })))),
     };
     const importer = new ImportContractItemsHandler(writing as unknown as ContractPort, reader, gate);
-    const previewer = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate);
+    const previewer = new PreviewContractImportHandler(port as unknown as ContractPort, reader, gate, market as unknown as WorksiteContractPort);
     const sheet = xlsx([HEADER, ['1', 'Grave', 'm3', 10]]);
 
     const imported = importer.execute(new ImportContractItemsCommand('org-1', 'ws-1', sheet, true));

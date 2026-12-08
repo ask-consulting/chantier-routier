@@ -11,8 +11,10 @@ import {
   QUANTITY_DECIMALS,
   CONTRACT_IMPORT_LIMITS,
   CONTRACT_IMPORT_WARNINGS,
+  contractTotals,
   isKnownUnit,
   type ContractImportColumn,
+  type IContractTotals,
   type IContractImportWarning,
   type IContractImportLine,
   type IContractImportOptions,
@@ -72,6 +74,8 @@ export function planContractImport(
   const columns = new Map<ContractImportColumn, number>();
   const quantityColumns: IContractImportQuantityColumn[] = [];
   let sectionColumn: number | undefined;
+  // « Montant », « Prix total »: where a printed total stands; else the row's rightmost number.
+  let amountColumn: number | undefined;
   rows[headerIndex]!.cells.forEach((cell, index) => {
     if (cell && isQuantityHeader(cell.text)) {
       quantityColumns.push({ index, header: cell.text.trim() });
@@ -82,6 +86,8 @@ export function planContractImport(
       columns.set(column, index);
     } else if (cell && sectionColumn === undefined && CHAPTER_HEADERS.has(plainHeader(cell.text))) {
       sectionColumn = index;
+    } else if (cell && amountColumn === undefined && AMOUNT_HEADERS.test(plainHeader(cell.text))) {
+      amountColumn = index;
     }
   });
   // The rightmost proposed: a tender's file puts the quantity of the lot last.
@@ -97,6 +103,8 @@ export function planContractImport(
   const warnings: IContractImportWarning[] = [];
   // Lines at 0 left out, as a tender's file lists what another lot buys.
   let zeroQuantityRows = 0;
+  // The last of each: a schedule prints its grand totals at the bottom.
+  const printed: Partial<Record<keyof IContractTotals, { value: number; row: number }>> = {};
   const seen = new Set<string>();
   // Cells whose text was cleaned — line breaks, hidden marks: said in the report.
   let cleanedCells = 0;
@@ -111,6 +119,17 @@ export function planContractImport(
     // in a column aside — is not a line.
     const read = [...columns.keys()].filter((column) => column !== 'unitPrice' || withPrices);
     if (read.every((column) => !cellOf(column)?.text && !cellOf(column)?.formulaWithoutValue)) {
+      continue;
+    }
+    // « Total HT », « TVA », « TTC », a subtotal: never a heading nor a line; the grand totals read, with prices only.
+    const total = totalOf(row, cellOf);
+    if (total) {
+      if (withPrices && total.kind !== null) {
+        const value = printedAmountOf(row, amountColumn);
+        if (value !== null) {
+          printed[total.kind] = { value, row: row.row };
+        }
+      }
       continue;
     }
     const heading = headingOf(row, cellOf);
@@ -213,11 +232,68 @@ export function planContractImport(
     sections: sections.list(),
     zeroQuantityRows,
     warnings,
+    // Read under budget:read only, and absent without: no amount of the file goes out otherwise.
+    ...(withPrices
+      ? {
+          printed,
+          ...(hasPrices ? { totals: contractTotals(lines, null) } : {}),
+        }
+      : {}),
   };
 }
 
-/** What one sheet would import: the preview, but the workbook's sheets. */
-export type SheetPlan = Omit<IContractImportPreview, 'sheets' | 'sheet'>;
+/** What one sheet would import: the preview, but the workbook's sheets — and the printed totals' rows. */
+export type SheetPlan = Omit<IContractImportPreview, 'sheets' | 'sheet' | 'printedTotals'> & {
+  printed?: Partial<Record<keyof IContractTotals, { value: number; row: number }>>;
+};
+
+/** A printed total's kind, from the words of its row; null for a subtotal, skipped but not read. */
+type TotalKind = keyof IContractTotals | null;
+
+/** « Montant », « Montant HT », « Prix total », « Total », « المبلغ »: the column a printed total stands in. */
+const AMOUNT_HEADERS = /^(montants?( ht| total)?|prix total( ht)?|total( ht)?|(ال)?مبلغ.*)$/;
+
+/**
+ * A row printing a total: its label (or number) cell starts « Total »,
+ * « Sous-total », « Montant total », « TVA », « TTC », or the Arabic words for
+ * them; nothing in the unit nor the quantity. Its kind: TTC, else VAT, else
+ * the amount excluding tax — a subtotal (« Sous-total », a chapter's) is none.
+ */
+function totalOf(row: ImportRow, cellOf: (column: ContractImportColumn) => ImportCell | undefined): { kind: TotalKind } | null {
+  const filled = (column: ContractImportColumn) => Boolean(cellOf(column)?.text.trim());
+  if (filled('unit') || filled('contractQuantity')) {
+    return null;
+  }
+  const words = plainHeader(`${cellOf('number')?.text ?? ''} ${cellOf('label')?.text ?? ''}`);
+  if (/^(sous total|s total|total (du |de la |des )?(chapitre|chap|partiel)|المجموع الجزئي)/.test(words)) {
+    return { kind: null };
+  }
+  const total = /^(total|montant total|المجموع|الجملة|جملة)( |$)/.test(words);
+  const vat = /(^| )(tva|t v a)( |$)|الأداء على القيمة المضافة|الاداء على القيمة المضافة/.test(words);
+  const inclTax = /(^| )(ttc|t t c|toutes taxes)( |$)|باعتبار الأداء|باعتبار الاداء/.test(words) && !/دون اعتبار/.test(words);
+  if (!total && !vat && !inclTax) {
+    return null;
+  }
+  return { kind: inclTax ? 'inclTax' : vat && !/(^| )(ht|h t|hors tva)( |$)/.test(words) ? 'vat' : 'exclTax' };
+}
+
+/** A printed total, in millimes: in the amount column, else the row's rightmost number; null when none reads. */
+function printedAmountOf(row: ImportRow, amountColumn: number | undefined): number | null {
+  const cells = amountColumn === undefined ? [...row.cells].reverse() : [row.cells[amountColumn]];
+  for (const cell of cells) {
+    if (!cell || cell.kind === 'error' || cell.formulaWithoutValue || cell.text.trim() === '') {
+      continue;
+    }
+    const value = cell.kind === 'number' ? Number(cell.text) : parseTypedNumber(cell.text);
+    if (value !== null && Number.isFinite(value) && value >= 0 && value * MINOR_PER_UNIT <= Number.MAX_SAFE_INTEGER) {
+      return Math.round(value * MINOR_PER_UNIT);
+    }
+    if (amountColumn !== undefined) {
+      return null;
+    }
+  }
+  return null;
+}
 
 /** The columns an item's text is read from; a quantity column is found apart, there may be several. */
 const TEXT_COLUMNS: readonly ContractImportColumn[] = ['number', 'label', 'unit'];
@@ -399,6 +475,8 @@ export function planWorkbookImport(
   withPrices: boolean,
   /** The worksite's chapters, number → label: one of the file under another label is said. */
   existingSections: ReadonlyMap<string, string> = new Map(),
+  /** The market sheet's VAT rate and amount, read under budget:read only: the totals are checked against them. */
+  market: { vatPermille: number | null; amountExclTax: number | null } | null = null,
 ): IContractImportPreview {
   if (options.sheet !== undefined && options.sheet >= sheets.length) {
     throw new ContractImportOptionException('sheetUnknown');
@@ -425,9 +503,33 @@ export function planWorkbookImport(
       ? [{ row: section.row, code: CONTRACT_IMPORT_WARNINGS.sectionLabelDiffers, params: { label: kept } }]
       : [];
   });
-  const warnings = [...renamed, ...(plan.warnings ?? [])].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
+  const { printed, totals: unrated, ...rest } = plan;
+  // The VAT from the market sheet's rate: none without it.
+  const totals = unrated === undefined || !withPrices ? undefined : contractTotals(plan.lines, market?.vatPermille ?? null);
+  const mismatches: IContractImportWarning[] = [];
+  if (withPrices && totals) {
+    for (const kind of ['exclTax', 'vat', 'inclTax'] as const) {
+      const shown = printed?.[kind];
+      if (shown && totals[kind] !== null && shown.value !== totals[kind]) {
+        mismatches.push({ row: shown.row, code: CONTRACT_IMPORT_WARNINGS.totalMismatch, params: { total: kind, printed: shown.value, computed: totals[kind]! } });
+      }
+    }
+    // The amount typed on the market sheet: the whole file against it.
+    const typed = market?.amountExclTax ?? null;
+    if (typed !== null && totals.exclTax !== null && typed !== totals.exclTax) {
+      mismatches.push({ row: null, code: CONTRACT_IMPORT_WARNINGS.totalMismatch, params: { total: 'exclTax', printed: typed, computed: totals.exclTax, source: 'sheet' } });
+    }
+  }
+  const printedTotals = withPrices
+    ? printed && Object.keys(printed).length > 0
+      ? { exclTax: printed.exclTax?.value ?? null, vat: printed.vat?.value ?? null, inclTax: printed.inclTax?.value ?? null }
+      : null
+    : undefined;
+  const warnings = [...mismatches, ...renamed, ...(plan.warnings ?? [])].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
   return {
-    ...plan,
+    ...rest,
+    ...(printedTotals === undefined ? {} : { printedTotals }),
+    ...(totals === undefined ? {} : { totals }),
     warnings: warnings.slice(0, CONTRACT_IMPORT_LIMITS.warnings),
     ...(warnings.length > CONTRACT_IMPORT_LIMITS.warnings ? { warningsTruncated: warnings.length - CONTRACT_IMPORT_LIMITS.warnings } : {}),
     sheets: sheets.map(({ index, name }) => ({ index, name, itemRows: counted[index] ?? null })),
