@@ -1,4 +1,4 @@
-import { ApiError, Permission, siteToday, type IMyWorksite } from '@chantia/shared';
+import { ApiError, daysUntil, Permission, siteToday, type IMyWorksite } from '@chantia/shared';
 import { router } from 'expo-router';
 import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
@@ -15,7 +15,6 @@ import { toneFor } from '@/shared/lib/format';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Badge, Button, Card, Cover, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
-import { daysUntil } from '../model/deadline';
 import { HEALTH_TONE } from '../model/worksites';
 import { Figures } from './figures';
 import { useDeadline, useWorksite, useWorksiteCosts } from '../queries';
