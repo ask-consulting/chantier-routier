@@ -92,7 +92,7 @@ afterEach(() => {
 describe('a worksite’s cost dashboard', () => {
   it('asks nothing of money of one without budget:read, and shows no amount — the overconsumption in quantity, a catalog material by its name', async () => {
     const view = renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
-    expect(await screen.findByText(/Grave 0\/20 : 42 t reçues pour 35 t prévues/)).toBeTruthy();
+    expect(await screen.findByText(/Grave 0\/20 : reçu 42 t, prévu 35 t/)).toBeTruthy();
     expect(screen.getByText('Prévision fragile (moins de 10 % d’avancement)')).toBeTruthy();
     expect(api.history.get.map((request) => request.url)).toEqual([FIGURES_URL]);
     expect(view.container.textContent).not.toMatch(/DT|TND/);

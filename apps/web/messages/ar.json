@@ -864,7 +864,17 @@
     },
     "material": "المادّة",
     "pickCategory": "اختار عايلة",
-    "pickMaterial": "اختار مادّة"
+    "pickMaterial": "اختار مادّة",
+    "unitsCounted": {
+      "t": "طن",
+      "m3": "م³",
+      "m2": "م²",
+      "m": "م",
+      "kg": "كغ",
+      "l": "ل",
+      "bag": "{count, plural, one {كيس} two {كياس} few {كياس} other {كيس}}",
+      "piece": "{count, plural, one {وحدة} two {وحدات} few {وحدات} other {وحدة}}"
+    }
   },
   "purchases": {
     "create": "كوموند جديدة",
@@ -2011,7 +2021,7 @@
     "forecastEnd": "بالريتم الحالي: {date}",
     "fragile": "توقّع ضعيف (أقل من 10 % تقدّم)",
     "worksite": "الحضيرة",
-    "overconsumptionDetail": "{material}: {received} {unit} وصلت مقابل {needed} {unit} متوقّعة",
+    "overconsumptionDetail": "{material}: وصل {received} {receivedUnit}، متوقّع {needed} {neededUnit}",
     "total": "الكلفة لليوم",
     "noBudget": "ما فماش ميزانية",
     "ofBudget": "من {budget} ({share} %)",

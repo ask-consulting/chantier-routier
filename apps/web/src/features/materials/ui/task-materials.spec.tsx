@@ -134,7 +134,7 @@ describe('TaskMaterials', () => {
   it('shows what each task needs, in its unit, and what the phase costs', async () => {
     renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
 
-    expect(await screen.findByText(/Ciment · 120 sac · 2\s220/)).toBeTruthy();
+    expect(await screen.findByText(/Ciment · 120 sacs · 2\s220/)).toBeTruthy();
     expect(screen.getByText('Sable de oued · 2,5 t')).toBeTruthy();
     expect(screen.getByText('Matières prévues sur la phase :')).toBeTruthy();
   });
@@ -147,7 +147,7 @@ describe('TaskMaterials', () => {
     );
     renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
 
-    expect(await screen.findByText('Ciment · 120 sac')).toBeTruthy();
+    expect(await screen.findByText('Ciment · 120 sacs')).toBeTruthy();
     expect(screen.queryByText('Matières prévues sur la phase :')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Prévoir/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Retirer/ })).toBeNull();
@@ -161,7 +161,7 @@ describe('TaskMaterials', () => {
     );
     renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
 
-    expect(await screen.findByText('Ciment · 120 sac')).toBeTruthy();
+    expect(await screen.findByText('Ciment · 120 sacs')).toBeTruthy();
     expect(screen.queryByText('Matières prévues sur la phase :')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Prévoir/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Retirer/ })).toBeNull();

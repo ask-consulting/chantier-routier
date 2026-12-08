@@ -58,6 +58,27 @@ describe('« Consommé » on the worksite’s materials (docs/25)', () => {
     expect([...within(totals).getByText(/Sable/).textContent!].map((c) => c.codePointAt(0)).slice(0, 1)).toEqual([0x2068]);
   });
 
+  it('agrees a unit with its number, in the lines and the total: « 1 sac », « 6 sacs »', async () => {
+    const bag = (id: string, quantity: number): IMaterialConsumption => ({ ...LINES[0]!, id, clientId: id, materialId: 'm-cement', labels: { fr: 'Ciment', ar: 'إسمنت' }, unit: MaterialUnit.BAG, quantity });
+    api.onGet(/material-consumptions/).reply(200, [bag('b-1', 1), bag('b-2', 5)]);
+    renderWithProviders(<WorksiteConsumptions worksiteId="ws-1" tasks={TASKS} />);
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText(/^.1.sac.$/)).toBeTruthy();
+    expect(within(table).getByText(/^.5.sacs.$/)).toBeTruthy();
+    const totals = screen.getByRole('region', { name: 'Total sur la période' });
+    expect(within(totals).getByText(/^.Ciment. : .6.sacs.$/)).toBeTruthy();
+  });
+
+  it('shows no total when every line of the period is cancelled — no heading over nothing', async () => {
+    api.onGet(/material-consumptions/).reply(200, [{ ...LINES[1]!, replacedById: null }]);
+    renderWithProviders(<WorksiteConsumptions worksiteId="ws-1" tasks={TASKS} />);
+
+    await screen.findByRole('table');
+    expect(screen.queryByRole('region', { name: 'Total sur la période' })).toBeNull();
+    expect(screen.queryByText('Total sur la période')).toBeNull();
+  });
+
   it('says when a line was cancelled even with no name for who did it — never an empty name', async () => {
     api.onGet(/material-consumptions/).reply(200, [{ ...LINES[1]!, cancelledByLabel: null, replacedById: null }]);
     renderWithProviders(<WorksiteConsumptions worksiteId="ws-1" tasks={TASKS} />);

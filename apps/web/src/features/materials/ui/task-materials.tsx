@@ -244,7 +244,7 @@ function TaskRow({
             const name = needLabel(need, locale);
             const text = [
               name,
-              `${formatQuantity(need.quantity, locale)} ${tMaterials(`units.${need.unit}`)}`,
+              `${formatQuantity(need.quantity, locale)} ${tMaterials(`unitsCounted.${need.unit}`, { count: need.quantity })}`,
               ...(need.plannedCost == null ? [] : [formatAmount(need.plannedCost, locale)]),
             ].join(' · ');
             return (

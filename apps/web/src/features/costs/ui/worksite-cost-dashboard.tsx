@@ -77,7 +77,8 @@ function FiguresPanel({ worksiteId }: { worksiteId: string }) {
 
 function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWorksiteFigures }) {
   const t = useTranslations('costDashboard');
-  const units = useTranslations('materials.units');
+  // Each quantity with its unit agreed: « 6 sacs », « 1 sac ».
+  const units = useTranslations('materials.unitsCounted');
   const locale = useLocale();
   // The alert names what it is about; the plan is only a fallback.
   const where = alert.label ?? figures.plan?.tasks.find((one) => one.taskId === alert.taskId)?.label ?? (alert.taskId === null ? t('worksite') : t('aTask'));
@@ -88,7 +89,7 @@ function FigureAlertLine({ alert, figures }: { alert: IFigureAlert; figures: IWo
       <span>
         <Badge tone="signal">{t('alerts.overconsumption')}</Badge>{' '}
         {material && material.comparable && material.needed !== null
-          ? t('overconsumptionDetail', { material: materialName(material, locale), received: material.received, needed: material.needed, unit: units(material.unit) })
+          ? t('overconsumptionDetail', { material: materialName(material, locale), received: material.received, needed: material.needed, receivedUnit: units(material.unit, { count: material.received }), neededUnit: units(material.neededUnit ?? material.unit, { count: material.needed }) })
           : material
             ? materialName(material, locale)
             : t('aMaterial')}
