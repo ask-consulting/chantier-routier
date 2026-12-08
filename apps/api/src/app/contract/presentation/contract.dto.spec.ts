@@ -94,4 +94,20 @@ describe('contract DTOs', () => {
     expect(strictErrorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { plannedQuantity: 3 }))).toEqual([]);
     expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { plannedQuantity: -1 }))).toEqual(['plannedQuantity']);
   });
+
+  it('refuses null for a field of a change — left out changes nothing, sent is checked', () => {
+    expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { plannedQuantity: null }))).toEqual(['plannedQuantity']);
+    expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { unit: null }))).toEqual(['unit']);
+    expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, {}))).toEqual([]);
+    for (const field of ['number', 'label', 'unit', 'unitPrice', 'contractQuantity']) {
+      expect(errorsOn(plainToInstance(UpdateContractItemDto, { [field]: null }))).toEqual([field]);
+    }
+  });
+
+  it('takes no blank unit for a task’s own quantity', () => {
+    for (const unit of ['', '   ']) {
+      expect(errorsOn(plainToInstance(TaskOwnMeasureDto, { unit, plannedQuantity: 1 }))).toEqual(['unit']);
+      expect(errorsOn(plainToInstance(UpdateTaskOwnMeasureDto, { unit }))).toEqual(['unit']);
+    }
+  });
 });
