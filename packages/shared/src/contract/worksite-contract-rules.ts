@@ -3,8 +3,12 @@ import { WORKSITE_CONTRACT_LIMITS as LIMITS, type IPutWorksiteContract, type IWo
 /** A whole number within bounds: what a sheet stores, and all the calculation below takes. */
 const within = (value: number | null, min: number, max: number): value is number => value !== null && Number.isSafeInteger(value) && value >= min && value <= max;
 
-/** A part of an amount, in millimes: `amount × numerator / denominator`, rounded half up — in a bigint, never a float. */
-function share(amount: number, numerator: number, denominator: number): number {
+/**
+ * A part of an amount, in millimes: `amount × numerator / denominator`,
+ * rounded half up — in a bigint, never a float. The one rounding of every
+ * amount worked out from a rate: the market sheet's, a schedule's totals.
+ */
+export function shareOf(amount: number, numerator: number, denominator: number): number {
   const scaled = BigInt(amount) * BigInt(numerator);
   const whole = BigInt(denominator);
   return Number((2n * scaled + whole) / (2n * whole));
@@ -29,7 +33,7 @@ export function worksiteContractAmountsOf(
   rates: Rates,
 ): Pick<IWorksiteContractAmounts, 'amountExclTax' | 'vat' | 'amountInclTax' | 'performanceBond' | 'retention' | 'penaltyPerDay' | 'penaltyCap'> {
   const amount = within(amountExclTax, LIMITS.amountExclTaxMin, LIMITS.amountExclTax) ? amountExclTax : null;
-  const of = (permille: number | null) => (amount !== null && within(permille, LIMITS.permilleMin, LIMITS.permille) ? share(amount, permille, 1000) : null);
+  const of = (permille: number | null) => (amount !== null && within(permille, LIMITS.permilleMin, LIMITS.permille) ? shareOf(amount, permille, 1000) : null);
   const vat = of(rates.vatPermille);
   const divisor = rates.penaltyPerDayDivisor;
   return {
@@ -38,7 +42,7 @@ export function worksiteContractAmountsOf(
     amountInclTax: amount === null || vat === null ? null : amount + vat,
     performanceBond: of(rates.performanceBondPermille),
     retention: of(rates.retentionPermille),
-    penaltyPerDay: amount !== null && within(divisor, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor) ? share(amount, 1, divisor) : null,
+    penaltyPerDay: amount !== null && within(divisor, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor) ? shareOf(amount, 1, divisor) : null,
     penaltyCap: of(rates.penaltyCapPermille),
   };
 }

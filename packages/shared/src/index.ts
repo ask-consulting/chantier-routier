@@ -113,6 +113,7 @@ export * from './contract/linear';
 export * from './contract/duration';
 export * from './contract/contract-import';
 export * from './contract/worksite-contract-rules';
+export * from './contract/contract-totals';
 // Measurement statements (attachements): what each period keeps, signed by the client's side
 export * from './measurement/measurement-rules';
 
