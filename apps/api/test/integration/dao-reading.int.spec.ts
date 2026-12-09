@@ -122,6 +122,25 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await queue.claim().then((next) => (next && ours.includes(next.id) ? next.id : null))).toBeNull();
   });
 
+  it('takes a draft again after its server stopped mid-reading, up to the last attempt, and only then fails it', async () => {
+    const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const restart = () => h.base.daoImport.update({ where: { id: a.id }, data: { leaseUntil: new Date(Date.now() - 1_000) } });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      // Claimed, then the server is gone before any answer: its lease runs out.
+      while (true) {
+        const next = await queue.claim();
+        if (!next || next.id === a.id) {
+          expect(next?.id).toBe(a.id);
+          break;
+        }
+        await h.base.daoImport.update({ where: { id: next.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+      }
+      await restart();
+      await queue.expire();
+      expect(await row(a.id)).toMatchObject({ attempts: attempt, status: attempt < 3 ? 'reading' : 'failed', failure: attempt < 3 ? null : DAO_IMPORT_FAILURES.providerError });
+    }
+  });
+
   it('fails a draft whose every attempt ended with no answer, and reads a failed one again from its first attempt', async () => {
     const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
     await h.base.daoImport.update({ where: { id: a.id }, data: { attempts: 3, leaseUntil: new Date(Date.now() - 1_000) } });
