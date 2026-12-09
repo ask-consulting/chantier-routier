@@ -28,7 +28,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void> } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -52,6 +52,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       if (options.createFails) {
         throw new Error('database unavailable');
       }
+      await options.createWaits;
       const record: DaoImportRecord = {
         ...draft,
         status: 'reading',
@@ -70,6 +71,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     },
     list: async () => created,
     find: async () => created[0] ?? null,
+    remove: async (id) => void created.splice(created.findIndex((record) => record.id === id), 1),
   };
   const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
@@ -246,7 +248,7 @@ describe('an upload past its time', () => {
   }
 
   it('is cut, takes back what it kept, and gives its place back', async () => {
-    const { handler, blobs, deleted } = setUp({ gate: new DaoUploadGate({ idleMs: 30, maxMs: 1_000 }) });
+    const { handler, blobs, deleted } = setUp({ gate: new DaoUploadGate({ idleMs: 30, minBytes: 1, maxMs: 1_000 }) });
     const body = endless();
     let stopped = false;
     await expect(handler.execute(new UploadDaoImportCommand(ADMIN, body.files, { stop: () => ((stopped = true), body.stop()), received: () => 0 }))).rejects.toThrow();
@@ -257,7 +259,7 @@ describe('an upload past its time', () => {
   });
 
   it('gives its place back even when cutting it ends nothing', async () => {
-    const { handler } = setUp({ gate: new DaoUploadGate({ idleMs: 30, maxMs: 1_000 }) });
+    const { handler } = setUp({ gate: new DaoUploadGate({ idleMs: 30, minBytes: 1, maxMs: 1_000 }) });
     async function* never(): AsyncGenerator<ArrivingFile> {
       await new Promise(() => undefined);
       yield { name: 'never.pdf', bytes: pdf() };
@@ -270,7 +272,7 @@ describe('an upload past its time', () => {
     let bytes = 0;
     const flowing = setInterval(() => (bytes += 1_000), 10);
     try {
-      const { handler } = setUp({ gate: new DaoUploadGate({ idleMs: 50, maxMs: 400 }) });
+      const { handler } = setUp({ gate: new DaoUploadGate({ idleMs: 50, minBytes: 1_000, maxMs: 400 }) });
       async function* slow(): AsyncGenerator<ArrivingFile> {
         await new Promise((resolve) => setTimeout(resolve, 150));
         yield { name: 'a.pdf', bytes: pdf() };
@@ -293,7 +295,7 @@ describe('an upload past its time', () => {
   it('keeps nothing a slow store finishes after the cut: its bytes go, and no draft is made', async () => {
     let finish!: () => void;
     const putWaits = new Promise<void>((resolve) => (finish = resolve));
-    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 30, maxMs: 1_000 }), putWaits });
+    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 30, minBytes: 1, maxMs: 1_000 }), putWaits });
     const under = handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }, { name: 'b.pdf', bytes: pdf() }])));
     await expect(under).rejects.toThrow();
     finish();
@@ -301,5 +303,52 @@ describe('an upload past its time', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(blobs.size).toBe(0);
     expect(created).toEqual([]);
+  });
+
+  it('cuts a body sent drop by drop — a byte a while, never enough in a stretch', async () => {
+    let bytes = 0;
+    const dripping = setInterval(() => (bytes += 1), 25);
+    try {
+      const { handler, blobs } = setUp({ gate: new DaoUploadGate({ idleMs: 60, minBytes: 64, maxMs: 5_000 }) });
+      const body = (() => {
+        let cut!: (error: Error) => void;
+        const cutting = new Promise<never>((_, reject) => (cut = reject));
+        async function* files(): AsyncGenerator<ArrivingFile> {
+          yield { name: 'a.pdf', bytes: pdf() };
+          await cutting;
+        }
+        return { files: files(), stop: () => cut(new Error('aborted')) };
+      })();
+      const started = Date.now();
+      await expect(handler.execute(new UploadDaoImportCommand(ADMIN, body.files, { stop: body.stop, received: () => bytes }))).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(1_000);
+      await vi.waitFor(() => expect(blobs.size).toBe(0));
+    } finally {
+      clearInterval(dripping);
+    }
+  });
+
+  it('never counts a slow store against the sender: its wait is the server’s', async () => {
+    let finish!: () => void;
+    const putWaits = new Promise<void>((resolve) => (finish = resolve));
+    setTimeout(() => finish(), 200);
+    const { handler } = setUp({ gate: new DaoUploadGate({ idleMs: 30, minBytes: 1, maxMs: 5_000 }), putWaits });
+    let stopped = false;
+    await expect(
+      handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }]), { stop: () => (stopped = true), received: () => 0 })),
+    ).resolves.toMatchObject({ status: 'reading' });
+    expect(stopped).toBe(false);
+  });
+
+  it('takes back a draft written after the cut: neither its row nor its bytes stay', async () => {
+    let finish!: () => void;
+    const createWaits = new Promise<void>((resolve) => (finish = resolve));
+    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 1_000, minBytes: 1, maxMs: 60 }), createWaits });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow();
+    finish();
+    await vi.waitFor(() => expect(blobs.size).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(created).toEqual([]);
+    expect(blobs.size).toBe(0);
   });
 });

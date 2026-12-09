@@ -83,7 +83,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         UploadDaoImportHandler,
         // A short wait without bytes, for the upload sent drop by drop.
-        { provide: DaoUploadGate, useValue: new DaoUploadGate({ idleMs: UPLOAD_MAX_MS, maxMs: 60_000 }) },
+        { provide: DaoUploadGate, useValue: new DaoUploadGate({ idleMs: UPLOAD_MAX_MS, minBytes: 1, maxMs: 60_000 }) },
         ListDaoImportsHandler,
         GetDaoImportHandler,
       ],
