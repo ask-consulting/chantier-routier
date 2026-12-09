@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { usePendingWrites } from '@/shared/offline/outbox';
@@ -9,6 +8,7 @@ import { usePendingRows } from '@/shared/offline/pending-rows';
 import { space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText } from '@/shared/ui/kit';
+import { useShownOnTop } from '@/shared/ui/top-banners';
 
 /** How long the network must stay down, or back, before the banner says so: a flicker is not news. */
 export const SETTLE_MS = 2000;
@@ -32,12 +32,12 @@ function useSettledOnline(): boolean {
  * many writes wait on the phone; online, the writes to take up again. Nothing
  * when there is nothing to say. Below the status bar, never over a screen's
  * header: the screens move down, nothing of theirs is hidden. Reads only what
- * the queues already publish: nothing kept, nothing asked.
+ * the queues already publish: nothing kept, nothing asked. The status bar's
+ * margin is `TopBanners`', taken once for all the banners above.
  */
 export function OfflineBanner() {
   const { t } = useI18n();
   const colors = useColors();
-  const { top } = useSafeAreaInsets();
   const online = useSettledOnline();
   const waiting = usePendingWrites();
   const toRedo = usePendingRows().filter((row) => row.state.kind === 'refused' || row.state.kind === 'photoLost').length;
@@ -55,13 +55,14 @@ export function OfflineBanner() {
     online ? null : waiting > 0 ? t('offlineBanner.offlineWaiting', { count: waiting }) : t('offlineBanner.offline'),
     toRedo > 0 ? t('offlineBanner.toRedo', { count: toRedo }) : null,
   ].filter((part): part is string => part !== null);
+  useShownOnTop(parts.length > 0);
   if (parts.length === 0) {
     return null;
   }
   const opens = waiting + toRedo > 0;
   const line = parts.join(' · ');
   return (
-    <View testID="offline-banner" style={{ paddingTop: top, backgroundColor: colors.signalSubtle, borderBottomColor: colors.signal, borderBottomWidth: 1 }}>
+    <View testID="offline-banner" style={{ backgroundColor: colors.signalSubtle, borderBottomColor: colors.signal, borderBottomWidth: 1 }}>
       <Pressable
         accessibilityRole={opens ? 'link' : 'text'}
         accessibilityLabel={opens ? `${line}, ${t('offlineBanner.see')}` : line}

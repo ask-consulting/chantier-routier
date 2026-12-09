@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resumeWrites, setPendingWrites, stopWrites } from '@/shared/offline/outbox';
 import { setPendingRows, type PendingRow } from '@/shared/offline/pending-rows';
@@ -103,15 +102,6 @@ describe('the banner above every screen (docs/23)', () => {
     expect(screen.getByText('1 envoi à reprendre')).toBeTruthy();
     await act(async () => stopWrites());
     expect(screen.queryByText(/à reprendre/)).toBeNull();
-  });
-
-  it('sits below the status bar, never over it', async () => {
-    jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 47, bottom: 34, left: 0, right: 0 });
-    await open();
-    await act(async () => goOffline());
-    await settle();
-    expect(screen.getByTestId('offline-banner').props.style).toMatchObject({ paddingTop: 47 });
-    jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 });
   });
 
   it('speaks tounsi, in its six forms', async () => {
