@@ -1,0 +1,8 @@
+-- A draft being sent (docs/29, PR 3d): its row is written before its first
+-- file is put, and each file's row before its bytes, so no object in the
+-- store is ever without a row naming it. A sending cut or crashed leaves
+-- the row, which the daily purge takes, its bytes first. Never shown, never
+-- read: the screen knows reading, ready and failed only.
+ALTER TABLE "public"."dao_imports" DROP CONSTRAINT "ck_dao_imports_status";
+ALTER TABLE "public"."dao_imports" ADD CONSTRAINT "ck_dao_imports_status"
+    CHECK ("status" IN ('uploading', 'reading', 'ready', 'failed'));

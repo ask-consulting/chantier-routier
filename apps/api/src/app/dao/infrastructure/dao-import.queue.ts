@@ -3,6 +3,9 @@ import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS } from '@chantia/shared';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import type { DaoImportQueue } from '../domain/dao-import.port';
 
+/** Past the longest a sending may last (15 min), with room: a draft still `uploading` was left. */
+const ABANDONED_AFTER_MS = 60 * 60_000;
+
 /** How long a reading holds its draft: past it, the server is taken as gone, and another takes it again. */
 const LEASE = '10 minutes';
 
@@ -39,5 +42,18 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
     return this.prisma.$executeRaw`
       UPDATE "public"."dao_imports" SET "status" = 'failed', "failure" = ${DAO_IMPORT_FAILURES.providerError}, "lease_until" = NULL
       WHERE "status" = 'reading' AND "attempts" >= ${DAO_IMPORT_LIMITS.attempts} AND "lease_until" < now()`;
+  }
+
+  async abandoned(): Promise<{ id: string; storageKeys: string[] }[]> {
+    const rows = await this.prisma.daoImport.findMany({
+      where: { status: 'uploading', createdAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },
+      select: { id: true, files: { select: { storageKey: true } } },
+      take: 500,
+    });
+    return rows.map(({ id, files }) => ({ id, storageKeys: files.map(({ storageKey }) => storageKey) }));
+  }
+
+  async drop(id: string): Promise<void> {
+    await this.prisma.daoImport.deleteMany({ where: { id, status: 'uploading' } });
   }
 }

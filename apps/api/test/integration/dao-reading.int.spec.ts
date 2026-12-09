@@ -5,6 +5,7 @@ import { ContractImportGate } from '../../src/app/contract/application/contract-
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
 import { DaoReadingService } from '../../src/app/dao/application/dao-reading.service';
+import { DaoUploadPurge } from '../../src/app/dao/application/dao-upload-purge.service';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import type { DaoReader, DaoReading } from '../../src/app/dao/domain/dao-reader.port';
 import { PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-import.queue';
@@ -62,7 +63,13 @@ describe('the drafts of a tender file, read in line', () => {
       const contentType = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       return { id: fileId, storageKey, kind, contentType, size: bytes.length, originalName: `f.${kind}`, pages: pages ?? null };
     });
-    await h.as(organizationId, () => drafts.create({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' }, records));
+    await h.as(organizationId, async () => {
+      await drafts.begin({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' });
+      for (const record of records) {
+        await drafts.addFile(id, record);
+      }
+      await drafts.open(id);
+    });
     await h.base.daoImport.update({ where: { id }, data: { createdAt: new Date('2000-01-01T00:00:00Z'), queuedAt: new Date('2000-01-01T00:00:00Z') } });
     ours.push(id);
     return { organizationId, accounts, id, files: records };
@@ -224,5 +231,34 @@ describe('the drafts of a tender file, read in line', () => {
     await h.as(a.organizationId, async () => slow.readOne(a.id, a.organizationId, await held(a.id)));
     expect(stopped?.aborted).toBe(true);
     expect(await row(a.id)).toMatchObject({ status: 'reading', failure: null });
+
+  it('purges a sending left half-way, bytes first, and never a draft in line, read or validated', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+    const id = randomUUID();
+    const fileId = randomUUID();
+    const storageKey = `${organizationId}/${id}/${fileId}`;
+    // A server gone between a put and the end of the sending.
+    await h.as(organizationId, async () => {
+      await drafts.begin({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' });
+      await drafts.addFile(id, { id: fileId, storageKey, kind: 'pdf', contentType: 'application/pdf', size: pdf.length, originalName: 'a.pdf', pages: null });
+    });
+    blobs.set(storageKey, pdf);
+    const kept = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    await h.base.daoImport.updateMany({ where: { id: { in: [id, kept.id] } }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
+
+    // Not shown, not read, while it is being sent.
+    expect(await h.as(organizationId, () => drafts.find(id, null))).toBeNull();
+    expect(await h.as(organizationId, () => drafts.list(null))).toEqual([]);
+
+    // A delete failing: the row stays, and the next run takes it.
+    const failing: BlobStore = { ...store, delete: async () => Promise.reject(new Error('store unavailable')) };
+    expect(await new DaoUploadPurge(queue, failing).run()).toBe(0);
+    expect(await h.base.daoImport.count({ where: { id } })).toBe(1);
+    await new DaoUploadPurge(queue, store).run();
+    expect(blobs.has(storageKey)).toBe(false);
+    expect(await h.base.daoImport.count({ where: { id } })).toBe(0);
+    expect(await h.base.daoImportFile.count({ where: { daoImportId: id } })).toBe(0);
+    expect(await h.base.daoImport.count({ where: { id: kept.id } })).toBe(1);
+    expect(blobs.has(kept.files[0]!.storageKey)).toBe(true);
   });
 });

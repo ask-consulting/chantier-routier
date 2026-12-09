@@ -26,9 +26,12 @@ describe('the drafts of a tender file, in Postgres', () => {
     const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.ADMIN }]);
     const id = randomUUID();
     const author = accounts[0]!.id;
-    const record = await h.as(organizationId, async () =>
-      drafts.create({ id, organizationId, createdById: author, createdByName: await drafts.authorName(author) }, [file(organizationId, id, 100), file(organizationId, id, 50)]),
-    );
+    const record = await h.as(organizationId, async () => {
+      await drafts.begin({ id, organizationId, createdById: author, createdByName: await drafts.authorName(author) });
+      await drafts.addFile(id, file(organizationId, id, 100));
+      await drafts.addFile(id, file(organizationId, id, 50));
+      return (await drafts.open(id))!;
+    });
     return { organizationId, id, author, other: accounts[1]!.id, record };
   }
 

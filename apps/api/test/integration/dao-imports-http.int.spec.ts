@@ -176,7 +176,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
     expect(sent.statusCode).toBe(400);
     expect((sent.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.noFile' })]);
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
     expect([...blobs.keys()].some((key) => key.startsWith(a.organizationId))).toBe(false);
   });
 
@@ -245,7 +246,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
     socket.destroy();
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
     await vi.waitFor(async () => expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201));
   });
 
@@ -256,7 +258,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
     await closed;
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
     expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201);
   }, 10_000);
 
