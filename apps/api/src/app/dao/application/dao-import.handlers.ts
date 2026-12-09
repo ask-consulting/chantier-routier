@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
@@ -119,6 +119,7 @@ function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
 @CommandHandler(UploadDaoImportCommand)
 export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCommand> {
   private readonly quotaBytes: number;
+  private readonly logger = new Logger(UploadDaoImportHandler.name);
 
   constructor(
     @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
@@ -186,7 +187,13 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       return toDraft(record, caller.grant);
     } catch (error) {
       if (made) {
-        await this.drafts.remove(id).catch(() => undefined);
+        try {
+          await this.drafts.remove(id);
+        } catch {
+          // Its row stays, and with it what it points to: a draft never stands without its files. The id alone.
+          this.logger.warn(`Draft ${id}: not taken back after the upload failed`);
+          throw error;
+        }
       }
       // No row, no bytes: an object nothing points to is a leak nobody would find.
       await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).catch(() => undefined)));

@@ -29,7 +29,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; removeFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -72,7 +72,12 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     },
     list: async () => created,
     find: async () => created[0] ?? null,
-    remove: async (id) => void created.splice(created.findIndex((record) => record.id === id), 1),
+    remove: async (id) => {
+      if (options.removeFails) {
+        throw new Error('database unavailable');
+      }
+      created.splice(created.findIndex((record) => record.id === id), 1);
+    },
     finish: async () => undefined,
     release: async () => undefined,
     readAgain: async (id) => {
@@ -353,6 +358,34 @@ describe('an upload past its time', () => {
     expect(stopped).toBe(false);
   });
 
+  it('counts the silence around the server’s work: a store busy at each look never keeps a silent body alive', async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = new DaoUploadGate({ idleMs: 300, minBytes: 1, maxMs: 10_000 });
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      let stopped = false;
+      const ending = gate
+        .alone(
+          'org',
+          async ({ cut, serverSide }) => {
+            await wait(50);
+            // The server at work at every look, the body silent in between.
+            while (!cut.aborted) {
+              await serverSide(() => wait(80));
+              await wait(20);
+            }
+          },
+          { stop: () => (stopped = true), received: () => 0 },
+        )
+        .catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(stopped).toBe(true);
+      expect(await ending).toBeInstanceOf(Error);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('takes back a draft written after the cut: neither its row nor its bytes stay', async () => {
     let finish!: () => void;
     const createWaits = new Promise<void>((resolve) => (finish = resolve));
@@ -363,6 +396,17 @@ describe('an upload past its time', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(created).toEqual([]);
     expect(blobs.size).toBe(0);
+  });
+
+  it('keeps a draft whole when it cannot be taken back: its files stay with its row', async () => {
+    let finish!: () => void;
+    const createWaits = new Promise<void>((resolve) => (finish = resolve));
+    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 1_000, minBytes: 1, maxMs: 60 }), createWaits, removeFails: true });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow();
+    finish();
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(created[0]!.files.map(({ storageKey }) => blobs.has(storageKey))).toEqual([true]);
   });
 });
 
