@@ -63,6 +63,13 @@ export const fr = {
     measured: 'Réalisé {figures}',
     waiting: { one: 'en attente', other: '{count} en attente' },
   },
+  offlineBanner: {
+    offline: 'Hors réseau',
+    back: 'Réseau revenu',
+    offlineWaiting: { one: 'Hors réseau · {count} envoi en attente', other: 'Hors réseau · {count} envois en attente' },
+    toRedo: { one: '{count} envoi à reprendre', other: '{count} envois à reprendre' },
+    see: 'Voir',
+  },
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
     someWorksite: 'Chantier',
