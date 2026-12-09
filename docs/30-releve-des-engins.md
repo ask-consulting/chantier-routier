@@ -1,6 +1,6 @@
 # 30 — Le relevé du jour des engins
 
-Note de conception, **sans code**. Brouillon du mobile, le 9 décembre 2026, à la demande du tech lead. **À relire par le back**, qui écrira le contrat et l'API. Les points marqués **proposé** attendent sa relecture, ceux marqués **question PO** attendent le PO.
+Note de conception, **sans code**. Brouillon du mobile, le 9 décembre 2026, à la demande du tech lead. **Relu par le back le 10 décembre 2026** : ses décisions sont intégrées. Il écrira le contrat shared et l'API, une fois la note fusionnée. Les points marqués **proposé** attendent sa relecture, ceux marqués **question PO** attendent le PO.
 
 ## 1. Le besoin
 
@@ -29,12 +29,18 @@ Aujourd'hui, on sait **quel engin est sur quel chantier et quels jours** (`IEqui
 |---|---|---|
 | `runningHours + breakdownHours ≤ 24` | 400 `hoursOverDay`, champ `runningHours` | Un jour n'a que 24 heures. |
 | `runningHours`, `breakdownHours` ≥ 0, au quart d'heure près au plus (`× 4` entier) **proposé** | 400 `form.errors.*` du DTO | Personne ne relève à la minute. |
-| L'horomètre **ne recule jamais** : `meterReading` ≥ le dernier relevé de cet engin **avant** ce jour, **sur tous les chantiers**, et ≤ le premier relevé **après** ce jour, s'il y en a un | 400 `meterBackwards`, `params: { previous, on }` ou `{ next, on }` | Un horomètre ne se remet pas à zéro. Un engin passe d'un chantier à l'autre, et son compteur le suit. |
-| L'horomètre n'avance pas de plus de 24 h depuis le relevé précédent, ramené au nombre de jours écoulés : `meterReading − previous ≤ 24 × jours` | 400 `meterJump`, `params: { previous, on }` | Une faute de frappe (45 120 au lieu de 4 512) se voit tout de suite. |
+| L'horomètre **ne recule jamais**, entre **ses deux voisins** : `previous ≤ meterReading ≤ next`, où `previous` est le dernier relevé non nul de cet engin **avant** ce jour et `next` le premier **après**, **sur tous les chantiers** | 400 `meterBackwards`, `params: { previous, on }` ou `{ next, on }` | Un horomètre ne se remet pas à zéro. Un engin passe d'un chantier à l'autre, et son compteur le suit. Un relevé saisi pour un jour passé tombe entre deux autres. |
+| L'horomètre ne saute pas plus de 24 h par jour écoulé, **des deux côtés** : `meterReading − previous ≤ 24 × jours` et `next − meterReading ≤ 24 × jours` | 400 `meterJump`, `params: { previous, on }` ou `{ next, on }` | Une faute de frappe (45 120 au lieu de 4 512) se voit tout de suite. |
 | `fuelLiters` entre 0 et 2 000 **proposé** | 400 `form.errors.*` | La plus grande cuve d'engin du parc. |
 | L'engin est **affecté à ce chantier ce jour-là** | 409 `notAssigned` | Le relevé suit l'affectation. Sans elle, il n'y a pas d'engin sur le chantier. |
 
-Le **changement d'horomètre** (compteur remplacé, remis à zéro) est le seul cas où un horomètre recule. **Proposé** : il ne se saisit pas sur le téléphone. Il se déclare sur la fiche de l'engin, côté web, sous `equipment:manage`, avec la nouvelle valeur de départ. Les bornes repartent de là.
+`meterReading` à null : aucune borne d'horomètre pour ce relevé.
+
+**Le `PATCH` revérifie toutes ces bornes** : corriger un horomètre peut casser le relevé du lendemain.
+
+**Une décision par engin à la fois** (back) : deux chantiers peuvent relever le même engin au même moment. L'API lit les voisins et écrit dans **une même transaction, verrouillée par engin** (`pg_advisory_xact_lock` sur l'id de l'engin), pour le `POST`, le `PATCH` et le `DELETE`. Sans ce verrou, deux relevés concurrents passent chacun la borne de l'autre.
+
+Le **changement d'horomètre** (compteur remplacé, remis à zéro) est le seul cas où un horomètre recule. **Décidé** (back) : il ne se saisit pas sur le téléphone. Il se déclare côté web, sous `equipment:manage`, comme un relevé de remise à zéro daté, qui sert de nouveau « précédent ». Ce sera une PR à part. D'ici là, un horomètre remplacé bloque la saisie de cet engin, et `meterBackwards` le dit.
 
 L'écart entre les heures de marche et la différence d'horomètre n'est **pas un refus** : on le signale plus tard, sur le web (§8). Sur le terrain, le chef écrit ce qu'il voit.
 
@@ -56,8 +62,11 @@ L'écart entre les heures de marche et la différence d'horomètre n'est **pas u
 |---|---|---|
 | `GET /worksites/:id/equipment-day?date=YYYY-MM-DD` | `equipment:log` ou `worksite:read` sur le chantier | Les engins affectés ce jour-là, chacun avec son relevé s'il existe et son **dernier horomètre connu avant ce jour** (pour les bornes hors réseau). Sans prix. |
 | `POST /equipment-logs` | `equipment:log` sur le chantier | Crée le relevé du jour. **Idempotente par `clientId`** : le même corps renvoyé donne 200 et le même relevé. |
-| `PATCH /equipment-logs/:id` | `equipment:log` sur le chantier | Corrige un relevé, **en ligne seulement**, avec `expectedUpdatedAt`. Un relevé changé entre-temps donne 409 `form.errors.stale`. |
-| `GET /worksites/:id/equipment-logs?from&to` | `worksite:read` | Les relevés d'une période, pour le web (§8). |
+| `PATCH /equipment-logs/:id` | `equipment:log` sur le chantier | Corrige les quatre valeurs et la note, **en ligne seulement**, avec `expectedUpdatedAt`. Ni l'engin, ni le jour, ni le chantier ne changent. Un relevé changé entre-temps donne 409 `form.errors.stale`. |
+| `DELETE /equipment-logs/:id` | `equipment:log` sur le chantier | Supprime un relevé, **en ligne seulement**, avec `expectedUpdatedAt`. Un relevé fait sous le mauvais jour se supprime, puis se refait. |
+| `GET /worksites/:id/equipment-logs?from&to` | `worksite:read` | Les relevés d'une période, pour le web (§8), sur 92 jours au plus (400 au-delà). |
+
+Un engin d'une autre entreprise, ou un chantier sans droit, donne 404, jamais 403.
 
 ```ts
 // packages/shared — proposé
@@ -65,7 +74,7 @@ export interface IEquipmentDayMachine {
   equipmentId: string;
   designation: string;
   fleetNumber: string | null;
-  /** Ce que l'horomètre disait au dernier relevé avant ce jour, tous chantiers confondus ; null sans relevé ni horomètre. */
+  /** Ce que l'horomètre disait au dernier relevé avant ce jour, tous chantiers confondus : la valeur et le jour seulement, ni le chantier ni qui l'a relevé. null sans relevé ni horomètre. */
   lastMeter: { reading: number; on: string } | null;
   log: IEquipmentLog | null;
 }
@@ -107,7 +116,13 @@ export const EQUIPMENT_LOG_ERRORS = {
 } as const;
 ```
 
-**Proposé**, pour l'idempotence : comme les consommations (docs/25 §4), « même corps » se juge sur une empreinte du corps envoyé. Une clé reprise pour un autre corps donne 409 `clientIdTaken`. Un deuxième relevé du même engin le même jour sous une autre clé donne 409 `alreadyLogged`, avec qui l'a fait. On ne fusionne pas deux relevés : le premier arrivé tient, et l'autre se corrige en ligne.
+**Décidé** (back), pour l'idempotence et l'unicité :
+
+- **`clientId` est unique par entreprise**, `@@unique([organizationId, clientId])`, et pas dans toute la base : la clé d'une autre entreprise ne répond jamais 409.
+- « Même corps » se juge sur l'empreinte du corps **reçu**, avant que le jour soit ramené à Tunis, comme pour les consommations (docs/25 §4). Une clé reprise pour un autre corps donne 409 `clientIdTaken`.
+- **`@@unique([equipmentId, date])` en base décide de `alreadyLogged`**, et non une lecture préalable. Deux relevés du même engin et du même jour sous deux clés, même simultanés : l'un passe, l'autre reçoit 409 `alreadyLogged`, avec qui l'a fait.
+- On ne fusionne pas deux relevés : le premier arrivé tient, et l'autre se corrige en ligne.
+- Codes de champ : `dayInFuture` et `dayTooOld` sur `date`, `hoursOverDay` sur `runningHours`.
 
 ## 6. Le téléphone
 
@@ -126,7 +141,7 @@ export const EQUIPMENT_LOG_ERRORS = {
 - **Ce que le téléphone garde** (lecture stricte par clés exactes) :
   - les engins du jour d'un chantier : `equipmentId`, `designation`, `fleetNumber`, `lastMeter`, et le relevé s'il existe (sans `byLabel`) ;
   - **jamais** de prix, de coût par jour, de mode d'acquisition ni de fournisseur.
-- **Correction** : en ligne seulement, sur un relevé déjà parti, avec `expectedUpdatedAt`.
+- **Correction et suppression** : en ligne seulement, sur un relevé déjà parti, avec `expectedUpdatedAt`. Pour un mauvais jour, on supprime puis on refait.
 - **Accessibilité, arabe et RTL** :
   - chaque valeur avec son unité forme un seul morceau de gauche à droite, isolé par LRI/PDI (« 7,5 h », « 120 L »), comme les quantités ;
   - la désignation est isolée ;
@@ -161,4 +176,4 @@ export const EQUIPMENT_LOG_ERRORS = {
 - **Question PO** : le relevé est-il fait par le chef de chantier seulement, ou aussi par le chauffeur de l'engin ? Si c'est le chauffeur, il lui faut un compte et `equipment:log` sur le chantier, sans le reste.
 - **Question PO** : un engin loué **avec chauffeur** et facturé à l'heure : son relevé est-il le même, ou faut-il distinguer les heures facturées ?
 - **Question PO** : le gasoil vient-il d'une cuve du chantier (à suivre plus tard comme une matière) ou d'une station ? Cette note ne suit que ce qui est délivré à l'engin.
-- **Pour le back** : le dernier horomètre « tous chantiers confondus » lit les relevés d'autres chantiers. Il faut seulement que la valeur soit renvoyée, sans le nom de l'autre chantier si le lecteur n'y a pas accès.
+- ~~Pour le back~~ **Réglé** : le dernier horomètre « tous chantiers confondus » est lu par le client de l'entreprise, hors de tout filtre par chantier, et seule la projection `{ reading, on }` en sort.
