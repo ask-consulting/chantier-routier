@@ -97,6 +97,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       }
     },
     finish: async () => true,
+    countPages: async () => undefined,
     release: async () => true,
     readAgain: async (id) => {
       const record = created.find((draft) => draft.id === id);

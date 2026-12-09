@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, DOCX_CONTENT_TYPE, UserRole, type IDaoProposal } from '@chantia/shared';
 import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
@@ -11,6 +11,8 @@ import type { DaoReader, DaoReading } from '../../src/app/dao/domain/dao-reader.
 import { PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-import.queue';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { UnavailableDaoReader } from '../../src/app/dao/infrastructure/unavailable-dao-reader';
+import { WorkerPdfTextReader } from '../../src/app/dao/infrastructure/worker-pdf-text-reader';
+import { PDFDocument } from 'pdf-lib';
 import type { BlobStore } from '../../src/app/files/domain/file.ports';
 import { harness } from './harness';
 
@@ -40,7 +42,7 @@ describe('the drafts of a tender file, read in line', () => {
     },
   };
   const service = (with_: DaoReader = reader) =>
-    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new ContractImportGate(), h.tenant);
+    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new WorkerPdfTextReader(), new ContractImportGate(), h.tenant);
   const ours: string[] = [];
 
   afterEach(async () => {
@@ -74,7 +76,13 @@ describe('the drafts of a tender file, read in line', () => {
     ours.push(id);
     return { organizationId, accounts, id, files: records };
   }
-  const pdf = Buffer.from('%PDF-1.7 made up');
+  /** A made-up PDF of one blank page: read by the real thread. */
+  let pdf: Buffer;
+  beforeAll(async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    pdf = Buffer.from(await doc.save());
+  });
   const row = (id: string) => h.base.daoImport.findUniqueOrThrow({ where: { id } });
   /** As `claim` leaves it: a lease of its own, what the reading's end must name. */
   const held = async (id: string) => {
@@ -113,13 +121,27 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await row(alone.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
   });
 
-  it('keeps a Word document without reading it while there is no AI: aiDisabled, as a PDF alone', async () => {
+  it('keeps a Word document without reading it as a PDF while there is no AI: aiDisabled, as a PDF alone', async () => {
     const word = await aDraft([{ kind: 'docx', bytes: Buffer.from('PK word made up') }]);
-    let given: string[] = [];
-    const seen: DaoReader = { read: async (files) => ((given = files.map(({ file }) => file.kind)), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    let given: { kind: string; text: unknown }[] = [];
+    const seen: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
     await h.as(word.organizationId, async () => service(seen).readOne(word.id, word.organizationId, await held(word.id)));
-    expect(given).toEqual(['docx']);
+    expect(given).toEqual([{ kind: 'docx', text: null }]);
     expect(await row(word.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
+  });
+
+  it('reads each PDF before the AI: one that is not fails the draft with its reason, one that is keeps its pages', async () => {
+    const bogus = await aDraft([{ kind: 'pdf', bytes: Buffer.from('<html>not a PDF</html>') }]);
+    await h.as(bogus.organizationId, async () => service(new UnavailableDaoReader()).readOne(bogus.id, bogus.organizationId, await held(bogus.id)));
+    expect(await row(bogus.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.unreadablePdf });
+
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    doc.addPage();
+    const two = await aDraft([{ kind: 'pdf', bytes: Buffer.from(await doc.save()) }]);
+    await h.as(two.organizationId, async () => service(new UnavailableDaoReader()).readOne(two.id, two.organizationId, await held(two.id)));
+    expect(await row(two.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
+    expect((await h.base.daoImportFile.findUniqueOrThrow({ where: { id: two.files[0]!.id } })).pages).toBe(2);
   });
 
   it('never keeps an answer as it came: one naming a page past the file fails as invalidAnswer', async () => {
@@ -263,7 +285,8 @@ describe('the drafts of a tender file, read in line', () => {
     let stopped: AbortSignal | undefined;
     const never: DaoReader = { read: (_files, stop) => ((stopped = stop), new Promise(() => undefined)) };
     const slow = service(never);
-    slow.maxMs = 50;
+    // Past the PDF's text, read in a thread first: the time runs out at the reader.
+    slow.maxMs = 3000;
     await h.as(a.organizationId, async () => slow.readOne(a.id, a.organizationId, await held(a.id)));
     expect(stopped?.aborted).toBe(true);
     expect(await row(a.id)).toMatchObject({ status: 'reading', failure: null });

@@ -7,6 +7,7 @@ import type { ImportSheet, SheetReader } from '../../contract/domain/sheet-reade
 import type { BlobStore } from '../../files/domain/file.ports';
 import type { DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
 import type { DaoReader } from '../domain/dao-reader.port';
+import type { PdfTextReader } from '../domain/pdf-text.port';
 import { DaoReadingService } from './dao-reading.service';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
@@ -29,7 +30,7 @@ const PRICES = schedule([
   ['1.1', 'Déblai', 'm3', 1200, 3.5],
 ]);
 
-function aDraft(kinds: ('pdf' | 'xlsx')[], status: DaoImportRecord['status'] = 'reading'): DaoImportRecord {
+function aDraft(kinds: ('pdf' | 'docx' | 'xlsx')[], status: DaoImportRecord['status'] = 'reading'): DaoImportRecord {
   return {
     id: 'd-1',
     createdById: 'u-1',
@@ -64,6 +65,7 @@ function setUp(
     kept?: boolean;
     claim?: DaoImportQueue['claim'];
     gate?: ContractImportGate;
+    pdfText?: PdfTextReader['read'];
   } = {},
 ) {
   const tenant = new TenantContext();
@@ -87,15 +89,30 @@ function setUp(
       released.push(lease);
       return true;
     },
+    countPages: async () => undefined,
   } as unknown as DaoImportPort;
   const blobs = { get: async () => (options.stored === false ? null : Buffer.from('%PDF')) } as unknown as BlobStore;
   const reader: DaoReader = options.reader ?? { read: async () => ({ failure: DAO_IMPORT_FAILURES.aiDisabled }) };
   const sheets: SheetReader = { read: options.sheets ?? (async () => PRICES) };
-  const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, options.gate ?? new ContractImportGate(), tenant);
+  const pdfText: PdfTextReader = { read: options.pdfText ?? (async () => ({ pages: ['page'] })) };
+  const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, pdfText, options.gate ?? new ContractImportGate(), tenant);
   return { service, queue, finished, released, tenant };
 }
 
 describe('reading the drafts in line (docs/29)', () => {
+  it('reads the text of each PDF before the reader, and never a Word document as a PDF', async () => {
+    const asked: number[] = [];
+    let given: { kind: string; text: unknown }[] = [];
+    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const { service } = setUp({ draft: aDraft(['pdf', 'docx']), reader, pdfText: async (bytes) => (asked.push(bytes.length), { pages: ['one', 'two'] }) });
+    await service.readOne('d-1', ORG, 'lease');
+    expect(asked).toHaveLength(1);
+    expect(given).toEqual([
+      { kind: 'pdf', text: ['one', 'two'] },
+      { kind: 'docx', text: null },
+    ]);
+  });
+
   it('reads a draft taken from the line in its own company’s context, under its lease', async () => {
     let askedIn: string | null = null;
     const { service, tenant, finished, queue } = setUp({
