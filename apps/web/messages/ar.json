@@ -740,6 +740,10 @@
         "labelInvalid": "الاسم هذا فيه حروف موش مقبولة.",
         "duplicateKey": "السطر هذا مكرّر."
       }
+    },
+    "contractEnd": {
+      "legend": "آخر نهار في الصفقة: {day}",
+      "endsLate": "توفى بعد آخر نهار في الصفقة"
     }
   },
   "myWorksites": {

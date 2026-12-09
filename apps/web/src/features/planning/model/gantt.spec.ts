@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlanNodeLevel, type IWorksiteTask } from '@chantia/shared';
-import { barPosition, initiallyCollapsed, monthTicks, todayPosition, visibleRows } from './gantt';
+import { barPosition, dayEndPosition, endsAfter, initiallyCollapsed, monthTicks, todayPosition, visibleRows, windowWith } from './gantt';
 
 const line = (id: string, level: PlanNodeLevel, children: IWorksiteTask[] = []): IWorksiteTask => ({
   id,
@@ -53,5 +53,30 @@ describe('the Gantt chart', () => {
       '2026-03-01',
     ]);
     expect(monthTicks({ start: '2026-01-16', end: '2026-03-02' })[0]?.left).toBe(0);
+  });
+});
+
+describe('the market’s last day on the chart', () => {
+  it('widens the chart to take it in, either side — and leaves it as it is without one', () => {
+    expect(windowWith(WINDOW, '2026-01-20')).toEqual({ start: '2026-01-01', end: '2026-01-20' });
+    expect(windowWith(WINDOW, '2025-12-25')).toEqual({ start: '2025-12-25', end: '2026-01-10' });
+    expect(windowWith(WINDOW, '2026-01-05')).toEqual(WINDOW);
+    expect(windowWith(WINDOW, null)).toBe(WINDOW);
+    expect(windowWith(null, '2026-01-05')).toBeNull();
+  });
+
+  it('a line ending on the last day is in time; the day after, late', () => {
+    expect(endsAfter({ plannedEnd: '2026-01-10' }, '2026-01-10')).toBe(false);
+    expect(endsAfter({ plannedEnd: '2026-01-11' }, '2026-01-10')).toBe(true);
+    expect(endsAfter({ plannedEnd: '2026-01-09' }, '2026-01-10')).toBe(false);
+    expect(endsAfter({ plannedEnd: null }, '2026-01-10')).toBe(false);
+    expect(endsAfter({ plannedEnd: '2026-01-11' }, null)).toBe(false);
+  });
+
+  it('is drawn at the end of its day: after a bar ending on it, never across', () => {
+    expect(dayEndPosition('2026-01-10', WINDOW)).toBe(100);
+    expect(dayEndPosition('2026-01-05', WINDOW)).toBe(50);
+    const bar = barPosition('2026-01-01', '2026-01-05', WINDOW);
+    expect(bar.left + bar.width).toBe(dayEndPosition('2026-01-05', WINDOW));
   });
 });

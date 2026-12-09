@@ -70,3 +70,27 @@ export function monthTicks(window: GanttWindow): { day: string; left: number }[]
   }
   return ticks;
 }
+
+/**
+ * The chart's days, widened to take a day in — the market's last: a planning
+ * ending before it, or after, still shows where it falls.
+ */
+export function windowWith(window: GanttWindow | null, day: string | null): GanttWindow | null {
+  if (!window || day === null) {
+    return window;
+  }
+  return { start: day < window.start ? day : window.start, end: day > window.end ? day : window.end };
+}
+
+/** A line whose planned end is past the market's last day. Ending on that day is in time. */
+export function endsAfter(task: Pick<IWorksiteTask, 'plannedEnd'>, contractualEnd: string | null): boolean {
+  return contractualEnd !== null && task.plannedEnd !== null && task.plannedEnd > contractualEnd;
+}
+
+/** Where a day ends on the chart, in percent of its width: the market's last day is drawn after it. */
+export function dayEndPosition(day: string, window: GanttWindow): number {
+  return (planDays(window.start, day) / planDays(window.start, window.end)) * 100;
+}
+
+/** A hatching over a bar: a line ending late is told apart by more than its colour. */
+export const LATE_HATCH = 'repeating-linear-gradient(135deg, transparent 0 4px, rgb(255 255 255 / 0.55) 4px 7px)';

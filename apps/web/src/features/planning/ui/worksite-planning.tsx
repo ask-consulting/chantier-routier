@@ -190,8 +190,11 @@ export function WorksitePlanning({
   worksiteId,
   completed = false,
   onCompleted,
+  contractualEnd = null,
 }: {
   worksiteId: string;
+  /** The market's last day, drawn on the chart — `null` when unknown or not to be seen. */
+  contractualEnd?: string | null;
   /** Its worksite is completed: the planning is only read. */
   completed?: boolean;
   /** Learnt from a refusal while editing: whoever passed `completed` reads it again. */
@@ -269,9 +272,9 @@ export function WorksitePlanning({
       {canChange && <p className="text-sm text-fg-muted">{t('proposedHint')}</p>}
       {/* Keyed by shape: a restarted planning opens collapsed again. */}
       {PLANNING_V2_READY ? (
-        <PlanningBoard key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+        <PlanningBoard key={tasks[0]?.id} tasks={tasks} contractualEnd={contractualEnd} onEdit={canChange ? setEditing : undefined} />
       ) : (
-        <GanttChart key={tasks[0]?.id} tasks={tasks} onEdit={canChange ? setEditing : undefined} />
+        <GanttChart key={tasks[0]?.id} tasks={tasks} contractualEnd={contractualEnd} onEdit={canChange ? setEditing : undefined} />
       )}
       {canChange && (
         <div className="flex flex-wrap gap-2">
