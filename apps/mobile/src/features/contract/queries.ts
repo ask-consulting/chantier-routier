@@ -1,14 +1,16 @@
-import type { IWorksiteContractAmounts } from '@chantia/shared';
+import type { ILinearView, IWorksiteContractAmounts } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/shared/api/http-client';
 import { fetchWorksiteContract } from '@/features/worksites/api';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { factsOf, type MarketFacts } from './model/facts';
+import { LINEAR_PAGE_SIZE } from './model/linear';
 import { keepFacts, readFacts } from './storage';
 
 export const contractKeys = {
   facts: (accountId: string, worksiteId: string) => ['contract', 'facts', accountId, worksiteId] as const,
   amounts: (accountId: string, worksiteId: string) => ['contract', 'amounts', accountId, worksiteId] as const,
+  linear: (accountId: string, worksiteId: string, page: number) => ['contract', 'linear', accountId, worksiteId, page] as const,
 };
 
 /** The market sheet's facts, cut down before anything is kept; offline, the copy kept. Asked only with `contract:read` on the worksite. */
@@ -44,5 +46,22 @@ export function useMarketAmounts(accountId: string, worksiteId: string, enabled:
     networkMode: 'online',
     gcTime: 60_000,
     enabled,
+  });
+}
+
+/**
+ * Along the road, where each layer was planned and where it is done (docs/02):
+ * metres, no price. Online only, a minute in memory, never on the phone — the
+ * figures move with every entry. `worksite:read` and `contract:read` on the
+ * worksite, the route's rights.
+ */
+export function useLinearView(accountId: string, worksiteId: string, page: number) {
+  return useQuery({
+    queryKey: contractKeys.linear(accountId, worksiteId, page),
+    queryFn: async () =>
+      (await apiClient.get<ILinearView>(`/worksites/${encodeURIComponent(worksiteId)}/linear-view`, { params: { page, limit: LINEAR_PAGE_SIZE } })).data,
+    // Offline, never asked: paused until the network is back.
+    networkMode: 'online',
+    gcTime: 60_000,
   });
 }
