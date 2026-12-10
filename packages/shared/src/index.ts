@@ -93,6 +93,7 @@ export * from './pay/rates';
 export * from './pay/payroll';
 export * from './interfaces/payroll.interface';
 export * from './interfaces/reimbursement.interface';
+export * from './interfaces/my-reimbursements.interface';
 
 // The public demonstration
 export * from './demo/demo';
