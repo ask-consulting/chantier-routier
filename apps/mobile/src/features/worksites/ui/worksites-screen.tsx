@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
   faceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: -30 },
   footer: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   search: {
-    height: 44,
+    minHeight: 44,
     borderRadius: radius.control,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md,

@@ -415,7 +415,7 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
 const styles = StyleSheet.create({
   amount: { minWidth: 80, flexShrink: 1, fontSize: 40, fontWeight: '800', textAlign: 'center' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tile: { width: '31.5%', height: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
+  tile: { width: '31.5%', minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: text.md, minHeight: 44 },
   receipt: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },

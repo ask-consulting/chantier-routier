@@ -5,13 +5,15 @@ import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.e
 import {
   CancelReimbursementCommand,
   CancelReimbursementHandler,
+  GetMyReimbursementsHandler,
+  GetMyReimbursementsQuery,
   GetReimbursementBalanceHandler,
   GetReimbursementBalanceQuery,
   GetReimbursementBalancesHandler,
   RecordReimbursementCommand,
   RecordReimbursementHandler,
 } from './application/reimbursement.handlers';
-import { balanceOf, isCalendarDay, OwnPocketExpense, sameAsked } from './domain/reimbursement';
+import { balanceOf, isCalendarDay, myExpenses, OwnPocketExpense, sameAsked } from './domain/reimbursement';
 import type { ReimbursementPort } from './domain/reimbursement.port';
 import { ReimbursementController } from './presentation/reimbursement.controller';
 
@@ -56,6 +58,8 @@ describe('the handlers', () => {
     reimbursements: vi.fn(async (userId?: string) => [paid(20), paid(99, { cancelledAt: '2026-11-21T00:00:00.000Z' })].filter((one) => !userId || one.userId === userId)),
     record: vi.fn(),
     cancel: vi.fn(),
+    mine: vi.fn(),
+    monthAdvances: vi.fn(),
   } satisfies ReimbursementPort;
   const accounts = { activeNames: vi.fn(async (ids: readonly string[]) => (ids.includes('sami') ? [{ id: 'sami', firstName: 'Sami', lastName: 'T.' }] : [])) };
   const workers = { linkedWorkers: vi.fn(async (): Promise<{ id: string; workerId: string }[]> => []) };
@@ -120,5 +124,63 @@ describe('the routes', () => {
     await controller.record({} as never, 'org', 'me', grant([Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE]), reply as never);
     expect(reply.status).toHaveBeenCalledWith(200);
     expect(() => controller.balances(grant([Permission.PAYROLL_READ], false))).toThrow(ForbiddenException);
+  });
+});
+
+describe('my own expenses, as I read them', () => {
+  const LIMITS = { expensesDays: 90, expensesMax: 3 };
+
+  it('lists every one not paid back — the one paid in part included — and those paid back of the last 90 days, oldest first', () => {
+    const mine = [expense('old', '2026-01-10', 10), expense('recent', '2026-11-01', 10), expense('part', '2026-11-05', 10), expense('owed', '2026-11-06', 10)];
+    // 25 paid back: the two oldest, and half of the third.
+    const listed = myExpenses(mine, 25, '2026-12-10', LIMITS);
+    expect(listed.expenses.map(({ id }) => id)).toEqual(['recent', 'part', 'owed']);
+    expect(listed.truncated).toBe(false);
+    // The 90th day back is in; the day before is not.
+    expect(myExpenses([expense('edge', '2026-09-11', 10)], 10, '2026-12-10', LIMITS).expenses).toHaveLength(1);
+    expect(myExpenses([expense('edge', '2026-09-10', 10)], 10, '2026-12-10', LIMITS).expenses).toHaveLength(0);
+  });
+
+  it('keeps the unpaid first when the list is cut, then the latest paid back — and says it was cut', () => {
+    const mine = [expense('p1', '2026-11-01', 1), expense('p2', '2026-11-02', 1), expense('u1', '2026-11-03', 5), expense('u2', '2026-11-04', 5)];
+    const listed = myExpenses(mine, 2, '2026-12-10', LIMITS);
+    expect(listed.expenses.map(({ id }) => id)).toEqual(['p2', 'u1', 'u2']);
+    expect(listed.truncated).toBe(true);
+  });
+
+  it('pays back one day’s expenses by id, as the balance does', () => {
+    const sameDay = [expense('b', '2026-11-04', 10), expense('a', '2026-11-04', 10)];
+    expect(myExpenses(sameDay, 10, '2026-12-10', { expensesDays: 0, expensesMax: 10 }).expenses.map(({ id }) => id)).toEqual(['b']);
+  });
+});
+
+describe('what the company owes me', () => {
+  const own = (over: Partial<Awaited<ReturnType<ReimbursementPort['mine']>>> = {}) => ({ expenses: [expense('a', '2026-11-04', 50)], reimbursedTotal: 20, latest: [paid(20), paid(99, { cancelledAt: '2026-11-21T00:00:00.000Z', cancelReason: 'erreur', cancelledByLabel: 'Chef' })], ...over });
+  const handler = (linked: { id: string; workerId: string }[], read = own()) => {
+    const port = { mine: vi.fn(async () => read), monthAdvances: vi.fn(async () => [{ date: '2026-12-02', amount: 30, worksiteName: 'RN7' }]) } as unknown as ReimbursementPort;
+    return { port, run: new GetMyReimbursementsHandler(port, { linkedWorkers: vi.fn(async () => linked) }) };
+  };
+
+  it('reads my own by my account, and never says who paid back nor why it was cancelled', async () => {
+    const { port, run } = handler([{ id: 'sami', workerId: 'w-1' }]);
+    const read = await run.execute(new GetMyReimbursementsQuery('sami'));
+    expect(port.mine).toHaveBeenCalledWith('sami', 50);
+    expect(read).toMatchObject({ ownPocketTotal: 50, reimbursedTotal: 20, owed: 30, since: '2026-11-04', expensesTruncated: false });
+    expect(read.expenses).toEqual([{ id: 'a', spentOn: '2026-11-04', label: null, amount: 50, worksiteName: 'RN7' }]);
+    expect(read.reimbursements).toEqual([
+      { id: 'r-20', amount: 20, paidOn: '2026-11-20', via: 'hand', cancelled: false },
+      { id: 'r-99', amount: 99, paidOn: '2026-11-20', via: 'hand', cancelled: true },
+    ]);
+    expect(JSON.stringify(read)).not.toMatch(/Chef|erreur|byLabel|userId/);
+    expect(read.advances).toEqual([{ date: '2026-12-02', amount: 30, worksiteName: 'RN7' }]);
+    expect(vi.mocked(port.monthAdvances).mock.calls[0]![0]).toBe('w-1');
+  });
+
+  it('answers zeros and no advances to an account linked to no worker, never a 404', async () => {
+    const { port, run } = handler([], own({ expenses: [], reimbursedTotal: 0, latest: [] }));
+    expect(await run.execute(new GetMyReimbursementsQuery('nadia'))).toEqual({
+      ownPocketTotal: 0, reimbursedTotal: 0, owed: 0, since: null, expenses: [], expensesTruncated: false, reimbursements: [], advances: null,
+    });
+    expect(port.monthAdvances).not.toHaveBeenCalled();
   });
 });

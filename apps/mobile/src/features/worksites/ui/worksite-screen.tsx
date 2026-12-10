@@ -104,6 +104,8 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             accessibilityRole="button"
             accessibilityLabel={t('worksites.detail.back')}
             onPress={() => router.back()}
+            // 40 drawn, 44 pressed.
+            hitSlop={2}
             style={[styles.back, { backgroundColor: colors.surfaceRaised, top: space.md + insets.top }]}
           >
             {/* An arrow that points back in either direction of reading. */}
@@ -334,6 +336,6 @@ const styles = StyleSheet.create({
   faceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: -42 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   tile: { width: '48.5%', borderRadius: radius.control, padding: space.md, gap: 2 },
-  tab: { height: 48, paddingHorizontal: space.lg, justifyContent: 'center', borderBottomWidth: 3 },
+  tab: { minHeight: 48, paddingHorizontal: space.lg, justifyContent: 'center', borderBottomWidth: 3 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
 });

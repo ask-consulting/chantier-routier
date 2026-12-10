@@ -243,9 +243,9 @@ describe('a worksite’s market sheet, its facts written, through HTTP', () => {
       data: (['label', 'durationDays', 'amountExclTax'] as const).map((field, index) => ({ worksiteId: c.first.id, organizationId: c.organizationId, field, fileId: file.id, page: index + 1 })),
     });
     const read = (await call(c.reader, 'GET', sheetOf(c.first.id))).json() as IWorksiteContract;
-    expect(read.sources).toEqual({ label: { fileId: file.id, page: 1 }, durationDays: { fileId: file.id, page: 2 } });
+    expect(read.sources).toEqual({ label: { fileId: file.id, page: 1, unit: 'page' }, durationDays: { fileId: file.id, page: 2, unit: 'page' } });
     const changed = await call(c.manager, 'PUT', sheetOf(c.first.id), { ...SHEET, expectedUpdatedAt: sheet.updatedAt, durationDays: 90 });
-    expect((changed.json() as IWorksiteContract).sources).toEqual({ label: { fileId: file.id, page: 1 } });
+    expect((changed.json() as IWorksiteContract).sources).toEqual({ label: { fileId: file.id, page: 1, unit: 'page' } });
     // The amount's source is not the facts' to drop.
     expect(await h.base.worksiteContractSource.count({ where: { worksiteId: c.first.id, field: 'amountExclTax' } })).toBe(1);
   });
@@ -369,9 +369,9 @@ describe('a worksite’s market sheet, its facts written, through HTTP', () => {
       await h.base.worksiteContractSource.createMany({
         data: (['amountExclTax', 'label'] as const).map((field, index) => ({ worksiteId: c.first.id, organizationId: c.organizationId, field, fileId: file.id, page: index + 3 })),
       });
-      expect(((await call(c.budget, 'GET', amountsOf(c.first.id))).json() as IWorksiteContractAmounts).source).toEqual({ fileId: file.id, page: 3 });
+      expect(((await call(c.budget, 'GET', amountsOf(c.first.id))).json() as IWorksiteContractAmounts).source).toEqual({ fileId: file.id, page: 3, unit: 'page' });
       const same = (await call(c.budget, 'PUT', amountsOf(c.first.id), { expectedUpdatedAt: updatedAt, amountExclTax: 5_000 })).json() as IWorksiteContractAmounts;
-      expect(same.source).toEqual({ fileId: file.id, page: 3 });
+      expect(same.source).toEqual({ fileId: file.id, page: 3, unit: 'page' });
       const changed = (await call(c.budget, 'PUT', amountsOf(c.first.id), { expectedUpdatedAt: same.updatedAt, amountExclTax: 6_000 })).json() as IWorksiteContractAmounts;
       expect(changed.source).toBeNull();
       // The facts' sources are not the amount's to drop.

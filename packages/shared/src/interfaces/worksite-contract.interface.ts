@@ -1,3 +1,4 @@
+import type { DaoSourceUnit } from './dao-import.interface';
 /**
  * A worksite's market sheet (docs/28, screen 1): the clauses of the contract
  * the worksite was won with — at most one per worksite, all nullable but its
@@ -77,6 +78,12 @@ export interface IWorksiteContract {
 export interface IWorksiteContractSource {
   fileId: string;
   page: number;
+  /**
+   * What `page` counts, by the file's type (`daoSourceUnit`): a PDF's page, or
+   * a Word document's part — never « page 12 » for a .docx. Never `none`: a
+   * value read in the Excel is kept without a source.
+   */
+  unit: Exclude<DaoSourceUnit, 'none'>;
 }
 
 /** The sheet's fields a source may name: its facts, then its amount. */
