@@ -57,10 +57,25 @@ export const PAYROLL_ERRORS = {
   monthClosed: 'payroll.errors.monthClosed',
   /** A month closed with lines still proposed: field `month`, `params: { workers: { workerId, workerName }[] }`, by name. */
   linesToValidate: 'payroll.errors.linesToValidate',
+  /** An amount kept that is not whole millimes from 0 to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
+  retainedAmountInvalid: 'payroll.errors.retainedAmountInvalid',
+  /** 403: the caller's account is the worker of the line — nobody validates their own pay. Field `workerId`. */
+  ownLine: 'payroll.errors.ownLine',
+  /** `hourlyRate` and `pay` sent together: field `pay`. */
+  payAndHourlyRate: 'payroll.errors.payAndHourlyRate',
+  /** `hourlyRate` sent for a worker paid by the month — it never makes them paid by the hour again: field `hourlyRate`. */
+  hourlyRateOnMonthly: 'payroll.errors.hourlyRateOnMonthly',
+  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, `params: { max }`. */
+  rateInvalid: 'payroll.errors.rateInvalid',
+  /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */
+  effectiveFromPast: 'payroll.errors.effectiveFromPast',
 } as const;
 
-/** The longest reason of an amount corrected, in characters (`plainTextLength`). */
+/** The longest reason of an amount corrected or a pay changed, in characters (`plainTextLength`). */
 export const PAYROLL_REASON_MAX = 500;
+
+/** The largest amount a line keeps or a rate is, in millimes: a million dinars. */
+export const PAYROLL_AMOUNT_MAX = 1_000_000_000;
 
 /**
  * A line of the month's pay is proposed, then validated (docs/21): the
@@ -86,14 +101,25 @@ export interface IPayrollLineValidation {
 
 /**
  * `POST /payroll/:month/lines/:workerId/validate` (`payroll:validate`), 200
- * `IPayrollLine`. `computedAmount` is the one the screen read: worked out
- * again under the month's lock, it may have changed — 409 `computedChanged`
- * with the new one, nothing written. A closed month: 409 `monthClosed`. A
- * worker of no line of the month: 404.
+ * `IPayrollLine`. Refused, in this order:
+ * - by `payrollValidationProblem`, the same on the screen: `retainedAmount`
+ *   not whole millimes from 0 to `PAYROLL_AMOUNT_MAX` (400
+ *   `retainedAmountInvalid`), a reason too long or missing (400);
+ * - the caller's account linked to the line's worker: 403 `ownLine`
+ *   (provisional decision of the tech lead, 2026-12-11);
+ * - a worker of no line of the month: 404; a closed month: 409 `monthClosed`;
+ * - `computedAmount` is the one the screen read: worked out again under the
+ *   month's lock, it may have changed — 409 `computedChanged` with the new
+ *   one, nothing written.
+ *
+ * At the closing, under the same lock, every line is worked out again: one
+ * whose amount changed comes back to `proposed`, and `linesToValidate` names
+ * those still proposed.
  */
 export interface IValidatePayrollLine {
   computedAmount: number;
   retainedAmount: number;
+  /** A `PlainText` for the API: no control character, no direction mark (400). */
   reason?: string;
 }
 
@@ -139,6 +165,8 @@ export interface IPayrollLine {
   validation?: IPayrollLineValidation | null;
   /** Absences recorded with no reason: held back from nothing, said, for the accountant to settle. */
   untypedAbsences?: number;
+  /** Days a « Present » took a whole day of absence off (`absenceAfter`): shown, for the accountant to check. */
+  absencesRemovedByPresence?: number;
 }
 
 /** The month's pay of the company. `payroll:read`; closing it, `payroll:manage`. */

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { COMPANY_PRIVILEGES } from '../access/permission-catalog';
-import { AbsencePart, AbsenceKind } from '../enums/plan.enums';
+import { AbsencePart, AbsenceKind, PayBasis } from '../enums/plan.enums';
 import { Permission } from '../enums/permission.enums';
-import { absenceProblem, ATTENDANCE_ABSENCE_ERRORS } from '../interfaces/attendance.interface';
-import { PAYROLL_ERRORS, PAYROLL_REASON_MAX } from '../interfaces/payroll.interface';
-import { payrollValidationProblem, retainedBase } from './payroll-validation';
+import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS } from '../interfaces/attendance.interface';
+import { PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, PAYROLL_REASON_MAX } from '../interfaces/payroll.interface';
+import { isPayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
 
 describe('a line of pay validated', () => {
   it('keeps the amount worked out with no reason, a corrected one only with its reason', () => {
@@ -18,6 +18,23 @@ describe('a line of pay validated', () => {
     const at = (length: number) => ({ computedAmount: 1, retainedAmount: 2, reason: 'a'.repeat(length) });
     expect(payrollValidationProblem(at(PAYROLL_REASON_MAX))).toBeNull();
     expect(payrollValidationProblem(at(PAYROLL_REASON_MAX + 1))).toEqual({ field: 'reason', code: PAYROLL_ERRORS.reasonTooLong, params: { max: 500 } });
+    // A brick is one character to the API, two UTF-16 units to .length.
+    const bricks = (length: number) => ({ computedAmount: 1, retainedAmount: 2, reason: '\u{1F9F1}'.repeat(length) });
+    expect(payrollValidationProblem(bricks(PAYROLL_REASON_MAX))).toBeNull();
+    expect(payrollValidationProblem(bricks(PAYROLL_REASON_MAX + 1))?.code).toBe(PAYROLL_ERRORS.reasonTooLong);
+  });
+
+  it('keeps whole millimes from 0 to the bound, nothing else — before any reason', () => {
+    const kept = (retainedAmount: number) => payrollValidationProblem({ computedAmount: 5, retainedAmount, reason: 'x' });
+    for (const amount of [0, PAYROLL_AMOUNT_MAX]) {
+      expect(kept(amount)).toBeNull();
+    }
+    for (const amount of [-1, 1.5, PAYROLL_AMOUNT_MAX + 1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(kept(amount)).toEqual({ field: 'retainedAmount', code: PAYROLL_ERRORS.retainedAmountInvalid, params: { max: PAYROLL_AMOUNT_MAX } });
+    }
+    expect(payrollValidationProblem({ computedAmount: 5, retainedAmount: -1 })?.code).toBe(PAYROLL_ERRORS.retainedAmountInvalid);
+    expect(isPayrollAmount(0, { aboveZero: true })).toBe(false);
+    expect(isPayrollAmount('5')).toBe(false);
   });
 
   it('starts the net from the amount kept once validated, from the one worked out otherwise — even after coming back to proposed', () => {
@@ -43,5 +60,70 @@ describe('an absence on the roll call', () => {
     expect(absenceProblem({ present: false, absence: full })).toBeNull();
     expect(absenceProblem({ present: true, absence: half })).toBeNull();
     expect(absenceProblem({ present: true, absence: null })).toBeNull();
+  });
+});
+
+describe('the pay on a worker\'s file', () => {
+  const today = '2026-12-11';
+  const month = { payBasis: PayBasis.MONTH };
+  const pay = (over: object = {}) => ({ payBasis: PayBasis.MONTH, rate: 1_200_000, ...over });
+
+  it('takes a pay from the start with no reason, a change only with its reason', () => {
+    expect(workerPayProblem({ pay: pay() }, null, today)).toBeNull();
+    expect(workerPayProblem({ pay: pay() }, month, today)).toEqual({ field: 'pay.reason', code: PAYROLL_ERRORS.reasonRequired });
+    expect(workerPayProblem({ pay: pay({ reason: 'augmentation' }) }, month, today)).toBeNull();
+    expect(workerPayProblem({ pay: pay({ reason: 'a'.repeat(PAYROLL_REASON_MAX + 1) }) }, null, today)?.code).toBe(PAYROLL_ERRORS.reasonTooLong);
+  });
+
+  it('never takes hourlyRate with pay, nor on a worker paid by the month', () => {
+    expect(workerPayProblem({ pay: pay(), hourlyRate: 5000 }, null, today)).toEqual({ field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate });
+    expect(workerPayProblem({ hourlyRate: 5000 }, month, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly });
+    expect(workerPayProblem({ hourlyRate: 5000 }, { payBasis: PayBasis.HOUR }, today)).toBeNull();
+    expect(workerPayProblem({ hourlyRate: 5000 }, null, today)).toBeNull();
+  });
+
+  it('takes a rate of whole millimes above 0, at most the bound', () => {
+    expect(workerPayProblem({ pay: pay({ rate: PAYROLL_AMOUNT_MAX }) }, null, today)).toBeNull();
+    for (const rate of [0, -1, 1.5, PAYROLL_AMOUNT_MAX + 1]) {
+      expect(workerPayProblem({ pay: pay({ rate }) }, null, today)).toEqual({ field: 'pay.rate', code: PAYROLL_ERRORS.rateInvalid, params: { max: PAYROLL_AMOUNT_MAX } });
+    }
+  });
+
+  it('starts a pay on the site\'s today or later, never before', () => {
+    expect(workerPayProblem({ pay: pay({ effectiveFrom: today }) }, null, today)).toBeNull();
+    expect(workerPayProblem({ pay: pay({ effectiveFrom: '2026-12-10' }) }, null, today)).toEqual({ field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.effectiveFromPast });
+  });
+});
+
+describe('the absence a PUT of the roll call leaves', () => {
+  const full = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+  const half = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+
+  it('keeps it when left out, replaces it when sent, takes it off with null', () => {
+    expect(absenceAfter(full, { present: false })).toEqual({ absence: full, removed: false });
+    expect(absenceAfter(full, { present: false, absence: half })).toEqual({ absence: half, removed: false });
+    expect(absenceAfter(full, { present: false, absence: null })).toEqual({ absence: null, removed: false });
+  });
+
+  it('takes a whole day off under « Present » left without it — said — and keeps half a day', () => {
+    expect(absenceAfter(full, { present: true })).toEqual({ absence: null, removed: true });
+    expect(absenceAfter(half, { present: true })).toEqual({ absence: half, removed: false });
+    expect(absenceAfter(null, { present: true })).toEqual({ absence: null, removed: false });
+    // Never present with a whole day absent, whatever was kept.
+    for (const kept of [full, half, null]) {
+      const after = absenceAfter(kept, { present: true });
+      expect(absenceProblem({ present: true, absence: after.absence })).toBeNull();
+    }
+  });
+
+  it('asks the version read to replace a leave by no reason or unjustified — nothing else', () => {
+    const unjustified = { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL };
+    const unpaid = { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.HALF };
+    expect(absenceOverwriteNeedsVersion(full, null)).toBe(true);
+    expect(absenceOverwriteNeedsVersion(unpaid, unjustified)).toBe(true);
+    expect(absenceOverwriteNeedsVersion(full, undefined)).toBe(false);
+    expect(absenceOverwriteNeedsVersion(full, unpaid)).toBe(false);
+    expect(absenceOverwriteNeedsVersion(unjustified, null)).toBe(false);
+    expect(absenceOverwriteNeedsVersion(null, unjustified)).toBe(false);
   });
 });

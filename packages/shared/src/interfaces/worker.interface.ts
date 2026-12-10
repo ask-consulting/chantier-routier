@@ -81,15 +81,18 @@ export interface IUpdateWorker {
 
 /**
  * The way and the amount of paying on a worker's file (docs/21), as a change
- * of rate: from a date, with its reason. A worker paid by the month may not
- * be paid otherwise on an attachment or an assignment: 400
+ * of rate: from a date, with its reason. Refused as `workerPayProblem` says,
+ * the same on the screen: with `hourlyRate` (400 `payAndHourlyRate`), a rate
+ * out of bounds, a date past, a change with no reason. A worker paid by the
+ * month may not be paid otherwise on an attachment or an assignment: 400
  * `payroll.errors.monthlyWorkerMode`, field `payMode`.
  */
 export interface IChangeWorkerPay {
   payBasis: PayBasis;
-  /** In millimes; by the month, the monthly salary. */
+  /** Whole millimes, above 0, at most `PAYROLL_AMOUNT_MAX`; by the month, the monthly salary. */
   rate: number;
-  /** `YYYY-MM-DD`, today or later; today by default. */
+  /** `YYYY-MM-DD`, the site's today (`siteToday`) or later; today by default. */
   effectiveFrom?: string;
+  /** Required for a change, not at the creation. A `PlainText`, at most `PAYROLL_REASON_MAX`. */
   reason?: string;
 }

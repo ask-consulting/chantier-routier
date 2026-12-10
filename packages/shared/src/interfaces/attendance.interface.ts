@@ -1,4 +1,4 @@
-import { AbsencePart, type AbsenceKind } from '../enums/plan.enums';
+import { AbsenceKind, AbsencePart } from '../enums/plan.enums';
 
 /**
  * The daily roll call of a worksite: who was there, how long, on which task.
@@ -35,6 +35,7 @@ export interface IAttendanceCorrection {
   /** The account's email when it corrected. */
   correctedBy: string;
   correctedAt: string;
+  /** Typed by whoever corrected — or `ATTENDANCE_AUTO_REASONS.presentOnAbsence`, a code the client words, when a « Present » took a whole day of absence off. */
   reason: string;
   before: IAttendanceState;
   after: IAttendanceState;
@@ -49,6 +50,8 @@ export interface IAttendanceEntry {
   hours: number | null;
   /** Why absent, once recorded — optional until the API sends it. */
   absence?: IDayAbsence | null;
+  /** The day's last change, ISO 8601, `null` before any: sent back as `expectedUpdatedAt`. Optional until the API sends it. */
+  updatedAt?: string | null;
   /**
    * The task the day is costed on — recorded, or deduced when there is only
    * one. `null` on a present worker: the worksite itself, a general cost.
@@ -84,16 +87,23 @@ export interface IDayAbsence {
 export interface IRecordAttendance {
   present: boolean;
   /**
-   * Left out: unchanged — never reset. A PUT without it, replayed from an old
-   * offline queue, keeps a leave set later at the office. `null` takes the
-   * reason off: an absence « to qualify », counted on the month's pay and
-   * never held back. A whole day while present: 400
-   * `attendance.errors.absenceWhilePresent`, field `absence`. The mobile sets
-   * it under « Absent » only (`present: false`); half a day while present is
-   * the web's, once the API takes it. A kind, never an amount: a queue may
-   * keep it, and the roll call's answer carries no amount.
+   * Left out: unchanged — never reset, so a PUT replayed from an old offline
+   * queue keeps a leave set later at the office. One exception, by the state
+   * that results (`absenceAfter`): `present: true` without it takes a whole
+   * day of absence off — traced as a correction (`ATTENDANCE_AUTO_REASONS`),
+   * shown to the accountant — and keeps half a day. `null` takes the reason
+   * off: an absence « to qualify », counted and never held back. A whole day
+   * sent with `present: true`: 400 `attendance.errors.absenceWhilePresent`,
+   * field `absence`. A paid or unpaid leave replaced by `null` or
+   * `unjustified` needs `expectedUpdatedAt` as read (`absenceOverwriteNeedsVersion`):
+   * else 409 `form.errors.stale`. On a validated day, setting or taking off an
+   * absence is a change: `reason` required. The mobile sets it under
+   * « Absent » only; half a day while present is the web's. A kind, never an
+   * amount: a queue may keep it, and the roll call's answer carries none.
    */
   absence?: IDayAbsence | null;
+  /** The `updatedAt` read: needed to replace a leave (see `absence`), else optional. */
+  expectedUpdatedAt?: string;
   /** Defaults to a full day when present, zero when absent. */
   hours?: number;
   /**
@@ -161,7 +171,34 @@ export const ATTENDANCE_ABSENCE_ERRORS = {
   whilePresent: 'attendance.errors.absenceWhilePresent',
 } as const;
 
-/** The day's absence as the API refuses it — null when it holds: a whole day only absent. */
+/** The reasons the API writes itself on a correction: codes, worded by the client. */
+export const ATTENDANCE_AUTO_REASONS = {
+  /** A « Present » took off a whole day of absence set before. */
+  presentOnAbsence: 'attendance.reasons.presentOnAbsence',
+} as const;
+
+/** The day's absence as sent, refused — null when it holds: a whole day sent only with `present: false`. */
 export function absenceProblem(day: { present: boolean; absence?: IDayAbsence | null }): (typeof ATTENDANCE_ABSENCE_ERRORS)[keyof typeof ATTENDANCE_ABSENCE_ERRORS] | null {
   return day.present && day.absence?.part === AbsencePart.FULL ? ATTENDANCE_ABSENCE_ERRORS.whilePresent : null;
+}
+
+/**
+ * The absence a PUT leaves (docs/21): the one sent; left out, the one kept —
+ * except a whole day under `present: true`, taken off (`removed`: traced and
+ * shown to the accountant). Never « present » with a whole day absent.
+ */
+export function absenceAfter(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): { absence: IDayAbsence | null; removed: boolean } {
+  if (sent.absence !== undefined) {
+    return { absence: sent.absence, removed: false };
+  }
+  if (sent.present && kept?.part === AbsencePart.FULL) {
+    return { absence: null, removed: true };
+  }
+  return { absence: kept, removed: false };
+}
+
+/** Whether a PUT replaces a paid or unpaid leave by no reason or `unjustified`: then only with `expectedUpdatedAt` as read. */
+export function absenceOverwriteNeedsVersion(kept: IDayAbsence | null, sent: IDayAbsence | null | undefined): boolean {
+  const leave = kept?.kind === AbsenceKind.PAID_LEAVE || kept?.kind === AbsenceKind.UNPAID_LEAVE;
+  return leave && (sent === null || sent?.kind === AbsenceKind.UNJUSTIFIED);
 }

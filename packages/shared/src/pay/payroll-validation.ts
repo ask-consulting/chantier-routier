@@ -1,21 +1,63 @@
-import { PAYROLL_ERRORS, PAYROLL_REASON_MAX, type IPayrollLine, type IValidatePayrollLine } from '../interfaces/payroll.interface';
+import { PayBasis } from '../enums/plan.enums';
+import { PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, PAYROLL_REASON_MAX, type IPayrollLine, type IValidatePayrollLine } from '../interfaces/payroll.interface';
+import type { IChangeWorkerPay } from '../interfaces/worker.interface';
 import { plainTextLength } from '../text/plain-text-length';
+
+export type PayrollProblem = { field: string; code: string; params?: { max: number } };
+
+/** An amount of pay: whole millimes, at most `PAYROLL_AMOUNT_MAX` — from 0, or above it. Never a float. */
+export function isPayrollAmount(amount: unknown, { aboveZero = false } = {}): amount is number {
+  return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= (aboveZero ? 1 : 0) && amount <= PAYROLL_AMOUNT_MAX;
+}
+
+function reasonProblem(reason: string, field: string, required: boolean): PayrollProblem | null {
+  if (reason !== '' && plainTextLength(reason) > PAYROLL_REASON_MAX) {
+    return { field, code: PAYROLL_ERRORS.reasonTooLong, params: { max: PAYROLL_REASON_MAX } };
+  }
+  return required && reason === '' ? { field, code: PAYROLL_ERRORS.reasonRequired } : null;
+}
 
 /**
  * Why a validation is refused before anything is read (docs/21), the same on
- * the screen and the API: an amount kept other than the one worked out with
- * no reason; a reason past `PAYROLL_REASON_MAX`. Null when it holds. Whether
- * the amount worked out is still that one is the API's, under the month's lock.
+ * the screen and the API: an amount kept out of bounds; an amount kept other
+ * than the one worked out with no reason; a reason past `PAYROLL_REASON_MAX`.
+ * Null when it holds. Whether the amount worked out is still that one is the
+ * API's, under the month's lock.
  */
-export function payrollValidationProblem(body: IValidatePayrollLine): { field: 'reason'; code: string; params?: { max: number } } | null {
-  const reason = body.reason?.trim() ?? '';
-  if (reason !== '' && plainTextLength(reason) > PAYROLL_REASON_MAX) {
-    return { field: 'reason', code: PAYROLL_ERRORS.reasonTooLong, params: { max: PAYROLL_REASON_MAX } };
+export function payrollValidationProblem(body: IValidatePayrollLine): PayrollProblem | null {
+  if (!isPayrollAmount(body.retainedAmount)) {
+    return { field: 'retainedAmount', code: PAYROLL_ERRORS.retainedAmountInvalid, params: { max: PAYROLL_AMOUNT_MAX } };
   }
-  if (body.retainedAmount !== body.computedAmount && reason === '') {
-    return { field: 'reason', code: PAYROLL_ERRORS.reasonRequired };
+  return reasonProblem(body.reason?.trim() ?? '', 'reason', body.retainedAmount !== body.computedAmount);
+}
+
+/**
+ * Why a worker's pay sent is refused (docs/21), the same on the screen and the
+ * API. `current` is the file's way of paying, `null` at the creation; `today`
+ * the site's (`siteToday`). `hourlyRate` never goes with `pay`, nor on a worker
+ * paid by the month; a change needs its reason, the creation does not.
+ */
+export function workerPayProblem(
+  body: { hourlyRate?: number | null; pay?: Partial<IChangeWorkerPay> },
+  current: { payBasis?: PayBasis | null } | null,
+  today: string,
+): PayrollProblem | null {
+  if (body.pay !== undefined && body.hourlyRate !== undefined) {
+    return { field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate };
   }
-  return null;
+  if (body.hourlyRate !== undefined && current?.payBasis === PayBasis.MONTH) {
+    return { field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly };
+  }
+  if (body.pay === undefined) {
+    return null;
+  }
+  if (!isPayrollAmount(body.pay.rate, { aboveZero: true })) {
+    return { field: 'pay.rate', code: PAYROLL_ERRORS.rateInvalid, params: { max: PAYROLL_AMOUNT_MAX } };
+  }
+  if (body.pay.effectiveFrom !== undefined && body.pay.effectiveFrom < today) {
+    return { field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.effectiveFromPast };
+  }
+  return reasonProblem(body.pay.reason?.trim() ?? '', 'pay.reason', current !== null);
 }
 
 /**
