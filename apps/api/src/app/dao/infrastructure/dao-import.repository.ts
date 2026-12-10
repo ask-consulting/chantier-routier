@@ -5,6 +5,7 @@ import { DAO_IMPORT_LIMITS, type DaoImportFailure, type DaoImportStatus, type ID
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { type TenantTransaction, writeContractItems } from '../../contract/infrastructure/contract.repository';
 import { writeContractAmount, writeContractFacts } from '../../contract/infrastructure/worksite-contract.repository';
+import { validationClash } from './validation-clash';
 import { type DaoValidationState, validationVerdict } from '../domain/dao-validation';
 import { DaoImportFileRecord, DaoImportPort, DaoValidationOutcome, DaoValidationWrite, DaoImportRecord, DaoProposalRefusal, DaoReadingOutcome } from '../domain/dao-import.port';
 
@@ -160,15 +161,10 @@ export class DaoImportRepository implements DaoImportPort {
     try {
       return await this.prisma.$transaction((tx) => this.made(tx, v), { timeout: VALIDATION_MS });
     } catch (error) {
-      // The two unique indexes the transaction may meet: a worksite's code, a validation's key.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const target = JSON.stringify(error.meta ?? {});
-        if (target.includes('validate_request_id') || target.includes('validateRequestId')) {
-          return { refused: 'requestIdTaken' };
-        }
-        if (target.includes('"code"')) {
-          return { refused: 'codeTaken' };
-        }
+      // The two unique indexes the transaction may meet, by name: a validation's key, a worksite's code.
+      const clash = validationClash(error);
+      if (clash) {
+        return { refused: clash };
       }
       throw error;
     }
@@ -214,7 +210,10 @@ export class DaoImportRepository implements DaoImportPort {
     }
     if (plan.amountExclTax !== null) {
       const { amountUpdatedAt } = await tx.worksiteContract.findUniqueOrThrow({ where: { worksiteId }, select: { amountUpdatedAt: true } });
-      await writeContractAmount(tx, organizationId, worksiteId, plan.amountExclTax, amountUpdatedAt.toISOString());
+      const amount = await writeContractAmount(tx, organizationId, worksiteId, plan.amountExclTax, amountUpdatedAt.toISOString());
+      if (amount.outcome !== 'written') {
+        throw new Error(`A new worksite's amount was not written: ${amount.outcome}`);
+      }
     }
     await tx.worksiteContractSource.createMany({
       data: plan.sources.map((source) => ({ worksiteId, organizationId, field: source.field, fileId: attached.get(source.draftFileId)!, page: source.page })),

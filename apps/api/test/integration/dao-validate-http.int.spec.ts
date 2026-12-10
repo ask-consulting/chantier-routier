@@ -6,7 +6,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEMO_ORGANIZATION_ID, DOCX_CONTENT_TYPE, fitPlainText, plainTextLength, Permission, UserRole } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { WorksiteContractRepository } from '../../src/app/contract/infrastructure/worksite-contract.repository';
@@ -26,6 +26,16 @@ import { IdentityPrismaService } from '../../src/identity/infrastructure/persist
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { reset } from '../../src/scripts/seed/demo-seeder';
 import { harness } from './harness';
+
+/** A sheet's amount written as if changed meanwhile, when a test asks: what the validation must never let through. */
+const amountGoesStale = vi.hoisted(() => ({ on: false }));
+vi.mock('../../src/app/contract/infrastructure/worksite-contract.repository', async (original) => {
+  const actual = await original<typeof import('../../src/app/contract/infrastructure/worksite-contract.repository')>();
+  return {
+    ...actual,
+    writeContractAmount: (...args: Parameters<typeof actual.writeContractAmount>) => (amountGoesStale.on ? Promise.resolve({ outcome: 'stale' as const }) : actual.writeContractAmount(...args)),
+  };
+});
 
 const SECRET = 'test-only-secret-for-the-dao-validate-spec-4b2d';
 const ISSUER = 'chantia-identity';
@@ -214,6 +224,23 @@ describe('a tender file validated into a worksite, through HTTP', () => {
     const made = await validate(a.admin, d.id, aBody({ worksiteName: name }));
     expect(made.statusCode).toBe(200);
     expect(await h.base.worksite.findUniqueOrThrow({ where: { id: (made.json() as { worksiteId: string }).worksiteId } })).toMatchObject({ name });
+  });
+
+  it('undoes everything when the amount is not written: no worksite, no file, no sheet, the draft as it was', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const files = await h.base.storedFile.count({ where: { organizationId: a.organizationId } });
+    const worksites = await h.base.worksite.count({ where: { organizationId: a.organizationId } });
+    amountGoesStale.on = true;
+    try {
+      expect((await validate(a.admin, d.id, aBody())).statusCode).toBe(500);
+    } finally {
+      amountGoesStale.on = false;
+    }
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId: null, validateRequestId: null });
+    expect(await h.base.worksite.count({ where: { organizationId: a.organizationId } })).toBe(worksites);
+    expect(await h.base.storedFile.count({ where: { organizationId: a.organizationId } })).toBe(files);
+    expect(await h.base.worksiteContract.count({ where: { organizationId: a.organizationId } })).toBe(0);
   });
 
   it('keeps a key to its company: another company uses the same, the same company never twice', async () => {
