@@ -371,14 +371,16 @@ describe('the road, layer by layer (linear view)', () => {
     ...over,
   });
   const VIEW: ILinearView = { worksiteId: 'rn7', extent: { startM: 0, endM: 4000 }, layers: [layer()], total: 1, page: 1, limit: 50 };
+  const slowly = (body: unknown) => async (): Promise<[number, unknown]> => { await new Promise((done) => setTimeout(done, 300)); return [200, body]; };
   const linearGets = () => api.history.get.filter((call) => `${BASE}${call.url}` === LINEAR_URL || call.url === LINEAR_URL);
 
   it('draws the planned stretch and what is done along the whole worksite, says them in words, and never keeps them', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    api.onGet(LINEAR_URL).reply(200, { ...VIEW, layers: [layer(), layer({ taskContractItemId: 'tci-2', planned: null, done: [], doneMetres: 40, doneWithinPlannedMetres: null, entriesWithoutPk: 2 })] });
+    api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer(), layer({ taskContractItemId: 'tci-2', planned: null, done: [], doneMetres: 40, doneWithinPlannedMetres: null, entriesWithoutPk: 2 })] }));
     await open(<ContractScreen worksiteId="rn7" />);
-    expect(await screen.findByText('Sur la route')).toBeTruthy();
-    expect(screen.getByText('Prévu \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 m faits sur \u20661000\u2069 m prévus')).toBeTruthy();
+    // The title is there at once, the road later (slowly): wait for the road itself, never for the title.
+    expect(await screen.findByText('Prévu \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 m faits sur \u20661000\u2069 m prévus')).toBeTruthy();
+    expect(screen.getByText('Sur la route')).toBeTruthy();
     expect(screen.getByLabelText('3.2 Grave bitume, Couche de base, tranche 1, Prévu PK 1+000 → 2+000 · 250 m faits sur 1000 m prévus')).toBeTruthy();
     // On the line from PK 0+000 to 4+000: planned from a quarter to half, done its first sixteenth.
     const line = screen.getByTestId('line-tci-1');
@@ -445,10 +447,10 @@ describe('the road, layer by layer (linear view)', () => {
 
   it('speaks tounsi, the count said from three on, the figures left to right', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    api.onGet(LINEAR_URL).reply(200, { ...VIEW, layers: [layer({ entriesWithoutPk: 3 })] });
+    api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer({ entriesWithoutPk: 3 })] }));
     await open(<ContractScreen worksiteId="rn7" />, READER, 'ar');
-    expect(await screen.findByText('على الطريق')).toBeTruthy();
-    expect(screen.getByText('مبرمج \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 م مكمولين من \u20661000\u2069 م مبرمجين · 3 تسجيلات بلا PK')).toBeTruthy();
+    expect(await screen.findByText('مبرمج \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 م مكمولين من \u20661000\u2069 م مبرمجين · 3 تسجيلات بلا PK')).toBeTruthy();
+    expect(screen.getByText('على الطريق')).toBeTruthy();
   });
 
   it('places a stretch on the line: clipped to the worksite, never thinner than a hair', () => {

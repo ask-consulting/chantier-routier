@@ -113,11 +113,11 @@ function Layer({ layer, extent }: { layer: ILinearLayer; extent: IPkStretch }) {
     // Read in one stretch: the item, its task, its words — the drawing itself is not read.
     <View accessible accessibilityLabel={`${layer.number} ${layer.label}, ${layer.taskLabel}, ${words.replace(/[\u2066-\u2069]/g, '')}`} style={{ gap: 4 }}>
       <AppText style={{ fontWeight: '600' }}>{`${layer.number} · \u2068${layer.label}\u2069`}</AppText>
-      <AppText variant="small">{layer.taskLabel}</AppText>
+      <AppText variant="small">{`\u2068${layer.taskLabel}\u2069`}</AppText>
       <View testID={`line-${layer.taskContractItemId}`} style={[styles.line, { backgroundColor: colors.surfaceMuted, direction: 'ltr' }]}>
         {layer.planned ? <View testID="planned" style={[styles.planned, { borderColor: colors.primary }, placed(layer.planned)]} /> : null}
         {layer.done.map((done) => (
-          <View key={done.startM} testID="done" style={[styles.done, { backgroundColor: colors.primary }, placed(done)]} />
+          <View key={`${done.startM}-${done.endM}`} testID="done" style={[styles.done, { backgroundColor: colors.primary }, placed(done)]} />
         ))}
       </View>
       <AppText variant="small">{words}</AppText>
