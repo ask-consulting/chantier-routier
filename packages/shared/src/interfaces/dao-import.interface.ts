@@ -32,11 +32,14 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
 export const DAO_IMPORT_STATUSES = ['reading', 'ready', 'failed'] as const;
 export type DaoImportStatus = (typeof DAO_IMPORT_STATUSES)[number];
 
-/** A file a draft takes: documents — PDF, Word — and one schedule of prices. */
-export type DaoImportFileKind = 'pdf' | 'docx' | 'xlsx';
+/** A file a draft takes: documents — PDF, Word (.docx, or 97-2003 .doc) — and one schedule of prices. */
+export type DaoImportFileKind = 'pdf' | 'docx' | 'doc' | 'xlsx';
 
 /** A Word document's type: an archive holding `word/document.xml`. */
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** A Word 97-2003 document's type: a Compound File holding a `WordDocument` stream. */
+export const DOC_CONTENT_TYPE = 'application/msword';
 
 const DOCUMENT_BYTES = 22 * 1024 * 1024;
 
@@ -103,6 +106,8 @@ export const DAO_IMPORT_FAILURES = {
   unreadablePdf: 'daoImport.failures.unreadablePdf',
   /** A Word document whose text cannot be read (with the extraction, PR 4). */
   unreadableDocx: 'daoImport.failures.unreadableDocx',
+  /** A Word 97-2003 document whose text cannot be read. */
+  unreadableDoc: 'daoImport.failures.unreadableDoc',
   encryptedPdf: 'daoImport.failures.encryptedPdf',
   unreadableXlsx: 'daoImport.failures.unreadableXlsx',
   costCap: 'daoImport.failures.costCap',
@@ -168,7 +173,7 @@ export type DaoSourceUnit = 'page' | 'part' | 'none';
 
 /** What a source's `page` counts in a file of this kind: one rule for the reading, the screen and the AI. */
 export function daoSourceUnit(kind: DaoImportFileKind): DaoSourceUnit {
-  return kind === 'pdf' ? 'page' : kind === 'docx' ? 'part' : 'none';
+  return kind === 'pdf' ? 'page' : kind === 'xlsx' ? 'none' : 'part';
 }
 
 /** A value read, and where — null when the reading did not say. */
