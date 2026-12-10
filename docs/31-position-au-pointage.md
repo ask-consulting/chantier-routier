@@ -35,6 +35,9 @@ Un téléphone peut annoncer une position fausse. L'indicateur est un repère po
 - **La permission** : « pendant l'utilisation » seulement (`requestForegroundPermissionsAsync` d'expo-location), **jamais en arrière-plan**. Elle est demandée la première fois que le chef valide un appel, et non à l'ouverture de l'app. Elle vient avec une phrase en tounsi qui dit pourquoi : « باش نثبتو اللي التسجيل صار في الحضيرة. ».
 - **La précision demandée** : `Accuracy.Balanced`, environ 100 m. Le relevé démarre à l'ouverture de l'écran d'appel et dure **10 s au plus**.
 - **Le pointage n'attend jamais le GPS.** Si la position n'est pas prête au moment de valider, la validation part avec `position: null`.
+- **La position ne bloque jamais la validation.**
+  - Avant l'envoi, le téléphone vérifie la forme de la position avec les bornes de shared (`lat`, `lng`, `accuracyM`, `at`). Si elle est invalide, il envoie `position: null`.
+  - Si l'API répond 400 sur le champ `position`, l'appli **réessaie une seule fois sans elle**. La validation passe alors « sans position ».
 - **En ligne seulement.** La validation passe déjà par `useOnlineWrite` : elle n'est **pas en file**. **Rien de la position n'est stocké sur le téléphone**, ni en file, ni en cache, ni dans les journaux.
 - **Si le chef refuse**, ou si le GPS est coupé :
   - la validation passe, « sans position » ;
@@ -56,20 +59,21 @@ Un téléphone peut annoncer une position fausse. L'indicateur est un repère po
 - Une validation **depuis le web** arrive sans position : elle donne `unknown`, raison « sans position ».
 
 ### 4.2 L'indicateur
-L'heure de référence est **celle du serveur, à la réception**. `radiusM` est le rayon du chantier, et `distance` est la distance entre la position reçue et le point du chantier.
+**L'indicateur dit où était le téléphone au moment de la validation, pas pendant la journée.** L'heure de référence est **celle du serveur, à la réception**. `radiusM` est le rayon du chantier, et `distance` est la distance entre la position reçue et le point du chantier.
 
 Les règles s'appliquent dans l'ordre, et la première qui convient donne l'indicateur :
 
 | # | Condition | Indicateur | Raison gardée |
 |---|---|---|---|
 | 1 | aucune position | `unknown` | `noPosition` |
-| 2 | le chantier n'a pas de point | `unknown` | `noSitePoint` |
-| 3 | `mocked` vaut `true` | `unknown` | `mocked` |
-| 4 | `at` a plus de 30 s d'avance sur l'heure du serveur, ou plus de 2 min de retard | `unknown` | `stale` |
-| 5 | `accuracyM > min(radiusM, 500)` | `unknown` | `imprecise` |
-| 6 | `distance ≤ radiusM` | `inside` | — |
-| 7 | `distance − accuracyM > radiusM` | `outside` | — |
-| 8 | sinon | `unknown` | `imprecise` |
+| 2 | la date de l'appel n'est pas le jour même à l'heure de Tunis, à la réception (un jour passé validé après coup) | `unknown` | `notToday` |
+| 3 | le chantier n'a pas de point | `unknown` | `noSitePoint` |
+| 4 | `mocked` vaut `true` | `unknown` | `mocked` |
+| 5 | `at` a plus de 30 s d'avance sur l'heure du serveur, ou plus de 2 min de retard | `unknown` | `stale` |
+| 6 | `accuracyM > min(radiusM, 500)` | `unknown` | `imprecise` |
+| 7 | `distance ≤ radiusM` | `inside` | — |
+| 8 | `distance − accuracyM > radiusM` | `outside` | — |
+| 9 | sinon | `unknown` | `imprecise` |
 
 La précision annoncée ne peut donc jamais faire passer une position éloignée pour une position « dedans ». Elle ne sert qu'à **ne pas conclure** quand le doute est permis.
 
@@ -79,13 +83,17 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 - une précision égale à `min(radiusM, 500)`, puis 1 m au-dessus ;
 - une grande distance avec une grande précision annoncée (790/499) donne `unknown`, jamais `inside` ;
 - `at` à +30 s et +31 s, à −2 min et à −2 min −1 s ;
+- l'appel de la veille validé aujourd'hui (`notToday`), et l'appel du jour validé à 23:59 puis à 00:00 à l'heure de Tunis ;
+- la distance à 10 × le rayon, puis 1 m au-delà (plafonnée, §4.3) ;
 - `mocked`, sans point de chantier, et sans position.
 
 ### 4.3 Ce qui est gardé
 - **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), sous RLS comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
 - **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m (`null` sans position ou sans point), la précision arrondie au mètre, et le rayon utilisé.
+- **La distance est plafonnée** : au-delà de 10 × le rayon utilisé, seul « au-delà de N m » est gardé (N = 10 × `radiusM`, avec un booléen `distanceCapped`), **jamais la valeur exacte**.
 - **La latitude et la longitude ne sont jamais gardées**, ni en base, ni dans les journaux, ni dans les erreurs. Elles servent au calcul, puis disparaissent.
 - **Revalidation** : la première position reçue pour ce chantier et ce jour est gardée. Une nouvelle validation ne la remplace pas.
+- **Une seule transaction** : l'indicateur de la première position s'écrit dans la même transaction que la validation. Une validation n'existe jamais sans sa ligne, et une ligne n'existe jamais sans sa validation.
 - **Le rayon** : `radiusM` est ajouté à la fiche chantier, 300 par défaut, et borné entre 50 et 5 000. Il se règle sur le web sous `worksite:manage`. **Le changer ne recalcule pas le passé**, puisque chaque ligne garde le rayon utilisé.
 
 ### 4.4 Qui voit quoi
@@ -98,9 +106,9 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 | `unknown`, `noPosition` | « sans position » |
 | `unknown`, `imprecise` | « position imprécise » |
 
-  `stale`, `mocked` et `noSitePoint` sont aussi dits sobrement. Aucune couleur d'alerte, aucun mot qui accuse.
+  `notToday`, `stale`, `mocked` et `noSitePoint` sont aussi dits sobrement (« validé un autre jour », etc.). Aucune couleur d'alerte, aucun mot qui accuse.
 - `IAttendanceDay` et **les exports de paie** ne portent que l'indicateur, **jamais de coordonnées**.
-- L'ouvrier ne voit rien, et les autres chefs non plus.
+- Il est vu par **tout lecteur du pointage de ce chantier (`timesheet:read`)**, et par personne d'autre. L'ouvrier, lui, ne voit rien.
 - **Il n'y a ni route d'audit ni droit d'audit au MVP.** Ils viendront avec une éventuelle carte d'audit, qui demanderait de garder la position, donc une nouvelle note.
 
 ### 4.5 Tests d'isolation
@@ -133,14 +141,16 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 
 1. **Shared** :
    - `IAttendancePosition` ;
-   - `POSITION_LIMITS` : 500 m, +30 s, −2 min, rayon par défaut de 300 m, bornes du rayon de 50 à 5 000 m, arrondi de la distance à 50 m ;
+   - `POSITION_LIMITS` : 500 m, +30 s, −2 min, rayon par défaut de 300 m, bornes du rayon de 50 à 5 000 m, arrondi de la distance à 50 m, plafond de la distance à 10 × le rayon ;
    - `positionVerdict(position, sitePoint, radiusM, receivedAt)`, avec les tests aux limites du §4.2.
 2. **Back** :
    - la migration : `radiusM` sur le chantier, et la table de l'indicateur par (organisation, chantier, date) sous RLS ;
-   - la validation, avec les bornes refaites, des erreurs sans valeur, la première position gardée et les tests d'isolation.
+   - la validation, avec les bornes refaites, des erreurs sans valeur, la distance plafonnée et les tests d'isolation ;
+   - **la première position gardée, écrite dans la même transaction que la validation** (§4.3).
 3. **Mobile** :
    - expo-location et la permission ;
    - le relevé à l'ouverture de l'écran, la position envoyée avec la validation en ligne, Paramètres › Pointage ;
+   - la forme vérifiée avant l'envoi (`position: null` si elle est invalide), et un seul nouvel essai sans position sur un 400 du champ `position` (§3) ;
    - tout cela derrière `ROLL_CALL_POSITION_READY`.
 4. **Web** :
    - le rayon sur la fiche chantier ;
