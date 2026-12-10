@@ -5,14 +5,17 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { StorageConfig } from '@config/storage.config';
 import { BlobStore, dispositionFor } from '../domain/file.ports';
+import { STORED_EXTENSIONS } from '../domain/storage-key';
 
-/** organization / worksite / file: three ids, nothing the sender chose. */
+/** organization / worksite / file: three ids, nothing the sender chose — the form before `org/…`, kept by files sent then. */
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+/** A worksite's file: `org/<organization>/worksites/<worksite>/<file>.<ext>`, the extension read from its bytes. */
+const WORKSITE_KEY = new RegExp(`^org/[0-9a-f-]{36}/worksites/[0-9a-f-]{36}/[0-9a-f-]{36}\\.(${Object.values(STORED_EXTENSIONS).join('|')})$`);
 /** A tender's file (docs/29): `org/<organization>/dao/<draft>/<file>.<ext>`, the extension read from its content. */
 const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|xlsx)$/;
 
 export function isStorageKey(key: string): boolean {
-  return KEY.test(key) || DAO_KEY.test(key);
+  return KEY.test(key) || WORKSITE_KEY.test(key) || DAO_KEY.test(key);
 }
 
 /** Supabase Storage, or any S3-compatible store. The bucket is private: a signed URL is the only way in. */

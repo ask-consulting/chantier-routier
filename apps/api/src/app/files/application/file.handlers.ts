@@ -26,6 +26,7 @@ import {
 } from '../domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_REPOSITORY, FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
 import { normalizeImage, UnreadableImageError } from '../domain/image-metadata';
+import { worksiteStorageKey } from '../domain/storage-key';
 
 /** A photo is kept as `normalizeImage` leaves it; a photo whose structure does not hold is refused. */
 function kept(bytes: Buffer, type: string): Buffer {
@@ -123,7 +124,7 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
     }
 
     const id = randomUUID();
-    const storageKey = `${caller.organizationId}/${worksiteId}/${id}`;
+    const storageKey = worksiteStorageKey(caller.organizationId, worksiteId, id, type);
     await this.blobs.put(storageKey, bytes, type);
     try {
       return toFile(
