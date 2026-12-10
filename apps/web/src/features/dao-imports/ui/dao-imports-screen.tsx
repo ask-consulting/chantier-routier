@@ -127,7 +127,10 @@ function DraftTable({ drafts, onOpen }: { drafts: readonly IDaoImportSummary[]; 
   );
 }
 
-/** Names from the files sent: text only, each isolated — an Arabic one never turns the list round. A file whose text was cut says so. */
+/**
+ * Names from the files sent: text only, each isolated — an Arabic one never turns the list round. A file whose text was cut says so.
+ * A name, never a link: a DAO's original files are not offered for download — its sheet, text and exports are.
+ */
 function FileNames({ files }: { files: readonly IDaoImportFile[] }) {
   const t = useTranslations('daoImports');
   return (
