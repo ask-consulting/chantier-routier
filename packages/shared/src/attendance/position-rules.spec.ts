@@ -75,7 +75,7 @@ describe('the verdict of a validation (§4.2), in order', () => {
   });
 
   it('a day other than today on Tunis’s clock: unknown — even inside', () => {
-    expect(positionVerdict(north(0), SITE, 300, RECEIVED, '2026-12-09')).toMatchObject({ verdict: 'unknown', reason: 'notToday', distanceM: 0 });
+    expect(positionVerdict(north(0), SITE, 300, RECEIVED, '2026-12-09')).toEqual({ verdict: 'unknown', reason: 'notToday', distanceM: null, distanceCapped: false, accuracyM: 20, radiusM: 300 });
   });
 
   it('today ends at midnight in Tunis, not in UTC', () => {
@@ -91,7 +91,7 @@ describe('the verdict of a validation (§4.2), in order', () => {
   });
 
   it('a position the system says simulated: unknown — even inside', () => {
-    expect(positionVerdict(north(0, { mocked: true }), SITE, 300, RECEIVED, TODAY)).toMatchObject({ verdict: 'unknown', reason: 'mocked' });
+    expect(positionVerdict(north(0, { mocked: true }), SITE, 300, RECEIVED, TODAY)).toMatchObject({ verdict: 'unknown', reason: 'mocked', distanceM: null });
     expect(positionVerdict(north(0, { mocked: false }), SITE, 300, RECEIVED, TODAY).verdict).toBe('inside');
   });
 
@@ -104,6 +104,8 @@ describe('the verdict of a validation (§4.2), in order', () => {
     const result = positionVerdict(north(0, { at: new Date(RECEIVED.getTime() + offset).toISOString() }), SITE, 300, RECEIVED, TODAY);
     expect(result.verdict).toBe(verdict);
     expect(result.reason).toBe(verdict === 'unknown' ? 'stale' : null);
+    // Kept only when the verdict rests on it.
+    expect(result.distanceM).toBe(verdict === 'unknown' ? null : 0);
   });
 
   it('works out the verdict on the exact distance — the value kept is rounded, never compared', () => {
@@ -139,6 +141,15 @@ describe('the verdict of a validation (§4.2), in order', () => {
     expect(beyond).toMatchObject({ verdict: 'outside', distanceCapped: true, distanceM: exact - 1 });
   });
 
+  it('never keeps a rounded distance past the cap, when the radius is off the 50 m step', () => {
+    const position = north(0.0502);
+    const exact = distanceOf(position);
+    const radius = (exact + 1) / 10;
+    // The precondition: rounded to 50 m, the exact distance would pass the cap.
+    expect(Math.round(exact / 50) * 50).toBeGreaterThan(exact + 1);
+    expect(positionVerdict(position, SITE, radius, RECEIVED, TODAY)).toMatchObject({ distanceM: exact + 1, distanceCapped: false });
+  });
+
   it('works out with the coordinates on 4 decimals, whatever the phone sent', () => {
     const sent: IAttendancePosition = { lat: 36.80004999, lng: 10.18004999, accuracyM: 10, at: RECEIVED.toISOString() };
     expect(roundedPosition(sent)).toMatchObject({ lat: 36.8, lng: 10.18 });
@@ -158,6 +169,45 @@ describe('the verdict of a validation (§4.2), in order', () => {
   it('works out a known distance: 0.001° of latitude is about 111 m', () => {
     expect(haversineM({ lat: 0, lng: 0 }, { lat: 0.001, lng: 0 })).toBeCloseTo(111.195, 2);
     expect(haversineM({ lat: 36.8, lng: 10.18 }, { lat: 36.8, lng: 10.18 })).toBe(0);
+  });
+
+  describe('refuses by default: unknown, never inside', () => {
+    it.each([
+      ['a latitude that is not a number', { lat: Number.NaN }],
+      ['a coordinate out of bounds', { lng: 200 }],
+      ['an infinite accuracy', { accuracyM: Infinity }],
+      ['a field more', { verdict: 'inside' }],
+      ['a time that is none', { at: 'hier' }],
+    ])('a position with %s is taken as none', (_case, more) => {
+      const bad = { ...north(0), ...more } as IAttendancePosition;
+      expect(positionVerdict(bad, SITE, 300, RECEIVED, TODAY)).toEqual({ verdict: 'unknown', reason: 'noPosition', distanceM: null, distanceCapped: false, accuracyM: null, radiusM: 300 });
+    });
+
+    it.each([
+      ['infinite', Infinity, 0],
+      ['not a number', Number.NaN, 0],
+      ['under 50 m', 49, 49],
+      ['over 5 000 m', 5001, 5001],
+    ])('a radius %s: no site point', (_case, radius, kept) => {
+      expect(positionVerdict(north(0.01), SITE, radius, RECEIVED, TODAY)).toEqual({ verdict: 'unknown', reason: 'noSitePoint', distanceM: null, distanceCapped: false, accuracyM: 20, radiusM: kept });
+    });
+
+    it('takes the radius’s bounds themselves', () => {
+      expect(positionVerdict(north(0), SITE, 50, RECEIVED, TODAY).verdict).toBe('inside');
+      expect(positionVerdict(north(0), SITE, 5000, RECEIVED, TODAY).verdict).toBe('inside');
+    });
+
+    it.each([
+      ['a latitude not a number', { latitude: Number.NaN, longitude: 10.18 }],
+      ['an infinite longitude', { latitude: 36.8, longitude: Infinity }],
+      ['a latitude out of bounds', { latitude: 91, longitude: 10.18 }],
+    ])('a site point with %s: no site point', (_case, point) => {
+      expect(positionVerdict(north(0), point, 300, RECEIVED, TODAY)).toMatchObject({ verdict: 'unknown', reason: 'noSitePoint', distanceM: null });
+    });
+
+    it('a reception time that cannot be read: stale, nothing worked out', () => {
+      expect(positionVerdict(north(0), SITE, 300, new Date('pas une date'), TODAY)).toMatchObject({ verdict: 'unknown', reason: 'stale', distanceM: null });
+    });
   });
 
   it('holds its bounds in one place', () => {

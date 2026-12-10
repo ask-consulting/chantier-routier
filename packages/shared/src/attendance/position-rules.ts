@@ -93,13 +93,22 @@ export function distanceVerdict(distanceM: number, accuracyM: number, radiusM: n
   return { verdict: 'unknown', reason: 'imprecise' };
 }
 
+const inRange = (value: number, low: number, high: number): boolean => Number.isFinite(value) && value >= low && value <= high;
+
 /**
  * The verdict of a validation's position (docs/31 §4.2), worked out by the
  * server alone, on its own clock at reception: the rules in order, the first
  * that holds wins. It says where the phone was when the roll call was
- * validated, not during the day. `position` is taken as already shaped
- * (`isPositionShape`); its coordinates are rounded here. Never a coordinate in
- * what it returns.
+ * validated, not during the day. Never a coordinate in what it returns.
+ *
+ * It holds on its own, refusing by default — `unknown`, never « inside »:
+ * - a position that fails `isPositionShape` is taken as none (`noPosition`);
+ * - a site point or a radius that is not one — not finite, or a radius out of
+ *   50 to 5 000 m — as no site point (`noSitePoint`);
+ * - a clock that cannot be read, `at` or the reception, as `stale`.
+ *
+ * The distance is kept only when the verdict rests on it: `null` for
+ * `notToday`, `noSitePoint`, `mocked` and `stale` (§4.3).
  */
 export function positionVerdict(
   position: IAttendancePosition | null,
@@ -108,36 +117,48 @@ export function positionVerdict(
   receivedAt: Date,
   rollCallDate: string,
 ): IPositionVerdict {
-  const { aheadMaxMs, behindMaxMs, distanceStepM, distanceCapFactor } = POSITION_LIMITS;
-  const unknown = (reason: PositionReason, terms: Pick<IPositionVerdict, 'distanceM' | 'distanceCapped' | 'accuracyM'>): IPositionVerdict => ({
+  const { aheadMaxMs, behindMaxMs, distanceStepM, distanceCapFactor, radiusMinM, radiusMaxM } = POSITION_LIMITS;
+  // The radius worked with, as kept: one that is not a number is kept as 0, never as Infinity.
+  const radiusKept = Number.isFinite(radiusM) ? radiusM : 0;
+  const unknown = (reason: PositionReason, accuracyM: number | null): IPositionVerdict => ({
     verdict: 'unknown',
     reason,
-    ...terms,
-    radiusM,
+    distanceM: null,
+    distanceCapped: false,
+    accuracyM,
+    radiusM: radiusKept,
   });
-  if (position === null) {
-    return unknown('noPosition', { distanceM: null, distanceCapped: false, accuracyM: null });
+  if (position === null || !isPositionShape(position)) {
+    return unknown('noPosition', null);
   }
   const accuracyM = Math.round(position.accuracyM);
-  const exact = sitePoint === null ? null : haversineM(roundedPosition(position), { lat: sitePoint.latitude, lng: sitePoint.longitude });
-  const cap = distanceCapFactor * radiusM;
-  const terms = {
-    distanceM: exact === null ? null : exact > cap ? cap : Math.round(exact / distanceStepM) * distanceStepM,
-    distanceCapped: exact !== null && exact > cap,
-    accuracyM,
-  };
-  if (rollCallDate !== siteToday(receivedAt)) {
-    return unknown('notToday', terms);
+  const received = receivedAt.getTime();
+  if (!Number.isFinite(received)) {
+    return unknown('stale', accuracyM);
   }
-  if (exact === null) {
-    return unknown('noSitePoint', terms);
+  if (rollCallDate !== siteToday(receivedAt)) {
+    return unknown('notToday', accuracyM);
+  }
+  const pointOk = sitePoint !== null && inRange(sitePoint.latitude, -90, 90) && inRange(sitePoint.longitude, -180, 180);
+  if (!pointOk || !inRange(radiusM, radiusMinM, radiusMaxM)) {
+    return unknown('noSitePoint', accuracyM);
   }
   if (position.mocked === true) {
-    return unknown('mocked', terms);
+    return unknown('mocked', accuracyM);
   }
-  const lag = receivedAt.getTime() - Date.parse(position.at);
-  if (lag < -aheadMaxMs || lag > behindMaxMs) {
-    return unknown('stale', terms);
+  // The expression of `at` does not check the calendar (`Date.parse` takes « 02-30 »): no matter, the instant it gives is what is compared.
+  const lag = received - Date.parse(position.at);
+  if (!Number.isFinite(lag) || lag < -aheadMaxMs || lag > behindMaxMs) {
+    return unknown('stale', accuracyM);
   }
-  return { ...distanceVerdict(exact, position.accuracyM, radiusM), ...terms, radiusM };
+  const exact = haversineM(roundedPosition(position), { lat: sitePoint.latitude, lng: sitePoint.longitude });
+  const cap = distanceCapFactor * radiusM;
+  return {
+    ...distanceVerdict(exact, position.accuracyM, radiusM),
+    // Rounded, never past the cap: a radius off the step (303 m, a cap of 3 030 m) must not keep 3 050 m uncapped.
+    distanceM: exact > cap ? cap : Math.min(Math.round(exact / distanceStepM) * distanceStepM, cap),
+    distanceCapped: exact > cap,
+    accuracyM,
+    radiusM,
+  };
 }
