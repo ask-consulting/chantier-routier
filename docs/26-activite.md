@@ -107,6 +107,8 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 3. API, seconde PR : les sources sans trace (planning, affectations d'engins), la case « faite » une fois `task_completions` là (docs/27), et les consommations une fois leur table là.
 4. Web : la page d'accueil (en-tête et fil), puis le mobile.
 
+**Les drapeaux restent fermés tant que la route n'existe pas** (tech lead, 10 décembre 2026). `ACTIVITY_FEED_READY` côté web, et son pendant côté mobile, ne s'ouvrent pas avant que l'API réponde à `GET /worksites/:id/activity`. On peut écrire et relire les écrans avant, mais pas les montrer.
+
 Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
 
 ## 7. Questions ouvertes (décisions provisoires)
