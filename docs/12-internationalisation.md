@@ -126,7 +126,15 @@ l'intention explicite, et parce qu'il protégerait si la langue passait un jour 
    le piège le plus courant.
 4. Vérifier dans les deux langues avec le sélecteur de l'en-tête.
 
-## 8. Reste à faire
+## 8. Mots à trancher par le PO
+
+Ce tableau liste les mots dont le choix revient au PO. En attendant sa décision, on garde le mot en place ; la proposition n'entre dans l'app qu'une fois tranchée.
+
+| Où | En place | Proposé | Pourquoi | Par |
+|---|---|---|---|---|
+| Mobile, « Mon compte » : l'écran des remboursements (`screens.myReimbursements`) | « المصاريف اللي ترجعلي » (fr : « Ce qu'on me doit ») | « اللي يرجعلي » | C'est plus proche du français : « ce qui me revient » plutôt que « les dépenses qu'on me rend » | Le front, relecture de la #573 (10 décembre 2026) |
+
+## 9. Reste à faire
 
 - Traduire les pages de connexion et d'erreur quand elles existeront.
 - Faire relire l'arabe par un locuteur natif : les traductions actuelles sont

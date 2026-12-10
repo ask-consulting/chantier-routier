@@ -98,6 +98,7 @@ export * from './interfaces/my-reimbursements.interface';
 // The worksite's activity feed (docs/26)
 export * from './interfaces/activity.interface';
 export * from './activity/activity-rules';
+export * from './activity/activity-pages';
 
 // The public demonstration
 export * from './demo/demo';

@@ -331,6 +331,9 @@ describe('a worksite’s quantities, on the API', () => {
     await screen.findByText('RN7 nord');
     expect(gets(FIGURES_URL)).toEqual([]);
 
+    // The activity feed waits for its route (docs/26 §6): no tab, nothing read.
+    expect(screen.queryByText('Activité')).toBeNull();
+    expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
     await fireEvent.press(screen.getByText('Grandeurs'));
     // Days to validate: dates; days on no task: one per worker (#269).
     expect(await screen.findByText('3 jours à valider')).toBeTruthy();
