@@ -1,4 +1,4 @@
-import { ApiError } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ApiError, type IDayAbsence } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
@@ -18,6 +18,12 @@ export interface QueuedTap {
   present: boolean;
   /** Left out: the API deduces the task. */
   taskId?: string;
+  /**
+   * Why absent (docs/21). Left out: the API keeps what it has — a tap made
+   * before a leave was set at the office never takes it off. `null`: the
+   * reason taken off. A kind, never an amount.
+   */
+  absence?: IDayAbsence | null;
   queuedAt: number;
   attempts: number;
   /** Not sent before this moment: the wait after a failure. */
@@ -59,6 +65,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const id = (value: unknown) => typeof value === 'string' && UUID.test(value);
 const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const KINDS: readonly unknown[] = Object.values(AbsenceKind);
+const PARTS: readonly unknown[] = Object.values(AbsencePart);
+const absence = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === 'object' &&
+    Object.keys(value).length === 2 &&
+    KINDS.includes((value as Record<string, unknown>).kind) &&
+    PARTS.includes((value as Record<string, unknown>).part));
 
 /**
  * Whether a value read from the phone is a tap as this app writes it:
@@ -77,6 +92,9 @@ export function isQueuedTap(value: unknown): value is QueuedTap {
     DAY.test(tap.date) &&
     typeof tap.present === 'boolean' &&
     (tap.taskId === undefined || id(tap.taskId)) &&
+    absence(tap.absence) &&
+    // An absence goes with an absent day only: the mobile sets it under « Absent ».
+    (tap.present === false || tap.absence === undefined) &&
     count(tap.queuedAt) &&
     count(tap.attempts) &&
     count(tap.nextTryAt) &&

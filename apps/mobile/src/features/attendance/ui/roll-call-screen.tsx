@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Permission, type IRecordAttendance } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
@@ -12,6 +12,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { ABSENCE_KIND_READY } from '../absence-ready';
 import { lastWorksite, rememberWorksite } from '../last-worksite';
 import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '../model/attendance';
 import { useAttendanceQueue } from '../offline/queue-provider';
@@ -204,6 +205,11 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     const tapped = queued(entry);
     return tapped && tapped.refused === undefined ? tapped.present : entry.present;
   };
+  // Why absent: the tap's when it says, else what the API kept.
+  const absenceOf = (entry: Entry): IDayAbsence | null => {
+    const tapped = queued(entry);
+    return tapped && tapped.refused === undefined && tapped.absence !== undefined ? tapped.absence : (entry.absence ?? null);
+  };
   const waiting = queue.taps.filter((tap) => tap.worksiteId === worksite.id && tap.date === date && tap.refused === undefined).length;
   const present = roll.entries.filter((entry) => shown(entry) === true).length;
   const untapped = roll.entries.filter((entry) => shown(entry) === null).length;
@@ -217,6 +223,10 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     const next = taskId === undefined ? shown(entry) !== true : true;
     queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }) });
   };
+
+  // Under « Absent »: the same reason again takes it off; a part keeps the reason.
+  const setAbsence = (entry: Entry, absence: IDayAbsence | null) =>
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence });
 
   const everybody = () => {
     for (const entry of roll.entries.filter((candidate) => shown(candidate) !== true)) {
@@ -304,6 +314,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         const sending = inQueue !== undefined && inQueue.refused === undefined;
         const taskId = (sending ? inQueue.taskId : undefined) ?? entry.taskId;
         const task = entry.tasks.find((candidate) => candidate.id === taskId);
+        const absence = ABSENCE_KIND_READY && here === false ? absenceOf(entry) : null;
+        const why = absence ? `${t(`attendance.absence.kind.${absence.kind}`)}${absence.part === AbsencePart.HALF ? `, ${t('attendance.absence.part.half')}` : ''}` : null;
         return (
           <View key={entry.workerId} style={{ gap: space.xs }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -327,7 +339,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               <View style={{ flex: 1 }}>
                 <AppText style={{ fontWeight: '700' }}>{entry.workerName}</AppText>
                 <AppText variant="muted">
-                  {[entry.qualification, here === true && task ? isolated(task.label) : null, sending ? t('attendance.sending') : null].filter(Boolean).join(' · ') || ' '}
+                  {[entry.qualification, here === true && task ? isolated(task.label) : null, why, sending ? t('attendance.sending') : null].filter(Boolean).join(' · ') || ' '}
                 </AppText>
               </View>
               <View
@@ -361,6 +373,24 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
                 {entry.tasks.map((candidate) => (
                   <Chip key={candidate.id} on={candidate.id === taskId} label={candidate.label} onPress={() => tap(entry, candidate.id)} />
                 ))}
+              </View>
+            ) : null}
+            {/* Why absent: a reason, then a whole day or half of one (docs/21). */}
+            {ABSENCE_KIND_READY && here === false && !locked && canRecord ? (
+              <View style={styles.choices} accessibilityLabel={t('attendance.absence.of', { name: entry.workerName })}>
+                {Object.values(AbsenceKind).map((kind) => (
+                  <Chip
+                    key={kind}
+                    on={absence?.kind === kind}
+                    label={t(`attendance.absence.kind.${kind}`)}
+                    onPress={() => setAbsence(entry, absence?.kind === kind ? null : { kind, part: absence?.part ?? AbsencePart.FULL })}
+                  />
+                ))}
+                {absence
+                  ? Object.values(AbsencePart).map((part) => (
+                      <Chip key={part} on={absence.part === part} label={t(`attendance.absence.part.${part}`)} onPress={() => setAbsence(entry, { kind: absence.kind, part })} />
+                    ))
+                  : null}
               </View>
             ) : null}
             {inQueue?.refused ? (

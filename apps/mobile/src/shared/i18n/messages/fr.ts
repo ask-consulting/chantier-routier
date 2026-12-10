@@ -926,6 +926,11 @@ export const fr = {
     everybody: 'Tous présents',
     state: { present: 'présent', absent: 'absent', untapped: 'pas encore pointé' },
     pill: { present: 'Présent', absent: 'Absent', untapped: 'À pointer' },
+    absence: {
+      of: 'Motif de l’absence de {name}',
+      kind: { paid_leave: 'Congé payé', unpaid_leave: 'Congé sans solde', unjustified: 'Absence non justifiée' },
+      part: { full: 'Journée', half: 'Demi-journée' },
+    },
     sending: 'en attente d’envoi',
     sheetOf: 'Fiche de {name}',
     taskOf: 'Tâche de {name}',

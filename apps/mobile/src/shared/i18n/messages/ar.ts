@@ -1010,6 +1010,11 @@ export const ar = {
     everybody: 'الكل حاضرين',
     state: { present: 'حاضر', absent: 'غايب', untapped: 'مازال ما تسجّلش' },
     pill: { present: 'حاضر', absent: 'غايب', untapped: 'باش يتسجّل' },
+    absence: {
+      of: 'علاش {name} غايب',
+      kind: { paid_leave: 'كونجي بالخلاص', unpaid_leave: 'كونجي بلا خلاص', unjustified: 'غياب بلا سبب' },
+      part: { full: 'النهار الكل', half: 'نص نهار' },
+    },
     sending: 'يستنّى باش يتبعث',
     sheetOf: 'بطاقة {name}',
     taskOf: 'مهمة {name}',
