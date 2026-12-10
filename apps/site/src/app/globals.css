@@ -163,6 +163,14 @@ h1, h2, h3, p { margin: 0; }
 .thanks strong { font-size: 38px; color: var(--yellow); }
 
 .footer { padding-block: 22px 30px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; color: #c9d3ec; font-size: 15px; }
+.footer-links { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+
+/* The privacy and deletion pages: text to read, a line short enough for it. */
+.legal { max-width: 46em; padding-block: 24px 56px; display: flex; flex-direction: column; gap: 18px; }
+.legal h1 { font-size: clamp(34px, 5vw, 48px); }
+.legal h2 { font-size: 23px; font-weight: 600; margin-top: 14px; color: var(--yellow); }
+.legal ul, .legal ol { margin: 8px 0 0; padding-inline-start: 1.3em; display: flex; flex-direction: column; gap: 8px; color: var(--muted-on-ink); }
+.muted-on-ink { color: var(--muted-on-ink); font-size: 16px; }
 
 :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 .demo :focus-visible { outline-color: var(--blue); }

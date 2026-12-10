@@ -5,7 +5,7 @@ import { bordereauCsv, csvDinars, csvNumber, daoResume } from './dao-export';
 
 const PDF = { id: 'f-pdf', storageKey: 'org/secret/key.pdf', kind: 'pdf' as const, contentType: 'application/pdf', size: 10, originalName: 'CPS.pdf', pages: 40, truncated: false };
 const record = (over: Partial<DaoImportRecord> = {}): DaoImportRecord => ({
-  id: 'd1', createdById: 'u1', createdByName: 'Amel', status: 'ready', failure: null, attempts: 1, lot: null, proposal: null, itemCount: 2,
+  id: 'd1', createdById: 'u1', createdByName: 'Amel', status: 'ready', failure: null, attempts: 1, lot: null, proposal: null, itemCount: 2, version: 1,
   worksiteId: null, validatedAt: null, createdAt: new Date('2026-12-01T08:00:00Z'), files: [PDF], ...over,
 });
 const proposal: IDaoProposal = {

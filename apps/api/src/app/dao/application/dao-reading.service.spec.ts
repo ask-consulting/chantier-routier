@@ -37,6 +37,7 @@ function aDraft(kinds: DaoImportFileKind[], status: DaoImportRecord['status'] = 
     createdById: 'u-1',
     createdByName: 'Amel Test',
     status,
+    version: 1,
     failure: null,
     attempts: 1,
     lot: null,

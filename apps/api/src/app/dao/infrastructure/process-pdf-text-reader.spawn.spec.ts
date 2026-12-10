@@ -16,11 +16,16 @@ vi.mock('node:child_process', async (actual) => {
   };
 });
 
-/** What the kernel says of the process once the shell became node — before it answers. */
+/**
+ * What the kernel says of the process once the shell became node — before it
+ * answers. Node is the program run (`cmdline`'s first word), never a flag
+ * seen: the shell's own arguments carry `--max-old-space-size` before its
+ * `exec`, while its `oom_score_adj` is still the parent's.
+ */
 async function seenOnceNode(pid: number): Promise<{ oom: string; limits: string }> {
   for (let tries = 0; tries < 2000; tries += 1) {
-    const command = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
-    if (command.includes('--max-old-space-size')) {
+    const command = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
+    if (command[0] === process.execPath) {
       return { oom: (await readFile(`/proc/${pid}/oom_score_adj`, 'utf8')).trim(), limits: await readFile(`/proc/${pid}/limits`, 'utf8') };
     }
     await new Promise((resolve) => setTimeout(resolve, 1));

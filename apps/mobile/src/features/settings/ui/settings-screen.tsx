@@ -89,6 +89,8 @@ export function SettingsScreen() {
         {link(t('settings.password.title'), '/settings/password')}
         {link(t('screens.devices'), '/devices')}
         {MY_REIMBURSEMENTS_READY ? link(t('screens.myReimbursements'), '/my-reimbursements') : null}
+        {/* Always offered, behind no flag: what the app does with one's data. */}
+        {link(t('screens.privacy'), '/settings/privacy')}
       </Card>
     </Screen>
   );
