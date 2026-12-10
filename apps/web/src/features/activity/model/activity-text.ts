@@ -1,0 +1,72 @@
+import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type IActivityItem } from '@chantia/shared';
+import { intlLocale, type Locale } from '@/shared/i18n/config';
+
+/** A message key per kind, under `activity.kinds`: a dot would read as a path. */
+export const messageKey = (kind: IActivityItem['kind']) => kind.replace('.', '_');
+
+/** A `YYYY-MM-DD` day as people read it — the day itself, wherever the browser is. */
+export const dayLabel = (day: string, locale: Locale) =>
+  new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+
+/** When it happened, on the site's clock, on 24 hours. */
+export const momentLabel = (instant: string, locale: Locale) =>
+  new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+
+const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+
+/**
+ * What `activity.kinds.<kind>` is worded with: each param formatted for the
+ * reader (a day, a quantity, a code's label, a PK), and the names the item
+ * carries — its plan line, its subject — or a dash when it has none. Never a
+ * raw code shown, never an amount (there is none to show).
+ */
+export function activityValues(item: IActivityItem, locale: Locale, unnamed: string): Record<string, string | number> {
+  const task = item.task?.label ?? unnamed;
+  const subject = item.subjectLabel ?? unnamed;
+  const day = (value: string) => dayLabel(value, locale);
+  const qty = (value: number) => quantityLabel(value, locale);
+  switch (item.kind) {
+    case 'timesheet.validated':
+      return { date: day(item.params.date), present: item.params.present, absent: item.params.absent };
+    case 'timesheet.corrected':
+      return { subject, date: day(item.params.date) };
+    case 'task.done':
+    case 'task.reopened':
+      return { task };
+    case 'quantity.recorded': {
+      // Both ends, one (said alone), or none.
+      const ends = [item.params.pkStartM, item.params.pkEndM].filter((metres): metres is number => metres !== null);
+      const hasPk = ends.length === 2 ? 'both' : ends.length === 1 ? 'one' : 'no';
+      return { task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasPk, pkStart: ends[0] === undefined ? '' : formatPk(ends[0]), pkEnd: ends[1] === undefined ? '' : formatPk(ends[1]) };
+    }
+    case 'control.checked':
+      // A check has no name of its own: its plan line says which.
+      return { task, result: CONTROL_RESULT_LABELS[item.params.result][locale], photoCount: item.params.photoCount };
+    case 'expense.recorded':
+    case 'expense.cancelled':
+      return { type: EXPENSE_TYPE_LABELS[item.params.type][locale], task };
+    case 'consumption.recorded':
+      return { subject, task, quantity: qty(item.params.quantity), unit: item.params.unit };
+    case 'equipment.assigned':
+      return { subject, from: day(item.params.from), hasTo: item.params.to === null ? 'no' : 'yes', to: item.params.to === null ? '' : day(item.params.to) };
+    case 'equipment.released':
+      return { subject, date: day(item.params.date) };
+    case 'equipment.logged':
+      return { subject, date: day(item.params.date), hours: qty(item.params.hours) };
+    case 'plan.edited': {
+      const { start, end } = item.params;
+      const dates = start !== null && end !== null;
+      return { task, action: item.params.action, hasDates: dates ? 'yes' : 'no', start: dates ? day(start) : '', end: dates ? day(end) : '' };
+    }
+    case 'delivery.received':
+      return { subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasOrder: item.params.order === null ? 'no' : 'yes', order: item.params.order ?? '' };
+    case 'journal.noted':
+      return { date: day(item.params.date) };
+    case 'measurement.submitted':
+      return { number: item.params.number, periodEnd: day(item.params.periodEnd) };
+    case 'measurement.signed':
+      return { number: item.params.number, mode: item.params.mode };
+    case 'measurement.refused':
+      return { number: item.params.number };
+  }
+}
