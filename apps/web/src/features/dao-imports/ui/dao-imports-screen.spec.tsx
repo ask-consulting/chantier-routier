@@ -100,13 +100,10 @@ describe('the files checked before they are sent', () => {
 
   it('puts each file where it belongs — an Excel among the documents moved to its place — and sets aside an old Word or another kind', () => {
     const sorted = sortChosen([sized('dao.pdf', 1), sized('cps.docx', 1), sized('bpu.xlsx', 1), sized('rc.doc', 1), sized('plan.dwg', 1)], 'documents');
-    expect(sorted.documents.map((file) => file.name)).toEqual(['dao.pdf', 'cps.docx']);
+    expect(sorted.documents.map((file) => file.name)).toEqual(['dao.pdf', 'cps.docx', 'rc.doc']);
     expect(sorted.sheets.map((file) => file.name)).toEqual(['bpu.xlsx']);
     expect(sorted.moved).toEqual([{ name: 'bpu.xlsx', to: 'sheet' }]);
-    expect(sorted.rejected).toEqual([
-      { name: 'rc.doc', reason: 'doc' },
-      { name: 'plan.dwg', reason: 'type' },
-    ]);
+    expect(sorted.rejected).toEqual([{ name: 'plan.dwg' }]);
     expect(sortChosen([sized('dao.pdf', 1)], 'sheet').moved).toEqual([{ name: 'dao.pdf', to: 'documents' }]);
   });
 
@@ -166,15 +163,16 @@ describe('« Lire un DAO » — the upload and the list', () => {
     expect(within(screen.getByRole('region', { name: 'Bordereau en Excel (facultatif)' })).getByText('bpu.xlsx')).toBeTruthy();
   });
 
-  it('refuses an old Word before sending, with what to do — and another kind', async () => {
+  it('takes a Word 97 .doc as a document, shown as Word — and refuses another kind', async () => {
     api.onGet('/dao-imports').reply(200, []);
     renderWithProviders(<DaoImportsScreen />);
-    choose([sized('rc.doc', 10), sized('plan.dwg', 10)]);
-    expect(said('« rc.doc » est un ancien Word (.doc) : enregistrez-le en .docx ou en PDF.')).toBeTruthy();
+    choose([sized('RC.DOC', 10), sized('plan.dwg', 10)]);
+    const documents = within(screen.getByRole('region', { name: 'Documents du DAO' }));
+    expect(documents.getByText('RC.DOC')).toBeTruthy();
+    expect(documents.getByText('Word')).toBeTruthy();
     expect(said('« plan.dwg » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Retirer/ })).toBeNull();
-    expect(sendButton().disabled).toBe(true);
-    expect(api.history.post).toEqual([]);
+    expect(screen.queryByText(/ancien Word/)).toBeNull();
+    expect(sendButton().disabled).toBe(false);
   });
 
   it('refuses an Excel alone, and six documents — the limits from shared', async () => {
@@ -202,7 +200,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
     // Named .pdf, but not one by its content: the API says so.
     choose([sized('dao.pdf', 10)]);
     fireEvent.click(sendButton());
-    expect(await screen.findByText('Seuls des PDF, des Word (.docx) et un Excel (.xlsx) sont acceptés.')).toBeTruthy();
+    expect(await screen.findByText('Seuls des PDF, des Word (.doc ou .docx) et un Excel (.xlsx) sont acceptés.')).toBeTruthy();
     expect(state.push).not.toHaveBeenCalled();
 
     // The company's space full: the files' own refusal, a 409 on `file`.

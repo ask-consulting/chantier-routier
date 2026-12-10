@@ -2435,7 +2435,7 @@
       "title": "حطّ DAO",
       "documents": {
         "title": "وثائق الـDAO",
-        "hint": "PDF ولا Word (.docx)، من 1 لـ{max}: الـDAO الكل، ولا أجزاؤو (الإعلان، كرّاس الشروط، النظام، جدول الأسعار). حتى الـPDF المصوّر بالسكانير يتقبل.",
+        "hint": "PDF ولا Word (.doc ولا .docx)، من 1 لـ{max}: الـDAO الكل، ولا أجزاؤو (الإعلان، كرّاس الشروط، النظام، جدول الأسعار). حتى الـPDF المصوّر بالسكانير يتقبل.",
         "choose": "زيد وثائق"
       },
       "sheet": {
@@ -2446,20 +2446,20 @@
       "kind": {
         "pdf": "PDF",
         "docx": "Word",
-        "xlsx": "Excel"
+        "xlsx": "Excel",
+        "doc": "Word"
       },
       "remove": "نحّي",
       "removeNamed": "نحّي \u2068{name}\u2069",
       "movedToSheet": "«\u2068{name}\u2069» إكسال: تحطّ في جدول الأسعار.",
       "movedToDocuments": "«\u2068{name}\u2069» وثيقة: تحطّت في وثائق الـDAO.",
-      "rejectedDoc": "«\u2068{name}\u2069» Word قديم (.doc): سجّلو بـ.docx ولا بـPDF.",
       "rejectedType": "«\u2068{name}\u2069» موش PDF، موش Word، وموش Excel: ما تزادش.",
       "send": "ابدا القراية",
       "sending": "الإرسال: {percent} %"
     },
     "errors": {
       "noFile": "زيد على الأقل وثيقة PDF ولا Word من الـDAO.",
-      "fileType": "كان PDF، Word (.docx) وإكسال (.xlsx) واحد يتقبلو.",
+      "fileType": "كان PDF، Word (.doc ولا .docx) وإكسال (.xlsx) واحد يتقبلو.",
       "tooManyFiles": "{max} وثائق PDF ولا Word وإكسال واحد على الأكثر.",
       "tooLarge": "وثيقة ما تفوتش {documentMb} ميغا، إكسال ما يفوتش {sheetMb} ميغا، و{totalMb} ميغا الكل: نحّي شوية وثائق ولا خفّف الفيشيات (كيف PDF مضغوط).",
       "notFailed": "كان المسودة اللي قرايتها ما نجحتش تتعاود.",
@@ -2490,7 +2490,8 @@
       "providerError": "القراية ما كملتش. عاود اقرا بعد شوية دقايق.",
       "invalidAnswer": "القراية ما عطات حتى شي ينفع. عاود اقرا، ولا حطّ الأجزاء وحدة وحدة.",
       "other": "القراية ما كملتش.",
-      "unreadableDocx": "وثيقة Word ما تقراتش: سجّلها بـPDF، ومن بعد عاود حطّ الـDAO."
+      "unreadableDocx": "وثيقة Word ما تقراتش: سجّلها بـPDF، ومن بعد عاود حطّ الـDAO.",
+      "unreadableDoc": "الـWord هذا ما تقراش: سجّلو بـ.docx ولا بـPDF، ومن بعد عاود حطّ الـDAO."
     },
     "readAgain": "عاود اقرا",
     "draftTitle": "DAO تحطّ نهار {date}",
