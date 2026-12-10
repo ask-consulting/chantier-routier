@@ -178,7 +178,9 @@ describe('the planning, read (docs/24)', () => {
     });
     api.onGet(PLAN).reply(200, { tasks: [control] });
     await open();
-    expect(await screen.findByLabelText(/Contrôle : Accepté, mar\. 8, par Sami T\./)).toBeTruthy();
+    // In the coming days, and in the tree that says each lowest line's state.
+    expect((await screen.findAllByLabelText(/Contrôle : Accepté, mar\. 8, par Sami T\./)).length).toBeGreaterThan(0);
+    expect(screen.queryAllByLabelText(/lun\. 7/)).toEqual([]);
   });
 
   it('says the full day where Intl cannot say it short (Hermes)', async () => {

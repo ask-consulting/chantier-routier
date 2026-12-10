@@ -10,7 +10,6 @@ import { useColors } from '@/shared/theme/use-colors';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Notice, ProgressBar, Screen } from '@/shared/ui/kit';
 import { comingLines, dated, doneOverPlanned, lateLines, parentIds, type Leaf, type PlanLine } from '../model/planning';
-import { PLANNING_TREE_READY } from '../tree-ready';
 import { usePlanning } from '../queries';
 import { useQuantitiesWaiting } from '@/features/quantities/offline/queue-provider';
 
@@ -57,36 +56,6 @@ function LeafRow({ leaf, when }: { leaf: Leaf; when: string }) {
       <AppText variant="muted">{when}</AppText>
       {check ? <Badge tone="signal">{check}</Badge> : null}
       <ProgressBar value={line.progress} color={line.progress >= 100 ? colors.success : colors.primary} />
-    </View>
-  );
-}
-
-/** « Tout le planning »: the phases folded, three levels at most; a tap opens one. */
-function Branch({ line, depth }: { line: PlanLine; depth: number }) {
-  const colors = useColors();
-  const { t, locale } = useI18n();
-  const [open, setOpen] = useState(false);
-  const dates = line.plannedStart && line.plannedEnd ? t('planning.dates', { start: shortDay(line.plannedStart, locale), end: shortDay(line.plannedEnd, locale) }) : t('planning.noDates');
-  const parent = line.children.length > 0 && depth < 2;
-  // Beside the last value the API gave, never a value worked out (docs/27).
-  const waiting = useQuantitiesWaiting()(line.id);
-  const pending = line.children.length === 0 && waiting > 0 ? t('planning.waiting', { count: waiting }) : null;
-  const said = [line.label, dates, t('planning.progress', { value: line.progress }), pending].filter(Boolean).join(', ');
-  return (
-    <View style={{ paddingStart: depth * space.md }}>
-      <Pressable
-        accessibilityRole={parent ? 'button' : undefined}
-        accessibilityState={parent ? { expanded: open } : undefined}
-        accessibilityLabel={said}
-        disabled={!parent}
-        onPress={() => setOpen((was) => !was)}
-        style={{ gap: 4, paddingVertical: space.sm }}
-      >
-        <AppText style={{ fontWeight: depth === 0 ? '700' : '500' }}>{line.label}</AppText>
-        <AppText variant="small">{[dates, `${line.progress} %`, pending].filter(Boolean).join(' · ')}</AppText>
-        <ProgressBar value={line.progress} color={colors.primary} />
-      </Pressable>
-      {parent && open ? line.children.map((child) => <Branch key={child.id} line={child} depth={depth + 1} />) : null}
     </View>
   );
 }
@@ -258,11 +227,7 @@ export function PlanningScreen({ worksiteId }: { worksiteId: string }) {
       ) : null}
       {lines.length > 0 ? (
         <Section title={t('planning.all')}>
-          {PLANNING_TREE_READY ? (
-            <Tree lines={lines} />
-          ) : (
-            lines.map((line) => <Branch key={line.id} line={line} depth={0} />)
-          )}
+          <Tree lines={lines} />
         </Section>
       ) : null}
     </Screen>
