@@ -63,6 +63,10 @@ describe('each kind, worded in both languages', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const without = { ...item('delivery.received'), params: { quantity: 30, unit: 't', order: null } } as IActivityItem;
     expect(t('kinds.delivery_received' as never, activityValues(without, 'fr', '—') as never)).toBe('Livraison reçue : 30 t de Grave 0/20');
+    const startOnly = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: 1200, pkEndM: null } } as IActivityItem;
+    expect(t('kinds.quantity_recorded' as never, activityValues(startOnly, 'fr', '—') as never)).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200)');
+    const noPk = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: null, pkEndM: null } } as IActivityItem;
+    expect(t('kinds.quantity_recorded' as never, activityValues(noPk, 'fr', '—') as never)).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 »');
     const open = { ...item('equipment.assigned'), params: { from: '2026-12-08', to: null } } as IActivityItem;
     expect(t('kinds.equipment_assigned' as never, activityValues(open, 'fr', '—') as never)).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
   });

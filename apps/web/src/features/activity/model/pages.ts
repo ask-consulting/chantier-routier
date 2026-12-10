@@ -6,18 +6,21 @@ export interface ActivityPages {
 }
 
 /**
- * The feed read again from its newest page (docs/26 §4): the pages after it
- * are kept only when the new first page reaches what was the newest — then
- * nothing is missing between them, and an event on both is shown once. Past
- * it (more new events than a page holds), the feed starts again from that one
- * page: never a hole between the new and the old.
+ * The feed read again from its newest page (docs/26 §4). When the new page
+ * reaches what was the newest, it is folded into the old first page: the new
+ * events first, each event once, and the old first page's cursor kept — so
+ * the pages after it follow on, and `pages` and `pageParams` stay one for one,
+ * as TanStack reads them again on a refetch. Past it (more new events than a
+ * page holds), the feed starts again from that one page: never a hole between
+ * the new and the old.
  */
 export function withFreshFirstPage(old: ActivityPages | undefined, fresh: IActivityPage): ActivityPages {
-  const newest = old?.pages[0]?.items[0]?.id;
-  if (!old || newest === undefined || !fresh.items.some((item) => item.id === newest)) {
+  const first = old?.pages[0];
+  const newest = first?.items[0]?.id;
+  if (!old || !first || newest === undefined || !fresh.items.some((item) => item.id === newest)) {
     return { pages: [fresh], pageParams: [null] };
   }
   const seen = new Set(fresh.items.map((item) => item.id));
-  const rest = old.pages.map((page) => ({ ...page, items: page.items.filter((item) => !seen.has(item.id)) }));
-  return { pages: [fresh, ...rest], pageParams: old.pageParams };
+  const folded: IActivityPage = { ...fresh, items: [...fresh.items, ...first.items.filter((item) => !seen.has(item.id))], nextCursor: first.nextCursor };
+  return { pages: [folded, ...old.pages.slice(1)], pageParams: old.pageParams };
 }

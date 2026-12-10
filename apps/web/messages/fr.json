@@ -763,7 +763,7 @@
       "timesheet_corrected": "Pointage de {subject} du {date} corrigé",
       "task_done": "« {task} » marquée faite",
       "task_reopened": "« {task} » rouverte",
-      "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, yes { (PK {pkStart} à {pkEnd})} other {}}",
+      "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
       "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
       "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",

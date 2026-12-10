@@ -75,6 +75,31 @@ describe('the worksite’s activity feed (docs/26)', () => {
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining('Bordures T2'), expect.stringContaining('Regards')]);
   });
 
+  it('read again after « Actualiser » (an invalidation, a retry): each page from its own cursor — no event twice, none lost', async () => {
+    // Before: a2 then, past k1, a1. Meanwhile a3 is new.
+    api.onGet(FIRST).replyOnce(200, page([done('a2', 'Bordures T2')], 'k1'));
+    api.onGet(`${URL}?limit=20&cursor=k1`).replyOnce(200, page([done('a1', 'Regards')]));
+    api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k1'));
+    const { queryClient } = renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Voir plus' }));
+    await screen.findByText('« Regards » marquée faite');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
+    await screen.findByText('« Caniveaux » marquée faite');
+    // The whole feed read again, the way TanStack does it: from the first page, each next one by the cursor before.
+    api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k2'));
+    api.onGet(`${URL}?limit=20&cursor=k2`).replyOnce(200, page([done('a1', 'Regards')]));
+    const before = api.history.get.length;
+    await queryClient.refetchQueries({ queryKey: ['activity', WS] });
+    // Two pages held, two read: one page for one cursor.
+    expect(api.history.get.slice(before).map((call) => call.url)).toEqual([FIRST, `${URL}?limit=20&cursor=k2`]);
+    expect(queryClient.getQueryState(['activity', WS])?.status).toBe('success');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Caniveaux'),
+      expect.stringContaining('Bordures T2'),
+      expect.stringContaining('Regards'),
+    ]);
+  });
+
   it('says when nothing happened yet, and when it could not be read — with a way to try again', async () => {
     api.onGet(FIRST).replyOnce(500).onGet(FIRST).reply(200, page([]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);

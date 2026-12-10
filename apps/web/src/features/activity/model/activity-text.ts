@@ -34,9 +34,10 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
     case 'task.reopened':
       return { task };
     case 'quantity.recorded': {
-      const { pkStartM, pkEndM } = item.params;
-      const pk = pkStartM !== null && pkEndM !== null;
-      return { task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasPk: pk ? 'yes' : 'no', pkStart: pk ? formatPk(pkStartM) : '', pkEnd: pk ? formatPk(pkEndM) : '' };
+      // Both ends, one (said alone), or none.
+      const ends = [item.params.pkStartM, item.params.pkEndM].filter((metres): metres is number => metres !== null);
+      const hasPk = ends.length === 2 ? 'both' : ends.length === 1 ? 'one' : 'no';
+      return { task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasPk, pkStart: ends[0] === undefined ? '' : formatPk(ends[0]), pkEnd: ends[1] === undefined ? '' : formatPk(ends[1]) };
     }
     case 'control.checked':
       // A check has no name of its own: its plan line says which.
