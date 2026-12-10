@@ -6,6 +6,7 @@ import { config } from '@/lib/config';
 import { LANGS, STORAGE_KEY } from '@/lib/languages';
 import { Demo } from './demo';
 import { SignupForm } from './signup-form';
+import { SiteFooter } from './site-footer';
 
 
 function StoreBadge({ name, url, soon }: { name: string; url: string; soon: string }) {
@@ -163,9 +164,7 @@ export function Landing({ lang }: { lang: Lang }) {
         </section>
       </main>
 
-      <footer className="wrap footer">
-        <span>Chantia · chantia.tn</span>
-      </footer>
+      <SiteFooter lang={lang} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { DaoValidationPlan, DaoValidationRefusal } from './dao-validation';
 import type { DaoImportFailure, DaoImportFileKind, DaoImportStatus, IDaoProposal } from '@chantia/shared';
 
 /** A file of a draft, as kept: its bytes under `storageKey`. */
@@ -29,6 +30,9 @@ export interface DaoImportRecord {
   validatedAt: Date | null;
   /** Raised by each change of the proposal. */
   version: number;
+  /** The key and the body's fingerprint it was validated with: a validation sent again finds its own. */
+  validateRequestId: string | null;
+  validateDigest: string | null;
   createdAt: Date;
   files: DaoImportFileRecord[];
 }
@@ -77,7 +81,30 @@ export interface DaoImportPort {
    * reach; else why it was kept not.
    */
   putProposal(id: string, createdById: string | null, version: number, proposal: IDaoProposal): Promise<DaoImportRecord | DaoProposalRefusal | null>;
+  /**
+   * The worksite made from the draft, in one transaction (docs/29): the draft
+   * locked and its state checked again, the worksite, the draft's files
+   * attached as its `dao_document` under the same keys, the sheet and its
+   * sources, the schedule, then the draft marked. Null out of reach; else the
+   * worksite made, the one made before by the same key and body, or why not.
+   */
+  validate(validation: DaoValidationWrite): Promise<DaoValidationOutcome | null>;
 }
+
+export interface DaoValidationWrite {
+  id: string;
+  /** That account's draft only; null for every draft of the company. */
+  createdById: string | null;
+  organizationId: string;
+  userId: string;
+  requestId: string;
+  digest: string;
+  version: number;
+  worksite: { code: string; name: string; clientId: string | null };
+  plan: DaoValidationPlan;
+}
+
+export type DaoValidationOutcome = { worksiteId: string } | { replay: string } | { refused: DaoValidationRefusal | 'codeTaken' | 'unknownClient' };
 
 /** Why a corrected proposal was kept not: the draft is not ready, made its worksite already, or changed meanwhile. */
 export type DaoProposalRefusal = 'notReady' | 'alreadyValidated' | 'stale';
