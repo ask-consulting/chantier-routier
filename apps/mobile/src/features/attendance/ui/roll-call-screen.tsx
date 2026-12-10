@@ -227,7 +227,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const confirmValidation = async () => {
     setDayError(null);
     try {
-      await validate.mutateAsync(where.position);
+      await validate.mutateAsync(where.atConfirmation());
       setConfirming(false);
     } catch (error) {
       setDayError(attendanceError(error));

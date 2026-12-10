@@ -23,7 +23,11 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "tn.chantia.app",
-      "allowBackup": false
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
+      ]
     },
     "web": {
       "output": "single",
@@ -70,13 +74,20 @@
           "locationAlwaysPermission": false,
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": false
+          "isAndroidForegroundServiceEnabled": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false,
+          "isAndroidMotionActivityEnabled": false
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "locales": {
+      "fr": "./locales/fr.json",
+      "ar": "./locales/ar.json"
     }
   }
 }
