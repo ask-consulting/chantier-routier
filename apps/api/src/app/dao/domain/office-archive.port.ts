@@ -16,18 +16,18 @@ export const OFFICE_ARCHIVE_LIMITS = {
   parts: DAO_IMPORT_LIMITS.pdfPages,
   /** Pieces a .doc's piece table may list. */
   pieces: 10_000,
-  /** A document's text past this is cut. */
-  totalChars: 2_000_000,
+  /** A document's text past this is cut: as many as its parts may hold, so a text cut at one bound is cut at the other. */
+  totalChars: DAO_IMPORT_LIMITS.pdfPages * 3000,
   maxMs: 60_000,
   heapMb: 128,
   memoryMb: 224,
 } as const;
 
 /** A Word document's text, part by part and bounded — or why it was not read. */
-export type DocxText = { parts: string[] } | { failure: 'unreadableDocx' | 'tooManyPages' };
+export type DocxText = { parts: string[] } | { failure: 'unreadableDocx' };
 
 /** A Word 97-2003 document's text, part by part and bounded — or why it was not read. */
-export type DocText = { parts: string[] } | { failure: 'unreadableDoc' | 'tooManyPages' };
+export type DocText = { parts: string[] } | { failure: 'unreadableDoc' };
 
 export const OFFICE_ARCHIVE_READER = Symbol('OfficeArchiveReader');
 

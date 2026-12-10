@@ -57,10 +57,13 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.documentText(docx(['Article 1 &amp; 2', 'Délai&#160;: 120 jours', 'Prix &#x2014; ferme']))).toEqual({ parts: ['Article 1 & 2\nDélai : 120 jours\nPrix — ferme'] });
   });
 
-  it('cuts its text in parts between paragraphs, a paragraph too long cut itself, and refuses more parts than a draft takes', async () => {
+  it('cuts its text in parts between paragraphs, a paragraph too long cut itself, and cuts it at the parts a draft takes, never refused', async () => {
     const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, parts: 3 });
     expect(await small.documentText(docx(['abcd', 'efgh', 'ijklmnopqrstu']))).toEqual({ parts: ['abcd\nefgh', 'ijklmnopqr', 'stu'] });
-    expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ failure: 'tooManyPages' });
+    // Past the parts a draft takes: cut there, never refused.
+    expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ parts: ['abcdefghij', 'abcdefghij', 'abcdefghij'] });
+    // A paragraph cut into more parts than that, the same.
+    expect(await small.documentText(docx(['x'.repeat(45)]))).toEqual({ parts: ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)] });
   });
 
   it('stops a long document at the text bound, its line feeds counted, never refused for it', async () => {
@@ -84,6 +87,48 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     }
     expect(await reader.workbookChecked(xlsx({ 'xl/media/vbaProject.bin': 'x' }))).toBe(false);
     expect(await reader.workbookChecked(xlsx({ '[Content_Types].xml': macroType }))).toBe(false);
+  });
+
+  it('bounds the text by as many characters as its parts may hold: a text cut at one bound is cut at the other', () => {
+    expect(OFFICE_ARCHIVE_LIMITS.totalChars).toBe(OFFICE_ARCHIVE_LIMITS.parts * OFFICE_ARCHIVE_LIMITS.partChars);
+  });
+
+  it('refuses types not written as Office writes them, and relations that name a macro project', async () => {
+    const spelled = TYPES.replace('application/xml', 'application/&#120;ml');
+    expect(await reader.documentText(zip({ '[Content_Types].xml': spelled, 'word/document.xml': body(['x']) }))).toEqual({ failure: 'unreadableDocx' });
+    const rels = (target: string) => `<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/${target}" Target="a.bin"/></Relationships>`;
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/document.xml.rels': rels('vbaProject') }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/document.xml.rels': rels('image') }))).toEqual({ parts: ['x'] });
+    expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': rels('vbaProject') }))).toBe(false);
+    expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': rels('image') }))).toBe(true);
+  });
+
+  it('reads each XML part as Office writes it, UTF-8 alone: the types and every relation, whatever their encoding says', async () => {
+    const utf16 = (text: string, bom: boolean) => Buffer.concat([bom ? Buffer.from([0xff, 0xfe]) : Buffer.alloc(0), Buffer.from(text, 'utf16le')]);
+    const raw = (parts: Record<string, Uint8Array>) => Buffer.from(zipSync(parts as Zippable));
+    const document = strToU8(body(['x']));
+    const enabled = TYPES.replace('application/xml', 'application/vnd.ms-word.document.macroEnabled.main+xml');
+    const rels = (type: string, declaration = '<?xml version="1.0" encoding="UTF-8"?>') => `${declaration}<Relationships xmlns="r"><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/${type}" Target="a.bin"/></Relationships>`;
+    // Sound: UTF-8, declared so or not.
+    expect(await reader.documentText(raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('image')) }))).toEqual({ parts: ['x'] });
+    const refused = [
+      // The types in UTF-16, with its BOM or without.
+      raw({ '[Content_Types].xml': utf16(enabled, true), 'word/document.xml': document }),
+      raw({ '[Content_Types].xml': utf16(enabled, false), 'word/document.xml': document }),
+      // A relation in UTF-16.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': utf16(rels('vbaProject'), true) }),
+      // A relation of another main part, and of the package.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/main.xml.rels': strToU8(rels('vbaProject')) }),
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, '_rels/.rels': strToU8(rels('VBAPROJECT')) }),
+      // A relation spelled by a character reference, or in an encoding that spells it otherwise.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('&#x76;baProject')) }),
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('+AHY-baProject', '<?xml version="1.0" encoding="UTF-7"?>')) }),
+      // A relation whose letter is no UTF-8 (an overlong form): never read as something else.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': Buffer.concat([Buffer.from(rels('').split('relationships/')[0] + 'relationships/'), Buffer.from([0xc1, 0xb6]), Buffer.from('baProject" Target="a.bin"/></Relationships>')]) }),
+    ];
+    for (const one of refused) {
+      expect(await reader.documentText(one)).toEqual({ failure: 'unreadableDocx' });
+    }
   });
 
   it('refuses a DOCTYPE or an entity, and any entity but the five and numeric ones', async () => {

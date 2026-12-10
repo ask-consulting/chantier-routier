@@ -47,6 +47,10 @@ describe('a zip read by its central index alone', () => {
     expect([...zipIndex(withPart({ name: 'docProps/é.xml', flags: 0x0800 })).keys()]).toContain('docProps/é.xml');
     expect([...zipIndex(withPart({ name: 'docProps/é.xml' })).keys()]).toContain('docProps/é.xml');
     expect(refused(withPart({ name: 'x', nameBytes: Buffer.from([0x64, 0xc3, 0x28]), flags: 0x0800 }))).toBe(true);
+    // A BOM at a name's start is kept: that name is not the one without it.
+    const bom = [...zipIndex(withPart({ name: '\ufeffdocProps/b.xml', flags: 0x0800 })).keys()];
+    expect(bom).toContain('\ufeffdocProps/b.xml');
+    expect(bom).not.toContain('docProps/b.xml');
     // The same name twice, in two cases: one name.
     expect(refused(craftedZip([...workbookEntries(), { name: 'docProps/É.xml', data: Buffer.from('<x/>'), flags: 0x0800 }, { name: 'docProps/é.xml', data: Buffer.from('<x/>'), flags: 0x0800 }]))).toBe(true);
   });

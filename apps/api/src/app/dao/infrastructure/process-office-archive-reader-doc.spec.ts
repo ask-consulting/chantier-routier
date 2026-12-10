@@ -24,10 +24,10 @@ describe('a Word 97-2003 document’s text read in a bounded process (docs/29, P
     expect(await reader.legacyDocumentText(textDocument([{ text: 'Corps\rNote', compressed: true }], { ccpText: 6, clxPrefix: prefix }))).toEqual({ parts: ['Corps'] });
   });
 
-  it('cuts its text in parts and refuses more parts than a draft takes', async () => {
+  it('cuts its text in parts, and at the parts a draft takes: cut, never refused', async () => {
     const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, parts: 3 });
     expect(await small.legacyDocumentText(textDocument([{ text: 'abcd\refgh\rijklmnopqrstu', compressed: true }]))).toEqual({ parts: ['abcd\nefgh', 'ijklmnopqr', 'stu'] });
-    expect(await small.legacyDocumentText(textDocument([{ text: 'abcdefghij\r'.repeat(4), compressed: true }]))).toEqual({ failure: 'tooManyPages' });
+    expect(await small.legacyDocumentText(textDocument([{ text: 'abcdefghij\r'.repeat(4), compressed: true }]))).toEqual({ parts: ['abcdefghij', 'abcdefghij', 'abcdefghij'] });
   });
 
   it('stops at the text bound, its parts cut there', async () => {
@@ -49,9 +49,17 @@ describe('a Word 97-2003 document’s text read in a bounded process (docs/29, P
     // A second piece at an odd place: refused were it read.
     const odd = (_word: Buffer, table: Buffer) => table.writeUInt32LE(0x40000000 | (2 * 0x400 + 1), 5 + 12 + 8 + 2);
     expect(await bounded.legacyDocumentText(textDocument([{ text: 'abcdefgh', compressed: true }, { text: 'zz', compressed: true }], { edit: odd }))).toEqual({ parts: ['abcdef'] });
+    // The parts a draft takes reached: the next piece, refused were it read, is not.
+    const one = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, parts: 1 });
+    expect(await one.legacyDocumentText(textDocument([{ text: 'abcdefghij\rklmnopqrst\r', compressed: true }, { text: 'zz', compressed: true }], { edit: odd }))).toEqual({ parts: ['abcdefghij'] });
     // A paragraph with no end, then fields past the nesting bound: cut a part at a time, the fields never reached.
     const tight = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 10, partChars: 10 });
     expect(await tight.legacyDocumentText(textDocument([{ text: 'x'.repeat(20) + '\x13'.repeat(65), compressed: true }]))).toEqual({ parts: ['x'.repeat(10)] });
+  });
+
+  it('takes control characters out before they count: a text of them is no part', async () => {
+    const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10 });
+    expect(await small.legacyDocumentText(textDocument([{ text: '\x01'.repeat(20) + 'abc\x7f', compressed: true }]))).toEqual({ parts: ['abc'] });
   });
 
   it('cleans the text it gives back, as every reading process’s', async () => {
