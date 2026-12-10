@@ -1,0 +1,78 @@
+import { createTranslator } from 'next-intl';
+import { describe, expect, it } from 'vitest';
+import { ACTIVITY_KINDS, ControlResult, ExpenseType, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem } from '@chantia/shared';
+import ar from '../../../../messages/ar.json';
+import fr from '../../../../messages/fr.json';
+import { activityValues, messageKey, momentLabel } from './activity-text';
+
+/** One event of each kind, its params as the contract lists them. */
+const SAMPLE: { [K in ActivityKind]: ActivityParams[K] } = {
+  'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
+  'timesheet.corrected': { date: '2026-12-05' },
+  'task.done': {},
+  'task.reopened': {},
+  'quantity.recorded': { quantity: 120.5, unit: 'ml', pkStartM: 1200, pkEndM: 1320 },
+  'control.checked': { result: ControlResult.ACCEPTED, photoCount: 3 },
+  'expense.recorded': { type: ExpenseType.FUEL },
+  'expense.cancelled': { type: ExpenseType.RENTAL },
+  'consumption.recorded': { quantity: 12, unit: 't' },
+  'equipment.assigned': { from: '2026-12-08', to: '2026-12-20' },
+  'equipment.released': { date: '2026-12-20' },
+  'equipment.logged': { date: '2026-12-09', hours: 7.5 },
+  'plan.edited': { action: 'moved', start: '2026-12-10', end: '2026-12-15' },
+  'delivery.received': { quantity: 30, unit: 't', order: 'BC-0042' },
+  'journal.noted': { date: '2026-12-09' },
+  'measurement.submitted': { number: 3, periodEnd: '2026-11-30' },
+  'measurement.signed': { number: 3, mode: SignatureMode.OFFLINE },
+  'measurement.refused': { number: 4 },
+};
+const item = (kind: ActivityKind): IActivityItem =>
+  ({
+    id: `a-${kind}`,
+    kind,
+    occurredAt: '2026-12-09T20:08:00.000Z',
+    actor: { id: 'u1', label: 'Hedi B.' },
+    task: { id: 't1', label: 'Bordures T2' },
+    subjectLabel: 'Grave 0/20',
+    subjectId: null,
+    params: SAMPLE[kind],
+  }) as IActivityItem;
+
+describe('each kind, worded in both languages', () => {
+  it.each(['fr', 'ar'] as const)('%s: every kind has its message, and every value it is given is used — nothing left in braces', (locale) => {
+    const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
+    for (const kind of ACTIVITY_KINDS) {
+      const text = t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), locale, '—') as never);
+      expect(text, kind).not.toMatch(/[{}]/);
+      expect(text, kind).not.toContain(`kinds.`);
+    }
+  });
+
+  it('says the day, the quantity with its unit, the PK, the code’s label — never a raw code', () => {
+    const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
+    const say = (kind: ActivityKind) => t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), 'fr', '—') as never);
+    expect(say('timesheet.validated')).toBe('Pointage du 7 déc. 2026 validé : 12 présents, 2 absents');
+    expect(say('quantity.recorded')).toBe('120,5 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200 à 1+320)');
+    expect(say('control.checked')).toBe('Contrôle de « Bordures T2 » : Accepté, 3 photos');
+    expect(say('expense.recorded')).toBe('Dépense enregistrée : Carburant, sur « Bordures T2 »');
+    expect(say('plan.edited')).toBe('Ligne déplacée : « Bordures T2 », du 10 déc. 2026 au 15 déc. 2026');
+    expect(say('measurement.signed')).toBe('Attachement n° 3 visé sur papier');
+  });
+
+  it('leaves out what is not there: no PK, no end day, no order', () => {
+    const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
+    const without = { ...item('delivery.received'), params: { quantity: 30, unit: 't', order: null } } as IActivityItem;
+    expect(t('kinds.delivery_received' as never, activityValues(without, 'fr', '—') as never)).toBe('Livraison reçue : 30 t de Grave 0/20');
+    const open = { ...item('equipment.assigned'), params: { from: '2026-12-08', to: null } } as IActivityItem;
+    expect(t('kinds.equipment_assigned' as never, activityValues(open, 'fr', '—') as never)).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
+  });
+});
+
+describe('when it happened', () => {
+  it.each(['fr', 'ar'] as const)('%s: on the site’s clock, on 24 hours', (locale) => {
+    // 20:08 UTC is 21:08 in Tunis: never 9:08 with a « PM » or « م ».
+    const said = momentLabel('2026-12-09T20:08:00.000Z', locale);
+    expect(said).toContain('21:08');
+    expect(said).not.toMatch(/PM|AM|م|ص/);
+  });
+});

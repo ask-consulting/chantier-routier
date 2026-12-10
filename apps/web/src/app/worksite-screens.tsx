@@ -1,5 +1,6 @@
 'use client';
 
+import { ACTIVITY_FEED_READY, ActivityFeed } from '@/features/activity';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -82,6 +83,8 @@ export function HomeScreen() {
             <JournalTodayCard worksiteId={worksite.id} />
           </Can>
           <WorksiteHome worksite={worksite} deadline={<MarketDeadline worksiteId={worksite.id} />} />
+          {/* What happened on the site, newest first (docs/26): the home's feed, once the API serves it. */}
+          {ACTIVITY_FEED_READY && <ActivityFeed worksiteId={worksite.id} />}
         </div>
       )}
     </CurrentWorksite>
