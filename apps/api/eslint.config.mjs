@@ -108,6 +108,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
 
+  // Plain CommonJS that a bounded child loads by its path: Node's own globals, nothing imported.
+  {
+    files: ['src/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs', globals: { Buffer: 'readonly', module: 'writable', require: 'readonly' } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+
   {
     rules: {
       '@typescript-eslint/no-unused-vars': [

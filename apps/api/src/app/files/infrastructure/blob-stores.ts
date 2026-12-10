@@ -13,7 +13,7 @@ const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
 // A HEIC photo is refused when it is sent: never a worksite's file.
 const WORKSITE_KEY = new RegExp(`^org/[0-9a-f-]{36}/worksites/[0-9a-f-]{36}/[0-9a-f-]{36}\\.(${Object.values(STORED_EXTENSIONS).filter((extension) => extension !== 'heic').join('|')})$`);
 /** A tender's file (docs/29): `org/<organization>/dao/<draft>/<file>.<ext>`, the extension read from its content. */
-const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|xlsx)$/;
+const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|doc|xlsx)$/;
 
 export function isStorageKey(key: string): boolean {
   return KEY.test(key) || WORKSITE_KEY.test(key) || DAO_KEY.test(key);

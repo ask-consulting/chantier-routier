@@ -8,6 +8,7 @@ import {
   daoProposalWithoutAmounts,
   DAO_IMPORT_LIMITS,
   DaoImportFileKind,
+  DOC_CONTENT_TYPE,
   DOCX_CONTENT_TYPE,
   grantAllowsCompanyWide,
   IAccessGrant,
@@ -24,6 +25,7 @@ import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain
 import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import { isWordDocument } from '../domain/cfb.cjs';
 import { officeArchiveKind } from '../domain/xlsx-archive';
 import { daoStorageKey } from '../domain/dao-storage-key';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
@@ -78,8 +80,11 @@ function shownName(name: string): string {
   return text || 'fichier';
 }
 
-/** A PDF by its first bytes; an .xlsx by its name and its zip's index, which lists a workbook's parts. Nothing else. */
-/** By its content, never its name: an archive is what its index lists — a binary `.doc` is nothing a draft takes. */
+/**
+ * By its content, never its name: a PDF by its first bytes, an archive by what
+ * its index lists, a Word 97-2003 document by its Compound File's streams.
+ * Nothing else.
+ */
 function kindOf(file: ArrivingFile): { kind: DaoImportFileKind; contentType: string; maxBytes: number } {
   if (sniffFileType(file.bytes) === 'application/pdf') {
     return { kind: 'pdf', contentType: 'application/pdf', maxBytes: DAO_IMPORT_LIMITS.documentBytes };
@@ -90,6 +95,9 @@ function kindOf(file: ArrivingFile): { kind: DaoImportFileKind; contentType: str
   }
   if (archive === 'xlsx') {
     return { kind: 'xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
+  }
+  if (isWordDocument(file.bytes)) {
+    return { kind: 'doc', contentType: DOC_CONTENT_TYPE, maxBytes: DAO_IMPORT_LIMITS.documentBytes };
   }
   throw new DaoImportFileException('fileType');
 }

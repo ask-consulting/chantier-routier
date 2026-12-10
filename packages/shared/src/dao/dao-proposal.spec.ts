@@ -105,7 +105,7 @@ describe('a tender file’s reading, checked before it is kept (docs/29)', () =>
     expect(items({ fileId: 'f-xlsx' })).toEqual({ fileId: 'f-xlsx', page: null });
     expect(items({ fileId: 'f-xlsx', page: 1 })).toBe('items.0.source.page');
     expect(items({ fileId: 'f-pdf', page: null })).toBe('items.0.source.page');
-    expect([daoSourceUnit('pdf'), daoSourceUnit('docx'), daoSourceUnit('xlsx')]).toEqual(['page', 'part', 'none']);
+    expect([daoSourceUnit('pdf'), daoSourceUnit('docx'), daoSourceUnit('doc'), daoSourceUnit('xlsx')]).toEqual(['page', 'part', 'part', 'none']);
   });
 
   it('refuses a text past its bound, or one that says nothing once cleaned', () => {

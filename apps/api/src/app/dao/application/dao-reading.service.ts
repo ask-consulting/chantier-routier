@@ -125,6 +125,10 @@ export class DaoReadingService {
     // Each document's text read in a bounded process of its own before the AI is asked — a PDF by pages, a Word
     // document by parts, never one as the other: one that fails fails the draft, its reason said.
     for (const one of files) {
+      // A Word 97-2003 document is kept, its text not read yet: the reader is given it without, and says it unread.
+      if (one.file.kind === 'doc') {
+        continue;
+      }
       stop.throwIfAborted();
       const text = one.file.kind === 'pdf' ? await this.pdfTextOf(one.bytes, stop) : await this.docxTextOf(one.bytes, stop);
       if ('failure' in text) {
