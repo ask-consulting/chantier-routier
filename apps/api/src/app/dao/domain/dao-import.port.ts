@@ -41,8 +41,8 @@ export interface DaoImportPort {
   begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void>;
   /** A file's row, written before its bytes are put. */
   addFile(draftId: string, file: DaoImportFileRecord): Promise<void>;
-  /** Every file sent: `uploading` to `reading`, in line. Null when it is no longer `uploading`. */
-  open(id: string): Promise<DaoImportRecord | null>;
+  /** Every file sent: `uploading` to `reading`, in line, in one statement. False when it is no longer `uploading`, or past `uploadMaxMs`. */
+  open(id: string): Promise<boolean>;
   /**
    * Newest first, without their proposal — it may hold thousands of lines.
    * `createdById`: that account's only; null for every draft of the company.

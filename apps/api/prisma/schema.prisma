@@ -2444,7 +2444,8 @@ model WorksiteContractSource {
 }
 
 /// A tender file read into a draft (docs/29): read in the background, then
-/// corrected and validated by a person. The queue is this table: `reading`
+/// corrected and validated by a person. Written `uploading` before its first
+/// byte; opened to `reading` once whole. The queue is this table: `reading`
 /// rows, taken one at a time under a lease.
 model DaoImport {
   id             String    @id(map: "pk_dao_imports") @default(uuid()) @db.Uuid
@@ -2500,14 +2501,15 @@ model DaoImportFile {
   id             String   @id(map: "pk_dao_import_files") @default(uuid()) @db.Uuid
   daoImportId    String   @map("dao_import_id") @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
-  /// organization / draft / file: three ids, nothing the sender chose.
+  /// `org/<organization>/dao/<draft>/<file>.<kind>`: ids and the type read, nothing the sender chose.
+  /// The former `<organization>/<draft>/<file>`, before 2027, until the 30-day purge.
   storageKey     String   @map("storage_key")
-  /// `pdf` or `xlsx`.
+  /// `pdf`, `docx` or `xlsx`, read from the content.
   kind           String
   contentType    String   @map("content_type")
   size           Int
   originalName   String   @map("original_name")
-  /// A PDF's pages, once counted.
+  /// A PDF's pages, once counted; null for a Word document and the Excel.
   pages          Int?
   createdAt      DateTime @default(now()) @map("created_at")
 

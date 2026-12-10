@@ -39,4 +39,10 @@ describe('a workbook told by its zip’s own index (docs/29)', () => {
     expect(officeArchiveKind(parts('[Content_Types].xml', 'xl/workbook.xml', 'word/document.xml'))).toBeNull();
     expect(officeArchiveKind(parts('word/document.xml'))).toBeNull();
   });
+
+  it('refuses a document or a workbook that carries macros, whatever its name', () => {
+    const parts = (...names: string[]) => Buffer.from(zipSync(Object.fromEntries(names.map((name) => [name, strToU8('<x/>')]))));
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'word/document.xml', 'word/vbaProject.bin'))).toBeNull();
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'xl/workbook.xml', 'xl/vbaProject.bin'))).toBeNull();
+  });
 });

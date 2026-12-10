@@ -1,3 +1,4 @@
+-- Development only. Elsewhere, first delete the objects under org/*/dao/ that the rows below name, or they are left with no row.
 DELETE FROM "public"."dao_imports" WHERE "id" IN (SELECT "dao_import_id" FROM "public"."dao_import_files" WHERE "storage_key" LIKE 'org/%');
 ALTER TABLE "public"."dao_import_files" DROP CONSTRAINT "ck_dao_import_files_storage_key";
 ALTER TABLE "public"."dao_import_files" ADD CONSTRAINT "ck_dao_import_files_storage_key" CHECK ("storage_key" = "organization_id"::text || '/' || "dao_import_id"::text || '/' || "id"::text);
