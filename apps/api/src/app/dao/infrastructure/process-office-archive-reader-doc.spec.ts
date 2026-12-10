@@ -44,6 +44,16 @@ describe('a Word 97-2003 document’s text read in a bounded process (docs/29, P
     expect(await reader.legacyDocumentText(textDocument([piece], { sameBytes: true }))).toEqual({ truncated: false, parts: ['x'.repeat(2000)] });
   });
 
+  it('stops at the end of the paragraph that reached the text bound: the paragraphs after it, empty or not, never read', async () => {
+    const bounded = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 10, partChars: 100 });
+    // In the same piece, past the bound: empty paragraphs, then fields past the nesting bound — refused were they read.
+    const past = '\r'.repeat(1_000) + '\x13'.repeat(65);
+    expect(await bounded.legacyDocumentText(textDocument([{ text: 'abcdefghij\r' + past, compressed: true }]))).toEqual({ truncated: true, parts: ['abcdefghij'] });
+    // The same text with no bound reached: read through, and refused there.
+    const wide = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 100 });
+    expect(await wide.legacyDocumentText(textDocument([{ text: 'abcdefghij\r' + past, compressed: true }]))).toEqual({ failure: 'unreadableDoc' });
+  });
+
   it('reads no further than the text bound: what lies past it, even a piece that would be refused, is not read', async () => {
     const bounded = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 6 });
     // A second piece at an odd place: refused were it read.

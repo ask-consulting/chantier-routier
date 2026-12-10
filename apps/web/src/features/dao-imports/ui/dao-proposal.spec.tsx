@@ -19,9 +19,9 @@ const draft: IDaoImport = {
   status: 'ready',
   failure: null,
   files: [
-    { id: 'f-1', kind: 'pdf', originalName: 'CPS RN7.pdf', size: 1_000, pages: 40 },
-    { id: 'f-2', kind: 'xlsx', originalName: 'BPU.xlsx', size: 1_000, pages: null },
-    { id: 'f-3', kind: 'docx', originalName: 'RC.docx', size: 1_000, pages: 12 },
+    { id: 'f-1', kind: 'pdf', originalName: 'CPS RN7.pdf', size: 1_000, pages: 40, truncated: false },
+    { id: 'f-2', kind: 'xlsx', originalName: 'BPU.xlsx', size: 1_000, pages: null, truncated: false },
+    { id: 'f-3', kind: 'docx', originalName: 'RC.docx', size: 1_000, pages: 12, truncated: false },
   ],
   createdAt: '2026-12-08T09:00:00.000Z',
   createdBy: { id: 'u-1', name: 'Amel K.' },

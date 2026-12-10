@@ -1,4 +1,7 @@
-import { EQUIPMENT_LOG_ERRORS as E } from '@chantia/shared';
+import { EQUIPMENT_LOG_ERRORS as E, EQUIPMENT_LOG_LIMITS } from '@chantia/shared';
+import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { ar } from '@/shared/i18n/messages/ar';
+import { fr } from '@/shared/i18n/messages/fr';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { dayBefore } from '@/features/quantities/model/quantity';
 import { checkEntry, neighboursOf, numberOf, type Typed } from './entry';
@@ -70,5 +73,34 @@ describe('the meter’s neighbours, the queue’s included', () => {
   it('never a refused one, one without a meter, the same day, nor another machine', () => {
     const queue = [queued('2026-12-09', 4470, { refused: 'meterJump' }), queued('2026-12-09', null), queued('2026-12-10', 4480), { ...queued('2026-12-09', 4490), equipmentId: 'cyl-1' }];
     expect(neighboursOf(machine, queue, '2026-12-10')).toEqual({ previous: machine.previousMeter, next: machine.nextMeter });
+  });
+});
+
+describe('the bounds, said', () => {
+  it('come from shared’s limits — a bound changed there changes the words', () => {
+    jest.isolateModules(() => {
+      jest.doMock('@chantia/shared', () => {
+        const actual = jest.requireActual('@chantia/shared');
+        return { ...actual, EQUIPMENT_LOG_LIMITS: { ...actual.EQUIPMENT_LOG_LIMITS, hoursPerDay: 23, fuelMax: 3000, noteMax: 150, daysBack: 5 } };
+      });
+      const { limitsSaid: said } = jest.requireActual<typeof import('./entry')>('./entry');
+      expect(said()).toEqual({ hours: 23, fuel: formatQuantity(3000), note: 150, days: 5 });
+    });
+  });
+
+  it.each([
+    ['fr', fr],
+    ['ar', ar],
+  ])('are never written in figures in the %s texts that say them', (_locale, messages) => {
+    // Examples of what to type (« 7,25 », « 4512,5 ») are not bounds: left out.
+    const { hoursInvalid: _hours, meterInvalid: _meter, ...problems } = messages.equipmentDay.problems;
+    const texts = [...Object.values(problems), ...Object.values(messages.equipmentDay.dropped)].join('\n');
+    for (const bound of [EQUIPMENT_LOG_LIMITS.hoursPerDay, EQUIPMENT_LOG_LIMITS.fuelMax, EQUIPMENT_LOG_LIMITS.noteMax, EQUIPMENT_LOG_LIMITS.daysBack]) {
+      expect(texts).not.toMatch(new RegExp(`(^|\\D)${bound}(\\D|$)`));
+    }
+    expect(texts).toMatch(/\{hours\}/);
+    expect(texts).toMatch(/\{fuel\}/);
+    expect(texts).toMatch(/\{note\}/);
+    expect(texts).toMatch(/\{days\}/);
   });
 });

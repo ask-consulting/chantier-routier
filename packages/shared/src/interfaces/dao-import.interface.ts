@@ -129,9 +129,9 @@ export interface IDaoImportFile {
   pages: number | null;
   /**
    * Its text cut at a bound when it was read — some lines may be missing: the
-   * screen says so. Always sent; optional until the screen reads it.
+   * screen says so. Always sent.
    */
-  truncated?: boolean;
+  truncated: boolean;
 }
 
 export interface IDaoImport {
