@@ -1,3 +1,4 @@
+import { ExportDaoImportHandler } from './application/dao-export.handlers';
 import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { ContractModule } from '../contract/contract.module';
@@ -29,6 +30,7 @@ import { DaoImportController } from './presentation/dao-import.controller';
     UploadDaoImportHandler,
     ListDaoImportsHandler,
     GetDaoImportHandler,
+    ExportDaoImportHandler,
     ReadDaoImportAgainHandler,
     DaoReadingService,
     DaoUploadPurge,
