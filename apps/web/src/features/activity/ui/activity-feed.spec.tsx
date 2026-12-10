@@ -1,0 +1,110 @@
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { IActivityItemReceived, IActivityPage } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { renderWithProviders } from '@/test/render';
+import { ActivityFeed } from './activity-feed';
+
+const WS = '11111111-1111-4111-8111-111111111111';
+const URL = `/worksites/${WS}/activity`;
+const FIRST = `${URL}?limit=20`;
+const done = (id: string, label: string, actor: string | null = 'Hedi B.'): IActivityItemReceived => ({
+  id,
+  kind: 'task.done',
+  occurredAt: '2026-12-09T20:08:00.000Z',
+  actor: actor === null ? null : { id: 'u1', label: actor },
+  task: { id: 't1', label },
+  subjectLabel: null,
+  subjectId: null,
+  params: {},
+});
+const page = (items: IActivityItemReceived[], nextCursor: string | null = null): IActivityPage => ({ items, nextCursor, trackedSince: '2026-12-01' });
+
+let api: MockAdapter;
+beforeEach(() => {
+  api = new MockAdapter(apiClient);
+});
+afterEach(() => {
+  api.restore();
+  cleanup();
+});
+
+const rows = () => within(screen.getByRole('list', { name: 'Activité du chantier' })).getAllByRole('listitem');
+
+describe('the worksite’s activity feed (docs/26)', () => {
+  it('words each event, says who and when on the site’s clock, and since when the feed is kept', async () => {
+    api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards', null)]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('« Bordures T2 » marquée faite')).toBeTruthy();
+    const [first, second] = rows();
+    expect(within(first!).getByText('Hedi B.')).toBeTruthy();
+    // 20:08 UTC is 21:08 in Tunis, on 24 hours.
+    expect(within(first!).getByText(/21:08$/)).toBeTruthy();
+    // Nobody signed it: the app's own.
+    expect(within(second!).getByText('Chantia')).toBeTruthy();
+    expect(screen.getByText('Suivie depuis le 1 déc. 2026')).toBeTruthy();
+    expect(screen.getByText('C’est tout : le fil commence là.')).toBeTruthy();
+    expect(api.history.get[0]!.url).toBe(FIRST);
+  });
+
+  it('skips a kind it does not know, and params off the contract — never shown half', async () => {
+    api.onGet(FIRST).reply(200, page([{ ...done('a3', 'Nouveau'), kind: 'worksite.renamed' }, { ...done('a2', 'Faux'), params: { reason: 'x' } }, done('a1', 'Regards')]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('« Regards » marquée faite')).toBeTruthy();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('goes back in time page by page, with the cursor the page before gave', async () => {
+    api.onGet(`${URL}?limit=20&cursor=k1`).reply(200, page([done('a1', 'Regards')]));
+    api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2')], 'k1'));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Voir plus' }));
+    expect(await screen.findByText('« Regards » marquée faite')).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Voir plus' })).toBeNull();
+  });
+
+  it('« Actualiser » puts what is new first, each event once', async () => {
+    api.onGet(FIRST).replyOnce(200, page([done('a1', 'Regards')]));
+    api.onGet(FIRST).replyOnce(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards')]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    await screen.findByText('« Regards » marquée faite');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
+    expect(await screen.findByText('« Bordures T2 » marquée faite')).toBeTruthy();
+    expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining('Bordures T2'), expect.stringContaining('Regards')]);
+  });
+
+  it('read again after « Actualiser » (an invalidation, a retry): each page from its own cursor — no event twice, none lost', async () => {
+    // Before: a2 then, past k1, a1. Meanwhile a3 is new.
+    api.onGet(FIRST).replyOnce(200, page([done('a2', 'Bordures T2')], 'k1'));
+    api.onGet(`${URL}?limit=20&cursor=k1`).replyOnce(200, page([done('a1', 'Regards')]));
+    api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k1'));
+    const { queryClient } = renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Voir plus' }));
+    await screen.findByText('« Regards » marquée faite');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
+    await screen.findByText('« Caniveaux » marquée faite');
+    // The whole feed read again, the way TanStack does it: from the first page, each next one by the cursor before.
+    api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k2'));
+    api.onGet(`${URL}?limit=20&cursor=k2`).replyOnce(200, page([done('a1', 'Regards')]));
+    const before = api.history.get.length;
+    await queryClient.refetchQueries({ queryKey: ['activity', WS] });
+    // Two pages held, two read: one page for one cursor.
+    expect(api.history.get.slice(before).map((call) => call.url)).toEqual([FIRST, `${URL}?limit=20&cursor=k2`]);
+    expect(queryClient.getQueryState(['activity', WS])?.status).toBe('success');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Caniveaux'),
+      expect.stringContaining('Bordures T2'),
+      expect.stringContaining('Regards'),
+    ]);
+  });
+
+  it('says when nothing happened yet, and when it could not be read — with a way to try again', async () => {
+    api.onGet(FIRST).replyOnce(500).onGet(FIRST).reply(200, page([]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('L’activité n’a pas pu être chargée.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Rien pour l’instant sur ce chantier.')).toBeTruthy();
+  });
+});

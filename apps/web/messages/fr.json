@@ -746,6 +746,39 @@
       "endsLate": "Finit après la fin contractuelle"
     }
   },
+  "activity": {
+    "title": "Activité du chantier",
+    "trackedSince": "Suivie depuis le {date}",
+    "refresh": "Actualiser",
+    "more": "Voir plus",
+    "loading": "Chargement…",
+    "loadError": "L’activité n’a pas pu être chargée.",
+    "retry": "Réessayer",
+    "none": "Rien pour l’instant sur ce chantier.",
+    "end": "C’est tout : le fil commence là.",
+    "unnamed": "—",
+    "system": "Chantia",
+    "kinds": {
+      "timesheet_validated": "Pointage du {date} validé : {present, plural, one {# présent} other {# présents}}, {absent, plural, one {# absent} other {# absents}}",
+      "timesheet_corrected": "Pointage de {subject} du {date} corrigé",
+      "task_done": "« {task} » marquée faite",
+      "task_reopened": "« {task} » rouverte",
+      "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
+      "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
+      "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
+      "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",
+      "consumption_recorded": "{quantity} {unit} de {subject} consommés sur « {task} »",
+      "equipment_assigned": "{subject} affecté à partir du {from}{hasTo, select, yes { jusqu’au {to}} other {}}",
+      "equipment_released": "{subject} libéré le {date}",
+      "equipment_logged": "{subject} : {hours} h le {date}",
+      "plan_edited": "{action, select, added {Ligne ajoutée} renamed {Ligne renommée} deleted {Ligne supprimée} other {Ligne déplacée}} : « {task} »{hasDates, select, yes {, du {start} au {end}} other {}}",
+      "delivery_received": "Livraison reçue : {quantity} {unit} de {subject}{hasOrder, select, yes { (bon {order})} other {}}",
+      "journal_noted": "Note au journal du {date}",
+      "measurement_submitted": "Attachement n° {number} envoyé, arrêté au {periodEnd}",
+      "measurement_signed": "Attachement n° {number} visé{mode, select, offline { sur papier} other {}}",
+      "measurement_refused": "Attachement n° {number} refusé"
+    }
+  },
   "controlCheck": {
     "record": "Enregistrer un contrôle",
     "recordFor": "Enregistrer un contrôle de « {label} »",

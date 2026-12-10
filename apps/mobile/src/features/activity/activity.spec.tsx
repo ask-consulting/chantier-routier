@@ -1,0 +1,166 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ControlResult, ExpenseType, Locale, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem, type IActivityPage } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { apiClient } from '@/shared/api/http-client';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { MESSAGES, translate } from '@/shared/i18n/i18n';
+import { resetMocks } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { activityKey } from './api';
+import { activityLine } from './model/activity-text';
+import { ACTIVITY_FEED_READY } from './ready';
+import { ActivityFeed } from './ui/activity-feed';
+
+const BASE = 'https://api.test';
+const URL = `${BASE}/worksites/rn7/activity`;
+const bare = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+
+const SAMPLE: ActivityParams = {
+  'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
+  'timesheet.corrected': { date: '2026-12-05' },
+  'task.done': {},
+  'task.reopened': {},
+  'quantity.recorded': { quantity: 120, unit: 'ml', pkStartM: 1200, pkEndM: null },
+  'control.checked': { result: ControlResult.REFUSED, photoCount: 1 },
+  'expense.recorded': { type: ExpenseType.FUEL },
+  'expense.cancelled': { type: ExpenseType.REPAIR },
+  'consumption.recorded': { quantity: 12.5, unit: 't' },
+  'equipment.assigned': { from: '2026-12-08', to: '2026-12-20' },
+  'equipment.released': { date: '2026-12-20' },
+  'equipment.logged': { date: '2026-12-09', hours: 7.5 },
+  'plan.edited': { action: 'moved', start: '2026-12-10', end: '2026-12-24' },
+  'delivery.received': { quantity: 30, unit: 't', order: 'BC 2026-0042' },
+  'journal.noted': { date: '2026-12-07' },
+  'measurement.submitted': { number: 3, periodEnd: '2026-11-30' },
+  'measurement.signed': { number: 3, mode: SignatureMode.OFFLINE },
+  'measurement.refused': { number: 3 },
+};
+const ev = (id: string, kind: ActivityKind = 'task.done', label = 'Bordures'): IActivityItem =>
+  ({
+    id,
+    kind,
+    occurredAt: '2026-12-07T09:00:00.000Z',
+    actor: { id: 'u2', label: 'Hedi Jaziri' },
+    task: { id: 't1', label },
+    subjectLabel: 'Grave 0/20',
+    subjectId: null,
+    params: SAMPLE[kind],
+  }) as IActivityItem;
+const page = (items: unknown[], nextCursor: string | null = null): IActivityPage => ({ items: items as IActivityPage['items'], nextCursor, trackedSince: '2026-12-01' });
+
+let api: MockAdapter;
+let client: QueryClient;
+beforeEach(async () => {
+  resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
+  api = new MockAdapter(apiClient);
+});
+afterEach(() => api.restore());
+
+async function open(locale: 'fr' | 'ar' = 'fr') {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <I18nProvider accountLocale={locale} known>
+        <ActivityFeed accountId="u1" worksiteId="rn7" />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+const lines = () => screen.queryAllByText(/marquée faite|rouverte/).map((node) => bare(String(node.props.children)));
+
+describe('the worksite’s activity', () => {
+  it('is closed until the API serves it (docs/26 §6)', () => {
+    expect(ACTIVITY_FEED_READY).toBe(false);
+  });
+
+  it.each(['fr', 'ar'] as const)('words every kind in %s, with nothing left unfilled and no raw code', (locale) => {
+    const t = (key: string, values?: Record<string, string | number>) => translate(locale as Locale, key, values);
+    for (const kind of Object.keys(SAMPLE) as ActivityKind[]) {
+      const line = bare(activityLine(ev('e', kind), locale, t));
+      expect(line).not.toMatch(/[{}]|activity\.|offline|refused|fuel|moved/);
+      expect(line.length).toBeGreaterThan(5);
+    }
+    const kinds = (MESSAGES[locale as Locale].activity as { kinds: object }).kinds;
+    expect(Object.keys(kinds)).toHaveLength(Object.keys(SAMPLE).length);
+  });
+
+  it('says a quantity with its one PK, a paper visa, and a count in Arabic’s own forms', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const ar = (key: string, values?: Record<string, string | number>) => translate(Locale.ARABIC, key, values);
+    expect(bare(activityLine(ev('q', 'quantity.recorded'), 'fr', fr))).toBe('120 ml de « Grave 0/20 » sur « Bordures » (PK 1+200)');
+    expect(bare(activityLine(ev('m', 'measurement.signed'), 'fr', fr))).toBe('Attachement n° 3 visé sur papier');
+    const two = { ...ev('p', 'timesheet.validated'), params: { date: '2026-12-07', present: 2, absent: 0 } } as IActivityItem;
+    expect(bare(activityLine(two, 'ar', ar))).toContain('زوز حاضرين، حتى حد غايب');
+  });
+
+  it('shows the events newest first, who and when — a kind it does not know, or params off the contract, skipped', async () => {
+    api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), { ...ev('x', 'task.done'), kind: 'weather.changed' }, { ...ev('y', 'task.done'), params: { why: 'x' } }, ev('a1', 'task.reopened')]));
+    const view = await open();
+    expect(await screen.findByText(/Caniveaux/)).toBeTruthy();
+    expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » rouverte']);
+    expect(screen.getAllByText(/Hedi Jaziri\u2069 ·/)).toHaveLength(2);
+    expect(screen.getByText('Suivie depuis le 1 déc. 2026')).toBeTruthy();
+    expect(screen.getByText('C’est tout : le fil commence là.')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('« Voir plus » reads the next page by its cursor', async () => {
+    api.onGet(URL, { params: { limit: 20 } }).replyOnce(200, page([ev('a2')], 'k1'));
+    api.onGet(URL, { params: { limit: 20, cursor: 'k1' } }).replyOnce(200, page([ev('a1', 'task.reopened')]));
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Voir plus'));
+    expect(await screen.findByText(/rouverte/)).toBeTruthy();
+    expect(screen.queryByText('Voir plus')).toBeNull();
+    await view.unmount();
+  });
+
+  it('« Actualiser »: the new events first, each once, the pages after kept; past a page, from the new page alone', async () => {
+    api.onGet(URL, { params: { limit: 20 } }).replyOnce(200, page([ev('a2', 'task.done', 'Bordures')], 'k1'));
+    api.onGet(URL, { params: { limit: 20, cursor: 'k1' } }).replyOnce(200, page([ev('a1', 'task.done', 'Regards')]));
+    api.onGet(URL, { params: { limit: 20 } }).replyOnce(200, page([ev('a3', 'task.done', 'Caniveaux'), ev('a2', 'task.done', 'Bordures')], 'k1'));
+    api.onGet(URL, { params: { limit: 20 } }).replyOnce(200, page([ev('a9', 'task.done', 'Trottoirs')], 'k9'));
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Voir plus'));
+    await screen.findByText(/Regards/);
+    await fireEvent.press(screen.getByText('Actualiser'));
+    await screen.findByText(/Caniveaux/);
+    expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » marquée faite', '« Regards » marquée faite']);
+    const held = client.getQueryData<{ pages: unknown[]; pageParams: unknown[] }>(activityKey('u1', 'rn7'))!;
+    expect(held.pages).toHaveLength(held.pageParams.length);
+
+    await fireEvent.press(screen.getByText('Actualiser'));
+    await screen.findByText(/Trottoirs/);
+    expect(lines()).toEqual(['« Trottoirs » marquée faite']);
+    await view.unmount();
+  });
+
+  it('offline: says it reads online, asks nothing, keeps nothing', async () => {
+    goOffline();
+    const view = await open();
+    expect(await screen.findByText('L’activité se lit en ligne : rien n’est gardé sur le téléphone.')).toBeTruthy();
+    expect(api.history.get).toEqual([]);
+    const kept = client.getQueryCache().find({ queryKey: activityKey('u1', 'rn7') })!;
+    expect(kept.options).toMatchObject({ networkMode: 'online', gcTime: 60_000 });
+    await view.unmount();
+  });
+
+  it('a failed read: said, and tried again on demand', async () => {
+    api.onGet(URL).replyOnce(500).onGet(URL).replyOnce(200, page([ev('a1')]));
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Réessayer'));
+    expect(await screen.findByText(/marquée faite/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('in tounsi', async () => {
+    api.onGet(URL).replyOnce(200, page([ev('a1', 'journal.noted')]));
+    const view = await open('ar');
+    expect(await screen.findByText(/ملاحظة في كرّاس الحضيرة/)).toBeTruthy();
+    expect(screen.getByText('حدّث')).toBeTruthy();
+    await view.unmount();
+  });
+});
