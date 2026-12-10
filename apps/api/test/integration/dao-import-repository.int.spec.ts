@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, UserRole } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
+import { PutDaoProposalCommand, PutDaoProposalHandler } from '../../src/app/dao/application/dao-proposal.handlers';
+import type { DaoImportPort } from '../../src/app/dao/domain/dao-import.port';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { harness } from './harness';
@@ -172,6 +174,69 @@ describe('the drafts of a tender file, in Postgres', () => {
     expect((await h.base.daoImport.findUniqueOrThrow({ where: { id: opened } })).status).toBe('reading');
     await h.as(organizationId, () => drafts.remove(late));
     expect(await h.base.daoImport.findUnique({ where: { id: late } })).toBeNull();
+  });
+
+  it('keeps a corrected proposal only on a ready draft not validated, at its version, of its company and its author when asked', async () => {
+    const a = await aDraft();
+    const proposal = { lots: [], facts: {}, amountExclTax: null, sections: [], items: [], printedTotals: { exclTax: null, vat: null, inclTax: null } };
+    const put = (version: number, author: string | null = null) => h.as(a.organizationId, () => drafts.putProposal(a.id, author, version, proposal));
+    expect(await put(1)).toBe('notReady');
+    await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'ready', proposal, itemCount: 0 } });
+    expect(await put(1, a.other)).toBeNull();
+    expect(await h.as((await h.company([{ role: UserRole.ADMIN }])).organizationId, () => drafts.putProposal(a.id, null, 1, proposal))).toBeNull();
+    expect(await put(1, a.author)).toMatchObject({ version: 2 });
+    expect(await put(1)).toBe('stale');
+    const worksite = await h.base.worksite.create({ data: { organizationId: a.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+    await h.base.daoImport.update({ where: { id: a.id }, data: { worksiteId: worksite.id, validatedById: a.author, validatedAt: new Date() } });
+    expect(await put(2)).toBe('alreadyValidated');
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id: a.id } })).version).toBe(2);
+  });
+
+  it('never writes a correction against a version other than the one whose prices it took back: another written in between makes it stale', async () => {
+    const a = await aDraft();
+    const fileId = a.record.files[0]!.id;
+    await h.base.daoImportFile.update({ where: { id: fileId }, data: { pages: 5 } });
+    const line = { section: null, number: '1', label: 'Déblai', unit: 'm3', contractQuantity: 10, source: { fileId, page: 1 } };
+    const read: IDaoProposal = { lots: [], facts: {}, amountExclTax: null, sections: [], items: [{ ...line, unitPrice: 500 }], printedTotals: { exclTax: null, vat: null, inclTax: null } };
+    await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'ready', proposal: read as object, itemCount: 1 } });
+    // Another correction, with budget:read, lands between this one's read and its write: the price becomes 700.
+    const between: DaoImportPort = Object.assign(Object.create(drafts) as DaoImportPort, {
+      find: async (id: string, author: string | null) => {
+        const found = await drafts.find(id, author);
+        expect(await drafts.putProposal(id, null, 1, { ...read, items: [{ ...line, unitPrice: 700 }] })).toMatchObject({ version: 2 });
+        return found;
+      },
+    });
+    const noBudget: IAccessGrant = { accesses: [{ allWorksites: true, worksiteIds: [], permissions: [Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE] }] };
+    const caller = { id: a.author, organizationId: a.organizationId, grant: noBudget };
+    // Sent as if it had read version 2: the price it would take back is version 1's.
+    const sent = { version: 2, facts: {}, sections: [], items: [{ ...line, label: 'Déblai (corrigé)', unitPrice: null }] };
+    await expect(h.as(a.organizationId, () => new PutDaoProposalHandler(between).execute(new PutDaoProposalCommand(caller, a.id, sent)))).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: 'version', code: 'form.errors.stale' })],
+    });
+    const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: a.id } });
+    expect([row.version, (row.proposal as unknown as IDaoProposal).items[0]!.unitPrice]).toEqual([2, 700]);
+  });
+
+  it('takes a version from 1, and a key with its digest only on a validated draft, the key once in a company', async () => {
+    const [a, b] = [await aDraft(), await aDraft()];
+    const key = randomUUID();
+    const digest = 'a'.repeat(64);
+    await expect(h.base.daoImport.update({ where: { id: a.id }, data: { version: 0 } })).rejects.toThrow(/ck_dao_imports_version/);
+    await expect(h.base.daoImport.update({ where: { id: a.id }, data: { validateRequestId: key, validateDigest: digest } })).rejects.toThrow(/ck_dao_imports_validate_key/);
+    const validate = async (draft: typeof a, digestOf = digest) => {
+      const worksite = await h.base.worksite.create({ data: { organizationId: draft.organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+      await h.base.daoImport.update({ where: { id: draft.id }, data: { status: 'ready' } });
+      return h.base.daoImport.update({ where: { id: draft.id }, data: { worksiteId: worksite.id, validatedById: draft.author, validatedAt: new Date(), validateRequestId: key, validateDigest: digestOf } });
+    };
+    await expect(validate(a, 'not hex')).rejects.toThrow(/ck_dao_imports_validate_digest/);
+    await expect(validate(a)).resolves.toMatchObject({ validateRequestId: key });
+    // Another company's key never meets this one.
+    await expect(validate(b)).resolves.toMatchObject({ validateRequestId: key });
+    // In one company, a key validates one draft only.
+    const second = randomUUID();
+    await h.as(a.organizationId, () => drafts.begin({ id: second, organizationId: a.organizationId, createdById: a.author, createdByName: 'Amel Test' }));
+    await expect(validate({ ...a, id: second })).rejects.toThrow(/Unique constraint failed/);
   });
 
   it('takes a draft’s files with it when it goes', async () => {

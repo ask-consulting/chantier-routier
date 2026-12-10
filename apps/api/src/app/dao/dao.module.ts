@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { ContractModule } from '../contract/contract.module';
 import { GetDaoImportHandler, ListDaoImportsHandler, ReadDaoImportAgainHandler, UploadDaoImportHandler } from './application/dao-import.handlers';
+import { PutDaoProposalHandler } from './application/dao-proposal.handlers';
 import { DaoReadingService } from './application/dao-reading.service';
 import { DaoUploadPurge } from './application/dao-upload-purge.service';
 import { DaoUploadGate } from './application/dao-upload.gate';
@@ -32,6 +33,7 @@ import { DaoImportController } from './presentation/dao-import.controller';
     GetDaoImportHandler,
     ExportDaoImportHandler,
     ReadDaoImportAgainHandler,
+    PutDaoProposalHandler,
     DaoReadingService,
     DaoUploadPurge,
     { provide: DaoUploadGate, useFactory: () => new DaoUploadGate() },

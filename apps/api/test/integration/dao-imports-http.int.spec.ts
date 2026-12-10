@@ -16,6 +16,7 @@ import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
 import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { GetDaoImportHandler, ListDaoImportsHandler, ReadDaoImportAgainHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
+import { PutDaoProposalHandler } from '../../src/app/dao/application/dao-proposal.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { DaoImportController } from '../../src/app/dao/presentation/dao-import.controller';
@@ -92,6 +93,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         GetDaoImportHandler,
         ExportDaoImportHandler,
         ReadDaoImportAgainHandler,
+        PutDaoProposalHandler,
         { provide: ContractImportGate, useValue: new ContractImportGate() },
       ],
     })
@@ -120,7 +122,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
 
   /** A company: its administrator, and a manager of the schedule on one worksite only. */
   async function aCompany() {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
     const worksite = await h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
     const profile = await h.base.accessProfile.create({
       data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE, Permission.CONTRACT_MANAGE] },
@@ -135,9 +137,17 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     });
     await h.base.userAccess.deleteMany({ where: { userId: noBudget } });
     await h.base.userAccess.create({ data: { organizationId, userId: noBudget, profileId: everywhere.id, allWorksites: true } });
+    // May make a worksite, on every one, without budget:read: corrects a proposal, never its amounts.
+    const maker = accounts[3];
+    const makes = await h.base.accessProfile.create({
+      data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE, Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE] },
+    });
+    await h.base.userAccess.deleteMany({ where: { userId: maker!.id } });
+    await h.base.userAccess.create({ data: { organizationId, userId: maker!.id, profileId: makes.id, allWorksites: true } });
     h.access.changed();
     return {
       organizationId,
+      maker: await token(organizationId, maker!.id, UserRole.WORKER),
       admin: await token(organizationId, accounts[0]!.id, UserRole.ADMIN),
       oneSite: await token(organizationId, oneSite, UserRole.WORKER),
       noBudget: await token(organizationId, noBudget, UserRole.WORKER),
@@ -254,6 +264,113 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const listed = (await call(a.noBudget, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
     expect(listed.find(({ id }) => id === draft.id)).toMatchObject({ status: 'ready', itemCount: 1 });
     expect(listed[0]).not.toHaveProperty('proposal');
+  });
+
+  /** A draft read to its end: one chapter, two lines, priced, its file's pages counted. */
+  async function aReadDraft(bearer: string) {
+    const draft = (await call(bearer, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    const fileId = draft.files[0]!.id;
+    await h.base.daoImportFile.update({ where: { id: fileId }, data: { pages: 20 } });
+    const proposal = {
+      lots: ['Lot 1'],
+      facts: { durationDays: { value: 240, source: { fileId, page: 4 } } },
+      amountExclTax: { value: 50_000_000, source: null },
+      sections: [{ number: '1', label: 'Terrassements', source: { fileId, page: 10 } }],
+      items: [
+        { section: '1', number: '1.1', label: 'Déblai', unit: 'm3', contractQuantity: 100, unitPrice: 12_500, source: { fileId, page: 10 } },
+        { section: '1', number: '1.2', label: 'Remblai', unit: 'm3', contractQuantity: 50, unitPrice: 9_000, source: { fileId, page: 10 } },
+      ],
+      printedTotals: { exclTax: { value: 1_700_000, source: null }, vat: null, inclTax: null },
+    };
+    await h.base.daoImport.update({ where: { id: draft.id }, data: { status: 'ready', proposal, itemCount: 2 } });
+    return { id: draft.id, fileId, proposal };
+  }
+
+  const put = (bearer: string, id: string, body: unknown) =>
+    app.inject({ method: 'PUT', url: `/dao-imports/${id}/proposal`, payload: body as object, headers: { authorization: `Bearer ${bearer}` } });
+
+  /** What a screen sends back: the proposal as read, its lots and totals left out. */
+  const sentBack = ({ lots: _lots, printedTotals: _totals, ...rest }: Awaited<ReturnType<typeof aReadDraft>>['proposal'], version: number) => ({ version, ...rest });
+
+  it('keeps a proposal corrected at the version read, raises it, and refuses a change made on the older one', async () => {
+    const a = await aCompany();
+    const { id, proposal } = await aReadDraft(a.admin);
+    const body = sentBack(proposal, 1);
+    body.items[1] = { ...body.items[1]!, label: 'Remblai compacté', contractQuantity: 0 };
+    const kept = await put(a.admin, id, body);
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json()).toMatchObject({ version: 2, proposal: { lots: ['Lot 1'], printedTotals: proposal.printedTotals } });
+    expect((kept.json() as IDaoImport).proposal!.items[1]).toMatchObject({ label: 'Remblai compacté', contractQuantity: 0 });
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id } })).toMatchObject({ version: 2, itemCount: 2 });
+
+    const late = await put(a.admin, id, sentBack(proposal, 1));
+    expect(late.statusCode).toBe(409);
+    expect(late.json().errors).toEqual([expect.objectContaining({ field: 'version', code: 'form.errors.stale' })]);
+    expect(((await call(a.admin, 'GET', `/dao-imports/${id}`)).json() as IDaoImport).proposal!.items[1]!.label).toBe('Remblai compacté');
+  });
+
+  it('keeps one of two corrections sent at once on the same version, and refuses the other', async () => {
+    const a = await aCompany();
+    const { id, proposal } = await aReadDraft(a.admin);
+    const both = await Promise.all([put(a.admin, id, sentBack(proposal, 1)), put(a.admin, id, sentBack(proposal, 1))]);
+    expect(both.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id } })).version).toBe(2);
+  });
+
+  it('answers 404 to another company, 403 to a manager of one worksite, and changes nothing', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const { id, proposal } = await aReadDraft(a.admin);
+    expect((await put(b.admin, id, sentBack(proposal, 1))).statusCode).toBe(404);
+    expect((await put(a.oneSite, id, sentBack(proposal, 1))).statusCode).toBe(403);
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id } })).version).toBe(1);
+  });
+
+  it('refuses a line added or taken out, and a value the check refuses — named by its path', async () => {
+    const a = await aCompany();
+    const { id, proposal } = await aReadDraft(a.admin);
+    const fewer = { ...sentBack(proposal, 1), items: proposal.items.slice(0, 1) };
+    const changed = await put(a.admin, id, fewer);
+    expect([changed.statusCode, changed.json().errors]).toEqual([400, [expect.objectContaining({ field: 'items', code: 'daoImport.errors.linesChanged' })]]);
+    const noChapter = await put(a.admin, id, { ...sentBack(proposal, 1), sections: [] });
+    expect([noChapter.statusCode, noChapter.json().errors]).toEqual([400, [expect.objectContaining({ field: 'sections', code: 'daoImport.errors.linesChanged' })]]);
+    const wrong = sentBack(proposal, 1);
+    wrong.items[0] = { ...wrong.items[0]!, contractQuantity: -1 };
+    const refused = await put(a.admin, id, wrong);
+    expect([refused.statusCode, refused.json().errors]).toEqual([400, [expect.objectContaining({ field: 'items.0.contractQuantity', code: 'form.errors.invalid' })]]);
+    const elsewhere = sentBack(proposal, 1);
+    elsewhere.items[0] = { ...elsewhere.items[0]!, source: { fileId: randomUUID(), page: 1 } };
+    expect((await put(a.admin, id, elsewhere)).statusCode).toBe(400);
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id } })).version).toBe(1);
+  });
+
+  it('keeps the amounts read when the one correcting has no budget:read: the prices taken back by position', async () => {
+    const a = await aCompany();
+    const { id, proposal } = await aReadDraft(a.admin);
+    const body = sentBack(proposal, 1);
+    body.amountExclTax = { value: 1, source: null };
+    body.items = body.items.map((item) => ({ ...item, unitPrice: 1, label: `${item.label} (lu)` }));
+    const kept = await put(a.maker, id, body);
+    expect(kept.statusCode).toBe(200);
+    expect(kept.body).not.toContain('12500');
+    const row = (await h.base.daoImport.findUniqueOrThrow({ where: { id } })).proposal as typeof proposal;
+    expect(row.amountExclTax).toEqual(proposal.amountExclTax);
+    expect(row.items.map(({ label, unitPrice }) => [label, unitPrice])).toEqual([['Déblai (lu)', 12_500], ['Remblai (lu)', 9_000]]);
+  });
+
+  it('refuses a correction on a draft still read, or one that made its worksite — validated said first', async () => {
+    const a = await aCompany();
+    const reading = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    const body = { version: 1, facts: {}, sections: [], items: [] };
+    const notReady = await put(a.admin, reading.id, body);
+    expect([notReady.statusCode, notReady.json().errors[0].code]).toEqual([409, 'daoImport.errors.notReady']);
+
+    const { id, proposal } = await aReadDraft(a.admin);
+    const worksite = await h.base.worksite.findFirstOrThrow({ where: { organizationId: a.organizationId } });
+    const admin = await h.base.daoImport.findUniqueOrThrow({ where: { id } });
+    await h.base.daoImport.update({ where: { id }, data: { worksiteId: worksite.id, validatedById: admin.createdById, validatedAt: new Date() } });
+    // An older version too: validated is what it says.
+    const validated = await put(a.admin, id, sentBack(proposal, 7));
+    expect([validated.statusCode, validated.json().errors[0].code]).toEqual([409, 'daoImport.errors.alreadyValidated']);
   });
 
   it('exports a ready draft as read — 409 before, 404 out of reach, no price nor amount without budget:read, never kept by a cache', async () => {
