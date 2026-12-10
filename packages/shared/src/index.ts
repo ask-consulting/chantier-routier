@@ -69,6 +69,7 @@ export * from './interfaces/plan-proposal.interface';
 export * from './interfaces/material.interface';
 export * from './interfaces/material-consumption.interface';
 export * from './interfaces/attendance.interface';
+export * from './interfaces/attendance-position.interface';
 export * from './interfaces/rate-change.interface';
 
 // Money: whole numbers of the smallest unit, formatted per currency
@@ -85,6 +86,7 @@ export * from './planning/task-options';
 // The daily roll call: which task a day is costed on, and when it is locked
 export * from './attendance/attendance';
 export * from './attendance/attendance-month';
+export * from './attendance/position-rules';
 
 // Pay: the rate in force on a day, and what a day costs at it
 export * from './pay/rates';
