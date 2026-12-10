@@ -288,6 +288,11 @@ function docText(b) {
       } else if (code === 0x0d || code === 0x0c) {
         flush();
         close();
+        // The text bound reached at a paragraph's end: what follows, even paragraphs with nothing in them, is not read.
+        if (full()) {
+          cut = true;
+          break pieces;
+        }
       } else {
         run += code === 0x07 ? '\\t' : code === 0x0b ? ' ' : String.fromCharCode(code);
         // A paragraph that never ends is kept a part at a time, and read no further than the text bound.
