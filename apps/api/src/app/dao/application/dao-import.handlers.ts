@@ -71,7 +71,7 @@ export class GetDaoImportQuery {
 }
 
 /** Every draft with `contract:manage` on every worksite; else the caller's own only (provisional, docs/29). */
-const authorFilter = (caller: DaoCaller): string | null =>
+export const authorFilter = (caller: DaoCaller): string | null =>
   grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) ? null : caller.id;
 
 /** A file's name as shown: its last segment, cleaned, bounded — « fichier » when nothing is left. */
