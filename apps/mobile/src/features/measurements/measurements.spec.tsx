@@ -3,6 +3,8 @@ import { ExternalRole, MEASUREMENT_REASON_MAX, MeasurementStatus, Permission, Si
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
+import { PixelRatio } from 'react-native';
+import { largeTextProblems } from '@/test/large-text';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -278,5 +280,19 @@ describe('the statements, for the client’s engineer', () => {
     expect(isEngineer(undefined)).toBe(false);
     // The kind checked too, as on the web: a role alone, on a staff account, is not enough.
     expect(isEngineer({ kind: UserKind.STAFF, externalRole: ExternalRole.ENGINEER })).toBe(false);
+  });
+});
+
+describe('a statement, with a larger text (fontScale 1.3 and 2)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([1.3, 2])('at %s: nothing cut, nothing held small, every target 44 pt — the lines, the signature', async (scale) => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(scale);
+    api.onGet(ONE_URL).reply(200, statement());
+    await open(<StatementScreen id="st-1" />);
+    await screen.findByText('3.2 · \u2068Grave bitume\u2069');
+    expect(largeTextProblems()).toEqual([]);
+    await fireEvent.press(await screen.findByText('Viser'));
+    expect(largeTextProblems()).toEqual([]);
   });
 });

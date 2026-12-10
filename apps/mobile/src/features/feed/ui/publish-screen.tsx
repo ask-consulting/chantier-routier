@@ -101,6 +101,8 @@ export function PublishScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Retirer ${photo.name}`}
                 onPress={() => setPhotos((current) => current.filter((candidate) => candidate.uri !== photo.uri))}
+                // 28 drawn, 44 pressed.
+                hitSlop={8}
                 style={[styles.remove, { backgroundColor: colors.surfaceRaised }]}
               >
                 <X size={16} color={colors.fg} />
@@ -179,7 +181,7 @@ const styles = StyleSheet.create({
   add: { borderWidth: 2, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
   remove: { position: 'absolute', top: 6, end: 6, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   steps: { flexDirection: 'row', gap: 6 },
-  step: { flex: 1, height: 42, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  step: { flex: 1, minHeight: 44, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   error: { padding: space.md, borderRadius: radius.control },
   done: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
 });

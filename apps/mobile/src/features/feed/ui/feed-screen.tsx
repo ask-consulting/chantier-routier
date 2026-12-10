@@ -139,9 +139,9 @@ const styles = StyleSheet.create({
   bubble: { width: 72, alignItems: 'center', gap: 6 },
   ring: { width: 68, height: 68, borderRadius: 34, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   composer: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  input: { flex: 1, height: 42, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center', paddingHorizontal: space.lg },
+  input: { flex: 1, minHeight: 44, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center', paddingHorizontal: space.lg },
   shortcuts: { flexDirection: 'row', gap: space.sm },
-  shortcut: { flex: 1, height: 40, borderRadius: radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  shortcut: { flex: 1, minHeight: 44, borderRadius: radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   filter: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: space.md, borderRadius: radius.pill },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: space.md, borderRadius: radius.pill },
 });

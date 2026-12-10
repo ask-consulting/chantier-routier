@@ -1,4 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PixelRatio } from 'react-native';
+import { largeTextProblems } from '@/test/large-text';
 import { Permission, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -289,5 +291,23 @@ describe('the site journal, a note', () => {
     expect(await screen.findByText('حادث')).toBeTruthy();
     expect(screen.getByText('سجّل الملاحظة')).toBeTruthy();
     expect(screen.getByLabelText('الملاحظة')).toBeTruthy();
+  });
+});
+
+describe('the site journal, with a larger text (fontScale 1.3 and 2)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([1.3, 2])('at %s: nothing cut, nothing held small, every target 44 pt — the kinds, the note, its photo', async (scale) => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(scale);
+    await open();
+    await screen.findByText('Incident');
+    expect(largeTextProblems()).toEqual([]);
+    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée au PK 12.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    expect(largeTextProblems()).toEqual([]);
   });
 });
