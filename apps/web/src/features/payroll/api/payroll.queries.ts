@@ -1,7 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { closePayrollMonth, fetchPayrollMonth, fetchPayStatement } from './payroll.api';
+import type { IValidatePayrollLine } from '../model/validation';
+import { closePayrollMonth, fetchPayrollMonth, fetchPayStatement, validatePayrollLine } from './payroll.api';
 
 export const payrollKeys = {
   all: ['payroll'] as const,
@@ -24,6 +25,15 @@ export function useClosePayrollMonth(month: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => closePayrollMonth(month),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: payrollKeys.month(month) }),
+  });
+}
+
+/** Read the month again whatever the answer: validated, or refused because the pay moved — the new amount is on the page. */
+export function useValidatePayrollLine(month: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ workerId, body }: { workerId: string; body: IValidatePayrollLine }) => validatePayrollLine(month, workerId, body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: payrollKeys.month(month) }),
   });
 }

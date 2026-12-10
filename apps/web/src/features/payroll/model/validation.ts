@@ -1,4 +1,4 @@
-import { ApiError, plainTextLength, type IPayrollLine } from '@chantia/shared';
+import { ApiError, plainTextLength, type IPayrollLine, type Permission } from '@chantia/shared';
 
 /*
  * Local until the back's shared PR (docs/21, « Mode de paie », step 1): the
@@ -27,6 +27,17 @@ export interface IValidatePayrollLine {
   reason?: string;
 }
 export const PAYROLL_REASON_MAX = 500;
+/** A company privilege (docs/21): `Permission.PAYROLL_VALIDATE` once shared has it. */
+export const PAYROLL_VALIDATE = 'payroll:validate' as Permission;
+
+/**
+ * The line as the accountant validates it — or `null` from an API that does
+ * not say its status yet: the screen then stays the one before validation.
+ */
+export function toValidate(line: IPayrollLine): IPayrollLineToValidate | null {
+  const carried = line as Partial<IPayrollLineToValidate>;
+  return (carried.status === 'proposed' || carried.status === 'validated') && typeof carried.computedAmount === 'number' ? (line as IPayrollLineToValidate) : null;
+}
 const CODES = {
   computedChanged: 'payroll.errors.computedChanged',
   reasonRequired: 'payroll.errors.reasonRequired',

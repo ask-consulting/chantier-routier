@@ -13,6 +13,9 @@ import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
 import { isolate } from '../model/isolate';
 import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
+import { PAYROLL_VALIDATION_READY } from '../model/ready';
+import { linesToValidate, moved, PAYROLL_VALIDATE, toValidate } from '../model/validation';
+import { ValidateLineDialog } from './validate-line-dialog';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
 export const forbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
@@ -25,6 +28,9 @@ export const forbidden = (error: unknown) => error instanceof ApiError && error.
  */
 function closeRefusal(error: unknown): string {
   const codes = error instanceof ApiError ? (error.fields ?? []).map((field) => field.code) : [];
+  if (codes.includes('payroll.errors.linesToValidate')) {
+    return 'errors.linesToValidate';
+  }
   if (codes.includes('payroll.errors.notReady')) {
     return 'errors.notReady';
   }
@@ -57,6 +63,10 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
   const managesPay = usePermission(Permission.PAYROLL_MANAGE);
   // Both company-wide, as the API asks (docs/21): this screen is only reached with `payroll:read`.
   const canClose = managesPay;
+  // Its own company privilege (docs/21): whoever closes does not validate by that alone, nor the reverse.
+  const validates = usePermission(PAYROLL_VALIDATE);
+  const canValidate = PAYROLL_VALIDATION_READY && validates;
+  const [validating, setValidating] = useState<string | null>(null);
   const locale = useLocale() as Locale;
   const payroll = usePayrollMonth(month);
   const close = useClosePayrollMonth(month);
@@ -95,6 +105,18 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
     );
   }
   const { lines, closedAt, closedByLabel, unassignedAdvances, closable } = payroll.data;
+  /** Lines still to validate, refused at closing: each named, isolated, in the API's order. */
+  const refusalText = (key: string, error: unknown) => {
+    const workers = key === 'errors.linesToValidate' ? linesToValidate(error) : null;
+    if (!workers || workers.length === 0) {
+      return t(key === 'errors.linesToValidate' ? 'errors.linesToValidateNoNames' : key);
+    }
+    return t('errors.linesToValidate', {
+      names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(workers.map((worker) => isolate(worker.workerName))),
+    });
+  };
+  const opened = validating === null ? null : lines.find((line) => line.workerId === validating);
+  const openedLine = opened ? toValidate(opened) : null;
   // The API says why not (`closable`); from before it did, the days are all this screen knows.
   const why: PayrollNotClosable | null = closable
     ? closable.ok
@@ -152,7 +174,7 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
           </span>
         </Alert>
       )}
-      {close.isError && <Alert tone="danger">{t(closeRefusal(close.error))}</Alert>}
+      {close.isError && <Alert tone="danger">{refusalText(closeRefusal(close.error), close.error)}</Alert>}
       {lines.length === 0 ? (
         <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
       ) : (
@@ -165,11 +187,17 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
               <TH numeric>{t('gross')}</TH>
               <TH numeric>{t('advances')}</TH>
               <TH numeric>{t('net')}</TH>
+              {PAYROLL_VALIDATION_READY && <TH>{t('validation.status')}</TH>}
               <TH />
             </tr>
           </THead>
           <tbody>
-            {lines.map((line) => (
+            {lines.map((line) => {
+              const checked = PAYROLL_VALIDATION_READY ? toValidate(line) : null;
+              const gap = checked ? moved(checked) : null;
+              const corrected =
+                checked?.status === 'validated' && checked.validation && checked.validation.retainedAmount !== checked.validation.computedAmount ? checked.validation : null;
+              return (
               <TRow key={line.workerId}>
                 <TD>
                   <button type="button" className="text-start font-medium underline-offset-2 hover:underline" onClick={() => onWorker(line.workerId)}>
@@ -186,7 +214,35 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
                 <TD className="text-end font-semibold tabular-nums">
                   {money(line.net)}
                   {line.owedNext > 0 && <div className="text-xs font-normal text-fg-muted">{t('owedNext', { amount: money(line.owedNext) })}</div>}
+                  {corrected && (
+                    <div className="text-xs font-normal text-fg-muted">
+                      {t('validation.correctedFrom', { amount: money(corrected.computedAmount) })}
+                      {/* Typed by a person: text only, isolated from the figures around it. */}
+                      {corrected.reason && (
+                        <>
+                          {' '}
+                          <bdi>{corrected.reason}</bdi>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </TD>
+                {PAYROLL_VALIDATION_READY && (
+                  <TD>
+                    {checked && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge tone={checked.status === 'validated' ? 'success' : 'neutral'} className="whitespace-nowrap">
+                          {t(`validation.${checked.status}`)}
+                        </Badge>
+                        {checked.status === 'proposed' && canValidate && !closedAt && (
+                          <Button size="sm" variant="secondary" aria-label={t('validation.validateLabel', { name: isolate(line.workerName) })} onClick={() => setValidating(line.workerId)}>
+                            {t('validation.validate')}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </TD>
+                )}
                 <TD>
                   <div className="flex flex-wrap gap-1">
                     {/* Each leads where it is put right (docs/21): the roll call, the rates, the plan. */}
@@ -206,13 +262,21 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
                       </Link>
                     )}
                     {line.regularization !== 0 && <Badge tone="neutral" className="whitespace-nowrap">{t('regularization', { amount: signed(line.regularization, money) })}</Badge>}
+                    {gap !== null && <Badge tone="signal" className="whitespace-nowrap">{t('validation.moved', { gap: signed(gap, money) })}</Badge>}
+                    {checked && checked.untypedAbsences > 0 && (
+                      <Link href={`/team/${encodeURIComponent(line.workerId)}`}>
+                        <Badge tone="signal" className="whitespace-nowrap">{t('validation.untypedAbsences', { count: checked.untypedAbsences })}</Badge>
+                      </Link>
+                    )}
                   </div>
                 </TD>
               </TRow>
-            ))}
+              );
+            })}
           </tbody>
         </Table>
       )}
+      {openedLine && !closedAt && <ValidateLineDialog month={month} line={openedLine} onClose={() => setValidating(null)} />}
       <ConfirmDialog
         open={confirming}
         title={t('closeTitle', { month: monthLabel(month, locale) })}

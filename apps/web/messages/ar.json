@@ -2287,7 +2287,9 @@
     "forbidden": "ما عادش عندك نفاذ للخلاص: تنحّالك الحق « يشوف خلاص الشهر والكشوفات ».",
     "errors": {
       "notReady": "الشهر ما يتسكّرش توّا: حاجة تبدّلت من وقت القراية. الصفحة تعاودت تقرا وتقول علاش.",
-      "alreadyClosed": "الشهر تسكّر في الأثناء من عند حدّ آخر. الصفحة تقرات من جديد."
+      "alreadyClosed": "الشهر تسكّر في الأثناء من عند حدّ آخر. الصفحة تقرات من جديد.",
+      "linesToValidate": "الشهر ما يتسكّرش: خلاص {names} مازال يستنّى المصادقة. الصفحة تقرات من جديد.",
+      "linesToValidateNoNames": "الشهر ما يتسكّرش: فما سطور مازالت تستنّى المصادقة. الصفحة تقرات من جديد."
     },
     "toValidate": "للمصادقة",
     "unvalidatedAmount": "أيام مازالت للمصادقة، موش مستحقة توّا : {amount}",
@@ -2304,7 +2306,41 @@
     "advanceOn": "تسبقة نهار {date} في {worksite}، عطاها {name}: {amount}",
     "advanceNoAuthor": "تسبقة {date}: {amount}",
     "advanceOnNoAuthor": "تسبقة نهار {date} في {worksite}: {amount}",
-    "closedNoAuthor": "تسكّر في {date}"
+    "closedNoAuthor": "تسكّر في {date}",
+    "validation": {
+      "status": "المصادقة",
+      "proposed": "مقترح",
+      "validated": "مصادق عليه",
+      "validate": "صادق",
+      "validateLabel": "صادق على خلاص {name}",
+      "title": "المصادقة على خلاص {name}",
+      "computed": "المبلغ المحسوب: {amount}",
+      "movedSince": "الحساب تبدّل بـ {gap} من آخر مصادقة: {name} كان صادق على {amount} في {date}.",
+      "retained": "المبلغ اللي باش يتخلّص",
+      "amountRead": "مقروء: {amount}",
+      "amountHint": "بالدينار، حتى 3 أرقام بعد الفاصل.",
+      "reason": "السبب (موش لازم)",
+      "reasonRequired": "السبب (لازم: المبلغ موش كيف الحساب)",
+      "cancel": "بطّل",
+      "confirm": "صادق",
+      "correctedFrom": "تصلّح — الحساب: {amount}.",
+      "moved": "الحساب تبدّل {gap} من المصادقة",
+      "untypedAbsences": "{count, plural, zero {حتى غياب من غير سبب} one {غياب واحد من غير سبب} two {زوز غيابات من غير سبب} few {# غيابات من غير سبب} many {# غياب من غير سبب} other {# غياب من غير سبب}}",
+      "problems": {
+        "notAnAmount": "المبلغ موش صحيح: اكتب مبلغ بالدينار، من صفر وفوق.",
+        "reasonRequired": "المبلغ موش كيف الحساب: قول علاش.",
+        "reasonTooLong": "السبب فات {max} حرف."
+      },
+      "failures": {
+        "computedChanged": "الحساب تبدّل في الأثناء: ولّى {amount}. ثبّت في المبلغ قبل ما تصادق.",
+        "computedChangedNoAmount": "الحساب تبدّل في الأثناء. الصفحة تقرات من جديد: ثبّت في المبلغ قبل ما تصادق.",
+        "reasonRequired": "المبلغ موش كيف الحساب: قول علاش.",
+        "reasonTooLong": "السبب فات {max} حرف.",
+        "monthClosed": "الشهر تسكّر في الأثناء: السطر ما عادش يتصادق عليه.",
+        "forbidden": "ما عادش عندك الحق تصادق على الخلاص.",
+        "failed": "المصادقة ما نجحتش. عاود جرّب."
+      }
+    }
   },
   "costDashboard": {
     "loadError": "ما نجمناش نقراو الأرقام هذي. عاود.",
