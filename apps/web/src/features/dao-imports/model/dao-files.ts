@@ -1,35 +1,87 @@
-import { CONTRACT_IMPORT_LIMITS, DAO_IMPORT_ERRORS, DAO_IMPORT_LIMITS } from '@chantia/shared';
+import { CONTRACT_IMPORT_LIMITS, DAO_IMPORT_LIMITS } from '@chantia/shared';
 
 /**
- * The files chosen, checked before anything is sent (docs/29): the API
+ * The files of a tender, checked before anything is sent (docs/29): the API
  * checks again, by their content — this only spares sixty megabytes sent to
  * be refused. By the name's extension here: the content is the API's to read.
+ *
+ * Two places on the screen: the tender's documents — PDF or Word, one at
+ * least — and its schedule of prices in Excel, optional and one at most.
  */
-export type DaoFilesCheck = { files: File[] } | { refused: string };
+export type DaoFileKind = 'pdf' | 'docx' | 'xlsx';
+export type DaoZone = 'documents' | 'sheet';
 
-const kindOf = (file: File): 'pdf' | 'xlsx' | null => {
-  const name = file.name.toLowerCase();
-  return name.endsWith('.pdf') ? 'pdf' : name.endsWith('.xlsx') ? 'xlsx' : null;
-};
+/** The documents' bounds: PDF and Word together. */
+export const DOCUMENT_LIMITS = { files: DAO_IMPORT_LIMITS.documentFiles, bytes: DAO_IMPORT_LIMITS.documentBytes } as const;
+/** The schedule in Excel: one, read as an import's file is. */
+export const SHEET_LIMITS = { files: DAO_IMPORT_LIMITS.xlsxFiles, bytes: CONTRACT_IMPORT_LIMITS.fileBytes } as const;
 
-export function checkDaoFiles(chosen: readonly File[]): DaoFilesCheck {
-  const files = [...chosen];
-  if (files.length === 0) {
-    return { refused: DAO_IMPORT_ERRORS.noFile };
+/** A file's kind by its name; `doc` for an old Word, said apart; `null` for anything else. */
+export function kindOf(name: string): DaoFileKind | 'doc' | null {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    return 'pdf';
   }
-  const kinds = files.map(kindOf);
-  if (kinds.includes(null)) {
-    return { refused: DAO_IMPORT_ERRORS.fileType };
+  if (lower.endsWith('.docx')) {
+    return 'docx';
   }
-  const pdfs = kinds.filter((kind) => kind === 'pdf').length;
-  const sheets = kinds.length - pdfs;
-  if (pdfs === 0 || pdfs > DAO_IMPORT_LIMITS.pdfFiles || sheets > DAO_IMPORT_LIMITS.xlsxFiles) {
-    return { refused: pdfs === 0 && sheets <= DAO_IMPORT_LIMITS.xlsxFiles ? DAO_IMPORT_ERRORS.noFile : DAO_IMPORT_ERRORS.tooManyFiles };
+  if (lower.endsWith('.xlsx')) {
+    return 'xlsx';
   }
-  const over = files.some((file, index) => file.size > (kinds[index] === 'pdf' ? DAO_IMPORT_LIMITS.pdfBytes : CONTRACT_IMPORT_LIMITS.fileBytes));
+  return lower.endsWith('.doc') ? 'doc' : null;
+}
+
+export const zoneOf = (kind: DaoFileKind): DaoZone => (kind === 'xlsx' ? 'sheet' : 'documents');
+
+/** What became of each file chosen: kept where it belongs — moved there when picked in the other place — or set aside, with why. */
+export interface DaoFilesSorted {
+  documents: File[];
+  sheets: File[];
+  moved: { name: string; to: DaoZone }[];
+  rejected: { name: string; reason: 'doc' | 'type' }[];
+}
+
+export function sortChosen(chosen: readonly File[], zone: DaoZone): DaoFilesSorted {
+  const sorted: DaoFilesSorted = { documents: [], sheets: [], moved: [], rejected: [] };
+  for (const file of chosen) {
+    const kind = kindOf(file.name);
+    if (kind === null || kind === 'doc') {
+      sorted.rejected.push({ name: file.name, reason: kind === 'doc' ? 'doc' : 'type' });
+      continue;
+    }
+    const to = zoneOf(kind);
+    (to === 'documents' ? sorted.documents : sorted.sheets).push(file);
+    if (to !== zone) {
+      sorted.moved.push({ name: file.name, to });
+    }
+  }
+  return sorted;
+}
+
+/** Why the files as they stand cannot be sent: each said in words of its own on the screen. */
+export type DaoFilesRefusal = 'noDocument' | 'tooManyDocuments' | 'tooManySheets' | 'tooLarge';
+
+export type DaoFilesCheck = { files: File[] } | { refused: DaoFilesRefusal };
+
+/** The documents first, then the schedule: one draft, as the API takes it. */
+export function checkDaoFiles(documents: readonly File[], sheets: readonly File[]): DaoFilesCheck {
+  if (documents.length === 0) {
+    return { refused: 'noDocument' };
+  }
+  if (documents.length > DOCUMENT_LIMITS.files) {
+    return { refused: 'tooManyDocuments' };
+  }
+  if (sheets.length > SHEET_LIMITS.files) {
+    return { refused: 'tooManySheets' };
+  }
+  const files = [...documents, ...sheets];
+  const over = documents.some((file) => file.size > DOCUMENT_LIMITS.bytes) || sheets.some((file) => file.size > SHEET_LIMITS.bytes);
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (over || total > DAO_IMPORT_LIMITS.draftBytes) {
-    return { refused: DAO_IMPORT_ERRORS.tooLarge };
+    return { refused: 'tooLarge' };
   }
   return { files };
 }
+
+/** Bytes as megabytes, whole: how the limits are said. */
+export const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));

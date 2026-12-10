@@ -50,6 +50,10 @@ export {
   Shapes as PreferencesIcon,
   MonitorSmartphone as DevicesIcon,
   KeyRound as PasswordIcon,
+  // A tender's files, by kind: the word beside the icon says it too.
+  FileText as DocumentPdfIcon,
+  FileType as DocumentWordIcon,
+  FileSpreadsheet as DocumentSheetIcon,
 
   // --- Actions --------------------------------------------------------------
   Plus as CreateIcon,

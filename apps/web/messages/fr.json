@@ -2433,21 +2433,45 @@
     "loadError": "Les brouillons n’ont pas pu être chargés. Réessayez.",
     "upload": {
       "title": "Déposer un DAO",
-      "hint": "De 1 à 5 PDF (le DAO entier, ou ses pièces : avis, CCAP, CCTP, bordereau), et l’Excel du bordereau s’il existe. Un PDF scanné est accepté.",
-      "choose": "Choisir les fichiers",
-      "chooseAgain": "Choisir d’autres fichiers",
+      "documents": {
+        "title": "Documents du DAO",
+        "hint": "PDF ou Word (.docx), de 1 à {max} : le DAO entier, ou ses pièces (avis, CPS, règlement, bordereau). Un PDF scanné est accepté.",
+        "choose": "Ajouter des documents"
+      },
+      "sheet": {
+        "title": "Bordereau en Excel (facultatif)",
+        "hint": "Un fichier .xlsx au plus. C’est la voie la plus fiable : il est lu tout de suite.",
+        "choose": "Ajouter l’Excel"
+      },
+      "kind": {
+        "pdf": "PDF",
+        "docx": "Word",
+        "xlsx": "Excel"
+      },
+      "remove": "Retirer",
+      "removeNamed": "Retirer \u2068{name}\u2069",
+      "movedToSheet": "« \u2068{name}\u2069 » est un Excel : il est rangé dans le bordereau.",
+      "movedToDocuments": "« \u2068{name}\u2069 » est un document : il est rangé dans les documents du DAO.",
+      "rejectedDoc": "« \u2068{name}\u2069 » est un ancien Word (.doc) : enregistrez-le en .docx ou en PDF.",
+      "rejectedType": "« \u2068{name}\u2069 » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
       "send": "Lancer la lecture",
       "sending": "Envoi : {percent} %"
     },
     "errors": {
-      "noFile": "Choisissez au moins un PDF du DAO.",
-      "fileType": "Seuls des PDF et un fichier .xlsx sont acceptés.",
-      "tooManyFiles": "5 PDF et un seul Excel au plus.",
-      "tooLarge": "Un PDF de 22 Mo au plus, un Excel de 2 Mo, 60 Mo en tout : déposez les pièces une à une.",
+      "noFile": "Ajoutez au moins un document PDF ou Word du DAO.",
+      "fileType": "Seuls des PDF, des Word (.docx) et un Excel (.xlsx) sont acceptés.",
+      "tooManyFiles": "{max} documents PDF ou Word et un seul Excel au plus.",
+      "tooLarge": "Un document de {documentMb} Mo au plus, un Excel de {sheetMb} Mo, {totalMb} Mo en tout : déposez les pièces une à une.",
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
       "storageFull": "L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.",
       "busy": "Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.",
-      "other": "L’envoi n’a pas abouti. Réessayez."
+      "other": "L’envoi n’a pas abouti. Réessayez.",
+      "readAgainSpent": "Ce brouillon a déjà été relu {max} fois : déposez le DAO à nouveau.",
+      "readAgainTooFast": "Trop de lectures en peu de temps pour l’entreprise : réessayez dans une minute.",
+      "readAgainOther": "La relecture n’a pas pu être lancée. Réessayez.",
+      "noDocument": "Ajoutez au moins un document PDF ou Word : l’Excel seul ne suffit pas.",
+      "tooManyDocuments": "{max} documents PDF ou Word au plus : retirez-en.",
+      "tooManySheets": "Un seul Excel au plus : retirez-en un."
     },
     "status": {
       "reading": "Lecture en cours",
@@ -2462,10 +2486,11 @@
       "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
       "unreadableXlsx": "L’Excel n’a pas pu être lu.",
       "costCap": "La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.",
-      "aiDisabled": "L’assistant n’est pas activé pour l’entreprise : seul l’Excel peut être lu. Il s’active dans Paramètres › Entreprise.",
+      "aiDisabled": "Les PDF et les documents Word ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.",
       "providerError": "La lecture n’a pas abouti. Relisez dans quelques minutes.",
       "invalidAnswer": "La lecture n’a rien donné d’utilisable. Relisez, ou déposez les pièces une à une.",
-      "other": "La lecture n’a pas abouti."
+      "other": "La lecture n’a pas abouti.",
+      "unreadableDocx": "Un document Word n’a pas pu être lu : enregistrez-le en PDF, puis déposez le DAO à nouveau."
     },
     "readAgain": "Relire",
     "draftTitle": "DAO déposé le {date}",
