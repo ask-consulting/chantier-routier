@@ -48,6 +48,7 @@ export * from './interfaces/contract.interface';
 export * from './interfaces/contract-import.interface';
 export * from './interfaces/worksite-contract.interface';
 export * from './interfaces/dao-import.interface';
+export * from './interfaces/dao-export.interface';
 export * from './dao/dao-proposal';
 export * from './interfaces/measurement.interface';
 export * from './interfaces/equipment.interface';
@@ -98,6 +99,7 @@ export * from './interfaces/my-reimbursements.interface';
 // The worksite's activity feed (docs/26)
 export * from './interfaces/activity.interface';
 export * from './activity/activity-rules';
+export * from './activity/activity-pages';
 
 // The public demonstration
 export * from './demo/demo';

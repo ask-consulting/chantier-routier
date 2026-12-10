@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -25,6 +25,7 @@ import { PayrollRatesController } from '../../src/app/worker/presentation/contro
 import { WorkerController } from '../../src/app/worker/presentation/controllers/worker.controller';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-payroll-rights-spec-5e1a';
@@ -75,7 +76,7 @@ describe('the rates are the pay’s, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

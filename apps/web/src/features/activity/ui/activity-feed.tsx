@@ -71,7 +71,7 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
                 <li key={item.id} className="flex gap-3 border-t border-border py-3 first:border-t-0">
                   <Avatar name={item.actor?.label ?? t('system')} size="sm" decorative />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm" dir="auto">
+                    <p className="text-sm">
                       {t(`kinds.${messageKey(item.kind)}`, activityValues(item, locale, t('unnamed')))}
                     </p>
                     <p className="text-xs text-fg-muted">

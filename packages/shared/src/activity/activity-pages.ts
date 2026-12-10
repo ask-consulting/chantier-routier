@@ -1,5 +1,6 @@
-import type { IActivityPage } from '@chantia/shared';
+import type { IActivityPage } from '../interfaces/activity.interface';
 
+/** The feed's pages as TanStack's `InfiniteData` holds them — structural, so shared needs no TanStack. */
 export interface ActivityPages {
   pages: IActivityPage[];
   pageParams: (string | null)[];

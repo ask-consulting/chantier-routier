@@ -30,13 +30,16 @@ afterEach(() => {
   cleanup();
 });
 
+/** Text matched without the isolating marks around names. */
+const BARE = { normalizer: (text: string) => text.replace(/[\u2068\u2069]/g, '').trim() };
+
 const rows = () => within(screen.getByRole('list', { name: 'Activité du chantier' })).getAllByRole('listitem');
 
 describe('the worksite’s activity feed (docs/26)', () => {
   it('words each event, says who and when on the site’s clock, and since when the feed is kept', async () => {
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards', null)]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
-    expect(await screen.findByText('« Bordures T2 » marquée faite')).toBeTruthy();
+    expect(await screen.findByText('« Bordures T2 » marquée faite', BARE)).toBeTruthy();
     const [first, second] = rows();
     expect(within(first!).getByText('Hedi B.')).toBeTruthy();
     // 20:08 UTC is 21:08 in Tunis, on 24 hours.
@@ -48,10 +51,17 @@ describe('the worksite’s activity feed (docs/26)', () => {
     expect(api.history.get[0]!.url).toBe(FIRST);
   });
 
+  it('lets the page’s direction stand: no line guesses its own from a name', async () => {
+    api.onGet(FIRST).reply(200, page([done('a1', 'طريق')]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    const line = await screen.findByText('« طريق » marquée faite', BARE);
+    expect(line.getAttribute('dir')).toBeNull();
+  });
+
   it('skips a kind it does not know, and params off the contract — never shown half', async () => {
     api.onGet(FIRST).reply(200, page([{ ...done('a3', 'Nouveau'), kind: 'worksite.renamed' }, { ...done('a2', 'Faux'), params: { reason: 'x' } }, done('a1', 'Regards')]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
-    expect(await screen.findByText('« Regards » marquée faite')).toBeTruthy();
+    expect(await screen.findByText('« Regards » marquée faite', BARE)).toBeTruthy();
     expect(rows()).toHaveLength(1);
   });
 
@@ -60,7 +70,7 @@ describe('the worksite’s activity feed (docs/26)', () => {
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2')], 'k1'));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Voir plus' }));
-    expect(await screen.findByText('« Regards » marquée faite')).toBeTruthy();
+    expect(await screen.findByText('« Regards » marquée faite', BARE)).toBeTruthy();
     expect(rows()).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Voir plus' })).toBeNull();
   });
@@ -69,9 +79,9 @@ describe('the worksite’s activity feed (docs/26)', () => {
     api.onGet(FIRST).replyOnce(200, page([done('a1', 'Regards')]));
     api.onGet(FIRST).replyOnce(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards')]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
-    await screen.findByText('« Regards » marquée faite');
+    await screen.findByText('« Regards » marquée faite', BARE);
     fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
-    expect(await screen.findByText('« Bordures T2 » marquée faite')).toBeTruthy();
+    expect(await screen.findByText('« Bordures T2 » marquée faite', BARE)).toBeTruthy();
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining('Bordures T2'), expect.stringContaining('Regards')]);
   });
 
@@ -82,9 +92,9 @@ describe('the worksite’s activity feed (docs/26)', () => {
     api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k1'));
     const { queryClient } = renderWithProviders(<ActivityFeed worksiteId={WS} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Voir plus' }));
-    await screen.findByText('« Regards » marquée faite');
+    await screen.findByText('« Regards » marquée faite', BARE);
     fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
-    await screen.findByText('« Caniveaux » marquée faite');
+    await screen.findByText('« Caniveaux » marquée faite', BARE);
     // The whole feed read again, the way TanStack does it: from the first page, each next one by the cursor before.
     api.onGet(FIRST).replyOnce(200, page([done('a3', 'Caniveaux'), done('a2', 'Bordures T2')], 'k2'));
     api.onGet(`${URL}?limit=20&cursor=k2`).replyOnce(200, page([done('a1', 'Regards')]));

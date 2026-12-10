@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Param, Post, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { ThrottlerException } from '@nestjs/throttler';
@@ -9,6 +9,7 @@ import { DomainException } from '../domain/domain.exception';
 import { DomainExceptionFilter } from '../presentation/domain-exception.filter';
 import { errorTrackingOptions, reportError } from './error-tracking';
 import { ReportingExceptionFilter } from './reporting-exception.filter';
+import { validationPipe } from '../presentation/validation-pipe';
 
 /**
  * The real SDK, with a transport that keeps what would leave: what the
@@ -82,7 +83,7 @@ describe('error reports, end to end', () => {
     });
     const moduleRef = await Test.createTestingModule({ imports: [TestModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { logger: false });
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+    app.useGlobalPipes(validationPipe());
     app.useGlobalFilters(new ReportingExceptionFilter(app.getHttpAdapter()));
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -158,7 +159,7 @@ describe('the answers, unchanged by the reporting filter', () => {
   const build = async (filter: 'before' | 'now') => {
     const moduleRef = await Test.createTestingModule({ imports: [TestModule] }).compile();
     const built = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { logger: false });
-    built.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+    built.useGlobalPipes(validationPipe());
     built.useGlobalFilters(filter === 'before' ? new DomainExceptionFilter() : new ReportingExceptionFilter(built.getHttpAdapter()));
     await built.init();
     await built.getHttpAdapter().getInstance().ready();
@@ -203,7 +204,8 @@ describe('the answers, unchanged by the reporting filter', () => {
         statusCode: 409,
       });
       expect((await now.inject({ method: 'POST', url: '/validated', payload: { amount: 'many' } })).json()).toEqual({
-        message: ['amount must be an integer number'],
+        message: 'Validation failed',
+        errors: [{ field: 'amount', code: 'form.errors.amount.isInt', message: 'amount must be an integer number' }],
         error: 'Bad Request',
         statusCode: 400,
       });
