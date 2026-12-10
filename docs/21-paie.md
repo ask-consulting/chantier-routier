@@ -217,7 +217,7 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
 
 ### Ce qui s'ajoute
 
-1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
+1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Il entre dans shared **avec la migration**, pas avant : l'API valide `payMode` par son enum, et un `month` accepté avant que la base le connaisse finirait en erreur 500. Le contrat donne d'abord `PayBasis` (`hour` | `day` | `month`), pour la fiche. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
    - `workers.pay_basis` (`hour` | `day` | `month`) et `workers.rate`, qui remplacent `hourly_rate` ;
    - pour `month`, `rate` est le **salaire mensuel**, et ses changements vont dans `worker_rate_changes` avec la portée de la fiche, déjà prévue (`RateChangeScope`) ;
    - une affectation d'un salarié au mois prend `pay_mode = month` et le salaire de la fiche ; elle ne peut pas porter un autre mode ;
@@ -256,10 +256,14 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
 - **Le corps de la validation**, `POST /payroll/:month/lines/:workerId/validate` : `{ computedAmount, retainedAmount, reason? }`.
   - `computedAmount` est le montant calculé **que le comptable a vu**. L'API le recalcule sous le verrou du mois ; s'il a changé entre-temps (un jour validé, un taux corrigé), elle répond 409 `payroll.errors.computedChanged`, champ `computedAmount`, avec `params: { computed }`, le nouveau montant. Rien n'est écrit, et l'écran relit la ligne (relecture du front).
   - `retainedAmount` différent de `computedAmount` sans motif : 400 `payroll.errors.reasonRequired`, champ `reason`. Un motif plus long que 500 caractères : 400 `payroll.errors.reasonTooLong`, avec `params: { max: 500 }`.
-  - Un mois clos : 409 `payroll.errors.monthClosed` (existant).
+  - Un mois clos : 409 `payroll.errors.monthClosed`, champ `month` (un code de la paie, `PAYROLL_ERRORS.monthClosed` ; celui des remboursements reste le leur).
 - **Si le calcul change après la validation** (un pointage corrigé, un taux modifié), la ligne **revient à « proposée »**. La correction reste proposée en suggestion, et l'écart entre l'ancien et le nouveau calcul est affiché.
 - **La clôture du mois est refusée** tant qu'une ligne reste proposée : 409 `payroll.errors.linesToValidate`, champ `month`, avec `params: { workers: { workerId, workerName }[] }`, dans l'ordre des noms.
-- **Les régularisations de D2** portent sur le **montant retenu** des mois clos, plus sur le montant calculé.
+- **Ce que valide le comptable** (décision du tech lead, 10 décembre 2026) : `computedAmount` est **la base du mois** (brut + forfaits + remboursements − avances, la définition de D2), jamais le report ni la régularisation, qui viennent d'autres mois. Une ligne validée ne revient donc pas à « proposée » parce qu'un mois précédent a bougé.
+- **Le net part de la base retenue** : `validation.retainedAmount` sur une ligne validée, `computedAmount` sur une ligne proposée, même revenue à « proposée » (son ancien retenu ne compte plus tant qu'elle n'est pas revalidée). `net` et `owedNext` se calculent ensuite comme avant : base retenue + régularisation − report, jamais un net négatif, le surplus en `owedNext`. Il n'y a pas de champ « payé » à part : `net` est ce qui est payé.
+- **Les régularisations de D2** (décision du tech lead, 10 décembre 2026) valent **le nouveau calcul moins le calcul figé à la clôture**, jamais le nouveau calcul moins le montant retenu : la correction du comptable reste acquise et ne s'efface pas au premier recalcul.
+  - Exemple : un mois clos avec un calcul de 1 000 dinars, retenu à 900 par le comptable. Un jour corrigé ensuite porte le calcul à 1 100. La régularisation vaut 1 100 − 1 000 = **+100**, payée sur le premier mois ouvert : l'ouvrier aura reçu 900 + 100 = **1 000** en tout.
+  - Un test unitaire du calcul reprendra cet exemple, quand le calcul viendra.
 - **La migration** donne `payroll:validate` aux profils existants qui ont `payroll:manage`, pour ne bloquer aucune clôture le jour du déploiement. Le profil comptable et l'admin l'ont par défaut.
 
 ### Le coût du chantier (docs/20)
