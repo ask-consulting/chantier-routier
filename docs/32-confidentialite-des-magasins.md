@@ -64,7 +64,7 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 ## 4. Ce qui reste au PO
 
 1. **Relire les textes de l'écran « Confidentialité »**, en français et en tounsi : ils sont dans le tableau de la PR.
-2. **Confirmer l'adresse de contact** (`contact@chantia.tn`) et **la durée de conservation**. Le texte provisoire dit « tant que votre entreprise utilise Chantia ». Ce n'est pas encore une règle écrite côté serveur.
+2. **L'adresse de contact et la durée de conservation** : le PO a donné `contact@chantia.tn` et 3 ans. L'écran dit « 3 ans après la fin de l'utilisation de Chantia par l'entreprise » : **décision provisoire**, que le tech lead fait confirmer au PO. Ce n'est pas encore une règle écrite côté serveur : rien n'efface les données au bout de 3 ans.
 3. **Publier une politique de confidentialité en ligne** et **une page de demande de suppression** : les deux magasins demandent une URL.
 4. **La déclaration à l'INPDP**, pour la position (docs/31).
 5. **Remplir les deux fiches** à partir des §2 et §3, avant la sortie du build.
