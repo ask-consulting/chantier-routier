@@ -89,7 +89,8 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 
 ### 4.3 Ce qui est gardé
 - **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), isolée par `organization_id` (extension tenant de Prisma), comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
-- **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m (`null` sans position ou sans point), la précision arrondie au mètre, et le rayon utilisé.
+- **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m, gardée seulement quand le verdict repose sur elle (`null` pour `noPosition`, `notToday`, `noSitePoint`, `mocked` et `stale`), la précision arrondie au mètre, et le rayon utilisé.
+- **Refus par défaut** : une position dont la forme est fausse compte comme absente (`noPosition`). Un point de chantier ou un rayon qui n'en est pas un (non fini, ou un rayon hors de 50 à 5 000 m) compte comme `noSitePoint`. Une heure illisible donne `stale`. Jamais « dedans ».
 - **La distance est plafonnée** : au-delà de 10 × le rayon utilisé, seul « au-delà de N m » est gardé (N = 10 × `radiusM`, avec un booléen `distanceCapped`), **jamais la valeur exacte**.
 - **La latitude et la longitude ne sont jamais gardées**, ni en base, ni dans les journaux, ni dans les erreurs. Elles servent au calcul, puis disparaissent.
 - **Revalidation** : la première position reçue pour ce chantier et ce jour est gardée. Une nouvelle validation ne la remplace pas.
