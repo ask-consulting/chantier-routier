@@ -36,7 +36,7 @@ function detailOf(row: PendingRow, t: T, locale: 'fr' | 'ar', shown: boolean): s
                 : name === 'unit'
                   ? t(`units.${String(value)}`)
                   : value;
-    values[name] = shown && typeof said === 'string' && ['label', 'task', 'supplier', 'order', 'worker', 'material'].includes(name) ? isolated(said) : said;
+    values[name] = shown && typeof said === 'string' && ['label', 'task', 'supplier', 'order', 'worker', 'material', 'machine'].includes(name) ? isolated(said) : said;
   }
   // A quantity with its unit, one amount: a material's unit said in the language, the schedule's as written —
   // isolated left to right when shown, so Arabic never turns it round.

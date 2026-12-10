@@ -1,0 +1,77 @@
+import { equipmentLogProblems, type IEquipmentLogProblem, type IMeterReading } from '@chantia/shared';
+
+/** What the queue holds of a machine's meter: its readings not yet sent. */
+interface Queued {
+  equipmentId: string;
+  date: string;
+  meterReading: number | null;
+  refused?: unknown;
+}
+
+/**
+ * The meter's neighbours of a day: the API's, or closer, a reading still
+ * waiting in the queue — logs entered day after day without network are
+ * bounded by one another, as the API will bound them on arrival.
+ */
+export function neighboursOf(
+  machine: { equipmentId: string; previousMeter: IMeterReading | null; nextMeter: IMeterReading | null },
+  queue: readonly Queued[],
+  date: string,
+): { previous: IMeterReading | null; next: IMeterReading | null } {
+  let previous = machine.previousMeter;
+  let next = machine.nextMeter;
+  for (const entry of queue) {
+    if (entry.equipmentId !== machine.equipmentId || entry.refused !== undefined || entry.meterReading === null) {
+      continue;
+    }
+    const reading = { reading: entry.meterReading, on: entry.date };
+    if (entry.date < date && (previous === null || entry.date >= previous.on)) {
+      previous = reading;
+    } else if (entry.date > date && (next === null || entry.date <= next.on)) {
+      next = reading;
+    }
+  }
+  return { previous, next };
+}
+
+/** A number as typed on site: « 7 », « 7,5 », « 4 512,5 » — spaces and a decimal comma taken; empty is none. */
+export function numberOf(typed: string): number | null | 'invalid' {
+  const normalised = typed.replace(/[\s  ]/g, '').replace(',', '.');
+  if (normalised === '') {
+    return null;
+  }
+  return /^\d+(\.\d+)?$/.test(normalised) ? Number(normalised) : 'invalid';
+}
+
+export interface Typed {
+  meter: string;
+  running: string;
+  breakdown: string;
+  fuel: string;
+  note: string;
+}
+
+export type Checked =
+  | { ok: true; values: { meterReading: number | null; runningHours: number; breakdownHours: number; fuelLiters: number | null; note: string | null } }
+  | { ok: false; problems: IEquipmentLogProblem[] };
+
+/**
+ * The entry checked as the API will (docs/30 §3), with shared's very bounds:
+ * the site manager corrects on the spot. Hours left empty are none; a meter
+ * or fuel left empty is not read.
+ */
+export function checkEntry(typed: Typed, date: string, now: Date, neighbours: { previous: IMeterReading | null; next: IMeterReading | null }): Checked {
+  const meter = numberOf(typed.meter);
+  const running = numberOf(typed.running);
+  const breakdown = numberOf(typed.breakdown);
+  const fuel = numberOf(typed.fuel);
+  const values = {
+    meterReading: meter === 'invalid' ? -1 : meter,
+    runningHours: running === 'invalid' ? -1 : (running ?? 0),
+    breakdownHours: breakdown === 'invalid' ? -1 : (breakdown ?? 0),
+    fuelLiters: fuel === 'invalid' ? -1 : fuel,
+    note: typed.note.trim() === '' ? null : typed.note.trim(),
+  };
+  const problems = equipmentLogProblems({ date, ...values }, now, neighbours);
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, values };
+}

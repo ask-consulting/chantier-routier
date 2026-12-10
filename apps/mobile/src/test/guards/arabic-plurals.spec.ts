@@ -14,7 +14,7 @@ const PLURALS = messagesOf(ar).filter((entry): entry is [string, Record<string, 
 /** A bare counter beside a label (« الكل · 3 »): a number, no noun to agree with it. */
 const COUNTERS = new Set(['worksites.filter.all', 'worksites.filter.late', 'worksites.filter.control', 'worksites.filter.ok']);
 /** The word alone, agreeing with a number shown beside it: the unit after « 5 », the team under its figure. */
-const WORD_ONLY = new Set(['unitsCounted.bag', 'unitsCounted.piece', 'worksites.detail.assigned']);
+const WORD_ONLY = new Set(['unitsCounted.bag', 'unitsCounted.piece', 'worksites.detail.assigned', 'equipmentDay.hourWord', 'equipmentDay.literWord']);
 /** The names a message fills in, `count` aside: given a value so that only `count` is under test. */
 const othersOf = (forms: Record<string, string>) => Object.fromEntries([...Object.values(forms).join(' ').matchAll(/\{(\w+)\}/g)].map(([, name]) => [name!, 'X']));
 

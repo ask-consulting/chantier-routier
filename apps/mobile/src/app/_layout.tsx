@@ -19,6 +19,8 @@ import { DroppedNotesBanner } from '@/features/journal/ui/dropped-banner';
 import { DroppedReceptionsBanner } from '@/features/deliveries/ui/dropped-banner';
 import { ExpenseQueueProvider } from '@/features/expenses/offline/queue-provider';
 import { DroppedExpensesBanner } from '@/features/expenses/ui/dropped-banner';
+import { EquipmentDayQueueProvider } from '@/features/equipment-day/offline/queue-provider';
+import { DroppedEquipmentLogsBanner } from '@/features/equipment-day/ui/dropped-banner';
 import { followTheNetwork } from '@/shared/api/online';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetExpired } from '@/shared/offline/device-store';
@@ -77,9 +79,11 @@ export default function RootLayout() {
                     <ControlQueueProvider>
                       <ConsumptionQueueProvider>
                         <DoneQueueProvider>
-                          <Speaking>
-                            <Screens />
-                          </Speaking>
+                          <EquipmentDayQueueProvider>
+                            <Speaking>
+                              <Screens />
+                            </Speaking>
+                          </EquipmentDayQueueProvider>
                         </DoneQueueProvider>
                       </ConsumptionQueueProvider>
                     </ControlQueueProvider>
@@ -135,6 +139,7 @@ function Screens() {
         {signedIn && <DroppedReceptionsBanner />}
         {signedIn && <DroppedExpensesBanner />}
         {signedIn && <DroppedNotesBanner />}
+        {signedIn && <DroppedEquipmentLogsBanner />}
       </TopBanners>
       {/* Measured from where it starts: below a banner, a screen's own top margin is not the status bar's again. */}
       <SafeAreaProvider>

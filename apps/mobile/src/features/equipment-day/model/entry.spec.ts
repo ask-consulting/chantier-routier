@@ -1,0 +1,74 @@
+import { EQUIPMENT_LOG_ERRORS as E } from '@chantia/shared';
+import { siteDay } from '@/features/attendance/model/attendance';
+import { dayBefore } from '@/features/quantities/model/quantity';
+import { checkEntry, neighboursOf, numberOf, type Typed } from './entry';
+
+const today = siteDay();
+const yesterday = dayBefore(today);
+const typed = (more: Partial<Typed> = {}): Typed => ({ meter: '', running: '', breakdown: '', fuel: '', note: '', ...more });
+const none = { previous: null, next: null };
+
+describe('a number as typed on site', () => {
+  it.each([
+    ['7', 7],
+    ['7,5', 7.5],
+    ['4 512,5', 4512.5],
+    ['4 512', 4512],
+    ['', null],
+    ['  ', null],
+    ['sept', 'invalid'],
+    ['-1', 'invalid'],
+    ['7,5,5', 'invalid'],
+  ])('%p reads as %p', (text, read) => {
+    expect(numberOf(text)).toBe(read);
+  });
+});
+
+describe('the entry, checked as the API will (docs/30 §3)', () => {
+  it('empty hours are none, an empty meter or fuel not read, a blank note none', () => {
+    expect(checkEntry(typed({ note: '   ' }), today, new Date(), none)).toEqual({
+      ok: true,
+      values: { meterReading: null, runningHours: 0, breakdownHours: 0, fuelLiters: null, note: null },
+    });
+  });
+
+  it('a good evening, the note trimmed', () => {
+    expect(checkEntry(typed({ meter: '4 512', running: '7', breakdown: '1', fuel: '120', note: ' flexible ' }), today, new Date(), none)).toEqual({
+      ok: true,
+      values: { meterReading: 4512, runningHours: 7, breakdownHours: 1, fuelLiters: 120, note: 'flexible' },
+    });
+  });
+
+  it('what cannot be read is said on its field — never sent as a guess', () => {
+    const checked = checkEntry(typed({ meter: 'x', running: 'sept', fuel: '?' }), today, new Date(), none);
+    expect(checked.ok ? [] : checked.problems.map((problem) => [problem.field, problem.code])).toEqual([
+      ['meterReading', E.meterInvalid],
+      ['runningHours', E.hoursInvalid],
+      ['fuelLiters', E.fuelOutOfRange],
+    ]);
+  });
+
+  it('the meter against its neighbours: going back is said', () => {
+    const checked = checkEntry(typed({ meter: '4500', running: '7' }), today, new Date(), { previous: { reading: 4505.5, on: yesterday }, next: null });
+    expect(checked.ok ? null : checked.problems[0]?.code).toBe(E.meterBackwards);
+  });
+});
+
+describe('the meter’s neighbours, the queue’s included', () => {
+  const machine = { equipmentId: 'niv-1', previousMeter: { reading: 4400, on: '2026-12-01' }, nextMeter: { reading: 4700, on: '2026-12-20' } };
+  const queued = (date: string, meterReading: number | null, more: object = {}) => ({ equipmentId: 'niv-1', date, meterReading, ...more });
+
+  it('the API’s, when the queue holds nothing closer', () => {
+    expect(neighboursOf(machine, [], '2026-12-10')).toEqual({ previous: machine.previousMeter, next: machine.nextMeter });
+  });
+
+  it('a reading waiting in the queue, closer on either side, takes their place', () => {
+    const queue = [queued('2026-12-08', 4450), queued('2026-12-09', 4470), queued('2026-12-12', 4530), queued('2026-12-15', 4600)];
+    expect(neighboursOf(machine, queue, '2026-12-10')).toEqual({ previous: { reading: 4470, on: '2026-12-09' }, next: { reading: 4530, on: '2026-12-12' } });
+  });
+
+  it('never a refused one, one without a meter, the same day, nor another machine', () => {
+    const queue = [queued('2026-12-09', 4470, { refused: 'meterJump' }), queued('2026-12-09', null), queued('2026-12-10', 4480), { ...queued('2026-12-09', 4490), equipmentId: 'cyl-1' }];
+    expect(neighboursOf(machine, queue, '2026-12-10')).toEqual({ previous: machine.previousMeter, next: machine.nextMeter });
+  });
+});
