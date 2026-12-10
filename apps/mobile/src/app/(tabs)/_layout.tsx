@@ -52,6 +52,8 @@ export default function TabsLayout() {
               accessibilityRole="button"
               accessibilityLabel={t('tabs.notifications', { count: unread })}
               onPress={() => router.push('/notifications')}
+              // 40 drawn, 44 pressed: the target a thumb needs.
+              hitSlop={2}
               style={styles.bell}
             >
               <Bell size={20} color={colors.fg} />
@@ -102,7 +104,7 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   logo: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
   bell: { marginEnd: 16, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: 2, end: 2, minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  badge: { position: 'absolute', top: 2, end: 2, minWidth: 18, minHeight: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   badgeText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
   addSlot: { flex: 1, alignItems: 'center' },
   add: { marginTop: -18, width: 58, height: 58, borderRadius: 29, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },

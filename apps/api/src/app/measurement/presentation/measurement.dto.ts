@@ -9,6 +9,7 @@ import {
   IMeasurementTransition,
   IOfflineSignature,
   IReturnMeasurementStatement,
+  MEASUREMENT_REASON_MAX,
   QUANTITY_DECIMALS,
 } from '@chantia/shared';
 
@@ -47,7 +48,7 @@ export class AdjustMeasurementLineDto extends MeasurementTransitionDto implement
 
 export class ReturnMeasurementStatementDto extends MeasurementTransitionDto implements IReturnMeasurementStatement {
   @ApiProperty({ description: 'Why it goes back to draft' })
-  @PlainText({ max: 2000, multiline: true, required: true })
+  @PlainText({ max: MEASUREMENT_REASON_MAX, multiline: true, required: true })
   reason: string;
 }
 
@@ -57,6 +58,6 @@ export class OfflineSignatureDto extends MeasurementTransitionDto implements IOf
   signerName: string;
 
   @ApiProperty({ description: 'Why it is recorded here rather than signed in Chantia' })
-  @PlainText({ max: 2000, multiline: true, required: true })
+  @PlainText({ max: MEASUREMENT_REASON_MAX, multiline: true, required: true })
   reason: string;
 }

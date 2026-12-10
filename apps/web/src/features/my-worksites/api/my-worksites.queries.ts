@@ -26,6 +26,7 @@ import {
   giveOwnMeasure,
   changeOwnMeasure,
 } from './my-worksites.api';
+import { fetchControlChecks } from './control-checks.api';
 import { contractKeys } from '@/features/contract';
 import { equipmentKeys } from '@/features/equipment';
 import { planKey } from '@/features/planning';
@@ -172,4 +173,15 @@ export function useTaskTeamChanges(worksiteId: string) {
     }),
     detachWorker: useMutation({ mutationFn: detachWorksiteWorker, onSuccess }),
   };
+}
+
+/** A control line's checks, read when asked for; read again after a check, its photos' links with them. */
+export const controlChecksKey = (taskId: string) => [...PLANNING, 'control-checks', taskId] as const;
+export const useControlChecks = (taskId: string, enabled: boolean) =>
+  useQuery({ queryKey: controlChecksKey(taskId), queryFn: () => fetchControlChecks(taskId), enabled });
+
+/** After a check, or a refusal: the worksite, its plan — progress and latest check — and the line's history read again. */
+export function useReadAgainAfterCheck() {
+  const queryClient = useQueryClient();
+  return (taskId: string) => Promise.all([readAgain(queryClient), queryClient.invalidateQueries({ queryKey: controlChecksKey(taskId) })]);
 }

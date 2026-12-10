@@ -24,7 +24,8 @@ import { cn } from '@/shared/lib/cn';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { usePlan, useUpdateProgress } from '../api/my-worksites.queries';
-import { currentPhaseIndex, entryLines, HEALTH_TONE, span } from '../model/my-worksites';
+import { currentPhaseIndex, entryLines, HEALTH_TONE, siteDateTime, span } from '../model/my-worksites';
+import { ControlCheckPanel, nowrap } from './control-check';
 import { TaskTeam } from './task-team';
 import { DoneBox } from './done-box';
 import { DONE_READY, lineMode } from '../model/done';
@@ -126,9 +127,6 @@ function NextSteps({ worksite }: { worksite: IMyWorksite }) {
   );
 }
 
-/** A moment on the site's clock, day and time: « 15 janv. 2026, 10:00 » — the check's, wherever the browser is. */
-const siteDateTime = (instant: string, locale: Locale) =>
-  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(instant));
 
 function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
   const t = useTranslations('myWorksites');
@@ -248,7 +246,7 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                       <Badge tone={line.lastCheck.result === ControlResult.ACCEPTED ? 'success' : 'danger'}>
                         {t(line.lastCheck.result === ControlResult.ACCEPTED ? 'checkAccepted' : 'checkRefused')}
                       </Badge>{' '}
-                      {t('checkBy', { name: line.lastCheck.checkedByLabel, date: siteDateTime(line.lastCheck.checkedAt, locale) })}
+                      {t.rich('checkBy', { name: line.lastCheck.checkedByLabel, date: siteDateTime(line.lastCheck.checkedAt, locale), when: nowrap })}
                       {line.lastCheck.comment && <span className="text-fg-muted"> — {line.lastCheck.comment}</span>}
                     </p>
                   )}
@@ -274,6 +272,8 @@ function ProgressEntry({ worksite }: { worksite: IMyWorksite }) {
                     className="h-6 w-full accent-primary disabled:opacity-60"
                   />
                   )}
+                  {/* Under its progress bar: checked here too, with its photos — and its history, newest first (docs/02 §3.6). */}
+                  {byCheck && <ControlCheckPanel worksiteId={worksite.id} taskId={line.id} label={line.label} canRecord={canRecord} />}
                 </div>
               );
             })}

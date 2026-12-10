@@ -48,6 +48,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
 - Le chantier obligatoire est un invariant que toutes les lectures de fichiers supposent : signature d'URL, contrôle des droits par chantier, purge. Le casser touche tous les modules.
 - À la validation, chaque fichier **devient un `files`** du chantier créé, de type `dao_document`, **sans recopier le blob** : la même `storage_key` passe d'une table à l'autre, dans la transaction.
 - Les sources de la fiche (`worksite_contract_sources.file_id`) pointent alors sur ces fichiers. La page est celle du PDF d'origine, jamais celle des pages envoyées (voir « Les pages utiles »).
+- **Les fichiers d'origine d'un DAO ne sont pas proposés au téléchargement ; leur filtrage à l'envoi est une défense partielle.** On sert le texte extrait, la fiche et les exports. Les proposer un jour demandera une décision du PO.
 
 **Fichiers rattachés, le point UNCLAIMED de la #470** :
 - `dao_document` n'est pas un type purgé (`CLAIMED_FILE_KINDS`) : il appartient au chantier dès sa création.

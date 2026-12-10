@@ -33,6 +33,8 @@ Un téléphone peut annoncer une position fausse. L'indicateur est un repère po
 ## 3. Sur le téléphone
 
 - **La permission** : « pendant l'utilisation » seulement (`requestForegroundPermissionsAsync` d'expo-location), **jamais en arrière-plan**. Elle est demandée la première fois que le chef valide un appel, et non à l'ouverture de l'app. Elle vient avec une phrase en tounsi qui dit pourquoi : « باش نثبتو اللي التسجيل صار في الحضيرة. ».
+- **Ce que le binaire déclare** : dès le prochain build, et même avec `ROLL_CALL_POSITION_READY` fermé, l'app déclare la position **approximative et précise, au premier plan seulement**. Sur Android, ce sont `ACCESS_COARSE_LOCATION` et `ACCESS_FINE_LOCATION` ; `ACCESS_BACKGROUND_LOCATION` et `FOREGROUND_SERVICE_LOCATION` sont retirées du manifeste. Sur iOS, seul `NSLocationWhenInUseUsageDescription` est déclaré, en français et en tounsi (`locales` d'app.json) ; ni le mouvement, ni la précision complète, ni l'arrière-plan ne le sont. La position précise est gardée, car l'approximative d'Android (environ 2 km) rendrait l'indicateur toujours `unknown` avec un rayon de 300 m. **Les fiches des magasins** (Play Console, sécurité des données, et App Store, confidentialité) devront déclarer cette collecte avant la sortie de ce build.
+- **Au premier build Android**, vérifier dans la Play Console qu'aucune déclaration de service au premier plan n'est demandée : expo-location laisse ses services `LocationTaskService` et `LocationForegroundService` dans le manifeste fusionné, même si l'app ne s'en sert pas et que `FOREGROUND_SERVICE_LOCATION` est retirée. Si la Play Console en demande une, un petit plugin de configuration retirera ces deux services (`tools:node="remove"`).
 - **La précision demandée** : `Accuracy.Balanced`, environ 100 m. Le relevé démarre à l'ouverture de l'écran d'appel et dure **10 s au plus**.
 - **Le pointage n'attend jamais le GPS.** Si la position n'est pas prête au moment de valider, la validation part avec `position: null`.
 - **La position ne bloque jamais la validation.**
@@ -45,6 +47,7 @@ Un téléphone peut annoncer une position fausse. L'indicateur est un repère po
   - un rappel discret apparaît dans Paramètres › Pointage, avec « Autoriser la position », qui ouvre les réglages du système si le refus est définitif ;
   - **aucun blocage, aucune pénalité.**
 - **Ce que voit le chef** : une ligne discrète, « Position jointe » ou « Sans position », et jamais de carte.
+- **À essayer au premier build, sur un Android 7 à 9** (émulateur ou vrai téléphone) : la prise de photo, qui demande `CAMERA` et `WRITE_EXTERNAL_STORAGE` sous Android 10, et la galerie, sans `READ_EXTERNAL_STORAGE` qui est bloquée. Les deux doivent marcher.
 
 ## 4. Côté serveur
 
@@ -89,7 +92,8 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 
 ### 4.3 Ce qui est gardé
 - **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), isolée par `organization_id` (extension tenant de Prisma), comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
-- **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m (`null` sans position ou sans point), la précision arrondie au mètre, et le rayon utilisé.
+- **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m, gardée seulement quand le verdict repose sur elle (`null` pour `noPosition`, `notToday`, `noSitePoint`, `mocked` et `stale`), la précision arrondie au mètre, et le rayon utilisé.
+- **Refus par défaut** : une position dont la forme est fausse compte comme absente (`noPosition`). Un point de chantier ou un rayon qui n'en est pas un (non fini, ou un rayon hors de 50 à 5 000 m) compte comme `noSitePoint`. Une heure illisible donne `stale`. Jamais « dedans ».
 - **La distance est plafonnée** : au-delà de 10 × le rayon utilisé, seul « au-delà de N m » est gardé (N = 10 × `radiusM`, avec un booléen `distanceCapped`), **jamais la valeur exacte**.
 - **La latitude et la longitude ne sont jamais gardées**, ni en base, ni dans les journaux, ni dans les erreurs. Elles servent au calcul, puis disparaissent.
 - **Revalidation** : la première position reçue pour ce chantier et ce jour est gardée. Une nouvelle validation ne la remplace pas.

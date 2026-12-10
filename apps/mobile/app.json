@@ -23,7 +23,13 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "tn.chantia.app",
-      "allowBackup": false
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "output": "single",
@@ -61,11 +67,29 @@
           "supportsRTL": true
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Chantia lit la position du téléphone une seule fois, quand vous validez l'appel du jour, pour indiquer au bureau que le pointage est fait près du chantier. Un refus ne bloque rien.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false,
+          "isAndroidMotionActivityEnabled": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "locales": {
+      "fr": "./locales/fr.json",
+      "ar": "./locales/ar.json"
     }
   }
 }

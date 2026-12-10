@@ -223,6 +223,24 @@ describe('MeasurementStatement', () => {
     expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ version: 4, reason: 'visé en réunion de chantier', signerName: 'Sami Trabelsi' });
   });
 
+  it('shows the engineer a paper signature by its signer alone — who recorded it and why are not theirs to read', async () => {
+    granted = new Set(SIGN);
+    user = ENGINEER;
+    api.onGet('/measurement-statements/ms-1').reply(200, {
+      ...outside,
+      status: MeasurementStatus.SIGNED,
+      signedAt: '2026-12-02T09:00:00.000Z',
+      signatureMode: SignatureMode.OFFLINE,
+      signerName: 'Sami Trabelsi',
+      signatureReason: null,
+      recordedByLabel: null,
+    });
+    renderWithProviders(<MeasurementStatement id="ms-1" />);
+
+    expect(await screen.findByText(/^Visé sur papier par Sami Trabelsi/)).toBeTruthy();
+    expect(screen.queryByText(/Enregistré dans Chantia par/)).toBeNull();
+  });
+
   it('says the API’s refusal in words, and a statement out of reach as such', async () => {
     api.onGet('/measurement-statements/ms-1').reply(200, base);
     api.onPost('/measurement-statements/ms-1/submit').reply(400, {

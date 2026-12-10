@@ -87,6 +87,40 @@ describe('a statement as an outside party reads it', () => {
     expect(statement.lines![0]).toHaveProperty('proposedQuantity', 300);
   });
 
+  /** What an outside party may read: listed here by hand, so that a field added to the statement is a decision. */
+  const OUTSIDE_KEYS = [
+    'createdByLabel', 'id', 'lines', 'number', 'periodEnd', 'periodStart', 'recordedByLabel', 'returnReason', 'returnedByEngineer',
+    'returnedByLabel', 'signatureMode', 'signatureReason', 'signedAt', 'signerName', 'status', 'submittedAt', 'version', 'worksiteId',
+  ];
+  const LINE_KEYS = ['contractItemId', 'label', 'note', 'number', 'quantity', 'unit'];
+
+  it('shows a signature on paper as one, in the signer’s name — never why nor by whom the company recorded it', () => {
+    const onPaper: IMeasurementStatement = {
+      ...statement,
+      status: MeasurementStatus.SIGNED,
+      signedAt: '2026-12-05T10:00:00.000Z',
+      signatureMode: SignatureMode.OFFLINE,
+      signerName: 'Sami Trabelsi',
+      signatureReason: 'pas de réseau au bureau de contrôle',
+      recordedByLabel: 'Hédi Mansour',
+      returnReason: null,
+      returnedByLabel: null,
+    };
+    const seen = forOutsideParty(onPaper);
+    expect(Object.keys(seen).sort()).toEqual(OUTSIDE_KEYS);
+    expect(Object.keys(seen.lines![0]!).sort()).toEqual(LINE_KEYS);
+    expect(seen).toMatchObject({ signatureMode: SignatureMode.OFFLINE, signerName: 'Sami Trabelsi', signatureReason: null, recordedByLabel: null });
+    expect(JSON.stringify(seen)).not.toMatch(/réseau|Hédi/);
+  });
+
+  it('never lets out a field it does not list, on the statement or on a line', () => {
+    const more = { ...statement, internalCost: 123, lines: [{ ...statement.lines![0]!, unitCost: 456 }] } as unknown as IMeasurementStatement;
+    const seen = forOutsideParty(more);
+    expect(Object.keys(seen).sort()).toEqual(OUTSIDE_KEYS);
+    expect(Object.keys(seen.lines![0]!).sort()).toEqual(LINE_KEYS);
+    expect(JSON.stringify(seen)).not.toMatch(/123|456/);
+  });
+
   it('keeps the engineer’s own refusal, and a list without lines as it is', () => {
     const refused = { ...statement, returnedByEngineer: true, returnReason: 'à remesurer', returnedByLabel: 'Nadia Gharbi', lines: undefined };
     expect(forOutsideParty(refused)).toEqual(refused);

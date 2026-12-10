@@ -17,6 +17,7 @@ import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '.
 import { useAttendanceQueue } from '../offline/queue-provider';
 import type { KeptDay, KeptWorksite } from '../offline/storage';
 import { useAttendanceDay, useCorrectAttendance, useMyWorksites, useValidateDay } from '../queries';
+import { useRollCallPosition } from '../position/use-roll-call-position';
 import { useSiteDay } from '../use-site-day';
 import { LikeYesterday } from './like-yesterday';
 
@@ -171,6 +172,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canManage = usePermission(Permission.TIMESHEET_MANAGE, worksite.id);
   const canCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksite.id);
+  // Read ahead, only for whoever validates: the validation never waits for it (docs/31).
+  const where = useRollCallPosition(canManage);
 
   const [confirming, setConfirming] = useState(false);
   // A message key, said at display: a change of language says it again.
@@ -224,7 +227,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const confirmValidation = async () => {
     setDayError(null);
     try {
-      await validate.mutateAsync();
+      await validate.mutateAsync(where.atConfirmation());
       setConfirming(false);
     } catch (error) {
       setDayError(attendanceError(error));
@@ -390,7 +393,15 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
             </View>
           </View>
         ) : (
-          <Button variant="primary" style={{ minHeight: 52 }} onPress={() => setConfirming(true)}>
+          <Button
+            variant="primary"
+            style={{ minHeight: 52 }}
+            onPress={() => {
+              // The first time, the system asks here; the reading runs while the confirmation is read.
+              where.prepare();
+              setConfirming(true);
+            }}
+          >
             {t('attendance.validate')}
           </Button>
         )
@@ -494,7 +505,7 @@ const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
-  pill: { height: 32, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
+  pill: { minHeight: 32, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
   confirm: { gap: space.md, padding: space.md, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth },
   scrim: { flex: 1, justifyContent: 'center', padding: space.lg },

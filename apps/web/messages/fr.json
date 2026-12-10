@@ -746,6 +746,44 @@
       "endsLate": "Finit après la fin contractuelle"
     }
   },
+  "controlCheck": {
+    "record": "Enregistrer un contrôle",
+    "recordFor": "Enregistrer un contrôle de « {label} »",
+    "history": "Historique des contrôles",
+    "historyFor": "Historique des contrôles de « {label} »",
+    "result": "Résultat",
+    "comment": "Commentaire (facultatif)",
+    "commentRequired": "Motif du refus",
+    "photos": "Photos (1 à {max})",
+    "chosenPhoto": "Photo choisie {index}",
+    "removePhoto": "Retirer la photo {index}",
+    "submit": "Enregistrer le contrôle",
+    "retry": "Réessayer",
+    "restart": "Recommencer",
+    "loading": "Chargement…",
+    "loadError": "L’historique n’a pas pu être chargé.",
+    "none": "Aucun contrôle pour l’instant.",
+    "by": "par {name}, le <when>{date}</when>",
+    "latest": "le dernier, celui qui compte",
+    "clockAdjusted": "L’heure du téléphone était fausse : elle a été corrigée.",
+    "photo": "Photo {index}",
+    "errors": {
+      "result": "Choisissez accepté ou refusé.",
+      "noPhoto": "Ajoutez au moins une photo : c’est la preuve du contrôle.",
+      "tooManyPhotos": "{max} photos au plus.",
+      "commentRequired": "Un refus a besoin de son motif.",
+      "commentTooLong": "Le commentaire est trop long : {comment} caractères au plus.",
+      "photos": "Une photo n’est plus disponible. Réessayez : elles seront envoyées à nouveau.",
+      "notAControl": "Cette ligne n’est plus un point de contrôle.",
+      "hasChildren": "Des lignes ont été ajoutées sous celle-ci : le contrôle se fait maintenant sur elles.",
+      "notYours": "Vous ne pouvez pas contrôler cette ligne.",
+      "clientIdTaken": "Ce contrôle a déjà été envoyé avec d’autres valeurs. Recommencez.",
+      "invalid": "Une valeur a été refusée. Vérifiez le contrôle, puis recommencez.",
+      "tooMany": "Trop d’envois d’un coup. Réessayez dans un instant.",
+      "network": "Le contrôle n’est pas parti. Réessayez : il ne sera pas enregistré deux fois.",
+      "failed": "Le contrôle n’a pas été enregistré. Réessayez."
+    }
+  },
   "myWorksites": {
     "loadError": "Impossible de charger vos chantiers.",
     "health": {
@@ -850,7 +888,7 @@
     "progressByCheck": "Avancement donné par le contrôle sur le chantier : un contrôle accepté met la ligne à 100 %, un refus la remet à 0 %.",
     "checkAccepted": "Contrôle accepté",
     "checkRefused": "Contrôle refusé",
-    "checkBy": "par {name}, le {date}",
+    "checkBy": "par {name}, le <when>{date}</when>",
     "progressChanged": "Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.",
     "crewTitle": "Au chantier, sans tâche",
     "crewHint": "Le gardien, le chauffeur : leurs journées vont aux frais généraux du chantier.",
@@ -2480,10 +2518,12 @@
     },
     "reading": "Lecture en cours : elle prend quelques minutes. Vous pouvez quitter cet écran, elle continue et le brouillon reste dans la liste.",
     "ready": "{count, plural, =0 {Lecture terminée : aucun article lu.} one {Lecture terminée : # article lu.} other {Lecture terminée : # articles lus.}}",
+      "readInPart": "a été lu en partie : des lignes peuvent manquer, vérifiez-les dans le document.",
     "failures": {
       "tooManyPages": "Un PDF a plus de {max} pages : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.",
       "unreadablePdf": "Un PDF n’a pas pu être lu : il est peut-être abîmé.",
       "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
+      "scannedPdf": "Ce PDF est un scan, sans texte : il ne peut pas encore être lu. Déposez la version Word, un PDF exporté depuis Word, ou l’Excel du bordereau.",
       "unreadableXlsx": "L’Excel n’a pas pu être lu.",
       "costCap": "La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.",
       "aiDisabled": "Les PDF et les documents Word ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.",
@@ -2505,7 +2545,8 @@
       "files": "Fichiers",
       "by": "Par",
       "status": "État",
-      "items": "Articles"
+      "items": "Articles",
+      "readInPart": "lu en partie"
     },
     "review": {
       "factsTitle": "Fiche du marché lue",

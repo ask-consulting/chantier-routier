@@ -34,7 +34,7 @@ const draft = (over: Partial<IDaoImport> = {}): IDaoImport => ({
   id: ID,
   status: 'reading',
   failure: null,
-  files: [{ id: 'f-1', kind: 'pdf', originalName: 'DAO RN7.pdf', size: 1_000, pages: null }],
+  files: [{ id: 'f-1', kind: 'pdf', originalName: 'DAO RN7.pdf', size: 1_000, pages: null, truncated: false }],
   createdAt: '2026-12-08T09:00:00.000Z',
   createdBy: { id: 'u-1', name: 'Amel K.' },
   lot: null,
@@ -223,7 +223,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('lists the drafts, a file’s name as text only — and offers no upload to whoever may not make a worksite', async () => {
     state.held = new Set([Permission.CONTRACT_MANAGE]);
-    api.onGet('/dao-imports').reply(200, [summary({ status: 'ready', itemCount: 312, files: [{ id: 'f-1', kind: 'pdf', originalName: HOSTILE, size: 1, pages: 40 }] })]);
+    api.onGet('/dao-imports').reply(200, [summary({ status: 'ready', itemCount: 312, files: [{ id: 'f-1', kind: 'pdf', originalName: HOSTILE, size: 1, pages: 40, truncated: false }] })]);
     renderWithProviders(<DaoImportsScreen />);
     const name = await screen.findByText(HOSTILE);
     const row = name.closest('tr')!;
@@ -233,6 +233,41 @@ describe('« Lire un DAO » — the upload and the list', () => {
     expect(screen.queryByRole('button', { name: 'Lancer la lecture' })).toBeNull();
     fireEvent.click(within(row).getAllByRole('button')[0]!);
     expect(state.push).toHaveBeenCalledWith(`/dao-imports?draft=${ID}`);
+  });
+
+  it('says which document was read in part — in the list and on the draft, its name as text only — and nothing for the others', async () => {
+    const files: IDaoImport['files'] = [
+      { id: 'f-1', kind: 'doc', originalName: HOSTILE, size: 1, pages: 600, truncated: true },
+      { id: 'f-2', kind: 'pdf', originalName: 'CPS RN7.pdf', size: 1, pages: 40, truncated: false },
+      { id: 'f-3', kind: 'xlsx', originalName: 'BPU.xlsx', size: 1, pages: null, truncated: false },
+    ];
+    api.onGet('/dao-imports').reply(200, [summary({ status: 'ready', itemCount: 3, files })]);
+    renderWithProviders(<DaoImportsScreen />);
+    const row = (await screen.findByText(HOSTILE)).closest('tr')!;
+    expect(row.querySelector('img')).toBeNull();
+    expect(within(row).getAllByText('lu en partie')).toHaveLength(1);
+    expect(within(row).getByText(HOSTILE).closest('li')!.textContent).toContain('lu en partie');
+    cleanup();
+
+    api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'ready', files, proposal: { lots: [], facts: {}, sections: [], items: [], printedTotals: undefined } }));
+    state.query = `draft=${ID}`;
+    renderWithProviders(<DaoImportsScreen />);
+    const alerts = (await screen.findAllByText(/a été lu en partie : des lignes peuvent manquer/)).map((node) => bare(node.closest('[role="alert"],[role="status"]')?.textContent ?? node.parentElement?.textContent));
+    expect(alerts).toEqual([`${HOSTILE} a été lu en partie : des lignes peuvent manquer, vérifiez-les dans le document.`]);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('says nothing read in part while a draft is still read, nor once it failed', async () => {
+    const files: IDaoImport['files'] = [{ id: 'f-1', kind: 'doc', originalName: 'RC.doc', size: 1, pages: 600, truncated: true }];
+    for (const over of [{ status: 'reading' as const }, { status: 'failed' as const, failure: DAO_IMPORT_FAILURES.costCap }]) {
+      api.onGet(`/dao-imports/${ID}`).reply(200, draft({ ...over, files }));
+      state.query = `draft=${ID}`;
+      renderWithProviders(<DaoImportsScreen />);
+      expect(await screen.findByText('RC.doc')).toBeTruthy();
+      expect(screen.queryByText(/a été lu en partie/)).toBeNull();
+      cleanup();
+      api.reset();
+    }
   });
 
   it('opens the list for an address naming no draft', async () => {
@@ -281,6 +316,7 @@ describe('« Lire un DAO » — one draft', () => {
     const said: Record<string, string> = {
       [DAO_IMPORT_FAILURES.tooManyPages]: `Un PDF a plus de ${DAO_IMPORT_LIMITS.pdfPages} pages : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.`,
       [DAO_IMPORT_FAILURES.costCap]: 'La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.',
+      [DAO_IMPORT_FAILURES.scannedPdf]: 'Ce PDF est un scan, sans texte : il ne peut pas encore être lu. Déposez la version Word, un PDF exporté depuis Word, ou l’Excel du bordereau.',
       [DAO_IMPORT_FAILURES.unreadableDoc]: 'Ce Word n’a pas pu être lu : enregistrez-le en .docx ou en PDF, puis déposez le DAO à nouveau.',
       'overloaded_error: upstream said no': 'La lecture n’a pas abouti.',
     };

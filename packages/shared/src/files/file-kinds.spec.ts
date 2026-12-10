@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
-import { FILE_KINDS, fileKindAccepts, isFileKind, isFreeFileKind, uploadPermissionsOf } from './file-kinds';
+import { FILE_KINDS, fileKindAccepts, isFileKind, isFreeFileKind, isUploadableFileKind, uploadPermissionsOf } from './file-kinds';
 
 describe('file kinds', () => {
   it('knows the kinds, and nothing else — not even what an object inherits', () => {
-    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo', 'control_photo']);
+    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo', 'control_photo', 'dao_document']);
     expect(isFileKind('plan')).toBe(true);
     expect(isFileKind('contract')).toBe(false);
     expect(isFileKind('toString')).toBe(false);
@@ -42,5 +42,12 @@ describe('file kinds', () => {
     expect(fileKindAccepts('control_photo', 'application/pdf')).toBe(false);
     expect(isFreeFileKind('control_photo')).toBe(false);
     expect(uploadPermissionsOf('control_photo')).toEqual([Permission.PROGRESS_RECORD]);
+  });
+
+  it('keeps a tender file’s document for its validation alone: never sent through /files, never served by it', () => {
+    expect(isFreeFileKind('dao_document')).toBe(false);
+    expect(isUploadableFileKind('dao_document')).toBe(false);
+    expect(isUploadableFileKind('site_photo')).toBe(true);
+    expect(isUploadableFileKind('expense_receipt')).toBe(true);
   });
 });

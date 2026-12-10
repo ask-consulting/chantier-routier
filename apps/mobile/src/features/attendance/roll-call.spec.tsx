@@ -1,5 +1,6 @@
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PixelRatio } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -13,7 +14,11 @@ import { translate } from '@/shared/i18n/i18n';
 import { attendanceError, dayLabel, readError, reasonError, siteDay } from './model/attendance';
 import { AttendanceQueueProvider } from './offline/queue-provider';
 import { RollCallScreen } from './ui/roll-call-screen';
+import { largeTextProblems } from '@/test/large-text';
 
+/** Switched off, the position at roll call never touches the location (docs/31). */
+const mockLocation = { getForegroundPermissionsAsync: jest.fn(), requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), Accuracy: { Balanced: 3 } };
+jest.mock('expo-location', () => mockLocation);
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -288,6 +293,11 @@ describe('the roll call, on the API', () => {
 
     expect(await screen.findByText(/Pointage validé\./)).toBeTruthy();
     expect(screen.getByText('1 présent sur 2.')).toBeTruthy();
+    // The position at roll call switched off (docs/31): the request is as before, no body.
+    expect(api.history.post.filter((call) => call.url?.endsWith('/validate')).map((call) => call.data)).toEqual([undefined]);
+    for (const call of [mockLocation.getForegroundPermissionsAsync, mockLocation.requestForegroundPermissionsAsync, mockLocation.getCurrentPositionAsync]) {
+      expect(call).not.toHaveBeenCalled();
+    }
     // Locked for the foreman: no row to tap, no button.
     expect(screen.getByLabelText('Sami Gharbi, absent').props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.queryByText('Tous présents')).toBeNull();
@@ -450,5 +460,19 @@ describe('the roll call’s words and days', () => {
     mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: ME.id, worksiteId: WS1.id }));
     await forgetWorksite();
     expect(await lastWorksite(ME.id)).toBeNull();
+  });
+});
+
+describe('the roll call, with a larger text (fontScale 1.3 and 2)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([1.3, 2])('at %s: nothing cut, nothing held small, every target 44 pt — the rows, the confirmation', async (scale) => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(scale);
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri', { present: true, hours: 8 }), entry('w2', 'Sami Gharbi')]));
+    await open();
+    await screen.findByText('Valider le pointage');
+    expect(largeTextProblems()).toEqual([]);
+    await fireEvent.press(screen.getByText('Valider le pointage'));
+    expect(largeTextProblems()).toEqual([]);
   });
 });

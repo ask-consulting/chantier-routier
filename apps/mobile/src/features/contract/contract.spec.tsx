@@ -60,7 +60,7 @@ const sheet = (over: Partial<IWorksiteContract> = {}): IWorksiteContract => ({
   penaltyCapPermille: 50,
   warrantyMonths: 12,
   priceRevision: false,
-  sources: { label: { fileId: 'dao-file-1', page: 4 } },
+  sources: { label: { fileId: 'dao-file-1', page: 4, unit: 'page' } },
   updatedAt: '2026-12-01T10:00:00.000Z',
   ...over,
 });
@@ -270,7 +270,7 @@ describe('the market’s amounts (docs/28)', () => {
     retention: 123_456_750,
     penaltyPerDay: 617_284,
     penaltyCap: null,
-    source: { fileId: 'dao-file-1', page: 12 },
+    source: { fileId: 'dao-file-1', page: 12, unit: 'page' },
     updatedAt: '2026-12-01T10:00:00.000Z',
   };
   const MANAGER = [...READER, Permission.BUDGET_READ];

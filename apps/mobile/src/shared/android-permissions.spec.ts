@@ -1,0 +1,31 @@
+import appJson from '../../app.json';
+
+/** What the Android binary declares (docs/31 §3): only what the app uses, nothing in the background. */
+describe('the permissions the Android binary declares', () => {
+  const { android, plugins } = appJson.expo;
+  const blocked = android.blockedPermissions as string[];
+
+  it('never the position in the background, nor a location service', () => {
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.ACCESS_BACKGROUND_LOCATION', 'android.permission.FOREGROUND_SERVICE_LOCATION']));
+    expect(plugins).toContainEqual([
+      'expo-location',
+      expect.objectContaining({
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+        isAndroidMotionActivityEnabled: false,
+      }),
+    ]);
+  });
+
+  it('neither drawing over other apps, nor reading the phone’s storage: photos come through the system picker', () => {
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE']));
+  });
+
+  it('keeps writing to storage: the camera needs it under Android 10 (expo-image-picker), and the app runs from Android 7', () => {
+    expect(blocked).not.toContain('android.permission.WRITE_EXTERNAL_STORAGE');
+  });
+});

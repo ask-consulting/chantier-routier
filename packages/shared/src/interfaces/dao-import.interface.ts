@@ -129,9 +129,9 @@ export interface IDaoImportFile {
   pages: number | null;
   /**
    * Its text cut at a bound when it was read — some lines may be missing: the
-   * screen says so. Always sent; optional until the screen reads it.
+   * screen says so. Always sent.
    */
-  truncated?: boolean;
+  truncated: boolean;
 }
 
 export interface IDaoImport {
@@ -181,6 +181,25 @@ export type DaoSourceUnit = 'page' | 'part' | 'none';
 /** What a source's `page` counts in a file of this kind: one rule for the reading, the screen and the AI. */
 export function daoSourceUnit(kind: DaoImportFileKind): DaoSourceUnit {
   return kind === 'pdf' ? 'page' : kind === 'xlsx' ? 'none' : 'part';
+}
+
+/** A draft's file kind by the type it is kept under: the same types as the upload gives them. */
+const DAO_KIND_OF_TYPE: Readonly<Record<string, DaoImportFileKind>> = {
+  'application/pdf': 'pdf',
+  [DOCX_CONTENT_TYPE]: 'docx',
+  [DOC_CONTENT_TYPE]: 'doc',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+};
+
+/**
+ * What a source on a kept file counts, by that file's type, through
+ * `daoSourceUnit` — one rule. Null when a source there means nothing: an
+ * Excel (`none`), or a type no tender file has; such a source is not shown.
+ */
+export function daoSourceUnitOf(contentType: string): Exclude<DaoSourceUnit, 'none'> | null {
+  const kind = Object.prototype.hasOwnProperty.call(DAO_KIND_OF_TYPE, contentType) ? DAO_KIND_OF_TYPE[contentType]! : null;
+  const unit = kind === null ? 'none' : daoSourceUnit(kind);
+  return unit === 'none' ? null : unit;
 }
 
 /** A value read, and where — null when the reading did not say. */

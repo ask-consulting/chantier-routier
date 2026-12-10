@@ -41,3 +41,7 @@ export function entryLines(
     lines: task.children.length === 0 ? [task] : task.children,
   }));
 }
+
+/** A moment on the site's clock, day and time: « 15 janv. 2026, 10:00 » — a check's, wherever the browser is. */
+export const siteDateTime = (instant: string, locale: 'fr' | 'ar') =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
