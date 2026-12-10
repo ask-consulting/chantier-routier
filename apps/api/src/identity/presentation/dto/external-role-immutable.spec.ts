@@ -1,7 +1,7 @@
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { User } from '../../domain/entities/user.entity';
 import { ExternalRole, UserRole } from '@chantia/shared';
+import { validationPipe } from '@shared/presentation/validation-pipe';
 import { UpdatePreferencesDto } from './update-preferences.dto';
 import { UpdateUserDto } from './update-user.dto';
 
@@ -12,8 +12,8 @@ import { UpdateUserDto } from './update-user.dto';
  * takes it, and the API's pipe refuses a field it does not know.
  */
 describe('an outside account’s role, once invited', () => {
-  // As main.ts sets it up.
-  const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+  // The one main.ts sets up.
+  const pipe = validationPipe();
 
   it.each([
     ['PATCH /users/:id', UpdateUserDto],
@@ -21,7 +21,7 @@ describe('an outside account’s role, once invited', () => {
   ] as const)('is refused in %s', async (_route, Dto) => {
     await expect(
       pipe.transform({ externalRole: ExternalRole.ENGINEER }, { type: 'body', metatype: Dto as never }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ errors: expect.arrayContaining([expect.objectContaining({ field: 'externalRole', code: 'form.errors.externalRole.whitelistValidation' })]) });
   });
 
   it('survives every change made to the account', () => {

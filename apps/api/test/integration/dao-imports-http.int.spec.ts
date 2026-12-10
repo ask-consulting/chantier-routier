@@ -10,7 +10,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DOC_CONTENT_TYPE, DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DOC_CONTENT_TYPE, DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary, type IDaoResume } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
@@ -27,6 +27,8 @@ import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { ExportDaoImportHandler } from '../../src/app/dao/application/dao-export.handlers';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-dao-imports-spec-7c1e';
@@ -89,6 +91,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: DaoUploadGate, useValue: new DaoUploadGate({ idleMs: UPLOAD_MAX_MS, minBytes: 1, maxMs: 60_000 }) },
         ListDaoImportsHandler,
         GetDaoImportHandler,
+        ExportDaoImportHandler,
         ReadDaoImportAgainHandler,
         PutDaoProposalHandler,
         { provide: ContractImportGate, useValue: new ContractImportGate() },
@@ -101,6 +104,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    // As main.ts: the body's rules are the DTO's.
+    app.useGlobalPipes(validationPipe());
     await app.register(multipart as never);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -366,6 +371,51 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     // An older version too: validated is what it says.
     const validated = await put(a.admin, id, sentBack(proposal, 7));
     expect([validated.statusCode, validated.json().errors[0].code]).toEqual([409, 'daoImport.errors.alreadyValidated']);
+  });
+
+  it('exports a ready draft as read — 409 before, 404 out of reach, no price nor amount without budget:read, never kept by a cache', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    const csv = `/dao-imports/${draft.id}/exports/bordereau.csv`;
+    const json = `/dao-imports/${draft.id}/exports/resume.json`;
+    for (const url of [csv, json]) {
+      const early = await call(a.admin, 'GET', url);
+      expect([early.statusCode, (early.json() as { errors: { code: string }[] }).errors[0]!.code]).toEqual([409, DAO_IMPORT_ERRORS.notReady]);
+    }
+    const proposal = {
+      lots: [],
+      facts: { label: { value: 'RN7', source: { fileId: draft.files[0]!.id, page: 2 } } },
+      amountExclTax: { value: 79_767_500, source: null },
+      sections: [],
+      items: [{ section: null, number: '=1', label: 'Déblai', unit: 'm³', contractQuantity: 2.5, unitPrice: 12_345, source: null }],
+      printedTotals: { exclTax: { value: 79_767_500, source: null }, vat: null, inclTax: null },
+    };
+    await h.base.daoImport.update({ where: { id: draft.id }, data: { status: 'ready', proposal, itemCount: 1 } });
+
+    const full = await call(a.admin, 'GET', csv);
+    expect(full.statusCode).toBe(200);
+    expect(full.headers).toMatchObject({ 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="bordereau-${draft.id}.csv"` });
+    expect(full.body).toBe(`\uFEFFchapitre;numero;designation;unite;quantite;prix_unitaire;montant\r\n;'=1;Déblai;m³;2,5;12,345;30,863\r\n`);
+    const resume = (await call(a.admin, 'GET', json)).json() as IDaoResume;
+    expect(resume).toMatchObject({ withPrices: true, amountExclTax: { value: 79_767_500 }, facts: { label: { source: { fileName: 'avis.pdf', page: 2, unit: 'page' } } } });
+    expect(JSON.stringify(resume)).not.toContain(`org/`);
+
+    // The schedule on every worksite without budget:read: the lines, no price, no amount, no warning about money.
+    const bare = await call(a.noBudget, 'GET', csv);
+    expect(bare.body).toBe(`\uFEFFchapitre;numero;designation;unite;quantite\r\n;'=1;Déblai;m³;2,5\r\n`);
+    const unpriced = await call(a.noBudget, 'GET', json);
+    expect(unpriced.headers['cache-control']).toBe('no-store');
+    expect(unpriced.json()).toMatchObject({ withPrices: false });
+    expect(unpriced.json()).not.toHaveProperty('amountExclTax');
+    expect(unpriced.json()).not.toHaveProperty('totals');
+    expect(unpriced.body).not.toMatch(/79767500|12345|Mismatch|missingPrice/);
+
+    // Another's draft without the right to all, another company's: as if none.
+    for (const bearer of [a.oneSite, b.admin]) {
+      for (const url of [csv, json]) {
+        expect((await call(bearer, 'GET', url)).statusCode).toBe(404);
+      }
+    }
   });
 
   /**

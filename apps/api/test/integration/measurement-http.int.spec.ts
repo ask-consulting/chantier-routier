@@ -27,6 +27,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-measurement-http-spec-7c2e';
@@ -75,6 +76,8 @@ describe('the engineer’s routes, through HTTP (4b)', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    // As main.ts: the body's rules are the DTO's.
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
@@ -217,12 +220,10 @@ describe('the engineer’s routes, through HTTP (4b)', () => {
     expect(draft.headers['content-type']).toBe(nothing.headers['content-type']);
 
     // Its signature and its refusal too.
-    for (const action of ['signature', 'refusal']) {
-      const onDraft = await call(engineer.token, 'POST', `/measurement-statements/${c.draft.id}/${action}`, {
-        version: c.draft.version,
-        reason: 'non',
-      });
-      const onNothing = await call(engineer.token, 'POST', `/measurement-statements/${missing}/${action}`, { version: 1, reason: 'non' });
+    // Each with a body its route takes: a body refused would answer 400 before any read.
+    for (const [action, more] of [['signature', {}], ['refusal', { reason: 'non' }]] as const) {
+      const onDraft = await call(engineer.token, 'POST', `/measurement-statements/${c.draft.id}/${action}`, { version: c.draft.version, ...more });
+      const onNothing = await call(engineer.token, 'POST', `/measurement-statements/${missing}/${action}`, { version: 1, ...more });
       expect(onDraft.statusCode).toBe(404);
       expect(onDraft.body.replace(c.draft.id, '<id>')).toBe(onNothing.body.replace(missing, '<id>'));
     }

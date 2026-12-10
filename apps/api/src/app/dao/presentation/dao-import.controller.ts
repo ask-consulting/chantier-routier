@@ -1,10 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
+import { type DaoExport, type DaoExportFormat, ExportDaoImportQuery } from '../application/dao-export.handlers';
 import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
 import { DaoImportFileException } from '../domain/dao-import.exceptions';
 import { PutDaoProposalCommand } from '../application/dao-proposal.handlers';
@@ -115,6 +116,50 @@ export class DaoImportController {
     @Param('id', UuidPipe) draftId: string,
   ): Promise<IDaoImport> {
     return this.queryBus.execute(new GetDaoImportQuery(callerOf(id, organizationId, grant), draftId));
+  }
+
+  @Get(':id/exports/bordereau.csv')
+  @ApiOperation({ summary: 'The schedule read, as a CSV a French spreadsheet opens — prices under budget:read on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  @ApiResponse({ status: 409, description: 'Not read to its end' })
+  bordereau(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    return this.export(callerOf(id, organizationId, grant), draftId, 'bordereau.csv', reply);
+  }
+
+  @Get(':id/exports/resume.json')
+  @ApiOperation({ summary: 'The sheet read, with its sources, counts and warnings — amounts under budget:read on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  @ApiResponse({ status: 409, description: 'Not read to its end' })
+  resume(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    return this.export(callerOf(id, organizationId, grant), draftId, 'resume.json', reply);
+  }
+
+  /**
+   * A file to save, never to show in the page, never kept by a cache. Its
+   * name is made here, of the draft's id: were a name drawn from a tender's
+   * file ever to go in `Content-Disposition`, it would need a safe ASCII
+   * `filename` and the name itself in `filename*=UTF-8''…`.
+   */
+  private async export(caller: DaoCaller, draftId: string, format: DaoExportFormat, reply: FastifyReply): Promise<void> {
+    const file: DaoExport = await this.queryBus.execute(new ExportDaoImportQuery(caller, draftId, format));
+    await reply
+      .header('Content-Type', file.contentType)
+      .header('Content-Disposition', `attachment; filename="${file.fileName}"`)
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'no-store')
+      .send(file.body);
   }
 
   @Post(':id/read')

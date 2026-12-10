@@ -1,17 +1,27 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { contractTotals, Permission, type IDaoImport, type IDaoProposal, type IDaoProposedItem } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import { useDaoImport } from '../api/dao-imports.queries';
 import { DaoProposalReview } from './dao-proposal';
 
 const state = vi.hoisted(() => ({ held: new Set<string>() }));
 vi.mock('@/features/auth', () => ({
   usePermissionEverywhere: (permission: string) => state.held.has(permission),
 }));
+// The route is the back's 6a (#550): open here, as it will be once it is on develop.
+vi.mock('../model/ready', () => ({ DAO_IMPORTS_READY: true, DAO_PROPOSAL_EDIT_READY: true }));
+let api: MockAdapter;
 beforeEach(() => {
   state.held = new Set([Permission.BUDGET_READ]);
+  api = new MockAdapter(apiClient);
 });
-afterEach(cleanup);
+afterEach(() => {
+  api.restore();
+  cleanup();
+});
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const draft: IDaoImport = {
@@ -152,5 +162,141 @@ describe('screen 2 — a ready draft, read only', () => {
     const clean: IDaoProposal = { ...unpriced, facts: { label: priced.facts.label! }, items: [unpriced.items[0]!] };
     view(clean);
     expect(screen.getByText('Rien à signaler dans la lecture : vérifiez tout de même chaque valeur avec sa source.')).toBeTruthy();
+  });
+});
+
+describe('screen 2 — corrections, saved as one proposal (docs/29, #550)', () => {
+  const MAKES = [Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE];
+  const PUT = `/dao-imports/${draft.id}/proposal`;
+  const versioned = (proposal: IDaoProposal) => renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal, version: 3 }} proposal={proposal} />);
+  const correct = (number: string) => fireEvent.click(screen.getAllByRole('button', { name: `Corriger l’article ${number}` })[0]!);
+  const box = (name: string) => screen.getByRole('textbox', { name });
+  const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
+  const sent = () => JSON.parse(api.history.put[0]!.data as string) as { version: number; items: IDaoProposedItem[]; sections: { label: string }[]; amountExclTax?: unknown };
+
+  it('corrects a line where it stands — marked « modifiée », the totals with it — and saves the whole proposal at the version read', async () => {
+    state.held = new Set([Permission.BUDGET_READ, ...MAKES]);
+    api.onPut(PUT).reply(200, { ...draft, proposal: priced, version: 4 });
+    versioned(priced);
+    correct('1.1');
+    type('Désignation', 'Décapage de la terre végétale');
+    type('Qté au marché', '80,5');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+
+    const line = row('Décapage de la terre végétale');
+    expect(within(line).getByText('modifiée')).toBeTruthy();
+    expect(within(line).getByText('80,5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les corrections' }));
+
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+    const body = sent();
+    expect(body.version).toBe(3);
+    expect(body.items[0]).toEqual({ ...items[0], label: 'Décapage de la terre végétale', contractQuantity: 80.5 });
+    expect(body.items.slice(1)).toEqual(items.slice(1));
+    expect(body.amountExclTax).toEqual(priced.amountExclTax);
+    expect(body).not.toHaveProperty('lots');
+    expect(body).not.toHaveProperty('printedTotals');
+    await waitFor(() => expect(screen.queryByText('modifiée')).toBeNull());
+  });
+
+  it('without budget:read, says the prices stay with each line — and sends none', async () => {
+    state.held = new Set(MAKES);
+    api.onPut(PUT).reply(200, { ...draft, proposal: unpriced, version: 4 });
+    versioned(unpriced);
+    expect(screen.getByText(/Les prix restent attachés à chaque ligne/)).toBeTruthy();
+    correct('1.1');
+    type('Qté au marché', '0');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les corrections' }));
+
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+    const body = sent();
+    expect(body.items.every((line) => !('unitPrice' in line))).toBe(true);
+    expect(body).not.toHaveProperty('amountExclTax');
+    expect(body.items[0]!.contractQuantity).toBe(0);
+  });
+
+  it('says under its box what the API would refuse — and applies nothing then', () => {
+    state.held = new Set(MAKES);
+    versioned(unpriced);
+    correct('1.1');
+    type('Désignation', '   ');
+    type('Qté au marché', '-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    expect(screen.getByText('Le libellé est obligatoire.')).toBeTruthy();
+    expect(screen.getByText(/Une quantité de 0 ou plus/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByText('modifiée')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enregistrer les corrections' })).toBeNull();
+  });
+
+  it('marks nothing for a value typed back as it was read, and gives every correction up at once', () => {
+    state.held = new Set(MAKES);
+    versioned(unpriced);
+    correct('1.1');
+    type('Unité', 'm²');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    expect(screen.queryByText('modifiée')).toBeNull();
+
+    correct('1.1');
+    type('Unité', 'm2');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger le chapitre 2' }));
+    type('Libellé du chapitre 2', 'Corps de chaussée');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    expect(screen.getAllByText('modifiée')).toHaveLength(2);
+    expect(screen.getByText('2 — Corps de chaussée')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler mes modifications' }));
+    expect(screen.queryByText('modifiée')).toBeNull();
+    expect(screen.getByText('2 — Chaussée')).toBeTruthy();
+    expect(row('Décapage').textContent).toContain('m²');
+  });
+
+  it('changed meanwhile: says so and reads the draft again, the corrections kept over it', async () => {
+    state.held = new Set(MAKES);
+    api.onPut(PUT).reply(409, { message: 'x', errors: [{ field: 'version', code: 'form.errors.stale', message: 'x' }] });
+    api.onGet(`/dao-imports/${draft.id}`).reply(200, { ...draft, proposal: unpriced, version: 4 });
+    // As on the screen: the draft shown is the one its query holds.
+    function Screen() {
+      const { data } = useDaoImport(draft.id);
+      return data?.proposal ? <DaoProposalReview draft={data} proposal={data.proposal} /> : null;
+    }
+    renderWithProviders(<Screen />);
+    await screen.findByText('Décapage');
+    correct('1.1');
+    type('Unité', 'm2');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les corrections' }));
+
+    expect(await screen.findByText(/Ce brouillon a changé entre-temps/)).toBeTruthy();
+    expect(screen.getByText('modifiée')).toBeTruthy();
+    await waitFor(() => expect(api.history.get.filter((call) => call.url === `/dao-imports/${draft.id}`)).toHaveLength(2));
+  });
+
+  it('a value refused by the API: its line marked « refusée », said in words', async () => {
+    state.held = new Set(MAKES);
+    api.onPut(PUT).reply(400, { message: 'x', errors: [{ field: 'items.2.unit', code: 'form.errors.invalid', message: 'x' }] });
+    versioned(unpriced);
+    correct('1.1');
+    type('Unité', 'm2');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les corrections' }));
+
+    expect(await screen.findByText(/Une valeur a été refusée/)).toBeTruthy();
+    expect(within(row('Enrobé')).getByText('refusée')).toBeTruthy();
+    expect(screen.queryAllByText('refusée')).toHaveLength(1);
+  });
+
+  it('offers no correction to whoever may not make a worksite everywhere, nor on a validated draft', () => {
+    state.held = new Set([Permission.BUDGET_READ, Permission.CONTRACT_MANAGE]);
+    versioned(priced);
+    expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
+    cleanup();
+
+    state.held = new Set(MAKES);
+    renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: unpriced, version: 3, worksiteId: 'ws-1' }} proposal={unpriced} />);
+    expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
+    expect(screen.queryByText(/Les prix restent attachés/)).toBeNull();
   });
 });

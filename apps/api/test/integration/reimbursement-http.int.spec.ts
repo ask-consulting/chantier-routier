@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, REIMBURSEMENT_ERRORS, UserRole, type IReimbursement, type IReimbursementBalances, type IReimbursementDetail } from '@chantia/shared';
+import { Permission, REIMBURSEMENT_ERRORS, UserRole, type IReimbursement, type IReimbursementBalances, type IReimbursementDetail, type IMyReimbursements, siteToday } from '@chantia/shared';
 import { PAYROLL_HANDLERS } from '../../src/app/payroll/application/payroll.handlers';
 import { PAYROLL_PORT } from '../../src/app/payroll/domain/payroll.port';
 import { PayrollRepository } from '../../src/app/payroll/infrastructure/payroll.repository';
@@ -16,6 +16,7 @@ import { REIMBURSEMENT_HANDLERS } from '../../src/app/reimbursement/application/
 import { REIMBURSEMENT_PORT } from '../../src/app/reimbursement/domain/reimbursement.port';
 import { ReimbursementRepository } from '../../src/app/reimbursement/infrastructure/reimbursement.repository';
 import { ReimbursementController } from '../../src/app/reimbursement/presentation/reimbursement.controller';
+import { MyReimbursementsController } from '../../src/app/reimbursement/presentation/my-reimbursements.controller';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
@@ -26,6 +27,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-reimbursement-spec-7c1d';
@@ -51,7 +53,7 @@ describe('paying people back, through HTTP', () => {
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
         JwtModule.register({}),
       ],
-      controllers: [ReimbursementController, PayrollController],
+      controllers: [ReimbursementController, PayrollController, MyReimbursementsController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
@@ -75,7 +77,7 @@ describe('paying people back, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
@@ -288,5 +290,79 @@ describe('paying people back, through HTTP', () => {
     await expect(h.base.expenseReimbursement.create({ data: { ...row, paidOn: new Date('2019-12-31T00:00:00Z'), workerId: c.worker.id } })).rejects.toThrow(
       /ck_expense_reimbursements_paid_on/,
     );
+  });
+
+  describe('GET /me/reimbursements', () => {
+    const tokenOf = (organizationId: string, account: { id: string }) =>
+      jwt.signAsync({ sub: account.id, org: organizationId, role: UserRole.FOREMAN, email: `${account.id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+    const mine = async (token: string) => {
+      const reply = await send(token, 'GET', '/me/reimbursements');
+      expect(reply.statusCode).toBe(200);
+      return reply.json() as IMyReimbursements;
+    };
+
+    it('answers each person their own, without any right — never another’s, in the company or out of it', async () => {
+      const [c, other] = [await aCompany(), await aCompany()];
+      await c.spent(c.sami, '2026-11-04', 20_000n, { label: 'Ciment' });
+      await c.spent(c.amel, '2026-11-05', 7_000n);
+      await other.spent(other.sami, '2026-11-06', 3_000n);
+      expect((await payBack(c.manager, { userId: c.sami.id, amount: 5_000 })).statusCode).toBe(201);
+      const cancelled = (await payBack(c.manager, { userId: c.sami.id, amount: 1_000 })).json() as IReimbursement;
+      expect((await send(c.manager, 'POST', `/reimbursements/${cancelled.id}/cancel`, { reason: 'motif interne' })).statusCode).toBe(200);
+
+      const sami = await mine(await tokenOf(c.organizationId, c.sami));
+      expect(sami).toMatchObject({ ownPocketTotal: 20_000, reimbursedTotal: 5_000, owed: 15_000, since: '2026-11-04', expensesTruncated: false, advances: null });
+      expect(sami.expenses).toEqual([expect.objectContaining({ spentOn: '2026-11-04', label: 'Ciment', amount: 20_000, worksiteName: 'RN7' })]);
+      expect(sami.reimbursements.map(({ amount, cancelled: was }) => ({ amount, was }))).toEqual(expect.arrayContaining([{ amount: 5_000, was: false }, { amount: 1_000, was: true }]));
+      expect(JSON.stringify(sami)).not.toMatch(/motif interne|byLabel|cancelReason|userId/);
+
+      const amel = await mine(await tokenOf(c.organizationId, c.amel));
+      expect(amel).toMatchObject({ ownPocketTotal: 7_000, reimbursedTotal: 0, reimbursements: [] });
+      // The same person's id under another company: that company's own data only.
+      const elsewhere = await mine(await tokenOf(other.organizationId, other.sami));
+      expect(elsewhere).toMatchObject({ ownPocketTotal: 3_000, reimbursedTotal: 0 });
+      // Someone who never paid: zeros, never a 404.
+      expect(await mine(c.nobody)).toEqual({ ownPocketTotal: 0, reimbursedTotal: 0, owed: 0, since: null, expenses: [], expensesTruncated: false, reimbursements: [], advances: null });
+    });
+
+    it('shows the advances on my pay of the month while it is open, through my worker — none once it is closed', async () => {
+      const c = await aCompany();
+      await h.base.user.update({ where: { id: c.sami.id }, data: { workerId: c.worker.id } });
+      const today = siteToday(new Date());
+      const other = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Zied' } });
+      const advance = (workerId: string, amount: bigint) =>
+        h.base.expense.create({ data: { organizationId: c.organizationId, worksiteId: c.site.id, type: 'advance', amount, date: new Date(`${today}T00:00:00Z`), workerId, paidFrom: 'company' } });
+      await advance(c.worker.id, 30_000n);
+      await advance(other.id, 99_000n);
+      const token = await tokenOf(c.organizationId, c.sami);
+      expect((await mine(token)).advances).toEqual([{ date: today, amount: 30_000, worksiteName: 'RN7' }]);
+
+      await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id, closedByLabel: 'Admin' } });
+      expect((await mine(token)).advances).toEqual([]);
+    });
+
+    it('reads a worker of another company as no advance at all — even linked to my account behind the app’s back', async () => {
+      const [a, b] = [await aCompany(), await aCompany()];
+      const today = siteToday(new Date());
+      // A link no write of the app makes: an account of A, a worker of B.
+      await h.base.user.update({ where: { id: a.sami.id }, data: { workerId: b.worker.id } });
+      await h.base.expense.create({
+        data: { organizationId: b.organizationId, worksiteId: b.site.id, type: 'advance', amount: 30_000n, date: new Date(`${today}T00:00:00Z`), workerId: b.worker.id, paidFrom: 'company' },
+      });
+      await b.spent(b.sami, '2026-11-04', 20_000n);
+      const read = await mine(await tokenOf(a.organizationId, a.sami));
+      expect(read.advances).toEqual([]);
+      expect(read).toMatchObject({ ownPocketTotal: 0, reimbursedTotal: 0, expenses: [], reimbursements: [] });
+    });
+
+    it('gives nothing of either company to a token that names one’s account and the other’s company', async () => {
+      const [a, b] = [await aCompany(), await aCompany()];
+      await a.spent(a.sami, '2026-11-04', 20_000n);
+      await b.spent(b.sami, '2026-11-05', 9_000n);
+      const reply = await send(await tokenOf(b.organizationId, a.sami), 'GET', '/me/reimbursements');
+      // The account is no one in B: refused before any read.
+      expect(reply.statusCode).toBe(401);
+      expect(reply.body).not.toMatch(/20000|9000|2026-11-0[45]/);
+    });
   });
 });

@@ -746,6 +746,39 @@
       "endsLate": "توفى بعد آخر نهار في الصفقة"
     }
   },
+  "activity": {
+    "title": "شنوّة صار في الحضيرة",
+    "trackedSince": "متابعة من نهار {date}",
+    "refresh": "حدّث",
+    "more": "زيد شوف",
+    "loading": "قاعد يتحمّل…",
+    "loadError": "ما نجّمناش نقراو اللي صار.",
+    "retry": "عاود جرّب",
+    "none": "حتى شي للتوّ في الحضيرة هذي.",
+    "end": "هذا الكل: المتابعة بدات هوني.",
+    "unnamed": "—",
+    "system": "Chantia",
+    "kinds": {
+      "timesheet_validated": "الحضور متاع {date} تصادق: {present, plural, zero {حتى حد حاضر} one {واحد حاضر} two {زوز حاضرين} few {# حاضرين} many {# حاضر} other {# حاضر}}، {absent, plural, zero {حتى غايب} one {واحد غايب} two {زوز غايبين} few {# غايبين} many {# غايب} other {# غايب}}",
+      "timesheet_corrected": "الحضور متاع {subject} نهار {date} تصلّح",
+      "task_done": "«{task}» تعلّمت كمّلت",
+      "task_reopened": "«{task}» تحلّت من جديد",
+      "quantity_recorded": "{quantity} {unit} من «{subject}» على «{task}»{hasPk, select, both { (PK {pkStart} لـ {pkEnd})} one { (PK {pkStart})} other {}}",
+      "control_checked": "مراقبة «{task}»: {result}، {photoCount, plural, zero {بلا تصاور} one {تصويرة} two {زوز تصاور} few {# تصاور} many {# تصويرة} other {# تصويرة}}",
+      "expense_recorded": "مصروف تسجّل: {type}، على «{task}»",
+      "expense_cancelled": "مصروف تفسخ: {type}، على «{task}»",
+      "consumption_recorded": "{quantity} {unit} من {subject} تستهلكو على «{task}»",
+      "equipment_assigned": "{subject} تحطّ من نهار {from}{hasTo, select, yes { حتى لنهار {to}} other {}}",
+      "equipment_released": "{subject} تسرّح نهار {date}",
+      "equipment_logged": "{subject}: {hours} سوايع نهار {date}",
+      "plan_edited": "{action, select, added {سطر تزاد} renamed {سطر تبدّل اسمو} deleted {سطر تنحّى} other {سطر تحرّك}}: «{task}»{hasDates, select, yes {، من {start} لـ {end}} other {}}",
+      "delivery_received": "سلعة وصلت: {quantity} {unit} من {subject}{hasOrder, select, yes { (بون {order})} other {}}",
+      "journal_noted": "ملاحظة في كرّاس الحضيرة نهار {date}",
+      "measurement_submitted": "المحضر عدد {number} تبعث، موقوف في {periodEnd}",
+      "measurement_signed": "المحضر عدد {number} تمضى{mode, select, offline { على الورق} other {}}",
+      "measurement_refused": "المحضر عدد {number} ترفض"
+    }
+  },
   "controlCheck": {
     "record": "سجّل مراقبة",
     "recordFor": "سجّل مراقبة لـ«{label}»",
@@ -2518,7 +2551,7 @@
     },
     "reading": "قاعد يتقرا: ياخو شوية دقايق. تنجّم تخرج من الشاشة هاذي، القراية تكمّل والمسودة تبقى في الليستة.",
     "ready": "{count, plural, zero {القراية كملت: حتى فصل ما تقرا.} one {القراية كملت: فصل واحد تقرا.} two {القراية كملت: زوز فصول تقراو.} few {القراية كملت: # فصول تقراو.} many {القراية كملت: # فصل تقراو.} other {القراية كملت: # فصل تقراو.}}",
-      "readInPart": "ما تقراش الكل: تنجم تنقص سطور، ثبّت فيهم في الفيشي.",
+    "readInPart": "ما تقراش الكل: تنجم تنقص سطور، ثبّت فيهم في الفيشي.",
     "failures": {
       "tooManyPages": "فما PDF فيه أكثر من {max} صفحة: قسّمو على برشا فيشيات، ومن بعد عاود حطّ الـDAO.",
       "unreadablePdf": "فما PDF ما تقراش: ينجّم يكون مكسور.",
@@ -2548,7 +2581,46 @@
       "items": "الفصول",
       "readInPart": "ما تقراش الكل"
     },
+    "exports": {
+      "title": "صدّر اللي تقرا",
+      "what": "البوردرو في CSV (لـ Excel) والفيشة في JSON. الملفات اللي بعثتها ما تتحمّلش.",
+      "csv": "البوردرو (CSV)",
+      "resume": "الفيشة (JSON)",
+      "errors": {
+        "notReady": "القراية ما كمّلتش: التصدير يجي من بعد.",
+        "gone": "الـ DAO هذا ما عادش موجود، ولا ما عادش عندك الحق تشوفو.",
+        "failed": "ما نجّمناش نصدّرو. عاود جرّب."
+      }
+    },
     "review": {
+      "edit": {
+        "column": "تصليح",
+        "correct": "صلّح",
+        "correctItem": "صلّح الفصل {number}",
+        "correctSection": "صلّح الباب {number}",
+        "sectionLabel": "تسمية الباب {number}",
+        "apply": "طبّق",
+        "cancel": "بطّل",
+        "changed": "تبدّلت",
+        "refused": "ترفضت",
+        "save": "سجّل التصليحات",
+        "reset": "بطّل التصليحات متاعي",
+        "pricesByPosition": "الأسوام تبقى مربوطة بكل سطر، وإنت ما تشوفهاش: صلّح كل سطر في بلاصتو، وما تكتبش فيه سطر آخر.",
+        "problems": {
+          "numberRequired": "النومرو لازم.",
+          "numberTooLong": "النومرو طويل برشة.",
+          "labelRequired": "التسمية لازمة.",
+          "labelTooLong": "التسمية طويلة برشة.",
+          "unitRequired": "الوحدة لازمة.",
+          "unitTooLong": "الوحدة طويلة برشة.",
+          "quantityInvalid": "كمية من 0 ولا أكثر، بثلاثة أرقام بعد الفاصل على الأكثر (السطر الغالط يولّي 0)."
+        },
+        "errors": {
+          "stale": "المسودة هذي تبدّلت في الأثناء: تعاودت قرايتها، والتصليحات متاعك فوقها. ثبّت فيهم، ومن بعد عاود سجّل.",
+          "invalid": "قيمة ترفضت: صلّح السطر اللي مكتوب عليه «ترفضت»، ومن بعد عاود سجّل.",
+          "failed": "التصليحات ما تسجّلتش. عاود جرّب."
+        }
+      },
       "factsTitle": "فيشة الصفقة كيف تقرات",
       "amountExclTax": "مبلغ الصفقة دون أداءات",
       "notRead": "ما تقراش: لازم تكتبو",
