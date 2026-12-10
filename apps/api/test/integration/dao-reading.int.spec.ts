@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { DAO_IMPORT_FAILURES, UserRole, type IDaoProposal } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, UserRole, type IDaoProposal } from '@chantia/shared';
 import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
@@ -243,12 +243,30 @@ describe('the drafts of a tender file, read in line', () => {
       await drafts.addFile(id, { id: fileId, storageKey, kind: 'pdf', contentType: 'application/pdf', size: pdf.length, originalName: 'a.pdf', pages: null });
     });
     blobs.set(storageKey, pdf);
+    // Drafts in every other state, as old: their bytes never go.
     const kept = await aDraft([{ kind: 'pdf', bytes: pdf }]);
-    await h.base.daoImport.updateMany({ where: { id: { in: [id, kept.id] } }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
+    const ready = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const failed = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    await h.base.daoImport.update({ where: { id: ready.id }, data: { status: 'ready' } });
+    await h.base.daoImport.update({ where: { id: failed.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+    const others = [kept, ready, failed];
+    await h.base.daoImport.updateMany({ where: { id: { in: [id, ...others.map((other) => other.id)] } }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
 
-    // Not shown, not read, while it is being sent.
+    // Not shown, not read, not read again, while it is being sent.
     expect(await h.as(organizationId, () => drafts.find(id, null))).toBeNull();
     expect(await h.as(organizationId, () => drafts.list(null))).toEqual([]);
+    expect(await h.as(organizationId, () => drafts.readAgain(id, null))).toBeNull();
+    await h.base.daoImport.updateMany({ where: { id: { in: others.map((other) => other.id) } }, data: { leaseUntil: new Date(Date.now() + 60_000) } });
+    for (let next = await queue.claim(); next; next = await queue.claim()) {
+      expect(next.id).not.toBe(id);
+      await h.base.daoImport.update({ where: { id: next.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+    }
+
+    // Past the longest a sending lasts, but within the room left: not yet.
+    await h.base.daoImport.update({ where: { id }, data: { createdAt: new Date(Date.now() - DAO_IMPORT_LIMITS.uploadMaxMs - 60_000) } });
+    await new DaoUploadPurge(queue, store).run();
+    expect(blobs.has(storageKey)).toBe(true);
+    await h.base.daoImport.update({ where: { id }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
 
     // A delete failing: the row stays, and the next run takes it.
     const failing: BlobStore = { ...store, delete: async () => Promise.reject(new Error('store unavailable')) };
@@ -258,7 +276,9 @@ describe('the drafts of a tender file, read in line', () => {
     expect(blobs.has(storageKey)).toBe(false);
     expect(await h.base.daoImport.count({ where: { id } })).toBe(0);
     expect(await h.base.daoImportFile.count({ where: { daoImportId: id } })).toBe(0);
-    expect(await h.base.daoImport.count({ where: { id: kept.id } })).toBe(1);
-    expect(blobs.has(kept.files[0]!.storageKey)).toBe(true);
+    for (const other of others) {
+      expect(await h.base.daoImport.count({ where: { id: other.id } })).toBe(1);
+      expect(blobs.has(other.files[0]!.storageKey)).toBe(true);
+    }
   });
 });

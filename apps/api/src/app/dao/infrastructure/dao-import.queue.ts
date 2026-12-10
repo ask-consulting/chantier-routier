@@ -3,8 +3,8 @@ import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS } from '@chantia/shared';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import type { DaoImportQueue } from '../domain/dao-import.port';
 
-/** Past the longest a sending may last (15 min), with room: a draft still `uploading` was left. */
-const ABANDONED_AFTER_MS = 60 * 60_000;
+/** Past the longest a sending may last, with room: a draft still `uploading` was left. Never one that may still be sent. */
+export const ABANDONED_AFTER_MS = DAO_IMPORT_LIMITS.uploadMaxMs + 45 * 60_000;
 
 /** How long a reading holds its draft: past it, the server is taken as gone, and another takes it again. */
 const LEASE = '10 minutes';
