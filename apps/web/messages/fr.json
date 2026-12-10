@@ -1706,7 +1706,15 @@
     "durationPlanned": "Le planning en prévoit {days, plural, one {#} other {#}}.",
     "durationLonger": "Plus long que prévu",
     "clientIdTaken": "Cette saisie n’a pas été enregistrée : sa clé servait déjà à une autre. Renvoyez-la, elle partira sous une nouvelle clé.",
-    "mayBeRecorded": "Pas de réponse : la saisie a peut-être été enregistrée. Renvoyez-la telle quelle, elle ne sera comptée qu’une fois."
+    "mayBeRecorded": "Pas de réponse : la saisie a peut-être été enregistrée. Renvoyez-la telle quelle, elle ne sera comptée qu’une fois.",
+    "latePenalty": {
+      "days": "{count, plural, one {Fin prévue # jour après la fin contractuelle} other {Fin prévue # jours après la fin contractuelle}}",
+      "amount": "Pénalités de retard prévues : {amount}",
+      "amountCapped": "Pénalités de retard prévues : {amount} (plafond atteint)",
+      "notWorkedOut": "Pénalités de retard prévues : non calculées, il manque le montant du marché ou la pénalité par jour.",
+      "estimate": "Estimation au rythme actuel, sur le montant TTC du marché : ce n’est pas un montant dû.",
+      "loadError": "Les pénalités prévues n’ont pas pu être calculées."
+    }
   },
   "externals": {
     "title": "Intervenants extérieurs",

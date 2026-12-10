@@ -83,3 +83,44 @@ export function daysUntil(end: string, today: string): number | null {
   const utc = (parts: RegExpExecArray) => Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
   return Math.round((utc(a) - utc(b)) / 86_400_000);
 }
+
+/**
+ * Calendar days from the market's last day to a forecast end, both
+ * `YYYY-MM-DD` (docs/28): above 0 when the work is forecast to end after it.
+ * Null when it ends in time — on the last day included — or either is unknown.
+ */
+export function daysPastContractualEnd(contractualEnd: string | null, forecastEnd: string | null): number | null {
+  if (contractualEnd === null || forecastEnd === null) {
+    return null;
+  }
+  const days = daysUntil(forecastEnd, contractualEnd);
+  return days !== null && days > 0 ? days : null;
+}
+
+/**
+ * The late penalties expected for `daysLate` days, in millimes (docs/28): an
+ * estimate at the current pace, never what is due. Each day costs 1/divisor
+ * of the market's amount including tax, the total capped at `capPermille` of
+ * that same amount — the base is provisional, until real tender files say
+ * otherwise. Rounded once, half up, by `shareOf`: never day by day.
+ *
+ * Null when the days, the amount or the divisor is missing or out of bounds;
+ * without a cap, nothing caps it.
+ */
+export function expectedLatePenaltyOf(
+  daysLate: number | null,
+  amountInclTax: number | null,
+  penaltyPerDayDivisor: number | null,
+  penaltyCapPermille: number | null,
+): { amount: number; capped: boolean } | null {
+  if (
+    !within(daysLate, 1, Number.MAX_SAFE_INTEGER) ||
+    !within(amountInclTax, LIMITS.amountExclTaxMin, Number.MAX_SAFE_INTEGER) ||
+    !within(penaltyPerDayDivisor, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor)
+  ) {
+    return null;
+  }
+  const amount = shareOf(amountInclTax, daysLate, penaltyPerDayDivisor);
+  const cap = within(penaltyCapPermille, LIMITS.permilleMin, LIMITS.permille) ? shareOf(amountInclTax, penaltyCapPermille, 1000) : null;
+  return cap !== null && amount >= cap ? { amount: cap, capped: true } : { amount, capped: false };
+}

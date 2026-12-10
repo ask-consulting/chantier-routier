@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORKSITE_CONTRACT_LIMITS } from '../interfaces/worksite-contract.interface';
-import { contractualEndDateOf, daysUntil, worksiteContractAmountsOf } from './worksite-contract-rules';
+import { contractualEndDateOf, daysPastContractualEnd, daysUntil, expectedLatePenaltyOf, worksiteContractAmountsOf } from './worksite-contract-rules';
 
 const none = { vatPermille: null, retentionPermille: null, performanceBondPermille: null, penaltyPerDayDivisor: null, penaltyCapPermille: null };
 const tunisian = { vatPermille: 190, retentionPermille: 50, performanceBondPermille: 30, penaltyPerDayDivisor: 2000, penaltyCapPermille: 50 };
@@ -108,5 +108,55 @@ describe('daysUntil', () => {
   it('says nothing of what is not a day', () => {
     expect(daysUntil('2027-1-30', '2027-01-18')).toBeNull();
     expect(daysUntil('2027-01-30', 'today')).toBeNull();
+  });
+});
+
+describe('daysPastContractualEnd', () => {
+  it('counts calendar days past the last day — none on the last day itself', () => {
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-30')).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-31')).toBe(1);
+    expect(daysPastContractualEnd('2027-01-30', '2027-03-01')).toBe(30);
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-20')).toBeNull();
+  });
+
+  it('says nothing without either day', () => {
+    expect(daysPastContractualEnd(null, '2027-03-01')).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', null)).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', 'demain')).toBeNull();
+  });
+});
+
+describe('expectedLatePenaltyOf', () => {
+  // 1 190 000,000 DT TTC, 1/1000 a day, capped at 10 %.
+  const TTC = 1_190_000_000;
+
+  it('costs 1/divisor of the amount including tax a day', () => {
+    expect(expectedLatePenaltyOf(12, TTC, 1000, 100)).toEqual({ amount: 14_280_000, capped: false });
+  });
+
+  it('rounds once, half up, on the whole — never day by day', () => {
+    // 1 001,000 DT / 2000 = 500,5 millimes a day: 501 rounded each day, 3 × 501 = 1 503;
+    // on the whole, 3 × 1 001 000 / 2000 = 1 501,5 → 1 502.
+    expect(expectedLatePenaltyOf(1, 1_001_000, 2000, null)).toEqual({ amount: 501, capped: false });
+    expect(expectedLatePenaltyOf(3, 1_001_000, 2000, null)).toEqual({ amount: 1502, capped: false });
+  });
+
+  it('stops at the cap, said so — reached exactly included', () => {
+    expect(expectedLatePenaltyOf(150, TTC, 1000, 100)).toEqual({ amount: 119_000_000, capped: true });
+    expect(expectedLatePenaltyOf(100, TTC, 1000, 100)).toEqual({ amount: 119_000_000, capped: true });
+    expect(expectedLatePenaltyOf(99, TTC, 1000, 100)).toEqual({ amount: 117_810_000, capped: false });
+  });
+
+  it('is not capped without a cap', () => {
+    expect(expectedLatePenaltyOf(5000, TTC, 1000, null)).toEqual({ amount: 5_950_000_000, capped: false });
+  });
+
+  it('is not worked out without the days, the amount or the divisor — nor on figures out of bounds', () => {
+    expect(expectedLatePenaltyOf(null, TTC, 1000, 100)).toBeNull();
+    expect(expectedLatePenaltyOf(0, TTC, 1000, 100)).toBeNull();
+    expect(expectedLatePenaltyOf(12, null, 1000, 100)).toBeNull();
+    expect(expectedLatePenaltyOf(12, TTC, null, 100)).toBeNull();
+    expect(expectedLatePenaltyOf(12, TTC, 0, 100)).toBeNull();
+    expect(expectedLatePenaltyOf(1.5, TTC, 1000, 100)).toBeNull();
   });
 });
