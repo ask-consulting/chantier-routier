@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
@@ -7,6 +7,8 @@ import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
 import { DaoImportFileException } from '../domain/dao-import.exceptions';
+import { PutDaoProposalCommand } from '../application/dao-proposal.handlers';
+import { PutDaoProposalDto } from './dao-proposal.dto';
 
 type MultipartPart = { filename?: string; toBuffer: () => Promise<Buffer> };
 export type DaoMultipartRequest = FastifyRequest & {
@@ -130,5 +132,26 @@ export class DaoImportController {
     @Param('id', UuidPipe) draftId: string,
   ): Promise<IDaoImport> {
     return this.commandBus.execute(new ReadDaoImportAgainCommand(callerOf(id, organizationId, grant), draftId));
+  }
+
+  @Put(':id/proposal')
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Screen 2: the whole proposal corrected, at the version read',
+    description: 'The same chapters and lines, each at its position. Without budget:read on every worksite, the amounts sent are ignored and those kept stay.',
+  })
+  @ApiResponse({ status: 200, description: 'The draft, its version raised' })
+  @ApiResponse({ status: 400, description: 'A line added or taken out (`daoImport.errors.linesChanged`), or a value refused, named by its path' })
+  @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  @ApiResponse({ status: 409, description: 'Validated, not ready, or changed meanwhile (`form.errors.stale`, field `version`)' })
+  putProposal(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+    @Body() dto: PutDaoProposalDto,
+  ): Promise<IDaoImport> {
+    return this.commandBus.execute(new PutDaoProposalCommand(callerOf(id, organizationId, grant), draftId, dto));
   }
 }

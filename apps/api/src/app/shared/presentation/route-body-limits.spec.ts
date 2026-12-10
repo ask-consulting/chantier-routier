@@ -15,4 +15,15 @@ describe('a route’s own body limit', () => {
     expect(elsewhere.statusCode).toBe(413);
     await fastify.close();
   });
+
+  it('lets a tender’s proposal corrected take 6 MiB, and no more than 8', async () => {
+    const fastify = Fastify();
+    routeBodyLimits(fastify);
+    fastify.put('/dao-imports/:id/proposal', async () => ({}));
+    const sized = (mib: number) => JSON.stringify({ text: 'x'.repeat(mib * 1024 * 1024) });
+    const put = (payload: string) => fastify.inject({ method: 'PUT', url: '/dao-imports/d/proposal', payload, headers: { 'content-type': 'application/json' } });
+    expect((await put(sized(6))).statusCode).toBe(200);
+    expect((await put(sized(8))).statusCode).toBe(413);
+    await fastify.close();
+  });
 });

@@ -153,8 +153,8 @@ export interface IDaoImport {
   validatedAt: string | null;
   /**
    * Raised by each change of the proposal: sent back with the next one,
-   * another in between is `form.errors.stale` (409). Always sent from PR 6,
-   * which makes it required with the web's fixtures.
+   * another in between is `form.errors.stale` (409). Always sent from PR 6a;
+   * the screen makes it required with its fixtures.
    */
   version?: number;
 }
@@ -253,8 +253,12 @@ export interface IPutDaoProposal {
 /**
  * `POST /dao-imports/:id/validate`: makes the worksite and its contract from
  * the proposal kept, in one transaction (docs/29), under `contract:manage`
- * and `worksite:manage` on every worksite. Idempotent by `requestId`: sent
- * again after a cut, 200 and the same worksite.
+ * and `worksite:manage` on every worksite. Idempotent by `requestId`, a key
+ * of the company's own: sent again after a cut with the same body, 200 and
+ * the same worksite. When several 409 apply, `notReady` and
+ * `alreadyValidated` come first: a draft validated says so, never « code taken ».
+ * The planning is not made here: the screen goes on to screen 3
+ * (`GET /worksites/:id/plan/proposal`).
  */
 export interface IValidateDaoImport {
   /** UUID v4, drawn by the screen once per validation. */
@@ -262,6 +266,12 @@ export interface IValidateDaoImport {
   /** The `IDaoImport.version` read. */
   version: number;
   worksiteName: string;
+  /**
+   * The worksite's code, as `ICreateWorksite.code`: plain text, 50 at most,
+   * not empty once cleaned — the screen proposes the tender's number. Taken by
+   * a current worksite: 409, field `worksiteCode`, `form.errors.worksiteCodeTaken`.
+   */
+  worksiteCode: string;
   /** The project owner, as `ICreateWorksite.clientId`: one of the list; absent or null, made from the fact read. */
   clientId?: string | null;
 }
