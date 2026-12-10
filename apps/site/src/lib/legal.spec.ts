@@ -56,6 +56,16 @@ describe('the privacy and deletion texts', () => {
     }
   });
 
+  it('give an account no phone number — an account has an e-mail only; the sign-up form alone asks for a number', () => {
+    expect(all('fr', 'deletion')).not.toMatch(/numéro de téléphone/);
+    expect(all('ar', 'deletion')).not.toMatch(/نومرو (ال)?تليفون/);
+    expect(all('la', 'deletion')).not.toMatch(/noumrou (el )?téléphone/);
+    const numbers = (lang: Lang, word: RegExp) => legal[lang].privacy.sections.flatMap((section) => section.items).filter((item) => word.test(item));
+    expect(numbers('fr', /numéro de téléphone/)).toEqual([expect.stringContaining('formulaire d’inscription')]);
+    expect(numbers('ar', /نومرو (ال)?تليفون/)).toEqual([expect.stringContaining('الفورمولار متاع التسجيل')]);
+    expect(numbers('la', /noumrou (el )?téléphone/)).toEqual([expect.stringContaining('formulaire mta3 el tasjil')]);
+  });
+
   it('write to the address from the account’s own — and never ask for a password', () => {
     for (const lang of LANGS) {
       const steps = legal[lang].deletion.sections[0]!;

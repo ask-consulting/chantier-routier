@@ -41,7 +41,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Les données recueillies, et pourquoi',
           items: [
-            'Votre compte : nom, adresse e-mail ou numéro de téléphone, et langue. Pour vous connecter, et pour que votre entreprise vous reconnaisse. Le compte est créé par votre entreprise, sur invitation.',
+            'Votre compte : nom, adresse e-mail et langue. Pour vous connecter, et pour que votre entreprise vous reconnaisse. Le compte est créé par votre entreprise, sur invitation.',
             'Ce que vous saisissez pour votre entreprise : pointage, dépenses et remboursements, quantités, journal de chantier, contrôles. Pour suivre le chantier, son coût et la paie.',
             'Les photos que vous ajoutez. Elles sont décrites plus bas.',
             'Vos appareils : le type de navigateur ou de téléphone, pour la liste « Mes appareils », d’où l’on ferme une connexion à distance.',
@@ -69,7 +69,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
             'Chantia s’appuie sur des prestataires qui traitent les données pour son compte, sur des serveurs situés hors de Tunisie :',
             'Supabase : la base de données et les fichiers, dans un espace privé.',
             'Render : le serveur de l’application.',
-            'Sentry : le suivi des erreurs du serveur, sans le contenu des requêtes. Les e-mails, numéros et identifiants y sont masqués ; seul le type de navigateur ou de téléphone est envoyé.',
+            'Sentry : le suivi des erreurs du serveur, sans le contenu des requêtes ni le compte. Les e-mails, numéros et identifiants y sont masqués ; seul le type de navigateur ou de téléphone est envoyé.',
             'Brevo : les e-mails d’invitation, de mot de passe et de contact.',
             'Les échanges entre l’application et le serveur sont chiffrés (HTTPS).',
           ],
@@ -89,7 +89,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Vos droits',
           items: [
-            'Vous pouvez demander à voir vos données, à les corriger ou à les faire effacer. Écrivez à {email} depuis l’adresse de votre compte, ou en donnant son numéro de téléphone.',
+            'Vous pouvez demander à voir vos données, à les corriger ou à les faire effacer. Écrivez à {email} depuis l’adresse e-mail de votre compte.',
             'Pour supprimer votre compte, la page « Supprimer son compte » dit comment faire.',
           ],
         },
@@ -107,13 +107,13 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           ordered: true,
           items: [
             'Écrivez à {email}, avec pour objet « Suppression de compte ».',
-            'Envoyez-le depuis l’adresse e-mail de votre compte. Si votre compte est lié à un numéro de téléphone, donnez ce numéro dans le message.',
+            'Envoyez-le depuis l’adresse e-mail de votre compte.',
             'Nous pouvons vous écrire pour confirmer que la demande vient bien de vous. Ne nous envoyez jamais votre mot de passe.',
           ],
         },
         {
           title: 'Ce qui est supprimé',
-          items: ['Votre compte : nom, adresse e-mail, numéro de téléphone et langue, votre mot de passe, vos connexions et la liste de vos appareils. Vous ne pouvez plus vous connecter.'],
+          items: ['Votre compte : nom, adresse e-mail et langue, votre mot de passe, vos connexions et la liste de vos appareils. Vous ne pouvez plus vous connecter.'],
         },
         {
           title: 'Ce qui est gardé, et combien de temps',
@@ -143,7 +143,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'شنوّة نلمّو، وعلاش',
           items: [
-            'الكونت متاعك: الإسم، الإيميل ولا نومرو التليفون، واللغة. باش تدخل، وباش الشركة متاعك تعرفك. الكونت تحلّو الشركة متاعك، بدعوة.',
+            'الكونت متاعك: الإسم، الإيميل واللغة. باش تدخل، وباش الشركة متاعك تعرفك. الكونت تحلّو الشركة متاعك، بدعوة.',
             'اللي تدخّلو للشركة متاعك: الحضور، المصاريف والفلوس اللي ترجعلك، الكميات، كرّاس الشانتي، الكونترول. باش تتبّع الشانتي، الكلفة متاعو والخلاص.',
             'التصاور اللي تزيدهم. نحكيو عليهم لوطة.',
             'التليفونات متاعك: نوع النافيڨاتور ولا التليفون، لـ « التليفونات متاعي »، اللي منها تنجّم تسكّر كونيكسيون من بعيد.',
@@ -171,7 +171,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
             'Chantia تخدم مع شركات تعالج المعطيات في بلاصتها، على سيرفورات برّا تونس:',
             'Supabase: البازة والفيشيات، في بلاصة خاصّة.',
             'Render: السيرفور متاع التطبيقة.',
-            'Sentry: تتبّع الغلطات متاع السيرفور، من غير محتوى الطلبات. الإيميلات والنومروات مخبّيين، وكان نوع النافيڨاتور ولا التليفون اللي يتبعث.',
+            'Sentry: تتبّع الغلطات متاع السيرفور، من غير محتوى الطلبات ولا الكونت. الإيميلات والنومروات مخبّيين، وكان نوع النافيڨاتور ولا التليفون اللي يتبعث.',
             'Brevo: الإيميلات متاع الدعوة، كلمة السر والكونتاكت.',
             'اللي يتبعث بين التطبيقة والسيرفور مشفّر (HTTPS).',
           ],
@@ -191,7 +191,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'الحقوق متاعك',
           items: [
-            'تنجّم تطلب تشوف المعطيات متاعك، تصلّحها ولا تفسخها. ابعثلنا لـ {email} من الإيميل متاع الكونت متاعك، ولا عطينا نومرو التليفون متاعو.',
+            'تنجّم تطلب تشوف المعطيات متاعك، تصلّحها ولا تفسخها. ابعثلنا لـ {email} من الإيميل متاع الكونت متاعك.',
             'باش تفسخ الكونت متاعك، الصفحة « فسّخ الكونت متاعك » تقلّك كيفاش.',
           ],
         },
@@ -209,13 +209,13 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           ordered: true,
           items: [
             'ابعث إيميل لـ {email}، والموضوع « Suppression de compte ».',
-            'ابعثو من الإيميل متاع الكونت متاعك. كان الكونت متاعك بنومرو تليفون، اكتب النومرو في الميساج.',
+            'ابعثو من الإيميل متاع الكونت متاعك.',
             'ينجّم نكتبولك باش نتأكّدو اللي الطلب جاي منّك إنت. عمرك ما تبعثلنا كلمة السر متاعك.',
           ],
         },
         {
           title: 'شنوّة يتفسخ',
-          items: ['الكونت متاعك: الإسم، الإيميل، نومرو التليفون واللغة، كلمة السر، الكونيكسيونات متاعك وليستة التليفونات متاعك. ما عادش تنجّم تدخل.'],
+          items: ['الكونت متاعك: الإسم، الإيميل واللغة، كلمة السر، الكونيكسيونات متاعك وليستة التليفونات متاعك. ما عادش تنجّم تدخل.'],
         },
         {
           title: 'شنوّة يتحفظ، وقدّاش',
@@ -245,7 +245,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Chnouwa nlemmou, w 3lech',
           items: [
-            'El compte mta3ek : el esm, el email walla noumrou el téléphone, w el logha. Bech todkhel, w bech el charika mta3ek ta3rfek. El compte t7ellou el charika mta3ek, b da3wa.',
+            'El compte mta3ek : el esm, el email w el logha. Bech todkhel, w bech el charika mta3ek ta3rfek. El compte t7ellou el charika mta3ek, b da3wa.',
             'Elli tdakhlou lel charika mta3ek : el 7dhour, el masarif w el flous elli tarja3lek, el kammiyét, kerrés el chantier, el contrôle. Bech ttab3 el chantier, el koulfa mta3ou w el khlas.',
             'El tsawer elli tzidhom. N7kiw 3lihom louta.',
             'El téléphonét mta3ek : naw3 el navigateur walla el téléphone, l « El téléphonét mta3i », elli menha tnajjem tsakker connexion men b3id.',
@@ -273,7 +273,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
             'Chantia tekhdem m3a charikét t3alej el ma3tayét fi blasetha, 3la serveurét barra Tounes :',
             'Supabase : el base w el fichiyét, fi blassa khassa.',
             'Render : el serveur mta3 l\'application.',
-            'Sentry : tatabbo3 el ghaltét mta3 el serveur, men ghir el contenu mta3 el talabét. El emailét w el noumrouwét mkhabyin, w ken naw3 el navigateur walla el téléphone elli yetb3ath.',
+            'Sentry : tatabbo3 el ghaltét mta3 el serveur, men ghir el contenu mta3 el talabét w la el compte. El emailét w el noumrouwét mkhabyin, w ken naw3 el navigateur walla el téléphone elli yetb3ath.',
             'Brevo : el emailét mta3 el da3wa, el mot de passe w el contact.',
             'Elli yetb3ath bin l\'application w el serveur mchaffer (HTTPS).',
           ],
@@ -293,7 +293,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'El 7ou9ou9 mta3ek',
           items: [
-            'Tnajjem totlob tchouf el ma3tayét mta3ek, tsalla7ha walla tfasakhha. Eb3athelna l {email} mel email mta3 el compte mta3ek, walla a3tina noumrou el téléphone mta3ou.',
+            'Tnajjem totlob tchouf el ma3tayét mta3ek, tsalla7ha walla tfasakhha. Eb3athelna l {email} mel email mta3 el compte mta3ek.',
             'Bech tfasakh el compte mta3ek, el page « Fassakh el compte mta3ek » t9ollek kifech.',
           ],
         },
@@ -311,13 +311,13 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           ordered: true,
           items: [
             'Eb3ath email l {email}, w el sujet « Suppression de compte ».',
-            'Eb3athou mel email mta3 el compte mta3ek. Ken el compte mta3ek b noumrou téléphone, ekteb el noumrou fel message.',
+            'Eb3athou mel email mta3 el compte mta3ek.',
             'Ynajjem nektboulek bech net2akdou elli el talab jé mennek enti. 3omrek ma teb3athelna el mot de passe mta3ek.',
           ],
         },
         {
           title: 'Chnouwa yetfasakh',
-          items: ['El compte mta3ek : el esm, el email, noumrou el téléphone w el logha, el mot de passe, el connexions mta3ek w liste el téléphonét mta3ek. Ma 3adech tnajjem todkhel.'],
+          items: ['El compte mta3ek : el esm, el email w el logha, el mot de passe, el connexions mta3ek w liste el téléphonét mta3ek. Ma 3adech tnajjem todkhel.'],
         },
         {
           title: 'Chnouwa yet7fadh, w 9addech',
