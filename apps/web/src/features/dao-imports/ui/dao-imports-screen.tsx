@@ -11,6 +11,7 @@ import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { DocumentPdfIcon, DocumentSheetIcon, DocumentWordIcon } from '@/shared/lib/icons';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, Skeleton, Table, TD, TH, THead, TRow, type Tone } from '@/shared/ui';
 import { useDaoImport, useDaoImports, useReadDaoImportAgain, useUploadDaoImport } from '../api/dao-imports.queries';
+import { DaoProposalReview } from './dao-proposal';
 import { checkDaoFiles, DOCUMENT_LIMITS, kindOf, megabytes, SHEET_LIMITS, sortChosen, type DaoFileKind, type DaoFilesSorted, type DaoZone } from '../model/dao-files';
 
 /** A draft's id, as the API writes it: anything else in the address opens the list. */
@@ -380,6 +381,7 @@ function Draft({ id, onBack }: { id: string; onBack: () => void }) {
           </div>
         </CardBody>
       </Card>
+      {data.status === 'ready' && data.proposal && <DaoProposalReview draft={data} proposal={data.proposal} />}
     </section>
   );
 }

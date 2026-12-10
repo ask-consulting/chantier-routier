@@ -2497,6 +2497,31 @@
       "by": "Par",
       "status": "État",
       "items": "Articles"
+    },
+    "review": {
+      "factsTitle": "Fiche du marché lue",
+      "amountExclTax": "Montant du marché HT",
+      "notRead": "Non lu : à saisir",
+      "noSource": "page non indiquée",
+      "unknownFile": "fichier inconnu",
+      "page": ", p. {page}",
+      "source": "Lu dans",
+      "itemsTitle": "{count, plural, =0 {Bordereau : aucun article lu} one {Bordereau : # article lu} other {Bordereau : # articles lus}}",
+      "noItems": "Aucun article n’a été lu.",
+      "outsideSections": "Hors chapitre",
+      "duplicate": "numéro en double",
+      "gap": "Écart",
+      "differs": "différent",
+      "agrees": "concorde",
+      "alerts": {
+        "title": "À vérifier avant de valider",
+        "none": "Rien à signaler dans la lecture : vérifiez tout de même chaque valeur avec sa source.",
+        "duplicates": "{count, plural, one {Un numéro d’article est en double : \u2068{numbers}\u2069. La validation le refusera : corrigez-le.} other {# numéros d’article sont en double : \u2068{numbers}\u2069. La validation les refusera : corrigez-les.}}",
+        "totalsDiffer": "Les totaux recalculés diffèrent des totaux imprimés dans le DAO : comparez-les ligne à ligne.",
+        "amountDiffers": "Le total HT recalculé diffère du montant du marché lu dans la fiche.",
+        "zeroQuantity": "{count, plural, one {# article a une quantité nulle.} other {# articles ont une quantité nulle.}}",
+        "noPrice": "{count, plural, one {# article n’a pas de prix unitaire.} other {# articles n’ont pas de prix unitaire.}}"
+      }
     }
   }
 }
