@@ -339,5 +339,29 @@ describe('paying people back, through HTTP', () => {
       await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id, closedByLabel: 'Admin' } });
       expect((await mine(token)).advances).toEqual([]);
     });
+
+    it('reads a worker of another company as no advance at all — even linked to my account behind the app’s back', async () => {
+      const [a, b] = [await aCompany(), await aCompany()];
+      const today = siteToday(new Date());
+      // A link no write of the app makes: an account of A, a worker of B.
+      await h.base.user.update({ where: { id: a.sami.id }, data: { workerId: b.worker.id } });
+      await h.base.expense.create({
+        data: { organizationId: b.organizationId, worksiteId: b.site.id, type: 'advance', amount: 30_000n, date: new Date(`${today}T00:00:00Z`), workerId: b.worker.id, paidFrom: 'company' },
+      });
+      await b.spent(b.sami, '2026-11-04', 20_000n);
+      const read = await mine(await tokenOf(a.organizationId, a.sami));
+      expect(read.advances).toEqual([]);
+      expect(read).toMatchObject({ ownPocketTotal: 0, reimbursedTotal: 0, expenses: [], reimbursements: [] });
+    });
+
+    it('gives nothing of either company to a token that names one’s account and the other’s company', async () => {
+      const [a, b] = [await aCompany(), await aCompany()];
+      await a.spent(a.sami, '2026-11-04', 20_000n);
+      await b.spent(b.sami, '2026-11-05', 9_000n);
+      const reply = await send(await tokenOf(b.organizationId, a.sami), 'GET', '/me/reimbursements');
+      // The account is no one in B: refused before any read.
+      expect(reply.statusCode).toBe(401);
+      expect(reply.body).not.toMatch(/20000|9000|2026-11-0[45]/);
+    });
   });
 });
