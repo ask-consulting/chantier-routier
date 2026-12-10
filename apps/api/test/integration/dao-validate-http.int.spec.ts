@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { CqrsModule } from '@nestjs/cqrs';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEMO_ORGANIZATION_ID, DOCX_CONTENT_TYPE, fitPlainText, plainTextLength, Permission, UserRole } from '@chantia/shared';
+import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { WorksiteContractRepository } from '../../src/app/contract/infrastructure/worksite-contract.repository';
+import { ValidateDaoImportHandler } from '../../src/app/dao/application/dao-validation.handlers';
+import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
+import { validationPlan } from '../../src/app/dao/domain/dao-validation';
+import { PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-import.queue';
+import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
+import { DaoImportController } from '../../src/app/dao/presentation/dao-import.controller';
+import { BLOB_STORE, FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { reset } from '../../src/scripts/seed/demo-seeder';
+import { harness } from './harness';
+
+const SECRET = 'test-only-secret-for-the-dao-validate-spec-4b2d';
+const ISSUER = 'chantia-identity';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * A tender file's draft made a worksite (docs/29, PR 6b) through HTTP, with
+ * the real guards, the tenant filter and Postgres: one transaction, sent again
+ * after a cut finds its own, and nothing made when it is refused.
+ */
+describe('a tender file validated into a worksite, through HTTP', () => {
+  const h = harness();
+  let app: NestFastifyApplication;
+  const jwt = new JwtService();
+  const drafts = new DaoImportRepository(h.prisma);
+
+  beforeAll(async () => {
+    @Module({
+      imports: [
+        CqrsModule,
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        JwtModule.register({}),
+      ],
+      controllers: [DaoImportController],
+      providers: [
+        { provide: TenantContext, useValue: h.tenant },
+        { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
+        { provide: DAO_IMPORT_PORT, useValue: drafts },
+        { provide: BLOB_STORE, useValue: { available: true } },
+        { provide: FILE_STORE, useValue: { usedBytes: async () => 0 } },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
+        { provide: APP_FILTER, useClass: DomainExceptionFilter },
+        ValidateDaoImportHandler,
+      ],
+    })
+    class HttpModule implements NestModule {
+      configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(TenantContextMiddleware).forRoutes('*');
+      }
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    // As main.ts: the body's rules are the DTO's.
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await h.base.$disconnect();
+  });
+
+  const token = (organizationId: string, userId: string, role: UserRole) =>
+    jwt.signAsync({ sub: userId, org: organizationId, role, email: `${userId}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+
+  /** A company: its administrator, someone on one worksite only, and someone who makes worksites without budget:read. */
+  async function aCompany() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const worksite = await h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+    const profile = (permissions: Permission[]) => h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+    const oneSite = accounts[1]!.id;
+    await h.base.userAccess.deleteMany({ where: { userId: oneSite } });
+    const onOne = await profile([Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE, Permission.CONTRACT_MANAGE, Permission.BUDGET_READ]);
+    await h.base.userAccess.create({ data: { organizationId, userId: oneSite, profileId: onOne.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: worksite.id }] } } });
+    const maker = accounts[2]!.id;
+    await h.base.userAccess.deleteMany({ where: { userId: maker } });
+    const makes = await profile([Permission.WORKSITE_READ, Permission.WORKSITE_MANAGE, Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]);
+    await h.base.userAccess.create({ data: { organizationId, userId: maker, profileId: makes.id, allWorksites: true } });
+    h.access.changed();
+    return {
+      organizationId,
+      adminId: accounts[0]!.id,
+      takenCode: worksite.code,
+      admin: await token(organizationId, accounts[0]!.id, UserRole.ADMIN),
+      oneSite: await token(organizationId, oneSite, UserRole.WORKER),
+      maker: await token(organizationId, maker, UserRole.WORKER),
+    };
+  }
+
+  /** A draft read to its end: a PDF, a Word document and an Excel, one chapter, two lines — priced, or not. */
+  async function aReadDraft(organizationId: string, createdById: string | null, priced = true) {
+    const id = randomUUID();
+    await h.base.daoImport.create({ data: { id, organizationId, createdById, createdByName: 'Test 0', status: 'ready' } });
+    const file = async (kind: string, contentType: string, size: number) => {
+      const fileId = randomUUID();
+      await h.base.daoImportFile.create({
+        data: { id: fileId, daoImportId: id, organizationId, storageKey: `org/${organizationId}/dao/${id}/${fileId}.${kind}`, kind, contentType, size, originalName: `cps.${kind}`, pages: kind === 'xlsx' ? null : 20 },
+      });
+      return fileId;
+    };
+    const pdf = await file('pdf', 'application/pdf', 1_000);
+    const docx = await file('docx', DOCX_CONTENT_TYPE, 2_000);
+    const xlsx = await file('xlsx', XLSX, 3_000);
+    const proposal = {
+      lots: [],
+      facts: {
+        label: { value: 'Réfection de la RN7', source: { fileId: pdf, page: 1 } },
+        durationDays: { value: 240, source: { fileId: docx, page: 4 } },
+        tenderNumber: { value: 'AO-12-2026', source: { fileId: xlsx, page: null } },
+      },
+      amountExclTax: priced ? { value: 50_000_000, source: { fileId: pdf, page: 7 } } : null,
+      sections: [{ number: '1', label: 'Terrassements', source: null }],
+      items: [
+        { section: '1', number: '1.1', label: 'Déblai', unit: 'm3', contractQuantity: 100, unitPrice: priced ? 12_500 : null, source: null },
+        { section: '1', number: '1.2', label: 'Remblai', unit: 'm3', contractQuantity: 50, unitPrice: priced ? 9_000 : null, source: null },
+      ],
+      printedTotals: { exclTax: null, vat: null, inclTax: null },
+    };
+    await h.base.daoImport.update({ where: { id }, data: { proposal, itemCount: 2 } });
+    return { id, pdf, docx, xlsx };
+  }
+
+  const validate = (bearer: string, id: string, body: object) =>
+    app.inject({ method: 'POST', url: `/dao-imports/${id}/validate`, payload: body, headers: { authorization: `Bearer ${bearer}` } });
+  const aBody = (over: object = {}) => ({ requestId: randomUUID(), version: 1, worksiteName: 'RN7 — section nord', worksiteCode: `AO-${randomUUID().slice(0, 6)}`, ...over });
+
+  it('makes the worksite, attaches the files under the same keys, writes the sheet, its sources and the schedule, and marks the draft', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const body = aBody();
+    const quotaBefore = await h.as(a.organizationId, async () => (await drafts.draftBytes()) + (await new FileRepository(h.prisma).usedBytes()));
+
+    const made = await validate(a.admin, d.id, body);
+    expect(made.statusCode).toBe(200);
+    const { worksiteId } = made.json() as { worksiteId: string };
+
+    expect(await h.base.worksite.findUniqueOrThrow({ where: { id: worksiteId } })).toMatchObject({ organizationId: a.organizationId, code: body.worksiteCode, name: body.worksiteName });
+    const files = await h.base.storedFile.findMany({ where: { worksiteId }, orderBy: { size: 'asc' } });
+    const kept = await h.base.daoImportFile.findMany({ where: { daoImportId: d.id }, orderBy: { size: 'asc' } });
+    expect(files.map(({ kind, storageKey, size }) => ({ kind, storageKey, size }))).toEqual(kept.map(({ storageKey, size }) => ({ kind: 'dao_document', storageKey, size })));
+
+    const sheet = await h.as(a.organizationId, () => new WorksiteContractRepository(h.prisma).facts(worksiteId));
+    expect(sheet).toMatchObject({ label: 'Réfection de la RN7', durationDays: 240, tenderNumber: 'AO-12-2026' });
+    const fileOf = (draftFile: string) => files.find((file) => file.storageKey === kept.find((one) => one.id === draftFile)!.storageKey)!.id;
+    // A PDF's page, a Word document's part; the Excel's value without a source.
+    expect(sheet!.sources).toEqual({ label: { fileId: fileOf(d.pdf), page: 1, unit: 'page' }, durationDays: { fileId: fileOf(d.docx), page: 4, unit: 'part' } });
+    const amounts = await h.as(a.organizationId, () => new WorksiteContractRepository(h.prisma).amounts(worksiteId));
+    expect(amounts).toMatchObject({ amountExclTax: 50_000_000, source: { fileId: fileOf(d.pdf), page: 7, unit: 'page' } });
+
+    const items = await h.base.contractItem.findMany({ where: { worksiteId }, orderBy: { position: 'asc' }, include: { section: true } });
+    expect(items.map(({ number, unitPrice, contractQuantity, section }) => ({ number, unitPrice: Number(unitPrice), contractQuantity: Number(contractQuantity), section: section?.label }))).toEqual([
+      { number: '1.1', unitPrice: 12_500, contractQuantity: 100, section: 'Terrassements' },
+      { number: '1.2', unitPrice: 9_000, contractQuantity: 50, section: 'Terrassements' },
+    ]);
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId, validatedById: a.adminId, validateRequestId: body.requestId });
+
+    // The bytes moved from the drafts' count to the files': never twice, never out of the quota.
+    const quotaAfter = await h.as(a.organizationId, async () => ({ drafts: await drafts.draftBytes(), files: await new FileRepository(h.prisma).usedBytes() }));
+    expect(quotaAfter.drafts + quotaAfter.files).toBe(quotaBefore);
+    expect(quotaAfter.files).toBe(6_000);
+  });
+
+  it('answers the same worksite to the same key and body, refuses the key with another body, and another key on a validated draft', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const body = aBody();
+    const first = (await validate(a.admin, d.id, body)).json() as { worksiteId: string };
+    const again = await validate(a.admin, d.id, body);
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual(first);
+    expect(await h.base.worksite.count({ where: { organizationId: a.organizationId, code: body.worksiteCode } })).toBe(1);
+    expect(await h.base.contractItem.count({ where: { worksiteId: first.worksiteId } })).toBe(2);
+
+    const otherBody = await validate(a.admin, d.id, { ...body, worksiteName: 'Autre nom' });
+    expect(otherBody.statusCode).toBe(409);
+    expect(otherBody.json().errors).toEqual([expect.objectContaining({ field: 'requestId', code: 'daoImport.errors.requestIdTaken' })]);
+    const otherKey = await validate(a.admin, d.id, { ...body, requestId: randomUUID() });
+    expect(otherKey.statusCode).toBe(409);
+    expect(otherKey.json().errors).toEqual([expect.objectContaining({ field: 'id', code: 'daoImport.errors.alreadyValidated' })]);
+  });
+
+  it('takes a name of 200 as shared counts them — an emoji one — and refuses 201, making nothing', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    // 400 code units, 200 counted: what fitPlainText leaves a screen to send.
+    const name = `R${'\u{1F680}'.repeat(199)}`;
+    expect(plainTextLength(name)).toBe(200);
+    expect(fitPlainText(`${name}${name}`, 200)).toBe(name);
+    const tooLong = await validate(a.admin, d.id, aBody({ worksiteName: `${name}\u{1F680}` }));
+    expect(tooLong.statusCode).toBe(400);
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId: null });
+    const made = await validate(a.admin, d.id, aBody({ worksiteName: name }));
+    expect(made.statusCode).toBe(200);
+    expect(await h.base.worksite.findUniqueOrThrow({ where: { id: (made.json() as { worksiteId: string }).worksiteId } })).toMatchObject({ name });
+  });
+
+  it('keeps a key to its company: another company uses the same, the same company never twice', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const requestId = randomUUID();
+    const [inA, alsoInA, inB] = [await aReadDraft(a.organizationId, a.adminId), await aReadDraft(a.organizationId, a.adminId), await aReadDraft(b.organizationId, b.adminId)];
+    expect((await validate(a.admin, inA.id, aBody({ requestId }))).statusCode).toBe(200);
+    expect((await validate(b.admin, inB.id, aBody({ requestId }))).statusCode).toBe(200);
+    const twice = await validate(a.admin, alsoInA.id, aBody({ requestId }));
+    expect(twice.statusCode).toBe(409);
+    expect(twice.json().errors).toEqual([expect.objectContaining({ code: 'daoImport.errors.requestIdTaken' })]);
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: alsoInA.id } })).toMatchObject({ worksiteId: null });
+  });
+
+  it('makes nothing when the code is taken: no worksite, no file, no sheet, the draft as it was', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const files = await h.base.storedFile.count({ where: { organizationId: a.organizationId } });
+    const refused = await validate(a.admin, d.id, aBody({ worksiteCode: a.takenCode, worksiteName: 'Jamais fait' }));
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().errors).toEqual([expect.objectContaining({ field: 'worksiteCode', code: 'form.errors.worksiteCodeTaken' })]);
+    expect(await h.base.worksite.count({ where: { organizationId: a.organizationId, name: 'Jamais fait' } })).toBe(0);
+    expect(await h.base.storedFile.count({ where: { organizationId: a.organizationId } })).toBe(files);
+    expect(await h.base.worksiteContract.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId: null, validatedAt: null, validateRequestId: null });
+  });
+
+  it('answers 404 to another company, 403 to someone on one worksite, 403 pricesNeedBudget without budget:read — and lets them validate a draft without prices', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const d = await aReadDraft(a.organizationId, null);
+    expect((await validate(b.admin, d.id, aBody())).statusCode).toBe(404);
+    expect((await validate(a.oneSite, d.id, aBody())).statusCode).toBe(403);
+    const unseen = await validate(a.maker, d.id, aBody());
+    expect(unseen.statusCode).toBe(403);
+    expect(unseen.json().errors).toEqual([expect.objectContaining({ field: 'proposal', code: 'daoImport.errors.pricesNeedBudget' })]);
+    expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId: null });
+
+    const unpriced = await aReadDraft(a.organizationId, null, false);
+    expect((await validate(a.maker, unpriced.id, aBody())).statusCode).toBe(200);
+  });
+
+  it('refuses a draft not ready, one changed meanwhile, and a line number twice — validated first', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    expect((await validate(a.admin, d.id, aBody({ version: 2 }))).json().errors).toEqual([expect.objectContaining({ field: 'version', code: 'form.errors.stale' })]);
+
+    const twice = await aReadDraft(a.organizationId, a.adminId);
+    const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: twice.id } });
+    const proposal = row.proposal as { items: { number: string }[] };
+    proposal.items[1]!.number = '1.1';
+    await h.base.daoImport.update({ where: { id: twice.id }, data: { proposal: proposal as object } });
+    const doubled = await validate(a.admin, twice.id, aBody());
+    expect(doubled.statusCode).toBe(409);
+    expect(doubled.json().errors).toEqual([expect.objectContaining({ field: 'items', code: 'daoImport.errors.duplicateNumber', params: { indexes: [[0, 1]] } })]);
+
+    await h.base.daoImport.update({ where: { id: d.id }, data: { status: 'reading' } });
+    expect((await validate(a.admin, d.id, aBody())).json().errors).toEqual([expect.objectContaining({ code: 'daoImport.errors.notReady' })]);
+  });
+
+  it('makes one worksite of two validations at once: the second waits, then reads the first', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const answers = await Promise.all([validate(a.admin, d.id, aBody()), validate(a.admin, d.id, aBody())]);
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+    expect(await h.base.storedFile.count({ where: { organizationId: a.organizationId, kind: 'dao_document' } })).toBe(3);
+  });
+
+  it('never lists a validated draft as abandoned, its keys kept', async () => {
+    const a = await aCompany();
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    expect((await validate(a.admin, d.id, aBody())).statusCode).toBe(200);
+    await h.base.daoImport.update({ where: { id: d.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } });
+    const abandoned = await new PrismaDaoImportQueue(h.base as never).abandoned();
+    expect(abandoned.map(({ id }) => id)).not.toContain(d.id);
+  });
+
+  it('lets the demo be reset with a validated draft in it: the draft first, then its worksite', async () => {
+    await h.base.organization.upsert({ where: { id: DEMO_ORGANIZATION_ID }, create: { id: DEMO_ORGANIZATION_ID, name: 'Démo' }, update: {} });
+    const d = await aReadDraft(DEMO_ORGANIZATION_ID, null);
+    const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id }, include: { files: true } });
+    const made = await h.as(DEMO_ORGANIZATION_ID, () =>
+      drafts.validate({
+        id: d.id,
+        createdById: null,
+        organizationId: DEMO_ORGANIZATION_ID,
+        userId: randomUUID(),
+        requestId: randomUUID(),
+        digest: '0'.repeat(64),
+        version: 1,
+        worksite: { code: `DEMO-${randomUUID().slice(0, 6)}`, name: 'Démo', clientId: null },
+        plan: validationPlan(row.proposal as never, row.files as never, 'Démo'),
+      }),
+    );
+    expect(made).toHaveProperty('worksiteId');
+
+    await reset(h.base);
+
+    expect(await h.base.daoImport.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+    expect(await h.base.worksite.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+  });
+});

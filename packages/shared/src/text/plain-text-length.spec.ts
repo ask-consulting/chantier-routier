@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fitPlainText, plainTextLength } from './plain-text-length';
 
 const ROCKET = '\u{1F680}';
-const HEART = '❤️';
+const HEART = '\u2764\uFE0F';
 
 describe('the length of a plain text, as its bounds count it', () => {
   it('counts a surrogate pair once, and a character with its presentation selector once', () => {

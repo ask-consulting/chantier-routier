@@ -2,13 +2,15 @@ import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
-import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, Permission } from '@chantia/shared';
+import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, IDaoImportValidated, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
 import { DaoImportFileException } from '../domain/dao-import.exceptions';
 import { PutDaoProposalCommand } from '../application/dao-proposal.handlers';
 import { PutDaoProposalDto } from './dao-proposal.dto';
+import { ValidateDaoImportCommand } from '../application/dao-validation.handlers';
+import { ValidateDaoImportDto } from './dao-validation.dto';
 
 type MultipartPart = { filename?: string; toBuffer: () => Promise<Buffer> };
 export type DaoMultipartRequest = FastifyRequest & {
@@ -153,5 +155,26 @@ export class DaoImportController {
     @Body() dto: PutDaoProposalDto,
   ): Promise<IDaoImport> {
     return this.commandBus.execute(new PutDaoProposalCommand(callerOf(id, organizationId, grant), draftId, dto));
+  }
+
+  @Post(':id/validate')
+  @HttpCode(200)
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE)
+  @ApiOperation({
+    summary: 'Makes the worksite, its sheet and its schedule from the proposal kept, in one transaction',
+    description: 'Idempotent by `requestId`: the same key and body again answer the same worksite. The planning is screen 3’s.',
+  })
+  @ApiResponse({ status: 200, description: 'The worksite made' })
+  @ApiResponse({ status: 403, description: 'Not on every worksite, or prices without budget:read on every worksite (`daoImport.errors.pricesNeedBudget`)' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  @ApiResponse({ status: 409, description: 'Validated, key taken, not ready, changed meanwhile, a line number twice, or a code taken (field `worksiteCode`)' })
+  validate(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+    @Body() dto: ValidateDaoImportDto,
+  ): Promise<IDaoImportValidated> {
+    return this.commandBus.execute(new ValidateDaoImportCommand(callerOf(id, organizationId, grant), draftId, dto));
   }
 }
