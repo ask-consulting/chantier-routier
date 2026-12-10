@@ -273,6 +273,7 @@ describe('the local store', () => {
     await expect(local.read(key, Number(expires), signature)).resolves.toEqual({ bytes: JPEG, contentType: 'image/jpeg' });
 
     await expect(local.get(KEY)).resolves.toEqual(JPEG);
+    await expect(local.get(KEY, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
     await local.delete(KEY);
     await expect(local.read(key, Number(expires), signature)).resolves.toBeNull();
     await expect(local.get(KEY)).resolves.toBeNull();

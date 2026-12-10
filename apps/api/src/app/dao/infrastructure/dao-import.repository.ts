@@ -98,9 +98,11 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async release(id: string, lease: string): Promise<boolean> {
+    // Its company's turn given back: its last taking but this one.
+    const before = await this.prisma.daoImport.findFirst({ where: { id: { not: id }, claimedAt: { not: null } }, orderBy: { claimedAt: 'desc' }, select: { claimedAt: true } });
     const { count } = await this.prisma.daoImport.updateMany({
       where: { id, status: 'reading', leaseId: lease, attempts: { gt: 0 } },
-      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null },
+      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null, claimedAt: before?.claimedAt ?? null },
     });
     return count === 1;
   }

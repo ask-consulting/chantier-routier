@@ -210,6 +210,33 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await claimOf(ours)).toMatchObject({ organizationId: many.organizationId });
   });
 
+  it('never takes a draft of a company another instance is taking one of, and gives a company its turn back when its draft is released', async () => {
+    const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const b = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    // Another instance, mid-statement on company A.
+    let unlock!: () => void;
+    const held = new Promise<void>((resolve) => (unlock = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const other = h.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${a.organizationId}::text))`;
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await lockTaken;
+    try {
+      expect((await claimOf([a.id, b.id]))!.id).toBe(b.id);
+    } finally {
+      unlock();
+      await other;
+    }
+
+    const taken = (await claimOf([a.id]))!;
+    expect((await row(a.id)).claimedAt).not.toBeNull();
+    expect(await h.as(a.organizationId, () => drafts.release(a.id, taken.lease))).toBe(true);
+    expect(await row(a.id)).toMatchObject({ claimedAt: null, attempts: 0, leaseId: null });
+  });
+
   it('puts a draft read again at the end of its company’s line, three times at most', async () => {
     const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
     for (let n = 1; n <= 3; n += 1) {

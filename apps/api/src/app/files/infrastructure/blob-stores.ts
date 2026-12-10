@@ -50,9 +50,9 @@ export class S3BlobStore implements BlobStore {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }
 
-  async get(key: string): Promise<Buffer | null> {
+  async get(key: string, signal?: AbortSignal): Promise<Buffer | null> {
     try {
-      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }));
+      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }), { abortSignal: signal });
       return object.Body ? Buffer.from(await object.Body.transformToByteArray()) : null;
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') {
@@ -112,9 +112,9 @@ export class LocalBlobStore implements BlobStore {
     await rm(`${path}.type`, { force: true });
   }
 
-  async get(key: string): Promise<Buffer | null> {
+  async get(key: string, signal?: AbortSignal): Promise<Buffer | null> {
     try {
-      return await readFile(this.pathOf(key));
+      return await readFile(this.pathOf(key), { signal });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return null;

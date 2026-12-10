@@ -6,3 +6,6 @@
 ALTER TABLE "public"."dao_imports" DROP CONSTRAINT "ck_dao_imports_status";
 ALTER TABLE "public"."dao_imports" ADD CONSTRAINT "ck_dao_imports_status"
     CHECK ("status" IN ('uploading', 'reading', 'ready', 'failed'));
+
+-- A draft in line before the fair line came keeps its place: queued when it was sent, unless it was read again since.
+UPDATE "public"."dao_imports" SET "queued_at" = "created_at" WHERE "read_agains" = 0 AND "status" <> 'uploading';

@@ -30,6 +30,8 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
             SELECT 1 FROM "public"."dao_imports" o
             WHERE o."organization_id" = d."organization_id" AND o."status" = 'reading' AND o."lease_until" >= now()
           )
+          -- Two instances at once never take two drafts of one company: the other one's company is locked for the statement.
+          AND pg_try_advisory_xact_lock(hashtext(d."organization_id"::text))
         ORDER BY (SELECT max(o."claimed_at") FROM "public"."dao_imports" o WHERE o."organization_id" = d."organization_id") ASC NULLS FIRST, d."queued_at"
         FOR UPDATE OF d SKIP LOCKED LIMIT 1
       )
