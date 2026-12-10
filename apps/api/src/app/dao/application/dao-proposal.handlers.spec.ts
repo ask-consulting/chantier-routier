@@ -31,6 +31,8 @@ function aDraft(over: Partial<DaoImportRecord> = {}): DaoImportRecord {
     itemCount: 1,
     worksiteId: null,
     validatedAt: null,
+    validateRequestId: null,
+    validateDigest: null,
     version: 3,
     createdAt: new Date('2026-12-10T09:00:00Z'),
     files: [{ id: FILE, storageKey: 'k', kind: 'pdf', contentType: 'application/pdf', size: 1, originalName: 'avis.pdf', pages: 20, truncated: false }],

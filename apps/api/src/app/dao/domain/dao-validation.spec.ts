@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IDaoProposal } from '@chantia/shared';
-import { holdsPrices, validationPlan, validationVerdict, type DaoValidationState } from './dao-validation';
+import { holdsPrices, validationDigest, validationPlan, validationVerdict, type DaoValidationState } from './dao-validation';
 
 const READY: DaoValidationState = { status: 'ready', worksiteId: null, version: 3, validateRequestId: null, validateDigest: null };
 const ASKED = { requestId: 'k-1', digest: 'd-1', version: 3 };
@@ -42,6 +42,21 @@ describe('a tender file’s validation, by the draft’s state', () => {
   it('refuses a draft not ready, then one changed meanwhile', () => {
     expect(validationVerdict({ ...READY, status: 'failed', version: 1 }, ASKED)).toEqual({ refused: 'notReady' });
     expect(validationVerdict(READY, { ...ASKED, version: 2 })).toEqual({ refused: 'stale' });
+  });
+});
+
+describe('the fingerprint of a validation’s body', () => {
+  const body = { requestId: 'k-1', version: 1, worksiteName: 'RN7', worksiteCode: 'AO-1' };
+
+  it('is the same for the same body, whatever its key, and a client absent is a client null', () => {
+    expect(validationDigest(body)).toMatch(/^[0-9a-f]{64}$/);
+    expect(validationDigest({ ...body, requestId: 'k-2' })).toBe(validationDigest(body));
+    expect(validationDigest({ ...body, clientId: null })).toBe(validationDigest(body));
+  });
+
+  it('changes with each field', () => {
+    const seen = new Set([body, { ...body, version: 2 }, { ...body, worksiteName: 'RN8' }, { ...body, worksiteCode: 'AO-2' }, { ...body, clientId: 'c-1' }].map(validationDigest));
+    expect(seen.size).toBe(5);
   });
 });
 
