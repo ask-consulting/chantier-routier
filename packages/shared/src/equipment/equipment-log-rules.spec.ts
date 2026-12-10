@@ -64,6 +64,13 @@ describe('the hour meter never goes back, nor jumps', () => {
     expect(meterWithin(45120, '2026-12-10', previous, null)?.code).toBe(E.meterJump);
   });
 
+  it('compared in tenths, not floats: 8.2 then 32.2 a day later is 24 h exactly — both ways', () => {
+    expect(32.2 - 8.2).toBeGreaterThan(24);
+    expect(meterWithin(32.2, '2026-12-10', { reading: 8.2, on: '2026-12-09' }, null)).toBeNull();
+    expect(meterWithin(8.2, '2026-12-09', null, { reading: 32.2, on: '2026-12-10' })).toBeNull();
+    expect(meterWithin(32.3, '2026-12-10', { reading: 8.2, on: '2026-12-09' }, null)?.code).toBe(E.meterJump);
+  });
+
   it('the jump counted from the days between: three days, 72 h', () => {
     const earlier = { reading: 4400, on: '2026-12-07' };
     expect(meterWithin(4472, '2026-12-10', earlier, null)).toBeNull();
@@ -109,9 +116,12 @@ describe("the day, on Tunis's clock", () => {
     expect(siteDayOf('2026-12-11', now)).toEqual({ ok: true, date: '2026-12-10', clockAdjusted: true });
   });
 
-  it('two days ahead, or no day at all: dayInFuture', () => {
+  it('two days ahead: dayInFuture', () => {
     expect(siteDayOf('2026-12-12', now)).toEqual({ ok: false, problem: { field: 'date', code: E.dayInFuture } });
-    expect(siteDayOf('demain', now)).toEqual({ ok: false, problem: { field: 'date', code: E.dayInFuture } });
+  });
+
+  it.each(['2026-02-30', '2026-12-32', '2026-13-01', 'demain', '2026-12-1'])('%p is no day: dayInvalid, never carried over', (day) => {
+    expect(siteDayOf(day, now)).toEqual({ ok: false, problem: { field: 'date', code: E.dayInvalid } });
   });
 
   it("Tunis's day, not UTC's: at 23:30 UTC on the 10th it is already the 11th in Tunis", () => {

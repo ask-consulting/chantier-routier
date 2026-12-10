@@ -132,6 +132,8 @@ export const EQUIPMENT_LOG_ERRORS = {
   fuelOutOfRange: 'equipmentLog.errors.fuelOutOfRange',
   /** 400, on `note`: longer than `noteMax`. */
   noteTooLong: 'equipmentLog.errors.noteTooLong',
+  /** 400, on `date`: not a day — « 2026-02-30 », or not written `YYYY-MM-DD`. */
+  dayInvalid: 'equipmentLog.errors.dayInvalid',
   /** 400, on `date`: a day to come, past the one day the phone's clock may run ahead. */
   dayInFuture: 'equipmentLog.errors.dayInFuture',
   /** 400, on `date`: more than `daysBack` days back. */

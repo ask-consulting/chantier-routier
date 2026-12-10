@@ -21,6 +21,19 @@ function hasDecimals(value: number, decimals: number): boolean {
   return Math.abs(scaled - Math.round(scaled)) < 1e-6;
 }
 
+/** The meter in whole tenths — its one decimal — so a difference is compared exactly: 32.2 − 8.2 is 24, not 24.000000000000004. */
+const tenths = (reading: number): number => Math.round(reading * 10);
+
+/** A real day written `YYYY-MM-DD`: « 2026-02-30 » is none, never carried over to March. */
+export function isDay(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    return false;
+  }
+  const [year = NaN, month = NaN, date = NaN] = day.split('-').map(Number);
+  const time = Date.UTC(year, month - 1, date);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
+}
+
 const dayNumber = (day: string): number => {
   const [year = NaN, month = NaN, date = NaN] = day.split('-').map(Number);
   return Date.UTC(year, month - 1, date) / 86_400_000;
@@ -67,7 +80,7 @@ export function meterWithin(
     if (reading < previous.reading) {
       return { field: 'meterReading', code: EQUIPMENT_LOG_ERRORS.meterBackwards, params: { previous: previous.reading, on: previous.on } };
     }
-    if (reading - previous.reading > hoursPerDay * daysFromTo(previous.on, date)) {
+    if (tenths(reading) - tenths(previous.reading) > hoursPerDay * 10 * daysFromTo(previous.on, date)) {
       return { field: 'meterReading', code: EQUIPMENT_LOG_ERRORS.meterJump, params: { previous: previous.reading, on: previous.on } };
     }
   }
@@ -75,7 +88,7 @@ export function meterWithin(
     if (reading > next.reading) {
       return { field: 'meterReading', code: EQUIPMENT_LOG_ERRORS.meterBackwards, params: { next: next.reading, on: next.on } };
     }
-    if (next.reading - reading > hoursPerDay * daysFromTo(date, next.on)) {
+    if (tenths(next.reading) - tenths(reading) > hoursPerDay * 10 * daysFromTo(date, next.on)) {
       return { field: 'meterReading', code: EQUIPMENT_LOG_ERRORS.meterJump, params: { next: next.reading, on: next.on } };
     }
   }
@@ -97,12 +110,16 @@ export type SiteDay = { ok: true; date: string; clockAdjusted: boolean } | { ok:
 /**
  * The day a log is for, on Tunis's clock: today or one of the `daysBack`
  * before. One day ahead is a phone's clock run past midnight: brought back to
- * today, and said so. Further ahead, a day to come.
+ * today, and said so. Further ahead, a day to come. A day that does not
+ * exist — « 2026-02-30 », « demain » — is none.
  */
 export function siteDayOf(date: string, now: Date): SiteDay {
+  if (!isDay(date)) {
+    return { ok: false, problem: { field: 'date', code: EQUIPMENT_LOG_ERRORS.dayInvalid } };
+  }
   const today = siteToday(now);
   const ahead = daysFromTo(today, date);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(ahead) || ahead > 1) {
+  if (ahead > 1) {
     return { ok: false, problem: { field: 'date', code: EQUIPMENT_LOG_ERRORS.dayInFuture } };
   }
   if (ahead === 1) {
