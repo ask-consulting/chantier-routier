@@ -260,7 +260,8 @@ function Draft({ id, onBack }: { id: string; onBack: () => void }) {
             <>
               {/* A key the screen knows, never a word from the provider. */}
               <Alert tone="danger">{data.failure && FAILURES.has(data.failure) ? t(`failures.${data.failure.split('.').pop()}`) : t('failures.other')}</Alert>
-              {canUpload && (
+              {/* Without the assistant, reading again fails the same: the words say to send it with its Excel. */}
+              {canUpload && data.failure !== DAO_IMPORT_FAILURES.aiDisabled && (
                 <div>
                   <Button variant="primary" loading={again.isPending} onClick={() => again.mutate(data.id)}>
                     {t('readAgain')}

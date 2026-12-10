@@ -214,6 +214,8 @@ describe('« Lire un DAO » — one draft', () => {
     expect(await screen.findByText('Les PDF ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.')).toBeTruthy();
     // Nowhere to turn it on from here: the screen never sends to the settings.
     expect(document.body.textContent).not.toContain('Paramètres');
+    // Reading it again would fail the same: no « Relire », the words say what to do.
+    expect(screen.queryByRole('button', { name: 'Relire' })).toBeNull();
   });
 
   it('reads a failed draft again — and says one no longer failed', async () => {
