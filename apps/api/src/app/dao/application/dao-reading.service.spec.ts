@@ -141,10 +141,10 @@ describe('reading the drafts in line (docs/29)', () => {
     let asked = 0;
     const reader: DaoReader = { read: async () => ((asked += 1), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
     const empty = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ parts: [] }) } });
-    const broken = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ failure: 'tooManyPages' }) } });
+    const broken = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ failure: 'unreadableDoc' }) } });
     await empty.service.readOne('d-1', ORG, LEASE);
     await broken.service.readOne('d-1', ORG, LEASE);
-    expect([empty.finished, broken.finished]).toEqual([[{ failure: DAO_IMPORT_FAILURES.unreadableDoc }], [{ failure: DAO_IMPORT_FAILURES.tooManyPages }]]);
+    expect([empty.finished, broken.finished]).toEqual([[{ failure: DAO_IMPORT_FAILURES.unreadableDoc }], [{ failure: DAO_IMPORT_FAILURES.unreadableDoc }]]);
     expect(asked).toBe(0);
   });
 

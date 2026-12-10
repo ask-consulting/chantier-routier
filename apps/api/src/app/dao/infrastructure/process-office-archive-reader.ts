@@ -15,7 +15,7 @@ import { runBounded } from './bounded-child';
  */
 const OPENING = `
 const zlib = require('node:zlib');
-const [mode, limitsJson, cfbPath] = process.argv.slice(1);
+const [mode, limitsJson, cfbPath, zipPath] = process.argv.slice(1);
 const L = JSON.parse(limitsJson);
 const done = (answer) => process.stdout.write(JSON.stringify(answer), () => process.exit(0));
 class Refused { constructor(why) { this.why = why; } }
@@ -30,94 +30,24 @@ process.stdin.on('end', () => {
   }
 });
 
-const UTF8 = new TextDecoder('utf-8', { fatal: true });
-/** A name as its flags say: UTF-8 with bit 11, as Office writes it; byte by byte otherwise. A name that is no UTF-8 is refused. */
-function nameAt(b, from, length, flags) {
-  if (!(flags & 0x0800)) return b.toString('latin1', from, from + length);
+/** The parts by their name in lower case, laid out as the index says: zip-layout.cjs, the API's own reader of a workbook. */
+function index(b) {
+  let parts;
   try {
-    return UTF8.decode(b.subarray(from, from + length));
+    parts = require(zipPath).zipIndex(b, { entries: L.entries });
   } catch {
     no();
   }
-}
-
-function index(b) {
-  if (b.length < 22) no();
-  let end = -1;
-  for (let at = b.length - 22, from = Math.max(0, b.length - 22 - 0xffff); at >= from; at -= 1) {
-    if (b.readUInt32LE(at) === 0x06054b50) { end = at; break; }
-  }
-  // The end record ends the file, its comment included: nothing after it.
-  if (end < 0 || end + 22 + b.readUInt16LE(end + 20) !== b.length) no();
-  const count = b.readUInt16LE(end + 10), size = b.readUInt32LE(end + 12), offset = b.readUInt32LE(end + 16);
-  if (b.readUInt16LE(end + 4) !== 0 || b.readUInt16LE(end + 6) !== 0 || b.readUInt16LE(end + 8) !== count) no();
-  if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff || count > L.entries || offset + size !== end) no();
-  const entries = new Map();
-  const all = [];
-  let at = offset;
-  for (let n = 0; n < count; n += 1) {
-    if (at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) no();
-    const e = {
-      flags: b.readUInt16LE(at + 8), method: b.readUInt16LE(at + 10), crc: b.readUInt32LE(at + 16),
-      csize: b.readUInt32LE(at + 20), usize: b.readUInt32LE(at + 24), local: b.readUInt32LE(at + 42),
-    };
-    const nameLength = b.readUInt16LE(at + 28);
-    if (at + 46 + nameLength > end) no();
-    e.name = nameAt(b, at + 46, nameLength, e.flags);
-    if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) no();
-    if (e.name.length === 0 || e.name.includes('\\\\') || e.name.includes('\\0')) no();
-    all.push(e);
-    at += 46 + nameLength + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
-    // An empty folder, as zip -r writes one: no part, but its place in the file counts.
-    if (e.name.endsWith('/')) {
-      if (e.method !== 0 || e.csize !== 0 || e.usize !== 0) no();
-      continue;
-    }
-    const key = e.name.toLowerCase();
-    if (entries.has(key)) no();
-    entries.set(key, e);
-  }
-  // The entries fill the size the end record gives the index, which runs to that record.
-  if (at !== offset + size) no();
-  laidOut(b, all, offset);
-  return entries;
-}
-
-/**
- * Every entry the index lists, by its place: header, name, extra, data and
- * the descriptor that may follow, one after the other from the file's first
- * byte to the index — nothing between, nothing over another, nothing unlisted.
- * Each local header says what the index says: its flags, its method, its
- * name, its CRC and sizes — or nothing of these when a descriptor follows.
- */
-function laidOut(b, all, offset) {
-  let cursor = 0;
-  for (const e of [...all].sort((x, y) => x.local - y.local)) {
-    const h = cursor;
-    if (e.local !== h || h + 30 > offset || b.readUInt32LE(h) !== 0x04034b50) no();
-    const flags = b.readUInt16LE(h + 6), nameLength = b.readUInt16LE(h + 26);
-    if (flags !== e.flags || b.readUInt16LE(h + 8) !== e.method || nameAt(b, h + 30, nameLength, flags) !== e.name) no();
-    const agrees = (local, central) => local === central || (flags & 8 && local === 0);
-    if (!agrees(b.readUInt32LE(h + 14), e.crc) || !agrees(b.readUInt32LE(h + 18), e.csize) || !agrees(b.readUInt32LE(h + 22), e.usize)) no();
-    e.data = h + 30 + nameLength + b.readUInt16LE(h + 28);
-    cursor = e.data + e.csize;
-    if (e.flags & 8) {
-      const signed = cursor + 4 <= offset && b.readUInt32LE(cursor) === 0x08074b50 ? 4 : 0;
-      const at = cursor + signed;
-      if (at + 12 > offset || b.readUInt32LE(at) !== e.crc || b.readUInt32LE(at + 4) !== e.csize || b.readUInt32LE(at + 8) !== e.usize) no();
-      cursor = at + 12;
-    }
-  }
-  if (cursor !== offset) no();
+  return new Map([...parts.values()].map((e) => [e.name.toLowerCase(), e]));
 }
 
 function inflate(b, e, max) {
-  if (e.flags & 0x41 || (e.method !== 0 && e.method !== 8) || e.usize > max) no();
-  if (e.method === 0 ? e.usize !== e.csize : e.usize > L.ratio * Math.max(e.csize, 1)) no();
-  // Where its data lies, by its local header, checked against the index by laidOut.
-  const data = b.subarray(e.data, e.data + e.csize);
-  const out = e.method === 0 ? data : zlib.inflateRawSync(data, { maxOutputLength: Math.max(e.usize, 1) });
-  if (out.length !== e.usize || zlib.crc32(out) !== e.crc) no();
+  if (e.flags & 0x41 || (e.method !== 0 && e.method !== 8) || e.size > max) no();
+  if (e.method === 0 ? e.size !== e.compressedSize : e.size > L.ratio * Math.max(e.compressedSize, 1)) no();
+  // Where its data lies, by its local header, checked against the index by zip-layout.cjs.
+  const data = b.subarray(e.data, e.data + e.compressedSize);
+  const out = e.method === 0 ? data : zlib.inflateRawSync(data, { maxOutputLength: Math.max(e.size, 1) });
+  if (out.length !== e.size || zlib.crc32(out) !== e.crc) no();
   return out;
 }
 
@@ -135,7 +65,13 @@ function open(b) {
   for (const key of entries.keys()) {
     if (/(^|\\/)vbaproject\\.bin$|(^|\\/)vbadata\\.xml$/.test(key)) no('macros');
   }
-  if (/macroenabled|vnd\\.ms-office\\.vbaproject/i.test(part(b, entries, '[Content_Types].xml', L.typesBytes))) no('macros');
+  const types = part(b, entries, '[Content_Types].xml', L.typesBytes);
+  // Its types as Office writes them: plain text, nothing spelled otherwise.
+  if (types.includes('&#')) no();
+  if (/macroenabled|vnd\\.ms-office\\.vbaproject/i.test(types)) no('macros');
+  // Its relations, the same.
+  const relations = mode === 'xlsx' ? 'xl/_rels/workbook.xml.rels' : 'word/_rels/document.xml.rels';
+  if (entries.has(relations) && /vbaproject/i.test(part(b, entries, relations, L.typesBytes))) no('macros');
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
   if (workbook === document || (mode === 'xlsx') !== workbook) no();
   return mode === 'xlsx' ? { checked: true } : { parts: text(part(b, entries, 'word/document.xml', L.documentBytes)) };
@@ -153,7 +89,11 @@ function decode(raw) {
   });
 }
 
-/** Paragraphs cut into parts of about L.partChars, between paragraphs; a paragraph too long is cut itself. */
+/**
+ * Paragraphs cut into parts of about L.partChars, between paragraphs; a
+ * paragraph too long is cut itself. A text past its bounds — L.totalChars, or
+ * L.parts parts — is cut there, never refused.
+ */
 function splitter() {
   const parts = [];
   let current = '', paragraph = '', total = 0;
@@ -175,21 +115,19 @@ function splitter() {
       rest = rest.slice(L.partChars);
     }
     current = current.length > 0 ? current + '\\n' + rest : rest;
-    if (parts.length > L.parts) no('tooManyPages');
   };
   const done = () => {
     if (paragraph.length > 0) close();
     if (current.trim().length > 0) parts.push(current);
-    if (parts.length > L.parts) no('tooManyPages');
     // The line feeds between paragraphs count: the text, all of it, within the bound the API checks again.
     let left = L.totalChars;
     return parts.filter((one) => one.trim().length > 0).map((one) => {
       const kept = one.slice(0, Math.max(left, 0));
       left -= kept.length;
       return kept;
-    }).filter((one) => one.length > 0);
+    }).filter((one) => one.length > 0).slice(0, L.parts);
   };
-  return { keep, close, done, full: () => total >= L.totalChars };
+  return { keep, close, done, full: () => total >= L.totalChars || parts.length >= L.parts };
 }
 
 function text(xml) {
@@ -315,6 +253,8 @@ function docText(b) {
 
 /** The Compound File reader the child loads by its path: the same file the API checks a .doc with, copied to dist by the build. */
 const CFB = join(__dirname, '../domain/cfb.cjs');
+/** The zip reader it loads the same way: the API's own, so both read the same parts. */
+const ZIP = join(__dirname, '../../contract/infrastructure/zip-layout.cjs');
 
 /** Its answer, at most: the text bound and the JSON around it. */
 const ANSWER_MAX_BYTES = 4 * OFFICE_ARCHIVE_LIMITS.totalChars + 1024 * 1024;
@@ -332,13 +272,8 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
     return this.textOf('doc', 'unreadableDoc', bytes, stop);
   }
 
-  /** The child's parts, checked against the same bounds, then cleaned: its own shape, or why not. */
-  private async textOf<F extends 'unreadableDocx' | 'unreadableDoc'>(
-    mode: 'docx' | 'doc',
-    unreadable: F,
-    bytes: Buffer,
-    stop?: AbortSignal,
-  ): Promise<{ parts: string[] } | { failure: F | 'tooManyPages' }> {
+  /** The child's parts, checked against the same bounds, then cleaned: its own shape, or `unreadable`. */
+  private async textOf<F extends 'unreadableDocx' | 'unreadableDoc'>(mode: 'docx' | 'doc', unreadable: F, bytes: Buffer, stop?: AbortSignal): Promise<{ parts: string[] } | { failure: F }> {
     const answer = await this.run(mode, bytes, stop);
     if (answer && 'parts' in answer && Array.isArray(answer.parts) && answer.parts.every((one) => typeof one === 'string')) {
       const parts = answer.parts as string[];
@@ -346,7 +281,7 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
       const cleaned = within ? cleanedTexts(parts) : null;
       return cleaned ? { parts: cleaned } : { failure: unreadable };
     }
-    return { failure: answer && 'failure' in answer && answer.failure === 'tooManyPages' ? 'tooManyPages' : unreadable };
+    return { failure: unreadable };
   }
 
   async workbookChecked(bytes: Buffer, stop?: AbortSignal): Promise<boolean> {
@@ -356,7 +291,7 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
 
   private async run(mode: 'docx' | 'doc' | 'xlsx', bytes: Buffer, stop?: AbortSignal): Promise<Record<string, unknown> | null> {
     const { maxMs, heapMb, memoryMb, ...limits } = this.limits;
-    const out = await runBounded(OPENING, [mode, JSON.stringify(limits), CFB], bytes, { maxMs, heapMb, memoryMb, answerMaxBytes: ANSWER_MAX_BYTES }, stop);
+    const out = await runBounded(OPENING, [mode, JSON.stringify(limits), CFB, ZIP], bytes, { maxMs, heapMb, memoryMb, answerMaxBytes: ANSWER_MAX_BYTES }, stop);
     try {
       const answer = out === null ? null : (JSON.parse(out.toString('utf8')) as unknown);
       return typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : null;
