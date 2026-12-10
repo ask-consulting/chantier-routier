@@ -746,6 +746,44 @@
       "endsLate": "Finit après la fin contractuelle"
     }
   },
+  "controlCheck": {
+    "record": "Enregistrer un contrôle",
+    "recordFor": "Enregistrer un contrôle de « {label} »",
+    "history": "Historique des contrôles",
+    "historyFor": "Historique des contrôles de « {label} »",
+    "result": "Résultat",
+    "comment": "Commentaire (facultatif)",
+    "commentRequired": "Motif du refus",
+    "photos": "Photos (1 à {max})",
+    "chosenPhoto": "Photo choisie {index}",
+    "removePhoto": "Retirer la photo {index}",
+    "submit": "Enregistrer le contrôle",
+    "retry": "Réessayer",
+    "restart": "Recommencer",
+    "loading": "Chargement…",
+    "loadError": "L’historique n’a pas pu être chargé.",
+    "none": "Aucun contrôle pour l’instant.",
+    "by": "par {name}, le {date}",
+    "latest": "le dernier, celui qui compte",
+    "clockAdjusted": "L’heure du téléphone était fausse : elle a été corrigée.",
+    "photo": "Photo {index}",
+    "errors": {
+      "result": "Choisissez accepté ou refusé.",
+      "noPhoto": "Ajoutez au moins une photo : c’est la preuve du contrôle.",
+      "tooManyPhotos": "{max} photos au plus.",
+      "commentRequired": "Un refus a besoin de son motif.",
+      "commentTooLong": "Le commentaire est trop long : {comment} caractères au plus.",
+      "photos": "Une photo n’est plus disponible. Réessayez : elles seront envoyées à nouveau.",
+      "notAControl": "Cette ligne n’est plus un point de contrôle.",
+      "hasChildren": "Des lignes ont été ajoutées sous celle-ci : le contrôle se fait maintenant sur elles.",
+      "notYours": "Vous ne pouvez pas contrôler cette ligne.",
+      "clientIdTaken": "Ce contrôle a déjà été envoyé avec d’autres valeurs. Recommencez.",
+      "invalid": "Une valeur a été refusée. Vérifiez le contrôle, puis recommencez.",
+      "tooMany": "Trop d’envois d’un coup. Réessayez dans un instant.",
+      "network": "Le contrôle n’est pas parti. Réessayez : il ne sera pas enregistré deux fois.",
+      "failed": "Le contrôle n’a pas été enregistré. Réessayez."
+    }
+  },
   "myWorksites": {
     "loadError": "Impossible de charger vos chantiers.",
     "health": {

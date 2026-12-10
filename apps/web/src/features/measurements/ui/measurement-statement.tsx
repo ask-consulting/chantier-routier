@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { MeasurementStatus, Permission, SignatureMode, type IMeasurementLine, type IMeasurementStatement } from '@chantia/shared';
+import { MEASUREMENT_REASON_MAX, MeasurementStatus, Permission, SignatureMode, type IMeasurementLine, type IMeasurementStatement } from '@chantia/shared';
 import { Alert, Badge, Button, ButtonLink, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { EditIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
@@ -300,7 +300,7 @@ function ReasonDialog({
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={4}
-            maxLength={2000}
+            maxLength={MEASUREMENT_REASON_MAX}
             required
             className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
           />
@@ -371,7 +371,7 @@ function AdjustDialog({ statement, line, onClose }: { statement: IMeasurementSta
             value={note}
             onChange={(event) => setNote(event.target.value)}
             rows={3}
-            maxLength={2000}
+            maxLength={MEASUREMENT_REASON_MAX}
             className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
           />
         </label>
