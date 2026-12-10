@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import { strToU8, zipSync, type Zippable } from 'fflate';
+import { hostileWorkbooks } from '../../contract/infrastructure/zip-fixtures';
+import { OFFICE_ARCHIVE_LIMITS } from '../domain/office-archive.port';
+import { ProcessOfficeArchiveReader } from './process-office-archive-reader';
+
+/** Office archives made up here, part by part: no real tender. */
+const TYPES = '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>';
+const body = (paragraphs: string[]) =>
+  `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>${paragraphs.map((text) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`;
+const zip = (parts: Record<string, string>) => Buffer.from(zipSync(Object.fromEntries(Object.entries(parts).map(([name, text]) => [name, strToU8(text)])) as Zippable));
+const docx = (paragraphs: string[], more: Record<string, string> = {}) => zip({ '[Content_Types].xml': TYPES, 'word/document.xml': body(paragraphs), ...more });
+const xlsx = (more: Record<string, string> = {}) => zip({ '[Content_Types].xml': TYPES, 'xl/workbook.xml': '<workbook/>', ...more });
+
+/** Where an entry's headers lie: its central one, then its local one. */
+function headersOf(archive: Buffer, name: string): { central: number; local: number } {
+  const central = archive.indexOf(Buffer.concat([Buffer.from([0x50, 0x4b, 0x01, 0x02])]), 0);
+  for (let at = central; at >= 0 && at < archive.length; at = archive.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), at + 4)) {
+    const length = archive.readUInt16LE(at + 28);
+    if (archive.toString('latin1', at + 46, at + 46 + length) === name) {
+      return { central: at, local: archive.readUInt32LE(at + 42) };
+    }
+  }
+  throw new Error(`No entry ${name}`);
+}
+/** The index's place, and each of its entries: where it lies, its name, its local header's place. */
+function centralOf(archive: Buffer) {
+  const end = archive.length - 22;
+  const offset = archive.readUInt32LE(end + 16);
+  const entries: { at: number; length: number; name: string; local: number }[] = [];
+  for (let at = offset, n = 0; n < archive.readUInt16LE(end + 10); n += 1) {
+    const length = 46 + archive.readUInt16LE(at + 28) + archive.readUInt16LE(at + 30) + archive.readUInt16LE(at + 32);
+    entries.push({ at, length, name: archive.toString('latin1', at + 46, at + 46 + archive.readUInt16LE(at + 28)), local: archive.readUInt32LE(at + 42) });
+    at += length;
+  }
+  return { end, offset, entries };
+}
+/** Bytes put in at `at`, every place from it moved on. */
+function insertedAt(archive: Buffer, at: number, bytes: Buffer): Buffer {
+  const { end, offset, entries } = centralOf(archive);
+  const out = Buffer.concat([archive.subarray(0, at), bytes, archive.subarray(at)]);
+  const moved = (place: number) => (place >= at ? place + bytes.length : place);
+  out.writeUInt32LE(moved(offset), moved(end) + 16);
+  for (const entry of entries) out.writeUInt32LE(moved(entry.local), moved(entry.at) + 42);
+  return out;
+}
+const changed = (archive: Buffer, change: (copy: Buffer) => void) => {
+  const copy = Buffer.from(archive);
+  change(copy);
+  return copy;
+};
+
+describe('a Word document or a workbook opened in a bounded process (docs/29, PR 4b)', () => {
+  const reader = new ProcessOfficeArchiveReader();
+
+  it('reads a Word document’s text, paragraph by paragraph, its entities decoded', async () => {
+    expect(await reader.documentText(docx(['Article 1 &amp; 2', 'Délai&#160;: 120 jours', 'Prix &#x2014; ferme']))).toEqual({ parts: ['Article 1 & 2\nDélai : 120 jours\nPrix — ferme'] });
+  });
+
+  it('cuts its text in parts between paragraphs, a paragraph too long cut itself, and refuses more parts than a draft takes', async () => {
+    const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, parts: 3 });
+    expect(await small.documentText(docx(['abcd', 'efgh', 'ijklmnopqrstu']))).toEqual({ parts: ['abcd\nefgh', 'ijklmnopqr', 'stu'] });
+    expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ failure: 'tooManyPages' });
+  });
+
+  it('checks a workbook before the import’s reader opens it, and never takes one for the other', async () => {
+    expect(await reader.workbookChecked(xlsx())).toBe(true);
+    expect(await reader.workbookChecked(docx(['x']))).toBe(false);
+    expect(await reader.documentText(xlsx())).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(zip({ '[Content_Types].xml': TYPES, 'word/document.xml': body(['x']), 'xl/workbook.xml': '<workbook/>' }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(Buffer.from('not a zip'))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('refuses macros, by their part or by their type, in a Word document or a workbook', async () => {
+    const macroType = TYPES.replace('</Types>', '<Override PartName="/x" ContentType="application/vnd.ms-office.vbaProject"/></Types>');
+    const enabled = TYPES.replace('</Types>', '<Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>');
+    for (const archive of [docx(['x'], { 'word/VBAPROJECT.BIN': 'x' }), docx(['x'], { 'custom/vbaData.xml': '<x/>' }), docx(['x'], { '[Content_Types].xml': enabled })]) {
+      expect(await reader.documentText(archive)).toEqual({ failure: 'unreadableDocx' });
+    }
+    expect(await reader.workbookChecked(xlsx({ 'xl/media/vbaProject.bin': 'x' }))).toBe(false);
+    expect(await reader.workbookChecked(xlsx({ '[Content_Types].xml': macroType }))).toBe(false);
+  });
+
+  it('refuses a DOCTYPE or an entity, and any entity but the five and numeric ones', async () => {
+    const declared = '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY x "y">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>';
+    expect(await reader.documentText(zip({ '[Content_Types].xml': TYPES, 'word/document.xml': declared }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(docx(['x'], { '[Content_Types].xml': `<!DOCTYPE t>${TYPES}` }))).toEqual({ failure: 'unreadableDocx' });
+    for (const text of ['&nbsp;', 'a & b', '&#0;', '&#xD800;', '&#x110000;']) {
+      expect(await reader.documentText(docx([text]))).toEqual({ failure: 'unreadableDocx' });
+    }
+  });
+
+  it('refuses an archive laid out otherwise than its index says: a part it does not list, bytes between, two over one', async () => {
+    const workbook = xlsx({ 'xl/hidden.xml': '<x/>' });
+    const hidden = centralOf(workbook).entries.find((entry) => entry.name === 'xl/hidden.xml')!;
+    const unlisted = Buffer.concat([workbook.subarray(0, hidden.at), workbook.subarray(hidden.at + hidden.length)]);
+    const end = unlisted.length - 22;
+    unlisted.writeUInt16LE(unlisted.readUInt16LE(end + 8) - 1, end + 8);
+    unlisted.writeUInt16LE(unlisted.readUInt16LE(end + 10) - 1, end + 10);
+    unlisted.writeUInt32LE(unlisted.readUInt32LE(end + 12) - hidden.length, end + 12);
+    expect(await reader.workbookChecked(unlisted)).toBe(false);
+    expect(await reader.workbookChecked(insertedAt(workbook, centralOf(workbook).offset, Buffer.alloc(10)))).toBe(false);
+    const [first, second] = centralOf(workbook).entries;
+    expect(await reader.workbookChecked(changed(workbook, (copy) => copy.writeUInt32LE(first!.local, second!.at + 42)))).toBe(false);
+  });
+
+  it.each(Object.entries(hostileWorkbooks()))('checks a workbook with %s as its index lays it out, and only so', async (_case, { bytes, laidOut }) => {
+    expect(await reader.workbookChecked(Buffer.from(bytes))).toBe(laidOut);
+  });
+
+  it('takes a descriptor after a part’s data, signed or not, when it says what the index says', async () => {
+    const whole = docx(['Article 1']);
+    const { central, local } = headersOf(whole, 'word/document.xml');
+    const dataEnd = local + 30 + whole.readUInt16LE(local + 26) + whole.readUInt16LE(local + 28) + whole.readUInt32LE(central + 20);
+    const described = (signed: boolean, crc = whole.readUInt32LE(central + 16)) => {
+      const descriptor = Buffer.alloc(12);
+      descriptor.writeUInt32LE(crc, 0);
+      descriptor.writeUInt32LE(whole.readUInt32LE(central + 20), 4);
+      descriptor.writeUInt32LE(whole.readUInt32LE(central + 24), 8);
+      const flagged = changed(whole, (copy) => {
+        copy.writeUInt16LE(copy.readUInt16LE(local + 6) | 8, local + 6);
+        copy.writeUInt16LE(copy.readUInt16LE(central + 8) | 8, central + 8);
+      });
+      return insertedAt(flagged, dataEnd, signed ? Buffer.concat([Buffer.from([0x50, 0x4b, 0x07, 0x08]), descriptor]) : descriptor);
+    };
+    expect(await reader.documentText(described(true))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(described(false))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(described(true, 1))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('passes over an empty folder, as zip -r writes one, and refuses a folder that holds bytes', async () => {
+    const withFolders = (folder: Uint8Array, level: 0 | 6) =>
+      Buffer.from(zipSync({ 'word/': [folder, { level }], '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': strToU8(body(['Article 1'])) }));
+    expect(await reader.documentText(withFolders(new Uint8Array(0), 0))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(withFolders(strToU8('x'), 0))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('reads a document of tags left open in a linear time: no class runs past a tag', async () => {
+    // Words drawn at random: the part keeps within its ratio.
+    let seed = 7;
+    const letter = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), String.fromCharCode(97 + (seed % 26)));
+    let open = '';
+    for (let n = 0; n < 30_000; n += 1) {
+      const word = Array.from({ length: 6 }, letter).join('');
+      open += n % 2 === 0 ? `<w:t ${word}` : `<w:tab ${word}`;
+    }
+    const hostile = zip({ '[Content_Types].xml': TYPES, 'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>${open}<w:p><w:r><w:t>fin</w:t></w:r></w:p></w:body></w:document>` });
+    const started = Date.now();
+    expect(await reader.documentText(hostile)).toEqual({ parts: ['fin'] });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('cleans the text it gives back: no control character but tab and new line, no mark that turns it around, no NUL', async () => {
+    expect(await reader.documentText(docx(['a&#x202E;b&#1;c&#x2066;d&#x200F;e&#13;f']))).toEqual({ parts: ['abcdef'] });
+    expect(await reader.documentText(docx(['a\tb']))).toEqual({ parts: ['a\tb'] });
+    expect(await reader.documentText(docx([`a${String.fromCodePoint(0)}b`]))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('refuses an index that names a part twice, a part with a backslash, or a folder entry that is not one', async () => {
+    // Twice, its case aside: a part never opened.
+    expect(await reader.documentText(docx(['x'], { 'word/media/a.xml': 'y', 'word/media/A.xml': 'y' }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(docx(['x'], { 'word\\other.xml': 'y' }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(docx(['x'], { 'word/media/': '' }))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('refuses a local header that says another name, method or size than the index, and takes one whose sizes follow the data', async () => {
+    const whole = docx(['Article 1']);
+    const { central, local } = headersOf(whole, 'word/document.xml');
+    expect(await reader.documentText(changed(whole, (copy) => copy.write('W', local + 30, 'latin1')))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(changed(whole, (copy) => copy.writeUInt16LE(0, local + 8)))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(changed(whole, (copy) => copy.writeUInt32LE(copy.readUInt32LE(local + 22) + 1, local + 22)))).toEqual({ failure: 'unreadableDocx' });
+    // Encrypted, said by both headers alike.
+    const encrypted = changed(whole, (copy) => {
+      copy.writeUInt16LE(copy.readUInt16LE(central + 8) | 1, central + 8);
+      copy.writeUInt16LE(copy.readUInt16LE(local + 6) | 1, local + 6);
+    });
+    expect(await reader.documentText(encrypted)).toEqual({ failure: 'unreadableDocx' });
+    // A descriptor said by the local header only.
+    const described = changed(whole, (copy) => {
+      copy.writeUInt16LE(copy.readUInt16LE(local + 6) | 8, local + 6);
+      copy.writeUInt32LE(0, local + 14);
+      copy.writeUInt32LE(0, local + 18);
+      copy.writeUInt32LE(0, local + 22);
+    });
+    expect(await reader.documentText(described)).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('refuses a part that inflates past what its index says, or whose CRC is not its own', async () => {
+    const whole = docx(['Article 1']);
+    const { central, local } = headersOf(whole, 'word/document.xml');
+    const smaller = (copy: Buffer) => {
+      const size = copy.readUInt32LE(central + 24) - 10;
+      copy.writeUInt32LE(size, central + 24);
+      copy.writeUInt32LE(size, local + 22);
+    };
+    expect(await reader.documentText(changed(whole, smaller))).toEqual({ failure: 'unreadableDocx' });
+    const crc = (copy: Buffer) => {
+      copy.writeUInt32LE(copy.readUInt32LE(central + 16) ^ 1, central + 16);
+      copy.writeUInt32LE(copy.readUInt32LE(local + 14) ^ 1, local + 14);
+    };
+    expect(await reader.documentText(changed(whole, crc))).toEqual({ failure: 'unreadableDocx' });
+  });
+
+  it('refuses a part that inflates past its bound or its ratio — the bounds, and nothing else, refuse it', async () => {
+    // Padded between the tags: no text, only bytes to inflate.
+    const spaces = zip({ '[Content_Types].xml': TYPES, 'word/document.xml': body(['x']).replace('<w:body>', `<w:body>${' '.repeat(17 * 1024 * 1024)}`) });
+    expect(spaces.length).toBeLessThan(1024 * 1024);
+    expect(await reader.documentText(spaces)).toEqual({ failure: 'unreadableDocx' });
+    // Its ratio let through, the size bound alone refuses it.
+    expect(await new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, ratio: 100_000 }).documentText(spaces)).toEqual({ failure: 'unreadableDocx' });
+    const loose = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, documentBytes: 64 * 1024 * 1024, ratio: 100_000, memoryMb: 1024, heapMb: 512 });
+    expect(await loose.documentText(spaces)).toEqual({ parts: ['x'] });
+  });
+}, 60_000);

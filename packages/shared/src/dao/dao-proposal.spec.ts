@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_IMPORT_LIMITS } from '../contract/contract-import';
-import { DAO_IMPORT_LIMITS } from '../interfaces/dao-import.interface';
+import { DAO_IMPORT_LIMITS, daoSourceUnit } from '../interfaces/dao-import.interface';
 import type { IDaoProposal } from '../interfaces/dao-import.interface';
 import { DAO_PROPOSAL_WARNINGS as W, daoProposalOf, daoProposalWarnings, daoProposalWithoutAmounts, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
 
 /** A tender of the same shape as a real one, made up: no real data. */
 const FILES: IDaoProposalFile[] = [
-  { id: 'f-pdf', pages: 12 },
-  { id: 'f-xlsx', pages: null },
+  { id: 'f-pdf', kind: 'pdf', pages: 12 },
+  { id: 'f-docx', kind: 'docx', pages: 4 },
+  { id: 'f-docx-unread', kind: 'docx', pages: null },
+  { id: 'f-xlsx', kind: 'xlsx', pages: null },
 ];
 const at = (page: number) => ({ fileId: 'f-pdf', page });
 const LS = String.fromCodePoint(0x2028);
@@ -88,8 +90,22 @@ describe('a tender file’s reading, checked before it is kept (docs/29)', () =>
     expect(refusedPath(changed('items.0.source', at(13)))).toBe('items.0.source.page');
     expect(refusedPath(changed('items.0.source', at(0)))).toBe('items.0.source.page');
     expect(refusedPath(changed('facts.label.source', { fileId: 'f-other', page: 1 }))).toBe('facts.label.source.fileId');
-    expect(refusedPath(changed('sections.0.source', { fileId: 'f-xlsx', page: 1 }))).toBe('sections.0.source.fileId');
     expect(refusedPath(changed('amountExclTax.source', at(2.5)))).toBe('amountExclTax.source.page');
+  });
+
+  it('counts a source by its file’s unit: a PDF’s page, a Word document’s part, the Excel alone', () => {
+    const items = (source: unknown) => {
+      const read = daoProposalOf(changed('items.0.source', source), FILES);
+      return 'proposal' in read ? read.proposal.items[0]!.source : read.refused;
+    };
+    expect(items({ fileId: 'f-docx', page: 4 })).toEqual({ fileId: 'f-docx', page: 4 });
+    expect(items({ fileId: 'f-docx', page: 5 })).toBe('items.0.source.page');
+    expect(items({ fileId: 'f-docx-unread', page: 1 })).toBe('items.0.source.fileId');
+    expect(items({ fileId: 'f-xlsx', page: null })).toEqual({ fileId: 'f-xlsx', page: null });
+    expect(items({ fileId: 'f-xlsx' })).toEqual({ fileId: 'f-xlsx', page: null });
+    expect(items({ fileId: 'f-xlsx', page: 1 })).toBe('items.0.source.page');
+    expect(items({ fileId: 'f-pdf', page: null })).toBe('items.0.source.page');
+    expect([daoSourceUnit('pdf'), daoSourceUnit('docx'), daoSourceUnit('xlsx')]).toEqual(['page', 'part', 'none']);
   });
 
   it('refuses a text past its bound, or one that says nothing once cleaned', () => {

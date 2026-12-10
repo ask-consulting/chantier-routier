@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PDF_TEXT_LIMITS, type PdfText, type PdfTextReader } from '../domain/pdf-text.port';
+import { cleanedTexts } from '../domain/read-text';
 import { runBounded } from './bounded-child';
 
 /**
@@ -79,7 +80,8 @@ export function answerOf(raw: Buffer, limits: { pages: number; pageChars: number
       if ('pages' in answer && Array.isArray(answer.pages) && answer.pages.every((page) => typeof page === 'string')) {
         const pages = answer.pages as string[];
         const within = pages.length <= limits.pages && pages.every((page) => page.length <= limits.pageChars) && pages.reduce((sum, page) => sum + page.length, 0) <= limits.totalChars;
-        return within ? { pages } : { failure: 'unreadablePdf' };
+        const cleaned = within ? cleanedTexts(pages) : null;
+        return cleaned ? { pages: cleaned } : { failure: 'unreadablePdf' };
       }
       if ('failure' in answer && (answer.failure === 'tooManyPages' || answer.failure === 'encryptedPdf' || answer.failure === 'unreadablePdf')) {
         return { failure: answer.failure };

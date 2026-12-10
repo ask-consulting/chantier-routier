@@ -2509,7 +2509,7 @@ model DaoImportFile {
   contentType    String   @map("content_type")
   size           Int
   originalName   String   @map("original_name")
-  /// A PDF's pages, once counted; null for a Word document and the Excel.
+  /// A PDF's pages, or a Word document's parts, once counted (`daoSourceUnit`); null for the Excel.
   pages          Int?
   createdAt      DateTime @default(now()) @map("created_at")
 

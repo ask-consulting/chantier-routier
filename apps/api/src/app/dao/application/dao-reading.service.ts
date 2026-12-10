@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { DAO_IMPORT_FAILURES, daoProposalOf } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, daoProposalOf, type DaoImportFailure } from '@chantia/shared';
 import { TenantContext } from '@shared/tenant';
 import { ContractImportGate, isImportBusy } from '../../contract/application/contract-import.gate';
 import { planWorkbookImport, sheetsWanted } from '../../contract/domain/contract-import';
@@ -10,6 +10,7 @@ import { BLOB_STORE, BlobStore } from '../../files/domain/file.ports';
 import { answerOfSchedule } from '../domain/dao-excel';
 import { DAO_IMPORT_PORT, DAO_IMPORT_QUEUE, DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
 import { DAO_READER, DaoReader, DaoReaderFile, DaoReading } from '../domain/dao-reader.port';
+import { OFFICE_ARCHIVE_READER, OfficeArchiveReader } from '../domain/office-archive.port';
 import { PDF_TEXT_READER, PdfTextReader } from '../domain/pdf-text.port';
 
 /** How often an instance looks for a draft to read. */
@@ -43,6 +44,7 @@ export class DaoReadingService {
     @Inject(DAO_READER) private readonly reader: DaoReader,
     @Inject(SHEET_READER) private readonly sheets: SheetReader,
     @Inject(PDF_TEXT_READER) private readonly pdfText: PdfTextReader,
+    @Inject(OFFICE_ARCHIVE_READER) private readonly archives: OfficeArchiveReader,
     private readonly gate: ContractImportGate,
     private readonly tenant: TenantContext,
   ) {}
@@ -114,27 +116,41 @@ export class DaoReadingService {
     }
     const sheet = files.find(({ file }) => file.kind === 'xlsx');
     if (sheet) {
-      return this.checked(draft, await this.schedule(sheet.bytes, organizationId), organizationId);
+      // Opened by the import's reader only once a bounded process found its parts sound and without macros.
+      if (!(await this.archives.workbookChecked(sheet.bytes, stop))) {
+        return { failure: DAO_IMPORT_FAILURES.unreadableXlsx };
+      }
+      return this.checked(draft, await this.schedule(sheet.bytes, sheet.file.id, organizationId), organizationId);
     }
-    // Each PDF read in a thread of its own, bounded, before the AI is asked: one that fails fails the draft, its reason said.
-    // A Word document is never read as a PDF: its own text comes with its extraction.
+    // Each document's text read in a bounded process of its own before the AI is asked — a PDF by pages, a Word
+    // document by parts, never one as the other: one that fails fails the draft, its reason said.
     for (const one of files) {
-      if (one.file.kind !== 'pdf') {
-        continue;
-      }
       stop.throwIfAborted();
-      const text = await this.pdfText.read(one.bytes, stop);
+      const text = one.file.kind === 'pdf' ? await this.pdfTextOf(one.bytes, stop) : await this.docxTextOf(one.bytes, stop);
       if ('failure' in text) {
-        return { failure: DAO_IMPORT_FAILURES[text.failure] };
+        return text;
       }
-      if (text.pages.length === 0) {
-        return { failure: DAO_IMPORT_FAILURES.unreadablePdf };
-      }
-      one.text = text.pages;
-      one.file.pages = text.pages.length;
-      await this.drafts.countPages(one.file.id, text.pages.length);
+      one.text = text.pieces;
+      one.file.pages = text.pieces.length;
+      await this.drafts.countPages(one.file.id, text.pieces.length);
     }
     return this.checked(draft, await this.reader.read(files, stop), organizationId);
+  }
+
+  private async pdfTextOf(bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
+    const text = await this.pdfText.read(bytes, stop);
+    if ('failure' in text) {
+      return { failure: DAO_IMPORT_FAILURES[text.failure] };
+    }
+    return text.pages.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadablePdf } : { pieces: text.pages };
+  }
+
+  private async docxTextOf(bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
+    const text = await this.archives.documentText(bytes, stop);
+    if ('failure' in text) {
+      return { failure: DAO_IMPORT_FAILURES[text.failure] };
+    }
+    return text.parts.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadableDocx } : { pieces: text.parts };
   }
 
   /** What came back, checked by `daoProposalOf` before it is kept: never as it came. */
@@ -142,8 +158,7 @@ export class DaoReadingService {
     if ('failure' in read) {
       return read;
     }
-    const pdfs = draft.files.filter(({ kind }) => kind === 'pdf');
-    const checked = daoProposalOf(read.answer, pdfs);
+    const checked = daoProposalOf(read.answer, draft.files);
     if ('refused' in checked) {
       // A path such as `items.3.label`: never what it held.
       this.logger.warn(`Draft ${draft.id} of ${organizationId}: answer refused at ${checked.refused}`);
@@ -157,11 +172,11 @@ export class DaoReadingService {
    * process as an import's: all its lines, or `unreadableXlsx` — a line it
    * would refuse is not dropped unsaid (provisional).
    */
-  private async schedule(bytes: Buffer, organizationId: string): Promise<{ answer: unknown } | { failure: typeof DAO_IMPORT_FAILURES.unreadableXlsx }> {
+  private async schedule(bytes: Buffer, fileId: string, organizationId: string): Promise<{ answer: unknown } | { failure: typeof DAO_IMPORT_FAILURES.unreadableXlsx }> {
     try {
       const sheets = await this.gate.alone(organizationId, () => this.sheets.read(bytes, sheetsWanted({})));
       const preview = planWorkbookImport(sheets, {}, new Set(), true);
-      return preview.problems.length > 0 || preview.lines.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadableXlsx } : { answer: answerOfSchedule(preview) };
+      return preview.problems.length > 0 || preview.lines.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadableXlsx } : { answer: answerOfSchedule(preview, fileId) };
     } catch (error) {
       if (error instanceof ContractImportFileException) {
         return { failure: DAO_IMPORT_FAILURES.unreadableXlsx };

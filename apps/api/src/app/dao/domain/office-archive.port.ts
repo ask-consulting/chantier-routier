@@ -1,0 +1,39 @@
+import { DAO_IMPORT_LIMITS } from '@chantia/shared';
+
+/** What a Word document or a workbook from outside may hold before it is opened (docs/29, the tech lead's first condition). */
+export const OFFICE_ARCHIVE_LIMITS = {
+  /** Entries its index may list. */
+  entries: 10_000,
+  /** `word/document.xml`, inflated. */
+  documentBytes: 16 * 1024 * 1024,
+  /** `[Content_Types].xml`, inflated. */
+  typesBytes: 256 * 1024,
+  /** An entry inflated to more than this many times its size is refused. */
+  ratio: 200,
+  /** A part of a Word document: about this many characters, cut between paragraphs. */
+  partChars: 3000,
+  /** Parts at most: as a PDF's pages. */
+  parts: DAO_IMPORT_LIMITS.pdfPages,
+  /** A document's text past this is cut. */
+  totalChars: 2_000_000,
+  maxMs: 60_000,
+  heapMb: 128,
+  memoryMb: 224,
+} as const;
+
+/** A Word document's text, part by part and bounded — or why it was not read. */
+export type DocxText = { parts: string[] } | { failure: 'unreadableDocx' | 'tooManyPages' };
+
+export const OFFICE_ARCHIVE_READER = Symbol('OfficeArchiveReader');
+
+/**
+ * Opens a Word document or a workbook from outside in a bounded process of its
+ * own. Never throws but with `stop`'s reason: an archive that lies, carries
+ * macros, or would not end is a failure.
+ */
+export interface OfficeArchiveReader {
+  /** A .docx's text, in parts. */
+  documentText(bytes: Buffer, stop?: AbortSignal): Promise<DocxText>;
+  /** Whether a .xlsx may be opened by the import's reader: an archive whose parts check, without macros. */
+  workbookChecked(bytes: Buffer, stop?: AbortSignal): Promise<boolean>;
+}
