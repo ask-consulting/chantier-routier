@@ -219,31 +219,36 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await claimOf(ours)).toMatchObject({ organizationId: many.organizationId });
   });
 
-  it('never takes a draft of a company another instance is taking one of, and gives a company its turn back when its draft is released', async () => {
+  it('never takes a draft of a company another instance is taking one of, and makes a company wait a turn when its draft is released', async () => {
     const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const second = await aDraft([{ kind: 'pdf', bytes: pdf }], a);
     const b = await aDraft([{ kind: 'pdf', bytes: pdf }]);
-    // Another instance, mid-statement on company A.
-    let unlock!: () => void;
-    const held = new Promise<void>((resolve) => (unlock = resolve));
-    let locked!: () => void;
-    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    await h.base.daoImport.update({ where: { id: b.id }, data: { queuedAt: new Date(Date.now() + 60_000) } });
+    // Another instance mid-taking: company A's first draft leased, not yet committed.
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    let taking!: () => void;
+    const taken = new Promise<void>((resolve) => (taking = resolve));
     const other = h.base.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${a.organizationId}::text))`;
-      locked();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('dao_imports.claim'))`;
+      await tx.$executeRaw`UPDATE "public"."dao_imports" SET "lease_until" = now() + interval '5 minutes', "lease_id" = gen_random_uuid(), "claimed_at" = now(), "attempts" = 1 WHERE "id" = ${a.id}::uuid`;
+      taking();
       await held;
     }, { timeout: 20_000 });
-    await lockTaken;
-    try {
-      expect((await claimOf([a.id, b.id]))!.id).toBe(b.id);
-    } finally {
-      unlock();
-      await other;
-    }
+    await taken;
+    const claiming = claimOf([second.id, b.id]);
+    // Waits for the other taking, then sees its lease: company B's, though queued last.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    commit();
+    await other;
+    expect((await claiming)!.id).toBe(b.id);
 
-    const taken = (await claimOf([a.id]))!;
-    expect((await row(a.id)).claimedAt).not.toBeNull();
-    expect(await h.as(a.organizationId, () => drafts.release(a.id, taken.lease))).toBe(true);
-    expect(await row(a.id)).toMatchObject({ claimedAt: null, attempts: 0, leaseId: null });
+    await h.base.daoImport.update({ where: { id: a.id }, data: { leaseUntil: null, leaseId: null, status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+    const next = (await claimOf([second.id]))!;
+    const claimedAt = (await row(second.id)).claimedAt;
+    expect(claimedAt).not.toBeNull();
+    expect(await h.as(second.organizationId, () => drafts.release(second.id, next.lease))).toBe(true);
+    expect(await row(second.id)).toMatchObject({ claimedAt, attempts: 0, leaseId: null });
   });
 
   it('puts a draft read again at the end of its company’s line, three times at most', async () => {

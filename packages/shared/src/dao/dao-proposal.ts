@@ -1,4 +1,5 @@
 import { CONTRACT_IMPORT_LIMITS, decimalsOf } from '../contract/contract-import';
+import { contractTotals } from '../contract/contract-totals';
 import { CONTRACT_ITEM_LABEL_MAX, CONTRACT_ITEM_NUMBER_MAX, CONTRACT_ITEM_UNIT_MAX, CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, normalizeItemNumber } from '../contract/contract-rules';
 import { DAO_IMPORT_LIMITS, type DaoProposalFacts, type IDaoProposal, type IDaoProposedItem, type IDaoProposedSection, type IDaoProposedValue, type IDaoSource } from '../interfaces/dao-import.interface';
 import type { IContractTotals } from '../interfaces/contract-import.interface';
@@ -258,4 +259,67 @@ export function daoProposalWithoutAmounts(proposal: IDaoProposal): IDaoProposal 
     sections: proposal.sections.map((section) => only(section, shown.section)),
     items: proposal.items.map((item) => only(item, shown.item)),
   };
+}
+
+/** What screen 2 shows to look at before validating: only `duplicateNumber` blocks it, and the API checks it again. */
+export const DAO_PROPOSAL_WARNINGS = {
+  /** Blocks the validation. `items`: the positions of the lines with one number. */
+  duplicateNumber: 'daoImport.warnings.duplicateNumber',
+  /** `withPrices` only. `field`: `exclTax`, `vat` or `inclTax`; `params: { printed, computed }`, in millimes. */
+  totalMismatch: 'daoImport.warnings.totalMismatch',
+  /** `withPrices` only. The total before tax worked out is not the amount read; `params: { printed, computed }`. */
+  amountMismatch: 'daoImport.warnings.amountMismatch',
+  /** `items`: the lines at quantity 0. */
+  zeroQuantity: 'daoImport.warnings.zeroQuantity',
+  /** `withPrices` only. `items`: the lines without a price. */
+  missingPrice: 'daoImport.warnings.missingPrice',
+  /** Read without saying where: `field` for a fact (`facts.<name>`), or `items` for lines. */
+  noSource: 'daoImport.warnings.noSource',
+} as const;
+export type DaoProposalWarningCode = (typeof DAO_PROPOSAL_WARNINGS)[keyof typeof DAO_PROPOSAL_WARNINGS];
+
+export interface IDaoProposalWarning {
+  code: DaoProposalWarningCode;
+  /** Positions in `items`, from 0, in order. */
+  items?: number[];
+  field?: string;
+  params?: Record<string, number>;
+}
+
+const positions = (items: readonly IDaoProposedItem[], test: (item: IDaoProposedItem) => boolean): number[] =>
+  items.flatMap((item, index) => (test(item) ? [index] : []));
+
+/**
+ * What to look at before validating a proposal, one rule for screen 2 and the
+ * API. Without `withPrices` — `budget:read` on every worksite — nothing that
+ * touches an amount, even when the proposal holds one: a gap told is a gap in
+ * money. Totals are compared exactly, in millimes.
+ */
+export function daoProposalWarnings(proposal: IDaoProposal, { withPrices }: { withPrices: boolean }): IDaoProposalWarning[] {
+  const { items } = proposal;
+  const warnings: IDaoProposalWarning[] = [...duplicateItemNumbers(items).values()].map((indexes) => ({ code: DAO_PROPOSAL_WARNINGS.duplicateNumber, items: indexes }));
+  const some = (code: DaoProposalWarningCode, at: number[]) => (at.length > 0 ? [{ code, items: at }] : []);
+  warnings.push(...some(DAO_PROPOSAL_WARNINGS.zeroQuantity, positions(items, (item) => item.contractQuantity === 0)));
+  if (withPrices) {
+    warnings.push(...some(DAO_PROPOSAL_WARNINGS.missingPrice, positions(items, (item) => item.unitPrice === undefined || item.unitPrice === null)));
+    const computed = contractTotals(items, proposal.facts.vatPermille?.value ?? null);
+    for (const field of ['exclTax', 'vat', 'inclTax'] as const) {
+      const printed = proposal.printedTotals?.[field]?.value;
+      const worked = computed[field];
+      if (printed !== undefined && worked !== null && printed !== worked) {
+        warnings.push({ code: DAO_PROPOSAL_WARNINGS.totalMismatch, field, params: { printed, computed: worked } });
+      }
+    }
+    const amount = proposal.amountExclTax?.value;
+    if (amount !== undefined && computed.exclTax !== null && amount !== computed.exclTax) {
+      warnings.push({ code: DAO_PROPOSAL_WARNINGS.amountMismatch, params: { printed: amount, computed: computed.exclTax } });
+    }
+  }
+  for (const [name, fact] of Object.entries(proposal.facts)) {
+    if (fact && fact.source === null) {
+      warnings.push({ code: DAO_PROPOSAL_WARNINGS.noSource, field: `facts.${name}` });
+    }
+  }
+  warnings.push(...some(DAO_PROPOSAL_WARNINGS.noSource, positions(items, (item) => item.source === null)));
+  return warnings;
 }

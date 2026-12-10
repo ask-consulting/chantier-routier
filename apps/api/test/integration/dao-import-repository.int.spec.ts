@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { UserRole } from '@chantia/shared';
+import { DAO_IMPORT_LIMITS, UserRole } from '@chantia/shared';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { harness } from './harness';
@@ -30,7 +30,8 @@ describe('the drafts of a tender file, in Postgres', () => {
       await drafts.begin({ id, organizationId, createdById: author, createdByName: await drafts.authorName(author) });
       await drafts.addFile(id, file(organizationId, id, 100));
       await drafts.addFile(id, file(organizationId, id, 50));
-      return (await drafts.open(id))!;
+      expect(await drafts.open(id)).toBe(true);
+      return (await drafts.find(id, null))!;
     });
     return { organizationId, id, author, other: accounts[1]!.id, record };
   }
@@ -111,6 +112,27 @@ describe('the drafts of a tender file, in Postgres', () => {
     await expect(write({ kind: 'xlsx' })).rejects.toThrow();
     await expect(write({ contentType: 'text/html' })).rejects.toThrow();
     await expect(write({ size: 22 * 1024 * 1024 })).resolves.toMatchObject({ kind: 'pdf' });
+  });
+
+  it('opens a draft only while it is being sent and within its time, and takes back only one being sent', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+    const begun = async () => {
+      const id = randomUUID();
+      await h.as(organizationId, () => drafts.begin({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' }));
+      return id;
+    };
+    const late = await begun();
+    await h.base.daoImport.update({ where: { id: late }, data: { createdAt: new Date(Date.now() - DAO_IMPORT_LIMITS.uploadMaxMs - 1000) } });
+    expect(await h.as(organizationId, () => drafts.open(late))).toBe(false);
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id: late } })).status).toBe('uploading');
+
+    const opened = await begun();
+    expect(await h.as(organizationId, () => drafts.open(opened))).toBe(true);
+    expect(await h.as(organizationId, () => drafts.open(opened))).toBe(false);
+    await h.as(organizationId, () => drafts.remove(opened));
+    expect((await h.base.daoImport.findUniqueOrThrow({ where: { id: opened } })).status).toBe('reading');
+    await h.as(organizationId, () => drafts.remove(late));
+    expect(await h.base.daoImport.findUnique({ where: { id: late } })).toBeNull();
   });
 
   it('takes a draft’s files with it when it goes', async () => {

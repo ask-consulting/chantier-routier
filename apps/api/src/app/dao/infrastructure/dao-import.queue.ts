@@ -20,7 +20,11 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
 
   async claim(): Promise<{ id: string; organizationId: string; lease: string } | null> {
     // A company's turn: none while one of its drafts is read, and the one taken longest ago first — a line of ten never holds another back.
-    const rows = await this.prisma.$queryRaw<{ id: string; organization_id: string; lease_id: string }[]>`
+    // One taking at a time, all instances: the lock is had once the last taking committed, and the
+    // UPDATE, a statement of its own, then sees that lease — never two drafts of one company read at once.
+    const rows = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('dao_imports.claim'))`;
+      return tx.$queryRaw<{ id: string; organization_id: string; lease_id: string }[]>`
       UPDATE "public"."dao_imports"
       SET "lease_until" = now() + ${LEASE}::interval, "lease_id" = gen_random_uuid(), "claimed_at" = now(), "attempts" = "attempts" + 1
       WHERE "id" = (
@@ -30,12 +34,11 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
             SELECT 1 FROM "public"."dao_imports" o
             WHERE o."organization_id" = d."organization_id" AND o."status" = 'reading' AND o."lease_until" >= now()
           )
-          -- Two instances at once never take two drafts of one company: the other one's company is locked for the statement.
-          AND pg_try_advisory_xact_lock(hashtext(d."organization_id"::text))
         ORDER BY (SELECT max(o."claimed_at") FROM "public"."dao_imports" o WHERE o."organization_id" = d."organization_id") ASC NULLS FIRST, d."queued_at"
         FOR UPDATE OF d SKIP LOCKED LIMIT 1
       )
       RETURNING "id", "organization_id", "lease_id"`;
+    });
     const [row] = rows;
     return row ? { id: row.id, organizationId: row.organization_id, lease: row.lease_id } : null;
   }
