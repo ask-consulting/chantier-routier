@@ -740,6 +740,10 @@
         "labelInvalid": "Ce nom contient des caractères non acceptés.",
         "duplicateKey": "Cette ligne est en double."
       }
+    },
+    "contractEnd": {
+      "legend": "Fin contractuelle : {day}",
+      "endsLate": "Finit après la fin contractuelle"
     }
   },
   "myWorksites": {

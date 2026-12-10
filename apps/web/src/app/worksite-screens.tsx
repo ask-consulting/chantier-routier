@@ -7,7 +7,7 @@ import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, LinearView, MarketDeadline, MarketSheet, TaskQuantities } from '@/features/contract';
+import { ContractItems, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -88,12 +88,17 @@ export function HomeScreen() {
   );
 }
 
-/** The planning, told whether its worksite is completed: then it is only read (docs/22). */
+/**
+ * The planning, told whether its worksite is completed: then it is only read
+ * (docs/22). And the market's last day, drawn on its chart (docs/28).
+ */
 function Planning({ worksiteId }: { worksiteId: string }) {
   const worksite = useWorksite(worksiteId);
+  const contractualEnd = useContractualEnd(worksiteId);
   return (
     <WorksitePlanning
       worksiteId={worksiteId}
+      contractualEnd={contractualEnd}
       completed={worksite.data?.status === WorksiteStatus.COMPLETED}
       onCompleted={() => void worksite.refetch()}
     />

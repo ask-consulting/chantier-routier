@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanNodeLevel, type IWorksiteTask } from '@chantia/shared';
 import ar from '../../../../messages/ar.json';
 import fr from '../../../../messages/fr.json';
+import { formatDate } from '@/shared/lib/format';
 import { PlanningBoard } from './planning-board';
 
 const line = (id: string, start: string, end: string, children: IWorksiteTask[] = [], level = PlanNodeLevel.SUBTASK): IWorksiteTask => ({
@@ -20,10 +21,10 @@ const TASKS = [
   line('Chaussée', '2027-01-04', '2027-01-31', [line('Couche de base', '2027-01-04', '2027-01-31', [line('Enrobés', '2027-01-04', '2027-01-10'), line('Bordures', '2027-01-11', '2027-01-31')], PlanNodeLevel.TASK)], PlanNodeLevel.PHASE),
 ];
 
-function open(locale: 'fr' | 'ar' = 'fr') {
+function open(locale: 'fr' | 'ar' = 'fr', contractualEnd: string | null = null) {
   return render(
     <NextIntlClientProvider locale={locale} messages={locale === 'ar' ? ar : fr}>
-      <PlanningBoard tasks={TASKS} />
+      <PlanningBoard tasks={TASKS} contractualEnd={contractualEnd} />
     </NextIntlClientProvider>,
   );
 }
@@ -135,5 +136,42 @@ describe('the planning board (behind PLANNING_V2_READY)', () => {
     act(() => fireEvent.pointerDown(separator(), { pointerId: 1 }));
     fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 900 });
     expect(treeWidth()).toBe(300);
+  });
+});
+
+describe('the market’s last day on the board (docs/28)', () => {
+  const LATE = 'Finit après la fin contractuelle';
+
+  it('draws it, says it in words, and marks the lines ending after it — by a sign and a hatching, not a colour alone', () => {
+    open('fr', '2027-01-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
+    expect(screen.getByText(`Fin contractuelle : ${formatDate('2027-01-20', 'fr')}`)).toBeTruthy();
+    expect(screen.getByTestId('contract-end')).toBeTruthy();
+    // Bordures, the task and the phase end on the 31st: late; Enrobés ends on the 10th.
+    expect(screen.getAllByText(LATE).filter((node) => node.className === 'sr-only')).toHaveLength(3);
+    const bordures = screen.getByRole('img', { name: `Bordures · ${formatDate('2027-01-11', 'fr')} – ${formatDate('2027-01-31', 'fr')} · ${LATE}` });
+    expect(bordures.getAttribute('data-late')).toBe('true');
+    expect(bordures.style.backgroundImage).toContain('repeating-linear-gradient');
+    const enrobes = screen.getByRole('img', { name: `Enrobés · ${formatDate('2027-01-04', 'fr')} – ${formatDate('2027-01-10', 'fr')}` });
+    expect(enrobes.getAttribute('data-late')).toBeNull();
+  });
+
+  it('a line ending on the last day is in time', () => {
+    open('fr', '2027-01-31');
+    fireEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
+    expect(screen.queryByText(LATE)).toBeNull();
+    expect(document.querySelector('[data-late]')).toBeNull();
+  });
+
+  it('says it in tounsi', () => {
+    open('ar', '2027-01-20');
+    expect(screen.getByText(`آخر نهار في الصفقة: ${formatDate('2027-01-20', 'ar')}`)).toBeTruthy();
+    expect(screen.getAllByText('توفى بعد آخر نهار في الصفقة').length).toBeGreaterThan(0);
+  });
+
+  it('draws nothing of it without a last day', () => {
+    open();
+    expect(screen.queryByTestId('contract-end')).toBeNull();
+    expect(screen.queryByText(/Fin contractuelle/)).toBeNull();
   });
 });
