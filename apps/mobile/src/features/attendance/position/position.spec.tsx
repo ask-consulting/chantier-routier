@@ -123,7 +123,6 @@ describe('the validation with a position', () => {
   it.each([
     ['the field position', [{ field: 'position', code: 'form.errors.invalid', message: 'x' }]],
     ['a field under position', [{ field: 'position.lat', code: 'form.errors.max', message: 'x' }]],
-    ['a position code', [{ field: 'body', code: 'position.stale', message: 'x' }]],
   ])('refused on %s: sent once more without it, and only once', async (_case, errors) => {
     api.onPost(new RegExp(`${URL}$`)).replyOnce(400, { message: 'Bad Request', errors }).onPost(new RegExp(`${URL}$`)).reply(200, DAY);
     expect(await validateAttendanceDay('ws-1', '2026-12-10', POSITION)).toEqual(DAY);
@@ -135,6 +134,8 @@ describe('the validation with a position', () => {
     ['a 400 without fields', 400, undefined],
     ['a 409 on the position', 409, [{ field: 'position', code: 'position.x', message: 'x' }]],
     ['a field only named like it', 400, [{ field: 'positions', code: 'form.errors.invalid', message: 'x' }]],
+    // The field's name only: a code is not the position's refusal.
+    ['a position code on another field', 400, [{ field: 'body', code: 'position.stale', message: 'x' }]],
   ])('%s: the error, never sent again', async (_case, status, errors) => {
     api.onPost(new RegExp(`${URL}$`)).reply(status, { message: 'no', ...(errors ? { errors } : {}) });
     await expect(validateAttendanceDay('ws-1', '2026-12-10', POSITION)).rejects.toBeInstanceOf(ApiError);
@@ -190,6 +191,40 @@ describe('the roll call’s position, read ahead', () => {
     await act(async () => undefined);
     expect(result.current.position).toMatchObject({ lat: 36.8 });
     await unmount();
+  });
+
+  describe('at the confirmation, only a position read less than 2 min ago', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+      ['2 min after it was read: sent', 120_000, true],
+      ['2 min and 1 ms after: none, and read again', 120_001, false],
+    ])('%s', async (_case, after, sent) => {
+      const { result, unmount } = await renderHook(() => useRollCallPosition(true));
+      await waitFor(() => expect(result.current.position).toMatchObject({ lat: 36.8 }));
+      expect(mockLocation.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+      jest.spyOn(Date, 'now').mockReturnValue(NOW + after);
+      let given: unknown;
+      await act(async () => {
+        given = result.current.atConfirmation();
+      });
+      if (sent) {
+        expect(given).toMatchObject({ lat: 36.8, at: '2026-12-10T09:00:00.000Z' });
+        expect(mockLocation.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+      } else {
+        expect(given).toBeNull();
+        await waitFor(() => expect(mockLocation.getCurrentPositionAsync).toHaveBeenCalledTimes(2));
+      }
+      await unmount();
+    });
+
+    it('none read yet: none', async () => {
+      mockLocation.getForegroundPermissionsAsync.mockResolvedValue(given(false));
+      const { result, unmount } = await renderHook(() => useRollCallPosition(true));
+      await act(async () => undefined);
+      expect(result.current.atConfirmation()).toBeNull();
+      await unmount();
+    });
   });
 
   it('one reading at a time', async () => {

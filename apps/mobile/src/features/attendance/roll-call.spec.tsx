@@ -14,6 +14,9 @@ import { attendanceError, dayLabel, readError, reasonError, siteDay } from './mo
 import { AttendanceQueueProvider } from './offline/queue-provider';
 import { RollCallScreen } from './ui/roll-call-screen';
 
+/** Switched off, the position at roll call never touches the location (docs/31). */
+const mockLocation = { getForegroundPermissionsAsync: jest.fn(), requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), Accuracy: { Balanced: 3 } };
+jest.mock('expo-location', () => mockLocation);
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -290,6 +293,9 @@ describe('the roll call, on the API', () => {
     expect(screen.getByText('1 présent sur 2.')).toBeTruthy();
     // The position at roll call switched off (docs/31): the request is as before, no body.
     expect(api.history.post.filter((call) => call.url?.endsWith('/validate')).map((call) => call.data)).toEqual([undefined]);
+    for (const call of [mockLocation.getForegroundPermissionsAsync, mockLocation.requestForegroundPermissionsAsync, mockLocation.getCurrentPositionAsync]) {
+      expect(call).not.toHaveBeenCalled();
+    }
     // Locked for the foreman: no row to tap, no button.
     expect(screen.getByLabelText('Sami Gharbi, absent').props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.queryByText('Tous présents')).toBeNull();

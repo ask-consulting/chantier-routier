@@ -39,7 +39,8 @@ const day = (validatedAt: string | null): IAttendanceDay => ({
   validatedBy: validatedAt ? 'u1' : null,
   entries: [{ workerId: 'w1', workerName: 'Hedi Jaziri', qualification: 'Manœuvre', present: true, hours: 8, taskId: null, tasks: [], corrections: [] }],
 });
-const READ_AT = '2026-12-10T09:00:00.000Z';
+/** Read just now: a position older than 2 min is never sent. */
+let READ_AT: string;
 
 let api: MockAdapter;
 let renewals: MockAdapter;
@@ -57,6 +58,7 @@ beforeEach(async () => {
   api.onGet(`${BASE}/my-worksites`).reply(200, [WS]);
   api.onGet(DAY_URL).reply(200, day(null));
   api.onPost(`${DAY_URL}/validate`).reply(200, day('2026-12-10T09:00:05.000Z'));
+  READ_AT = new Date().toISOString();
   mockLocation.getCurrentPositionAsync.mockResolvedValue({ coords: { latitude: 36.80004, longitude: 10.18006, accuracy: 15 }, timestamp: Date.parse(READ_AT) });
 });
 afterEach(() => {
@@ -109,6 +111,23 @@ describe('the position at roll call, switched on', () => {
     expect(await screen.findByText(/Pointage validé\./)).toBeTruthy();
     expect(sent()).toEqual([{ position: null }]);
     expect(mockLocation.getCurrentPositionAsync).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('never sends a position read more than 2 min before the confirmation', async () => {
+    mockLocation.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    mockLocation.getCurrentPositionAsync.mockResolvedValue({
+      coords: { latitude: 36.80004, longitude: 10.18006, accuracy: 15 },
+      timestamp: Date.now() - 120_001,
+    });
+    const view = await open([Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE]);
+
+    await fireEvent.press(await screen.findByText('Valider le pointage'));
+    await waitFor(() => expect(mockLocation.getCurrentPositionAsync).toHaveBeenCalled());
+    await fireEvent.press(screen.getByText('Confirmer'));
+
+    expect(await screen.findByText(/Pointage validé\./)).toBeTruthy();
+    expect(sent()).toEqual([{ position: null }]);
     await view.unmount();
   });
 

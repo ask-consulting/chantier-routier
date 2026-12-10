@@ -30,10 +30,10 @@ export async function recordAttendance(
   return (await apiClient.put<IAttendanceDay>(`${dayPath(worksiteId, date)}/workers/${encodeURIComponent(workerId)}`, body, { signal })).data;
 }
 
-/** A 400 that is the position's alone: each field refused is `position` or under it, or its code is the position's. */
+/** A 400 that is the position's alone: each field refused is `position` or under it — the field's name only, never a code. */
 export function refusedOnPosition(error: unknown): boolean {
   const fields = error instanceof ApiError && error.status === 400 ? (error.fields ?? []) : [];
-  return fields.length > 0 && fields.every(({ field, code }) => field === 'position' || field.startsWith('position.') || code.startsWith('position.'));
+  return fields.length > 0 && fields.every(({ field }) => field === 'position' || field.startsWith('position.'));
 }
 
 /**
