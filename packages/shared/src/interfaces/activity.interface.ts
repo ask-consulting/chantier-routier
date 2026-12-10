@@ -14,6 +14,9 @@ import { Permission } from '../enums/permission.enums';
  * - **A kind is never removed nor changed.** A new wording, a new key: a new
  *   kind. A client ignores a kind it does not know (`isActivityKind`), so an
  *   older app keeps working when the API adds one.
+ * - **A client ignores a field it does not know** on the event, its `actor`
+ *   or its `task` (`knownActivity` copies only the known ones); **a key added
+ *   to `params` makes a new kind**.
  */
 export const ACTIVITY_KINDS = [
   'timesheet.validated',

@@ -80,6 +80,19 @@ describe('the activity contract', () => {
     expect(ACTIVITY_OUTSIDE_KINDS).not.toContain('quantity.recorded');
   });
 
+  it('no kind an outside party sees carries a quantity or a unit, whatever its name', () => {
+    const found = ACTIVITY_OUTSIDE_KINDS.flatMap((kind) =>
+      Object.entries(ACTIVITY_PARAMS[kind] as Record<string, { shape: unknown }>)
+        .filter(([key, rule]) => /quantit|unit/i.test(key) || rule.shape === 'quantity' || rule.shape === 'unit')
+        .map(([key]) => `${kind}.${key}`),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it.each(['2026-12-07T09:00:00Z', '2026-12-07T09:00:00.123Z', '2026-12-07T10:00:00+01:00'])('an instant with its offset is read: %s', (occurredAt) => {
+    expect(knownActivity({ ...item('task.done'), occurredAt })).not.toBeNull();
+  });
+
   it('an outside party sees the progress, the plan and the statements — never the site’s people, money, machines or stock', () => {
     expect([...ACTIVITY_OUTSIDE_KINDS].sort()).toEqual(
       ['control.checked', 'measurement.refused', 'measurement.signed', 'measurement.submitted', 'plan.edited', 'task.done', 'task.reopened'],
@@ -152,16 +165,31 @@ describe('knownActivity', () => {
   });
 
   it.each([
-    ['a key more', { extra: 1 }],
-    ['an actor with a key more', { actor: { id: 'u1', label: 'Hedi', role: 'admin' } }],
     ['an actor without a label', { actor: { id: 'u1' } }],
+    ['an actor that is a text', { actor: 'Hedi' }],
     ['a task whose id is a number', { task: { id: 7, label: 'Bordures' } }],
     ['a subject’s label that is not text', { subjectLabel: 12 }],
     ['a link that is not text', { subjectId: { id: 's1' } }],
     ['an instant that is not one', { occurredAt: 'hier' }],
+    ['an instant without its offset', { occurredAt: '2026-12-07T09:00:00' }],
+    ['a day for an instant', { occurredAt: '2026-12-07' }],
+    ['an instant Date.parse reads loosely', { occurredAt: 'Mon, 07 Dec 2026 09:00:00 GMT' }],
+    ['an instant that does not exist', { occurredAt: '2026-13-40T09:00:00Z' }],
     ['an id that is not text', { id: 1 }],
   ])('%s: skipped', (_case, more) => {
     expect(knownActivity({ ...item('task.done'), ...more } as never)).toBeNull();
+  });
+
+  it('a field this client does not know, on the event, its actor or its plan line: shown, without it', () => {
+    const one = item('task.done');
+    const received = { ...one, mood: 'happy', actor: { ...one.actor!, phone: '+216 00 000 000' }, task: { ...one.task!, budget: 1 } } as never;
+    const shown = knownActivity(received)!;
+    expect(shown).toEqual(one);
+    expect(shown).not.toBe(received);
+  });
+
+  it('a field this client does not know inside params: skipped — a new key is a new kind', () => {
+    expect(knownActivity({ ...item('task.done'), params: { why: 'x' } } as never)).toBeNull();
   });
 
   it('a field missing: skipped', () => {
@@ -171,7 +199,7 @@ describe('knownActivity', () => {
 
   it('a known kind, as listed, is kept as it came', () => {
     const one = item('quantity.recorded');
-    expect(knownActivity(one)).toBe(one);
+    expect(knownActivity(one)).toEqual(one);
   });
 });
 
