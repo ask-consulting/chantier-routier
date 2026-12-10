@@ -194,7 +194,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
     api.onPost('/dao-imports').reply(...refusal(DAO_IMPORT_ERRORS.fileType));
     renderWithProviders(<DaoImportsScreen />);
     choose([sized('dao.pdf', DOCUMENT_LIMITS.bytes + 1)]);
-    expect(screen.getByText(`Un document de ${Math.round(DOCUMENT_LIMITS.bytes / MB)} Mo au plus, un Excel de ${Math.round(SHEET_LIMITS.bytes / MB)} Mo, ${Math.round(DAO_IMPORT_LIMITS.draftBytes / MB)} Mo en tout : déposez les pièces une à une.`)).toBeTruthy();
+    expect(screen.getByText(`Un document de ${Math.round(DOCUMENT_LIMITS.bytes / MB)} Mo au plus, un Excel de ${Math.round(SHEET_LIMITS.bytes / MB)} Mo, ${Math.round(DAO_IMPORT_LIMITS.draftBytes / MB)} Mo en tout : retirez des pièces ou allégez les fichiers (un PDF compressé, par exemple).`)).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
     expect(api.history.post).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: /^Retirer/ }));
@@ -215,6 +215,12 @@ describe('« Lire un DAO » — the upload and the list', () => {
     fireEvent.click(sendButton());
     expect(await screen.findByText('Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.')).toBeTruthy();
     expect(state.push).not.toHaveBeenCalled();
+
+    // A code of another route is never the upload's: said generically, not with that route's words.
+    api.onPost('/dao-imports').reply(...refusal(DAO_IMPORT_ERRORS.readAgainSpent));
+    fireEvent.click(sendButton());
+    expect(await screen.findByText('L’envoi n’a pas abouti. Réessayez.')).toBeTruthy();
+    expect(screen.queryByText(/déjà été relu/)).toBeNull();
   });
 
   it('lists the drafts, a file’s name as text only — and offers no upload to whoever may not make a worksite', async () => {

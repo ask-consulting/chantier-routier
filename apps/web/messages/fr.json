@@ -2461,7 +2461,7 @@
       "noFile": "Ajoutez au moins un document PDF ou Word du DAO.",
       "fileType": "Seuls des PDF, des Word (.docx) et un Excel (.xlsx) sont acceptés.",
       "tooManyFiles": "{max} documents PDF ou Word et un seul Excel au plus.",
-      "tooLarge": "Un document de {documentMb} Mo au plus, un Excel de {sheetMb} Mo, {totalMb} Mo en tout : déposez les pièces une à une.",
+      "tooLarge": "Un document de {documentMb} Mo au plus, un Excel de {sheetMb} Mo, {totalMb} Mo en tout : retirez des pièces ou allégez les fichiers (un PDF compressé, par exemple).",
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
       "storageFull": "L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.",
       "busy": "Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.",

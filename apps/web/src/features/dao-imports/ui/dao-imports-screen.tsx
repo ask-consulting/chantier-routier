@@ -23,8 +23,12 @@ const STORAGE_FULL = 'form.errors.storageQuotaExceeded';
 /** Another upload of the company under way: 429, whatever its code (docs/29). Said as a key of its own. */
 const BUSY = 'busy';
 
-/** The words of a refusal the screen knows; any other said generically. */
-const REFUSALS = new Set<string>(Object.values(DAO_IMPORT_ERRORS));
+/**
+ * The upload's own refusals, each with its words: listed, not every
+ * `DAO_IMPORT_ERRORS` — a code of another route (validation, « Relire ») is
+ * never the upload's, and would have no words here. Any other said generically.
+ */
+const REFUSALS = new Set<string>([DAO_IMPORT_ERRORS.fileType, DAO_IMPORT_ERRORS.tooManyFiles, DAO_IMPORT_ERRORS.tooLarge, DAO_IMPORT_ERRORS.noFile]);
 const FAILURES = new Set<string>(Object.values(DAO_IMPORT_FAILURES));
 
 const TONE: Record<DaoImportStatus, Tone> = { reading: 'info', ready: 'success', failed: 'danger' };
