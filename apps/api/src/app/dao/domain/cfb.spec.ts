@@ -53,6 +53,13 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     expect(refusal(wordDocument({ more: [{ name: 'ObjectPool', children: [{ name: 'vba', children: [] }] }] }))).toBe('macros');
   });
 
+  it('refuses a packaged object wherever it is kept, and keeps an embedded table', () => {
+    const embedded = (stream: string) => wordDocument({ more: [{ name: 'ObjectPool', children: [{ name: '_1', children: [{ name: stream, data: Buffer.alloc(8) }] }] }] });
+    expect(refusal(embedded('\u0001Ole10Native'))).toBe('unreadable');
+    expect(refusal(embedded('\u0001ole10native'))).toBe('unreadable');
+    expect(refusal(embedded('\u0001CompObj'))).toBe('read');
+  });
+
   it('refuses a document behind a password, encrypted or obfuscated', () => {
     expect(refusal(wordDocument({ flags: 0x0200 | 0x0100 }))).toBe('encrypted');
     expect(refusal(wordDocument({ flags: 0x0200 | 0x8000 }))).toBe('encrypted');

@@ -30,6 +30,17 @@ process.stdin.on('end', () => {
   }
 });
 
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+/** A name as its flags say: UTF-8 with bit 11, as Office writes it; byte by byte otherwise. A name that is no UTF-8 is refused. */
+function nameAt(b, from, length, flags) {
+  if (!(flags & 0x0800)) return b.toString('latin1', from, from + length);
+  try {
+    return UTF8.decode(b.subarray(from, from + length));
+  } catch {
+    no();
+  }
+}
+
 function index(b) {
   if (b.length < 22) no();
   let end = -1;
@@ -52,7 +63,7 @@ function index(b) {
     };
     const nameLength = b.readUInt16LE(at + 28);
     if (at + 46 + nameLength > end) no();
-    e.name = b.toString('latin1', at + 46, at + 46 + nameLength);
+    e.name = nameAt(b, at + 46, nameLength, e.flags);
     if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) no();
     if (e.name.length === 0 || e.name.includes('\\\\') || e.name.includes('\\0')) no();
     all.push(e);
@@ -85,7 +96,7 @@ function laidOut(b, all, offset) {
     const h = cursor;
     if (e.local !== h || h + 30 > offset || b.readUInt32LE(h) !== 0x04034b50) no();
     const flags = b.readUInt16LE(h + 6), nameLength = b.readUInt16LE(h + 26);
-    if (flags !== e.flags || b.readUInt16LE(h + 8) !== e.method || b.toString('latin1', h + 30, h + 30 + nameLength) !== e.name) no();
+    if (flags !== e.flags || b.readUInt16LE(h + 8) !== e.method || nameAt(b, h + 30, nameLength, flags) !== e.name) no();
     const agrees = (local, central) => local === central || (flags & 8 && local === 0);
     if (!agrees(b.readUInt32LE(h + 14), e.crc) || !agrees(b.readUInt32LE(h + 18), e.csize) || !agrees(b.readUInt32LE(h + 22), e.usize)) no();
     e.data = h + 30 + nameLength + b.readUInt16LE(h + 28);
@@ -178,7 +189,7 @@ function splitter() {
       return kept;
     }).filter((one) => one.length > 0);
   };
-  return { keep, close, done };
+  return { keep, close, done, full: () => total >= L.totalChars };
 }
 
 function text(xml) {
@@ -231,7 +242,7 @@ function docText(b) {
   const n = (lcb - 4) / 12;
   if (n > L.pieces) no();
 
-  const { keep, close, done } = splitter();
+  const { keep, close, done, full } = splitter();
   // Each open field, in its code or its result: the text is what no field's code holds.
   const fields = [];
   let codes = 0;
@@ -241,7 +252,16 @@ function docText(b) {
     run = '';
   };
   let cp = 0;
-  for (let i = 0; i < n && cp < ccpText; i += 1) {
+  // The pieces' bytes, all of them, no more than the stream holds: no two pieces read the same bytes over and over.
+  let spent = 0;
+  let cut = false;
+  pieces: for (let i = 0; i < n && cp < ccpText; i += 1) {
+    // The text bound reached: the rest is not read.
+    flush();
+    if (full()) {
+      cut = true;
+      break;
+    }
     const end = plc.readUInt32LE(4 * (i + 1));
     if (plc.readUInt32LE(4 * i) !== cp || end <= cp) no();
     const count = Math.min(end, ccpText) - cp;
@@ -252,6 +272,8 @@ function docText(b) {
     const length = compressed ? count : 2 * count;
     // In range, not clamped: a piece past its stream is refused, never read short.
     if (!Number.isInteger(from) || from + length > word.length) no();
+    spent += length;
+    if (spent > word.length) no();
     const bytes = word.subarray(from, from + length);
     for (let k = 0; k < count; k += 1) {
       let code = compressed ? bytes[k] : bytes.readUInt16LE(2 * k);
@@ -274,10 +296,18 @@ function docText(b) {
         close();
       } else {
         run += code === 0x07 ? '\\t' : code === 0x0b ? ' ' : String.fromCharCode(code);
+        // A paragraph that never ends is kept a part at a time, and read no further than the text bound.
+        if (run.length >= L.partChars) {
+          flush();
+          if (full()) {
+            cut = true;
+            break pieces;
+          }
+        }
       }
     }
   }
-  if (cp < ccpText) no();
+  if (!cut && cp < ccpText) no();
   flush();
   return done();
 }

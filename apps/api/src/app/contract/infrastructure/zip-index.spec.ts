@@ -43,6 +43,14 @@ describe('a zip read by its central index alone', () => {
     expect(refused(withPart({ localMethod: 8 }))).toBe(true);
   });
 
+  it('reads a name in UTF-8 when its bit 11 says so, byte by byte otherwise, and refuses one that is no UTF-8', () => {
+    expect([...zipIndex(withPart({ name: 'docProps/é.xml', flags: 0x0800 })).keys()]).toContain('docProps/é.xml');
+    expect([...zipIndex(withPart({ name: 'docProps/é.xml' })).keys()]).toContain('docProps/é.xml');
+    expect(refused(withPart({ name: 'x', nameBytes: Buffer.from([0x64, 0xc3, 0x28]), flags: 0x0800 }))).toBe(true);
+    // The same name twice, in two cases: one name.
+    expect(refused(craftedZip([...workbookEntries(), { name: 'docProps/É.xml', data: Buffer.from('<x/>'), flags: 0x0800 }, { name: 'docProps/é.xml', data: Buffer.from('<x/>'), flags: 0x0800 }]))).toBe(true);
+  });
+
   it('reads a part to the length and the CRC its index says, by a method it knows', async () => {
     expect(await problem(craftedZip(workbookEntries()))).toBeNull();
     const sheet = (part: Partial<CraftedEntry>) => craftedZip(workbookEntries().map((entry) => (entry.name === 'xl/worksheets/sheet1.xml' ? { ...entry, ...part } : entry)));
