@@ -760,6 +760,8 @@ export const fr = {
   attendance: {
     title: 'Pointage du jour',
     notReadable: 'Vous n’avez pas le droit de lire le pointage de ce chantier. Demandez-le au bureau.',
+    loadingRights: 'Lecture de vos droits…',
+    rightsFailed: 'Vos droits n’ont pas pu être lus.',
     dropped: {
       one: '{count} pointage de plus de 7 jours n’a pas pu être envoyé : il a été retiré du téléphone. Vérifiez cette journée avec le bureau.',
       other: '{count} pointages de plus de 7 jours n’ont pas pu être envoyés : ils ont été retirés du téléphone. Vérifiez ces journées avec le bureau.',

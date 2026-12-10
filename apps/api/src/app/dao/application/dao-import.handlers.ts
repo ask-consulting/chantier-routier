@@ -7,6 +7,8 @@ import {
   CONTRACT_IMPORT_LIMITS,
   daoProposalWithoutAmounts,
   DAO_IMPORT_LIMITS,
+  DaoImportFileKind,
+  DOCX_CONTENT_TYPE,
   grantAllowsCompanyWide,
   IAccessGrant,
   IDaoImport,
@@ -22,7 +24,8 @@ import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain
 import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
-import { isWorkbookArchive } from '../domain/xlsx-archive';
+import { officeArchiveKind } from '../domain/xlsx-archive';
+import { daoStorageKey } from '../domain/dao-storage-key';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
 
 export interface DaoCaller {
@@ -76,16 +79,22 @@ function shownName(name: string): string {
 }
 
 /** A PDF by its first bytes; an .xlsx by its name and its zip's index, which lists a workbook's parts. Nothing else. */
-function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string; maxBytes: number } {
-  const type = sniffFileType(file.bytes, file.name);
-  if (type === 'application/pdf') {
-    return { kind: 'pdf', contentType: type, maxBytes: DAO_IMPORT_LIMITS.pdfBytes };
+/** By its content, never its name: an archive is what its index lists — a binary `.doc` is nothing a draft takes. */
+function kindOf(file: ArrivingFile): { kind: DaoImportFileKind; contentType: string; maxBytes: number } {
+  if (sniffFileType(file.bytes) === 'application/pdf') {
+    return { kind: 'pdf', contentType: 'application/pdf', maxBytes: DAO_IMPORT_LIMITS.documentBytes };
   }
-  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && isWorkbookArchive(file.bytes)) {
-    return { kind: 'xlsx', contentType: type, maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
+  const archive = officeArchiveKind(file.bytes);
+  if (archive === 'docx') {
+    return { kind: 'docx', contentType: DOCX_CONTENT_TYPE, maxBytes: DAO_IMPORT_LIMITS.documentBytes };
+  }
+  if (archive === 'xlsx') {
+    return { kind: 'xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
   }
   throw new DaoImportFileException('fileType');
 }
+
+const isDocument = (kind: DaoImportFileKind): boolean => kind !== 'xlsx';
 
 function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary {
   return {
@@ -145,20 +154,22 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
 
   /**
    * `watch.cut`: the upload was cut, its place given back — nothing more is
-   * kept, and a draft made meanwhile goes. The store's and the database's
+   * kept, and a draft not yet opened goes. The store's and the database's
    * time is the server's: `serverSide`, never counted against the sender.
    */
   private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, { cut, serverSide }: UploadWatch): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
-    let made = false;
+    const used = await serverSide(async () => (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes()));
+    const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
+    // Its row first, `uploading`, and each file's before its bytes: no object is ever put without a row naming it.
+    await serverSide(() => this.drafts.begin({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }));
     try {
-      const used = await serverSide(async () => (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes()));
       let total = 0;
       for await (const file of files) {
         const { kind, contentType, maxBytes } = kindOf(file);
-        const count = kept.filter((other) => other.kind === kind).length + 1;
-        if (count > (kind === 'pdf' ? DAO_IMPORT_LIMITS.pdfFiles : DAO_IMPORT_LIMITS.xlsxFiles)) {
+        const count = kept.filter((other) => isDocument(other.kind) === isDocument(kind)).length + 1;
+        if (count > (isDocument(kind) ? DAO_IMPORT_LIMITS.documentFiles : DAO_IMPORT_LIMITS.xlsxFiles)) {
           throw new DaoImportFileException('tooManyFiles');
         }
         total += file.bytes.length;
@@ -170,37 +181,37 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         }
         cut.throwIfAborted();
         const fileId = randomUUID();
-        const storageKey = `${caller.organizationId}/${id}/${fileId}`;
-        // Listed before it is put: a put cut halfway is taken back too.
-        kept.push({ id: fileId, storageKey, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null });
-        await serverSide(() => this.blobs.put(storageKey, file.bytes, contentType));
+        const record = { id: fileId, storageKey: daoStorageKey(caller.organizationId, id, fileId, kind), kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null };
+        await serverSide(() => this.drafts.addFile(id, record));
+        kept.push(record);
+        await serverSide(() => this.blobs.put(record.storageKey, file.bytes, contentType));
       }
-      // A PDF at least: the market sheet is read there. The .xlsx comes with one, never alone.
-      if (!kept.some(({ kind }) => kind === 'pdf')) {
+      // A document at least, PDF or Word: the market sheet is read there. The .xlsx comes with one, never alone.
+      if (!kept.some(({ kind }) => isDocument(kind))) {
         throw new DaoImportFileException('noFile');
       }
-      const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
       cut.throwIfAborted();
-      const record = await serverSide(() => this.drafts.create({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }, kept));
-      made = true;
-      // Cut while it was being written: its place was given back, so it goes.
-      cut.throwIfAborted();
-      return toDraft(record, caller.grant);
-    } catch (error) {
-      if (made) {
-        try {
-          await this.drafts.remove(id);
-        } catch {
-          // Its row stays, and with it what it points to: a draft never stands without its files. The id alone.
-          this.logger.warn(`Draft ${id}: not taken back after the upload failed`);
-          throw error;
-        }
+      const opened = await serverSide(() => this.drafts.open(id));
+      if (!opened) {
+        throw new Error('The draft sent is no longer there');
       }
-      // No row, no bytes: an object nothing points to is a leak nobody would find.
-      await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).catch(() => undefined)));
+      // Opened, it is whole and in line: from here on, a cut takes nothing back.
+      return toDraft(opened, caller.grant);
+    } catch (error) {
+      await this.takeBack(id, kept);
       throw error;
     }
   }
+
+  /** Its bytes, then its row — left `uploading` should one not go: the daily purge tries again. */
+  private async takeBack(id: string, kept: readonly DaoImportFileRecord[]): Promise<void> {
+    const gone = await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).then(() => true, () => false)));
+    if (!gone.every(Boolean) || !(await this.drafts.remove(id).then(() => true, () => false))) {
+      // Still `uploading`, seen by no one: the daily purge takes it. The id alone.
+      this.logger.warn(`Draft ${id}: left to the purge after the upload failed`);
+    }
+  }
+
 }
 
 /** Who may send a tender file may have one read again: a reading will cost, once there is AI. */

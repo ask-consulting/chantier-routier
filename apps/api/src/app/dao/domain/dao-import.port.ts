@@ -1,10 +1,10 @@
-import type { DaoImportFailure, DaoImportStatus, IDaoProposal } from '@chantia/shared';
+import type { DaoImportFailure, DaoImportFileKind, DaoImportStatus, IDaoProposal } from '@chantia/shared';
 
 /** A file of a draft, as kept: its bytes under `storageKey`. */
 export interface DaoImportFileRecord {
   id: string;
   storageKey: string;
-  kind: 'pdf' | 'xlsx';
+  kind: DaoImportFileKind;
   contentType: string;
   size: number;
   originalName: string;
@@ -37,7 +37,12 @@ export interface DaoImportPort {
   authorName(userId: string): Promise<string>;
   /** The bytes of the company's drafts not validated: they count in its space. */
   draftBytes(): Promise<number>;
-  create(draft: { id: string; organizationId: string; createdById: string; createdByName: string }, files: DaoImportFileRecord[]): Promise<DaoImportRecord>;
+  /** A draft being sent: `uploading`, never listed nor read, until `open`. */
+  begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void>;
+  /** A file's row, written before its bytes are put. */
+  addFile(draftId: string, file: DaoImportFileRecord): Promise<void>;
+  /** Every file sent: `uploading` to `reading`, in line. Null when it is no longer `uploading`. */
+  open(id: string): Promise<DaoImportRecord | null>;
   /**
    * Newest first, without their proposal — it may hold thousands of lines.
    * `createdById`: that account's only; null for every draft of the company.
@@ -80,4 +85,11 @@ export interface DaoImportQueue {
   claim(): Promise<{ id: string; organizationId: string; lease: string } | null>;
   /** Drafts whose every attempt ended with no answer — a server gone mid-reading: `failed`. The number. */
   expire(): Promise<number>;
+  /**
+   * Drafts left `uploading` past the longest a sending may last — a request
+   * cut, a server gone, a delete that failed — with their files' keys.
+   */
+  abandoned(): Promise<{ id: string; storageKeys: string[] }[]>;
+  /** One of those, once every byte of it went: its row, still `uploading`. */
+  drop(id: string): Promise<void>;
 }

@@ -13,8 +13,8 @@ export interface BlobStore {
    */
   signedUrl(key: string, ttlSeconds: number, contentType: string): Promise<string>;
   delete(key: string): Promise<void>;
-  /** The bytes, for maintenance run by hand (`images:normalize`); null when there is no such object. */
-  get(key: string): Promise<Buffer | null>;
+  /** The bytes, for maintenance run by hand (`images:normalize`) or a reading; null when there is no such object. `signal`: give up. */
+  get(key: string, signal?: AbortSignal): Promise<Buffer | null>;
   /**
    * Only for a store whose URLs point back to this API (the local folder): the
    * bytes behind a signed URL, or null when it is forged or expired.

@@ -3,6 +3,9 @@ import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS } from '@chantia/shared';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import type { DaoImportQueue } from '../domain/dao-import.port';
 
+/** Past the longest a sending may last, with room: a draft still `uploading` was left. Never one that may still be sent. */
+export const ABANDONED_AFTER_MS = DAO_IMPORT_LIMITS.uploadMaxMs + 45 * 60_000;
+
 /** How long a reading holds its draft: past it, the server is taken as gone, and another takes it again. */
 const LEASE = '10 minutes';
 
@@ -27,6 +30,8 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
             SELECT 1 FROM "public"."dao_imports" o
             WHERE o."organization_id" = d."organization_id" AND o."status" = 'reading' AND o."lease_until" >= now()
           )
+          -- Two instances at once never take two drafts of one company: the other one's company is locked for the statement.
+          AND pg_try_advisory_xact_lock(hashtext(d."organization_id"::text))
         ORDER BY (SELECT max(o."claimed_at") FROM "public"."dao_imports" o WHERE o."organization_id" = d."organization_id") ASC NULLS FIRST, d."queued_at"
         FOR UPDATE OF d SKIP LOCKED LIMIT 1
       )
@@ -39,5 +44,18 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
     return this.prisma.$executeRaw`
       UPDATE "public"."dao_imports" SET "status" = 'failed', "failure" = ${DAO_IMPORT_FAILURES.providerError}, "lease_until" = NULL
       WHERE "status" = 'reading' AND "attempts" >= ${DAO_IMPORT_LIMITS.attempts} AND "lease_until" < now()`;
+  }
+
+  async abandoned(): Promise<{ id: string; storageKeys: string[] }[]> {
+    const rows = await this.prisma.daoImport.findMany({
+      where: { status: 'uploading', createdAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },
+      select: { id: true, files: { select: { storageKey: true } } },
+      take: 500,
+    });
+    return rows.map(({ id, files }) => ({ id, storageKeys: files.map(({ storageKey }) => storageKey) }));
+  }
+
+  async drop(id: string): Promise<void> {
+    await this.prisma.daoImport.deleteMany({ where: { id, status: 'uploading' } });
   }
 }

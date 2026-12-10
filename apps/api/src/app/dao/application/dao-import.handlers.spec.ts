@@ -5,7 +5,7 @@ import type { BlobStore, FileStore } from '../../files/domain/file.ports';
 import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
 import { ContractImportGate, IMPORT_RATE } from '../../contract/application/contract-import.gate';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
+import type { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { randomBytes } from 'node:crypto';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from './dao-upload.gate';
@@ -25,15 +25,21 @@ const pdf = (size = 16) => {
 const workbook = (sheet: Uint8Array = strToU8('<worksheet/>')) =>
   Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>'), 'xl/worksheets/sheet1.xml': sheet }));
 const xlsx = () => workbook();
+/** A Word document, as far as the upload looks: its parts. */
+const docx = () => Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8('<w:document/>') }));
+/** An old binary Word file: its compound-file signature. */
+const doc = () => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(56)]);
 
 async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; removeFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
+  /** Drafts `uploading`: a row before any byte. */
+  const sending = new Map<string, { id: string; organizationId: string; createdById: string; createdByName: string; files: DaoImportFileRecord[] }>();
   const store: BlobStore = {
     available: true,
     put: async (key, bytes) => {
@@ -41,6 +47,9 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       blobs.set(key, bytes.length);
     },
     delete: async (key) => {
+      if (options.deleteFails) {
+        throw new Error('store unavailable');
+      }
       deleted.push(key);
       blobs.delete(key);
     },
@@ -50,11 +59,15 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
   const drafts: DaoImportPort = {
     authorName: async () => 'Amel Test',
     draftBytes: async () => 0,
-    create: async (draft, files) => {
+    begin: async (draft) => void sending.set(draft.id, { ...draft, files: [] }),
+    addFile: async (id, file) => void sending.get(id)!.files.push(file),
+    open: async (id) => {
       if (options.createFails) {
         throw new Error('database unavailable');
       }
       await options.createWaits;
+      const { files, ...draft } = sending.get(id)!;
+      sending.delete(id);
       const record: DaoImportRecord = {
         ...draft,
         status: 'reading',
@@ -77,7 +90,11 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       if (options.removeFails) {
         throw new Error('database unavailable');
       }
-      created.splice(created.findIndex((record) => record.id === id), 1);
+      sending.delete(id);
+      const at = created.findIndex((record) => record.id === id);
+      if (at >= 0) {
+        created.splice(at, 1);
+      }
     },
     finish: async () => true,
     release: async () => true,
@@ -95,11 +112,11 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
   const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
   const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
-  return { handler, blobs, deleted, created, drafts };
+  return { handler, blobs, deleted, created, sending, drafts };
 }
 
 describe('sending a tender file (docs/29)', () => {
-  it('keeps each file under organization / draft / file, its name cleaned, and the draft reading', async () => {
+  it('keeps each file under org / organization / dao / draft / file and its type, its name cleaned, and the draft reading', async () => {
     const { handler, blobs } = setUp();
     const draft = await handler.execute(
       new UploadDaoImportCommand(ADMIN, arriving([{ name: `C:\\dossier\\dao${String.fromCodePoint(0x202e)}fdp.pdf`, bytes: pdf() }, { name: 'bordereau.xlsx', bytes: xlsx() }])),
@@ -109,7 +126,16 @@ describe('sending a tender file (docs/29)', () => {
       { kind: 'pdf', originalName: 'daofdp.pdf', pages: null },
       { kind: 'xlsx', originalName: 'bordereau.xlsx', pages: null },
     ]);
-    expect([...blobs.keys()]).toEqual(draft.files.map((file) => `${ORG}/${draft.id}/${file.id}`));
+    expect([...blobs.keys()]).toEqual(draft.files.map((file) => `org/${ORG}/dao/${draft.id}/${file.id}.${file.kind}`));
+  });
+
+  it('takes a Word document by its content, alone or with others', async () => {
+    const { handler, blobs } = setUp();
+    const alone = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'cps.docx', bytes: docx() }])));
+    expect(alone.files.map(({ kind }) => kind)).toEqual(['docx']);
+    const mixed = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'avis.pdf', bytes: pdf() }, { name: 'reglement', bytes: docx() }, { name: 'bpu.xlsx', bytes: xlsx() }])));
+    expect(mixed.files.map(({ kind }) => kind)).toEqual(['pdf', 'docx', 'xlsx']);
+    expect(blobs.size).toBe(4);
   });
 
   it('needs contract:manage and worksite:manage on every worksite, before anything is kept', async () => {
@@ -127,6 +153,14 @@ describe('sending a tender file (docs/29)', () => {
     ['no file at all', [], 'noFile'],
     ['another archive named .xlsx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
     ['a spreadsheet without a PDF', [{ name: 'bordereau.xlsx', bytes: xlsx() }], 'noFile'],
+    ['an old binary Word file', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: doc() }], 'fileType'],
+    ['another archive named .docx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.docx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
+    [
+      'an archive both workbook and document',
+      [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.docx', bytes: Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>'), 'word/document.xml': strToU8('<w:document/>') })) }],
+      'fileType',
+    ],
+    ['a sixth document, PDF and Word together', [...Array.from({ length: 3 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), ...Array.from({ length: 3 }, (_, index) => ({ name: `${index}.docx`, bytes: docx() }))], 'tooManyFiles'],
   ])('refuses %s, and takes back every byte kept before', async (_case, files, problem) => {
     const { handler, blobs, deleted, created } = setUp();
     const refusal = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving(files as ArrivingFile[]))).catch((error: unknown) => error);
@@ -387,19 +421,7 @@ describe('an upload past its time', () => {
     }
   });
 
-  it('takes back a draft written after the cut: neither its row nor its bytes stay', async () => {
-    let finish!: () => void;
-    const createWaits = new Promise<void>((resolve) => (finish = resolve));
-    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 1_000, minBytes: 1, maxMs: 60 }), createWaits });
-    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow();
-    finish();
-    await vi.waitFor(() => expect(blobs.size).toBe(0));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(created).toEqual([]);
-    expect(blobs.size).toBe(0);
-  });
-
-  it('keeps a draft whole when it cannot be taken back: its files stay with its row', async () => {
+  it('keeps a draft opened as the cut came: whole, its files with it, in line', async () => {
     let finish!: () => void;
     const createWaits = new Promise<void>((resolve) => (finish = resolve));
     const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 1_000, minBytes: 1, maxMs: 60 }), createWaits, removeFails: true });
@@ -407,7 +429,16 @@ describe('an upload past its time', () => {
     finish();
     await vi.waitFor(() => expect(created).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(created[0]!.status).toBe('reading');
     expect(created[0]!.files.map(({ storageKey }) => blobs.has(storageKey))).toEqual([true]);
+  });
+
+  it('leaves to the purge a draft not opened whose row would not go: its bytes gone, its row still unseen', async () => {
+    const { handler, blobs, created, sending } = setUp({ removeFails: true });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.xlsx', bytes: xlsx() }])))).rejects.toThrow();
+    expect(blobs.size).toBe(0);
+    expect(created).toEqual([]);
+    expect(sending.size).toBe(1);
   });
 });
 
@@ -437,5 +468,25 @@ describe('« Relire » a failed draft', () => {
     const { drafts } = setUp();
     const oneSite = { ...ADMIN, grant: ONE_SITE };
     await expect(new ReadDaoImportAgainHandler(drafts, new ContractImportGate()).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
+  });
+});
+
+describe('a draft written down before its bytes', () => {
+  it('takes a refused sending back whole — its bytes, then its row', async () => {
+    const { handler, blobs, sending, created } = setUp();
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }, { name: 'b.html', bytes: Buffer.from('<html>') }])))).rejects.toBeInstanceOf(
+      DaoImportFileException,
+    );
+    expect([blobs.size, sending.size, created.length]).toEqual([0, 0, 0]);
+  });
+
+  it('leaves the row `uploading` when a byte would not go: the daily purge tries again', async () => {
+    const { handler, blobs, sending, created } = setUp({ deleteFails: true });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }, { name: 'b.html', bytes: Buffer.from('<html>') }])))).rejects.toBeInstanceOf(
+      DaoImportFileException,
+    );
+    expect(blobs.size).toBe(1);
+    expect([...sending.values()].map(({ files }) => files.map(({ storageKey }) => storageKey))).toEqual([[...blobs.keys()]]);
+    expect(created).toEqual([]);
   });
 });

@@ -6,12 +6,14 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  * upload, read in the background, then corrected and validated by a person —
  * nothing is written to a worksite before.
  *
- * - `POST /dao-imports` (multipart: 1 to `pdfFiles` PDFs, at most `xlsxFiles`
- *   `.xlsx`; `contract:manage` and `worksite:manage` on every worksite): 201,
- *   the draft `reading`. Refused at once, 400 with `DAO_IMPORT_ERRORS` — a
- *   file of another type (by its content, never its name), too many files, a
- *   file or the whole over its bytes, no PDF (`noFile`: a .xlsx never comes
- *   alone, the market sheet is read in the PDF). A text field sent along is
+ * - `POST /dao-imports` (multipart: 1 to `documentFiles` documents, PDF or
+ *   Word `.docx`, at most `xlsxFiles` `.xlsx`; `contract:manage` and
+ *   `worksite:manage` on every worksite): 201, the draft `reading`. Refused
+ *   at once, 400 with `DAO_IMPORT_ERRORS` — a file of another type (by its
+ *   content, never its name: an old binary `.doc`, a zip named `.docx`, an
+ *   archive both workbook and document), too many files, a file or the whole
+ *   over its bytes, no document (`noFile`: a .xlsx never comes alone, the
+ *   market sheet is read in a document). A text field sent along is
  *   `fileType`: not a file the draft takes.
  * - `GET /dao-imports`: the drafts the caller may see — their own, and every
  *   draft with `contract:manage` on every worksite. Without it, never a 403:
@@ -30,11 +32,24 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
 export const DAO_IMPORT_STATUSES = ['reading', 'ready', 'failed'] as const;
 export type DaoImportStatus = (typeof DAO_IMPORT_STATUSES)[number];
 
+/** A file a draft takes: documents — PDF, Word — and one schedule of prices. */
+export type DaoImportFileKind = 'pdf' | 'docx' | 'xlsx';
+
+/** A Word document's type: an archive holding `word/document.xml`. */
+export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+const DOCUMENT_BYTES = 22 * 1024 * 1024;
+
 export const DAO_IMPORT_LIMITS = {
+  /** Documents, PDF and Word together. */
+  documentFiles: 5,
+  /** @deprecated `documentFiles`: until the screen reads it. */
   pdfFiles: 5,
   xlsxFiles: 1,
-  /** A PDF, as sent: once in base64, it fits the provider's 32 MB a request. */
-  pdfBytes: 22 * 1024 * 1024,
+  /** A document, PDF or Word, as sent: once in base64, it fits the provider's 32 MB a request. */
+  documentBytes: DOCUMENT_BYTES,
+  /** @deprecated `documentBytes`: until the screen reads it. */
+  pdfBytes: DOCUMENT_BYTES,
   /** A PDF's pages: the provider's bound. Counted before anything is read. */
   pdfPages: 600,
   /** Every file of a draft together. */
@@ -74,6 +89,8 @@ export const DAO_IMPORT_ERRORS = {
 export const DAO_IMPORT_FAILURES = {
   tooManyPages: 'daoImport.failures.tooManyPages',
   unreadablePdf: 'daoImport.failures.unreadablePdf',
+  /** A Word document whose text cannot be read (with the extraction, PR 4). */
+  unreadableDocx: 'daoImport.failures.unreadableDocx',
   encryptedPdf: 'daoImport.failures.encryptedPdf',
   unreadableXlsx: 'daoImport.failures.unreadableXlsx',
   costCap: 'daoImport.failures.costCap',
@@ -85,7 +102,7 @@ export type DaoImportFailure = (typeof DAO_IMPORT_FAILURES)[keyof typeof DAO_IMP
 
 export interface IDaoImportFile {
   id: string;
-  kind: 'pdf' | 'xlsx';
+  kind: DaoImportFileKind;
   /** Cleaned (`cleanImportedText`) and bounded by `originalName`. */
   originalName: string;
   size: number;

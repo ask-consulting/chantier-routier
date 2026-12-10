@@ -52,6 +52,7 @@ export * from './dao/dao-proposal';
 export * from './interfaces/measurement.interface';
 export * from './interfaces/equipment.interface';
 export * from './interfaces/equipment-assignment.interface';
+export * from './interfaces/equipment-log.interface';
 export * from './interfaces/organization.interface';
 export * from './interfaces/user.interface';
 export * from './interfaces/worker.interface';
@@ -122,6 +123,7 @@ export * from './measurement/measurement-rules';
 // Equipment: what a machine costs per day (the catalog itself lives in the database)
 export * from './equipment/equipment-costs';
 export * from './equipment/assignment-rules';
+export * from './equipment/equipment-log-rules';
 export * from './http/api-error';
 export * from './i18n/messages';
 export * from './text/says-something';

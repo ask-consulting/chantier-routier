@@ -106,6 +106,21 @@ describe('a worksite’s cost dashboard', () => {
     expect(items[1]).toMatch(/^Surconsommation/);
   });
 
+  it('hands the forecast end to what the market makes of it, under the progress line', async () => {
+    const seen: (string | null)[] = [];
+    renderWithProviders(
+      <WorksiteCostDashboard
+        worksiteId="w-1"
+        latePenalty={(forecastEnd) => {
+          seen.push(forecastEnd);
+          return <p>les pénalités</p>;
+        }}
+      />,
+    );
+    expect(await screen.findByText('les pénalités')).toBeTruthy();
+    expect(seen.at(-1)).toBe('2027-05-15');
+  });
+
   it('shows only the blocks the response has: no plan, no progress line, no plan alert', async () => {
     api.onGet(FIGURES_URL).reply(200, { worksiteId: 'w-1', asOf: '2026-12-06', gaps: { unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 } });
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);

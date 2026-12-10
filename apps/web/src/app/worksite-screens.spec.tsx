@@ -26,6 +26,7 @@ vi.mock('@/features/contract', () => ({
   MarketSheet: () => null,
   MarketDeadline: () => null,
   useContractualEnd: () => null,
+  ExpectedLatePenalty: () => null,
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
 }));
