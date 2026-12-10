@@ -2435,7 +2435,7 @@
       "title": "Déposer un DAO",
       "documents": {
         "title": "Documents du DAO",
-        "hint": "PDF ou Word (.docx), de 1 à {max} : le DAO entier, ou ses pièces (avis, CPS, règlement, bordereau). Un PDF scanné est accepté.",
+        "hint": "PDF ou Word (.doc ou .docx), de 1 à {max} : le DAO entier, ou ses pièces (avis, CPS, règlement, bordereau). Un PDF scanné est accepté.",
         "choose": "Ajouter des documents"
       },
       "sheet": {
@@ -2446,20 +2446,20 @@
       "kind": {
         "pdf": "PDF",
         "docx": "Word",
-        "xlsx": "Excel"
+        "xlsx": "Excel",
+        "doc": "Word"
       },
       "remove": "Retirer",
       "removeNamed": "Retirer \u2068{name}\u2069",
       "movedToSheet": "« \u2068{name}\u2069 » est un Excel : il est rangé dans le bordereau.",
       "movedToDocuments": "« \u2068{name}\u2069 » est un document : il est rangé dans les documents du DAO.",
-      "rejectedDoc": "« \u2068{name}\u2069 » est un ancien Word (.doc) : enregistrez-le en .docx ou en PDF.",
       "rejectedType": "« \u2068{name}\u2069 » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
       "send": "Lancer la lecture",
       "sending": "Envoi : {percent} %"
     },
     "errors": {
       "noFile": "Ajoutez au moins un document PDF ou Word du DAO.",
-      "fileType": "Seuls des PDF, des Word (.docx) et un Excel (.xlsx) sont acceptés.",
+      "fileType": "Seuls des PDF, des Word (.doc ou .docx) et un Excel (.xlsx) sont acceptés.",
       "tooManyFiles": "{max} documents PDF ou Word et un seul Excel au plus.",
       "tooLarge": "Un document de {documentMb} Mo au plus, un Excel de {sheetMb} Mo, {totalMb} Mo en tout : retirez des pièces ou allégez les fichiers (un PDF compressé, par exemple).",
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
@@ -2490,7 +2490,8 @@
       "providerError": "La lecture n’a pas abouti. Relisez dans quelques minutes.",
       "invalidAnswer": "La lecture n’a rien donné d’utilisable. Relisez, ou déposez les pièces une à une.",
       "other": "La lecture n’a pas abouti.",
-      "unreadableDocx": "Un document Word n’a pas pu être lu : enregistrez-le en PDF, puis déposez le DAO à nouveau."
+      "unreadableDocx": "Un document Word n’a pas pu être lu : enregistrez-le en PDF, puis déposez le DAO à nouveau.",
+      "unreadableDoc": "Ce Word n’a pas pu être lu : enregistrez-le en .docx ou en PDF, puis déposez le DAO à nouveau."
     },
     "readAgain": "Relire",
     "draftTitle": "DAO déposé le {date}",

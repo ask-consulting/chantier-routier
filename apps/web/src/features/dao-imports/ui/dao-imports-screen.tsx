@@ -197,9 +197,9 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
                 {t(to === 'sheet' ? 'upload.movedToSheet' : 'upload.movedToDocuments', { name })}
               </li>
             ))}
-            {notes.rejected.map(({ name, reason }, index) => (
+            {notes.rejected.map(({ name }, index) => (
               <li key={`rejected-${index}`} className="text-danger">
-                {t(reason === 'doc' ? 'upload.rejectedDoc' : 'upload.rejectedType', { name })}
+                {t('upload.rejectedType', { name })}
               </li>
             ))}
           </ul>
@@ -235,10 +235,10 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
 }
 
 const ACCEPT: Record<DaoZone, string> = {
-  documents: '.pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  documents: '.pdf,application/pdf,.doc,application/msword,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   sheet: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
-const KIND_ICON: Record<DaoFileKind, typeof DocumentPdfIcon> = { pdf: DocumentPdfIcon, docx: DocumentWordIcon, xlsx: DocumentSheetIcon };
+const KIND_ICON: Record<DaoFileKind, typeof DocumentPdfIcon> = { pdf: DocumentPdfIcon, doc: DocumentWordIcon, docx: DocumentWordIcon, xlsx: DocumentSheetIcon };
 
 /** One place to put files: its own kinds, each file with its kind, its name as text only, its size — and « Retirer » before it is sent. */
 function DropZone({

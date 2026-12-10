@@ -8,7 +8,8 @@ import { CONTRACT_IMPORT_LIMITS, DAO_IMPORT_LIMITS } from '@chantia/shared';
  * Two places on the screen: the tender's documents — PDF or Word, one at
  * least — and its schedule of prices in Excel, optional and one at most.
  */
-export type DaoFileKind = 'pdf' | 'docx' | 'xlsx';
+/** A Word 97 `.doc` is taken too (PO, 2026-12-10, provisional): real tenders come so. */
+export type DaoFileKind = 'pdf' | 'doc' | 'docx' | 'xlsx';
 export type DaoZone = 'documents' | 'sheet';
 
 /** The documents' bounds: PDF and Word together. */
@@ -16,8 +17,8 @@ export const DOCUMENT_LIMITS = { files: DAO_IMPORT_LIMITS.documentFiles, bytes: 
 /** The schedule in Excel: one, read as an import's file is. */
 export const SHEET_LIMITS = { files: DAO_IMPORT_LIMITS.xlsxFiles, bytes: CONTRACT_IMPORT_LIMITS.fileBytes } as const;
 
-/** A file's kind by its name; `doc` for an old Word, said apart; `null` for anything else. */
-export function kindOf(name: string): DaoFileKind | 'doc' | null {
+/** A file's kind by its name; `null` for anything else. */
+export function kindOf(name: string): DaoFileKind | null {
   const lower = name.toLowerCase();
   if (lower.endsWith('.pdf')) {
     return 'pdf';
@@ -38,15 +39,15 @@ export interface DaoFilesSorted {
   documents: File[];
   sheets: File[];
   moved: { name: string; to: DaoZone }[];
-  rejected: { name: string; reason: 'doc' | 'type' }[];
+  rejected: { name: string }[];
 }
 
 export function sortChosen(chosen: readonly File[], zone: DaoZone): DaoFilesSorted {
   const sorted: DaoFilesSorted = { documents: [], sheets: [], moved: [], rejected: [] };
   for (const file of chosen) {
     const kind = kindOf(file.name);
-    if (kind === null || kind === 'doc') {
-      sorted.rejected.push({ name: file.name, reason: kind === 'doc' ? 'doc' : 'type' });
+    if (kind === null) {
+      sorted.rejected.push({ name: file.name });
       continue;
     }
     const to = zoneOf(kind);
