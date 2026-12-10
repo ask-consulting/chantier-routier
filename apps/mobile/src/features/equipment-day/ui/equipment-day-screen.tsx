@@ -1,4 +1,4 @@
-import { type IEquipmentLogProblem } from '@chantia/shared';
+import { Permission, type IEquipmentLogProblem } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
@@ -17,12 +17,11 @@ import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { equipmentDayKeys, fetchDay } from '../api';
-import { checkEntry, neighboursOf, type Typed } from '../model/entry';
+import { checkEntry, limitsSaid, neighboursOf, type Typed } from '../model/entry';
 import type { DayMachine } from '../model/log';
 import { useEquipmentDayQueue } from '../offline/queue-provider';
 import type { QueuedLog } from '../offline/queue';
 import { keepDay, readDay } from '../offline/storage';
-import { EQUIPMENT_LOG } from '../ready';
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
@@ -54,7 +53,7 @@ export function EquipmentDayScreen({ worksiteId }: { worksiteId: string }) {
   const accountId = user?.id ?? '';
   const online = useOnline();
   const access = useAccessKnown();
-  const logs = usePermission(EQUIPMENT_LOG, worksiteId);
+  const logs = usePermission(Permission.EQUIPMENT_LOG, worksiteId);
   const [today] = useState(siteDay);
   const [date, setDate] = useState(today);
   const days = daysOffered(today);
@@ -127,9 +126,9 @@ function problemSaid(problem: IEquipmentLogProblem, t: T, locale: 'fr' | 'ar'): 
   const name = problem.code.split('.').pop()!;
   const { previous, next, on } = problem.params ?? {};
   if (previous !== undefined || next !== undefined) {
-    return t(`equipmentDay.problems.${name}${previous !== undefined ? 'Previous' : 'Next'}`, { n: formatQuantity(Number(previous ?? next)), day: formatDay(String(on), locale) });
+    return t(`equipmentDay.problems.${name}${previous !== undefined ? 'Previous' : 'Next'}`, { ...limitsSaid(), n: formatQuantity(Number(previous ?? next)), day: formatDay(String(on), locale) });
   }
-  return t(`equipmentDay.problems.${name}`);
+  return t(`equipmentDay.problems.${name}`, limitsSaid());
 }
 
 function Machine({ machine, worksiteId, date }: { machine: DayMachine; worksiteId: string; date: string }) {

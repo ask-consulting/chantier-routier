@@ -16,7 +16,6 @@ import { goOffline, goOnline } from '@/test/network';
 import type { QueuedLog } from './offline/queue';
 import { EquipmentDayQueueProvider } from './offline/queue-provider';
 import { isKeptMachine, keepQueue, readDay, readQueue } from './offline/storage';
-import { EQUIPMENT_LOG } from './ready';
 import { EquipmentDayScreen } from './ui/equipment-day-screen';
 
 let mockKeys = 0;
@@ -32,7 +31,7 @@ jest.mock('expo-secure-store', () => ({
 const BASE = 'https://api.test';
 const DAY_URL = `${BASE}/worksites/rn7/equipment-day`;
 const LOG_URL = `${BASE}/equipment-logs`;
-const FOREMAN = [Permission.WORKSITE_READ, EQUIPMENT_LOG];
+const FOREMAN = [Permission.WORKSITE_READ, Permission.EQUIPMENT_LOG];
 const today = siteDay();
 const yesterday = dayBefore(today);
 
