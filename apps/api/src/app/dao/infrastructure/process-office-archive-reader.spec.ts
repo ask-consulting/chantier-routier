@@ -183,9 +183,9 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
       expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
     }
     // Inside, and its target a part of the file; a link from a footer, or from a sheet.
-    expect(await reader.documentText(with_(rels(`Type="${R}image" Target="/word/media/a.png" TargetMode="Internal"`)))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(with_(rels(`Type="${R}image" Target="/word/media/a.png" TargetMode="Internal"`)))).toEqual({ truncated: false, parts: ['x'] });
     const link = rels(`Type="${R}hyperlink" Target="https://example.org" TargetMode="External"`);
-    expect(await reader.documentText(docx(['x'], { 'word/_rels/footer1.xml.rels': link }))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/footer1.xml.rels': link }))).toEqual({ truncated: false, parts: ['x'] });
     const strict = [
       // A mode spelled otherwise than Office does, or empty.
       rels(`Type="${R}image" Target="media/a.png" TargetMode="internal"`),
