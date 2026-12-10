@@ -1,4 +1,4 @@
-import type { IDaoProposalWarning } from '../dao/dao-proposal';
+import { DAO_PROPOSAL_WARNINGS, type DaoProposalWarningCode, type IDaoProposalWarning } from '../dao/dao-proposal';
 import type { IContractTotals } from './contract-import.interface';
 import type { DaoImportFileKind, DaoSourceUnit, IDaoImport } from './dao-import.interface';
 import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite-contract.interface';
@@ -34,16 +34,22 @@ export const DAO_EXPORT_PRICE_COLUMNS = ['prix_unitaire', 'montant'] as const;
  */
 export const DAO_EXPORT_CSV = { bom: '\uFEFF', separator: ';', decimal: ',', lineEnd: '\r\n' } as const;
 
-/** What a spreadsheet reads as a formula at a cell's start: such a text cell gets a `'` first. */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** What a spreadsheet reads as a formula at a cell's start — the minus sign U+2212 included. */
+const FORMULA_START = /^[=+\-@\t\r\n\u2212]/u;
+/** What a spreadsheet may skip before it: spaces of any width, zero-width ones, the joiners, the word joiner, a BOM, a soft hyphen. */
+const IGNORED_HEAD = /^[\s\u200B-\u200D\u2060\uFEFF\u00AD]+/u;
 
 /**
- * A text cell of the CSV: a formula's start neutralized by a `'`, then quoted
- * when it holds the separator, a quote or a line break (quotes doubled).
- * Numbers are the API's own, written with `DAO_EXPORT_CSV.decimal`: never through here.
+ * A text cell of the CSV, safe on its own whatever cleaned the text before:
+ * a `'` first when the text, or its head as a spreadsheet may read it
+ * (NFKC — a full-width `U+FF1D` is `=` — without what it skips), starts a
+ * formula; the text written stays the one given. Then quoted when it holds
+ * the separator, a quote or a line break (quotes doubled). Numbers are the
+ * API's own, written with `DAO_EXPORT_CSV.decimal`: never through here.
  */
 export function csvTextCell(text: string): string {
-  const safe = FORMULA_START.test(text) ? `'${text}` : text;
+  const head = text.normalize('NFKC').replace(IGNORED_HEAD, '');
+  const safe = FORMULA_START.test(text) || FORMULA_START.test(head) ? `'${text}` : text;
   return /[;"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
@@ -60,11 +66,13 @@ export interface IDaoResumeValue<T> {
   source: IDaoResumeSource | null;
 }
 
-/** `resume.json`: the sheet read, its counts and its warnings — the schedule is the CSV's. */
-export interface IDaoResume {
+/** `resume.json` as anyone who exports reads it: no amount, never. */
+export interface IDaoResumeWithoutPrices {
   format: 'chantia.dao-resume';
   /** Raised only by a change a reader would trip on: a key added is not one. */
   formatVersion: 1;
+  /** False: read without `budget:read` on every worksite — no amount, no total, no warning about money. */
+  withPrices: false;
   draftId: string;
   /** ISO instant of the export. */
   exportedAt: string;
@@ -76,10 +84,35 @@ export interface IDaoResume {
   facts: { [K in WorksiteContractFactField]?: IDaoResumeValue<NonNullable<IPutWorksiteContract[K]>> };
   sectionCount: number;
   itemCount: number;
-  /** In millimes. Absent without `budget:read`; null when not read. */
-  amountExclTax?: IDaoResumeValue<number> | null;
-  /** In millimes, as `contractTotals` makes them from the lines. Absent without `budget:read`. */
-  totals?: IContractTotals;
-  /** `daoProposalWarnings`, prices' ones only with `budget:read`. */
+  /** `daoProposalWarnings`, without those about money unless `withPrices`. */
   warnings: IDaoProposalWarning[];
+}
+
+/** With `budget:read` on every worksite: the amounts too, in millimes. */
+export interface IDaoResumeWithPrices extends Omit<IDaoResumeWithoutPrices, 'withPrices'> {
+  withPrices: true;
+  /** Null when not read. */
+  amountExclTax: IDaoResumeValue<number> | null;
+  /** As `contractTotals` makes them from the lines. */
+  totals: IContractTotals;
+}
+
+/** `resume.json`: the sheet read, its counts and its warnings — the schedule is the CSV's. Its amounts only `withPrices`. */
+export type IDaoResume = IDaoResumeWithPrices | IDaoResumeWithoutPrices;
+
+/** What `resume.json` keeps without `budget:read`: a field added later is sorted here, or nothing compiles. */
+export const DAO_RESUME_SHOWN_WITHOUT_BUDGET = ['format', 'formatVersion', 'draftId', 'exportedAt', 'worksiteId', 'lot', 'files', 'facts', 'sectionCount', 'itemCount', 'warnings'] as const;
+/** What it hides — with the list above, every field. */
+type ResumeHidden = 'withPrices' | 'amountExclTax' | 'totals';
+type ResumeSorted = Exclude<keyof IDaoResumeWithPrices, (typeof DAO_RESUME_SHOWN_WITHOUT_BUDGET)[number] | ResumeHidden> extends never ? true : false;
+const EVERY_RESUME_FIELD_SORTED: ResumeSorted = true;
+void EVERY_RESUME_FIELD_SORTED;
+
+/** The warnings that tell of money: `daoProposalWarnings` gives them `withPrices` only. */
+export const DAO_MONEY_WARNINGS: readonly DaoProposalWarningCode[] = [DAO_PROPOSAL_WARNINGS.totalMismatch, DAO_PROPOSAL_WARNINGS.amountMismatch, DAO_PROPOSAL_WARNINGS.missingPrice];
+
+/** `resume.json` without `budget:read`, field by field: the amounts and the warnings about money left out, whatever it was given. */
+export function daoResumeWithoutAmounts(resume: IDaoResume): IDaoResumeWithoutPrices {
+  const kept = Object.fromEntries(DAO_RESUME_SHOWN_WITHOUT_BUDGET.map((key) => [key, resume[key]])) as Pick<IDaoResumeWithoutPrices, (typeof DAO_RESUME_SHOWN_WITHOUT_BUDGET)[number]>;
+  return { ...kept, withPrices: false, warnings: resume.warnings.filter((warning) => !DAO_MONEY_WARNINGS.includes(warning.code)) };
 }
