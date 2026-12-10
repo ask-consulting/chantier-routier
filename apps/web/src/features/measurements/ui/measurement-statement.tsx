@@ -234,7 +234,8 @@ function Signature({ statement, locale }: { statement: IMeasurementStatement; lo
   return statement.signatureMode === SignatureMode.OFFLINE ? (
     <Alert tone="success">
       <p className="font-medium">{t('signedOffline', { name: statement.signerName ?? '', date: on })}</p>
-      <p>{t('recordedBy', { name: statement.recordedByLabel ?? '' })}</p>
+      {/* Who recorded it and why are the company's: an outside account (the client's engineer) is sent neither. */}
+      {statement.recordedByLabel && <p>{t('recordedBy', { name: statement.recordedByLabel })}</p>}
       {statement.signatureReason && <p className="whitespace-pre-line">{statement.signatureReason}</p>}
     </Alert>
   ) : (
