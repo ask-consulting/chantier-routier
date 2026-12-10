@@ -1,11 +1,11 @@
-import { Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, UploadDaoImportCommand } from '../application/dao-import.handlers';
+import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
 import { DaoImportFileException } from '../domain/dao-import.exceptions';
 
 type MultipartPart = { filename?: string; toBuffer: () => Promise<Buffer> };
@@ -113,5 +113,22 @@ export class DaoImportController {
     @Param('id', UuidPipe) draftId: string,
   ): Promise<IDaoImport> {
     return this.queryBus.execute(new GetDaoImportQuery(callerOf(id, organizationId, grant), draftId));
+  }
+
+  @Post(':id/read')
+  @HttpCode(200)
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE)
+  @ApiOperation({ summary: '« Relire »: a failed draft read again, from its first attempt' })
+  @ApiResponse({ status: 200, description: 'The draft, `reading`' })
+  @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, or out of reach' })
+  @ApiResponse({ status: 409, description: 'Not `failed`: `daoImport.errors.notFailed`' })
+  readAgain(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+  ): Promise<IDaoImport> {
+    return this.commandBus.execute(new ReadDaoImportAgainCommand(callerOf(id, organizationId, grant), draftId));
   }
 }

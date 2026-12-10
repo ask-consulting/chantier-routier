@@ -21,3 +21,23 @@ export class DaoImportForbiddenException extends DomainException {
     super('Sending a tender file needs contract:manage and worksite:manage on every worksite');
   }
 }
+
+/** « Relire » a draft that did not fail: 409, nothing changed. */
+export class DaoImportNotFailedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'Only a draft whose reading failed is read again';
+    super(message, [{ field: 'id', code: DAO_IMPORT_ERRORS.notFailed, message }]);
+  }
+}
+
+/** « Relire » once too many: 409, nothing changed. */
+export class DaoImportReadAgainSpentException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This draft was read again as many times as it may be';
+    super(message, [{ field: 'id', code: DAO_IMPORT_ERRORS.readAgainSpent, message }]);
+  }
+}

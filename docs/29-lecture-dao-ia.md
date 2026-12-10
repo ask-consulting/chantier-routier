@@ -80,6 +80,8 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
   ```
 
 - **Reprise après un redémarrage de Render**, qu'il s'agisse d'un déploiement ou d'un réveil après mise en veille : le bail expire et la boucle reprend le brouillon. Après 3 tentatives, le brouillon passe à `failed` avec le motif `providerError`. Un nouveau dépôt n'est jamais nécessaire : un bouton « Relire » remet le brouillon à `reading` avec `attempts = 0`.
+- **Une lecture ne garde que ce qui porte son bail** : `claim` pose un `lease_id` aléatoire, et `finish` comme `release` l'exigent. Une lecture dont le bail a expiré, et que d'autres ont reprise, n'écrit rien. Une lecture dure au plus 8 min (provisoire, sous le bail de 10 min) : au-delà, l'instance passe à la suivante et le lecteur reçoit un signal d'arrêt.
+- **Un tour par entreprise** : aucun brouillon d'une entreprise n'est pris pendant qu'un autre des siens est sous bail, et l'entreprise servie depuis le plus longtemps passe d'abord (`claimed_at`), puis le brouillon le plus ancien dans sa file (`queued_at`). « Relire » remet le brouillon au bout de la file, 3 fois au plus (409 `readAgainSpent`), au rythme des imports par compte et par entreprise (429).
 - **Plusieurs instances** : `SKIP LOCKED` garantit qu'un brouillon n'est lu qu'une fois. Une seule lecture tourne à la fois par instance, pour la mémoire.
 - **Mise en veille** : une instance gratuite s'endort au bout de 15 minutes sans requête. L'écran 0 ne relit pas un brouillon quand l'onglet est caché : il ne garde donc pas l'instance éveillée. Un brouillon laissé en cours reprend au réveil suivant.
 - **Sans contexte de tenant** : la boucle tourne hors d'une requête. Elle ouvre le contexte de l'entreprise du brouillon (`TenantContext.run`) avant toute lecture ou écriture, comme la purge quotidienne. Un test le vérifie : aucune ligne d'une autre entreprise n'est lue.
@@ -180,6 +182,7 @@ Il n'y a **pas de clé API** pour l'instant : le PO teste avec son compte Claude
 - **La PR 3 est coupée en deux** :
   - **3a**, l'envoi durci : au moins un PDF, l'Excel reconnu par l'index de son archive, un envoi à la fois par entreprise et deux en tout, la connexion coupée après 30 s sans octet reçu ou 15 min en tout (provisoire, `DAO_IMPORT_LIMITS` : une ADSL envoie à environ 1 Mbit/s), et les montants cachés par une liste de ce qui se montre (shared) ;
   - **3b**, la file, l'Excel, « Relire », et la purge des clés `<organisation>/<brouillon>/` qu'aucune ligne ne désigne.
+- **Le chemin Excel, sans IA (3c, provisoire)** : quand le DAO a un `.xlsx`, seul le bordereau est lu, par le lecteur et les règles de l'import. La fiche du marché reste vide, et la personne la remplit à l'écran 2 ; l'IA la lira dans les PDF quand la clé existera. Comme l'import, c'est tout ou rien : une ligne que l'import refuserait fait échouer la lecture en `unreadableXlsx`, au lieu d'être perdue sans le dire.
 - **Sur dev, `UnavailableDaoReader` reste actif** : un PDF sans Excel finit en `aiDisabled`, avec un texte clair à l'écran.
 - **Les consignes `dao-reading.v1.md`** se mettent au point en local, avec Claude Code sur le compte du PO, sur `var/dao` hors dépôt. Seuls des chiffres agrégés vont en PR. **Le serveur n'utilise jamais un compte d'abonnement** : il lui faudra une vraie clé, plus tard.
 

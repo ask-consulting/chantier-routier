@@ -62,5 +62,7 @@ import { WorksiteContractController } from './presentation/worksite-contract.con
     { provide: SHEET_READER, useClass: XlsxSheetReader },
     { provide: ContractImportGate, useFactory: () => new ContractImportGate() },
   ],
+  // A tender file's .xlsx is read by the import's own reader, one at a time with the imports (docs/29).
+  exports: [SHEET_READER, ContractImportGate],
 })
 export class ContractModule {}

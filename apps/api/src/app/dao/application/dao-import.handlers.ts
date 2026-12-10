@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
@@ -19,7 +19,8 @@ import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StorageQuotaExceededException, StorageUnavailableException } from '../../files/domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
+import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWorkbookArchive } from '../domain/xlsx-archive';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
@@ -42,6 +43,14 @@ export class UploadDaoImportCommand {
     readonly caller: DaoCaller,
     readonly files: AsyncIterable<ArrivingFile>,
     readonly line: UploadLine = { stop: () => undefined, received: () => 0 },
+  ) {}
+}
+
+/** « Relire »: a failed draft read again, from its first attempt. */
+export class ReadDaoImportAgainCommand {
+  constructor(
+    readonly caller: DaoCaller,
+    readonly id: string,
   ) {}
 }
 
@@ -111,6 +120,7 @@ function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
 @CommandHandler(UploadDaoImportCommand)
 export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCommand> {
   private readonly quotaBytes: number;
+  private readonly logger = new Logger(UploadDaoImportHandler.name);
 
   constructor(
     @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
@@ -123,7 +133,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
   }
 
   async execute({ caller, files, line }: UploadDaoImportCommand): Promise<IDaoImport> {
-    if (!(grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(caller.grant, Permission.WORKSITE_MANAGE))) {
+    if (!maySend(caller.grant)) {
       throw new DaoImportForbiddenException();
     }
     if (!this.blobs.available) {
@@ -178,12 +188,53 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       return toDraft(record, caller.grant);
     } catch (error) {
       if (made) {
-        await this.drafts.remove(id).catch(() => undefined);
+        try {
+          await this.drafts.remove(id);
+        } catch {
+          // Its row stays, and with it what it points to: a draft never stands without its files. The id alone.
+          this.logger.warn(`Draft ${id}: not taken back after the upload failed`);
+          throw error;
+        }
       }
       // No row, no bytes: an object nothing points to is a leak nobody would find.
       await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).catch(() => undefined)));
       throw error;
     }
+  }
+}
+
+/** Who may send a tender file may have one read again: a reading will cost, once there is AI. */
+const maySend = (grant: IAccessGrant): boolean =>
+  grantAllowsCompanyWide(grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(grant, Permission.WORKSITE_MANAGE);
+
+@CommandHandler(ReadDaoImportAgainCommand)
+export class ReadDaoImportAgainHandler implements ICommandHandler<ReadDaoImportAgainCommand> {
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    private readonly pace: ContractImportGate,
+  ) {}
+
+  /**
+   * Back to `reading`, its attempts from 0, at the end of its company's line;
+   * 409 unless it `failed` or once read again too often, 404 out of reach,
+   * 429 past the pace of imports per account and per company.
+   */
+  async execute({ caller, id }: ReadDaoImportAgainCommand): Promise<IDaoImport> {
+    if (!maySend(caller.grant)) {
+      throw new DaoImportForbiddenException();
+    }
+    this.pace.admit(caller.id, caller.organizationId);
+    const record = await this.drafts.readAgain(id, authorFilter(caller));
+    if (record === null) {
+      throw new ResourceNotFoundException('DaoImport', id);
+    }
+    if (record === 'notFailed') {
+      throw new DaoImportNotFailedException();
+    }
+    if (record === 'spent') {
+      throw new DaoImportReadAgainSpentException();
+    }
+    return toDraft(record, caller.grant);
   }
 }
 

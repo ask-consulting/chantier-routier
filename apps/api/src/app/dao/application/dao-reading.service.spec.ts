@@ -1,0 +1,188 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DAO_IMPORT_FAILURES, type IDaoProposal } from '@chantia/shared';
+import { TenantContext } from '@shared/tenant/tenant-context';
+import { ContractImportGate } from '../../contract/application/contract-import.gate';
+import { ContractImportFileException } from '../../contract/domain/contract-import.exceptions';
+import type { ImportSheet, SheetReader } from '../../contract/domain/sheet-reader.port';
+import type { BlobStore } from '../../files/domain/file.ports';
+import type { DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
+import type { DaoReader } from '../domain/dao-reader.port';
+import { DaoReadingService } from './dao-reading.service';
+
+const ORG = '00000000-0000-4000-8000-000000000001';
+const LEASE = '00000000-0000-4000-8000-0000000000aa';
+
+/** A schedule of prices as the import's reader gives one: a header, then lines. */
+const schedule = (rows: (string | number)[][]): ImportSheet[] => [
+  {
+    index: 0,
+    name: 'BPU',
+    problem: null,
+    rows: rows.map((cells, index) => ({
+      row: index + 1,
+      cells: cells.map((value) => (typeof value === 'number' ? { text: String(value), kind: 'number' as const } : { text: value, kind: 'text' as const })),
+    })),
+  },
+];
+const PRICES = schedule([
+  ['N°', 'Désignation', 'Unité', 'Quantité', 'Prix unitaire'],
+  ['1.1', 'Déblai', 'm3', 1200, 3.5],
+]);
+
+function aDraft(kinds: ('pdf' | 'xlsx')[], status: DaoImportRecord['status'] = 'reading'): DaoImportRecord {
+  return {
+    id: 'd-1',
+    createdById: 'u-1',
+    createdByName: 'Amel Test',
+    status,
+    failure: null,
+    attempts: 1,
+    lot: null,
+    proposal: null,
+    itemCount: null,
+    worksiteId: null,
+    validatedAt: null,
+    createdAt: new Date('2026-12-10T00:00:00Z'),
+    files: kinds.map((kind, index) => ({
+      id: `f-${index}`,
+      storageKey: `${ORG}/d-1/f-${index}`,
+      kind,
+      contentType: kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      size: 4,
+      originalName: `f.${kind}`,
+      pages: kind === 'pdf' ? 2 : null,
+    })),
+  };
+}
+
+function setUp(
+  options: {
+    draft?: DaoImportRecord | null;
+    reader?: DaoReader;
+    sheets?: SheetReader['read'];
+    stored?: boolean;
+    kept?: boolean;
+    claim?: DaoImportQueue['claim'];
+    gate?: ContractImportGate;
+  } = {},
+) {
+  const tenant = new TenantContext();
+  const finished: DaoReadingOutcome[] = [];
+  const released: string[] = [];
+  const draft = options.draft === undefined ? aDraft(['pdf']) : options.draft;
+  const queue: DaoImportQueue = {
+    claim: options.claim ?? (async () => null),
+    expire: vi.fn(async () => 0),
+  };
+  const drafts = {
+    find: async () => draft,
+    finish: async (_id: string, lease: string, outcome: DaoReadingOutcome) => {
+      expect(lease).toBe(LEASE);
+      finished.push(outcome);
+      return options.kept ?? true;
+    },
+    release: async (_id: string, lease: string) => {
+      released.push(lease);
+      return true;
+    },
+  } as unknown as DaoImportPort;
+  const blobs = { get: async () => (options.stored === false ? null : Buffer.from('%PDF')) } as unknown as BlobStore;
+  const reader: DaoReader = options.reader ?? { read: async () => ({ failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+  const sheets: SheetReader = { read: options.sheets ?? (async () => PRICES) };
+  const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, options.gate ?? new ContractImportGate(), tenant);
+  return { service, queue, finished, released, tenant };
+}
+
+describe('reading the drafts in line (docs/29)', () => {
+  it('reads a draft taken from the line in its own company’s context, under its lease', async () => {
+    let askedIn: string | null = null;
+    const { service, tenant, finished, queue } = setUp({
+      claim: async () => ({ id: 'd-1', organizationId: ORG, lease: LEASE }),
+      reader: { read: async () => ((askedIn = tenant.current()), { failure: DAO_IMPORT_FAILURES.aiDisabled }) },
+    });
+    await service.tick();
+    expect(queue.expire).toHaveBeenCalled();
+    expect(askedIn).toBe(ORG);
+    expect(finished).toEqual([{ failure: DAO_IMPORT_FAILURES.aiDisabled }]);
+  });
+
+  it('reads one draft at a time in an instance, and goes on after a line it could not read', async () => {
+    let free!: () => void;
+    const claim = vi
+      .fn<DaoImportQueue['claim']>()
+      .mockImplementationOnce(() => new Promise((resolve) => (free = () => resolve(null))))
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValue(null);
+    const { service } = setUp({ claim });
+    const first = service.tick();
+    await service.tick();
+    expect(claim).toHaveBeenCalledTimes(1);
+    free();
+    await first;
+    await service.tick();
+    await service.tick();
+    expect(claim).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves a draft gone or no longer reading as it is', async () => {
+    for (const draft of [null, aDraft(['pdf'], 'ready')]) {
+      const { service, finished } = setUp({ draft });
+      await service.readOne('d-1', ORG, LEASE);
+      expect(finished).toEqual([]);
+    }
+  });
+
+  it('reads the Excel without AI, and keeps what daoProposalOf kept', async () => {
+    const { service, finished } = setUp({ draft: aDraft(['pdf', 'xlsx']) });
+    await service.readOne('d-1', ORG, LEASE);
+    const [outcome] = finished as [{ proposal: IDaoProposal }];
+    expect(outcome.proposal.items.map(({ number, unitPrice }) => ({ number, unitPrice }))).toEqual([{ number: '1.1', unitPrice: 3500 }]);
+  });
+
+  it('fails a workbook it cannot read, or with a line it would refuse, as unreadableXlsx', async () => {
+    const refused = setUp({ draft: aDraft(['pdf', 'xlsx']), sheets: async () => Promise.reject(new ContractImportFileException('tooLarge')) });
+    await refused.service.readOne('d-1', ORG, LEASE);
+    const empty = setUp({ draft: aDraft(['pdf', 'xlsx']), sheets: async () => schedule([['N°', 'Désignation', 'Unité', 'Quantité', 'Prix unitaire']]) });
+    await empty.service.readOne('d-1', ORG, LEASE);
+    expect([...refused.finished, ...empty.finished]).toEqual([{ failure: DAO_IMPORT_FAILURES.unreadableXlsx }, { failure: DAO_IMPORT_FAILURES.unreadableXlsx }]);
+  });
+
+  it('gives a draft back to the line, its attempt not counted, while the import’s reader is busy', async () => {
+    const gate = new ContractImportGate();
+    let done!: () => void;
+    const busy = gate.alone('another-company', () => new Promise<void>((resolve) => (done = resolve)));
+    const { service, finished, released } = setUp({ draft: aDraft(['pdf', 'xlsx']), gate });
+    await service.readOne('d-1', ORG, LEASE);
+    done();
+    await busy;
+    expect(finished).toEqual([]);
+    expect(released).toEqual([LEASE]);
+  });
+
+  it('never keeps an answer as it came: one daoProposalOf refuses is invalidAnswer', async () => {
+    const { service, finished } = setUp({ reader: { read: async () => ({ answer: { items: 'not a list' } }) } });
+    await service.readOne('d-1', ORG, LEASE);
+    expect(finished).toEqual([{ failure: DAO_IMPORT_FAILURES.invalidAnswer }]);
+  });
+
+  it('keeps nothing when a file is missing from the store: the draft waits for its lease', async () => {
+    const { service, finished } = setUp({ stored: false });
+    await service.readOne('d-1', ORG, LEASE);
+    expect(finished).toEqual([]);
+  });
+
+  it('says nothing more when its lease was lost: another reading decides', async () => {
+    const { service, finished } = setUp({ kept: false });
+    await expect(service.readOne('d-1', ORG, LEASE)).resolves.toBeUndefined();
+    expect(finished).toHaveLength(1);
+  });
+
+  it('stops a reading past its time, tells the reader, and keeps nothing', async () => {
+    let stop: AbortSignal | undefined;
+    const { service, finished } = setUp({ reader: { read: (_files, signal) => ((stop = signal), new Promise(() => undefined)) } });
+    service.maxMs = 10;
+    await service.readOne('d-1', ORG, LEASE);
+    expect(stop?.aborted).toBe(true);
+    expect(finished).toEqual([]);
+  });
+});
