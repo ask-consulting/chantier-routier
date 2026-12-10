@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
 import { Injectable } from '@nestjs/common';
 import { PDF_TEXT_LIMITS, type PdfText, type PdfTextReader } from '../domain/pdf-text.port';
+import { runBounded } from './bounded-child';
 
 /**
  * Runs in a process of its own: pdf.js, through `unpdf`, on bytes from
@@ -56,76 +56,18 @@ async function read(bytes) {
 /** `unpdf` is ESM only: its entry, imported by URL from the child. */
 const UNPDF = new URL(`file://${require.resolve('unpdf')}`).href;
 
-/**
- * Set by the system in the shell that becomes node: the memory the child may
- * map — what a stream inflated by pdf.js takes is counted, not only the JS
- * heap — its CPU time, should it outlive the API, and no core file. It is the
- * first the kernel kills should memory run short. A limit that cannot be set
- * ends the reading: it never runs unbounded.
- */
-const BOUNDED = 'ulimit -d "$1" && ulimit -t 90 && ulimit -c 0 || exit 70; { echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; shift; exec "$@"';
-
 /** Its answer, at most: the text bounds and the JSON around them. */
 const ANSWER_MAX_BYTES = 4 * PDF_TEXT_LIMITS.totalChars + 1024 * 1024;
 
-/**
- * Each PDF read in a process of its own, its memory bounded by the system,
- * killed past its time or when the draft's time runs out: a file made to never
- * end, or to fill the memory, ends that process — never the API, which serves
- * everyone on 512 MB. The child gets no environment: no secret reaches it.
- */
+/** Each PDF read in a bounded process of its own (`runBounded`): the API never reads one itself. */
 @Injectable()
 export class ProcessPdfTextReader implements PdfTextReader {
   constructor(private readonly limits: { [K in keyof typeof PDF_TEXT_LIMITS]: number } = PDF_TEXT_LIMITS) {}
 
-  read(bytes: Buffer, stop?: AbortSignal): Promise<PdfText> {
-    if (stop?.aborted) {
-      return Promise.reject(stop.reason as Error);
-    }
-    const { pages, pageChars, totalChars } = this.limits;
-    return new Promise((resolve, reject) => {
-      const child = spawn(
-        '/bin/sh',
-        ['-c', BOUNDED, 'sh', String(this.limits.memoryMb * 1024), process.execPath, `--max-old-space-size=${this.limits.heapMb}`, '-e', READING, UNPDF, JSON.stringify({ pages, pageChars, totalChars })],
-        { env: {}, stdio: ['pipe', 'pipe', 'ignore'] },
-      );
-      const out: Buffer[] = [];
-      let size = 0;
-      let settled = false;
-      const end = () => {
-        settled = true;
-        clearTimeout(timer);
-        stop?.removeEventListener('abort', stopped);
-        child.kill('SIGKILL');
-      };
-      const settle = (answer: PdfText) => {
-        if (!settled) {
-          end();
-          resolve(answer);
-        }
-      };
-      const stopped = () => {
-        if (!settled) {
-          end();
-          reject(stop!.reason as Error);
-        }
-      };
-      stop?.addEventListener('abort', stopped, { once: true });
-      const timer = setTimeout(() => settle({ failure: 'unreadablePdf' }), this.limits.maxMs);
-      child.stdout.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > ANSWER_MAX_BYTES) {
-          settle({ failure: 'unreadablePdf' });
-          return;
-        }
-        out.push(chunk);
-      });
-      child.once('error', () => settle({ failure: 'unreadablePdf' }));
-      child.once('close', (code) => settle(code === 0 ? answerOf(Buffer.concat(out), this.limits) : { failure: 'unreadablePdf' }));
-      // A child gone early closes its stdin: not an error of the API.
-      child.stdin.on('error', () => undefined);
-      child.stdin.end(bytes);
-    });
+  async read(bytes: Buffer, stop?: AbortSignal): Promise<PdfText> {
+    const { pages, pageChars, totalChars, maxMs, heapMb, memoryMb } = this.limits;
+    const out = await runBounded(READING, [UNPDF, JSON.stringify({ pages, pageChars, totalChars })], bytes, { maxMs, heapMb, memoryMb, answerMaxBytes: ANSWER_MAX_BYTES }, stop);
+    return out === null ? { failure: 'unreadablePdf' } : answerOf(out, this.limits);
   }
 }
 
