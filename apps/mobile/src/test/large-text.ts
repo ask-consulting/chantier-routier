@@ -27,7 +27,7 @@ const holdsText = (node: Host): boolean => node.children.some((child) => typeof 
 
 const flat = (style: unknown): Record<string, unknown> => (StyleSheet.flatten(style as never) ?? {}) as Record<string, unknown>;
 
-/** What `hitSlop` adds across one axis: top and bottom, or left and right (start and end). */
+/** What `hitSlop` adds across one axis: top and bottom, or left and right — React Native's `hitSlop` has no start or end. */
 const slop = (value: unknown, axis: 'height' | 'width'): number => {
   if (typeof value === 'number') {
     return 2 * value;
