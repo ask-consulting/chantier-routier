@@ -20,8 +20,12 @@ export class S3BlobStore implements BlobStore {
   readonly available = true;
   private readonly client: S3Client;
 
-  constructor(private readonly config: StorageConfig['s3']) {
+  constructor(
+    private readonly config: StorageConfig['s3'],
+    options: { requestTimeoutMs?: number } = {},
+  ) {
     this.client = new S3Client({
+      ...(options.requestTimeoutMs ? { requestHandler: { requestTimeout: options.requestTimeoutMs } } : {}),
       endpoint: config.endpoint,
       region: config.region,
       forcePathStyle: true,
