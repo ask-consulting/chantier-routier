@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
+import { daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { formatAmount, formatDate } from '@/shared/lib/format';
@@ -30,9 +30,6 @@ export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; prop
 
 type FileNames = ReadonlyMap<string, { name: string; kind: DaoImportFileKind }>;
 
-/** Where in a file a value is: a PDF's page, a Word document's part, nothing in a workbook. Until shared's `daoSourceUnit`. */
-const UNIT: Record<DaoImportFileKind, 'page' | 'part' | 'none'> = { pdf: 'page', docx: 'part', xlsx: 'none' };
-
 /**
  * Where a value was read: the file's name as text only, then its page in a
  * PDF, its part in a Word document — a workbook, its name alone — or that the
@@ -44,9 +41,9 @@ function Source({ source, fileNames }: { source: IDaoSource | null; fileNames: F
     return <span className="text-fg-muted">{t('noSource')}</span>;
   }
   const file = fileNames.get(source.fileId);
-  const unit = file ? UNIT[file.kind] : 'none';
-  // `page` is a number until shared says it may be null (a workbook): either way, never « p. null ».
-  const at = (source as { page: number | null }).page;
+  // shared's one rule: a PDF's page, a Word document's part, a workbook by its name alone.
+  const unit = file ? daoSourceUnit(file.kind) : 'none';
+  const at = source.page;
   return (
     <span className="text-fg-muted">
       <bdi>{file?.name ?? t('unknownFile')}</bdi>

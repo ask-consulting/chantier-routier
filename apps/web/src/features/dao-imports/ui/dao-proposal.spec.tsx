@@ -30,7 +30,7 @@ const draft: IDaoImport = {
   worksiteId: null,
   validatedAt: null,
 };
-const item = (over: Partial<IDaoProposedItem>): IDaoProposedItem => ({ section: '1', number: '1.1', label: 'Décapage', unit: 'm²', contractQuantity: 100, unitPrice: 2_000, source: { fileId: 'f-2', page: 1 }, ...over });
+const item = (over: Partial<IDaoProposedItem>): IDaoProposedItem => ({ section: '1', number: '1.1', label: 'Décapage', unit: 'm²', contractQuantity: 100, unitPrice: 2_000, source: { fileId: 'f-2', page: null }, ...over });
 const items = [
   item({}),
   item({ number: '1.2', label: HOSTILE, contractQuantity: 0, unitPrice: 1_000 }),
@@ -48,7 +48,7 @@ const priced: IDaoProposal = {
   },
   amountExclTax: { value: computed.exclTax!, source: { fileId: 'f-1', page: 2 } },
   sections: [
-    { number: '1', label: 'Terrassements', source: { fileId: 'f-2', page: 1 } },
+    { number: '1', label: 'Terrassements', source: { fileId: 'f-2', page: null } },
     { number: '2', label: 'Chaussée', source: null },
   ],
   items,
@@ -133,7 +133,7 @@ describe('screen 2 — a ready draft, read only', () => {
     expect(bare(row('Décapage').textContent)).not.toMatch(/p\. |partie/);
     // A workbook's source names no page: never « p. null ».
     cleanup();
-    view({ ...priced, items: [item({ source: { fileId: 'f-2', page: null } as never })] });
+    view({ ...priced, items: [item({ source: { fileId: 'f-2', page: null } })] });
     expect(document.body.textContent).not.toContain('null');
   });
 
