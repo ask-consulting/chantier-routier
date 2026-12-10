@@ -57,12 +57,13 @@ async function read(bytes) {
 const UNPDF = new URL(`file://${require.resolve('unpdf')}`).href;
 
 /**
- * The memory the child may map, set by the system before node starts — what a
- * stream inflated by pdf.js takes is counted, not only the JS heap — and the
- * child is the first the kernel kills should memory run short. A limit that
- * cannot be set ends the reading: it never runs unbounded.
+ * Set by the system in the shell that becomes node: the memory the child may
+ * map — what a stream inflated by pdf.js takes is counted, not only the JS
+ * heap — its CPU time, should it outlive the API, and no core file. It is the
+ * first the kernel kills should memory run short. A limit that cannot be set
+ * ends the reading: it never runs unbounded.
  */
-const BOUNDED = 'ulimit -d "$1" || exit 70; (echo 1000 > /proc/self/oom_score_adj) 2>/dev/null; shift; exec "$@"';
+const BOUNDED = 'ulimit -d "$1" && ulimit -t 90 && ulimit -c 0 || exit 70; { echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; shift; exec "$@"';
 
 /** Its answer, at most: the text bounds and the JSON around them. */
 const ANSWER_MAX_BYTES = 4 * PDF_TEXT_LIMITS.totalChars + 1024 * 1024;
@@ -120,7 +121,7 @@ export class ProcessPdfTextReader implements PdfTextReader {
         out.push(chunk);
       });
       child.once('error', () => settle({ failure: 'unreadablePdf' }));
-      child.once('close', (code) => settle(code === 0 ? answerOf(Buffer.concat(out)) : { failure: 'unreadablePdf' }));
+      child.once('close', (code) => settle(code === 0 ? answerOf(Buffer.concat(out), this.limits) : { failure: 'unreadablePdf' }));
       // A child gone early closes its stdin: not an error of the API.
       child.stdin.on('error', () => undefined);
       child.stdin.end(bytes);
@@ -128,13 +129,15 @@ export class ProcessPdfTextReader implements PdfTextReader {
   }
 }
 
-/** The child's answer, checked: its own shape, or `unreadablePdf`. */
-function answerOf(raw: Buffer): PdfText {
+/** The child's answer, checked against the same bounds: its own shape, or `unreadablePdf`. */
+export function answerOf(raw: Buffer, limits: { pages: number; pageChars: number; totalChars: number }): PdfText {
   try {
     const answer = JSON.parse(raw.toString('utf8')) as unknown;
     if (typeof answer === 'object' && answer !== null) {
       if ('pages' in answer && Array.isArray(answer.pages) && answer.pages.every((page) => typeof page === 'string')) {
-        return { pages: answer.pages as string[] };
+        const pages = answer.pages as string[];
+        const within = pages.length <= limits.pages && pages.every((page) => page.length <= limits.pageChars) && pages.reduce((sum, page) => sum + page.length, 0) <= limits.totalChars;
+        return within ? { pages } : { failure: 'unreadablePdf' };
       }
       if ('failure' in answer && (answer.failure === 'tooManyPages' || answer.failure === 'encryptedPdf' || answer.failure === 'unreadablePdf')) {
         return { failure: answer.failure };

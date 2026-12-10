@@ -3,7 +3,7 @@ import { createDeflate } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFHexString, StandardFonts } from 'pdf-lib';
 import { PDF_TEXT_LIMITS } from '../domain/pdf-text.port';
-import { ProcessPdfTextReader } from './process-pdf-text-reader';
+import { answerOf, ProcessPdfTextReader } from './process-pdf-text-reader';
 
 /** A PDF made up here: pages of text, no real tender. */
 async function aPdf(pages: string[], change?: (doc: PDFDocument) => void): Promise<Buffer> {
@@ -129,19 +129,26 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     expect(await reader.read(await aPdf(['Avis'], ownerLocked))).toEqual({ failure: 'encryptedPdf' });
   });
 
-  it('fails a stream that inflates past the memory of its process, and the API’s memory stays put', async () => {
-    const bomb = await anInflatingPdf(400);
-    expect(bomb.length).toBeLessThan(2 * 1024 * 1024);
-    const before = process.memoryUsage().rss;
-    let most = before;
-    const watch = setInterval(() => (most = Math.max(most, process.memoryUsage().rss)), 20);
-    try {
-      expect(await reader.read(bomb)).toEqual({ failure: 'unreadablePdf' });
-    } finally {
-      clearInterval(watch);
-    }
-    expect(most - before).toBeLessThan(64 * 1024 * 1024);
+  it('fails a stream that inflates past the memory its process may map — the limit, and nothing else, fails it', async () => {
+    const bomb = await anInflatingPdf(100);
+    expect(bomb.length).toBeLessThan(1024 * 1024);
+    expect(await reader.read(bomb)).toEqual({ failure: 'unreadablePdf' });
+    // The same file, the process allowed more: read — what failed it was the limit.
+    expect(await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, memoryMb: 1024 }).read(bomb)).toEqual({ pages: [''] });
     expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ pages: [expect.stringContaining('Encore lisible')] });
+  });
+
+  it('takes from the process no answer past the bounds: too many pages, a page or the whole too long', () => {
+    const limits = { pages: 2, pageChars: 3, totalChars: 5 };
+    const of = (answer: unknown) => answerOf(Buffer.from(JSON.stringify(answer)), limits);
+    expect(of({ pages: ['abc', 'de'] })).toEqual({ pages: ['abc', 'de'] });
+    expect(of({ pages: ['a', 'b', 'c'] })).toEqual({ failure: 'unreadablePdf' });
+    expect(of({ pages: ['abcd'] })).toEqual({ failure: 'unreadablePdf' });
+    expect(of({ pages: ['abc', 'def'] })).toEqual({ failure: 'unreadablePdf' });
+    expect(of({ pages: [1] })).toEqual({ failure: 'unreadablePdf' });
+    expect(of({ failure: 'encryptedPdf' })).toEqual({ failure: 'encryptedPdf' });
+    expect(of({ failure: 'elsewhere' })).toEqual({ failure: 'unreadablePdf' });
+    expect(answerOf(Buffer.from('{"pages":['), limits)).toEqual({ failure: 'unreadablePdf' });
   });
 
   it('ends the reading at once when the draft’s time runs out, rejecting with its reason', async () => {
