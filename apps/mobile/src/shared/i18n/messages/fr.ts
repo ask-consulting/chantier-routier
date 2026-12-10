@@ -23,6 +23,7 @@ export const fr = {
     progress: 'Avancement',
     journal: 'Journal de chantier',
     devices: 'Mes appareils',
+    privacy: 'Confidentialité',
     settings: 'Mon compte',
     password: 'Mot de passe',
     publish: 'Nouvelle publication',
@@ -1107,5 +1108,38 @@ export const fr = {
     unread: 'Lecture en cours…',
     online: 'Se lit en ligne.',
     notRead: 'Pas lu, et rien de gardé sur ce téléphone : réessayez en ligne.',
+  },
+  privacy: {
+    intro: 'Chantia sert à suivre les chantiers de votre entreprise. L’app ne lit sur votre téléphone que ce dont elle a besoin, et seulement quand vous le demandez.',
+    reads: {
+      title: 'Ce que l’app lit',
+      photos: 'Les photos : l’appareil photo ou la galerie, seulement quand vous ajoutez une photo (chantier, reçu, contrôle, journal). Elles sont réduites sur le téléphone avant l’envoi.',
+      position: 'La position : une seule fois, à la validation du pointage, pour voir si vous êtes près du chantier. Jamais en arrière-plan. Seule la distance arrondie est gardée, jamais l’endroit exact. Un refus ne bloque rien.',
+      account: 'Votre compte : nom, e-mail et langue, et le type de téléphone, pour « Mes appareils ».',
+      entries: 'Ce que vous saisissez : pointage, dépenses, quantités, journal, contrôles.',
+      never: 'L’app ne lit ni vos contacts, ni le micro, ni vos autres fichiers. Elle n’a ni publicité ni mesure d’audience.',
+    },
+    goes: {
+      title: 'Où ça va',
+      servers: 'Sur les serveurs de Chantia : l’API chez Render, la base de données et les fichiers chez Supabase, dans un espace privé, séparé par entreprise.',
+      mail: 'Les e-mails d’invitation et de mot de passe partent par Brevo.',
+      errors: 'Les erreurs du serveur sont suivies par Sentry, avec les noms, les e-mails et les numéros masqués.',
+      company: 'Ce que vous saisissez, votre entreprise le voit, selon les droits qu’elle donne. Rien n’est vendu ni donné à d’autres.',
+    },
+    phone: {
+      title: 'Sur ce téléphone',
+      token: 'Votre connexion est gardée dans le coffre-fort du téléphone.',
+      pending: 'Ce qui attend le réseau est gardé pour votre compte seulement, 7 jours au plus, et effacé quand vous quittez le compte.',
+      amounts: 'Aucun montant lu n’est gardé sur le téléphone, ni dans ses sauvegardes.',
+    },
+    kept: {
+      title: 'Combien de temps',
+      body: 'Vos données sont gardées tant que votre entreprise utilise Chantia.',
+    },
+    rights: {
+      title: 'Vos droits',
+      body: 'Pour voir, corriger ou faire effacer vos données, écrivez-nous.',
+      write: 'Écrire à {address}',
+    },
   },
 };
