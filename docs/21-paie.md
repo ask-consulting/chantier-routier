@@ -203,7 +203,9 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 
 **Découpage.** Ce contrat d'abord, puis E1 (la table `expense_reimbursements`, sa migration, les soldes, le remboursement et l'annulation), puis E2 (la paie, le relevé, le filet de D2). La migration de E1 vient après celle des clés composites. La sécurité relit E1 et E2.
 
-## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026, à valider par le PO avant tout code)
+## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026)
+
+> Statut : **validée provisoirement par le tech lead le 2026-12-10**, sur les décisions du PO du 7 décembre (ci-dessous). Le PO a tranché toutes les questions sans écrire « validée » ; la question lui est posée, et une objection de sa part se traitera après.
 
 Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour ou **au mois**. Pour un salarié au mois, ce qui compte n'est pas un prorata des jours pointés. Ce sont les **congés payés ou sans solde** et les **absences non justifiées**. Le montant calculé n'est qu'une **base** : le comptable **valide** chaque ligne du mois, en la corrigeant au besoin.
 
@@ -310,7 +312,7 @@ Toutes les questions de la première version sont tranchées :
 5. Les heures supplémentaires valent pour tous les modes.
 6. Le comptable valide chaque ligne, avec une correction motivée au besoin.
 
-Le front relit la note, puis le PO la valide. Aucune ligne de code avant.
+Le front a relu la note. Elle est validée provisoirement par le tech lead le 2026-12-10, en attendant le mot du PO (voir le statut en tête de cette partie).
 
 ## Questions ouvertes (décisions provisoires)
 
