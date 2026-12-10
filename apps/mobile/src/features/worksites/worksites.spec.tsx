@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { I18nManager } from 'react-native';
-import { FigureAlertKind, MaterialUnit, Permission, siteToday, type IMyWorksite, type IWorksiteContract, type IWorksiteCosts, type IWorksiteFigures } from '@chantia/shared';
+import { daysUntil, FigureAlertKind, MaterialUnit, Permission, siteToday, type IMyWorksite, type IWorksiteContract, type IWorksiteCosts, type IWorksiteFigures } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -12,7 +12,7 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { formatDay, keptWhen } from '@/features/journal/model/day';
 import { dayOf } from '@/shared/lib/site-day';
-import { daysUntil, deadlineOf } from './model/deadline';
+import { deadlineOf } from './model/deadline';
 import { currentPhaseIndex, filterWorksites, sortByRisk } from './model/worksites';
 import { isKeptDeadline, isKeptWorksite } from './storage';
 import { WorksiteScreen } from './ui/worksite-screen';
@@ -500,7 +500,8 @@ describe('the market’s time to complete (docs/28)', () => {
     await open(<WorksiteScreen id="rn7" />, READER);
     await screen.findByText('RN7 nord');
     await waitFor(() => expect(gets(CONTRACT_URL)).toHaveLength(1));
-    expect(screen.queryByText(/marché/)).toBeNull();
+    // Only the way into the sheet, which says there is none yet.
+    expect(screen.queryByText(/(Fin|Délai) du marché/)).toBeNull();
     await screen.unmount();
 
     await open(<WorksiteScreen id="rn7" />, FOREMAN);
@@ -528,6 +529,9 @@ describe('the market’s time to complete (docs/28)', () => {
     expect(daysUntil('2027-01-30', '2027-01-18')).toBe(12);
     expect(daysUntil('2027-03-01', '2027-02-27')).toBe(2);
     expect(daysUntil('2027-01-30', '2027-02-02')).toBe(-3);
+    // The phone's « J-n » is shared's, the web's too: 0 on the last day, nothing from what is not a day.
+    expect(daysUntil('2027-01-30', '2027-01-30')).toBe(0);
+    expect(daysUntil('30/01/2027', '2027-01-18')).toBeNull();
   });
 });
 

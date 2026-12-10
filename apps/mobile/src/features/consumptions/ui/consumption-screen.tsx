@@ -7,7 +7,8 @@ import { siteDay } from '@/features/attendance/model/attendance';
 import { amountOf, formatQuantity } from '@/features/deliveries/model/delivery';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { RightsPending } from '@/features/session/rights-pending';
+import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -33,6 +34,7 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const online = useOnline();
+  const access = useAccessKnown();
   const records = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
   const [correcting, setCorrecting] = useState<IMaterialConsumption | null>(null);
   const choices = useQuery({
@@ -49,6 +51,13 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
     gcTime: 60_000,
   });
 
+  if (access.state !== 'known') {
+    return (
+      <Screen>
+        <RightsPending access={access} loading="consumptions.loading" failed="consumptions.failed" />
+      </Screen>
+    );
+  }
   if (!records) {
     return (
       <Screen>

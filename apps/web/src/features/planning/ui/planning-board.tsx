@@ -8,7 +8,8 @@ import { formatDate } from '@/shared/lib/format';
 import { ChevronDownIcon, ChevronRightIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui';
-import { initiallyCollapsed, visibleRows } from '../model/gantt';
+import { endsAfter, initiallyCollapsed, LATE_HATCH, visibleRows, windowWith } from '../model/gantt';
+import { ContractEndLegend, EndsLate } from './contract-end';
 import { barPixels, clampTree, DAY_PX, dayOffset, keepLayout, parentIds, readLayout, ticks, TREE_MIN, ZOOMS, type TreeLayout, type Zoom } from '../model/timeline';
 
 const ROW = 'h-8';
@@ -28,7 +29,16 @@ const session = () => (typeof window === 'undefined' ? undefined : window.sessio
  * The tree sits where reading starts: on the right in Arabic. Time always runs
  * left to right (`dir="ltr"`), as on the site's printed schedules.
  */
-export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask[]; onEdit?: (task: IWorksiteTask) => void }) {
+export function PlanningBoard({
+  tasks,
+  contractualEnd = null,
+  onEdit,
+}: {
+  tasks: readonly IWorksiteTask[];
+  /** The market's last day: a dashed line, and the lines ending after it marked. */
+  contractualEnd?: string | null;
+  onEdit?: (task: IWorksiteTask) => void;
+}) {
   const t = useTranslations('planning');
   const locale = useLocale() as Locale;
   const rtl = locale === 'ar';
@@ -38,7 +48,7 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
   const [layout, setLayout] = useState<TreeLayout | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
-  const span = useMemo(() => scheduleWindow(tasks), [tasks]);
+  const span = useMemo(() => windowWith(scheduleWindow(tasks), contractualEnd), [tasks, contractualEnd]);
   const rows = useMemo(() => visibleRows(tasks, collapsed), [tasks, collapsed]);
   const parents = useMemo(() => parentIds(tasks), [tasks]);
 
@@ -89,9 +99,12 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
   const width = (ticks(span, 'day').length) * DAY_PX[zoom];
   const today = siteToday(new Date());
   const now = today >= span.start && today <= span.end ? dayOffset(span, today, zoom) + DAY_PX[zoom] / 2 : null;
+  // After its last day: a line ending on it is drawn up to the line, never across.
+  const end = contractualEnd === null ? null : dayOffset(span, contractualEnd, zoom) + DAY_PX[zoom];
 
   return (
     <div className="flex flex-col gap-3">
+      {contractualEnd !== null && <ContractEndLegend day={contractualEnd} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => setCollapsed(new Set())} disabled={collapsed.size === 0}>
           {t('board.expandAll')}
@@ -137,6 +150,7 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
                         {task.label}
                       </span>
                     )}
+                    {endsAfter(task, contractualEnd) && <EndsLate />}
                   </li>
                 );
               })}
@@ -183,21 +197,25 @@ export function PlanningBoard({ tasks, onEdit }: { tasks: readonly IWorksiteTask
             {rows.map(({ task }) => {
               const bar = task.plannedStart && task.plannedEnd ? barPixels(span, task.plannedStart, task.plannedEnd, zoom) : null;
               const parent = task.children.length > 0;
+              const late = endsAfter(task, contractualEnd);
+              const said = `${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}${late ? ` · ${t('contractEnd.endsLate')}` : ''}`;
               return (
                 <div key={task.id} className={cn(ROW, 'relative')}>
                   {bar && (
                     <span
                       // Read out even with the tree hidden: the bar says its line and its dates.
                       role="img"
-                      aria-label={`${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`}
-                      title={`${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`}
+                      aria-label={said}
+                      title={said}
+                      data-late={late || undefined}
                       className={cn('absolute rounded', parent ? 'inset-y-3 bg-fg-subtle' : cn('inset-y-2', task.isControl ? 'bg-signal' : 'bg-primary'))}
-                      style={{ left: bar.left, width: Math.max(bar.width, 3) }}
+                      style={{ left: bar.left, width: Math.max(bar.width, 3), backgroundImage: late ? LATE_HATCH : undefined }}
                     />
                   )}
                 </div>
               );
             })}
+            {end !== null && <span data-testid="contract-end" aria-hidden className="pointer-events-none absolute inset-y-0 border-s-2 border-dashed border-fg" style={{ left: end }} />}
             {now !== null && <span data-testid="today" className="pointer-events-none absolute inset-y-0 w-px bg-danger" style={{ left: now }} title={t('board.today')} />}
           </div>
         </div>

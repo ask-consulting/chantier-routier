@@ -21,6 +21,8 @@ export interface DaoImportRecord {
   attempts: number;
   lot: string | null;
   proposal: unknown;
+  /** The proposal's lines, kept with it: null before. */
+  itemCount: number | null;
   worksiteId: string | null;
   validatedAt: Date | null;
   createdAt: Date;
@@ -36,7 +38,12 @@ export interface DaoImportPort {
   /** The bytes of the company's drafts not validated: they count in its space. */
   draftBytes(): Promise<number>;
   create(draft: { id: string; organizationId: string; createdById: string; createdByName: string }, files: DaoImportFileRecord[]): Promise<DaoImportRecord>;
-  /** Newest first. `createdById`: that account's only; null for every draft of the company. */
-  list(createdById: string | null): Promise<DaoImportRecord[]>;
+  /**
+   * Newest first, without their proposal — it may hold thousands of lines.
+   * `createdById`: that account's only; null for every draft of the company.
+   */
+  list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]>;
   find(id: string, createdById: string | null): Promise<DaoImportRecord | null>;
+  /** The draft and its files' rows: their bytes are the caller's to take back. */
+  remove(id: string): Promise<void>;
 }

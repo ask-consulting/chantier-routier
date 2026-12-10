@@ -8,7 +8,8 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import { doneOverPlanned } from '@/features/planning/model/planning';
 import { planningKey, usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { RightsPending } from '@/features/session/rights-pending';
+import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { CONSUMPTION_READY } from '@/features/consumptions/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -42,6 +43,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const online = useOnline();
+  const access = useAccessKnown();
   const records = usePermission(Permission.PROGRESS_RECORD, worksiteId);
   const queryClient = useQueryClient();
   const plan = usePlanning(accountId, worksiteId, records);
@@ -55,6 +57,13 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   }, [online, failedOffline, refetch]);
   const [said, setSaid] = useState<string | null>(null);
 
+  if (access.state !== 'known') {
+    return (
+      <Screen>
+        <RightsPending access={access} loading="progress.loading" failed="progress.failed" />
+      </Screen>
+    );
+  }
   if (!records) {
     return (
       <Screen>

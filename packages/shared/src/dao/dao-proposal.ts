@@ -206,3 +206,56 @@ export function duplicateItemNumbers(items: readonly Pick<IDaoProposedItem, 'num
   });
   return new Map([...seen].filter(([, indexes]) => indexes.length > 1));
 }
+
+/**
+ * What a proposal shows without `budget:read` on every worksite: these
+ * fields, and none other — a field added later is hidden until listed here.
+ * The market sheet's facts are rates, days and dates, never an amount: a
+ * fact added later is sorted here too, or nothing compiles.
+ */
+export const DAO_PROPOSAL_SHOWN_WITHOUT_BUDGET = {
+  proposal: ['lots', 'facts', 'sections', 'items'],
+  facts: [
+    'label',
+    'tenderNumber',
+    'lot',
+    'durationDays',
+    'orderToStartDate',
+    'vatPermille',
+    'retentionPermille',
+    'performanceBondPermille',
+    'penaltyPerDayDivisor',
+    'penaltyCapPermille',
+    'warrantyMonths',
+    'priceRevision',
+  ],
+  section: ['number', 'label', 'source'],
+  item: ['section', 'number', 'label', 'unit', 'contractQuantity', 'source'],
+} as const satisfies { proposal: readonly (keyof IDaoProposal)[]; facts: readonly (keyof DaoProposalFacts)[]; section: readonly (keyof IDaoProposedSection)[]; item: readonly (keyof IDaoProposedItem)[] };
+
+/** The amounts it hides. With the list above, every field: one neither shown nor hidden does not compile. */
+type Hidden = { proposal: 'amountExclTax' | 'printedTotals'; facts: never; section: never; item: 'unitPrice' };
+type Shown = typeof DAO_PROPOSAL_SHOWN_WITHOUT_BUDGET;
+type Sorted<T, K extends keyof Shown> = Exclude<keyof T, Shown[K][number] | Hidden[K]> extends never ? true : false;
+const EVERY_FIELD_SORTED: [Sorted<IDaoProposal, 'proposal'>, Sorted<DaoProposalFacts, 'facts'>, Sorted<IDaoProposedSection, 'section'>, Sorted<IDaoProposedItem, 'item'>] = [
+  true,
+  true,
+  true,
+  true,
+];
+void EVERY_FIELD_SORTED;
+
+function only<T extends object, K extends keyof T>(from: T, keys: readonly K[]): Pick<T, K> {
+  return Object.fromEntries(keys.filter((key) => key in from).map((key) => [key, from[key]])) as Pick<T, K>;
+}
+
+/** A proposal as shown without `budget:read` on every worksite: its amounts absent, never a zero. */
+export function daoProposalWithoutAmounts(proposal: IDaoProposal): IDaoProposal {
+  const shown = DAO_PROPOSAL_SHOWN_WITHOUT_BUDGET;
+  return {
+    ...only(proposal, shown.proposal),
+    facts: only(proposal.facts, shown.facts),
+    sections: proposal.sections.map((section) => only(section, shown.section)),
+    items: proposal.items.map((item) => only(item, shown.item)),
+  };
+}

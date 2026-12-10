@@ -27,6 +27,9 @@ import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
+import { TopBanners } from '@/shared/ui/top-banners';
+import { OfflineBanner } from '@/features/pending/offline-banner';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 // The splash screen stays until the stored session is known: no blank frame,
 // and no sign-in screen flashing before a session that is in fact restored.
@@ -121,51 +124,59 @@ function Screens() {
   const signedIn = status === 'signed-in';
   return (
     <>
-      {/* The direction did not take after its one reload: said, never a reload loop. */}
-      {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
-      {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
-      {signedIn && <DroppedTapsBanner />}
-      {signedIn && <DroppedReceptionsBanner />}
-      {signedIn && <DroppedExpensesBanner />}
-      {signedIn && <DroppedNotesBanner />}
-      {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
-      <Stack key={accountKey}>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-          {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
-          <Stack.Screen name="invitation" options={{ title: t('screens.invitation'), headerBackTitle: t('screens.back') }} />
-        </Stack.Protected>
-        <Stack.Protected guard={signedIn}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
-          <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="planning" options={{ title: t('screens.planning'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
-          <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
-          <Stack.Screen
-            name="compose"
-            options={{
-              title: t('screens.add'),
-              presentation: 'formSheet',
-              sheetAllowedDetents: [0.6],
-              sheetGrabberVisible: true,
-              headerShown: false,
-            }}
-          />
-        </Stack.Protected>
-      </Stack>
+      {/* Below the status bar, once for them all — and nothing when none is shown. */}
+      <TopBanners alsoShown={restartNeeded}>
+        {/* The direction did not take after its one reload: said, never a reload loop. */}
+        {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+        {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
+        {signedIn && <OfflineBanner />}
+        {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
+        {signedIn && <DroppedTapsBanner />}
+        {signedIn && <DroppedReceptionsBanner />}
+        {signedIn && <DroppedExpensesBanner />}
+        {signedIn && <DroppedNotesBanner />}
+      </TopBanners>
+      {/* Measured from where it starts: below a banner, a screen's own top margin is not the status bar's again. */}
+      <SafeAreaProvider>
+        {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
+        <Stack key={accountKey}>
+          <Stack.Protected guard={!signedIn}>
+            <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+            {/* By chantia://invitation#<token> only — an invitation, never an action (PR4). */}
+            <Stack.Screen name="invitation" options={{ title: t('screens.invitation'), headerBackTitle: t('screens.back') }} />
+          </Stack.Protected>
+          <Stack.Protected guard={signedIn}>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
+            <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="planning" options={{ title: t('screens.planning'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="team/[id]" options={{ title: t('screens.member'), headerBackTitle: t('screens.team') }} />
+            <Stack.Screen
+              name="compose"
+              options={{
+                title: t('screens.add'),
+                presentation: 'formSheet',
+                sheetAllowedDetents: [0.6],
+                sheetGrabberVisible: true,
+                headerShown: false,
+              }}
+            />
+          </Stack.Protected>
+        </Stack>
+      </SafeAreaProvider>
     </>
   );
 }

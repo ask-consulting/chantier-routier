@@ -8,7 +8,8 @@ import { formatQuantity } from '@/features/deliveries/model/delivery';
 import { leftToRight } from '@/shared/i18n/isolate';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { RightsPending } from '@/features/session/rights-pending';
+import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -34,6 +35,7 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const online = useOnline();
+  const access = useAccessKnown();
   const records = usePermission(Permission.QUANTITY_RECORD, worksiteId);
   const items = useQuery({
     queryKey: quantityKeys.items(accountId, taskId),
@@ -50,6 +52,13 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
   });
   const [chosen, setChosen] = useState<string | null>(null);
 
+  if (access.state !== 'known') {
+    return (
+      <Screen>
+        <RightsPending access={access} loading="quantities.loading" failed="quantities.failed" />
+      </Screen>
+    );
+  }
   if (!records) {
     return (
       <Screen>

@@ -6,6 +6,7 @@
 export { ContractItems } from './ui/contract-items';
 export { MarketSheet } from './ui/market-sheet';
 export { MarketDeadline } from './ui/market-deadline';
+export { useContractualEnd } from './model/use-contractual-end';
 export { TaskQuantities } from './ui/task-quantities';
 export { LinearView } from './ui/linear-view';
 export { contractKeys } from './api/contract.api';

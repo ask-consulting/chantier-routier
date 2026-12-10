@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CONTRACT_IMPORT_LIMITS } from '../contract/contract-import';
 import { DAO_IMPORT_LIMITS } from '../interfaces/dao-import.interface';
-import { daoProposalOf, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
+import type { IDaoProposal } from '../interfaces/dao-import.interface';
+import { daoProposalOf, daoProposalWithoutAmounts, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
 
 /** A tender of the same shape as a real one, made up: no real data. */
 const FILES: IDaoProposalFile[] = [
@@ -150,5 +151,49 @@ describe('the line numbers proposed twice (docs/29)', () => {
       ['1.2', [1, 4]],
     ]);
     expect(duplicateItemNumbers([{ number: '1' }, { number: '2' }]).size).toBe(0);
+  });
+});
+
+describe('a proposal shown without budget:read (docs/29)', () => {
+  const source = { fileId: 'f-pdf', page: 3 };
+  const full: IDaoProposal = {
+    lots: ['Lot 1'],
+    facts: { durationDays: { value: 180, source }, vatPermille: { value: 190, source }, warrantyMonths: { value: 12, source } },
+    amountExclTax: { value: 79_767_500, source },
+    sections: [{ number: '1', label: 'Terrassements', source }],
+    items: [{ section: '1', number: '1.1', label: 'Déblai', unit: 'm³', contractQuantity: 2.5, unitPrice: 12_345, source }],
+    printedTotals: { exclTax: { value: 79_767_500, source }, vat: null, inclTax: null },
+  };
+
+  /** Every number of a value, with its path: what a reader without budget:read would see. */
+  function numbers(value: unknown, path = ''): string[] {
+    if (typeof value === 'number') {
+      return [path];
+    }
+    if (value && typeof value === 'object') {
+      return Object.entries(value).flatMap(([key, inner]) => numbers(inner, path ? `${path}.${key}` : key));
+    }
+    return [];
+  }
+
+  it('keeps the listed fields only: no amount, and no number but the facts, quantities and pages', () => {
+    const shown = daoProposalWithoutAmounts(full);
+    expect(shown).not.toHaveProperty('amountExclTax');
+    expect(shown).not.toHaveProperty('printedTotals');
+    expect(shown.items[0]).not.toHaveProperty('unitPrice');
+    const allowed = /^(facts\.\w+\.value|items\.\d+\.contractQuantity|.*\.source\.page)$/;
+    expect(numbers(shown).filter((path) => !allowed.test(path))).toEqual([]);
+    expect(numbers(shown)).toContain('items.0.contractQuantity');
+  });
+
+  it('drops a field it does not list, wherever it comes', () => {
+    const grown = {
+      ...full,
+      facts: { ...full.facts, guaranteeAmount: { value: 1_000_000, source } },
+      discount: 5,
+      sections: [{ ...full.sections[0]!, total: 9 }],
+      items: [{ ...full.items[0]!, totalPrice: 30_862 }],
+    } as unknown as IDaoProposal;
+    expect(numbers(daoProposalWithoutAmounts(grown)).filter((path) => /discount|total|guarantee/i.test(path))).toEqual([]);
   });
 });

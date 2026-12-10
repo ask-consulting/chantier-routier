@@ -2,6 +2,7 @@ import { View } from 'react-native';
 import { useColors } from '@/shared/theme/use-colors';
 import { space, text } from '@/shared/theme/tokens';
 import { AppText, Button } from '@/shared/ui/kit';
+import { useShownOnTop } from '@/shared/ui/top-banners';
 
 /**
  * Writes a queue gave up on past seven days: lost work, said above every
@@ -10,6 +11,7 @@ import { AppText, Button } from '@/shared/ui/kit';
  */
 export function GivenUpBanner({ message, understood, onAcknowledge }: { message: string; understood: string; onAcknowledge: () => void }) {
   const colors = useColors();
+  useShownOnTop(true);
   return (
     <View
       accessibilityRole="alert"

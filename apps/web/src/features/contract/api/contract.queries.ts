@@ -144,8 +144,8 @@ export function useImportContractItems(worksiteId: string) {
 }
 
 /** The worksite's market sheet: `null` while it has none — the state every worksite starts in. */
-export function useWorksiteContract(worksiteId: string) {
-  return useQuery({ queryKey: contractKeys.sheet(worksiteId), queryFn: () => fetchWorksiteContract(worksiteId) });
+export function useWorksiteContract(worksiteId: string, enabled = true) {
+  return useQuery({ queryKey: contractKeys.sheet(worksiteId), queryFn: () => fetchWorksiteContract(worksiteId), enabled });
 }
 
 /**

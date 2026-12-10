@@ -9,11 +9,16 @@ import { ChevronDownIcon, ChevronRightIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import {
   barPosition,
+  dayEndPosition,
+  endsAfter,
   initiallyCollapsed,
+  LATE_HATCH,
   monthTicks,
   todayPosition,
   visibleRows,
+  windowWith,
 } from '../model/gantt';
+import { ContractEndLegend, EndsLate } from './contract-end';
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -26,20 +31,24 @@ const LABEL_COLUMN = 'grid grid-cols-[minmax(10rem,20rem)_minmax(0,1fr)] items-c
  * The planning as a Gantt chart: a line per phase, task and subtask.
  *
  * Time always runs left to right, Arabic included (`dir="ltr"`), while each
- * label keeps its own direction. A phase's bar is its lines' span.
+ * label keeps its own direction. A phase's bar is its lines' span. The
+ * market's last day, when known, is a dashed line; a line ending after it is
+ * hatched and marked.
  */
 export function GanttChart({
   tasks,
+  contractualEnd = null,
   onEdit,
 }: {
   tasks: readonly IWorksiteTask[];
+  contractualEnd?: string | null;
   /** Absent for whoever cannot move a line. */
   onEdit?: (task: IWorksiteTask) => void;
 }) {
   const t = useTranslations('planning');
   const locale = useLocale() as Locale;
   const [collapsed, setCollapsed] = useState(() => initiallyCollapsed(tasks));
-  const window = useMemo(() => scheduleWindow(tasks), [tasks]);
+  const window = useMemo(() => windowWith(scheduleWindow(tasks), contractualEnd), [tasks, contractualEnd]);
   const rows = useMemo(() => visibleRows(tasks, collapsed), [tasks, collapsed]);
 
   if (!window) {
@@ -52,6 +61,7 @@ export function GanttChart({
     timeZone: 'UTC',
   });
   const now = todayPosition(today(), window);
+  const end = contractualEnd === null ? null : dayEndPosition(contractualEnd, window);
   const toggle = (id: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -63,6 +73,7 @@ export function GanttChart({
 
   return (
     <div className="overflow-x-auto" dir="ltr">
+      {contractualEnd !== null && <ContractEndLegend day={contractualEnd} />}
       <div className="min-w-[36rem] text-sm">
         <div className={cn(LABEL_COLUMN, 'mb-1')}>
           <span />
@@ -83,6 +94,7 @@ export function GanttChart({
           {rows.map(({ task, depth }) => {
             const expandable = task.children.length > 0;
             const editable = !expandable && onEdit;
+            const late = endsAfter(task, contractualEnd);
             const dates = `${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}`;
             return (
               <li key={task.id} className={LABEL_COLUMN}>
@@ -133,12 +145,14 @@ export function GanttChart({
                       {task.label}
                     </span>
                   )}
+                  {late && <EndsLate />}
                 </div>
 
                 <div className="relative h-6 rounded bg-surface-muted">
                   {task.plannedStart && task.plannedEnd && (
                     <span
                       title={dates}
+                      data-late={late || undefined}
                       className={cn(
                         'absolute rounded',
                         expandable ? 'inset-y-2 bg-fg-subtle' : 'inset-y-1',
@@ -147,6 +161,7 @@ export function GanttChart({
                       style={{
                         left: percent(barPosition(task.plannedStart, task.plannedEnd, window).left),
                         minWidth: '3px',
+                        backgroundImage: late ? LATE_HATCH : undefined,
                         width: percent(
                           barPosition(task.plannedStart, task.plannedEnd, window).width,
                         ),
@@ -157,6 +172,14 @@ export function GanttChart({
                     <span
                       className="absolute inset-y-0 w-px bg-danger"
                       style={{ left: percent(now) }}
+                    />
+                  )}
+                  {end !== null && (
+                    <span
+                      aria-hidden
+                      data-testid="contract-end"
+                      className="absolute inset-y-0 border-s-2 border-dashed border-fg"
+                      style={{ left: percent(end) }}
                     />
                   )}
                 </div>
