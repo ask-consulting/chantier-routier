@@ -6,6 +6,9 @@
 import { MeasurementStatus } from '../enums/measurement.enums';
 import type { IMeasurementStatement } from '../interfaces/measurement.interface';
 
+/** Why a statement goes back to draft, or is recorded as signed on paper: one bound for the API and the screens. */
+export const MEASUREMENT_REASON_MAX = 2000;
+
 const thousandths = (value: number): number => Math.round(value * 1000);
 const fromThousandths = (value: number): number => value / 1000;
 
@@ -67,16 +70,47 @@ export function visibleStatuses(external: boolean): readonly MeasurementStatus[]
 }
 
 /**
- * A statement as an outside party reads it: what it claims, never the
- * company's inside — neither the quantities proposed from its own site
- * records, nor why and by whom the company took it back (an employee's name,
- * an internal reason). The engineer's own refusal stays: it is theirs.
+ * A statement as an outside party reads it, built field by field from those
+ * it may read: a field added later is hidden from them until it is listed
+ * here. What the statement claims, never the company's inside — neither the
+ * quantities proposed from its own site records, nor why and by whom the
+ * company took it back (an employee's name, an internal reason). The
+ * engineer's own refusal stays: it is theirs. A signature on paper shows as
+ * one, in the signer's name — never why the company recorded it so, nor who
+ * did (hidden, provisional decision). Read by the client, provisional
+ * decisions too: the statement's author (`createdByLabel`), and each line's
+ * note — the company writes it for the client.
  */
 export function forOutsideParty(statement: IMeasurementStatement): IMeasurementStatement {
   const companyReturn = !statement.returnedByEngineer;
-  return {
-    ...statement,
-    ...(companyReturn ? { returnReason: null, returnedByLabel: null } : {}),
-    ...(statement.lines ? { lines: statement.lines.map(({ proposedQuantity: _proposed, ...line }) => line) } : {}),
+  const seen: IMeasurementStatement = {
+    id: statement.id,
+    worksiteId: statement.worksiteId,
+    number: statement.number,
+    periodStart: statement.periodStart,
+    periodEnd: statement.periodEnd,
+    status: statement.status,
+    version: statement.version,
+    createdByLabel: statement.createdByLabel,
+    submittedAt: statement.submittedAt,
+    signedAt: statement.signedAt,
+    signatureMode: statement.signatureMode,
+    signerName: statement.signerName,
+    signatureReason: null,
+    recordedByLabel: null,
+    returnReason: companyReturn ? null : statement.returnReason,
+    returnedByLabel: companyReturn ? null : statement.returnedByLabel,
+    returnedByEngineer: statement.returnedByEngineer,
   };
+  if (statement.lines) {
+    seen.lines = statement.lines.map((line) => ({
+      contractItemId: line.contractItemId,
+      number: line.number,
+      label: line.label,
+      unit: line.unit,
+      quantity: line.quantity,
+      note: line.note,
+    }));
+  }
+  return seen;
 }

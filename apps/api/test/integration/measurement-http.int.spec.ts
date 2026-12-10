@@ -181,6 +181,29 @@ describe('the engineer’s routes, through HTTP (4b)', () => {
     expect(takenBack.statusCode).toBe(403);
   });
 
+  it('shows the engineer a signature on paper without why nor by whom the company recorded it — read one, listed, and in their own answers', async () => {
+    const c = await aCompany();
+    const engineer = await anEngineer(c.organizationId, [c.first.worksite.id]);
+    const recorder = { id: (await h.base.measurementStatement.findUniqueOrThrow({ where: { id: c.submitted.id } })).createdById!, label: 'Hédi Mansour' };
+    await h.as(c.organizationId, () =>
+      statements.signOffline(c.organizationId, c.submitted.id, c.submitted.version, recorder, { signerName: 'Sami Trabelsi', reason: 'pas de réseau au bureau de contrôle' }),
+    );
+    const one = await call(engineer.token, 'GET', `/measurement-statements/${c.submitted.id}`);
+    const list = await call(engineer.token, 'GET', `/worksites/${c.first.worksite.id}/measurement-statements`);
+    for (const answer of [one, list]) {
+      expect(answer.statusCode).toBe(200);
+      expect(answer.body).not.toMatch(/réseau|Hédi/);
+    }
+    expect(one.json()).toMatchObject({ signatureMode: 'offline', signerName: 'Sami Trabelsi', signatureReason: null, recordedByLabel: null });
+
+    // What the engineer does answers with the same shape.
+    const d = await aCompany();
+    const own = await anEngineer(d.organizationId, [d.first.worksite.id]);
+    const refused = await call(own.token, 'POST', `/measurement-statements/${d.submitted.id}/refusal`, { version: d.submitted.version, reason: 'à remesurer' });
+    expect(refused.json()).toMatchObject({ signatureReason: null, recordedByLabel: null });
+    expect(Object.keys(refused.json()).sort()).toEqual(Object.keys(one.json()).sort());
+  });
+
   it('answers a draft read from outside exactly as a statement that does not exist', async () => {
     const c = await aCompany();
     const engineer = await anEngineer(c.organizationId, [c.first.worksite.id, c.second.worksite.id]);
