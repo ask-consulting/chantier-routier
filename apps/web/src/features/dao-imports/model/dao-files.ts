@@ -11,8 +11,8 @@ import { CONTRACT_IMPORT_LIMITS, DAO_IMPORT_LIMITS } from '@chantia/shared';
 export type DaoFileKind = 'pdf' | 'docx' | 'xlsx';
 export type DaoZone = 'documents' | 'sheet';
 
-/** The documents' bounds: PDF and Word together (until shared names them so, the PDF's). */
-export const DOCUMENT_LIMITS = { files: DAO_IMPORT_LIMITS.pdfFiles, bytes: DAO_IMPORT_LIMITS.pdfBytes } as const;
+/** The documents' bounds: PDF and Word together. */
+export const DOCUMENT_LIMITS = { files: DAO_IMPORT_LIMITS.documentFiles, bytes: DAO_IMPORT_LIMITS.documentBytes } as const;
 /** The schedule in Excel: one, read as an import's file is. */
 export const SHEET_LIMITS = { files: DAO_IMPORT_LIMITS.xlsxFiles, bytes: CONTRACT_IMPORT_LIMITS.fileBytes } as const;
 
