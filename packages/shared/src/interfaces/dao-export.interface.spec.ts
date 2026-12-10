@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DAO_PROPOSAL_WARNINGS } from '../dao/dao-proposal';
+import { DAO_PROPOSAL_WARNINGS, daoProposalWarnings } from '../dao/dao-proposal';
+import type { IDaoProposal } from './dao-import.interface';
 import {
   csvTextCell,
   DAO_EXPORT_COLUMNS,
   DAO_EXPORT_CSV,
   DAO_EXPORT_PRICE_COLUMNS,
+  DAO_MONEY_WARNINGS,
   DAO_RESUME_SHOWN_WITHOUT_BUDGET,
   daoResumeWithoutAmounts,
   type IDaoResumeWithPrices,
@@ -55,6 +57,13 @@ describe('a text cell, safe on its own', () => {
     ['\uFE661', 'a small equals sign'],
     ['\u22125', 'a minus sign'],
     ['\n=1', 'a line break first'],
+    ['\u200E=1', 'after the direction mark U+200E'],
+    ['\u200F=1', 'after the direction mark U+200F'],
+    ['\u202A=1', 'after the direction mark U+202A'],
+    ['\u202E=1', 'after the direction mark U+202E'],
+    ['\u2066=1', 'after the direction mark U+2066'],
+    ['\u2069=1', 'after the direction mark U+2069'],
+    ['\u061C=1', 'after the direction mark U+061C'],
   ])('neutralizes %j — %s — and keeps the text written', (text) => {
     const cell = csvTextCell(text);
     const unquoted = cell.startsWith('"') ? cell.slice(1, -1).replace(/""/g, '"') : cell;
@@ -99,5 +108,31 @@ describe('resume.json without budget:read', () => {
 
   it('sorts every field of a priced resume: shown, or hidden for its money', () => {
     expect(Object.keys(priced).filter((key) => !(DAO_RESUME_SHOWN_WITHOUT_BUDGET as readonly string[]).includes(key)).sort()).toEqual(['amountExclTax', 'totals', 'withPrices']);
+  });
+});
+
+describe('the warnings about money', () => {
+  // A missing price stops the totals from being worked out: two proposals, together every warning.
+  const item = (number: string, contractQuantity: number, unitPrice: number | null) => ({ section: null, number, label: 'x', unit: 'u', contractQuantity, unitPrice, source: null });
+  const proposal = (items: ReturnType<typeof item>[]): IDaoProposal => ({
+    lots: [],
+    facts: { label: { value: 'RN7', source: null }, vatPermille: { value: 190, source: null } },
+    amountExclTax: { value: 1, source: null },
+    sections: [],
+    items,
+    printedTotals: { exclTax: { value: 1, source: null }, vat: { value: 1, source: null }, inclTax: { value: 1, source: null } },
+  });
+  const priced = proposal([item('1', 2, 1000), item('1', 0, 1000)]);
+  const unpriced = proposal([item('1', 2, 1000), item('2', 1, null)]);
+
+  it('are exactly those daoProposalWarnings gives with prices only', () => {
+    const codes = new Set<string>();
+    for (const one of [priced, unpriced]) {
+      const withPrices = daoProposalWarnings(one, { withPrices: true });
+      withPrices.forEach((warning) => codes.add(warning.code));
+      expect(withPrices.filter((warning) => !DAO_MONEY_WARNINGS.includes(warning.code))).toEqual(daoProposalWarnings(one, { withPrices: false }));
+    }
+    // Both fixtures together trip every warning there is: none escapes the comparison.
+    expect(codes).toEqual(new Set(Object.values(DAO_PROPOSAL_WARNINGS)));
   });
 });

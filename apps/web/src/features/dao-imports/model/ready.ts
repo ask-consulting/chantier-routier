@@ -12,3 +12,10 @@ export const DAO_IMPORTS_READY = true as boolean;
  * comes with the back's PR 6a (#550). Off until it is on develop.
  */
 export const DAO_PROPOSAL_EDIT_READY: boolean = ALL_READY || false;
+
+/**
+ * Whether a read draft offers its exports — the schedule as CSV, the sheet
+ * as `resume.json` (docs/29): off until the back serves
+ * `GET /dao-imports/:id/exports/*`. Never an original file, open or not.
+ */
+export const DAO_EXPORTS_READY: boolean = ALL_READY || false;

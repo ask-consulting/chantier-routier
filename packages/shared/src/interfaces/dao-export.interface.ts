@@ -36,8 +36,8 @@ export const DAO_EXPORT_CSV = { bom: '\uFEFF', separator: ';', decimal: ',', lin
 
 /** What a spreadsheet reads as a formula at a cell's start — the minus sign U+2212 included. */
 const FORMULA_START = /^[=+\-@\t\r\n\u2212]/u;
-/** What a spreadsheet may skip before it: spaces of any width, zero-width ones, the joiners, the word joiner, a BOM, a soft hyphen. */
-const IGNORED_HEAD = /^[\s\u200B-\u200D\u2060\uFEFF\u00AD]+/u;
+/** What a spreadsheet may skip before it: spaces of any width, zero-width ones, the joiners, the direction marks and isolates, the word joiner, a BOM, a soft hyphen. */
+const IGNORED_HEAD = /^[\s\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\u061C\uFEFF\u00AD]+/u;
 
 /**
  * A text cell of the CSV, safe on its own whatever cleaned the text before:

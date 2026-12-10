@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSLocationWhenInUseUsageDescription": "Chantia lit la position du téléphone une seule fois, quand vous validez l'appel du jour, pour indiquer au bureau que le pointage est fait près du chantier. Un refus ne bloque rien."
+    "NSLocationWhenInUseUsageDescription": "Chantia lit la position du téléphone une seule fois, quand vous validez l'appel du jour, pour indiquer au bureau que le pointage est fait près du chantier. Un refus ne bloque rien.",
+    "NSCameraUsageDescription": "Chantia utilise l'appareil photo pour photographier le chantier et les reçus, seulement quand vous ajoutez une photo.",
+    "NSPhotoLibraryUsageDescription": "Chantia ouvre vos photos pour en joindre une à une dépense, un contrôle ou une publication, seulement celle que vous choisissez."
   }
 }

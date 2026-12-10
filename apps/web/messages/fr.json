@@ -2581,6 +2581,17 @@
       "items": "Articles",
       "readInPart": "lu en partie"
     },
+    "exports": {
+      "title": "Exporter ce qui a été lu",
+      "what": "Le bordereau en CSV (pour Excel) et la fiche en JSON. Les fichiers envoyés ne se téléchargent pas.",
+      "csv": "Bordereau (CSV)",
+      "resume": "Fiche (JSON)",
+      "errors": {
+        "notReady": "La lecture n’est pas terminée : l’export viendra après.",
+        "gone": "Ce DAO n’est plus là, ou vous n’y avez plus accès.",
+        "failed": "L’export n’a pas pu être fait. Réessayez."
+      }
+    },
     "review": {
       "edit": {
         "column": "Correction",

@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { DAO_IMPORT_LIMITS, type DaoImportFailure, type DaoImportStatus } from '@chantia/shared';
+import { DAO_IMPORT_LIMITS, type DaoImportFailure, type DaoImportStatus, type IDaoProposal } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { DaoImportFileRecord, DaoImportPort, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
+import { DaoImportFileRecord, DaoImportPort, DaoImportRecord, DaoProposalRefusal, DaoReadingOutcome } from '../domain/dao-import.port';
 
 /** `ck_dao_imports_created_by_name`. */
 const AUTHOR_NAME_MAX = 200;
@@ -32,6 +32,7 @@ function toRecord(row: Omit<Row, 'proposal'> & { proposal?: Row['proposal'] }): 
     itemCount: row.itemCount,
     worksiteId: row.worksiteId,
     validatedAt: row.validatedAt,
+    version: row.version,
     createdAt: row.createdAt,
     files: row.files.map((file) => ({ ...file, kind: file.kind as DaoImportFileRecord['kind'] })),
   };
@@ -86,6 +87,24 @@ export class DaoImportRepository implements DaoImportPort {
     // A draft being sent is no one's to see yet.
     const row = await this.prisma.daoImport.findFirst({ where: { id, status: { not: 'uploading' }, ...(createdById === null ? {} : { createdById }) }, include: { files: FILES } });
     return row ? toRecord(row) : null;
+  }
+
+  async putProposal(id: string, createdById: string | null, version: number, proposal: IDaoProposal): Promise<DaoImportRecord | DaoProposalRefusal | null> {
+    const author = createdById === null ? {} : { createdById };
+    // One statement: a reading, a validation or another change in between makes it write nothing.
+    const { count } = await this.prisma.daoImport.updateMany({
+      where: { id, ...author, status: 'ready', worksiteId: null, version },
+      data: { proposal: proposal as unknown as Prisma.InputJsonValue, itemCount: proposal.items.length, version: { increment: 1 } },
+    });
+    const found = await this.find(id, createdById);
+    if (count === 1 || found === null) {
+      return found;
+    }
+    // Validated first: a draft that made its worksite says so, whatever else.
+    if (found.worksiteId !== null) {
+      return 'alreadyValidated';
+    }
+    return found.status === 'ready' ? 'stale' : 'notReady';
   }
 
   async remove(id: string): Promise<void> {

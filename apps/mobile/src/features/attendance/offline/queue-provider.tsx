@@ -27,6 +27,8 @@ interface QueueValue {
   fillIn(taps: readonly NewTap[]): void;
   /** Taps given up past seven days, not yet acknowledged. */
   dropped: number;
+  /** A send is on its way, or the queue is being drained: done once it is false. */
+  sending: boolean;
   acknowledgeDropped(): void;
 }
 
@@ -306,7 +308,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     }
   }, []);
 
-  const value = useMemo<QueueValue>(() => ({ taps, tap, fillIn, dropped, acknowledgeDropped }), [taps, tap, fillIn, dropped, acknowledgeDropped]);
+  const value = useMemo<QueueValue>(
+    () => ({ taps, tap, fillIn, dropped, acknowledgeDropped, sending: busy }),
+    [taps, tap, fillIn, dropped, acknowledgeDropped, busy],
+  );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

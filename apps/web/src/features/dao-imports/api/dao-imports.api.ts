@@ -1,5 +1,6 @@
 import type { IDaoImport, IDaoImportSummary, IPutDaoProposal } from '@chantia/shared';
 import { apiClient, apiFetch } from '@/shared/api/http-client';
+import type { DaoExport } from '../model/exports';
 
 /** The drafts the caller may see: their own, never a 403 — summaries, never their proposal. */
 export const fetchDaoImports = () => apiFetch<IDaoImportSummary[]>('/dao-imports');
@@ -40,3 +41,13 @@ export const readDaoImportAgain = (id: string) => apiFetch<IDaoImport>(`/dao-imp
  */
 export const putDaoProposal = (id: string, body: IPutDaoProposal) =>
   apiFetch<IDaoImport>(`/dao-imports/${encodeURIComponent(id)}/proposal`, { method: 'PUT', data: body });
+
+/**
+ * An export of a read draft, as a file (docs/29, #574): asked with the
+ * session's token like any call, its bytes kept as a blob — never a link
+ * opened with a token in it.
+ */
+export async function fetchDaoExport(id: string, which: DaoExport): Promise<Blob> {
+  const response = await apiClient.get<Blob>(`/dao-imports/${encodeURIComponent(id)}/exports/${which}`, { responseType: 'blob' });
+  return response.data;
+}
