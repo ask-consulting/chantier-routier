@@ -44,4 +44,4 @@ export function entryLines(
 
 /** A moment on the site's clock, day and time: « 15 janv. 2026, 10:00 » — a check's, wherever the browser is. */
 export const siteDateTime = (instant: string, locale: 'fr' | 'ar') =>
-  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));

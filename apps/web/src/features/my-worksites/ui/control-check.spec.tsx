@@ -89,6 +89,9 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     choose(...Array.from({ length: 7 }, (_, index) => photo(`p${index}.jpg`)));
     expect(screen.getAllByRole('button', { name: /^Retirer la photo/ })).toHaveLength(6);
     expect(screen.getByText('6 photos au plus.')).toBeTruthy();
+    // Back under the bound: no longer said.
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la photo 1' }));
+    expect(screen.queryByText('6 photos au plus.')).toBeNull();
   });
 
   it('an answer lost: tried again under the same key, its photo not sent twice', async () => {
@@ -174,7 +177,7 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
 
   it('shows the history newest first — the latest marked, the reason, the photos — and reads it once more when a link expired', async () => {
     api.onGet(CHECKS).reply(200, [
-      check({ id: 'c-2', result: ControlResult.REFUSED, comment: 'Compacité insuffisante', clockAdjusted: true }),
+      check({ id: 'c-2', result: ControlResult.REFUSED, comment: 'Compacité insuffisante', clockAdjusted: true, checkedAt: '2026-12-09T20:08:00.000Z' }),
       check({ id: 'c-1' }),
     ]);
     panel(false);
@@ -187,8 +190,12 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     expect(within(latest!).getByText('le dernier, celui qui compte')).toBeTruthy();
     expect(within(latest!).getByText('Compacité insuffisante')).toBeTruthy();
     expect(within(latest!).getByText(/L’heure du téléphone était fausse/)).toBeTruthy();
-    // On the site's clock: 09:00 UTC is 10:00 in Tunis.
-    expect(within(older!).getByText(/par Sami T\., le .*10:00/)).toBeTruthy();
+    // On the site's clock, on 24 hours: 20:08 UTC is 21:08 in Tunis — never « 9:08 PM » — the date kept on one line.
+    const when = within(latest!).getByText(/21:08$/);
+    expect(when.className).toContain('whitespace-nowrap');
+    expect(when.textContent).not.toMatch(/AM|PM/);
+    expect(when.parentElement!.textContent).toMatch(/par Sami T\., le /);
+    expect(within(older!).getByText(/10:00$/)).toBeTruthy();
     expect(within(older!).queryByText('le dernier, celui qui compte')).toBeNull();
 
     const images = within(list).getAllByRole('img', { name: 'Photo 1' });
