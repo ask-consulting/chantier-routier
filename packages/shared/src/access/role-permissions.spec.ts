@@ -62,6 +62,11 @@ describe('client permissions', () => {
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.CONSUMPTION_RECORD)).toBe(true);
     expect(roleHasPermission(UserRole.ADMIN, Permission.CONSUMPTION_RECORD)).toBe(true);
     expect(roleHasPermission(UserRole.WORKER, Permission.CONSUMPTION_RECORD)).toBe(false);
+    // A machine's day on the worksite: the same hands as the consumptions (docs/30).
+    expect(roleHasPermission(UserRole.FOREMAN, Permission.EQUIPMENT_LOG)).toBe(true);
+    expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.EQUIPMENT_LOG)).toBe(true);
+    expect(roleHasPermission(UserRole.ADMIN, Permission.EQUIPMENT_LOG)).toBe(true);
+    expect(roleHasPermission(UserRole.WORKER, Permission.EQUIPMENT_LOG)).toBe(false);
     // Correcting what was recorded is the site manager's, as for the roll call.
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.QUANTITY_CORRECT)).toBe(true);
     expect(roleHasPermission(UserRole.FOREMAN, Permission.QUANTITY_CORRECT)).toBe(false);

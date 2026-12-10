@@ -1364,7 +1364,8 @@
       "contract": "Marché et bordereau",
       "planLibrary": "Bibliothèque de plans",
       "measurements": "Métrés et attachements",
-      "payroll": "Paie"
+      "payroll": "Paie",
+      "equipmentDay": "Engins sur le chantier"
     },
     "permission": {
       "worksite_read": "Voir le chantier",
@@ -1413,7 +1414,8 @@
       "measurement_manage": "Préparer, ajuster et soumettre les attachements",
       "measurement_sign": "Viser les attachements pour le client (maître d'œuvre)",
       "payroll_read": "Voir la paie du mois et les relevés (tous chantiers)",
-      "payroll_manage": "Clore un mois de paie et régler les charges"
+      "payroll_manage": "Clore un mois de paie et régler les charges",
+      "equipment_log": "Relever le jour des engins (horomètre, heures, gasoil)"
     },
     "usersTitle": "Utilisateurs",
     "usersIntro": "Chaque accès est un profil, sur tous les chantiers ou sur ceux que vous choisissez. Une personne peut en avoir plusieurs.",
