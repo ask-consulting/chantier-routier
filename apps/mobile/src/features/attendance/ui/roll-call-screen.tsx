@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
-import { usePermission } from '@/features/session/use-permission';
+import { usePermission, useAccessKnown } from '@/features/session/use-permission';
+import { RightsPending } from '@/features/session/rights-pending';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
@@ -138,7 +139,17 @@ function Chooser({ accountId }: { accountId: string }) {
  */
 function Readable({ worksiteId, children }: { worksiteId: string; children: ReactNode }) {
   const { t } = useI18n();
+  const access = useAccessKnown();
   const reads = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  // The rights still read, or not read: never « not allowed », which one who has the right would see a moment.
+  if (access.state !== 'known') {
+    return (
+      <Card style={styles.card}>
+        <AppText variant="title">{t('attendance.title')}</AppText>
+        <RightsPending access={access} loading="attendance.loadingRights" failed="attendance.rightsFailed" />
+      </Card>
+    );
+  }
   return reads ? (
     <>{children}</>
   ) : (
