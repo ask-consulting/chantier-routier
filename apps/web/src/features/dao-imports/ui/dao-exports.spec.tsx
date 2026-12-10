@@ -62,4 +62,11 @@ describe('the exports of a read draft (docs/29)', () => {
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Bordereau (CSV)', 'Fiche (JSON)']);
     expect(screen.queryByText(/\.pdf|\.docx|\.xlsx/i)).toBeNull();
   });
+
+  it('selects no text on a double click — a tester’s remark', () => {
+    renderWithProviders(<DaoExports draftId={ID} />);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.className).toContain('select-none');
+    }
+  });
 });

@@ -10,14 +10,12 @@ import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { useCompletions, useMarkDone, useReopenTask } from '../api/my-worksites.queries';
 import { doneOverPlanned, type LineMode } from '../model/done';
+import { siteDateTime } from '../model/my-worksites';
 import { OwnMeasure } from './own-measure';
 
 /** A name or a task in a sentence: isolated, so an Arabic one never turns the French round, nor the reverse. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
 
-/** A moment on the site's clock, day and time — wherever the browser is. */
-const siteDateTime = (instant: string, locale: Locale) =>
-  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(instant));
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? (error.fields ?? [])[0] : undefined);
 
