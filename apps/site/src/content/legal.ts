@@ -53,7 +53,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           title: 'Les photos',
           items: [
             'Seulement celles que vous ajoutez (chantier, reçu, contrôle, journal), depuis l’appareil photo ou la galerie, quand vous le demandez.',
-            'Elles sont réduites sur le téléphone avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation.',
+            'Elles sont réduites sur le téléphone avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
           ],
         },
         {
@@ -155,7 +155,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           title: 'التصاور',
           items: [
             'كان اللي تزيدهم إنت (الشانتي، فاتورة، كونترول، الكرّاس)، من الكاميرا ولا الغاليري، وقت اللي تطلب.',
-            'يتصغّرو على التليفون قبل ما يتبعثو. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين.',
+            'يتصغّرو على التليفون قبل ما يتبعثو. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
           ],
         },
         {
@@ -257,7 +257,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           title: 'El tsawer',
           items: [
             'Ken elli tzidhom enti (el chantier, facture, contrôle, el kerrés), mel caméra walla el galerie, wa9t elli totlob.',
-            'Yetsaghrou 3al téléphone 9bal ma yetb3thou. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin.',
+            'Yetsaghrou 3al téléphone 9bal ma yetb3thou. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
           ],
         },
         {
