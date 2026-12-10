@@ -84,9 +84,14 @@ export interface IDayAbsence {
 export interface IRecordAttendance {
   present: boolean;
   /**
-   * Left out: unchanged. `null`: no reason given — an absence « to qualify »,
-   * counted on the month's pay and never held back. A whole day while
-   * present: 400 `attendance.errors.absenceWhilePresent`, field `absence`.
+   * Left out: unchanged — never reset. A PUT without it, replayed from an old
+   * offline queue, keeps a leave set later at the office. `null` takes the
+   * reason off: an absence « to qualify », counted on the month's pay and
+   * never held back. A whole day while present: 400
+   * `attendance.errors.absenceWhilePresent`, field `absence`. The mobile sets
+   * it under « Absent » only (`present: false`); half a day while present is
+   * the web's, once the API takes it. A kind, never an amount: a queue may
+   * keep it, and the roll call's answer carries no amount.
    */
   absence?: IDayAbsence | null;
   /** Defaults to a full day when present, zero when absent. */

@@ -228,6 +228,9 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
    - `timesheets.absence_part`, un enum `absence_part` (`full`, `half`), présent si et seulement si `absence` l'est ;
    - CHECK : `absence IS NULL OR absence_part = 'half' OR present = false`. Une demi-journée d'absence peut accompagner une demi-journée pointée présente ; une journée entière, non.
    - Elle se saisit **là où l'on pointe déjà « absent »**, sur le web et le mobile : un choix de plus sous « Absent » (« Congé payé », « Congé sans solde », « Absence non justifiée »), puis « Journée » ou « Demi-journée ». Il n'y a ni table ni écran de congés à part : le pointage reste la seule vérité du jour.
+   - **Sur le mobile, le choix n'apparaît que sous « Absent »** (règle du mobile, validée par le tech lead le 2026-12-11) : une demi-journée y garde `present = false`. Le cas « présent le matin, congé l'après-midi » reste sur le web pour l'instant (décision provisoire). Le PUT du pointage pourra accepter une demi-journée d'absence avec `present: true` pour le web, mais ce n'est pas obligatoire dans la première étape de l'API.
+   - **Un champ absent du PUT veut dire « inchangé »**, jamais « remis à null » : c'est `absence: null` qui retire une absence. Un PUT sans `absence`, rejoué depuis une ancienne file du téléphone, garde donc un congé posé ensuite au bureau. Un test d'intégration de l'API le vérifie.
+   - **Le type d'absence n'est pas un montant** : le mobile peut le garder dans sa file hors ligne. La réponse du pointage ne porte aucun montant.
 3. **Un réglage d'entreprise, `salaryChangeRule`**, dans Paramétrage, rubrique Paie, sous `payroll:manage` :
    - `prorata` (par défaut) : l'ancien salaire jusqu'à la veille du changement, le nouveau à partir de sa date, sur la base de 26 jours ;
    - `wholeMonth` : le nouveau salaire sur tout le mois où il prend effet.
@@ -289,16 +292,17 @@ Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26*
 ### Découpage, une fois la note validée
 
 1. **Contrat (shared)**, relu par le front et le mobile :
-   - `PayMode.MONTH`, `AbsenceKind` et `AbsencePart` ;
+   - `PayBasis`, `AbsenceKind` et `AbsencePart` (`PayMode.MONTH` vient avec la migration, voir le point 1 plus haut) ;
    - `payBasis` et `rate` sur `IWorker`, à côté de `hourlyRate` (déprécié, une version) ;
    - les codes `payroll.errors.monthlyWorkerMode`, `computedChanged`, `reasonRequired`, `reasonTooLong` et `linesToValidate`, avec leurs `params` ;
    - `SalaryChangeRule` ;
    - `Permission.PAYROLL_VALIDATE` ;
    - l'état, le montant retenu et la trace sur la ligne de paie ;
    - le compteur `untypedAbsences` ;
-   - les règles `monthlyPay`, `dayCost` en mode mois et le taux horaire de référence.
+   - `payrollValidationProblem` et `retainedBase`, pour la validation d'une ligne.
+   Les règles `monthlyPay`, `dayCost` en mode mois et le taux horaire de référence arrivent dans shared avec le calcul de l'API, avec leurs tests (dont l'exemple chiffré de la régularisation).
 2. **API** :
-   - la migration, la fiche et l'absence au pointage ;
+   - la migration, `PayMode.MONTH`, la fiche et l'absence au pointage, avec le test d'intégration du PUT rejoué sans `absence` ;
    - le réglage ;
    - la validation (`POST /payroll/:month/lines/:workerId/validate`) ;
    - le refus de clôture ;
