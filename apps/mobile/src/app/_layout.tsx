@@ -27,6 +27,7 @@ import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
+import { TopBanners } from '@/shared/ui/top-banners';
 import { OfflineBanner } from '@/features/pending/offline-banner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -123,15 +124,18 @@ function Screens() {
   const signedIn = status === 'signed-in';
   return (
     <>
-      {/* The direction did not take after its one reload: said, never a reload loop. */}
-      {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
-      {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
-      {signedIn && <OfflineBanner />}
-      {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
-      {signedIn && <DroppedTapsBanner />}
-      {signedIn && <DroppedReceptionsBanner />}
-      {signedIn && <DroppedExpensesBanner />}
-      {signedIn && <DroppedNotesBanner />}
+      {/* Below the status bar, once for them all — and nothing when none is shown. */}
+      <TopBanners alsoShown={restartNeeded}>
+        {/* The direction did not take after its one reload: said, never a reload loop. */}
+        {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
+        {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
+        {signedIn && <OfflineBanner />}
+        {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
+        {signedIn && <DroppedTapsBanner />}
+        {signedIn && <DroppedReceptionsBanner />}
+        {signedIn && <DroppedExpensesBanner />}
+        {signedIn && <DroppedNotesBanner />}
+      </TopBanners>
       {/* Measured from where it starts: below a banner, a screen's own top margin is not the status bar's again. */}
       <SafeAreaProvider>
         {/* Keyed on the account: a switch to another company starts the navigation afresh. */}
