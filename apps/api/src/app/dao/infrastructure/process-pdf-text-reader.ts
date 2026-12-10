@@ -45,7 +45,8 @@ async function read(bytes) {
     const content = await page.getTextContent();
     let text = '';
     for (const item of content.items) {
-      // Past its bound, the rest of the page is not read: cut below, as the text is longer than its room.
+      // Past its bound, the rest of the page is not read: at most one item more than the bound was taken, cut below as
+      // the text is then longer than its room.
       if (text.length > limits.pageChars) break;
       text += (typeof item.str === 'string' ? item.str : '') + (item.hasEOL ? '\\n' : ' ');
     }

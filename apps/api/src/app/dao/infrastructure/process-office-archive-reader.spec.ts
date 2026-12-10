@@ -182,6 +182,28 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     for (const one of alsoRefused) {
       expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
     }
+    // Inside, and its target a part of the file; a link from a footer, or from a sheet.
+    expect(await reader.documentText(with_(rels(`Type="${R}image" Target="/word/media/a.png" TargetMode="Internal"`)))).toEqual({ truncated: false, parts: ['x'] });
+    const link = rels(`Type="${R}hyperlink" Target="https://example.org" TargetMode="External"`);
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/footer1.xml.rels': link }))).toEqual({ truncated: false, parts: ['x'] });
+    const strict = [
+      // A mode spelled otherwise than Office does, or empty.
+      rels(`Type="${R}image" Target="media/a.png" TargetMode="internal"`),
+      rels(`Type="${R}image" Target="media/a.png" TargetMode=""`),
+      // An attribute of another namespace.
+      rels(`Type="${R}image" Target="media/a.png" x:TargetMode="External"`),
+      // Inside, but an address, a share or a path from the root of a host.
+      rels(`Type="${R}image" Target="https://example.org/a.png"`),
+      rels(`Type="${R}image" Target="file:///c:/a.png" TargetMode="Internal"`),
+      rels(`Type="${R}image" Target="\\\\host\\a.png"`),
+      rels(`Type="${R}image" Target="//host/a.png"`),
+    ];
+    for (const one of strict) {
+      expect(await reader.documentText(with_(one)), one).toEqual({ failure: 'unreadableDocx' });
+    }
+    // A link from the settings, which name a template by its relation, or from any part with no text.
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/settings.xml.rels': link }))).toEqual({ failure: 'unreadableDocx' });
+    expect(await reader.documentText(docx(['x'], { '_rels/.rels': link }))).toEqual({ failure: 'unreadableDocx' });
     const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`word/_rels/p${i}.xml.rels`, '<Relationships xmlns="r"/>']));
     expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations)))).toEqual({ truncated: false, parts: ['x'] });
     expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations + 1)))).toEqual({ failure: 'unreadableDocx' });

@@ -96,9 +96,18 @@ function open(b) {
     // Nothing fetched from elsewhere when it is opened: a target outside the file is a link, or nothing. Each tag
     // read as XML writes it, every character once; its values decoded, then compared whole.
     for (const attributes of require(relationsPath).relationTags(raw)) {
-      // Any mode but Internal, written as it is, is outside: a space or a reference around it never makes one inside.
-      const mode = decode(attributes.get('targetmode') ?? '').toLowerCase();
-      if (mode !== '' && mode !== 'internal' && !HYPERLINK.has(decode(attributes.get('type') ?? ''))) no();
+      // No attribute of another namespace: what Office would read in place of the one seen here.
+      if ([...attributes.keys()].some((name) => name.includes(':') && !name.startsWith('xmlns:'))) no();
+      // Inside is Internal exactly, or no mode at all: anything else is outside.
+      const inside = !attributes.has('targetmode') || decode(attributes.get('targetmode')) === 'Internal';
+      const target = decode(attributes.get('target') ?? '');
+      if (inside) {
+        // A part of the file: never an address, a scheme or a share.
+        if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('\\\\')) no();
+      } else if (!HYPERLINK.has(decode(attributes.get('type') ?? '')) || !LINKED.test(e.name)) {
+        // Outside, a link only, and only from a part that holds text: never from the settings, which name a template.
+        no();
+      }
     }
   }
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
@@ -112,6 +121,9 @@ const HYPERLINK = new Set([
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
   'http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink',
 ]);
+
+/** The parts whose relations may hold a link outside the file: those with text in them — the body, a header, a footer, notes, a sheet. */
+const LINKED = /^(?:word\\/_rels\\/(?:document|header[0-9]+|footer[0-9]+|footnotes|endnotes|comments)\\.xml\\.rels|xl\\/worksheets\\/_rels\\/sheet[0-9]+\\.xml\\.rels)$/;
 
 function decode(raw) {
   // An ampersand opens one of the five entities or a numeric reference, or the text is refused.
@@ -276,6 +288,11 @@ function docText(b) {
       } else if (code === 0x0d || code === 0x0c) {
         flush();
         close();
+        // The text bound reached at a paragraph's end: what follows, even paragraphs with nothing in them, is not read.
+        if (full()) {
+          cut = true;
+          break pieces;
+        }
       } else {
         run += code === 0x07 ? '\\t' : code === 0x0b ? ' ' : String.fromCharCode(code);
         // A paragraph that never ends is kept a part at a time, and read no further than the text bound.
