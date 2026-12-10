@@ -161,6 +161,7 @@ function Screens() {
             <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="equipment-day" options={{ title: t('screens.equipmentDay'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />

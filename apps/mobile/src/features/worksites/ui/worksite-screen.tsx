@@ -8,6 +8,7 @@ import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
+import { EQUIPMENT_DAY_READY } from '@/features/equipment-day/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -65,6 +66,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
+  const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
   const tab: Tab = chosen === 'costs' && !seesCosts ? 'phases' : chosen;
@@ -156,6 +158,9 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
           ) : null}
           {canProgress ? (
             <Button onPress={() => router.push({ pathname: '/progress', params: { worksite: worksite.id } })}>{t('worksites.detail.recordProgress')}</Button>
+          ) : null}
+          {EQUIPMENT_DAY_READY && logsMachines ? (
+            <Button onPress={() => router.push({ pathname: '/equipment-day', params: { worksite: worksite.id } })}>{t('equipmentDay.enter')}</Button>
           ) : null}
           {/* Read with worksite:read alone (docs/24). */}
           <Button onPress={() => router.push({ pathname: '/planning', params: { worksite: worksite.id } })}>{t('worksites.detail.planning')}</Button>

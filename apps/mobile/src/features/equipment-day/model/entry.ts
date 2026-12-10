@@ -1,4 +1,5 @@
-import { equipmentLogProblems, type IEquipmentLogProblem, type IMeterReading } from '@chantia/shared';
+import { EQUIPMENT_LOG_LIMITS, equipmentLogProblems, type IEquipmentLogProblem, type IMeterReading } from '@chantia/shared';
+import { formatQuantity } from '@/features/deliveries/model/delivery';
 
 /** What the queue holds of a machine's meter: its readings not yet sent. */
 interface Queued {
@@ -75,3 +76,11 @@ export function checkEntry(typed: Typed, date: string, now: Date, neighbours: { 
   const problems = equipmentLogProblems({ date, ...values }, now, neighbours);
   return problems.length > 0 ? { ok: false, problems } : { ok: true, values };
 }
+
+/** The bounds as the texts say them, from shared's very limits: a bound changed there changes the words. */
+export const limitsSaid = (): Record<'hours' | 'fuel' | 'note' | 'days', string | number> => ({
+  hours: EQUIPMENT_LOG_LIMITS.hoursPerDay,
+  fuel: formatQuantity(EQUIPMENT_LOG_LIMITS.fuelMax),
+  note: EQUIPMENT_LOG_LIMITS.noteMax,
+  days: EQUIPMENT_LOG_LIMITS.daysBack,
+});
