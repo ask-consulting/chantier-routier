@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -448,6 +448,8 @@ describe('my devices — the person’s sessions', () => {
         ],
       }).compile();
       app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+      // As main.ts: the body's rules are the DTO's.
+      app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
       await app.init();
       await app.getHttpAdapter().getInstance().ready();
     });
