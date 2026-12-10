@@ -1,16 +1,17 @@
 import { CONTRACT_IMPORT_LIMITS, decimalsOf } from '../contract/contract-import';
 import { contractTotals } from '../contract/contract-totals';
 import { CONTRACT_ITEM_LABEL_MAX, CONTRACT_ITEM_NUMBER_MAX, CONTRACT_ITEM_UNIT_MAX, CONTRACT_QUANTITY_MAX, CONTRACT_UNIT_PRICE_MAX, normalizeItemNumber } from '../contract/contract-rules';
-import { DAO_IMPORT_LIMITS, type DaoProposalFacts, type IDaoProposal, type IDaoProposedItem, type IDaoProposedSection, type IDaoProposedValue, type IDaoSource } from '../interfaces/dao-import.interface';
+import { DAO_IMPORT_LIMITS, daoSourceUnit, type DaoImportFileKind, type DaoProposalFacts, type IDaoProposal, type IDaoProposedItem, type IDaoProposedSection, type IDaoProposedValue, type IDaoSource } from '../interfaces/dao-import.interface';
 import type { IContractTotals } from '../interfaces/contract-import.interface';
 import { WORKSITE_CONTRACT_LIMITS as LIMITS, type WorksiteContractFactField } from '../interfaces/worksite-contract.interface';
 import { QUANTITY_DECIMALS } from '../planning/materials';
 import { cleanImportedText } from '../text/clean-text';
 import { saysSomething } from '../text/says-something';
 
-/** A file of the draft a source may name: a PDF whose pages were counted. */
+/** A file of the draft a source may name: a PDF or a Word document whose pages or parts were counted, or the Excel. */
 export interface IDaoProposalFile {
   id: string;
+  kind: DaoImportFileKind;
   pages: number | null;
 }
 
@@ -87,8 +88,10 @@ const FACTS: { [K in WorksiteContractFactField]: (value: unknown, path: string) 
  *   schedule's own; chapters and lines no more than the Excel import reads.
  * - Every number whole and within the sheet's bounds; a quantity to the
  *   thousandth.
- * - Every source names a PDF of the draft and a page it has: a page outside
- *   refuses the whole answer, as anything else wrong does.
+ * - Every source names a file of the draft, and where in it by its unit
+ *   (`daoSourceUnit`): a page or a part it has, or none for the Excel. A page
+ *   outside, or one given to the Excel, refuses the whole answer, as anything
+ *   else wrong does.
  * - A line's chapter is one of `sections`; a chapter is listed once.
  *
  * `files`: the draft's, with their pages as counted. The amounts come back
@@ -96,15 +99,21 @@ const FACTS: { [K in WorksiteContractFactField]: (value: unknown, path: string) 
  * draft is read, not here.
  */
 export function daoProposalOf(answer: unknown, files: readonly IDaoProposalFile[]): DaoProposalCheck {
-  const pages = new Map(files.flatMap((file) => (file.pages === null ? [] : [[file.id, Math.min(file.pages, LIMITS.sourcePage)] as const])));
+  const named = new Map(files.map((file) => [file.id, file]));
 
   const source = (value: unknown, path: string): IDaoSource | null => {
     if (value === null || value === undefined) {
       return null;
     }
     const raw = record(value, path);
-    const fileId = typeof raw.fileId === 'string' && pages.has(raw.fileId) ? raw.fileId : refuse(`${path}.fileId`);
-    return { fileId, page: whole(raw.page, 1, pages.get(fileId) as number, `${path}.page`) };
+    const file = typeof raw.fileId === 'string' ? named.get(raw.fileId) : undefined;
+    if (!file || (daoSourceUnit(file.kind) !== 'none' && file.pages === null)) {
+      return refuse(`${path}.fileId`);
+    }
+    if (daoSourceUnit(file.kind) === 'none') {
+      return raw.page === null || raw.page === undefined ? { fileId: file.id, page: null } : refuse(`${path}.page`);
+    }
+    return { fileId: file.id, page: whole(raw.page, 1, Math.min(file.pages as number, LIMITS.sourcePage), `${path}.page`) };
   };
 
   /** `{ value, source }`, or null when nothing was read. */

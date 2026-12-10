@@ -53,6 +53,10 @@ export function sheetXml(rows: FixtureCell[][]): string {
 /** An .xlsx whose sheets are given as XML, in order; shared strings and names optional. */
 export function xlsxOf(sheets: (string | Uint8Array)[], sharedStrings?: string, names?: string[]): Uint8Array {
   const parts: Record<string, Uint8Array> = {
+    // As every workbook has: the DAO's reading checks it before the import's reader opens the file.
+    '[Content_Types].xml': strToU8(
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
+    ),
     'xl/workbook.xml': strToU8(WORKBOOK(sheets.map((_, index) => escape(names?.[index] ?? `Feuille${index + 1}`)))),
     'xl/_rels/workbook.xml.rels': strToU8(RELS(sheets.map((_, index) => `worksheets/sheet${index + 1}.xml`))),
   };
