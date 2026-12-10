@@ -92,6 +92,7 @@ export * from './attendance/position-rules';
 // Pay: the rate in force on a day, and what a day costs at it
 export * from './pay/rates';
 export * from './pay/payroll';
+export * from './pay/payroll-validation';
 export * from './interfaces/payroll.interface';
 export * from './interfaces/reimbursement.interface';
 export * from './interfaces/my-reimbursements.interface';

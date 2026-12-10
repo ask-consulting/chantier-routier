@@ -1,3 +1,5 @@
+import { AbsencePart, type AbsenceKind } from '../enums/plan.enums';
+
 /**
  * The daily roll call of a worksite: who was there, how long, on which task.
  *
@@ -18,6 +20,8 @@ export interface IAttendanceState {
   present: boolean;
   hours: number;
   taskId: string | null;
+  /** Why absent, and for how much of the day (docs/21) — optional until the API sends it. */
+  absence?: IDayAbsence | null;
 }
 
 /**
@@ -43,6 +47,8 @@ export interface IAttendanceEntry {
   /** `null` until somebody records this worker for the day. */
   present: boolean | null;
   hours: number | null;
+  /** Why absent, once recorded — optional until the API sends it. */
+  absence?: IDayAbsence | null;
   /**
    * The task the day is costed on — recorded, or deduced when there is only
    * one. `null` on a present worker: the worksite itself, a general cost.
@@ -64,8 +70,25 @@ export interface IAttendanceDay {
   entries: IAttendanceEntry[];
 }
 
+/**
+ * Why a worker is absent, a whole day or half of one (docs/21, « Mode de
+ * paie »): set under « Absent », where the day is recorded. A whole day goes
+ * with `present: false` only; half a day may go with half a day present.
+ * What only the pay reads: the activity feed never carries it.
+ */
+export interface IDayAbsence {
+  kind: AbsenceKind;
+  part: AbsencePart;
+}
+
 export interface IRecordAttendance {
   present: boolean;
+  /**
+   * Left out: unchanged. `null`: no reason given — an absence « to qualify »,
+   * counted on the month's pay and never held back. A whole day while
+   * present: 400 `attendance.errors.absenceWhilePresent`, field `absence`.
+   */
+  absence?: IDayAbsence | null;
   /** Defaults to a full day when present, zero when absent. */
   hours?: number;
   /**
@@ -82,6 +105,8 @@ export interface IWorkerAttendanceDay {
   /** `YYYY-MM-DD`. */
   date: string;
   present: boolean;
+  /** Why absent, once recorded — optional until the API sends it. */
+  absence?: IDayAbsence | null;
   /** The task the day is costed on; `null` on the worksite itself. */
   task: IAttendanceTask | null;
   /** Whether the day is validated: from then on, only the office corrects it. */
@@ -124,4 +149,14 @@ export interface IWorkerAttendanceMonth {
     /** Days present paid by the task: their lump sum is not in `total`. */
     daysByTask: number;
   };
+}
+
+export const ATTENDANCE_ABSENCE_ERRORS = {
+  /** A whole day of absence on a day recorded present. */
+  whilePresent: 'attendance.errors.absenceWhilePresent',
+} as const;
+
+/** The day's absence as the API refuses it — null when it holds: a whole day only absent. */
+export function absenceProblem(day: { present: boolean; absence?: IDayAbsence | null }): (typeof ATTENDANCE_ABSENCE_ERRORS)[keyof typeof ATTENDANCE_ABSENCE_ERRORS] | null {
+  return day.present && day.absence?.part === AbsencePart.FULL ? ATTENDANCE_ABSENCE_ERRORS.whilePresent : null;
 }
