@@ -131,6 +131,56 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     }
   });
 
+  it('refuses a relation to a target outside the file, but a link; a part that is no XML; more relations parts than a package holds', async () => {
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+    const rels = (attributes: string) => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="r"><Relationship Id="rId1" ${attributes}/></Relationships>`;
+    const with_ = (relations: string) => docx(['x'], { 'word/_rels/document.xml.rels': relations });
+    expect(await reader.documentText(with_(rels(`Type="${R}hyperlink" Target="https://example.org" TargetMode="External"`)))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(with_(rels(`Type="${R}image" Target="media/a.png"`)))).toEqual({ parts: ['x'] });
+    const refused = [
+      rels(`Type="${R}attachedTemplate" Target="https://example.org/a.dotm" TargetMode="External"`),
+      rels(`Type="${R}oleObject" Target="file:///a.bin" TargetMode='External'`),
+      // Its mode spelled by a reference, or a link written inside another attribute's value.
+      rels(`Type="${R}attachedTemplate" Target="https://example.org/a.dotm" TargetMode="&#69;xternal"`),
+      rels(`Note="Type=&quot;${R}hyperlink&quot;" Type="${R}attachedTemplate" Target="https://example.org/a.dotm" TargetMode="External"`),
+      rels(`Type="${R}attachedTemplate" Target="https://example.org/a.dotm" TargetMode="External" Note="a&quot; Type=&quot;${R}hyperlink"`),
+      // Not XML at all, as UTF-7 writes it without saying so.
+      '+ADw-Relationships xmlns=+ACI-r+ACI-+AD4-+ADw-/Relationships+AD4-',
+    ];
+    for (const one of refused) {
+      expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
+    }
+    const S = 'http://purl.oclc.org/ooxml/officeDocument/relationships/';
+    // A link, Strict as Transitional.
+    expect(await reader.documentText(with_(rels(`Type="${S}hyperlink" Target="https://example.org" TargetMode="External"`)))).toEqual({ parts: ['x'] });
+    const outside = `Type="${R}attachedTemplate" Target="https://example.org/a.dotm"`;
+    const alsoRefused = [
+      // A value holding `>`, before the mode or in the id.
+      rels(`Type="${R}attachedTemplate" Target="https://example.org/a.dotm?a>b" TargetMode="External"`),
+      rels(`Id="r>1" ${outside} TargetMode="External"`).replace('Id="rId1" ', ''),
+      // The element with a prefix.
+      rels(`${outside} TargetMode="External"`).replace('<Relationship ', '<pr:Relationship xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" '),
+      // An attribute named outside ASCII, its value spelling another type.
+      rels(`${outside} TargetMode="External" é="x Type='${R}hyperlink'"`),
+      // The mode after a tab written as a reference, or another than Internal.
+      rels(`${outside} TargetMode="&#x9;External"`),
+      rels(`${outside} TargetMode=" Internal "`),
+      rels(`Type=" ${R}hyperlink" Target="https://example.org/a.dotm" TargetMode="External"`),
+      rels(`${outside} TargetMode="Elsewhere"`),
+      // A type that only ends as a link's does.
+      rels(`Type="https://example.org/relationships/hyperlink" Target="https://example.org/a.dotm" TargetMode="External"`),
+      // An attribute written twice, or a value never closed.
+      rels(`${outside} TargetMode="Internal" TargetMode="External"`),
+      `<Relationships xmlns="r"><Relationship Id="rId1" Type="${R}image" Target="a.png/></Relationships>`,
+    ];
+    for (const one of alsoRefused) {
+      expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
+    }
+    const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`word/_rels/p${i}.xml.rels`, '<Relationships xmlns="r"/>']));
+    expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations)))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations + 1)))).toEqual({ failure: 'unreadableDocx' });
+  });
+
   it('refuses a DOCTYPE or an entity, and any entity but the five and numeric ones', async () => {
     const declared = '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY x "y">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>';
     expect(await reader.documentText(zip({ '[Content_Types].xml': TYPES, 'word/document.xml': declared }))).toEqual({ failure: 'unreadableDocx' });
