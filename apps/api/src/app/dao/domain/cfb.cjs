@@ -26,7 +26,7 @@ const no = (reason = 'unreadable') => {
 };
 
 /** The file's streams, by their path from the root; null when it is no Compound File it can trust. */
-function openCompound(b, entriesMax) {
+function openCompound(b, entriesMax, work) {
   if (b.length < 512 || !b.subarray(0, 8).equals(SIGNATURE)) no();
   const major = b.readUInt16LE(0x1a);
   const shift = b.readUInt16LE(0x1e);
@@ -35,6 +35,7 @@ function openCompound(b, entriesMax) {
   const size = 1 << shift;
   const sectors = Math.floor((b.length - size) / size);
   const sector = (n) => {
+    work.steps += 1;
     if (!(n < sectors)) no();
     return b.subarray((n + 1) * size, (n + 2) * size);
   };
@@ -68,6 +69,7 @@ function openCompound(b, entriesMax) {
     const out = [];
     // A link outside the table, or one that loops, never meets its end within the limit.
     for (let n = start; n !== END; n = next(n)) {
+      work.steps += 1;
       if (out.length >= limit) no();
       out.push(n);
     }
@@ -75,7 +77,8 @@ function openCompound(b, entriesMax) {
   };
 
   const inFat = (n) => fat[n];
-  const directory = chain(b.readUInt32LE(0x30), inFat, sectors).map(sector);
+  // No more directory sectors than its entries need: a chain that loops stops there, not at the file's end.
+  const directory = chain(b.readUInt32LE(0x30), inFat, Math.ceil(entriesMax / (size / 128))).map(sector);
   if (directory.length * (size / 128) > entriesMax) no();
   const entries = [];
   for (const s of directory) {
@@ -189,10 +192,11 @@ const FIB_BASE_BYTES = 0x20;
  * or `Refused` with why: no Word document (a workbook, a message), macros, a
  * password (encrypted or obfuscated), or a file that lies.
  * `limit`: what to copy of each stream — the API needs only the FIB's base;
- * `entries`: what its directory may list.
+ * `entries`: what its directory may list;
+ * `work`: counts the sectors read and the links followed, for a test to see they stay in proportion.
  */
-function wordDocumentOf(bytes, { limit = Infinity, entries = ENTRIES_MAX } = {}) {
-  const file = openCompound(bytes, entries);
+function wordDocumentOf(bytes, { limit = Infinity, entries = ENTRIES_MAX, work = { steps: 0 } } = {}) {
+  const file = openCompound(bytes, entries, work);
   if (file.names.some((name) => /^(macros|_vba_project|vba)$/i.test(name))) no('macros');
   const word = file.stream('WordDocument', Math.max(limit, FIB_BASE_BYTES));
   // Word 97 or later: an older one keeps its macros in the document stream itself.
