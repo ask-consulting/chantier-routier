@@ -4,19 +4,30 @@ import {
   ACTIVITY_OUTSIDE_SUBJECTS,
   ACTIVITY_PARAMS,
   ACTIVITY_SUBJECT,
+  type ActivityItemOf,
   type ActivityKind,
   type ActivityParamRule,
+  type ActivityParams,
   type IActivityItem,
   type IActivityItemReceived,
 } from '../interfaces/activity.interface';
+import { LINE_SEPARATORS, TEXT_DIRECTION_MARKS } from '../text/clean-text';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UNIT_MAX = 12;
 const REFERENCE_MAX = 32;
+/** What `PlainText` refuses: a control character, a mark that turns text around, a line separator. */
+const NOT_PLAIN = new RegExp(String.raw`[\p{Cc}` + TEXT_DIRECTION_MARKS + LINE_SEPARATORS + ']', 'u');
+
+const own = (object: object, key: string): boolean => Object.hasOwn(object, key);
 
 export function isActivityKind(kind: unknown): kind is ActivityKind {
   return typeof kind === 'string' && (ACTIVITY_KINDS as readonly string[]).includes(kind);
 }
+
+/** A short code on one line: trimmed, not empty, at most `max`, nothing `PlainText` refuses. */
+const shortCode = (value: unknown, max: number): boolean =>
+  typeof value === 'string' && value.length > 0 && value.length <= max && value.trim() === value && !NOT_PLAIN.test(value);
 
 function fits(rule: ActivityParamRule, value: unknown): boolean {
   if (value === null) {
@@ -33,32 +44,85 @@ function fits(rule: ActivityParamRule, value: unknown): boolean {
     case 'quantity':
       return typeof value === 'number' && Number.isFinite(value) && value >= 0;
     case 'unit':
-      return typeof value === 'string' && value.trim().length > 0 && value.length <= UNIT_MAX;
+      return shortCode(value, UNIT_MAX);
     case 'reference':
-      return typeof value === 'string' && value.trim().length > 0 && value.length <= REFERENCE_MAX;
+      return shortCode(value, REFERENCE_MAX);
   }
 }
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * What is wrong with an event's `params` for its kind: a key missing, a key
  * not listed, a value of the wrong shape. Empty when it is as the contract
- * says — the API's one writing port refuses otherwise.
+ * says — the API's one writing port refuses otherwise. Own keys only: a
+ * `constructor` or `__proto__` out of `JSON.parse` is a key not listed.
  */
 export function activityParamsProblems(kind: ActivityKind, params: unknown): string[] {
-  if (params === null || typeof params !== 'object' || Array.isArray(params)) {
+  if (!isPlainObject(params)) {
     return ['params'];
   }
   const rules: Record<string, ActivityParamRule> = ACTIVITY_PARAMS[kind];
-  const given = params as Record<string, unknown>;
   return [
-    ...Object.keys(rules).filter((key) => !(key in given) || !fits(rules[key]!, given[key])),
-    ...Object.keys(given).filter((key) => !(key in rules)),
+    ...Object.keys(rules).filter((key) => !own(params, key) || !fits(rules[key]!, params[key])),
+    ...Object.keys(params).filter((key) => !own(rules, key)),
   ];
 }
 
-/** An event as received, when this client knows its kind and its `params` are as listed; else null — skipped, never shown half. */
+const ITEM_KEYS = ['id', 'kind', 'occurredAt', 'actor', 'task', 'subjectLabel', 'subjectId', 'params'];
+/** No key beyond these; a field missing fails its own type check below. */
+const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
+const isNamed = (value: unknown): boolean => value === null || (isPlainObject(value) && onlyKeys(value, ['id', 'label']) && typeof value.id === 'string' && typeof value.label === 'string');
+const stringOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
+
+/**
+ * An event as received, when this client knows its kind and it is exactly as
+ * the contract says — every field of its type, no key more, its `params` as
+ * listed; else null: skipped, never shown half.
+ */
 export function knownActivity(item: IActivityItemReceived): IActivityItem | null {
-  return isActivityKind(item.kind) && activityParamsProblems(item.kind, item.params).length === 0 ? (item as IActivityItem) : null;
+  const raw: unknown = item;
+  if (!isPlainObject(raw) || !onlyKeys(raw, ITEM_KEYS)) {
+    return null;
+  }
+  const well =
+    typeof raw.id === 'string' &&
+    typeof raw.occurredAt === 'string' &&
+    !Number.isNaN(Date.parse(raw.occurredAt)) &&
+    isNamed(raw.actor) &&
+    isNamed(raw.task) &&
+    stringOrNull(raw.subjectLabel) &&
+    stringOrNull(raw.subjectId) &&
+    isActivityKind(raw.kind) &&
+    activityParamsProblems(raw.kind, raw.params).length === 0;
+  return well ? (item as IActivityItem) : null;
+}
+
+/** A kind's `params` rebuilt from its listed keys alone. */
+function listedParams<K extends ActivityKind>(kind: K, params: ActivityParams[K]): ActivityParams[K] {
+  const given = params as Record<string, unknown>;
+  return Object.fromEntries(Object.keys(ACTIVITY_PARAMS[kind]).filter((key) => own(given, key)).map((key) => [key, given[key]])) as ActivityParams[K];
+}
+
+const named = (value: { id: string; label: string } | null) => (value === null ? null : { id: value.id, label: value.label });
+
+function outsideSubject(kind: ActivityKind): boolean {
+  const subject = ACTIVITY_SUBJECT[kind];
+  return subject !== null && ACTIVITY_OUTSIDE_SUBJECTS.includes(subject);
+}
+
+/** Field by field, typed by its kind: a field added to the item does not compile here until decided. */
+function outsideOf<K extends ActivityKind>(item: ActivityItemOf<K>, readerId: string): ActivityItemOf<K> {
+  return {
+    id: item.id,
+    kind: item.kind,
+    occurredAt: item.occurredAt,
+    actor: item.actor !== null && item.actor.id === readerId ? named(item.actor) : null,
+    task: named(item.task),
+    subjectLabel: outsideSubject(item.kind) ? item.subjectLabel : null,
+    subjectId: null,
+    params: listedParams(item.kind, item.params),
+  };
 }
 
 /**
@@ -69,23 +133,6 @@ export function knownActivity(item: IActivityItemReceived): IActivityItem | null
  * subject's name only for a contract line or a check (`ACTIVITY_OUTSIDE_SUBJECTS`).
  * No link (provisional decision, docs/26 §4).
  */
-function outsideSubject(kind: ActivityKind): boolean {
-  const subject = ACTIVITY_SUBJECT[kind];
-  return subject !== null && ACTIVITY_OUTSIDE_SUBJECTS.includes(subject);
-}
-
 export function activityForOutside(item: IActivityItem, readerId: string): IActivityItem | null {
-  if (!ACTIVITY_OUTSIDE_KINDS.includes(item.kind)) {
-    return null;
-  }
-  return {
-    id: item.id,
-    kind: item.kind,
-    occurredAt: item.occurredAt,
-    actor: item.actor !== null && item.actor.id === readerId ? item.actor : null,
-    task: item.task,
-    subjectLabel: outsideSubject(item.kind) ? item.subjectLabel : null,
-    subjectId: null,
-    params: item.params,
-  } as IActivityItem;
+  return ACTIVITY_OUTSIDE_KINDS.includes(item.kind) ? (outsideOf<ActivityKind>(item, readerId) as IActivityItem) : null;
 }

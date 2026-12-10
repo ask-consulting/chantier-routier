@@ -7,6 +7,7 @@ import {
   ACTIVITY_EXPENSE_TYPES,
   ACTIVITY_KINDS,
   ACTIVITY_OUTSIDE_KINDS,
+  ACTIVITY_OUTSIDE_SUBJECTS,
   ACTIVITY_PARAMS,
   ACTIVITY_SUBJECT,
   type ActivityKind,
@@ -75,9 +76,13 @@ describe('the activity contract', () => {
     expect(activityParamsProblems('expense.recorded', { type: ExpenseType.ADVANCE })).toEqual(['type']);
   });
 
+  it('never the site’s measured quantities to an outside party: added up, they are what a statement hides from them', () => {
+    expect(ACTIVITY_OUTSIDE_KINDS).not.toContain('quantity.recorded');
+  });
+
   it('an outside party sees the progress, the plan and the statements — never the site’s people, money, machines or stock', () => {
     expect([...ACTIVITY_OUTSIDE_KINDS].sort()).toEqual(
-      ['control.checked', 'measurement.refused', 'measurement.signed', 'measurement.submitted', 'plan.edited', 'quantity.recorded', 'task.done', 'task.reopened'],
+      ['control.checked', 'measurement.refused', 'measurement.signed', 'measurement.submitted', 'plan.edited', 'task.done', 'task.reopened'],
     );
   });
 });
@@ -108,6 +113,25 @@ describe('activityParamsProblems', () => {
     expect(activityParamsProblems(kind, params)).toEqual(problems);
   });
 
+  it.each([
+    ['a mark turning text around', '\u202Et'],
+    ['a line break', 'm\n3'],
+    ['a line separator', 'm\u20283'],
+    ['a control character', 't\u0007'],
+    ['spaces around', ' t'],
+  ])('a unit or a reference with %s: refused', (_case, odd) => {
+    expect(activityParamsProblems('delivery.received', { quantity: 1, unit: odd, order: `${odd}1` })).toEqual(['unit', 'order']);
+  });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('a key out of JSON.parse named %s: a key not listed', (key) => {
+    const params: unknown = JSON.parse(`{"date": "2026-12-07", "${key}": "x"}`);
+    expect(activityParamsProblems('journal.noted', params)).toEqual([key]);
+  });
+
+  it('a key the contract lists, missing but found on the prototype: missing', () => {
+    expect(activityParamsProblems('journal.noted', Object.create({ date: '2026-12-07' }))).toEqual(['date']);
+  });
+
   it('null where the key allows it', () => {
     expect(activityParamsProblems('delivery.received', { quantity: 1, unit: 't', order: null })).toEqual([]);
   });
@@ -127,6 +151,24 @@ describe('knownActivity', () => {
     expect(knownActivity({ ...item('journal.noted'), params: { date: '2026-12-07', text: 'x' } })).toBeNull();
   });
 
+  it.each([
+    ['a key more', { extra: 1 }],
+    ['an actor with a key more', { actor: { id: 'u1', label: 'Hedi', role: 'admin' } }],
+    ['an actor without a label', { actor: { id: 'u1' } }],
+    ['a task whose id is a number', { task: { id: 7, label: 'Bordures' } }],
+    ['a subject’s label that is not text', { subjectLabel: 12 }],
+    ['a link that is not text', { subjectId: { id: 's1' } }],
+    ['an instant that is not one', { occurredAt: 'hier' }],
+    ['an id that is not text', { id: 1 }],
+  ])('%s: skipped', (_case, more) => {
+    expect(knownActivity({ ...item('task.done'), ...more } as never)).toBeNull();
+  });
+
+  it('a field missing: skipped', () => {
+    const { subjectId: _gone, ...rest } = item('task.done');
+    expect(knownActivity(rest as never)).toBeNull();
+  });
+
   it('a known kind, as listed, is kept as it came', () => {
     const one = item('quantity.recorded');
     expect(knownActivity(one)).toBe(one);
@@ -143,15 +185,15 @@ describe('activityForOutside', () => {
     expect(activityForOutside(item('task.done'), 'u-engineer')!.actor).toBeNull();
   });
 
-  it('no kind they see names a worker, a material or a machine', () => {
-    expect(ACTIVITY_OUTSIDE_KINDS.map((kind) => ACTIVITY_SUBJECT[kind]).filter((subject) => subject !== null && !['contractLine', 'control'].includes(subject))).toEqual([]);
+  it('no kind they see names a worker, a material, a machine or a contract line', () => {
+    expect(ACTIVITY_OUTSIDE_KINDS.map((kind) => ACTIVITY_SUBJECT[kind]).filter((subject) => subject !== null)).toEqual([]);
+    expect(ACTIVITY_OUTSIDE_SUBJECTS).toEqual([]);
   });
 
   it.each([
     ['task.done', null],
     ['measurement.signed', null],
-    ['quantity.recorded', 'Bordures T2'],
-    ['control.checked', 'Bordures T2'],
+    ['control.checked', null],
   ] as const)('%s: the subject’s name only for a contract line or a check', (kind, label) => {
     expect(activityForOutside(item(kind), 'u-engineer')!.subjectLabel).toBe(label);
   });
@@ -162,9 +204,21 @@ describe('activityForOutside', () => {
   });
 
   it('the plan line’s name stays: they read the plan already; no link, and a field the contract does not list never passes', () => {
-    const seen = activityForOutside({ ...item('quantity.recorded'), enteredByLabel: 'Hedi' } as unknown as IActivityItem, 'u-engineer')!;
+    const seen = activityForOutside({ ...item('control.checked'), enteredByLabel: 'Hedi' } as unknown as IActivityItem, 'u-engineer')!;
     expect(seen.task).toEqual({ id: 't1', label: 'Bordures' });
     expect(seen.subjectId).toBeNull();
     expect(Object.keys(seen).sort()).toEqual(['actor', 'id', 'kind', 'occurredAt', 'params', 'subjectId', 'subjectLabel', 'task']);
+  });
+
+  it('params, the plan line and the actor are rebuilt too: a key slipped into them never passes', () => {
+    const slipped = {
+      ...item('control.checked', { actor: { id: 'u-engineer', label: 'Ing. Mansour' } }),
+      params: { ...SAMPLE['control.checked'], operatorName: 'Hedi' },
+      task: { id: 't1', label: 'Bordures', budget: 1 },
+    } as unknown as IActivityItem;
+    const seen = activityForOutside({ ...slipped, actor: { id: 'u-engineer', label: 'Ing. Mansour', phone: '+216' } } as unknown as IActivityItem, 'u-engineer')!;
+    expect(seen.params).toEqual(SAMPLE['control.checked']);
+    expect(seen.task).toEqual({ id: 't1', label: 'Bordures' });
+    expect(seen.actor).toEqual({ id: 'u-engineer', label: 'Ing. Mansour' });
   });
 });

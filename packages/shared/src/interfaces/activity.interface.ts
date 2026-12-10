@@ -51,6 +51,8 @@ export const ACTIVITY_EXPENSE_TYPES: readonly ExpenseType[] = Object.values(Expe
  * - `quantity`: a number, 0 or more;
  * - `unit`: a unit's short code as kept on its material or contract line (`t`, `m3`, `ml`…), 12 characters at most;
  * - `reference`: a number the company gave (a purchase order's), 32 characters at most;
+ * - `unit` and `reference` on one line, trimmed, without control characters,
+ *   marks that turn text around or line separators (`PlainText`'s rule);
  * - a list: one of its codes.
  * Any of them may be `null` when the key says so (`nullable`).
  */
@@ -70,7 +72,7 @@ export const ACTIVITY_PARAMS = {
   'task.reopened': {},
   /** The contract line is `subjectLabel`. */
   'quantity.recorded': { quantity: { shape: 'quantity' }, unit: { shape: 'unit' }, pkStartM: { shape: 'quantity', nullable: true }, pkEndM: { shape: 'quantity', nullable: true } },
-  /** The check is `subjectLabel`. */
+  /** A check has no name: no `subjectLabel`; never its comment. */
   'control.checked': { result: { shape: Object.values(ControlResult) }, photoCount: { shape: 'count' } },
   'expense.recorded': { type: { shape: ACTIVITY_EXPENSE_TYPES } },
   'expense.cancelled': { type: { shape: ACTIVITY_EXPENSE_TYPES } },
@@ -101,14 +103,14 @@ type ParamValue<R> = R extends { nullable: true } ? ValueOf<R> | null : ValueOf<
 export type ActivityParams = { [K in ActivityKind]: { [P in keyof (typeof ACTIVITY_PARAMS)[K]]: ParamValue<(typeof ACTIVITY_PARAMS)[K][P]> } };
 
 /** What `subjectLabel` names, kind by kind: null when the kind has no subject (and `subjectLabel` is then null). */
-export type ActivitySubject = 'worker' | 'material' | 'machine' | 'contractLine' | 'control';
+export type ActivitySubject = 'worker' | 'material' | 'machine' | 'contractLine';
 export const ACTIVITY_SUBJECT: Readonly<Record<ActivityKind, ActivitySubject | null>> = {
   'timesheet.validated': null,
   'timesheet.corrected': 'worker',
   'task.done': null,
   'task.reopened': null,
   'quantity.recorded': 'contractLine',
-  'control.checked': 'control',
+  'control.checked': null,
   'expense.recorded': null,
   'expense.cancelled': null,
   'consumption.recorded': 'material',
@@ -123,18 +125,25 @@ export const ACTIVITY_SUBJECT: Readonly<Record<ActivityKind, ActivitySubject | n
   'measurement.refused': null,
 };
 
-/** The subjects an outside party may read the name of: the contract's lines and the checks — never a worker, a material or a machine. */
-export const ACTIVITY_OUTSIDE_SUBJECTS: readonly ActivitySubject[] = ['contractLine', 'control'];
+/**
+ * The subjects an outside party may read the name of: none today — never a
+ * worker, a material or a machine; a contract line's only with
+ * `quantity.recorded`, which they do not see. A check has no name: its
+ * result, and a free comment that never goes into the feed.
+ */
+export const ACTIVITY_OUTSIDE_SUBJECTS: readonly ActivitySubject[] = [];
 
 /**
  * What an outside party (owner's, engineer's, inspector's access) reads: the
  * progress, the plan and the statements — the same list whatever their rights.
- * `control.checked` among them is provisional (docs/26 §1).
+ * `control.checked` among them is provisional (docs/26 §1). Never
+ * `quantity.recorded`: added up, the site's own measured quantities — what a
+ * statement hides from them (`forOutsideParty`) — and the contract's labels,
+ * read under `contract:read` (provisional decision, security review).
  */
 export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[] = [
   'task.done',
   'task.reopened',
-  'quantity.recorded',
   'control.checked',
   'plan.edited',
   'measurement.submitted',
@@ -145,7 +154,7 @@ export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[] = [
 /**
  * The permission that opens each kind's source on the worksite: `subjectId`
  * is sent only with it. Without it the item shows, with no link — never
- * removed. Provisional for `control.checked` and `consumption.recorded`.
+ * removed. A check and a consumption are read under `worksite:read`, as their routes.
  */
 export const ACTIVITY_OPEN: Readonly<Record<ActivityKind, Permission>> = {
   'timesheet.validated': Permission.TIMESHEET_READ,
@@ -153,10 +162,10 @@ export const ACTIVITY_OPEN: Readonly<Record<ActivityKind, Permission>> = {
   'task.done': Permission.PLAN_READ,
   'task.reopened': Permission.PLAN_READ,
   'quantity.recorded': Permission.CONTRACT_READ,
-  'control.checked': Permission.PLAN_READ,
+  'control.checked': Permission.WORKSITE_READ,
   'expense.recorded': Permission.EXPENSE_READ,
   'expense.cancelled': Permission.EXPENSE_READ,
-  'consumption.recorded': Permission.MATERIAL_READ,
+  'consumption.recorded': Permission.WORKSITE_READ,
   'equipment.assigned': Permission.EQUIPMENT_READ,
   'equipment.released': Permission.EQUIPMENT_READ,
   'equipment.logged': Permission.EQUIPMENT_READ,
@@ -183,7 +192,8 @@ interface ActivityItemBase {
 }
 
 /** One event, its `params` typed by its kind. */
-export type IActivityItem = { [K in ActivityKind]: ActivityItemBase & { kind: K; params: ActivityParams[K] } }[ActivityKind];
+export type ActivityItemOf<K extends ActivityKind> = ActivityItemBase & { kind: K; params: ActivityParams[K] };
+export type IActivityItem = { [K in ActivityKind]: ActivityItemOf<K> }[ActivityKind];
 
 /** One event as it arrives: a kind this client may not know yet — filtered by `knownActivity`. */
 export type IActivityItemReceived = ActivityItemBase & { kind: string; params: Readonly<Record<string, string | number | null>> };
