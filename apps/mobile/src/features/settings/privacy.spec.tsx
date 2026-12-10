@@ -83,6 +83,13 @@ describe('« Confidentialité »', () => {
     await view.unmount();
   });
 
+  it('promises only what is done: names are not hidden from the server’s errors, a photo’s hidden data is taken out', () => {
+    const fr = texts(Locale.FRENCH).join(' ');
+    expect(fr).toContain('Sentry, sans contenu de requête ni compte : les e-mails, numéros et identifiants sont masqués');
+    expect(fr).not.toMatch(/noms[^.]*masqués/);
+    expect(fr).toContain('le serveur en retire les informations cachées');
+  });
+
   it('in tounsi', async () => {
     const view = await open(<PrivacyScreen />, 'ar');
     expect(await screen.findByText('شنوّة تقرا التطبيقة')).toBeTruthy();
