@@ -281,6 +281,7 @@ describe('« Lire un DAO » — one draft', () => {
     const said: Record<string, string> = {
       [DAO_IMPORT_FAILURES.tooManyPages]: 'Un PDF a plus de 600 pages : déposez les pièces une à une.',
       [DAO_IMPORT_FAILURES.costCap]: 'La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.',
+      [DAO_IMPORT_FAILURES.unreadableDoc]: 'Ce Word n’a pas pu être lu : enregistrez-le en .docx ou en PDF, puis déposez le DAO à nouveau.',
       'overloaded_error: upstream said no': 'La lecture n’a pas abouti.',
     };
     for (const [failure, text] of Object.entries(said)) {
