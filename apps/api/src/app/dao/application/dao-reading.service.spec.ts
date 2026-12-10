@@ -48,6 +48,7 @@ function aDraft(kinds: DaoImportFileKind[], status: DaoImportRecord['status'] = 
     files: kinds.map((kind, index) => ({
       id: `f-${index}`,
       storageKey: `${ORG}/d-1/f-${index}`,
+      truncated: false,
       kind,
       contentType: kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       size: 4,
@@ -96,10 +97,10 @@ function setUp(
   const blobs = { get: async () => (options.stored === false ? null : Buffer.from('%PDF')) } as unknown as BlobStore;
   const reader: DaoReader = options.reader ?? { read: async () => ({ failure: DAO_IMPORT_FAILURES.aiDisabled }) };
   const sheets: SheetReader = { read: options.sheets ?? (async () => PRICES) };
-  const pdfText: PdfTextReader = { read: options.pdfText ?? (async () => ({ pages: ['page'] })) };
-  const archives: OfficeArchiveReader = { documentText: async () => ({ parts: ['part'] }), legacyDocumentText: async () => ({ parts: ['doc part'] }), workbookChecked: async () => true, ...options.archives };
+  const pdfText: PdfTextReader = { read: options.pdfText ?? (async () => ({ truncated: false, pages: ['page'] })) };
+  const archives: OfficeArchiveReader = { documentText: async () => ({ truncated: false, parts: ['part'] }), legacyDocumentText: async () => ({ truncated: false, parts: ['doc part'] }), workbookChecked: async () => true, ...options.archives };
   const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, pdfText, archives, options.gate ?? new ContractImportGate(), tenant);
-  return { service, queue, finished, released, tenant };
+  return { service, queue, finished, released, tenant, drafts };
 }
 
 describe('reading the drafts in line (docs/29)', () => {
@@ -110,14 +111,38 @@ describe('reading the drafts in line (docs/29)', () => {
     const { service } = setUp({
       draft: aDraft(['pdf', 'docx']),
       reader,
-      pdfText: async () => (asked.push('pdf'), { pages: ['one', 'two'] }),
-      archives: { documentText: async () => (asked.push('docx'), { parts: ['first part'] }) },
+      pdfText: async () => (asked.push('pdf'), { truncated: false, pages: ['one', 'two'] }),
+      archives: { documentText: async () => (asked.push('docx'), { truncated: false, parts: ['first part'] }) },
     });
     await service.readOne('d-1', ORG, LEASE);
     expect(asked).toEqual(['pdf', 'docx']);
     expect(given).toEqual([
       { kind: 'pdf', text: ['one', 'two'], pages: 2 },
       { kind: 'docx', text: ['first part'], pages: 1 },
+    ]);
+  });
+
+  it('keeps whether each document was read only in part, with its count: the reader and the screen are told', async () => {
+    let given: { kind: string; truncated: boolean }[] = [];
+    const counted: unknown[][] = [];
+    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file }) => ({ kind: file.kind, truncated: file.truncated }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const { service, drafts } = setUp({
+      draft: aDraft(['pdf', 'docx', 'doc']),
+      reader,
+      pdfText: async () => ({ truncated: true, pages: ['one'] }),
+      archives: { documentText: async () => ({ truncated: false, parts: ['a', 'b'] }), legacyDocumentText: async () => ({ truncated: true, parts: ['c'] }) },
+    });
+    drafts.countPages = async (...args: unknown[]) => void counted.push(args);
+    await service.readOne('d-1', ORG, LEASE);
+    expect(given).toEqual([
+      { kind: 'pdf', truncated: true },
+      { kind: 'docx', truncated: false },
+      { kind: 'doc', truncated: true },
+    ]);
+    expect(counted).toEqual([
+      ['f-0', 1, true],
+      ['f-1', 2, false],
+      ['f-2', 1, true],
     ]);
   });
 
@@ -128,8 +153,8 @@ describe('reading the drafts in line (docs/29)', () => {
     const { service, finished } = setUp({
       draft: aDraft(['doc']),
       reader,
-      pdfText: async () => (asked.push('pdf'), { pages: ['x'] }),
-      archives: { documentText: async () => (asked.push('docx'), { parts: ['x'] }), legacyDocumentText: async () => (asked.push('doc'), { parts: ['first', 'second'] }) },
+      pdfText: async () => (asked.push('pdf'), { truncated: false, pages: ['x'] }),
+      archives: { documentText: async () => (asked.push('docx'), { truncated: false, parts: ['x'] }), legacyDocumentText: async () => (asked.push('doc'), { truncated: false, parts: ['first', 'second'] }) },
     });
     await service.readOne('d-1', ORG, LEASE);
     expect(asked).toEqual(['doc']);
@@ -140,7 +165,7 @@ describe('reading the drafts in line (docs/29)', () => {
   it('fails a draft whose Word 97-2003 document gives no text or does not open: its own reason, the reader never asked', async () => {
     let asked = 0;
     const reader: DaoReader = { read: async () => ((asked += 1), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
-    const empty = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ parts: [] }) } });
+    const empty = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ truncated: false, parts: [] }) } });
     const broken = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ failure: 'unreadableDoc' }) } });
     await empty.service.readOne('d-1', ORG, LEASE);
     await broken.service.readOne('d-1', ORG, LEASE);

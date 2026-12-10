@@ -109,6 +109,8 @@ export const DAO_IMPORT_FAILURES = {
   /** A Word 97-2003 document whose text cannot be read. */
   unreadableDoc: 'daoImport.failures.unreadableDoc',
   encryptedPdf: 'daoImport.failures.encryptedPdf',
+  /** A PDF with no text to read, as a scan: its pages are images (docs/29). Not read by the AI yet. */
+  scannedPdf: 'daoImport.failures.scannedPdf',
   unreadableXlsx: 'daoImport.failures.unreadableXlsx',
   costCap: 'daoImport.failures.costCap',
   aiDisabled: 'daoImport.failures.aiDisabled',
@@ -125,6 +127,11 @@ export interface IDaoImportFile {
   size: number;
   /** A PDF's pages, once counted; null before, and for the Excel. */
   pages: number | null;
+  /**
+   * Its text cut at a bound when it was read — some lines may be missing: the
+   * screen says so. Always sent; optional until the screen reads it.
+   */
+  truncated?: boolean;
 }
 
 export interface IDaoImport {

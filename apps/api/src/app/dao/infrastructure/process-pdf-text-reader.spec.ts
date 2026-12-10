@@ -97,7 +97,7 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
 
   it('reads each page’s text', async () => {
     const read = await reader.read(await aPdf(['Bordereau des prix', 'Délai d exécution : 180 jours']));
-    expect(read).toEqual({ pages: [expect.stringContaining('Bordereau des prix'), expect.stringContaining('180 jours')] });
+    expect(read).toEqual({ truncated: false, pages: [expect.stringContaining('Bordereau des prix'), expect.stringContaining('180 jours')] });
   });
 
   it('refuses more pages than a draft takes, before reading one', async () => {
@@ -108,6 +108,24 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     const huge = 'Déblai '.repeat(4_000);
     const read = await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, pageChars: 1_000, totalChars: 1_500 }).read(await aPdf([huge, huge, huge]));
     expect('pages' in read && read.pages.map((page) => page.length)).toEqual([1_000, 500, 0]);
+    expect('pages' in read && read.truncated).toBe(true);
+  });
+
+  it('says whether some text was left out: a page past its bound, the whole past its own, never a text that fits', async () => {
+    const limits = { ...PDF_TEXT_LIMITS, pageChars: 1_000, totalChars: 1_500 };
+    const truncated = async (pages: string[], bounds = limits) => {
+      const read = await new ProcessPdfTextReader(bounds).read(await aPdf(pages));
+      return 'pages' in read ? read.truncated : read;
+    };
+    expect(await truncated(['Avis', 'Bordereau'])).toBe(false);
+    expect(await truncated(['Déblai '.repeat(200)])).toBe(true);
+    expect(await truncated(['Déblai '.repeat(100), 'Déblai '.repeat(100)])).toBe(false);
+    expect(await truncated(['Déblai '.repeat(100), 'Déblai '.repeat(100), 'Déblai '.repeat(100)])).toBe(true);
+    // The whole reached exactly by a page: the next one, not read, is said left out.
+    const first = await reader.read(await aPdf(['Avis']));
+    const exactly = 'pages' in first ? first.pages[0]!.length : 0;
+    expect(await truncated(['Avis'], { ...limits, totalChars: exactly })).toBe(false);
+    expect(await truncated(['Avis', 'Bordereau'], { ...limits, totalChars: exactly })).toBe(true);
   });
 
   it('fails a truncated file, a file that is not a PDF, and an encrypted one — never throws', async () => {
@@ -134,14 +152,17 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     expect(bomb.length).toBeLessThan(1024 * 1024);
     expect(await reader.read(bomb)).toEqual({ failure: 'unreadablePdf' });
     // The same file, the process allowed more: read — what failed it was the limit.
-    expect(await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, memoryMb: 1024 }).read(bomb)).toEqual({ pages: [''] });
-    expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ pages: [expect.stringContaining('Encore lisible')] });
+    expect(await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, memoryMb: 1024 }).read(bomb)).toEqual({ truncated: false, pages: [''] });
+    expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ truncated: false, pages: [expect.stringContaining('Encore lisible')] });
   });
 
   it('takes from the process no answer past the bounds: too many pages, a page or the whole too long', () => {
     const limits = { pages: 2, pageChars: 3, totalChars: 5 };
     const of = (answer: unknown) => answerOf(Buffer.from(JSON.stringify(answer)), limits);
-    expect(of({ pages: ['abc', 'de'] })).toEqual({ pages: ['abc', 'de'] });
+    expect(of({ pages: ['abc', 'de'] })).toEqual({ truncated: false, pages: ['abc', 'de'] });
+    // Cut, only when the process says so, and in so many words.
+    expect(of({ pages: ['abc'], cut: true })).toEqual({ truncated: true, pages: ['abc'] });
+    expect(of({ pages: ['abc'], cut: 'yes' })).toEqual({ truncated: false, pages: ['abc'] });
     expect(of({ pages: ['a', 'b', 'c'] })).toEqual({ failure: 'unreadablePdf' });
     expect(of({ pages: ['abcd'] })).toEqual({ failure: 'unreadablePdf' });
     expect(of({ pages: ['abc', 'def'] })).toEqual({ failure: 'unreadablePdf' });
@@ -151,7 +172,7 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     expect(answerOf(Buffer.from('{"pages":['), limits)).toEqual({ failure: 'unreadablePdf' });
     // Cleaned as a Word document's parts: no control character but tab and new line, no mark that turns text around, no NUL.
     const wide = (answer: unknown) => answerOf(Buffer.from(JSON.stringify(answer)), { pages: 5, pageChars: 50, totalChars: 100 });
-    expect(wide({ pages: ['a\u202eb\u0007c\u2069d', 'e\tf\ng'] })).toEqual({ pages: ['abcd', 'e\tf\ng'] });
+    expect(wide({ pages: ['a\u202eb\u0007c\u2069d', 'e\tf\ng'] })).toEqual({ truncated: false, pages: ['abcd', 'e\tf\ng'] });
     expect(wide({ pages: ['a\u0000b'] })).toEqual({ failure: 'unreadablePdf' });
   });
 
@@ -168,6 +189,6 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     const started = Date.now();
     expect(await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, maxMs: 1 }).read(await aPdf(['Avis', 'CCAP']))).toEqual({ failure: 'unreadablePdf' });
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ pages: [expect.stringContaining('Encore lisible')] });
+    expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ truncated: false, pages: [expect.stringContaining('Encore lisible')] });
   });
 }, 60_000);

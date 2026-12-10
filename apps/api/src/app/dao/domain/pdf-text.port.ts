@@ -19,7 +19,7 @@ export const PDF_TEXT_LIMITS = {
 export type PdfTextFailure = 'tooManyPages' | 'unreadablePdf' | 'encryptedPdf';
 
 /** A PDF's text, page by page and bounded — or why it was not read. */
-export type PdfText = { pages: string[] } | { failure: PdfTextFailure };
+export type PdfText = { pages: string[]; truncated: boolean } | { failure: PdfTextFailure };
 
 export const PDF_TEXT_READER = Symbol('PdfTextReader');
 

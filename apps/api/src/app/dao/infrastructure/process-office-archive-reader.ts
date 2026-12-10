@@ -78,7 +78,7 @@ function part(b, entries, name, max) {
 }
 
 function open(b) {
-  if (mode === 'doc') return { parts: docText(b) };
+  if (mode === 'doc') return docText(b);
   const entries = index(b);
   for (const key of entries.keys()) {
     if (/(^|\\/)vbaproject\\.bin$|(^|\\/)vbadata\\.xml$/.test(key)) no('macros');
@@ -103,7 +103,7 @@ function open(b) {
   }
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
   if (workbook === document || (mode === 'xlsx') !== workbook) no();
-  return mode === 'xlsx' ? { checked: true } : { parts: text(part(b, entries, 'word/document.xml', L.documentBytes)) };
+  return mode === 'xlsx' ? { checked: true } : text(part(b, entries, 'word/document.xml', L.documentBytes));
 }
 
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -132,11 +132,14 @@ function decode(raw) {
 function splitter() {
   const parts = [];
   let current = '', paragraph = '', total = 0;
+  // Whether some text was left out at a bound: the screen says lines may be missing.
+  let cut = false;
   const keep = (raw) => {
     // Control characters but tab and line feed, taken out before they count: never an answer of escapes. A NUL stays,
     // for the API to refuse.
     const piece = raw.replace(/[\\u0001-\\u0008\\u000b-\\u001f\\u007f]/g, '');
     const room = L.totalChars - total;
+    if (piece.length > room) cut = true;
     if (room <= 0) return;
     paragraph += piece.slice(0, room);
     total += Math.min(piece.length, room);
@@ -159,11 +162,14 @@ function splitter() {
     if (current.trim().length > 0) parts.push(current);
     // The line feeds between paragraphs count: the text, all of it, within the bound the API checks again.
     let left = L.totalChars;
-    return parts.filter((one) => one.trim().length > 0).map((one) => {
-      const kept = one.slice(0, Math.max(left, 0));
-      left -= kept.length;
-      return kept;
-    }).filter((one) => one.length > 0).slice(0, L.parts);
+    const kept = parts.filter((one) => one.trim().length > 0).map((one) => {
+      const head = one.slice(0, Math.max(left, 0));
+      left -= head.length;
+      if (head.length < one.length) cut = true;
+      return head;
+    }).filter((one) => one.length > 0);
+    if (kept.length > L.parts) cut = true;
+    return { parts: kept.slice(0, L.parts), cut };
   };
   return { keep, close, done, full: () => total >= L.totalChars || parts.length >= L.parts };
 }
@@ -285,7 +291,8 @@ function docText(b) {
   }
   if (!cut && cp < ccpText) no();
   flush();
-  return done();
+  const text = done();
+  return { parts: text.parts, cut: text.cut || cut };
 }
 `;
 
@@ -312,13 +319,13 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
   }
 
   /** The child's parts, checked against the same bounds, then cleaned: its own shape, or `unreadable`. */
-  private async textOf<F extends 'unreadableDocx' | 'unreadableDoc'>(mode: 'docx' | 'doc', unreadable: F, bytes: Buffer, stop?: AbortSignal): Promise<{ parts: string[] } | { failure: F }> {
+  private async textOf<F extends 'unreadableDocx' | 'unreadableDoc'>(mode: 'docx' | 'doc', unreadable: F, bytes: Buffer, stop?: AbortSignal): Promise<{ parts: string[]; truncated: boolean } | { failure: F }> {
     const answer = await this.run(mode, bytes, stop);
     if (answer && 'parts' in answer && Array.isArray(answer.parts) && answer.parts.every((one) => typeof one === 'string')) {
       const parts = answer.parts as string[];
       const within = parts.length <= this.limits.parts && parts.every((one) => one.length <= this.limits.partChars) && parts.reduce((sum, one) => sum + one.length, 0) <= this.limits.totalChars;
       const cleaned = within ? cleanedTexts(parts) : null;
-      return cleaned ? { parts: cleaned } : { failure: unreadable };
+      return cleaned ? { parts: cleaned, truncated: 'cut' in answer && answer.cut === true } : { failure: unreadable };
     }
     return { failure: unreadable };
   }

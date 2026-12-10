@@ -33,8 +33,11 @@ async function read(bytes) {
   }
   const pages = [];
   let total = 0;
+  // Whether some text was left out at a bound: the screen says lines may be missing.
+  let cut = false;
   for (let number = 1; number <= pdf.numPages; number += 1) {
     if (total >= limits.totalChars) {
+      cut = true;
       pages.push('');
       continue;
     }
@@ -42,15 +45,18 @@ async function read(bytes) {
     const content = await page.getTextContent();
     let text = '';
     for (const item of content.items) {
-      if (text.length >= limits.pageChars) break;
+      // Past its bound, the rest of the page is not read: cut below, as the text is longer than its room.
+      if (text.length > limits.pageChars) break;
       text += (typeof item.str === 'string' ? item.str : '') + (item.hasEOL ? '\\n' : ' ');
     }
-    text = text.slice(0, Math.min(limits.pageChars, limits.totalChars - total));
+    const room = Math.min(limits.pageChars, limits.totalChars - total);
+    if (text.length > room) cut = true;
+    text = text.slice(0, room);
     total += text.length;
     pages.push(text);
     page.cleanup();
   }
-  done({ pages });
+  done({ pages, cut });
 }
 `;
 
@@ -81,7 +87,7 @@ export function answerOf(raw: Buffer, limits: { pages: number; pageChars: number
         const pages = answer.pages as string[];
         const within = pages.length <= limits.pages && pages.every((page) => page.length <= limits.pageChars) && pages.reduce((sum, page) => sum + page.length, 0) <= limits.totalChars;
         const cleaned = within ? cleanedTexts(pages) : null;
-        return cleaned ? { pages: cleaned } : { failure: 'unreadablePdf' };
+        return cleaned ? { pages: cleaned, truncated: 'cut' in answer && answer.cut === true } : { failure: 'unreadablePdf' };
       }
       if ('failure' in answer && (answer.failure === 'tooManyPages' || answer.failure === 'encryptedPdf' || answer.failure === 'unreadablePdf')) {
         return { failure: answer.failure };

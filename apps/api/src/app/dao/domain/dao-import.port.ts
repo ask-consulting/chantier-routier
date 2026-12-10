@@ -9,6 +9,8 @@ export interface DaoImportFileRecord {
   size: number;
   originalName: string;
   pages: number | null;
+  /** Its text cut at a bound when it was read. */
+  truncated: boolean;
 }
 
 /** A draft, as kept. `proposal` is what `daoProposalOf` returned, whole: the amounts are hidden when it is read. */
@@ -58,7 +60,7 @@ export interface DaoImportPort {
    */
   finish(id: string, lease: string, outcome: DaoReadingOutcome): Promise<boolean>;
   /** A PDF's pages or a Word document's parts, counted once it was read: what a source's page is checked against. */
-  countPages(fileId: string, pages: number): Promise<void>;
+  countPages(fileId: string, pages: number, truncated: boolean): Promise<void>;
   /** Back in line, this attempt not counted: what it needed was busy. False when no longer this lease's. */
   release(id: string, lease: string): Promise<boolean>;
   /**
