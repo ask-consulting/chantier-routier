@@ -131,6 +131,47 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     expect(second!.photoFileIds).toEqual([FILE_2]);
   });
 
+  it('lines added under it meanwhile: says so, and offers neither « Réessayer » nor « Recommencer »', async () => {
+    api.onPost(FILES).reply(201, { id: FILE_1 });
+    api.onPost(CHECKS).reply(409, { message: 'x', errors: [{ field: 'taskId', code: 'form.errors.taskHasChildren', message: 'x' }] });
+    panel();
+    fireEvent.click(screen.getByRole('button', { name: /^Enregistrer un contrôle/ }));
+    fireEvent.click(screen.getByLabelText('Accepté'));
+    choose(photo('a.jpg'));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
+
+    expect(await screen.findByText(/Des lignes ont été ajoutées sous celle-ci/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Recommencer' })).toBeNull();
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('the key taken by another request: « Recommencer » sends the check under a new key, at a new time', async () => {
+    api.onPost(FILES).reply(201, { id: FILE_1 });
+    api.onPost(CHECKS).replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'controls.errors.clientIdTaken', message: 'x' }] });
+    api.onPost(CHECKS).reply(201, check({}));
+    api.onGet(CHECKS).reply(200, [check({})]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-10T08:00:00.000Z'));
+      panel();
+      fireEvent.click(screen.getByRole('button', { name: /^Enregistrer un contrôle/ }));
+      fireEvent.click(screen.getByLabelText('Accepté'));
+      choose(photo('a.jpg'));
+      fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Recommencer' }));
+      vi.setSystemTime(new Date('2026-12-10T08:05:00.000Z'));
+      fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
+      await screen.findByRole('list', { name: 'Historique des contrôles' });
+    } finally {
+      vi.useRealTimers();
+    }
+    const [first, second] = posted();
+    expect(second!.clientId).not.toBe(first!.clientId);
+    expect(first!.checkedAt).toBe('2026-12-10T08:00:00.000Z');
+    expect(second!.checkedAt).toBe('2026-12-10T08:05:00.000Z');
+  });
+
   it('shows the history newest first — the latest marked, the reason, the photos — and reads it once more when a link expired', async () => {
     api.onGet(CHECKS).reply(200, [
       check({ id: 'c-2', result: ControlResult.REFUSED, comment: 'Compacité insuffisante', clockAdjusted: true }),

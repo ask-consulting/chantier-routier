@@ -8,7 +8,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button } from '@/shared/ui';
 import { recordControlCheck, uploadControlPhoto } from '../api/control-checks.api';
 import { useControlChecks, useReadAgainAfterCheck } from '../api/my-worksites.queries';
-import { checkError, entryProblem, RESTART_AFTER } from '../model/control-entry';
+import { checkError, entryProblem, FINAL, RESTART_AFTER } from '../model/control-entry';
 import { siteDateTime } from '../model/my-worksites';
 
 /**
@@ -195,11 +195,13 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
           ))}
         </ul>
       )}
-      <div>
-        <Button type="submit" variant="primary" loading={pending}>
-          {t(attempt ? 'retry' : 'submit')}
-        </Button>
-      </div>
+      {(failure === null || !FINAL.has(failure)) && (
+        <div>
+          <Button type="submit" variant="primary" loading={pending}>
+            {t(attempt ? 'retry' : 'submit')}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

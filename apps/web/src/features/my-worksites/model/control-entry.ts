@@ -1,4 +1,4 @@
-import { ApiError, CONTROL_COMMENT_MAX, CONTROL_ERRORS, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, saysSomething } from '@chantia/shared';
+import { ApiError, CONTROL_COMMENT_MAX, CONTROL_ERRORS, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, PLAN_EDIT_ERRORS, saysSomething } from '@chantia/shared';
 
 /** What is wrong before sending, as a key under `controlCheck.errors`: the API's own rules, said first here. */
 export function entryProblem(result: ControlResult | '', comment: string, photos: number): string | null {
@@ -33,6 +33,10 @@ export function checkError(error: unknown): string {
   if (error.status === 400 && codes.includes(CONTROL_ERRORS.notAControl)) {
     return 'notAControl';
   }
+  // Lines added under it meanwhile: it is checked through them now.
+  if (error.status === 409 && codes.includes(PLAN_EDIT_ERRORS.taskHasChildren)) {
+    return 'hasChildren';
+  }
   if (error.status === 403 || error.status === 404) {
     return 'notYours';
   }
@@ -47,4 +51,7 @@ export function checkError(error: unknown): string {
  * again, under a new one. Never after a lost answer (`network`, `failed`,
  * `tooMany`): the check may be there already — only the same one goes again.
  */
-export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'invalid', 'notAControl', 'notYours']);
+export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'invalid', 'notYours']);
+
+/** Refusals of the line itself, not of this check: sent again or anew, the same answer — nothing more to send from here. */
+export const FINAL: ReadonlySet<string> = new Set(['notAControl', 'hasChildren']);
