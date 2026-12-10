@@ -1,10 +1,7 @@
-import { ExternalRole, LINE_SEPARATORS, SOMETHING_SAID, TEXT_DIRECTION_MARKS, UserKind, type IMeasurementStatement, type IUser } from '@chantia/shared';
+import { ExternalRole, LINE_SEPARATORS, MEASUREMENT_REASON_MAX, SOMETHING_SAID, TEXT_DIRECTION_MARKS, UserKind, type IMeasurementStatement, type IUser } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/shared/api/http-client';
 import { fetchMe } from '@/features/session/api';
-
-/** A refusal's reason, at most: the API's own bound. */
-export const REASON_MAX = 2000;
 
 /** What the API's `PlainText` takes in a reason over lines: no control character but breaks and tabs, no mark that turns text around. */
 const LINES = new RegExp(String.raw`^(?:[\t\n\r]|[^\p{Cc}` + TEXT_DIRECTION_MARKS + LINE_SEPARATORS + '])*$', 'u');
@@ -22,7 +19,7 @@ export function reasonProblem(reason: string): 'empty' | 'hidden' | 'tooLong' | 
   if (!LINES.test(trimmed)) {
     return 'hidden';
   }
-  return trimmed.length > REASON_MAX ? 'tooLong' : null;
+  return trimmed.length > MEASUREMENT_REASON_MAX ? 'tooLong' : null;
 }
 
 export const measurementKeys = {

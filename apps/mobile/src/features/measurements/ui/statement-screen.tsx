@@ -1,4 +1,4 @@
-import { ApiError, MeasurementStatus, Permission, SignatureMode, siteToday, type IMeasurementStatement } from '@chantia/shared';
+import { ApiError, MEASUREMENT_REASON_MAX, MeasurementStatus, Permission, SignatureMode, siteToday, type IMeasurementStatement } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
@@ -12,7 +12,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, Notice, Screen } from '@/shared/ui/kit';
-import { REASON_MAX, measurementKeys, reasonProblem, refuse, sign, useIsEngineer, useStatement } from '../api';
+import { measurementKeys, reasonProblem, refuse, sign, useIsEngineer, useStatement } from '../api';
 import { STATUS_TONE } from './statements-screen';
 
 /** A name in a sentence: isolated, whatever its script. */
@@ -151,10 +151,10 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
             accessibilityLabel={t('measurements.reason')}
             placeholder={t('measurements.reason')}
             multiline
-            maxLength={REASON_MAX}
+            maxLength={MEASUREMENT_REASON_MAX}
             style={[styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }]}
           />
-          {problem === 'hidden' || problem === 'tooLong' ? <AppText style={{ color: colors.danger }}>{t(`measurements.reasonProblem.${problem}`, { max: REASON_MAX })}</AppText> : null}
+          {problem === 'hidden' || problem === 'tooLong' ? <AppText style={{ color: colors.danger }}>{t(`measurements.reasonProblem.${problem}`, { max: MEASUREMENT_REASON_MAX })}</AppText> : null}
           <Button variant="primary" disabled={sending || problem !== null} onPress={() => void send(() => refuse(id, shown.version, reason.trim()))}>
             {t('measurements.refuseNow')}
           </Button>
