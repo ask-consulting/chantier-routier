@@ -848,6 +848,7 @@ export const ar = {
     signConfirm: 'تفيزي الأتاشمون نومرو {number}؟ كيف يتفيزا ما عادش يتبدّل.',
     signNow: 'نفيزي',
     reason: 'علاش ترفضو',
+    reasonProblem: { hidden: 'فما حرف مخفي ولا متاع تنسيق في السبب: نحّيه.', tooLong: 'السبب ما يفوتش {max} حرف.' },
     refuseNow: 'ابعث الرفض',
     cancel: 'بطّل',
     signOnline: 'الفيزا والرفض يتعملو كان بالشبكة.',

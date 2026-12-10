@@ -8,7 +8,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { isEngineer } from './api';
+import { isEngineer, reasonProblem, REASON_MAX } from './api';
 import { StatementScreen } from './ui/statement-screen';
 import { StatementsScreen } from './ui/statements-screen';
 import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
@@ -72,10 +72,12 @@ afterEach(() => {
   renewals.restore();
 });
 
+let client: QueryClient;
 async function open(ui: React.ReactElement, permissions: Permission[] = SIGNER, locale: string | null = null) {
   api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Ingénieur', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
           {ui}
@@ -95,7 +97,7 @@ describe('the statements, for the client’s engineer', () => {
     expect(screen.getByText('Attachement n° 2')).toBeTruthy();
     expect(screen.getByText('Visé')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText(/^Attachement n° 3,/));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/measurement', params: { id: 'st-1', worksite: 'rn7' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/measurement', params: { id: 'st-1' } });
     // Neither the statements nor who the account is: kind and role are read online, not kept.
     expect(await keptText()).not.toMatch(/st-1|st-0|2026-11-30|Grave|external|engineer/);
   });
@@ -132,11 +134,11 @@ describe('the statements, for the client’s engineer', () => {
   it('shows what a statement keeps, item by item, in quantities — and signs it once confirmed, with the version read', async () => {
     api.onGet(ONE_URL).reply(200, statement());
     api.onPost(`${ONE_URL}/signature`).reply(200, statement({ status: MeasurementStatus.SIGNED, version: 5, signedAt: '2026-12-09T23:30:00.000Z', signatureMode: SignatureMode.EXTERNAL, signerName: 'Sami T.' }));
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />);
+    await open(<StatementScreen id="st-1" />);
     expect(await screen.findByText('3.2 · \u2068Grave bitume\u2069')).toBeTruthy();
     expect(screen.getByText('\u20661250,5\u2069 m²')).toBeTruthy();
     expect(screen.getByText('\u2066-20\u2069 ml')).toBeTruthy();
-    expect(screen.getByText('Reprise de la tranche 1')).toBeTruthy();
+    expect(screen.getByText('\u2068Reprise de la tranche 1\u2069')).toBeTruthy();
     await fireEvent.press(await screen.findByText('Viser'));
     // Nothing sent before the confirmation.
     expect(posts('/signature')).toHaveLength(0);
@@ -151,7 +153,7 @@ describe('the statements, for the client’s engineer', () => {
   it('refuses with a reason only, trimmed', async () => {
     api.onGet(ONE_URL).reply(200, statement());
     api.onPost(`${ONE_URL}/refusal`).reply(200, statement({ status: MeasurementStatus.DRAFT, version: 5, returnReason: 'Métré de la tranche 2 à revoir', returnedByLabel: 'Sami T.', returnedByEngineer: true }));
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />);
+    await open(<StatementScreen id="st-1" />);
     await fireEvent.press(await screen.findByText('Refuser'));
     await fireEvent.press(screen.getByText('Envoyer le refus'));
     expect(posts('/refusal')).toHaveLength(0);
@@ -164,7 +166,7 @@ describe('the statements, for the client’s engineer', () => {
   it('reads it again when it changed meanwhile, and says so', async () => {
     api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(200, statement({ version: 6, lines: [{ contractItemId: 'ci-1', number: '3.2', label: 'Grave bitume', unit: 'm²', quantity: 1100, note: null }] }));
     api.onPost(`${ONE_URL}/signature`).reply(409, { statusCode: 409, message: 'x' });
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />);
+    await open(<StatementScreen id="st-1" />);
     await fireEvent.press(await screen.findByText('Viser'));
     await fireEvent.press(screen.getByText('Je vise'));
     expect(await screen.findByText('L’attachement a changé entre-temps : il est relu, vérifiez-le avant de décider.')).toBeTruthy();
@@ -176,10 +178,70 @@ describe('the statements, for the client’s engineer', () => {
     expect(posts('/signature').map((call) => JSON.parse(call.data).version)).toEqual([4, 6]);
   });
 
+  it('signs the version the person confirmed: read again meanwhile and changed, nothing goes without a new confirmation', async () => {
+    api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(200, statement({ version: 5, lines: [{ contractItemId: 'ci-1', number: '3.2', label: 'Grave bitume', unit: 'm²', quantity: 900, note: null }] }));
+    api.onPost(`${ONE_URL}/signature`).reply(200, statement({ status: MeasurementStatus.SIGNED, version: 6, signedAt: '2026-12-10T08:00:00.000Z', signatureMode: SignatureMode.EXTERNAL, signerName: 'Sami T.' }));
+    await open(<StatementScreen id="st-1" />);
+    await fireEvent.press(await screen.findByText('Viser'));
+    expect(screen.getByText('Je vise')).toBeTruthy();
+    // Back to the foreground, say: the statement is read again, resubmitted with other quantities.
+    await act(async () => client.invalidateQueries());
+    expect(await screen.findByText('\u2066900\u2069 m²')).toBeTruthy();
+    expect(screen.queryByText('Je vise')).toBeNull();
+    expect(posts('/signature')).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Viser'));
+    await fireEvent.press(screen.getByText('Je vise'));
+    await screen.findByText(/^Visé par /);
+    expect(posts('/signature').map((call) => JSON.parse(call.data).version)).toEqual([5]);
+  });
+
+  it('sends once for two taps in the same frame', async () => {
+    api.onGet(ONE_URL).reply(200, statement());
+    api.onPost(`${ONE_URL}/signature`).reply(async () => {
+      await new Promise((done) => setTimeout(done, 50));
+      return [200, statement({ status: MeasurementStatus.SIGNED, version: 5, signedAt: '2026-12-10T08:00:00.000Z', signatureMode: SignatureMode.EXTERNAL, signerName: 'Sami T.' })];
+    });
+    await open(<StatementScreen id="st-1" />);
+    await fireEvent.press(await screen.findByText('Viser'));
+    // The pressable's own handler, twice in one act: no render between the two taps.
+    const pressable = screen.getByText('Je vise').parent as unknown as { props: { onClick: (event: object) => void } };
+    await act(async () => {
+      pressable.props.onClick({ nativeEvent: {} });
+      pressable.props.onClick({ nativeEvent: {} });
+    });
+    await screen.findByText(/^Visé par /);
+    expect(posts('/signature')).toHaveLength(1);
+  });
+
+  it('takes the worksite from the statement, never from the link', async () => {
+    // measurement:sign on rn7 only; the statement is another worksite's.
+    api.onGet(ONE_URL).reply(200, statement({ worksiteId: 'villa' }));
+    await open(<StatementScreen id="st-1" />);
+    expect(await screen.findByText('Soumis')).toBeTruthy();
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByText('Viser')).toBeNull();
+  });
+
+  it('refuses no reason the API would refuse: blank, a mark that turns text around, too long — and says why', async () => {
+    expect(reasonProblem('   ')).toBe('empty');
+    expect(reasonProblem('\u200F\u200F')).toBe('empty');
+    expect(reasonProblem('Quantités \u202Eà revoir')).toBe('hidden');
+    expect(reasonProblem('Ligne\u2028deux')).toBe('hidden');
+    expect(reasonProblem('x'.repeat(REASON_MAX + 1))).toBe('tooLong');
+    expect(reasonProblem('Tranche 2 :\nmétré à revoir')).toBeNull();
+    api.onGet(ONE_URL).reply(200, statement());
+    await open(<StatementScreen id="st-1" />);
+    await fireEvent.press(await screen.findByText('Refuser'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi le refuser'), 'Quantités \u202Eà revoir');
+    expect(screen.getByText('Le motif contient un caractère invisible ou de mise en forme : retirez-le.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Envoyer le refus'));
+    expect(posts('/refusal')).toHaveLength(0);
+  });
+
   it('offers nothing to sign to the company’s staff, whatever their rights', async () => {
     me(STAFF);
     api.onGet(ONE_URL).reply(200, statement());
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />);
+    await open(<StatementScreen id="st-1" />);
     expect(await screen.findByText('Soumis')).toBeTruthy();
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByText('Viser')).toBeNull();
@@ -188,7 +250,7 @@ describe('the statements, for the client’s engineer', () => {
 
   it('offers nothing to sign without measurement:sign on the worksite', async () => {
     api.onGet(ONE_URL).reply(200, statement());
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />, [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ]);
+    await open(<StatementScreen id="st-1" />, [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ]);
     expect(await screen.findByText('Soumis')).toBeTruthy();
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByText('Viser')).toBeNull();
@@ -196,14 +258,14 @@ describe('the statements, for the client’s engineer', () => {
 
   it('says a signature on paper as such', async () => {
     api.onGet(ONE_URL).reply(200, statement({ status: MeasurementStatus.SIGNED, signedAt: '2026-12-02T10:00:00.000Z', signatureMode: SignatureMode.OFFLINE, signerName: 'Karim J.' }));
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />);
+    await open(<StatementScreen id="st-1" />);
     expect(await screen.findByText(/^Signé sur papier par \u2068Karim J\.\u2069, le /)).toBeTruthy();
     expect(screen.queryByText('Viser')).toBeNull();
   });
 
   it('speaks tounsi', async () => {
     api.onGet(ONE_URL).reply(200, statement());
-    await open(<StatementScreen id="st-1" worksiteId="rn7" />, SIGNER, 'ar');
+    await open(<StatementScreen id="st-1" />, SIGNER, 'ar');
     expect(await screen.findByText('أتاشمون نومرو 3')).toBeTruthy();
     expect(await screen.findByText('يستنّى الفيزا متاعك')).toBeTruthy();
     expect(screen.getByText('فيزي')).toBeTruthy();

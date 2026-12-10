@@ -70,7 +70,7 @@ function StatementsOf({ accountId, worksiteId }: { accountId: string; worksiteId
               key={statement.id}
               accessibilityRole="button"
               accessibilityLabel={`${name}, ${period}, ${status}`}
-              onPress={() => router.push({ pathname: '/measurement', params: { id: statement.id, worksite: worksiteId } })}
+              onPress={() => router.push({ pathname: '/measurement', params: { id: statement.id } })}
             >
               <Card style={styles.card}>
                 <AppText style={{ fontWeight: '600' }}>{name}</AppText>

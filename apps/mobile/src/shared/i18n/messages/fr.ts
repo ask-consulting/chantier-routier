@@ -779,6 +779,7 @@ export const fr = {
     signConfirm: 'Viser l’attachement n° {number} ? Une fois visé, il ne change plus.',
     signNow: 'Je vise',
     reason: 'Pourquoi le refuser',
+    reasonProblem: { hidden: 'Le motif contient un caractère invisible ou de mise en forme : retirez-le.', tooLong: 'Le motif fait {max} caractères au plus.' },
     refuseNow: 'Envoyer le refus',
     cancel: 'Annuler',
     signOnline: 'Le visa et le refus se donnent en ligne.',
