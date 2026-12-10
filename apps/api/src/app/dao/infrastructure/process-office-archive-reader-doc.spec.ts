@@ -57,6 +57,11 @@ describe('a Word 97-2003 document’s text read in a bounded process (docs/29, P
     expect(await tight.legacyDocumentText(textDocument([{ text: 'x'.repeat(20) + '\x13'.repeat(65), compressed: true }]))).toEqual({ parts: ['x'.repeat(10)] });
   });
 
+  it('takes control characters out before they count: a text of them is no part', async () => {
+    const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10 });
+    expect(await small.legacyDocumentText(textDocument([{ text: '\x01'.repeat(20) + 'abc\x7f', compressed: true }]))).toEqual({ parts: ['abc'] });
+  });
+
   it('cleans the text it gives back, as every reading process’s', async () => {
     expect(await reader.legacyDocumentText(textDocument([{ text: 'a\u202eb\u0001c' }]))).toEqual({ parts: ['abc'] });
   });

@@ -51,10 +51,26 @@ function inflate(b, e, max) {
   return out;
 }
 
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+/**
+ * A part's XML, as Office writes it: UTF-8 and nothing else — bytes that are
+ * no UTF-8 refused, a NUL refused (another encoding read as this one), a
+ * declaration of another encoding refused — so what is read is what Office
+ * reads.
+ */
 function part(b, entries, name, max) {
   const e = entries.get(name.toLowerCase());
   if (!e || e.name !== name) no();
-  const xml = inflate(b, e, max).toString('utf8');
+  let xml;
+  try {
+    xml = UTF8.decode(inflate(b, e, max));
+  } catch (error) {
+    if (error instanceof Refused) throw error;
+    no();
+  }
+  if (xml.includes('\\u0000')) no();
+  const declared = /^\\s*<\\?xml[^>]*?\\bencoding\\s*=\\s*["']([^"']*)["']/i.exec(xml);
+  if (declared && declared[1].toLowerCase() !== 'utf-8') no();
   if (/<!doctype|<!entity/i.test(xml)) no();
   return xml;
 }
@@ -69,9 +85,10 @@ function open(b) {
   // Its types as Office writes them: plain text, nothing spelled otherwise.
   if (types.includes('&#')) no();
   if (/macroenabled|vnd\\.ms-office\\.vbaproject/i.test(types)) no('macros');
-  // Its relations, the same.
-  const relations = mode === 'xlsx' ? 'xl/_rels/workbook.xml.rels' : 'word/_rels/document.xml.rels';
-  if (entries.has(relations) && /vbaproject/i.test(part(b, entries, relations, L.typesBytes))) no('macros');
+  // Its relations, every one of them, read as Word reads them.
+  for (const e of [...entries.values()].filter((one) => one.name.toLowerCase().endsWith('.rels'))) {
+    if (/vbaproject/i.test(decode(part(b, entries, e.name, L.typesBytes)))) no('macros');
+  }
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
   if (workbook === document || (mode === 'xlsx') !== workbook) no();
   return mode === 'xlsx' ? { checked: true } : { parts: text(part(b, entries, 'word/document.xml', L.documentBytes)) };
@@ -97,7 +114,10 @@ function decode(raw) {
 function splitter() {
   const parts = [];
   let current = '', paragraph = '', total = 0;
-  const keep = (piece) => {
+  const keep = (raw) => {
+    // Control characters but tab and line feed, taken out before they count: never an answer of escapes. A NUL stays,
+    // for the API to refuse.
+    const piece = raw.replace(/[\\u0001-\\u0008\\u000b-\\u001f\\u007f]/g, '');
     const room = L.totalChars - total;
     if (room <= 0) return;
     paragraph += piece.slice(0, room);

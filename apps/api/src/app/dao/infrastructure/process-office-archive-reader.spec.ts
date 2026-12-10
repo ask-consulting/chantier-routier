@@ -103,6 +103,34 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': rels('image') }))).toBe(true);
   });
 
+  it('reads each XML part as Office writes it, UTF-8 alone: the types and every relation, whatever their encoding says', async () => {
+    const utf16 = (text: string, bom: boolean) => Buffer.concat([bom ? Buffer.from([0xff, 0xfe]) : Buffer.alloc(0), Buffer.from(text, 'utf16le')]);
+    const raw = (parts: Record<string, Uint8Array>) => Buffer.from(zipSync(parts as Zippable));
+    const document = strToU8(body(['x']));
+    const enabled = TYPES.replace('application/xml', 'application/vnd.ms-word.document.macroEnabled.main+xml');
+    const rels = (type: string, declaration = '<?xml version="1.0" encoding="UTF-8"?>') => `${declaration}<Relationships xmlns="r"><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/${type}" Target="a.bin"/></Relationships>`;
+    // Sound: UTF-8, declared so or not.
+    expect(await reader.documentText(raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('image')) }))).toEqual({ parts: ['x'] });
+    const refused = [
+      // The types in UTF-16, with its BOM or without.
+      raw({ '[Content_Types].xml': utf16(enabled, true), 'word/document.xml': document }),
+      raw({ '[Content_Types].xml': utf16(enabled, false), 'word/document.xml': document }),
+      // A relation in UTF-16.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': utf16(rels('vbaProject'), true) }),
+      // A relation of another main part, and of the package.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/main.xml.rels': strToU8(rels('vbaProject')) }),
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, '_rels/.rels': strToU8(rels('VBAPROJECT')) }),
+      // A relation spelled by a character reference, or in an encoding that spells it otherwise.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('&#x76;baProject')) }),
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('+AHY-baProject', '<?xml version="1.0" encoding="UTF-7"?>')) }),
+      // A relation whose letter is no UTF-8 (an overlong form): never read as something else.
+      raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': Buffer.concat([Buffer.from(rels('').split('relationships/')[0] + 'relationships/'), Buffer.from([0xc1, 0xb6]), Buffer.from('baProject" Target="a.bin"/></Relationships>')]) }),
+    ];
+    for (const one of refused) {
+      expect(await reader.documentText(one)).toEqual({ failure: 'unreadableDocx' });
+    }
+  });
+
   it('refuses a DOCTYPE or an entity, and any entity but the five and numeric ones', async () => {
     const declared = '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY x "y">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>';
     expect(await reader.documentText(zip({ '[Content_Types].xml': TYPES, 'word/document.xml': declared }))).toEqual({ failure: 'unreadableDocx' });
