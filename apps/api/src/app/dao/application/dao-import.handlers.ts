@@ -164,6 +164,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
     const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
     // Its row first, `uploading`, and each file's before its bytes: no object is ever put without a row naming it.
     await serverSide(() => this.drafts.begin({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }));
+    let opening = false;
     try {
       let total = 0;
       for await (const file of files) {
@@ -191,16 +192,22 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         throw new DaoImportFileException('noFile');
       }
       cut.throwIfAborted();
-      const opened = await serverSide(() => this.drafts.open(id));
-      if (!opened) {
-        throw new Error('The draft sent is no longer there');
+      // From here on nothing is taken back: opened, the draft is whole and in line; not opened — past its time — it is the purge's.
+      opening = true;
+      if (!(await serverSide(() => this.drafts.open(id)))) {
+        throw new Error('The draft sent is past its time');
       }
-      // Opened, it is whole and in line: from here on, a cut takes nothing back.
-      return toDraft(opened, caller.grant);
     } catch (error) {
-      await this.takeBack(id, kept);
+      if (!opening) {
+        await this.takeBack(id, kept);
+      }
       throw error;
     }
+    const opened = await this.drafts.find(id, null);
+    if (!opened) {
+      throw new Error('The draft sent is no longer there');
+    }
+    return toDraft(opened, caller.grant);
   }
 
   /** Its bytes, then its row — left `uploading` should one not go: the daily purge tries again. */

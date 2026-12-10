@@ -34,7 +34,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -66,6 +66,9 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
         throw new Error('database unavailable');
       }
       await options.createWaits;
+      if (options.openLate) {
+        return false;
+      }
       const { files, ...draft } = sending.get(id)!;
       sending.delete(id);
       const record: DaoImportRecord = {
@@ -82,10 +85,10 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
         files,
       };
       created.push(record);
-      return record;
+      return true;
     },
     list: async () => created,
-    find: async () => created[0] ?? null,
+    find: async (id) => created.find((record) => record.id === id) ?? null,
     remove: async (id) => {
       if (options.removeFails) {
         throw new Error('database unavailable');
@@ -180,10 +183,13 @@ describe('sending a tender file (docs/29)', () => {
     expect(blobs.size).toBe(0);
   });
 
-  it('takes back the bytes when the draft cannot be written', async () => {
-    const { handler, blobs } = setUp({ createFails: true });
-    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow('database unavailable');
-    expect(blobs.size).toBe(0);
+  it('takes nothing back once the draft is being opened: an opening that fails, or comes past its time, leaves it whole to the purge', async () => {
+    for (const option of [{ createFails: true }, { openLate: true }]) {
+      const { handler, blobs, sending } = setUp(option);
+      await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow();
+      expect(blobs.size).toBe(1);
+      expect([...sending.values()].map(({ files }) => files.map(({ storageKey }) => storageKey))).toEqual([[...blobs.keys()]]);
+    }
   });
 });
 
@@ -200,7 +206,7 @@ describe('reading the drafts (docs/29)', () => {
   async function readyDraft() {
     const setup = setUp();
     await setup.handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])));
-    Object.assign(setup.created[0], { status: 'ready', proposal, itemCount: proposal.items.length });
+    Object.assign(setup.created[0], { id: 'd', status: 'ready', proposal, itemCount: proposal.items.length });
     return setup;
   }
 

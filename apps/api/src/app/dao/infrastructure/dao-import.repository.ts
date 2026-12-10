@@ -62,9 +62,13 @@ export class DaoImportRepository implements DaoImportPort {
     await this.prisma.daoImport.update({ where: { id: draftId, status: 'uploading' }, data: { files: { create: file } } });
   }
 
-  async open(id: string): Promise<DaoImportRecord | null> {
-    const { count } = await this.prisma.daoImport.updateMany({ where: { id, status: 'uploading' }, data: { status: 'reading', queuedAt: new Date() } });
-    return count === 1 ? this.find(id, null) : null;
+  async open(id: string): Promise<boolean> {
+    // One statement, and never past the upload's time: a draft the purge may take is never opened.
+    const { count } = await this.prisma.daoImport.updateMany({
+      where: { id, status: 'uploading', createdAt: { gt: new Date(Date.now() - DAO_IMPORT_LIMITS.uploadMaxMs) } },
+      data: { status: 'reading', queuedAt: new Date() },
+    });
+    return count === 1;
   }
 
   async list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]> {
@@ -85,7 +89,8 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async remove(id: string): Promise<void> {
-    await this.prisma.daoImport.deleteMany({ where: { id } });
+    // Only one still being sent: an opened draft is whole, and never taken back.
+    await this.prisma.daoImport.deleteMany({ where: { id, status: 'uploading' } });
   }
 
   async finish(id: string, lease: string, outcome: DaoReadingOutcome): Promise<boolean> {
@@ -98,11 +103,10 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async release(id: string, lease: string): Promise<boolean> {
-    // Its company's turn given back: its last taking but this one.
-    const before = await this.prisma.daoImport.findFirst({ where: { id: { not: id }, claimedAt: { not: null } }, orderBy: { claimedAt: 'desc' }, select: { claimedAt: true } });
+    // `claimedAt` stays: its company waits a turn, so one whose Excel finds the gate taken never holds the others back.
     const { count } = await this.prisma.daoImport.updateMany({
       where: { id, status: 'reading', leaseId: lease, attempts: { gt: 0 } },
-      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null, claimedAt: before?.claimedAt ?? null },
+      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null },
     });
     return count === 1;
   }

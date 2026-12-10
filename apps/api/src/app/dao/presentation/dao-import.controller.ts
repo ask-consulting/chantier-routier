@@ -13,7 +13,7 @@ export type DaoMultipartRequest = FastifyRequest & {
   files?: (options: { limits: { fileSize: number; files: number; fields: number; parts: number } }) => AsyncIterableIterator<MultipartPart>;
 };
 
-const MAX_FILES = DAO_IMPORT_LIMITS.pdfFiles + DAO_IMPORT_LIMITS.xlsxFiles;
+const MAX_FILES = DAO_IMPORT_LIMITS.documentFiles + DAO_IMPORT_LIMITS.xlsxFiles;
 
 /** A multipart error said in the upload's own words: one file past the bytes, too many files, or a broken request. */
 function refusalOf(error: unknown): unknown {
@@ -43,7 +43,7 @@ export async function* arrivingFiles(request: DaoMultipartRequest): AsyncGenerat
     throw new DaoImportFileException('noFile');
   }
   try {
-    for await (const part of request.files({ limits: { fileSize: DAO_IMPORT_LIMITS.pdfBytes, files: MAX_FILES, fields: 0, parts: MAX_FILES + 1 } })) {
+    for await (const part of request.files({ limits: { fileSize: DAO_IMPORT_LIMITS.documentBytes, files: MAX_FILES, fields: 0, parts: MAX_FILES + 1 } })) {
       yield { name: part.filename ?? '', bytes: await part.toBuffer() };
     }
   } catch (error) {
