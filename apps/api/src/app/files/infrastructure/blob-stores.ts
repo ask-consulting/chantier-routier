@@ -10,7 +10,8 @@ import { STORED_EXTENSIONS } from '../domain/storage-key';
 /** organization / worksite / file: three ids, nothing the sender chose — the form before `org/…`, kept by files sent then. */
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
 /** A worksite's file: `org/<organization>/worksites/<worksite>/<file>.<ext>`, the extension read from its bytes. */
-const WORKSITE_KEY = new RegExp(`^org/[0-9a-f-]{36}/worksites/[0-9a-f-]{36}/[0-9a-f-]{36}\\.(${Object.values(STORED_EXTENSIONS).join('|')})$`);
+// A HEIC photo is refused when it is sent: never a worksite's file.
+const WORKSITE_KEY = new RegExp(`^org/[0-9a-f-]{36}/worksites/[0-9a-f-]{36}/[0-9a-f-]{36}\\.(${Object.values(STORED_EXTENSIONS).filter((extension) => extension !== 'heic').join('|')})$`);
 /** A tender's file (docs/29): `org/<organization>/dao/<draft>/<file>.<ext>`, the extension read from its content. */
 const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|xlsx)$/;
 

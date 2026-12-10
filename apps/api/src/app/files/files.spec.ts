@@ -289,7 +289,7 @@ describe('the local store', () => {
     // A worksite's file: the same, under worksites/ — and the local store follows that tree.
     const onSite = `org/${ORG}/worksites/${WS}/33333333-3333-4333-8333-333333333333`;
     expect(isStorageKey(`${onSite}.jpg`)).toBe(true);
-    for (const key of [`${onSite}.exe`, `${onSite}.jpg/../x`, `org/${ORG}/worksites/../${WS}.jpg`, onSite, `org/${ORG}/worksites/${WS}/bon.jpg`, `org/${ORG}/dao/${WS}/33333333-3333-4333-8333-333333333333.jpg`]) {
+    for (const key of [`${onSite}.exe`, `${onSite}.heic`, `${onSite}.jpg/../x`, `org/${ORG}/worksites/../${WS}.jpg`, onSite, `org/${ORG}/worksites/${WS}/bon.jpg`, `org/${ORG}/dao/${WS}/33333333-3333-4333-8333-333333333333.jpg`]) {
       expect(isStorageKey(key)).toBe(false);
     }
     await local.put(`${onSite}.jpg`, JPEG, 'image/jpeg');

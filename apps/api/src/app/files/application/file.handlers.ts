@@ -69,9 +69,9 @@ export function displayName(name: string): string {
  * Keeps a file sent to a worksite.
  *
  * What it is comes from its first bytes, not from its name or the type the
- * client claims. The key starts with the organization's id and goes on with a
- * random one: nothing in it comes from the sender, and two companies never
- * share a prefix.
+ * client claims. The key starts with `org/<organization>/`, then the
+ * worksite's id, a random one and the extension of the type read: nothing in
+ * it comes from the sender, and two companies never share a prefix.
  */
 @CommandHandler(UploadFileCommand)
 export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
