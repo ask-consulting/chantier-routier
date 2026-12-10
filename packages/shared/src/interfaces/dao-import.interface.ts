@@ -68,6 +68,18 @@ export const DAO_IMPORT_ERRORS = {
   notFailed: 'daoImport.errors.notFailed',
   /** 409 on `…/read`: read again `DAO_IMPORT_LIMITS.readAgains` times already. */
   readAgainSpent: 'daoImport.errors.readAgainSpent',
+  /** 400 on `PUT …/proposal`: another number of items or of chapters — a line is never added nor taken out, its position is its identity. */
+  linesChanged: 'daoImport.errors.linesChanged',
+  /** 409 on `PUT …/proposal` and `…/validate`: the draft is not `ready`. */
+  notReady: 'daoImport.errors.notReady',
+  /** 409 on `PUT …/proposal` and `…/validate`: the draft made its worksite already. */
+  alreadyValidated: 'daoImport.errors.alreadyValidated',
+  /** 409 on `…/validate`, field `items`: a line number twice (`duplicateItemNumbers`), `params: { indexes }`, the lines' positions. */
+  duplicateNumber: 'daoImport.errors.duplicateNumber',
+  /** 403 on `…/validate`: the proposal holds prices, and the caller lacks `budget:read` on a worksite — a contract is never made with amounts unseen. */
+  pricesNeedBudget: 'daoImport.errors.pricesNeedBudget',
+  /** 409 on `…/validate`, field `requestId`: the key already validated with another body. */
+  requestIdTaken: 'daoImport.errors.requestIdTaken',
 } as const;
 
 /** Why a draft is `failed`: a key, never the provider's words. */
@@ -110,6 +122,12 @@ export interface IDaoImport {
   /** Once validated: the worksite it made. */
   worksiteId: string | null;
   validatedAt: string | null;
+  /**
+   * Raised by each change of the proposal: sent back with the next one,
+   * another in between is `form.errors.stale` (409). Always sent from PR 6,
+   * which makes it required with the web's fixtures.
+   */
+  version?: number;
 }
 
 /** A draft in the list: what `IDaoImport` holds but its proposal. */
@@ -171,4 +189,43 @@ export interface IDaoProposal {
   items: IDaoProposedItem[];
   /** The totals the tender prints, to compare with `contractTotals`. */
   printedTotals?: { [K in keyof IContractTotals]: IDaoProposedValue<number> | null };
+}
+
+/**
+ * `PUT /dao-imports/:id/proposal` (screen 2), on a `ready` draft: the whole
+ * proposal corrected, checked again by `daoProposalOf`. The same number of
+ * chapters and items, each at its position — numbers and labels may change, a
+ * wrong line goes to quantity 0. Without `budget:read` on every worksite,
+ * `amountExclTax` and `unitPrice` are ignored and the prices kept are taken
+ * back by position. `lots` and `printedTotals` are the reading's, never sent.
+ * Answers the `IDaoImport`, its `version` raised.
+ */
+export interface IPutDaoProposal {
+  /** The `IDaoImport.version` read. */
+  version: number;
+  facts: DaoProposalFacts;
+  amountExclTax?: IDaoProposedValue<number> | null;
+  sections: IDaoProposedSection[];
+  items: IDaoProposedItem[];
+}
+
+/**
+ * `POST /dao-imports/:id/validate`: makes the worksite and its contract from
+ * the proposal kept, in one transaction (docs/29), under `contract:manage`
+ * and `worksite:manage` on every worksite. Idempotent by `requestId`: sent
+ * again after a cut, 200 and the same worksite.
+ */
+export interface IValidateDaoImport {
+  /** UUID v4, drawn by the screen once per validation. */
+  requestId: string;
+  /** The `IDaoImport.version` read. */
+  version: number;
+  worksiteName: string;
+  /** The project owner, as `ICreateWorksite.clientId`: one of the list; absent or null, made from the fact read. */
+  clientId?: string | null;
+}
+
+/** What `POST /dao-imports/:id/validate` answers. */
+export interface IDaoImportValidated {
+  worksiteId: string;
 }
