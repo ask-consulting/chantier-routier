@@ -179,13 +179,14 @@ describe('the box « faite » (docs/27)', () => {
   it('says a mark taken over from before in the reader’s words, and the history with its reasons', async () => {
     mock.onGet(PLAN_URL).reply(200, plan(DONE(null)));
     mock.onGet('/worksite-tasks/s1/completions').reply(200, [
-      { id: 'ev-3', kind: 'reopened', at: '2026-01-08T09:00:00.000Z', byLabel: 'Karim T.', reason: 'Clôture mal posée' },
+      { id: 'ev-3', kind: 'reopened', at: '2026-01-08T15:05:00.000Z', byLabel: 'Karim T.', reason: 'Clôture mal posée' },
       { id: 'ev-2', kind: 'done', at: '2026-01-07T10:00:00.000Z', byLabel: null, reason: null },
     ]);
     await open();
     expect(screen.getByText(new RegExp(`par ${isolated('Reprise')}$`))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Historique' }));
-    expect(await screen.findByText(new RegExp(`^Rouverte par ${isolated('Karim T.')}, le`))).toBeTruthy();
+    // On 24 hours, the site's clock: fr-TN alone would say « 4:05 PM ».
+    expect(await screen.findByText(new RegExp(`^Rouverte par ${isolated('Karim T.')}, le .* 16:05$`))).toBeTruthy();
     expect(screen.getByText(isolated('Clôture mal posée'))).toBeTruthy();
     expect(screen.getByText(new RegExp(`^Faite par ${isolated('Reprise')}, le`))).toBeTruthy();
   });

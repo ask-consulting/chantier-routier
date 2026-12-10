@@ -57,6 +57,8 @@ export function DaoExports({ draftId }: { draftId: string }) {
             key={which}
             size="sm"
             variant="secondary"
+            // A double click saves twice, and must not select the label besides.
+            className="select-none"
             loading={pending === which}
             disabled={pending !== null && pending !== which}
             onClick={() => void download(which)}
