@@ -2528,8 +2528,10 @@
         "totalsDiffer": "Les totaux recalculés diffèrent des totaux imprimés dans le DAO : comparez-les ligne à ligne.",
         "amountDiffers": "Le total HT recalculé diffère du montant du marché lu dans la fiche.",
         "zeroQuantity": "{count, plural, one {# article a une quantité nulle.} other {# articles ont une quantité nulle.}}",
-        "noPrice": "{count, plural, one {# article n’a pas de prix unitaire.} other {# articles n’ont pas de prix unitaire.}}"
-      }
+        "noPrice": "{count, plural, one {# article n’a pas de prix unitaire.} other {# articles n’ont pas de prix unitaire.}}",
+        "noSource": "{count, plural, one {Une valeur a été lue sans dire où : vérifiez-la dans le DAO.} other {# valeurs ont été lues sans dire où : vérifiez-les dans le DAO.}}"
+      },
+      "part": ", partie {page}"
     }
   }
 }

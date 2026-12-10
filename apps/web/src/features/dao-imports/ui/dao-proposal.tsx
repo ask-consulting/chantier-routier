@@ -1,7 +1,8 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { contractTotals, duplicateItemNumbers, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource } from '@chantia/shared';
+import { duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
+import { usePermissionEverywhere } from '@/features/auth';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { Alert, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRow } from '@/shared/ui';
@@ -14,9 +15,9 @@ import { Alert, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRo
  * where it was read. Read only here; corrections come next.
  */
 export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; proposal: IDaoProposal }) {
-  const fileNames = new Map(draft.files.map((file) => [file.id, file.originalName]));
-  // The API leaves every amount out without `budget:read`: their absence is the rule, not a guess.
-  const withPrices = proposal.printedTotals !== undefined || proposal.amountExclTax !== undefined || proposal.items.some((item) => item.unitPrice !== undefined);
+  const fileNames: FileNames = new Map(draft.files.map((file) => [file.id, { name: file.originalName, kind: file.kind }]));
+  // The rule the API applies, from the grant: `budget:read` on every worksite. The API leaves the amounts out otherwise.
+  const withPrices = usePermissionEverywhere(Permission.BUDGET_READ);
   return (
     <div className="flex flex-col gap-section">
       <ReviewAlerts proposal={proposal} withPrices={withPrices} />
@@ -27,18 +28,29 @@ export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; prop
   );
 }
 
-type FileNames = ReadonlyMap<string, string>;
+type FileNames = ReadonlyMap<string, { name: string; kind: DaoImportFileKind }>;
 
-/** Where a value was read: the file's name as text only, and its page — or that the reading did not say. */
+/** Where in a file a value is: a PDF's page, a Word document's part, nothing in a workbook. Until shared's `daoSourceUnit`. */
+const UNIT: Record<DaoImportFileKind, 'page' | 'part' | 'none'> = { pdf: 'page', docx: 'part', xlsx: 'none' };
+
+/**
+ * Where a value was read: the file's name as text only, then its page in a
+ * PDF, its part in a Word document — a workbook, its name alone — or that the
+ * reading did not say.
+ */
 function Source({ source, fileNames }: { source: IDaoSource | null; fileNames: FileNames }) {
   const t = useTranslations('daoImports.review');
   if (!source) {
     return <span className="text-fg-muted">{t('noSource')}</span>;
   }
+  const file = fileNames.get(source.fileId);
+  const unit = file ? UNIT[file.kind] : 'none';
+  // `page` is a number until shared says it may be null (a workbook): either way, never « p. null ».
+  const at = (source as { page: number | null }).page;
   return (
     <span className="text-fg-muted">
-      <bdi>{fileNames.get(source.fileId) ?? t('unknownFile')}</bdi>
-      {t('page', { page: source.page })}
+      <bdi>{file?.name ?? t('unknownFile')}</bdi>
+      {at !== null && unit !== 'none' && t(unit === 'part' ? 'part' : 'page', { page: at })}
     </span>
   );
 }
@@ -143,10 +155,12 @@ function Items({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
                 group.title !== null && (
                   <TRow key={group.key}>
                     <TD colSpan={columns} className="bg-surface-muted font-medium">
-                      <bdi>{group.title}</bdi>{' '}
-                      <span className="text-xs font-normal">
-                        <Source source={group.source} fileNames={fileNames} />
-                      </span>
+                      <bdi>{group.title}</bdi>
+                      {group.key !== 'outside' && (
+                        <span className="ms-2 text-xs font-normal">
+                          <Source source={group.source} fileNames={fileNames} />
+                        </span>
+                      )}
                     </TD>
                   </TRow>
                 ),
@@ -229,31 +243,24 @@ function Totals({ proposal }: { proposal: IDaoProposal }) {
 }
 
 /**
- * What to look at twice before validating, worked out from the proposal as
- * it stands: numbers twice (validation refuses them), totals that differ,
- * nil quantities, lines without a price. Until shared gives the one rule
- * (`daoProposalWarnings`), from its pieces.
+ * What to look at twice before validating: shared's one rule
+ * (`daoProposalWarnings`), the API's at validation too. Only a number twice
+ * blocks; nothing that touches an amount without `budget:read`.
  */
 function ReviewAlerts({ proposal, withPrices }: { proposal: IDaoProposal; withPrices: boolean }) {
   const t = useTranslations('daoImports.review.alerts');
-  const duplicates = [...duplicateItemNumbers(proposal.items).keys()];
-  const zero = proposal.items.filter((item) => item.contractQuantity === 0).length;
-  const noPrice = withPrices ? proposal.items.filter((item) => item.unitPrice === null || item.unitPrice === undefined).length : 0;
-  const computed = withPrices ? contractTotals(proposal.items, proposal.facts.vatPermille?.value ?? null) : null;
-  const totalsDiffer =
-    computed !== null &&
-    (['exclTax', 'vat', 'inclTax'] as const).some((kind) => {
-      const printed = proposal.printedTotals?.[kind]?.value ?? null;
-      return printed !== null && computed[kind] !== null && printed !== computed[kind];
-    });
-  const amount = withPrices ? (proposal.amountExclTax?.value ?? null) : null;
-  const amountDiffers = amount !== null && computed?.exclTax !== null && computed?.exclTax !== undefined && amount !== computed.exclTax;
+  const warnings = daoProposalWarnings(proposal, { withPrices });
+  const of = (code: string) => warnings.filter((warning) => warning.code === code);
+  const lines = (code: string) => of(code).reduce((sum, warning) => sum + (warning.items?.length ?? 0), 0);
+  const duplicates = of(DAO_PROPOSAL_WARNINGS.duplicateNumber).map((warning) => proposal.items[warning.items?.[0] ?? -1]?.number ?? '?');
+  const noSource = lines(DAO_PROPOSAL_WARNINGS.noSource) + of(DAO_PROPOSAL_WARNINGS.noSource).filter((warning) => warning.field !== undefined).length;
   const alerts: { key: string; blocking: boolean; text: string }[] = [
     ...(duplicates.length > 0 ? [{ key: 'duplicates', blocking: true, text: t('duplicates', { count: duplicates.length, numbers: duplicates.join(', ') }) }] : []),
-    ...(totalsDiffer ? [{ key: 'totals', blocking: false, text: t('totalsDiffer') }] : []),
-    ...(amountDiffers ? [{ key: 'amount', blocking: false, text: t('amountDiffers') }] : []),
-    ...(zero > 0 ? [{ key: 'zero', blocking: false, text: t('zeroQuantity', { count: zero }) }] : []),
-    ...(noPrice > 0 ? [{ key: 'noPrice', blocking: false, text: t('noPrice', { count: noPrice }) }] : []),
+    ...(of(DAO_PROPOSAL_WARNINGS.totalMismatch).length > 0 ? [{ key: 'totals', blocking: false, text: t('totalsDiffer') }] : []),
+    ...(of(DAO_PROPOSAL_WARNINGS.amountMismatch).length > 0 ? [{ key: 'amount', blocking: false, text: t('amountDiffers') }] : []),
+    ...(lines(DAO_PROPOSAL_WARNINGS.zeroQuantity) > 0 ? [{ key: 'zero', blocking: false, text: t('zeroQuantity', { count: lines(DAO_PROPOSAL_WARNINGS.zeroQuantity) }) }] : []),
+    ...(lines(DAO_PROPOSAL_WARNINGS.missingPrice) > 0 ? [{ key: 'noPrice', blocking: false, text: t('noPrice', { count: lines(DAO_PROPOSAL_WARNINGS.missingPrice) }) }] : []),
+    ...(noSource > 0 ? [{ key: 'noSource', blocking: false, text: t('noSource', { count: noSource }) }] : []),
   ];
   if (alerts.length === 0) {
     return <Alert tone="success">{t('none')}</Alert>;

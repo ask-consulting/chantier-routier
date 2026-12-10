@@ -1,9 +1,16 @@
 import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem } from '@chantia/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { contractTotals, Permission, type IDaoImport, type IDaoProposal, type IDaoProposedItem } from '@chantia/shared';
 import { renderWithProviders } from '@/test/render';
 import { DaoProposalReview } from './dao-proposal';
 
+const state = vi.hoisted(() => ({ held: new Set<string>() }));
+vi.mock('@/features/auth', () => ({
+  usePermissionEverywhere: (permission: string) => state.held.has(permission),
+}));
+beforeEach(() => {
+  state.held = new Set([Permission.BUDGET_READ]);
+});
 afterEach(cleanup);
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
@@ -14,6 +21,7 @@ const draft: IDaoImport = {
   files: [
     { id: 'f-1', kind: 'pdf', originalName: 'CPS RN7.pdf', size: 1_000, pages: 40 },
     { id: 'f-2', kind: 'xlsx', originalName: 'BPU.xlsx', size: 1_000, pages: null },
+    { id: 'f-3', kind: 'docx', originalName: 'RC.docx', size: 1_000, pages: 12 },
   ],
   createdAt: '2026-12-08T09:00:00.000Z',
   createdBy: { id: 'u-1', name: 'Amel K.' },
@@ -107,6 +115,7 @@ describe('screen 2 — a ready draft, read only', () => {
   });
 
   it('shows no price, no amount and no total without budget:read — as the API sends it', () => {
+    state.held = new Set();
     view(unpriced);
     expect(screen.queryByText('Prix unitaire')).toBeNull();
     expect(screen.queryByText('Montant du marché HT')).toBeNull();
@@ -117,8 +126,30 @@ describe('screen 2 — a ready draft, read only', () => {
     expect(bare(screen.getByRole('alert').textContent)).toContain('2.1');
   });
 
+  it('says where in each kind of file: a PDF’s page, a Word document’s part, a workbook by its name alone', () => {
+    view({ ...priced, facts: { ...priced.facts, lot: { value: 'Lot 2', source: { fileId: 'f-3', page: 4 } } } });
+    expect(bare(screen.getByText('Lot 2').closest('div')!.parentElement!.textContent)).toContain('RC.docx, partie 4');
+    expect(bare(row('Décapage').textContent)).toContain('BPU.xlsx');
+    expect(bare(row('Décapage').textContent)).not.toMatch(/p\. |partie/);
+    // A workbook's source names no page: never « p. null ».
+    cleanup();
+    view({ ...priced, items: [item({ source: { fileId: 'f-2', page: null } as never })] });
+    expect(document.body.textContent).not.toContain('null');
+  });
+
+  it('puts no source on « Hors chapitre »: a heading of its own, not one read', () => {
+    view(priced);
+    expect(bare(row('Hors chapitre').textContent)).toBe('Hors chapitre');
+  });
+
+  it('says how many values were read without saying where', () => {
+    view(priced);
+    expect(screen.getByRole('alert').textContent).toContain('2 valeurs ont été lues sans dire où');
+  });
+
   it('says nothing is flagged when nothing is — and to check each value still', () => {
-    const clean: IDaoProposal = { ...unpriced, items: [unpriced.items[0]!] };
+    state.held = new Set();
+    const clean: IDaoProposal = { ...unpriced, facts: { label: priced.facts.label! }, items: [unpriced.items[0]!] };
     view(clean);
     expect(screen.getByText('Rien à signaler dans la lecture : vérifiez tout de même chaque valeur avec sa source.')).toBeTruthy();
   });
