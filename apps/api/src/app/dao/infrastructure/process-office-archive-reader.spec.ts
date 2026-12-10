@@ -232,6 +232,14 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.workbookChecked(changed(workbook, (copy) => copy.writeUInt32LE(first!.local, second!.at + 42)))).toBe(false);
   });
 
+  it('takes a schedule with a link in a cell or in a text box, and refuses one from the workbook itself', async () => {
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+    const link = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="r"><Relationship Id="rId1" Type="${R}hyperlink" Target="https://example.org" TargetMode="External"/></Relationships>`;
+    expect(await reader.workbookChecked(xlsx({ 'xl/worksheets/_rels/sheet1.xml.rels': link }))).toBe(true);
+    expect(await reader.workbookChecked(xlsx({ 'xl/drawings/_rels/drawing1.xml.rels': link }))).toBe(true);
+    expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': link }))).toBe(false);
+  });
+
   it.each(Object.entries(hostileWorkbooks()))('checks a workbook with %s as its index lays it out, and only so', async (_case, { bytes, laidOut }) => {
     expect(await reader.workbookChecked(Buffer.from(bytes))).toBe(laidOut);
   });

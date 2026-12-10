@@ -123,7 +123,7 @@ const HYPERLINK = new Set([
 ]);
 
 /** The parts whose relations may hold a link outside the file: those with text in them — the body, a header, a footer, notes, a sheet. */
-const LINKED = /^(?:word\\/_rels\\/(?:document|header[0-9]+|footer[0-9]+|footnotes|endnotes|comments)\\.xml\\.rels|xl\\/worksheets\\/_rels\\/sheet[0-9]+\\.xml\\.rels)$/;
+const LINKED = /^(?:word\\/_rels\\/(?:document|header[0-9]+|footer[0-9]+|footnotes|endnotes|comments)\\.xml\\.rels|xl\\/worksheets\\/_rels\\/sheet[0-9]+\\.xml\\.rels|xl\\/drawings\\/_rels\\/drawing[0-9]+\\.xml\\.rels)$/;
 
 function decode(raw) {
   // An ampersand opens one of the five entities or a numeric reference, or the text is refused.
