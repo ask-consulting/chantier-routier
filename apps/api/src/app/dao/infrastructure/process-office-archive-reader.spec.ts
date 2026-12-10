@@ -150,6 +150,32 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     for (const one of refused) {
       expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
     }
+    const S = 'http://purl.oclc.org/ooxml/officeDocument/relationships/';
+    // A link, Strict as Transitional.
+    expect(await reader.documentText(with_(rels(`Type="${S}hyperlink" Target="https://example.org" TargetMode="External"`)))).toEqual({ parts: ['x'] });
+    const outside = `Type="${R}attachedTemplate" Target="https://example.org/a.dotm"`;
+    const alsoRefused = [
+      // A value holding `>`, before the mode or in the id.
+      rels(`Type="${R}attachedTemplate" Target="https://example.org/a.dotm?a>b" TargetMode="External"`),
+      rels(`Id="r>1" ${outside} TargetMode="External"`).replace('Id="rId1" ', ''),
+      // The element with a prefix.
+      rels(`${outside} TargetMode="External"`).replace('<Relationship ', '<pr:Relationship xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" '),
+      // An attribute named outside ASCII, its value spelling another type.
+      rels(`${outside} TargetMode="External" é="x Type='${R}hyperlink'"`),
+      // The mode after a tab written as a reference, or another than Internal.
+      rels(`${outside} TargetMode="&#x9;External"`),
+      rels(`${outside} TargetMode=" Internal "`),
+      rels(`Type=" ${R}hyperlink" Target="https://example.org/a.dotm" TargetMode="External"`),
+      rels(`${outside} TargetMode="Elsewhere"`),
+      // A type that only ends as a link's does.
+      rels(`Type="https://example.org/relationships/hyperlink" Target="https://example.org/a.dotm" TargetMode="External"`),
+      // An attribute written twice, or a value never closed.
+      rels(`${outside} TargetMode="Internal" TargetMode="External"`),
+      `<Relationships xmlns="r"><Relationship Id="rId1" Type="${R}image" Target="a.png/></Relationships>`,
+    ];
+    for (const one of alsoRefused) {
+      expect(await reader.documentText(with_(one))).toEqual({ failure: 'unreadableDocx' });
+    }
     const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`word/_rels/p${i}.xml.rels`, '<Relationships xmlns="r"/>']));
     expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations)))).toEqual({ parts: ['x'] });
     expect(await reader.documentText(docx(['x'], many(OFFICE_ARCHIVE_LIMITS.relations + 1)))).toEqual({ failure: 'unreadableDocx' });

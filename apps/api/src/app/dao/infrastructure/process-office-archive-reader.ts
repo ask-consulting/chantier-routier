@@ -15,7 +15,7 @@ import { runBounded } from './bounded-child';
  */
 const OPENING = `
 const zlib = require('node:zlib');
-const [mode, limitsJson, cfbPath, zipPath] = process.argv.slice(1);
+const [mode, limitsJson, cfbPath, zipPath, relationsPath] = process.argv.slice(1);
 const L = JSON.parse(limitsJson);
 const done = (answer) => process.stdout.write(JSON.stringify(answer), () => process.exit(0));
 class Refused { constructor(why) { this.why = why; } }
@@ -93,15 +93,12 @@ function open(b) {
   for (const e of relations) {
     const raw = part(b, entries, e.name, L.typesBytes);
     if (/vbaproject/i.test(decode(raw))) no('macros');
-    // Nothing fetched from elsewhere when it is opened: an outside target is a link, or nothing. Each tag's attributes
-    // read one after the other as written, then their values decoded: never one found inside another's value.
-    for (const [tag] of raw.matchAll(/<Relationship\\b[^<>]*>/gi)) {
-      const attributes = new Map();
-      for (const m of tag.slice('<Relationship'.length).matchAll(/([\\w:.-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)')/g)) {
-        attributes.set(m[1].toLowerCase(), decode(m[2] ?? m[3]));
-      }
-      const outside = (attributes.get('targetmode') ?? '').toLowerCase() === 'external';
-      if (outside && !/\\/hyperlink$/i.test(attributes.get('type') ?? '')) no();
+    // Nothing fetched from elsewhere when it is opened: a target outside the file is a link, or nothing. Each tag
+    // read as XML writes it, every character once; its values decoded, then compared whole.
+    for (const attributes of require(relationsPath).relationTags(raw)) {
+      // Any mode but Internal, written as it is, is outside: a space or a reference around it never makes one inside.
+      const mode = decode(attributes.get('targetmode') ?? '').toLowerCase();
+      if (mode !== '' && mode !== 'internal' && !HYPERLINK.has(decode(attributes.get('type') ?? ''))) no();
     }
   }
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
@@ -110,6 +107,12 @@ function open(b) {
 }
 
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** A hyperlink's relation, as Office writes it (Transitional, then Strict): the one kind of target outside the file taken. */
+const HYPERLINK = new Set([
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
+  'http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink',
+]);
+
 function decode(raw) {
   // An ampersand opens one of the five entities or a numeric reference, or the text is refused.
   if (/&(?!(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9a-fA-F]{1,6});)/.test(raw)) no();
@@ -290,6 +293,7 @@ function docText(b) {
 const CFB = join(__dirname, '../domain/cfb.cjs');
 /** The zip reader it loads the same way: the API's own, so both read the same parts. */
 const ZIP = join(__dirname, '../../contract/infrastructure/zip-layout.cjs');
+const RELATIONS = join(__dirname, 'office-relations.cjs');
 
 /** Its answer, at most: the text bound and the JSON around it. */
 const ANSWER_MAX_BYTES = 4 * OFFICE_ARCHIVE_LIMITS.totalChars + 1024 * 1024;
@@ -326,7 +330,7 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
 
   private async run(mode: 'docx' | 'doc' | 'xlsx', bytes: Buffer, stop?: AbortSignal): Promise<Record<string, unknown> | null> {
     const { maxMs, heapMb, memoryMb, ...limits } = this.limits;
-    const out = await runBounded(OPENING, [mode, JSON.stringify(limits), CFB, ZIP], bytes, { maxMs, heapMb, memoryMb, answerMaxBytes: ANSWER_MAX_BYTES }, stop);
+    const out = await runBounded(OPENING, [mode, JSON.stringify(limits), CFB, ZIP, RELATIONS], bytes, { maxMs, heapMb, memoryMb, answerMaxBytes: ANSWER_MAX_BYTES }, stop);
     try {
       const answer = out === null ? null : (JSON.parse(out.toString('utf8')) as unknown);
       return typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : null;
