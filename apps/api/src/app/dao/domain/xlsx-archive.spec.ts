@@ -44,5 +44,8 @@ describe('a workbook told by its zip’s own index (docs/29)', () => {
     const parts = (...names: string[]) => Buffer.from(zipSync(Object.fromEntries(names.map((name) => [name, strToU8('<x/>')]))));
     expect(officeArchiveKind(parts('[Content_Types].xml', 'word/document.xml', 'word/vbaProject.bin'))).toBeNull();
     expect(officeArchiveKind(parts('[Content_Types].xml', 'xl/workbook.xml', 'xl/vbaProject.bin'))).toBeNull();
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'word/document.xml', 'word/VBAPROJECT.BIN'))).toBeNull();
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'xl/workbook.xml', 'xl/media/vbaProject.bin'))).toBeNull();
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'word/document.xml', 'word/notvbaProject.bin'))).toBe('docx');
   });
 });

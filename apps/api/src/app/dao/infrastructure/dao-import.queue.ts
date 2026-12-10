@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS } from '@chantia/shared';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import type { DaoImportQueue } from '../domain/dao-import.port';
@@ -38,7 +39,8 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
         FOR UPDATE OF d SKIP LOCKED LIMIT 1
       )
       RETURNING "id", "organization_id", "lease_id"`;
-    });
+      // Read committed, said: the UPDATE's own snapshot, taken once the lock is had, sees the last lease.
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     const [row] = rows;
     return row ? { id: row.id, organizationId: row.organization_id, lease: row.lease_id } : null;
   }

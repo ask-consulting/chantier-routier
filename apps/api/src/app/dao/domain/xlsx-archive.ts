@@ -2,7 +2,8 @@
 const TYPES = '[Content_Types].xml';
 const WORKBOOK = 'xl/workbook.xml';
 const DOCUMENT = 'word/document.xml';
-const MACROS = ['word/vbaProject.bin', 'xl/vbaProject.bin'];
+/** A macro project. */
+const MACROS = /(^|\/)vbaproject\.bin$/;
 
 /** Entries a workbook may list: past that, not a schedule of prices — refused. */
 const ENTRIES_MAX = 10_000;
@@ -16,7 +17,7 @@ const ENTRIES_MAX = 10_000;
 export function officeArchiveKind(bytes: Buffer): 'xlsx' | 'docx' | null {
   const names = archiveNames(bytes);
   // Macros are never taken: a .docm or .xlsm renamed lists its project.
-  if (names === null || !names.has(TYPES) || names.has(WORKBOOK) === names.has(DOCUMENT) || MACROS.some((part) => names.has(part))) {
+  if (names === null || !names.has(TYPES) || names.has(WORKBOOK) === names.has(DOCUMENT) || [...names].some((name) => MACROS.test(name.toLowerCase()))) {
     return null;
   }
   return names.has(WORKBOOK) ? 'xlsx' : 'docx';
