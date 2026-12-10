@@ -53,7 +53,9 @@ describe('what the API said', () => {
     [refused(409, 'payroll.errors.computedChanged', 'computedAmount', { computed: 810_000 }), { kind: 'computedChanged', computed: 810_000 }],
     [refused(400, 'payroll.errors.reasonRequired', 'reason'), { kind: 'reasonRequired' }],
     [refused(400, 'payroll.errors.reasonTooLong', 'reason', { max: 500 }), { kind: 'reasonTooLong' }],
-    [refused(409, 'reimbursements.errors.monthClosed', 'month'), { kind: 'monthClosed' }],
+    [refused(409, 'payroll.errors.monthClosed', 'month'), { kind: 'monthClosed' }],
+    // The reimbursements' own code is not the pay's.
+    [refused(409, 'reimbursements.errors.monthClosed', 'month'), { kind: 'failed' }],
     [new ApiError(403, 'x'), { kind: 'forbidden' }],
     [new ApiError(500, 'x'), { kind: 'failed' }],
     [new Error('network'), { kind: 'failed' }],

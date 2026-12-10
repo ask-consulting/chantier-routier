@@ -32,6 +32,7 @@ const CODES = {
   reasonRequired: 'payroll.errors.reasonRequired',
   reasonTooLong: 'payroll.errors.reasonTooLong',
   linesToValidate: 'payroll.errors.linesToValidate',
+  monthClosed: 'payroll.errors.monthClosed',
 } as const;
 
 /**
@@ -78,14 +79,14 @@ export function validateFailure(error: unknown): ValidateFailure {
   if (!(error instanceof ApiError)) {
     return { kind: 'failed' };
   }
-  const field = (error.fields ?? []).find((one) => Object.values(CODES).includes(one.code as never) || one.code.endsWith('.monthClosed'));
+  const field = (error.fields ?? []).find((one) => Object.values(CODES).includes(one.code as never));
   if (field?.code === CODES.computedChanged) {
     const computed = (field.params as { computed?: unknown } | undefined)?.computed;
     return { kind: 'computedChanged', computed: typeof computed === 'number' ? computed : null };
   }
   if (field?.code === CODES.reasonRequired) return { kind: 'reasonRequired' };
   if (field?.code === CODES.reasonTooLong) return { kind: 'reasonTooLong' };
-  if (field?.code.endsWith('.monthClosed')) return { kind: 'monthClosed' };
+  if (field?.code === CODES.monthClosed) return { kind: 'monthClosed' };
   return { kind: error.status === 403 ? 'forbidden' : 'failed' };
 }
 
