@@ -148,6 +148,53 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     expect(refusal(wordDocument({ flags: 0x0200 | 0x0001 }))).toBe('unreadable');
   });
 
+  it('reads or refuses, in a few milliseconds, a file of 22 MiB whose mini FAT runs over the whole file', () => {
+    // A .doc whose table stream lies in the mini stream, then sectors up to 22 MiB: its mini FAT chained across them
+    // all, its FAT whole (352 sectors, the last 243 listed by two DIFAT sectors).
+    const doc = wordDocument({ table: Buffer.alloc(100, 2) });
+    const first = (doc.length - 512) / 512;
+    const total = (22 * 1024 * 1024) / 512 - 1;
+    const file = Buffer.concat([doc, Buffer.alloc((total - first) * 512)]);
+    const fatCount = Math.ceil(total / 128);
+    const fatAt = [0, ...Array.from({ length: fatCount - 1 }, (_, i) => total - fatCount - 1 + i)];
+    const difatAt = [total - 2, total - 1];
+    const fat = new Uint32Array(fatCount * 128).fill(0xffffffff);
+    for (let i = 0; i < 128; i += 1) fat[i] = file.readUInt32LE(sectorAt(0) + 4 * i);
+    const miniFat = file.readUInt32LE(0x3c);
+    const last = fatAt[1]! - 1;
+    fat[miniFat] = first;
+    for (let n = first; n < last; n += 1) fat[n] = n + 1;
+    fat[last] = 0xfffffffe;
+    fatAt.forEach((at, i) => {
+      for (let j = 0; j < 128; j += 1) file.writeUInt32LE(fat[i * 128 + j]!, sectorAt(at) + 4 * j);
+    });
+    for (let i = 0; i < 109; i += 1) file.writeUInt32LE(fatAt[i]!, 0x4c + 4 * i);
+    difatAt.forEach((at, k) => {
+      file.fill(0xff, sectorAt(at), sectorAt(at) + 512);
+      fatAt.slice(109 + 127 * k, 109 + 127 * (k + 1)).forEach((one, i) => file.writeUInt32LE(one, sectorAt(at) + 4 * i));
+      file.writeUInt32LE(k === 0 ? difatAt[1]! : 0xfffffffe, sectorAt(at) + 508);
+    });
+    file.writeUInt32LE(fatCount, 0x2c);
+    file.writeUInt32LE(difatAt[0]!, 0x44);
+    file.writeUInt32LE(2, 0x48);
+    file.writeUInt32LE(last - first + 2, 0x40);
+    // The same file, its mini FAT one sector long again: it reads, its FAT and DIFAT whole.
+    const short = changed(file, (copy) => {
+      copy.writeUInt32LE(1, 0x40);
+      copy.writeUInt32LE(0xfffffffe, sectorAt(0) + 4 * miniFat);
+    });
+    expect(refusal(short)).toBe('read');
+    // Its root, the mini stream, said to run over the same sectors.
+    const whole = changed(file, (copy) => {
+      copy.writeUInt32LE(first, DIRECTORY + 0x74);
+      copy.writeUInt32LE((last - first + 1) * 512, DIRECTORY + 0x78);
+    });
+    const started = performance.now();
+    expect(['read', 'unreadable']).toContain(refusal(file));
+    expect(['read', 'unreadable']).toContain(refusal(whole));
+    expect(performance.now() - started).toBeLessThan(20);
+  });
+
   it('refuses a chain that loops, leaves the file, or does not cover its stream', () => {
     const doc = wordDocument();
     const start = doc.readUInt32LE(entry(1) + 0x74);

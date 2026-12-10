@@ -62,19 +62,20 @@ function openCompound(b, entriesMax) {
   });
 
   /** The sectors of a chain, at most `limit` — what its size needs, never more than the file has: it must end. */
-  const chain = (start, table, wanted) => {
+  const chain = (start, next, wanted) => {
     // A link that loops is followed no further than the file's own sectors, whatever size its entry says.
-    const limit = table === fat ? Math.min(wanted, sectors) : wanted;
+    const limit = Math.min(wanted, sectors);
     const out = [];
     // A link outside the table, or one that loops, never meets its end within the limit.
-    for (let n = start; n !== END; n = table[n]) {
+    for (let n = start; n !== END; n = next(n)) {
       if (out.length >= limit) no();
       out.push(n);
     }
     return out;
   };
 
-  const directory = chain(b.readUInt32LE(0x30), fat, sectors).map(sector);
+  const inFat = (n) => fat[n];
+  const directory = chain(b.readUInt32LE(0x30), inFat, sectors).map(sector);
   if (directory.length * (size / 128) > entriesMax) no();
   const entries = [];
   for (const s of directory) {
@@ -124,36 +125,46 @@ function openCompound(b, entriesMax) {
     return found;
   };
 
+  /**
+   * The mini stream, read where it lies: its mini FAT followed link by link
+   * on the one chain wanted, a mini sector found in the root's own chain —
+   * nothing built to the size its header says.
+   */
   let mini = null;
   const miniParts = () => {
     if (mini === null) {
       const count = b.readUInt32LE(0x40);
-      if (count > sectors) no();
-      const table = new Uint32Array(count * per);
-      chain(count === 0 ? END : b.readUInt32LE(0x3c), fat, count).forEach((n, i) => {
-        const s = sector(n);
-        for (let j = 0; j < per; j += 1) table[i * per + j] = s.readUInt32LE(4 * j);
-      });
-      const sectorsOfRoot = chain(root.start, fat, Math.ceil(root.size / size));
-      mini = { table, stream: Buffer.concat(sectorsOfRoot.map(sector)) };
+      // No more mini FAT sectors than the mini stream needs.
+      if (count > Math.ceil(Math.ceil(root.size / 64) / per)) no();
+      mini = {
+        table: chain(count === 0 ? END : b.readUInt32LE(0x3c), inFat, count),
+        root: chain(root.start, inFat, Math.ceil(root.size / size)),
+      };
     }
     return mini;
+  };
+  const inMiniFat = (n) => {
+    const at = mini.table[Math.floor(n / per)];
+    if (at === undefined) no();
+    return sector(at).readUInt32LE(4 * (n % per));
   };
 
   /** A stream's first `limit` bytes; its whole chain followed, within the file's sectors, and found to cover its size. */
   const read = (entry, limit) => {
     const wanted = Math.min(entry.size, limit);
     if (entry.size >= MINI_CUTOFF) {
-      const all = chain(entry.start, fat, Math.ceil(entry.size / size));
+      const all = chain(entry.start, inFat, Math.ceil(entry.size / size));
       if (all.length * size < entry.size) no();
       return Buffer.concat(all.slice(0, Math.ceil(wanted / size)).map(sector)).subarray(0, wanted);
     }
-    const { table, stream } = miniParts();
-    const all = chain(entry.start, table, Math.ceil(entry.size / 64));
+    const { root: rootSectors } = miniParts();
+    const all = chain(entry.start, inMiniFat, Math.ceil(entry.size / 64));
     if (all.length * 64 < entry.size) no();
     const parts = all.map((n) => {
-      if ((n + 1) * 64 > stream.length) no();
-      return stream.subarray(n * 64, (n + 1) * 64);
+      const at = rootSectors[Math.floor((n * 64) / size)];
+      if (at === undefined) no();
+      const from = (n * 64) % size;
+      return sector(at).subarray(from, from + 64);
     });
     return Buffer.concat(parts).subarray(0, wanted);
   };
