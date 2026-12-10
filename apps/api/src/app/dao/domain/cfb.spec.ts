@@ -68,9 +68,84 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     expect(refusal(changed(doc, (copy) => copy.writeUInt16LE(7, 0x20)))).toBe('unreadable');
     expect(refusal(changed(doc, (copy) => copy.writeUInt32LE(512, 0x38)))).toBe('unreadable');
     expect(refusal(changed(doc, (copy) => copy.writeUInt32LE(0x10000, 0x2c)))).toBe('unreadable');
-    expect(refusal(changed(doc, (copy) => copy.writeUInt32LE(0xffffffff, 0x48)))).toBe('unreadable');
+    // A DIFAT that goes on past the FAT sectors it lists.
+    expect(refusal(changed(doc, (copy) => copy.writeUInt32LE(2, 0x44)))).toBe('unreadable');
     // Its mini FAT, read when a stream lies in the mini stream.
     expect(refusal(changed(wordDocument({ table: Buffer.alloc(100) }), (copy) => copy.writeUInt32LE(0xffffff, 0x40)))).toBe('unreadable');
+  });
+
+  it('refuses, in a few milliseconds, a FAT its header and DIFAT say is far larger than the file', () => {
+    // 8 192 DIFAT sectors chained to their end, each listing 127 FAT sectors: 1 040 213 of them, in a file of 4 MiB.
+    const doc = wordDocument();
+    const first = (doc.length - 512) / 512;
+    const count = 8192;
+    const difat = Buffer.alloc(count * 512);
+    for (let k = 0; k < count; k += 1) {
+      for (let i = 0; i < 127; i += 1) difat.writeUInt32LE(first, 512 * k + 4 * i);
+      difat.writeUInt32LE(k === count - 1 ? 0xfffffffe : first + k + 1, 512 * k + 508);
+    }
+    const file = changed(Buffer.concat([doc, difat]), (copy) => {
+      copy.writeUInt32LE(109 + 127 * count, 0x2c);
+      copy.writeUInt32LE(first, 0x44);
+      copy.writeUInt32LE(count, 0x48);
+      for (let i = 1; i < 109; i += 1) copy.writeUInt32LE(first, 0x4c + 4 * i);
+    });
+    const started = performance.now();
+    expect(refusal(file)).toBe('unreadable');
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('reads a FAT past the header’s 109 sectors by its DIFAT, no further than the DIFAT sectors it counts', () => {
+    // 110 FAT sectors, the last listed by one DIFAT sector: the file must have the sectors they describe.
+    const doc = wordDocument();
+    const first = (doc.length - 512) / 512;
+    const total = 110 * 128;
+    const file = Buffer.concat([doc, Buffer.alloc((total - first) * 512, 0xff)]);
+    const difat = first + 108;
+    for (let i = 1; i < 109; i += 1) file.writeUInt32LE(first + i - 1, 0x4c + 4 * i);
+    file.writeUInt32LE(first + 109, sectorAt(difat));
+    file.writeUInt32LE(0xfffffffe, sectorAt(difat) + 508);
+    file.writeUInt32LE(110, 0x2c);
+    file.writeUInt32LE(difat, 0x44);
+    file.writeUInt32LE(1, 0x48);
+    expect(refusal(file)).toBe('read');
+    expect(refusal(changed(file, (copy) => copy.writeUInt32LE(0, 0x48)))).toBe('unreadable');
+    expect(refusal(changed(file, (copy) => copy.writeUInt32LE(difat, sectorAt(difat) + 508)))).toBe('unreadable');
+  });
+
+  it('follows a chain that loops no further than the file’s sectors, whatever size its stream says', () => {
+    const doc = wordDocument();
+    const start = doc.readUInt32LE(entry(1) + 0x74);
+    const looping = changed(doc, (copy) => {
+      copy.writeUInt32LE(0xffffffff, entry(1) + 0x78);
+      copy.writeUInt32LE(start, sectorAt(0) + 4 * start);
+    });
+    const started = performance.now();
+    for (let i = 0; i < 20; i += 1) expect(refusal(looping)).toBe('unreadable');
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('reads a name to its NUL, its length saying the same: a name never hides another', () => {
+    const vba = wordDocument({ more: [{ name: 'VBA', children: [{ name: 'dir', data: Buffer.alloc(8) }] }] });
+    const at = (copy: Buffer) => {
+      for (let i = 0; i < 8; i += 1) if (copy.toString('utf16le', entry(i), entry(i) + 6) === 'VBA') return entry(i);
+      throw new Error('no VBA entry');
+    };
+    expect(refusal(vba)).toBe('macros');
+    expect(refusal(changed(vba, (copy) => copy.writeUInt16LE(10, at(copy) + 0x40)))).toBe('unreadable');
+    // No NUL in its 64 bytes, its length one past them.
+    expect(refusal(changed(vba, (copy) => {
+      const e = at(copy);
+      copy.fill(0x41, e, e + 64);
+      copy.writeUInt16LE(66, e + 0x40);
+    }))).toBe('unreadable');
+  });
+
+  it('refuses a Word document older than Word 97, and a template', () => {
+    const older = wordStream();
+    older.writeUInt16LE(0x0065, 2);
+    expect(refusal(compoundFile([{ name: 'WordDocument', data: older }, { name: '1Table', data: Buffer.alloc(4096, 1) }]))).toBe('unreadable');
+    expect(refusal(wordDocument({ flags: 0x0200 | 0x0001 }))).toBe('unreadable');
   });
 
   it('refuses a chain that loops, leaves the file, or does not cover its stream', () => {

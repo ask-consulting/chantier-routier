@@ -11,6 +11,7 @@
 
 const SIGNATURE = Buffer.from('d0cf11e0a1b11ae1', 'hex');
 const END = 0xfffffffe;
+const FREE = 0xffffffff;
 const ENTRIES_MAX = 4096;
 const MINI_CUTOFF = 4096;
 
@@ -38,19 +39,22 @@ function openCompound(b, entriesMax) {
     return b.subarray((n + 1) * size, (n + 2) * size);
   };
 
+  const per = size / 4;
   const fatCount = b.readUInt32LE(0x2c);
   const difatCount = b.readUInt32LE(0x48);
-  if (difatCount > sectors) no();
+  // No more FAT sectors than the file's sectors need: what is made below is the file's size, never what a header says.
+  if (fatCount > Math.ceil(sectors / per)) no();
   const fatSectors = [];
   for (let i = 0; i < 109 && fatSectors.length < fatCount; i += 1) fatSectors.push(b.readUInt32LE(0x4c + 4 * i));
   let difat = b.readUInt32LE(0x44);
-  // Each DIFAT sector adds up to size/4 - 1 of them: a chain that loops still ends.
-  while (fatSectors.length < fatCount) {
+  // The DIFAT sectors its header counts, at most, each adding per - 1 of them; its chain ends where they are all listed.
+  for (let walked = 0; fatSectors.length < fatCount; walked += 1) {
+    if (walked >= difatCount) no();
     const s = sector(difat);
-    for (let i = 0; i < size / 4 - 1 && fatSectors.length < fatCount; i += 1) fatSectors.push(s.readUInt32LE(4 * i));
+    for (let i = 0; i < per - 1 && fatSectors.length < fatCount; i += 1) fatSectors.push(s.readUInt32LE(4 * i));
     difat = s.readUInt32LE(size - 4);
   }
-  const per = size / 4;
+  if (difat !== END && difat !== FREE) no();
   const fat = new Uint32Array(fatCount * per);
   fatSectors.forEach((n, i) => {
     const s = sector(n);
@@ -58,7 +62,9 @@ function openCompound(b, entriesMax) {
   });
 
   /** The sectors of a chain, at most `limit` — what its size needs, never more than the file has: it must end. */
-  const chain = (start, table, limit) => {
+  const chain = (start, table, wanted) => {
+    // A link that loops is followed no further than the file's own sectors, whatever size its entry says.
+    const limit = table === fat ? Math.min(wanted, sectors) : wanted;
     const out = [];
     // A link outside the table, or one that loops, never meets its end within the limit.
     for (let n = start; n !== END; n = table[n]) {
@@ -79,12 +85,14 @@ function openCompound(b, entriesMax) {
         entries.push(null);
         continue;
       }
-      // A name its 64 bytes hold, ended by a NUL: a stream wrongly named is a stream not found.
-      const length = Math.min(e.readUInt16LE(0x40), 64);
+      // A name its 64 bytes hold, read to its NUL, and its length saying the same: never a name that hides another.
+      let nul = 0;
+      while (nul < 32 && e.readUInt16LE(2 * nul) !== 0) nul += 1;
+      if (nul === 32 || e.readUInt16LE(0x40) !== (nul + 1) * 2) no();
       // Its low 32 bits: a stream's chain must cover them, and no file sent is near 4 GiB.
       const bytes = e.readUInt32LE(0x78);
       entries.push({
-        name: e.toString('utf16le', 0, Math.max(length - 2, 0)),
+        name: e.toString('utf16le', 0, 2 * nul),
         type,
         left: e.readUInt32LE(0x44),
         right: e.readUInt32LE(0x48),
@@ -132,7 +140,7 @@ function openCompound(b, entriesMax) {
     return mini;
   };
 
-  /** A stream's first `limit` bytes, its whole chain checked whatever is copied. */
+  /** A stream's first `limit` bytes; its whole chain followed, within the file's sectors, and found to cover its size. */
   const read = (entry, limit) => {
     const wanted = Math.min(entry.size, limit);
     if (entry.size >= MINI_CUTOFF) {
@@ -176,8 +184,11 @@ function wordDocumentOf(bytes, { limit = Infinity, entries = ENTRIES_MAX } = {})
   const file = openCompound(bytes, entries);
   if (file.names.some((name) => /^(macros|_vba_project|vba)$/i.test(name))) no('macros');
   const word = file.stream('WordDocument', Math.max(limit, FIB_BASE_BYTES));
-  if (word === null || word.length < FIB_BASE_BYTES || word.readUInt16LE(0) !== 0xa5ec) no();
+  // Word 97 or later: an older one keeps its macros in the document stream itself.
+  if (word === null || word.length < FIB_BASE_BYTES || word.readUInt16LE(0) !== 0xa5ec || word.readUInt16LE(2) < 0x00c1) no();
   const flags = word.readUInt16LE(0x0a);
+  // fDot: a template, not a document.
+  if (flags & 0x0001) no();
   // fEncrypted, fObfuscated: a password, either way.
   if (flags & 0x0100 || flags & 0x8000) no('encrypted');
   const table = file.stream(flags & 0x0200 ? '1Table' : '0Table', limit);
