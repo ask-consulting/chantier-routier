@@ -88,7 +88,7 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
 - `mocked`, sans point de chantier, et sans position.
 
 ### 4.3 Ce qui est gardé
-- **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), sous RLS comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
+- **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), isolée par `organization_id` (extension tenant de Prisma), comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
 - **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m (`null` sans position ou sans point), la précision arrondie au mètre, et le rayon utilisé.
 - **La distance est plafonnée** : au-delà de 10 × le rayon utilisé, seul « au-delà de N m » est gardé (N = 10 × `radiusM`, avec un booléen `distanceCapped`), **jamais la valeur exacte**.
 - **La latitude et la longitude ne sont jamais gardées**, ni en base, ni dans les journaux, ni dans les erreurs. Elles servent au calcul, puis disparaissent.
@@ -144,7 +144,7 @@ La précision annoncée ne peut donc jamais faire passer une position éloignée
    - `POSITION_LIMITS` : 500 m, +30 s, −2 min, rayon par défaut de 300 m, bornes du rayon de 50 à 5 000 m, arrondi de la distance à 50 m, plafond de la distance à 10 × le rayon ;
    - `positionVerdict(position, sitePoint, radiusM, receivedAt)`, avec les tests aux limites du §4.2.
 2. **Back** :
-   - la migration : `radiusM` sur le chantier, et la table de l'indicateur par (organisation, chantier, date) sous RLS ;
+   - la migration : `radiusM` sur le chantier, et la table de l'indicateur par (organisation, chantier, date), isolée par `organization_id` (extension tenant de Prisma) ;
    - la validation, avec les bornes refaites, des erreurs sans valeur, la distance plafonnée et les tests d'isolation ;
    - **la première position gardée, écrite dans la même transaction que la validation** (§4.3).
 3. **Mobile** :
