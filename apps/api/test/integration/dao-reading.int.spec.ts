@@ -52,8 +52,8 @@ describe('the drafts of a tender file, read in line', () => {
   });
 
   /** A draft of a new company, its files' bytes kept: the oldest in line. */
-  async function aDraft(files: { kind: 'pdf' | 'xlsx'; bytes: Buffer; pages?: number }[]) {
-    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+  async function aDraft(files: { kind: 'pdf' | 'xlsx'; bytes: Buffer; pages?: number }[], within?: { organizationId: string; accounts: { id: string }[] }) {
+    const { organizationId, accounts } = within ?? (await h.company([{ role: UserRole.ADMIN }]));
     const id = randomUUID();
     const records: DaoImportFileRecord[] = files.map(({ kind, bytes, pages }) => {
       const fileId = randomUUID();
@@ -63,12 +63,18 @@ describe('the drafts of a tender file, read in line', () => {
       return { id: fileId, storageKey, kind, contentType, size: bytes.length, originalName: `f.${kind}`, pages: pages ?? null };
     });
     await h.as(organizationId, () => drafts.create({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' }, records));
-    await h.base.daoImport.update({ where: { id }, data: { createdAt: new Date('2000-01-01T00:00:00Z') } });
+    await h.base.daoImport.update({ where: { id }, data: { createdAt: new Date('2000-01-01T00:00:00Z'), queuedAt: new Date('2000-01-01T00:00:00Z') } });
     ours.push(id);
-    return { organizationId, id, files: records };
+    return { organizationId, accounts, id, files: records };
   }
   const pdf = Buffer.from('%PDF-1.7 made up');
   const row = (id: string) => h.base.daoImport.findUniqueOrThrow({ where: { id } });
+  /** As `claim` leaves it: a lease of its own, what the reading's end must name. */
+  const held = async (id: string) => {
+    const lease = randomUUID();
+    await h.base.daoImport.update({ where: { id }, data: { leaseId: lease, leaseUntil: new Date(Date.now() + 60_000) } });
+    return lease;
+  };
 
   it('reads the Excel without AI: ready, its lines and their count kept together', async () => {
     const schedule = Buffer.from(
@@ -79,7 +85,7 @@ describe('the drafts of a tender file, read in line', () => {
       ]),
     );
     const a = await aDraft([{ kind: 'pdf', bytes: pdf }, { kind: 'xlsx', bytes: schedule }]);
-    await h.as(a.organizationId, () => service().readOne(a.id, a.organizationId));
+    await h.as(a.organizationId, async () => service().readOne(a.id, a.organizationId, await held(a.id)));
     const read = await row(a.id);
     expect(read).toMatchObject({ status: 'ready', failure: null, itemCount: 2, leaseUntil: null });
     const proposal = read.proposal as unknown as IDaoProposal;
@@ -92,11 +98,11 @@ describe('the drafts of a tender file, read in line', () => {
 
   it('fails a workbook it cannot read as unreadableXlsx, and a PDF alone as aiDisabled while there is no AI', async () => {
     const broken = await aDraft([{ kind: 'pdf', bytes: pdf }, { kind: 'xlsx', bytes: Buffer.from('not a workbook') }]);
-    await h.as(broken.organizationId, () => service().readOne(broken.id, broken.organizationId));
+    await h.as(broken.organizationId, async () => service().readOne(broken.id, broken.organizationId, await held(broken.id)));
     expect(await row(broken.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.unreadableXlsx, proposal: null, itemCount: null });
 
     const alone = await aDraft([{ kind: 'pdf', bytes: pdf }]);
-    await h.as(alone.organizationId, () => service(new UnavailableDaoReader()).readOne(alone.id, alone.organizationId));
+    await h.as(alone.organizationId, async () => service(new UnavailableDaoReader()).readOne(alone.id, alone.organizationId, await held(alone.id)));
     expect(await row(alone.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
   });
 
@@ -104,7 +110,7 @@ describe('the drafts of a tender file, read in line', () => {
     const a = await aDraft([{ kind: 'pdf', bytes: pdf, pages: 3 }]);
     const fileId = a.files[0]!.id;
     answer = { answer: { items: [{ number: '1', label: 'Déblai', unit: 'm3', contractQuantity: 1, source: { fileId, page: 9 } }] } };
-    await h.as(a.organizationId, () => service().readOne(a.id, a.organizationId));
+    await h.as(a.organizationId, async () => service().readOne(a.id, a.organizationId, await held(a.id)));
     expect(await row(a.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.invalidAnswer, proposal: null });
     answer = { failure: DAO_IMPORT_FAILURES.aiDisabled };
   });
@@ -112,7 +118,7 @@ describe('the drafts of a tender file, read in line', () => {
   it('takes the oldest draft in line, in its own company, and never the same one twice while leased', async () => {
     const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
     const b = await aDraft([{ kind: 'pdf', bytes: pdf }]);
-    await h.base.daoImport.update({ where: { id: b.id }, data: { createdAt: new Date('1999-01-01T00:00:00Z') } });
+    await h.base.daoImport.update({ where: { id: b.id }, data: { queuedAt: new Date('1999-01-01T00:00:00Z') } });
     askedIn.length = 0;
     await service().tick();
     await service().tick();
@@ -151,5 +157,72 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await h.as(other.organizationId, () => drafts.readAgain(a.id, null))).toBeNull();
     expect(await h.as(a.organizationId, () => drafts.readAgain(a.id, null))).toMatchObject({ status: 'reading', failure: null, attempts: 0 });
     expect(await h.as(a.organizationId, () => drafts.readAgain(a.id, null))).toBe('notFailed');
+  });
+
+  /** Takes from the line until one of these comes, every other put out of it: the database is the whole suite's. */
+  async function claimOf(ids: string[]) {
+    for (let next = await queue.claim(); next; next = await queue.claim()) {
+      if (ids.includes(next.id)) {
+        return next;
+      }
+      await h.base.daoImport.update({ where: { id: next.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+    }
+    return null;
+  }
+
+  it('keeps nothing of a reading whose lease ran out: the one that took the draft again decides', async () => {
+    const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const first = (await claimOf([a.id]))!;
+    await h.base.daoImport.update({ where: { id: a.id }, data: { leaseUntil: new Date(Date.now() - 1_000) } });
+    const second = (await claimOf([a.id]))!;
+    expect(second.lease).not.toBe(first.lease);
+
+    const proposal = { failure: DAO_IMPORT_FAILURES.aiDisabled } as const;
+    expect(await h.as(a.organizationId, () => drafts.finish(a.id, first.lease, proposal))).toBe(false);
+    expect(await h.as(a.organizationId, () => drafts.release(a.id, first.lease))).toBe(false);
+    expect(await row(a.id)).toMatchObject({ status: 'reading', attempts: 2, leaseId: second.lease });
+    expect(await h.as(a.organizationId, () => drafts.finish(a.id, second.lease, proposal))).toBe(true);
+    expect(await row(a.id)).toMatchObject({ status: 'failed', leaseId: null });
+  });
+
+  it('reads another company while one has ten drafts in line, one of its own at a time', async () => {
+    const many = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    const rest = [];
+    for (let n = 0; n < 9; n += 1) {
+      rest.push((await aDraft([{ kind: 'pdf', bytes: pdf }], many)).id);
+    }
+    const other = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    await h.base.daoImport.update({ where: { id: other.id }, data: { queuedAt: new Date() } });
+    const ours = [many.id, ...rest, other.id];
+
+    const first = (await claimOf(ours))!;
+    expect(first.organizationId).toBe(many.organizationId);
+    // One of its drafts is read: the other company's comes, though queued last.
+    expect((await claimOf(ours))!.id).toBe(other.id);
+    await drafts.finish(first.id, first.lease, { failure: DAO_IMPORT_FAILURES.aiDisabled });
+    expect(await claimOf(ours)).toMatchObject({ organizationId: many.organizationId });
+  });
+
+  it('puts a draft read again at the end of its company’s line, three times at most', async () => {
+    const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    for (let n = 1; n <= 3; n += 1) {
+      await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError, queuedAt: new Date('2000-01-01T00:00:00Z') } });
+      expect(await h.as(a.organizationId, () => drafts.readAgain(a.id, null))).toMatchObject({ status: 'reading' });
+      expect((await row(a.id)).queuedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    }
+    await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'failed', failure: DAO_IMPORT_FAILURES.providerError } });
+    expect(await h.as(a.organizationId, () => drafts.readAgain(a.id, null))).toBe('spent');
+    expect(await row(a.id)).toMatchObject({ status: 'failed', readAgains: 3 });
+  });
+
+  it('moves on from a reading past its time: nothing kept, the draft left to its lease', async () => {
+    const a = await aDraft([{ kind: 'pdf', bytes: pdf }]);
+    let stopped: AbortSignal | undefined;
+    const never: DaoReader = { read: (_files, stop) => ((stopped = stop), new Promise(() => undefined)) };
+    const slow = service(never);
+    slow.maxMs = 50;
+    await h.as(a.organizationId, async () => slow.readOne(a.id, a.organizationId, await held(a.id)));
+    expect(stopped?.aborted).toBe(true);
+    expect(await row(a.id)).toMatchObject({ status: 'reading', failure: null });
   });
 });

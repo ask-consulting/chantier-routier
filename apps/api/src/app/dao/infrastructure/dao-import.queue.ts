@@ -15,17 +15,24 @@ const LEASE = '10 minutes';
 export class PrismaDaoImportQueue implements DaoImportQueue {
   constructor(private readonly prisma: PrismaService) {}
 
-  async claim(): Promise<{ id: string; organizationId: string } | null> {
-    const rows = await this.prisma.$queryRaw<{ id: string; organization_id: string }[]>`
-      UPDATE "public"."dao_imports" SET "lease_until" = now() + ${LEASE}::interval, "attempts" = "attempts" + 1
+  async claim(): Promise<{ id: string; organizationId: string; lease: string } | null> {
+    // A company's turn: none while one of its drafts is read, and the one taken longest ago first — a line of ten never holds another back.
+    const rows = await this.prisma.$queryRaw<{ id: string; organization_id: string; lease_id: string }[]>`
+      UPDATE "public"."dao_imports"
+      SET "lease_until" = now() + ${LEASE}::interval, "lease_id" = gen_random_uuid(), "claimed_at" = now(), "attempts" = "attempts" + 1
       WHERE "id" = (
-        SELECT "id" FROM "public"."dao_imports"
-        WHERE "status" = 'reading' AND ("lease_until" IS NULL OR "lease_until" < now()) AND "attempts" < ${DAO_IMPORT_LIMITS.attempts}
-        ORDER BY "created_at" FOR UPDATE SKIP LOCKED LIMIT 1
+        SELECT d."id" FROM "public"."dao_imports" d
+        WHERE d."status" = 'reading' AND (d."lease_until" IS NULL OR d."lease_until" < now()) AND d."attempts" < ${DAO_IMPORT_LIMITS.attempts}
+          AND NOT EXISTS (
+            SELECT 1 FROM "public"."dao_imports" o
+            WHERE o."organization_id" = d."organization_id" AND o."status" = 'reading' AND o."lease_until" >= now()
+          )
+        ORDER BY (SELECT max(o."claimed_at") FROM "public"."dao_imports" o WHERE o."organization_id" = d."organization_id") ASC NULLS FIRST, d."queued_at"
+        FOR UPDATE OF d SKIP LOCKED LIMIT 1
       )
-      RETURNING "id", "organization_id"`;
+      RETURNING "id", "organization_id", "lease_id"`;
     const [row] = rows;
-    return row ? { id: row.id, organizationId: row.organization_id } : null;
+    return row ? { id: row.id, organizationId: row.organization_id, lease: row.lease_id } : null;
   }
 
   async expire(): Promise<number> {

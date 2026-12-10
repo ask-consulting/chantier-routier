@@ -13,6 +13,7 @@ import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
+import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { GetDaoImportHandler, ListDaoImportsHandler, ReadDaoImportAgainHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
@@ -87,6 +88,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         ListDaoImportsHandler,
         GetDaoImportHandler,
         ReadDaoImportAgainHandler,
+        { provide: ContractImportGate, useValue: new ContractImportGate() },
       ],
     })
     class HttpModule implements NestModule {

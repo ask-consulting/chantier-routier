@@ -47,17 +47,19 @@ export interface DaoImportPort {
   /** The draft and its files' rows: their bytes are the caller's to take back. */
   remove(id: string): Promise<void>;
   /**
-   * A reading's end, kept only while the draft is still `reading`: the
-   * proposal and its lines' count in one write, or why it failed.
+   * A reading's end, kept only while the draft is `reading` under this very
+   * lease: the proposal and its lines' count in one write, or why it failed.
+   * False when kept not — its lease ran out, another took it.
    */
-  finish(id: string, outcome: DaoReadingOutcome): Promise<void>;
-  /** Back in line, this attempt not counted: what it needed was busy. */
-  release(id: string): Promise<void>;
+  finish(id: string, lease: string, outcome: DaoReadingOutcome): Promise<boolean>;
+  /** Back in line, this attempt not counted: what it needed was busy. False when no longer this lease's. */
+  release(id: string, lease: string): Promise<boolean>;
   /**
-   * « Relire »: a `failed` draft back to `reading`, its attempts from 0.
-   * Null out of reach; `notFailed` when it is not `failed`.
+   * « Relire »: a `failed` draft back to `reading`, its attempts from 0, at
+   * the end of its company's line. Null out of reach; `notFailed` when it is
+   * not `failed`; `spent` once read again `DAO_IMPORT_LIMITS.readAgains` times.
    */
-  readAgain(id: string, createdById: string | null): Promise<DaoImportRecord | 'notFailed' | null>;
+  readAgain(id: string, createdById: string | null): Promise<DaoImportRecord | 'notFailed' | 'spent' | null>;
 }
 
 export type DaoReadingOutcome = { proposal: IDaoProposal } | { failure: DaoImportFailure };
@@ -70,8 +72,12 @@ export type DaoReadingOutcome = { proposal: IDaoProposal } | { failure: DaoImpor
 export const DAO_IMPORT_QUEUE = Symbol('DaoImportQueue');
 
 export interface DaoImportQueue {
-  /** The oldest draft to read, leased for a while and its attempt counted; null when none waits. */
-  claim(): Promise<{ id: string; organizationId: string } | null>;
+  /**
+   * A draft to read, leased for a while under a lease of its own, its attempt
+   * counted; null when none waits. A company at a time per draft: none while
+   * one of its drafts is leased, and the company taken longest ago first.
+   */
+  claim(): Promise<{ id: string; organizationId: string; lease: string } | null>;
   /** Drafts whose every attempt ended with no answer — a server gone mid-reading: `failed`. The number. */
   expire(): Promise<number>;
 }

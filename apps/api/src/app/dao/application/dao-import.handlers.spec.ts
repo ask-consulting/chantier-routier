@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException } from '../domain/dao-import.exceptions';
+import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { ContractImportGate, IMPORT_RATE } from '../../contract/application/contract-import.gate';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { randomBytes } from 'node:crypto';
@@ -78,8 +79,8 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       }
       created.splice(created.findIndex((record) => record.id === id), 1);
     },
-    finish: async () => undefined,
-    release: async () => undefined,
+    finish: async () => true,
+    release: async () => true,
     readAgain: async (id) => {
       const record = created.find((draft) => draft.id === id);
       if (!record) {
@@ -414,16 +415,27 @@ describe('« Relire » a failed draft', () => {
   it('puts a failed draft back in line from its first attempt, refuses one that did not fail, and an unknown one', async () => {
     const { handler, drafts, created } = setUp();
     const draft = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])));
-    const again = new ReadDaoImportAgainHandler(drafts);
+    const again = new ReadDaoImportAgainHandler(drafts, new ContractImportGate());
     await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, draft.id))).rejects.toBeInstanceOf(DaoImportNotFailedException);
     Object.assign(created[0]!, { status: 'failed', failure: 'daoImport.failures.providerError', attempts: 3 });
     await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, draft.id))).resolves.toMatchObject({ status: 'reading', failure: null, attempts: 0 });
     await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, '00000000-0000-4000-8000-000000000000'))).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 
+  it('refuses a draft read again as often as it may, and a pace past the imports’ own', async () => {
+    const { drafts } = setUp();
+    const spent = new ReadDaoImportAgainHandler({ ...drafts, readAgain: async () => 'spent' }, new ContractImportGate());
+    await expect(spent.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toBeInstanceOf(DaoImportReadAgainSpentException);
+    const again = new ReadDaoImportAgainHandler({ ...drafts, readAgain: async () => null }, new ContractImportGate(() => 0));
+    for (let n = 0; n < IMPORT_RATE.limit; n += 1) {
+      await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    }
+    await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toMatchObject({ status: 429 });
+  });
+
   it('asks for what sending asks: contract:manage and worksite:manage on every worksite', async () => {
     const { drafts } = setUp();
     const oneSite = { ...ADMIN, grant: ONE_SITE };
-    await expect(new ReadDaoImportAgainHandler(drafts).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
+    await expect(new ReadDaoImportAgainHandler(drafts, new ContractImportGate()).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
   });
 });

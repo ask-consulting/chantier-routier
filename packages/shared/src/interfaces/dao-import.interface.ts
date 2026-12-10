@@ -45,6 +45,8 @@ export const DAO_IMPORT_LIMITS = {
   lots: 50,
   /** Reads of one draft before it is `failed`. */
   attempts: 3,
+  /** « Relire » on one draft, at most (provisional). */
+  readAgains: 3,
   /**
    * Each 30 s the server spends waiting on an upload's body must bring 256 KiB
    * — about 70 kbit/s — else it is cut: a body sent drop by drop (provisional).
@@ -64,6 +66,8 @@ export const DAO_IMPORT_ERRORS = {
   tooLarge: 'daoImport.errors.tooLarge',
   /** 409 on `…/read`: only a failed draft is read again. */
   notFailed: 'daoImport.errors.notFailed',
+  /** 409 on `…/read`: read again `DAO_IMPORT_LIMITS.readAgains` times already. */
+  readAgainSpent: 'daoImport.errors.readAgainSpent',
 } as const;
 
 /** Why a draft is `failed`: a key, never the provider's words. */

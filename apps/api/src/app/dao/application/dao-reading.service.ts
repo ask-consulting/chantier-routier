@@ -14,6 +14,9 @@ import { DAO_READER, DaoReader, DaoReaderFile } from '../domain/dao-reader.port'
 /** How often an instance looks for a draft to read. */
 export const DAO_READING_TICK_MS = 5_000;
 
+/** The longest a reading may last (provisional), within its 10 min lease: past it, the instance moves on. */
+export const DAO_READING_MAX_MS = 8 * 60_000;
+
 /** What a log may say of an error: its kind, never its words — they may quote a tender, or an answer. */
 const kindOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
 
@@ -29,6 +32,8 @@ const kindOf = (error: unknown): string => (error instanceof Error ? error.name 
 export class DaoReadingService {
   private readonly logger = new Logger('DaoReading');
   private reading = false;
+  /** `DAO_READING_MAX_MS`, shorter in a test. */
+  maxMs = DAO_READING_MAX_MS;
 
   constructor(
     @Inject(DAO_IMPORT_QUEUE) private readonly queue: DaoImportQueue,
@@ -52,7 +57,7 @@ export class DaoReadingService {
       if (next) {
         await this.tenant.run(() => {
           this.tenant.set(next.organizationId);
-          return this.readOne(next.id, next.organizationId);
+          return this.readOne(next.id, next.organizationId, next.lease);
         });
       }
     } catch (error) {
@@ -62,26 +67,42 @@ export class DaoReadingService {
     }
   }
 
-  /** In the draft's company's context. Left `reading` on an error: its lease runs out, and it is tried again. */
-  async readOne(id: string, organizationId: string): Promise<void> {
+  /**
+   * In the draft's company's context, under its lease: what it keeps names
+   * the lease, so a reading whose lease ran out keeps nothing. Left `reading`
+   * on an error or past `maxMs`: its lease runs out, and it is tried again.
+   */
+  async readOne(id: string, organizationId: string, lease: string): Promise<void> {
     const draft = await this.drafts.find(id, null);
     if (!draft || draft.status !== 'reading') {
       return;
     }
+    const stop = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), this.maxMs)));
     try {
-      await this.drafts.finish(id, await this.outcomeOf(draft, organizationId));
+      const outcome = await Promise.race([this.outcomeOf(draft, organizationId, stop.signal), late]);
+      if (outcome === 'late') {
+        stop.abort();
+        this.logger.warn(`Draft ${id} of ${organizationId}: reading stopped past its time`);
+      } else if (!(await this.drafts.finish(id, lease, outcome))) {
+        this.logger.warn(`Draft ${id} of ${organizationId}: lease lost, nothing kept`);
+      }
     } catch (error) {
       if (isImportBusy(error)) {
-        await this.drafts.release(id);
+        await this.drafts.release(id, lease);
         return;
       }
       this.logger.error(`Draft ${id} of ${organizationId} not read: ${kindOf(error)}`);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  private async outcomeOf(draft: DaoImportRecord, organizationId: string): Promise<DaoReadingOutcome> {
+  private async outcomeOf(draft: DaoImportRecord, organizationId: string, stop: AbortSignal): Promise<DaoReadingOutcome> {
     const files: DaoReaderFile[] = [];
     for (const file of draft.files) {
+      stop.throwIfAborted();
       const bytes = await this.blobs.get(file.storageKey);
       if (!bytes) {
         throw new Error('A file of the draft is missing from the store');
@@ -89,7 +110,7 @@ export class DaoReadingService {
       files.push({ file, bytes });
     }
     const sheet = files.find(({ file }) => file.kind === 'xlsx');
-    const read = sheet ? await this.schedule(sheet.bytes, organizationId) : await this.reader.read(files);
+    const read = sheet ? await this.schedule(sheet.bytes, organizationId) : await this.reader.read(files, stop);
     if ('failure' in read) {
       return read;
     }

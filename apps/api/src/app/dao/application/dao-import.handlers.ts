@@ -19,7 +19,8 @@ import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StorageQuotaExceededException, StorageUnavailableException } from '../../files/domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException } from '../domain/dao-import.exceptions';
+import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWorkbookArchive } from '../domain/xlsx-archive';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
@@ -208,19 +209,30 @@ const maySend = (grant: IAccessGrant): boolean =>
 
 @CommandHandler(ReadDaoImportAgainCommand)
 export class ReadDaoImportAgainHandler implements ICommandHandler<ReadDaoImportAgainCommand> {
-  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    private readonly pace: ContractImportGate,
+  ) {}
 
-  /** Back to `reading`, its attempts from 0; 409 unless it `failed`, 404 out of reach. */
+  /**
+   * Back to `reading`, its attempts from 0, at the end of its company's line;
+   * 409 unless it `failed` or once read again too often, 404 out of reach,
+   * 429 past the pace of imports per account and per company.
+   */
   async execute({ caller, id }: ReadDaoImportAgainCommand): Promise<IDaoImport> {
     if (!maySend(caller.grant)) {
       throw new DaoImportForbiddenException();
     }
+    this.pace.admit(caller.id, caller.organizationId);
     const record = await this.drafts.readAgain(id, authorFilter(caller));
     if (record === null) {
       throw new ResourceNotFoundException('DaoImport', id);
     }
     if (record === 'notFailed') {
       throw new DaoImportNotFailedException();
+    }
+    if (record === 'spent') {
+      throw new DaoImportReadAgainSpentException();
     }
     return toDraft(record, caller.grant);
   }

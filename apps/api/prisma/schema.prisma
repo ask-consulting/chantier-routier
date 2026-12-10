@@ -2458,6 +2458,14 @@ model DaoImport {
   failure        String?
   attempts       Int       @default(0)
   leaseUntil     DateTime? @map("lease_until")
+  /// The reading holding it: what it writes names it, so one whose lease ran out writes nothing.
+  leaseId        String?   @map("lease_id") @db.Uuid
+  /// Its company's turn in the line: the last time one of its drafts was taken.
+  claimedAt      DateTime? @map("claimed_at")
+  /// Its place in its company's line: « Relire » puts it back at the end.
+  queuedAt       DateTime  @default(now()) @map("queued_at")
+  /// « Relire » done: `DAO_IMPORT_LIMITS.readAgains` at most.
+  readAgains     Int       @default(0) @map("read_agains")
   lot            String?
   /// What `daoProposalOf` kept: never the AI's answer as it came.
   proposal       Json?

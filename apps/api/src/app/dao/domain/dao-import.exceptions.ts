@@ -31,3 +31,13 @@ export class DaoImportNotFailedException extends DomainException {
     super(message, [{ field: 'id', code: DAO_IMPORT_ERRORS.notFailed, message }]);
   }
 }
+
+/** « Relire » once too many: 409, nothing changed. */
+export class DaoImportReadAgainSpentException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This draft was read again as many times as it may be';
+    super(message, [{ field: 'id', code: DAO_IMPORT_ERRORS.readAgainSpent, message }]);
+  }
+}

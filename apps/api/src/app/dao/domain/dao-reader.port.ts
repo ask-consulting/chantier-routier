@@ -21,5 +21,6 @@ export const DAO_READER = Symbol('DaoReader');
  * `aiDisabled`.
  */
 export interface DaoReader {
-  read(files: readonly DaoReaderFile[]): Promise<DaoReading>;
+  /** `stop`: the reading took longer than it may — give up, nothing is kept. */
+  read(files: readonly DaoReaderFile[], stop: AbortSignal): Promise<DaoReading>;
 }
