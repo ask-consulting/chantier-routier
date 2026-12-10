@@ -1,89 +1,147 @@
 # 31 — La position au pointage
 
 Note de conception, **sans code**. Ce brouillon du mobile date du 10 décembre 2026 et répond à la demande du tech lead.
-- **Décisions provisoires du tech lead** (le PO peut revenir dessus) : le chef seul pointe avec sa position, le périmètre fait 300 m par défaut, la position brute est gardée 30 jours.
-- **La sécurité relit la note avant tout code.** Aucun code GPS n'est écrit avant la fusion de la note.
+- **Décisions provisoires du tech lead** (le PO peut revenir dessus) :
+  - le chef seul pointe avec sa position ;
+  - le périmètre fait 300 m par défaut ;
+  - **la position brute n'est pas gardée.**
+- **Relue par la sécurité** : ses demandes sont intégrées. Aucun code GPS n'est écrit avant la fusion de la note.
 
 ## 1. Le besoin
 
-Le bureau veut savoir que **le pointage a été fait sur le chantier**, et non depuis la maison ou un autre chantier. Il ne veut ni suivre les ouvriers ni prouver leur présence une par une. La position sert de **preuve légère**, qui ne bloque jamais le pointage.
+Le bureau veut une **indication** que l'appel du jour a été validé près du chantier. Il ne veut ni suivre les ouvriers ni prouver leur présence une par une.
+
+> **Position déclarée par le téléphone, indicative, jamais probante, jamais utilisée pour une sanction ni pour la paie.**
+
+Un téléphone peut annoncer une position fausse. L'indicateur est un repère pour le bureau, rien de plus, et il ne bloque jamais le pointage.
 
 ## 2. Qui, quand, quoi
 
-- **Seul le chef de chantier** qui pointe envoie une position, au moment où il valide l'appel du jour. Pour le MVP, un ouvrier qui se pointe lui-même est hors périmètre : ce cas demanderait le consentement de chacun, et la sécurité doit le relire.
-- **Une seule position par appel validé**, jamais en continu ni en arrière-plan. C'est **la position du téléphone qui pointe**, pas celle de chaque ouvrier.
-- Ce qui part avec l'appel :
+- **Seul le chef de chantier**, au moment où il **valide l'appel du jour** sur le téléphone. Pour le MVP, l'auto-pointage d'un ouvrier est hors périmètre.
+- **Une seule position par validation**, jamais en continu ni en arrière-plan. C'est **la position du téléphone du chef**, pas celle des ouvriers.
+- Ce que le téléphone envoie avec la validation, dans un champ `position` facultatif :
 
-| Champ | Valeur | Pourquoi |
-|---|---|---|
-| `lat`, `lng` | arrondis à 4 décimales (environ 11 m) | assez pour un périmètre de 300 m, pas plus |
-| `accuracyM` | la précision annoncée par le téléphone, en mètres entiers | une position à 2 km près ne prouve rien |
-| `at` | l'heure du relevé, en ISO | un relevé vieux de plusieurs heures ne vaut pas pour le pointage |
+| Champ | Valeur |
+|---|---|
+| `lat`, `lng` | degrés décimaux |
+| `accuracyM` | la précision annoncée par le téléphone, en mètres |
+| `at` | `location.timestamp`, en ISO |
+| `mocked` | Android seulement : `true` si le système signale une position simulée. Sous iOS, rien ne permet de le détecter, et le champ est absent. |
 
-  Si la position manque, refusée ou trop lente, le champ `position` vaut `null`.
+  `position` vaut `null` si le chef refuse, si le GPS est coupé ou si le relevé est trop lent.
 
 ## 3. Sur le téléphone
 
 - **La permission** : « pendant l'utilisation » seulement (`requestForegroundPermissionsAsync` d'expo-location), **jamais en arrière-plan**. Elle est demandée la première fois que le chef valide un appel, et non à l'ouverture de l'app. Elle vient avec une phrase en tounsi qui dit pourquoi : « باش نثبتو اللي التسجيل صار في الحضيرة. ».
-- **La précision demandée** : `Accuracy.Balanced` (environ 100 m), pour économiser la batterie. Le relevé dure **10 s au plus**, et la position reçue est acceptée si elle a moins de 2 minutes.
-- **Le pointage n'attend jamais le GPS.** Le relevé démarre à l'ouverture de l'écran d'appel. S'il n'est pas prêt quand le chef valide, l'appel part avec `position: null`.
-- **Hors réseau** : la position voyage dans l'entrée en file de l'appel, et **disparaît avec elle**, une fois envoyée, abandonnée après 7 jours, ou au moment où l'on quitte le compte (même règle que toutes les données hors réseau). Elle n'est jamais gardée ailleurs.
+- **La précision demandée** : `Accuracy.Balanced`, environ 100 m. Le relevé démarre à l'ouverture de l'écran d'appel et dure **10 s au plus**.
+- **Le pointage n'attend jamais le GPS.** Si la position n'est pas prête au moment de valider, la validation part avec `position: null`.
+- **En ligne seulement.** La validation passe déjà par `useOnlineWrite` : elle n'est **pas en file**. **Rien de la position n'est stocké sur le téléphone**, ni en file, ni en cache, ni dans les journaux.
 - **Si le chef refuse**, ou si le GPS est coupé :
-  - le pointage passe quand même, marqué « position inconnue » ;
+  - la validation passe, « sans position » ;
   - rien n'est redemandé à chaque appel ;
   - un rappel discret apparaît dans Paramètres › Pointage, avec « Autoriser la position », qui ouvre les réglages du système si le refus est définitif ;
   - **aucun blocage, aucune pénalité.**
-- **Ce que voit le chef** : rien de plus qu'aujourd'hui, et surtout pas une carte de lui-même. Une ligne discrète dit seulement « Position jointe » ou « Sans position ».
+- **Ce que voit le chef** : une ligne discrète, « Position jointe » ou « Sans position », et jamais de carte.
 
-## 4. Côté API (au back de le préciser)
+## 4. Côté serveur
 
-- `POST worksites/:id/attendance/:date/validate` (`timesheet:manage`) accepte un `position` facultatif, de la forme `{ lat, lng, accuracyM, at } | null`. Un corps ancien, sans ce champ, reste valable.
-- **Le périmètre du chantier** : la fiche chantier a déjà `latitude` et `longitude`. Il faut y ajouter `radiusM`, 300 par défaut, réglable sur le web sous `worksite:manage`.
-- **L'indicateur**, calculé à l'arrivée et gardé avec l'appel :
+### 4.1 La route
+- `POST worksites/:id/attendance/:date/validate` (`timesheet:manage`) accepte le `position` facultatif. Un corps sans ce champ reste valable.
+- **Le DTO n'a pas de champ indicateur.** Avec `forbidNonWhitelisted`, un champ ajouté est refusé. **L'indicateur est calculé uniquement par le serveur.**
+- **Les bornes et l'arrondi sont refaits par le serveur**, sans se fier au téléphone :
+  - `lat` doit être entre −90 et 90, `lng` entre −180 et 180 ;
+  - `accuracyM` doit être positif et fini ;
+  - `at` doit être une date ISO valide.
+  Hors de ces bornes, la réponse est 400. **Le message d'erreur ne cite jamais la valeur reçue**, et un test le vérifie.
+- Une validation **depuis le web** arrive sans position : elle donne `unknown`, raison « sans position ».
 
-| Valeur | Cas |
+### 4.2 L'indicateur
+L'heure de référence est **celle du serveur, à la réception**. `radiusM` est le rayon du chantier, et `distance` est la distance entre la position reçue et le point du chantier.
+
+Les règles s'appliquent dans l'ordre, et la première qui convient donne l'indicateur :
+
+| # | Condition | Indicateur | Raison gardée |
+|---|---|---|---|
+| 1 | aucune position | `unknown` | `noPosition` |
+| 2 | le chantier n'a pas de point | `unknown` | `noSitePoint` |
+| 3 | `mocked` vaut `true` | `unknown` | `mocked` |
+| 4 | `at` a plus de 30 s d'avance sur l'heure du serveur, ou plus de 2 min de retard | `unknown` | `stale` |
+| 5 | `accuracyM > min(radiusM, 500)` | `unknown` | `imprecise` |
+| 6 | `distance ≤ radiusM` | `inside` | — |
+| 7 | `distance − accuracyM > radiusM` | `outside` | — |
+| 8 | sinon | `unknown` | `imprecise` |
+
+La précision annoncée ne peut donc jamais faire passer une position éloignée pour une position « dedans ». Elle ne sert qu'à **ne pas conclure** quand le doute est permis.
+
+**Tests aux limites**, écrits dans shared (`positionVerdict`) et repris par l'API, pour un rayon de 300 m :
+- la distance vaut exactement le rayon (300/50), puis le rayon plus 1 m (301/50) ;
+- `distance − accuracyM` vaut exactement le rayon (350/50, donc `unknown`), puis 1 m de plus (351/50, donc `outside`) ;
+- une précision égale à `min(radiusM, 500)`, puis 1 m au-dessus ;
+- une grande distance avec une grande précision annoncée (790/499) donne `unknown`, jamais `inside` ;
+- `at` à +30 s et +31 s, à −2 min et à −2 min −1 s ;
+- `mocked`, sans point de chantier, et sans position.
+
+### 4.3 Ce qui est gardé
+- **Une ligne par (organisation, chantier, date)**, liée à la validation et au chef qui l'a faite (`validatedBy`), sous RLS comme le reste. **Jamais sur les lignes des ouvriers**, puisque c'est la position du chef.
+- **Ce qui est gardé** : l'indicateur, la raison d'un `unknown`, la distance arrondie à 50 m (`null` sans position ou sans point), la précision arrondie au mètre, et le rayon utilisé.
+- **La latitude et la longitude ne sont jamais gardées**, ni en base, ni dans les journaux, ni dans les erreurs. Elles servent au calcul, puis disparaissent.
+- **Revalidation** : la première position reçue pour ce chantier et ce jour est gardée. Une nouvelle validation ne la remplace pas.
+- **Le rayon** : `radiusM` est ajouté à la fiche chantier, 300 par défaut, et borné entre 50 et 5 000. Il se règle sur le web sous `worksite:manage`. **Le changer ne recalcule pas le passé**, puisque chaque ligne garde le rayon utilisé.
+
+### 4.4 Qui voit quoi
+- **Le bureau** voit, avec le pointage et sous `timesheet:read`, l'indicateur et sa raison en mots neutres :
+
+| Cas | Texte |
 |---|---|
-| `inside` | la distance moins la précision annoncée tient dans le rayon |
-| `outside` | la distance moins la précision annoncée dépasse le rayon |
-| `unknown` | aucune position, ou une précision au-delà de 500 m, ou le relevé a plus de 2 minutes de plus que la validation, ou le chantier n'a pas de point |
+| `inside` | « près du point déclaré » |
+| `outside` | « loin du point déclaré » |
+| `unknown`, `noPosition` | « sans position » |
+| `unknown`, `imprecise` | « position imprécise » |
 
-- **La position brute** est gardée **30 jours**, puis effacée par la purge quotidienne (#149). **Seul l'indicateur reste.**
-- **Qui voit quoi** :
-  - le bureau voit l'indicateur avec le pointage, sous `timesheet:read`. La position brute, pendant ses 30 jours, n'est visible que sous un droit à part, à décider avec la sécurité (par exemple `timesheet:audit`) ;
-  - l'ouvrier ne voit rien ;
-  - les autres chefs ne voient rien.
-- **Aucune position dans les journaux** de l'API, ni dans les erreurs.
+  `stale`, `mocked` et `noSitePoint` sont aussi dits sobrement. Aucune couleur d'alerte, aucun mot qui accuse.
+- `IAttendanceDay` et **les exports de paie** ne portent que l'indicateur, **jamais de coordonnées**.
+- L'ouvrier ne voit rien, et les autres chefs non plus.
+- **Il n'y a ni route d'audit ni droit d'audit au MVP.** Ils viendront avec une éventuelle carte d'audit, qui demanderait de garder la position, donc une nouvelle note.
+
+### 4.5 Tests d'isolation
+- Entreprise A contre entreprise B : B ne lit ni n'écrit l'indicateur de A, par la route, par `IAttendanceDay` ou par l'export.
+- Chantier X contre chantier Y, dans la même entreprise : un chef de X ne valide pas Y avec sa position, et un lecteur limité à X ne voit pas l'indicateur de Y.
 
 ## 5. Vie privée
 
+- **La position brute n'est pas gardée** : le serveur ne garde que l'indicateur, la distance arrondie, la précision et le rayon. Rien de la position n'est gardé sur le téléphone.
 - La politique de confidentialité doit dire, avant la mise en service :
-  - ce qui est relevé (une position, au pointage, celle du chef) ;
+  - ce qui est relevé (une position, à la validation, celle du chef) ;
   - pourquoi ;
-  - combien de temps c'est gardé (30 jours pour la position, l'indicateur avec l'appel) ;
+  - ce qui est gardé (l'indicateur, la distance à 50 m près) ;
   - qui le voit ;
-  - et qu'un refus ne bloque rien.
-- Le relevé reste **proportionné** : un seul point, arrondi, au seul moment du pointage, jamais en continu. La loi organique n° 2004-63 sur les données personnelles en Tunisie demande une finalité déclarée et une durée limitée. **Question PO** : faut-il une déclaration à l'INPDP pour ce traitement ?
+  - qu'un refus ne bloque rien ;
+  - et la phrase du §1.
+- **Questions PO**, que le tech lead lui pose :
+  - faut-il une déclaration à l'INPDP (loi organique n° 2004-63) ?
+  - qu'en est-il de l'hébergement à l'étranger ?
+  Elles bloquent la mise en service, pas la fusion de la note.
 
 ## 6. Ce qui est hors périmètre
 
-- Suivre un engin ou une personne en continu, en arrière-plan.
-- Un ouvrier qui se pointe lui-même, avec son téléphone.
-- Bloquer un pointage parce qu'il est hors du périmètre.
-- Une carte des pointages sur le web : elle viendra peut-être plus tard, sous le droit d'audit.
+- Garder la position brute, et une carte d'audit.
+- Suivre une personne ou un engin en continu, en arrière-plan.
+- Un ouvrier qui se pointe lui-même.
+- Bloquer une validation, retenir une paie ou sanctionner sur cet indicateur.
 
-## 7. Découpage proposé, après la fusion de la note et l'avis de la sécurité
+## 7. Découpage proposé, après la fusion de la note
 
 1. **Shared** :
-   - le type `IAttendancePosition` ;
-   - `POSITION_LIMITS` : 4 décimales, 500 m de précision au plus, 2 minutes d'âge au plus, 300 m de rayon par défaut ;
-   - `positionVerdict(position, worksite, validatedAt)`, testé des deux côtés.
+   - `IAttendancePosition` ;
+   - `POSITION_LIMITS` : 500 m, +30 s, −2 min, rayon par défaut de 300 m, bornes du rayon de 50 à 5 000 m, arrondi de la distance à 50 m ;
+   - `positionVerdict(position, sitePoint, radiusM, receivedAt)`, avec les tests aux limites du §4.2.
 2. **Back** :
-   - la migration : `radiusM` sur le chantier, et `position`, `positionVerdict`, `positionPurgedAt` sur l'appel ;
-   - la route de validation, la purge à 30 jours et le droit d'audit.
+   - la migration : `radiusM` sur le chantier, et la table de l'indicateur par (organisation, chantier, date) sous RLS ;
+   - la validation, avec les bornes refaites, des erreurs sans valeur, la première position gardée et les tests d'isolation.
 3. **Mobile** :
    - expo-location et la permission ;
-   - le relevé à l'ouverture de l'écran, la position dans l'entrée en file, Paramètres › Pointage ;
-   - tout cela derrière un drapeau, `ROLL_CALL_POSITION_READY`.
+   - le relevé à l'ouverture de l'écran, la position envoyée avec la validation en ligne, Paramètres › Pointage ;
+   - tout cela derrière `ROLL_CALL_POSITION_READY`.
 4. **Web** :
    - le rayon sur la fiche chantier ;
-   - l'indicateur sur l'appel du jour.
+   - l'indicateur, en mots neutres, sur l'appel du jour.
