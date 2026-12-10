@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   FigureAlertKind,
@@ -23,18 +24,26 @@ import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, mater
  * worksite; the money, only for one with `budget:read` there: that part is
  * not mounted otherwise, so its read is never even asked. The right is read
  * here, on this worksite — never handed in by whoever mounts the screen.
+ * `latePenalty`: what the forecast end means for the market (docs/28), drawn
+ * by another feature under it — it reads its own rights.
  */
-export function WorksiteCostDashboard({ worksiteId }: { worksiteId: string }) {
+export function WorksiteCostDashboard({
+  worksiteId,
+  latePenalty,
+}: {
+  worksiteId: string;
+  latePenalty?: (forecastEnd: string | null) => ReactNode;
+}) {
   const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   return (
     <div className="flex flex-col gap-section">
-      <FiguresPanel worksiteId={worksiteId} />
+      <FiguresPanel worksiteId={worksiteId} latePenalty={latePenalty} />
       {seesMoney && <MoneyPanel worksiteId={worksiteId} />}
     </div>
   );
 }
 
-function FiguresPanel({ worksiteId }: { worksiteId: string }) {
+function FiguresPanel({ worksiteId, latePenalty }: { worksiteId: string; latePenalty?: (forecastEnd: string | null) => ReactNode }) {
   const t = useTranslations('costDashboard');
   const locale = useLocale() as Locale;
   const figures = useFigures(worksiteId);
@@ -60,6 +69,7 @@ function FiguresPanel({ worksiteId }: { worksiteId: string }) {
             {plan.fragile && <Badge tone="signal">{t('fragile')}</Badge>}
           </p>
         )}
+        {plan && latePenalty?.(plan.forecastEnd)}
         {alerts.length > 0 && (
           <ul className="flex flex-col gap-1 text-sm">
             {alerts.map((alert, index) => (

@@ -1,6 +1,6 @@
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -78,8 +78,14 @@ afterEach(() => {
   renewals.restore();
 });
 
-async function open(permissions: Permission[] = FOREMAN, worksites = [WS1], locale: 'fr' | 'ar' = 'fr') {
-  api.onGet(`${BASE}/me/access`).reply(200, grant(permissions));
+type AccessAnswer = () => Promise<[number, unknown]>;
+
+async function open(permissions: Permission[] = FOREMAN, worksites = [WS1], locale: 'fr' | 'ar' = 'fr', access?: AccessAnswer) {
+  if (access) {
+    api.onGet(`${BASE}/me/access`).reply(access);
+  } else {
+    api.onGet(`${BASE}/me/access`).reply(200, grant(permissions));
+  }
   api.onGet(`${BASE}/my-worksites`).reply(200, worksites);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
@@ -150,6 +156,28 @@ describe('the roll call, on the API', () => {
     expect(await screen.findByText('Vous n’avez pas le droit de lire le pointage de ce chantier. Demandez-le au bureau.')).toBeTruthy();
     expect(screen.getByText('Pointage du jour')).toBeTruthy();
     expect(api.history.get.some((call) => (call.url ?? '').includes('/attendance/'))).toBe(false);
+  });
+
+  it('says it is reading the rights while they are read — never « not allowed », nor the day asked', async () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    await open([Permission.TIMESHEET_RECORD], [WS1], 'fr', () => new Promise((resolve) => (answer = resolve)));
+    expect(await screen.findByText('Lecture de vos droits…')).toBeTruthy();
+    expect(screen.queryByText(/pas le droit de lire le pointage/)).toBeNull();
+    await act(async () => answer([200, grant([Permission.TIMESHEET_RECORD])]));
+    // Read now, and without timesheet:read: said, and only then.
+    expect(await screen.findByText(/pas le droit de lire le pointage/)).toBeTruthy();
+    expect(api.history.get.some((call) => (call.url ?? '').includes('/attendance/'))).toBe(false);
+  });
+
+  it('says the rights could not be read, never « not allowed », and reads them again on Réessayer', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    let fails = true;
+    await open(FOREMAN, [WS1], 'fr', async () => (fails ? [500, {}] : [200, grant(FOREMAN)]));
+    expect(await screen.findByText('Vos droits n’ont pas pu être lus.')).toBeTruthy();
+    expect(screen.queryByText(/pas le droit de lire le pointage/)).toBeNull();
+    fails = false;
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(await screen.findByText('0 / 1')).toBeTruthy();
   });
 
   it('says it in Arabic in the Arabic app — the title too', async () => {

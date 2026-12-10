@@ -90,6 +90,7 @@ export class DaoReadingService {
       }
     } catch (error) {
       if (isImportBusy(error)) {
+        // Not its turn after all: its company keeps its place, and it is taken again.
         await this.drafts.release(id, lease);
         return;
       }
@@ -103,7 +104,7 @@ export class DaoReadingService {
     const files: DaoReaderFile[] = [];
     for (const file of draft.files) {
       stop.throwIfAborted();
-      const bytes = await this.blobs.get(file.storageKey);
+      const bytes = await this.blobs.get(file.storageKey, stop);
       if (!bytes) {
         throw new Error('A file of the draft is missing from the store');
       }

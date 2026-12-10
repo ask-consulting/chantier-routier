@@ -73,6 +73,8 @@ function setUp(
   const queue: DaoImportQueue = {
     claim: options.claim ?? (async () => null),
     expire: vi.fn(async () => 0),
+    abandoned: async () => [],
+    drop: async () => undefined,
   };
   const drafts = {
     find: async () => draft,

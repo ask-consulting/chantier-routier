@@ -7,7 +7,7 @@ import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
+import { ContractItems, ExpectedLatePenalty, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -354,7 +354,11 @@ export function CostsScreen() {
         <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
           <Section title={t('costs')} name={worksite.name}>
             <div className="flex flex-col gap-section">
-              <WorksiteCostDashboard worksiteId={worksite.id} />
+              <WorksiteCostDashboard
+                worksiteId={worksite.id}
+                // The market's penalties, under the forecast end: they read contract:read and budget:read themselves.
+                latePenalty={(forecastEnd) => <ExpectedLatePenalty worksiteId={worksite.id} forecastEnd={forecastEnd} />}
+              />
               {/* Shown only with budget:read on the worksite: it reads that right itself. */}
               <TaskBudgets worksiteId={worksite.id} />
             </div>
