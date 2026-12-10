@@ -68,7 +68,7 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 3. **Publier une politique de confidentialité en ligne** et **une page de demande de suppression** : les deux magasins demandent une URL.
 4. **La déclaration à l'INPDP**, pour la position (docs/31).
 5. **Remplir les deux fiches** à partir des §2 et §3, avant la sortie du build.
-6. **Les photos gardées avant le nettoyage des métadonnées** : avant la sortie, confirmer que le script `normalize-stored-images` a été passé sur la base hébergée. **C'est une décision du PO, à ne pas lancer sans lui.**
+6. **Les photos gardées avant le nettoyage des métadonnées** : aucune photo stockée avant le retrait des métadonnées (PO, 2026-12-11), rien à nettoyer. Le script `normalize-stored-images` n'a pas à être lancé.
 7. **Au premier build, contrôler le binaire lui-même** :
    - sur l'APK, la liste des permissions (`aapt dump permissions`), qui doit être celle du §1 ;
    - sur l'`.ipa`, l'`Info.plist` : les trois textes du §1, pas de `NSFaceIDUsageDescription`, et `NSAppTransportSecurity` sans `NSAllowsArbitraryLoads` à vrai (l'introspection l'affiche à vrai, mais cela ne vient que de son gabarit de développement).
