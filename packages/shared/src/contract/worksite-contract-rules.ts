@@ -83,3 +83,42 @@ export function daysUntil(end: string, today: string): number | null {
   const utc = (parts: RegExpExecArray) => Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
   return Math.round((utc(a) - utc(b)) / 86_400_000);
 }
+
+/**
+ * Calendar days from the market's last day to a forecast end, both
+ * `YYYY-MM-DD` (docs/28): above 0 when the work is forecast to end after it.
+ * Null when it ends in time — on the last day included — or either is unknown.
+ */
+export function daysPastContractualEnd(contractualEnd: string | null, forecastEnd: string | null): number | null {
+  if (contractualEnd === null || forecastEnd === null) {
+    return null;
+  }
+  const days = daysUntil(forecastEnd, contractualEnd);
+  return days !== null && days > 0 ? days : null;
+}
+
+/**
+ * The late penalties expected for `daysLate` days, in millimes (docs/28): an
+ * estimate at the current pace, never what is due. The market sheet's own
+ * penalty a day and cap, as `worksiteContractAmountsOf` gives them — the one
+ * place their base is set (the amount excluding tax, provisional) — the days
+ * times the penalty a day, capped. Whole millimes: nothing to round.
+ *
+ * Null when the days or the penalty a day is missing or not a whole amount;
+ * without a cap, nothing caps it.
+ */
+export function expectedLatePenaltyOf(
+  daysLate: number | null,
+  penaltyPerDay: number | null,
+  penaltyCap: number | null,
+): { amount: number; capped: boolean } | null {
+  if (!within(daysLate, 1, Number.MAX_SAFE_INTEGER) || !within(penaltyPerDay, 0, Number.MAX_SAFE_INTEGER)) {
+    return null;
+  }
+  const whole = BigInt(daysLate) * BigInt(penaltyPerDay);
+  if (within(penaltyCap, 0, Number.MAX_SAFE_INTEGER) && whole >= BigInt(penaltyCap)) {
+    return { amount: penaltyCap, capped: true };
+  }
+  // Past what a number holds exactly, and no cap to stop it: not said rather than said wrong.
+  return whole <= BigInt(Number.MAX_SAFE_INTEGER) ? { amount: Number(whole), capped: false } : null;
+}

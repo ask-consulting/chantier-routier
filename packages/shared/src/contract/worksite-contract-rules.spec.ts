@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORKSITE_CONTRACT_LIMITS } from '../interfaces/worksite-contract.interface';
-import { contractualEndDateOf, daysUntil, worksiteContractAmountsOf } from './worksite-contract-rules';
+import { contractualEndDateOf, daysPastContractualEnd, daysUntil, expectedLatePenaltyOf, worksiteContractAmountsOf } from './worksite-contract-rules';
 
 const none = { vatPermille: null, retentionPermille: null, performanceBondPermille: null, penaltyPerDayDivisor: null, penaltyCapPermille: null };
 const tunisian = { vatPermille: 190, retentionPermille: 50, performanceBondPermille: 30, penaltyPerDayDivisor: 2000, penaltyCapPermille: 50 };
@@ -108,5 +108,56 @@ describe('daysUntil', () => {
   it('says nothing of what is not a day', () => {
     expect(daysUntil('2027-1-30', '2027-01-18')).toBeNull();
     expect(daysUntil('2027-01-30', 'today')).toBeNull();
+  });
+});
+
+describe('daysPastContractualEnd', () => {
+  it('counts calendar days past the last day — none on the last day itself', () => {
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-30')).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-31')).toBe(1);
+    expect(daysPastContractualEnd('2027-01-30', '2027-03-01')).toBe(30);
+    expect(daysPastContractualEnd('2027-01-30', '2027-01-20')).toBeNull();
+  });
+
+  it('says nothing without either day', () => {
+    expect(daysPastContractualEnd(null, '2027-03-01')).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', null)).toBeNull();
+    expect(daysPastContractualEnd('2027-01-30', 'demain')).toBeNull();
+  });
+});
+
+describe('expectedLatePenaltyOf', () => {
+  // The sheet's own figures, as worksiteContractAmountsOf gives them: 1 000 DT a day, capped at 100 000 DT.
+  const PER_DAY = 1_000_000;
+  const CAP = 100_000_000;
+
+  it('is the days times the sheet’s penalty a day — its base is the sheet’s, set in one place', () => {
+    expect(expectedLatePenaltyOf(12, PER_DAY, CAP)).toEqual({ amount: 12_000_000, capped: false });
+    // On the figures a sheet gives: 1 000 000 DT excluding tax, 1/1000 a day, 10 %.
+    const sheet = worksiteContractAmountsOf(1_000_000_000, { vatPermille: 190, retentionPermille: null, performanceBondPermille: null, penaltyPerDayDivisor: 1000, penaltyCapPermille: 100 });
+    expect(expectedLatePenaltyOf(12, sheet.penaltyPerDay, sheet.penaltyCap)).toEqual({ amount: 12_000_000, capped: false });
+  });
+
+  it('stops at the cap, said so — reached exactly included', () => {
+    expect(expectedLatePenaltyOf(150, PER_DAY, CAP)).toEqual({ amount: CAP, capped: true });
+    expect(expectedLatePenaltyOf(100, PER_DAY, CAP)).toEqual({ amount: CAP, capped: true });
+    expect(expectedLatePenaltyOf(99, PER_DAY, CAP)).toEqual({ amount: 99_000_000, capped: false });
+  });
+
+  it('is not capped without a cap', () => {
+    expect(expectedLatePenaltyOf(5000, PER_DAY, null)).toEqual({ amount: 5_000_000_000, capped: false });
+  });
+
+  it('is not worked out without the days or the penalty a day — nor on figures that are not whole', () => {
+    expect(expectedLatePenaltyOf(null, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(0, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(12, null, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(1.5, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(12, 0.5, CAP)).toBeNull();
+  });
+
+  it('never says a figure a number cannot hold exactly', () => {
+    expect(expectedLatePenaltyOf(Number.MAX_SAFE_INTEGER, 2, null)).toBeNull();
+    expect(expectedLatePenaltyOf(Number.MAX_SAFE_INTEGER, 2, CAP)).toEqual({ amount: CAP, capped: true });
   });
 });
