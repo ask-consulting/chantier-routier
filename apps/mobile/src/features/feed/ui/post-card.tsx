@@ -129,5 +129,5 @@ const styles = StyleSheet.create({
     marginTop: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  action: { flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  action: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
 });

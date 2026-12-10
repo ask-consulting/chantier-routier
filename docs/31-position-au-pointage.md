@@ -46,6 +46,7 @@ Un téléphone peut annoncer une position fausse. L'indicateur est un repère po
   - un rappel discret apparaît dans Paramètres › Pointage, avec « Autoriser la position », qui ouvre les réglages du système si le refus est définitif ;
   - **aucun blocage, aucune pénalité.**
 - **Ce que voit le chef** : une ligne discrète, « Position jointe » ou « Sans position », et jamais de carte.
+- **À essayer au premier build, sur un Android 7 à 9** (émulateur ou vrai téléphone) : la prise de photo, qui demande `CAMERA` et `WRITE_EXTERNAL_STORAGE` sous Android 10, et la galerie, sans `READ_EXTERNAL_STORAGE` qui est bloquée. Les deux doivent marcher.
 
 ## 4. Côté serveur
 

@@ -150,7 +150,10 @@ export function Avatar({
         style,
       ]}
     >
-      <Text style={{ color: fg, fontWeight: '700', fontSize: side * 0.36 }}>{label ?? initialsOf(name)}</Text>
+      {/* Letters drawn to fit the circle, as a picture: never grown past it — the name is written beside, and grows. */}
+      <Text allowFontScaling={false} style={{ color: fg, fontWeight: '700', fontSize: side * 0.36 }}>
+        {label ?? initialsOf(name)}
+      </Text>
     </View>
   );
 }
@@ -211,8 +214,11 @@ export function Chip({ on, label, onPress }: { on: boolean; label: string; onPre
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       onPress={onPress}
+      // 36 drawn, 44 pressed: the target a thumb needs. It grows with a larger text.
+      hitSlop={{ top: 4, bottom: 4 }}
       style={{
-        height: 36,
+        minHeight: 36,
+        paddingVertical: space.xs,
         paddingHorizontal: space.lg,
         borderRadius: radius.pill,
         justifyContent: 'center',

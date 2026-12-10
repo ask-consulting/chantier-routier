@@ -113,6 +113,6 @@ const styles = StyleSheet.create({
   bubble: { borderRadius: 18, paddingHorizontal: space.md, paddingVertical: space.sm },
   photo: { width: 180, height: 110, borderRadius: radius.control, alignItems: 'flex-end', flexDirection: 'row', gap: 6, padding: space.sm },
   composer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderTopWidth: StyleSheet.hairlineWidth },
-  input: { flex: 1, height: 42, borderRadius: radius.pill, paddingHorizontal: space.lg, fontSize: text.md },
-  send: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, minHeight: 44, borderRadius: radius.pill, paddingHorizontal: space.lg, fontSize: text.md },
+  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

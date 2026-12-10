@@ -505,7 +505,7 @@ const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
-  pill: { height: 32, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
+  pill: { minHeight: 32, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
   confirm: { gap: space.md, padding: space.md, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth },
   scrim: { flex: 1, justifyContent: 'center', padding: space.lg },

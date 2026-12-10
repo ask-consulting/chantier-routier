@@ -179,5 +179,5 @@ const styles = StyleSheet.create({
   week: { flexDirection: 'row' },
   cellText: { width: `${100 / 7}%`, textAlign: 'center' },
   calendar: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4 },
-  cell: { width: `${100 / 7 - 1}%`, marginHorizontal: '0.5%', height: 36, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: `${100 / 7 - 1}%`, marginHorizontal: '0.5%', minHeight: 36, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
 });

@@ -100,6 +100,6 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   heading: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xs },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
-  action: { alignSelf: 'flex-start', marginTop: 4, height: 32, paddingHorizontal: space.md, borderRadius: radius.control, justifyContent: 'center' },
+  action: { alignSelf: 'flex-start', marginTop: 4, minHeight: 32, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.control, justifyContent: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 18 },
 });
