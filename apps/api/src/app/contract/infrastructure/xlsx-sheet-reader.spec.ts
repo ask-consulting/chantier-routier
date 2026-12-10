@@ -1,3 +1,4 @@
+import { hostileWorkbooks, HIDDEN } from './zip-fixtures';
 import { strToU8, unzipSync, Zip, ZipDeflate, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
@@ -268,6 +269,23 @@ describe('readWorkbook — several sheets (docs/28)', () => {
     expect(await refusal(() => readWorkbook(zipOf([[workbook, sound[workbook]!], [workbook, sound[workbook]!], ...rest]), () => true, ROOMY))).toBe(
       'unreadable',
     );
+  });
+
+  it.each(Object.entries(hostileWorkbooks()))('never reads a part its index does not list: a workbook with %s', async (_case, { bytes, laidOut }) => {
+    const read = await readWorkbook(bytes, () => true, ROOMY).then(
+      (sheets) => JSON.stringify(sheets),
+      (error: unknown) => (error as ContractImportFileException).problem,
+    );
+    expect(read).not.toContain(HIDDEN);
+    // Laid out as its index says: read, its own sheet whole; otherwise refused.
+    expect(laidOut ? read.includes('VISIBLE') : read === 'unreadable').toBe(true);
+  });
+
+  it('refuses a part whose descriptor says another CRC than the index', async () => {
+    const described = Buffer.from(hostileWorkbooks()['a record inside stored data, its sizes after it']!.bytes);
+    const at = described.lastIndexOf(Buffer.from([0x50, 0x4b, 0x07, 0x08]));
+    described.writeUInt32LE(described.readUInt32LE(at + 4) ^ 1, at + 4);
+    expect(await refusal(() => readWorkbook(described, () => true, ROOMY))).toBe('unreadable');
   });
 
   it('gives a sheet’s name cleaned as any imported text, and cut to its maximum', async () => {

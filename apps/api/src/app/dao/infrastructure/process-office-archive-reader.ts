@@ -35,10 +35,11 @@ function index(b) {
   for (let at = b.length - 22, from = Math.max(0, b.length - 22 - 0xffff); at >= from; at -= 1) {
     if (b.readUInt32LE(at) === 0x06054b50) { end = at; break; }
   }
-  if (end < 0) no();
+  // The end record ends the file, its comment included: nothing after it.
+  if (end < 0 || end + 22 + b.readUInt16LE(end + 20) !== b.length) no();
   const count = b.readUInt16LE(end + 10), size = b.readUInt32LE(end + 12), offset = b.readUInt32LE(end + 16);
   if (b.readUInt16LE(end + 4) !== 0 || b.readUInt16LE(end + 6) !== 0 || b.readUInt16LE(end + 8) !== count) no();
-  if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff || count > L.entries || offset + size > end) no();
+  if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff || count > L.entries || offset + size !== end) no();
   const entries = new Map();
   const all = [];
   let at = offset;
@@ -64,6 +65,8 @@ function index(b) {
     if (entries.has(key)) no();
     entries.set(key, e);
   }
+  // The entries fill the size the end record gives the index, which runs to that record.
+  if (at !== offset + size) no();
   laidOut(b, all, offset);
   return entries;
 }
@@ -72,12 +75,20 @@ function index(b) {
  * Every entry the index lists, by its place: header, name, extra, data and
  * the descriptor that may follow, one after the other from the file's first
  * byte to the index — nothing between, nothing over another, nothing unlisted.
+ * Each local header says what the index says: its flags, its method, its
+ * name, its CRC and sizes — or nothing of these when a descriptor follows.
  */
 function laidOut(b, all, offset) {
   let cursor = 0;
   for (const e of [...all].sort((x, y) => x.local - y.local)) {
-    if (e.local !== cursor || cursor + 30 > offset || b.readUInt32LE(cursor) !== 0x04034b50) no();
-    cursor += 30 + b.readUInt16LE(cursor + 26) + b.readUInt16LE(cursor + 28) + e.csize;
+    const h = cursor;
+    if (e.local !== h || h + 30 > offset || b.readUInt32LE(h) !== 0x04034b50) no();
+    const flags = b.readUInt16LE(h + 6), nameLength = b.readUInt16LE(h + 26);
+    if (flags !== e.flags || b.readUInt16LE(h + 8) !== e.method || b.toString('latin1', h + 30, h + 30 + nameLength) !== e.name) no();
+    const agrees = (local, central) => local === central || (flags & 8 && local === 0);
+    if (!agrees(b.readUInt32LE(h + 14), e.crc) || !agrees(b.readUInt32LE(h + 18), e.csize) || !agrees(b.readUInt32LE(h + 22), e.usize)) no();
+    e.data = h + 30 + nameLength + b.readUInt16LE(h + 28);
+    cursor = e.data + e.csize;
     if (e.flags & 8) {
       const signed = cursor + 4 <= offset && b.readUInt32LE(cursor) === 0x08074b50 ? 4 : 0;
       const at = cursor + signed;
@@ -91,17 +102,8 @@ function laidOut(b, all, offset) {
 function inflate(b, e, max) {
   if (e.flags & 0x41 || (e.method !== 0 && e.method !== 8) || e.usize > max) no();
   if (e.method === 0 ? e.usize !== e.csize : e.usize > L.ratio * Math.max(e.csize, 1)) no();
-  const h = e.local;
-  if (h + 30 > b.length || b.readUInt32LE(h) !== 0x04034b50) no();
-  const flags = b.readUInt16LE(h + 6), crc = b.readUInt32LE(h + 14), csize = b.readUInt32LE(h + 18), usize = b.readUInt32LE(h + 22);
-  const nameLength = b.readUInt16LE(h + 26);
-  if (flags & 0x41 || b.readUInt16LE(h + 8) !== e.method || b.toString('latin1', h + 30, h + 30 + nameLength) !== e.name) no();
-  // Sizes and CRC from the index; the local header says the same, or nothing when they follow the data.
-  const agrees = (local, central) => local === central || (flags & 8 && local === 0);
-  if (!agrees(crc, e.crc) || !agrees(csize, e.csize) || !agrees(usize, e.usize)) no();
-  const start = h + 30 + nameLength + b.readUInt16LE(h + 28);
-  if (start + e.csize > b.length) no();
-  const data = b.subarray(start, start + e.csize);
+  // Where its data lies, by its local header, checked against the index by laidOut.
+  const data = b.subarray(e.data, e.data + e.csize);
   const out = e.method === 0 ? data : zlib.inflateRawSync(data, { maxOutputLength: Math.max(e.usize, 1) });
   if (out.length !== e.usize || zlib.crc32(out) !== e.crc) no();
   return out;

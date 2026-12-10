@@ -1,6 +1,6 @@
-/** Control characters but tab and line feed, and the marks that turn text around. */
+/** Control characters but tab and line feed (C0, DEL, C1), the marks that turn text around or hide in it, the tag characters. */
 // eslint-disable-next-line no-control-regex -- the control characters are what it takes out.
-const DROPPED = /[\u0001-\u0008\u000b-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const DROPPED = /[\u0001-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 
 /**
  * A document's text as the reading process gave it, cleaned before anything

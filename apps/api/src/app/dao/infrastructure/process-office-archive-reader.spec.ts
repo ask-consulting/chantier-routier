@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync, type Zippable } from 'fflate';
+import { hostileWorkbooks } from '../../contract/infrastructure/zip-fixtures';
 import { OFFICE_ARCHIVE_LIMITS } from '../domain/office-archive.port';
 import { ProcessOfficeArchiveReader } from './process-office-archive-reader';
 
@@ -103,6 +104,10 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.workbookChecked(changed(workbook, (copy) => copy.writeUInt32LE(first!.local, second!.at + 42)))).toBe(false);
   });
 
+  it.each(Object.entries(hostileWorkbooks()))('checks a workbook with %s as its index lays it out, and only so', async (_case, { bytes, laidOut }) => {
+    expect(await reader.workbookChecked(Buffer.from(bytes))).toBe(laidOut);
+  });
+
   it('takes a descriptor after a part’s data, signed or not, when it says what the index says', async () => {
     const whole = docx(['Article 1']);
     const { central, local } = headersOf(whole, 'word/document.xml');
@@ -164,16 +169,20 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.documentText(changed(whole, (copy) => copy.write('W', local + 30, 'latin1')))).toEqual({ failure: 'unreadableDocx' });
     expect(await reader.documentText(changed(whole, (copy) => copy.writeUInt16LE(0, local + 8)))).toEqual({ failure: 'unreadableDocx' });
     expect(await reader.documentText(changed(whole, (copy) => copy.writeUInt32LE(copy.readUInt32LE(local + 22) + 1, local + 22)))).toEqual({ failure: 'unreadableDocx' });
-    // Encrypted, said by the index.
-    expect(await reader.documentText(changed(whole, (copy) => copy.writeUInt16LE(copy.readUInt16LE(central + 8) | 1, central + 8)))).toEqual({ failure: 'unreadableDocx' });
-    // A data descriptor: the local header says nothing of the sizes, the index says them.
+    // Encrypted, said by both headers alike.
+    const encrypted = changed(whole, (copy) => {
+      copy.writeUInt16LE(copy.readUInt16LE(central + 8) | 1, central + 8);
+      copy.writeUInt16LE(copy.readUInt16LE(local + 6) | 1, local + 6);
+    });
+    expect(await reader.documentText(encrypted)).toEqual({ failure: 'unreadableDocx' });
+    // A descriptor said by the local header only.
     const described = changed(whole, (copy) => {
       copy.writeUInt16LE(copy.readUInt16LE(local + 6) | 8, local + 6);
       copy.writeUInt32LE(0, local + 14);
       copy.writeUInt32LE(0, local + 18);
       copy.writeUInt32LE(0, local + 22);
     });
-    expect(await reader.documentText(described)).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(described)).toEqual({ failure: 'unreadableDocx' });
   });
 
   it('refuses a part that inflates past what its index says, or whose CRC is not its own', async () => {

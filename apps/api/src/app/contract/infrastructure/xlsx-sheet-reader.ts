@@ -1,9 +1,11 @@
-import { Unzip, UnzipInflate } from 'fflate';
+import { crc32 } from 'node:zlib';
+import { Inflate } from 'fflate';
 import { SaxesParser, type SaxesTagPlain } from 'saxes';
 import { CONTRACT_IMPORT_LIMITS } from '@chantia/shared';
 import { ContractImportFileException } from '../domain/contract-import.exceptions';
 import { cleanImportedText } from '../../shared/validation/clean-imported-text';
 import type { SheetReader } from '../domain/sheet-reader.port';
+import { zipIndex } from './zip-index';
 
 /**
  * The sheets of an .xlsx, read as values — never evaluated, never kept.
@@ -12,7 +14,9 @@ import type { SheetReader } from '../domain/sheet-reader.port';
  * inflate to gigabytes. So nothing here trusts what the file says about
  * itself:
  *
- *   - the zip's signature is checked, not the name nor the content type;
+ *   - the zip is read by its central index alone, once the file is laid out
+ *     exactly as the index says (`zipIndex`): a part it does not list is
+ *     never read — not the name nor the content type;
  *   - parts are inflated a few kilobytes of input at a time, and the bytes
  *     that come out are counted — past the budget, reading stops;
  *   - only the parts needed are ever inflated: the workbook and its links, to
@@ -105,11 +109,6 @@ class Budget {
     return this.first;
   }
 
-  /** Whether this many bytes, inflated, would be past the budget. */
-  exceeds(bytes: number): boolean {
-    return bytes > this.limits.inflatedBytes;
-  }
-
   spend(bytes: number): void {
     this.spent += bytes;
     if (this.spent > this.limits.inflatedBytes) {
@@ -145,8 +144,10 @@ export interface ReadPace {
 export const READ_PACE: ReadPace = { now: Date.now, yieldAfterMs: 20 };
 
 /**
- * One pass over the zip: the parts `pick` names are inflated into their sink,
- * every other part is skipped without being inflated.
+ * The parts `pick` names, inflated into their sink: found by the zip's central
+ * index alone (`zipIndex`), never by scanning the file — a part the index does
+ * not list is never read. Every other part is skipped without being inflated.
+ * Each comes out with the length and the CRC its index says.
  */
 async function inflateParts(
   bytes: Uint8Array,
@@ -154,48 +155,52 @@ async function inflateParts(
   pick: (name: string) => Sink | null,
   pace: ReadPace,
 ): Promise<void> {
-  // A part is opened once: a sheet listed twice in the zip would read into
-  // the same rows twice over, each copy with limits of its own.
-  const seen = new Set<string>();
-  const unzip = new Unzip((file) => {
-    if (seen.has(file.name)) {
-      budget.refuse('unreadable');
-    }
-    seen.add(file.name);
-    const sink = pick(file.name);
-    if (!sink) {
-      return;
-    }
-    // A size announced past the budget is not worth starting on.
-    if (file.originalSize !== undefined && budget.exceeds(file.originalSize)) {
-      budget.refuse('tooLarge');
-    }
-    const decoder = new TextDecoder('utf-8');
-    file.ondata = (error, data, final) => {
-      if (error) {
-        throw budget.failure(error);
-      }
-      budget.spend(data.length);
-      sink.write(decoder.decode(data, { stream: !final }));
-      if (final) {
-        sink.close();
-      }
-    };
-    file.start();
-  });
-  unzip.register(UnzipInflate);
   try {
+    const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const parts = [...zipIndex(file).values()].sort((a, b) => a.local - b.local);
     let held = pace.now();
-    for (let offset = 0; offset < bytes.length; offset += SLICE) {
-      const end = Math.min(offset + SLICE, bytes.length);
-      unzip.push(bytes.subarray(offset, end), end === bytes.length);
-      budget.checkTime();
-      // The server's other requests run in between: a heavy file takes its
-      // time, not everybody's — and the deadline is then a real one.
-      if (pace.now() - held >= pace.yieldAfterMs) {
-        await new Promise((resolve) => setImmediate(resolve));
-        held = pace.now();
+    for (const part of parts) {
+      const sink = pick(part.name);
+      if (!sink) {
+        continue;
       }
+      if (part.method !== 0 && part.method !== 8) {
+        budget.refuse('unreadable');
+      }
+      const decoder = new TextDecoder('utf-8');
+      let out = 0;
+      let crc = 0;
+      const take = (data: Uint8Array, final: boolean) => {
+        out += data.length;
+        budget.spend(data.length);
+        crc = crc32(data, crc);
+        sink.write(decoder.decode(data, { stream: !final }));
+      };
+      const inflate = part.method === 8 ? new Inflate((data, final) => take(data, final)) : null;
+      const data = file.subarray(part.data, part.data + part.compressedSize);
+      for (let offset = 0; offset < data.length || offset === 0; offset += SLICE) {
+        const end = Math.min(offset + SLICE, data.length);
+        const slice = data.subarray(offset, end);
+        if (inflate) {
+          inflate.push(slice, end === data.length);
+        } else {
+          take(slice, end === data.length);
+        }
+        budget.checkTime();
+        // The server's other requests run in between: a heavy file takes its
+        // time, not everybody's — and the deadline is then a real one.
+        if (pace.now() - held >= pace.yieldAfterMs) {
+          await new Promise((resolve) => setImmediate(resolve));
+          held = pace.now();
+        }
+        if (end === data.length) {
+          break;
+        }
+      }
+      if (out !== part.size || crc !== part.crc) {
+        budget.refuse('unreadable');
+      }
+      sink.close();
     }
   } catch (error) {
     // A broken zip, an unknown compression, malformed XML — or a limit, said first.
