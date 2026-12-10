@@ -5,6 +5,7 @@ import {
   DAO_EXPORT_CSV,
   DAO_EXPORT_PRICE_COLUMNS,
   daoProposalWarnings,
+  daoResumeWithoutAmounts,
   daoSourceUnit,
   lineValue,
   type IDaoProposal,
@@ -53,8 +54,10 @@ export function bordereauCsv(proposal: IDaoProposal, withPrices: boolean): strin
 /**
  * The sheet as read (docs/29): each fact with its source said by the file's
  * name and its page or part, never a storage key nor a link; the counts; the
- * warnings; the amount and the totals with `budget:read` only — and without
- * it, no warning about money.
+ * warnings; the amount and the totals. Always built whole: without
+ * `budget:read`, shared's list of what shows (`daoResumeWithoutAmounts`) is
+ * the one guard — no amount, total nor warning about money passes it, however
+ * this function is written.
  */
 export function daoResume(record: DaoImportRecord, proposal: IDaoProposal, withPrices: boolean, exportedAt: Date): IDaoResume {
   const files = new Map(record.files.map((file) => [file.id, file]));
@@ -77,11 +80,9 @@ export function daoResume(record: DaoImportRecord, proposal: IDaoProposal, withP
     facts,
     sectionCount: proposal.sections.length,
     itemCount: proposal.items.length,
-    warnings: daoProposalWarnings(proposal, { withPrices }),
+    warnings: daoProposalWarnings(proposal, { withPrices: true }),
   };
-  if (!withPrices) {
-    return { ...common, withPrices: false };
-  }
   const amount = proposal.amountExclTax ?? null;
-  return { ...common, withPrices: true, amountExclTax: amount ? valueOf(amount) : null, totals: contractTotals(proposal.items, proposal.facts.vatPermille?.value ?? null) };
+  const priced: IDaoResume = { ...common, withPrices: true, amountExclTax: amount ? valueOf(amount) : null, totals: contractTotals(proposal.items, proposal.facts.vatPermille?.value ?? null) };
+  return withPrices ? priced : daoResumeWithoutAmounts(priced);
 }

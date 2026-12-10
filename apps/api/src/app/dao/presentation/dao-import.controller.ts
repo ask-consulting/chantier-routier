@@ -144,7 +144,12 @@ export class DaoImportController {
     return this.export(callerOf(id, organizationId, grant), draftId, 'resume.json', reply);
   }
 
-  /** A file to save, never to show in the page, never kept by a cache. */
+  /**
+   * A file to save, never to show in the page, never kept by a cache. Its
+   * name is made here, of the draft's id: were a name drawn from a tender's
+   * file ever to go in `Content-Disposition`, it would need a safe ASCII
+   * `filename` and the name itself in `filename*=UTF-8''…`.
+   */
   private async export(caller: DaoCaller, draftId: string, format: DaoExportFormat, reply: FastifyReply): Promise<void> {
     const file: DaoExport = await this.queryBus.execute(new ExportDaoImportQuery(caller, draftId, format));
     await reply

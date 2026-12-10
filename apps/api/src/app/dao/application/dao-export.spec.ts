@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAO_PROPOSAL_WARNINGS, type IDaoProposal } from '@chantia/shared';
+import { DAO_PROPOSAL_WARNINGS, DAO_RESUME_SHOWN_WITHOUT_BUDGET, type IDaoProposal } from '@chantia/shared';
 import type { DaoImportRecord } from '../domain/dao-import.port';
 import { bordereauCsv, csvDinars, csvNumber, daoResume } from './dao-export';
 
@@ -52,6 +52,8 @@ describe('daoResume', () => {
   });
   it('carries no amount, total nor warning about money without budget:read', () => {
     const resume = daoResume(record(), proposal, false, at);
+    // shared's list of what shows is the guard: nothing else, whatever daoResume builds.
+    expect(Object.keys(resume).sort()).toEqual([...DAO_RESUME_SHOWN_WITHOUT_BUDGET, 'withPrices'].sort());
     expect(resume.withPrices).toBe(false);
     expect(Object.keys(resume)).not.toEqual(expect.arrayContaining(['amountExclTax']));
     expect('totals' in resume).toBe(false);
