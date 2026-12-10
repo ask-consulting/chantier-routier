@@ -12,6 +12,7 @@ import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Notice, Screen } from '@/shared/ui/kit';
 import { sheetNumber, type MarketFacts } from '../model/facts';
 import { useMarketAmounts, useMarketFacts } from '../queries';
+import { LinearView } from './linear-view';
 
 /**
  * The market sheet, read only (docs/28): its facts as the web's sheet says
@@ -69,6 +70,8 @@ function ContractOf({ accountId, worksiteId }: { accountId: string; worksiteId: 
       {keptAt !== null && <Notice>{keptSaid(t, 'contract', keptAt, locale)}</Notice>}
       {value === null ? <AppText variant="muted">{t('contract.none')}</AppText> : <Facts facts={value} client={client} />}
       {value === null ? null : <Amounts accountId={accountId} worksiteId={worksiteId} />}
+      {/* The road comes from the schedule, not the sheet: shown with or without one. */}
+      <LinearView accountId={accountId} worksiteId={worksiteId} />
     </Screen>
   );
 }

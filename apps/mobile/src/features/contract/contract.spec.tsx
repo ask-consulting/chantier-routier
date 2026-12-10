@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, type IMyWorksite, type IWorksiteContract, type IWorksiteContractAmounts } from '@chantia/shared';
+import { Permission, type IMyWorksite, type IWorksiteContract, type IWorksiteContractAmounts, type ILinearLayer, type ILinearView } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -15,6 +16,7 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
 import { factsOf, isKeptFacts } from './model/facts';
+import { stretchOnLine } from './model/linear';
 import { ContractScreen } from './ui/contract-screen';
 
 const mockStore = new Map<string, string>();
@@ -324,6 +326,8 @@ describe('the market’s amounts (docs/28)', () => {
   it('says they could not be read, and reads them again on Réessayer', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(AMOUNTS_URL).replyOnce(500, {}).onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    // The road read, so that one Réessayer only is said.
+    api.onGet(`${BASE}/worksites/rn7/linear-view`).reply(200, { worksiteId: 'rn7', extent: null, layers: [], total: 0, page: 1, limit: 50 });
     await open(<ContractScreen worksiteId="rn7" />, MANAGER);
     expect(await screen.findByText('Les montants du marché n’ont pas pu être lus.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
@@ -346,5 +350,115 @@ describe('the market’s amounts (docs/28)', () => {
     expect(await screen.findByText('مبالغ الصفقة')).toBeTruthy();
     expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'ar'))).toBeTruthy();
     expect(screen.getByText('موش محسوب')).toBeTruthy();
+  });
+});
+
+describe('the road, layer by layer (linear view)', () => {
+  const LINEAR_URL = `${BASE}/worksites/rn7/linear-view`;
+  const layer = (over: Partial<ILinearLayer> = {}): ILinearLayer => ({
+    taskContractItemId: 'tci-1',
+    taskId: 't1',
+    taskLabel: 'Couche de base, tranche 1',
+    contractItemId: 'ci-1',
+    number: '3.2',
+    label: 'Grave bitume',
+    unit: 'm²',
+    planned: { startM: 1000, endM: 2000 },
+    done: [{ startM: 1000, endM: 1250 }],
+    doneMetres: 250,
+    doneWithinPlannedMetres: 250,
+    entriesWithoutPk: 0,
+    ...over,
+  });
+  const VIEW: ILinearView = { worksiteId: 'rn7', extent: { startM: 0, endM: 4000 }, layers: [layer()], total: 1, page: 1, limit: 50 };
+  const slowly = (body: unknown) => async (): Promise<[number, unknown]> => { await new Promise((done) => setTimeout(done, 300)); return [200, body]; };
+  const linearGets = () => api.history.get.filter((call) => `${BASE}${call.url}` === LINEAR_URL || call.url === LINEAR_URL);
+
+  it('draws the planned stretch and what is done along the whole worksite, says them in words, and never keeps them', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer(), layer({ taskContractItemId: 'tci-2', planned: null, done: [], doneMetres: 40, doneWithinPlannedMetres: null, entriesWithoutPk: 2 })] }));
+    await open(<ContractScreen worksiteId="rn7" />);
+    // The title is there at once, the road later (slowly): wait for the road itself, never for the title.
+    expect(await screen.findByText('Prévu \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 m faits sur \u20661000\u2069 m prévus')).toBeTruthy();
+    expect(screen.getByText('Sur la route')).toBeTruthy();
+    expect(screen.getByLabelText('3.2 Grave bitume, Couche de base, tranche 1, Prévu PK 1+000 → 2+000 · 250 m faits sur 1000 m prévus')).toBeTruthy();
+    // On the line from PK 0+000 to 4+000: planned from a quarter to half, done its first sixteenth.
+    const line = screen.getByTestId('line-tci-1');
+    expect(StyleSheet.flatten(within(line).getByTestId('planned').props.style)).toMatchObject({ start: '25%', width: '25%' });
+    expect(StyleSheet.flatten(within(line).getByTestId('done').props.style)).toMatchObject({ start: '25%', width: '6.25%' });
+    // No planned stretch: what is done, and the entries placed nowhere.
+    expect(screen.getByText('Aucun tronçon prévu · \u206640\u2069 m faits · 2 saisies sans PK')).toBeTruthy();
+    expect(within(screen.getByTestId('line-tci-2')).queryByTestId('planned')).toBeNull();
+    // The ends drawn, not read: the words say the stretches.
+    expect(screen.getByText('PK 0+000', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText('PK 4+000', { includeHiddenElements: true })).toBeTruthy();
+    expect(linearGets()[0]?.params).toEqual({ page: 1, limit: 50 });
+    expect(await keptText()).not.toMatch(/Grave bitume|linear|doneMetres/);
+  });
+
+  it('turns the pages, the extent the whole worksite’s', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(LINEAR_URL).reply((config) => [200, { ...VIEW, total: 120, page: config.params.page, layers: [layer({ label: `Couche page ${config.params.page}` })] }]);
+    await open(<ContractScreen worksiteId="rn7" />);
+    expect(await screen.findByText('Page 1 sur 3')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Suivant'));
+    expect(await screen.findByText('3.2 · \u2068Couche page 2\u2069')).toBeTruthy();
+    expect(screen.getByText('Page 2 sur 3')).toBeTruthy();
+    expect(linearGets().map((call) => call.params.page)).toEqual([1, 2]);
+  });
+
+  it('says there is nothing on the road yet — with or without a sheet', async () => {
+    api.onGet(SHEET_URL).reply(200, null);
+    api.onGet(LINEAR_URL).reply(200, { ...VIEW, extent: null, layers: [], total: 0 });
+    await open(<ContractScreen worksiteId="rn7" />);
+    expect(await screen.findByText(/^Rien à placer sur la route pour l’instant/)).toBeTruthy();
+  });
+
+  it('says offline that the road is read online, and asks nothing', async () => {
+    await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
+    await keep('u1', 'access', { accesses: grantOf(READER, ['rn7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
+    goOffline();
+    api.onGet(SHEET_URL).networkError();
+    api.onGet(LINEAR_URL).reply(200, VIEW);
+    await open(<ContractScreen worksiteId="rn7" />);
+    await screen.findByText('Marché RN7');
+    expect(await screen.findByText('La route se lit en ligne : elle change à chaque saisie.')).toBeTruthy();
+    expect(linearGets()).toHaveLength(0);
+  });
+
+  it('says the road could not be read, and reads it again on Réessayer', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(LINEAR_URL).replyOnce(500, {}).onGet(LINEAR_URL).reply(200, VIEW);
+    await open(<ContractScreen worksiteId="rn7" />);
+    expect(await screen.findByText('La route n’a pas pu être lue.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(await screen.findByText('3.2 · \u2068Grave bitume\u2069')).toBeTruthy();
+  });
+
+  it('asks nothing without worksite:read, the route’s other right', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(LINEAR_URL).reply(200, VIEW);
+    await open(<ContractScreen worksiteId="rn7" />, [Permission.CONTRACT_READ]);
+    await screen.findByText('Marché RN7');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByText('Sur la route')).toBeNull();
+    expect(linearGets()).toHaveLength(0);
+  });
+
+  it('speaks tounsi, the count said from three on, the figures left to right', async () => {
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer({ entriesWithoutPk: 3 })] }));
+    await open(<ContractScreen worksiteId="rn7" />, READER, 'ar');
+    expect(await screen.findByText('مبرمج \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 م مكمولين من \u20661000\u2069 م مبرمجين · 3 تسجيلات بلا PK')).toBeTruthy();
+    expect(screen.getByText('على الطريق')).toBeTruthy();
+  });
+
+  it('places a stretch on the line: clipped to the worksite, never thinner than a hair', () => {
+    const extent = { startM: 1000, endM: 2000 };
+    expect(stretchOnLine({ startM: 500, endM: 1500 }, extent)).toEqual({ start: 0, width: 50 });
+    expect(stretchOnLine({ startM: 1900, endM: 2500 }, extent)).toEqual({ start: 90, width: 10 });
+    expect(stretchOnLine({ startM: 1500, endM: 1500 }, extent)).toEqual({ start: 50, width: 0.5 });
+    // A worksite of one point: no division by zero.
+    expect(stretchOnLine({ startM: 0, endM: 0 }, { startM: 0, endM: 0 })).toEqual({ start: 0, width: 0.5 });
   });
 });
