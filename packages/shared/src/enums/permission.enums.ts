@@ -142,6 +142,13 @@ export enum Permission {
   PAYROLL_READ = 'payroll:read',
   /** Close a month of pay; set the charges coefficient and the normal day. */
   PAYROLL_MANAGE = 'payroll:manage',
+  /**
+   * Validate each line of the month's pay (docs/21): the amount kept — the one
+   * worked out, or one corrected with its reason. A company privilege, as the
+   * two others; the migration gives it to the profiles holding
+   * `payroll:manage`, so that no closing is held the day it ships.
+   */
+  PAYROLL_VALIDATE = 'payroll:validate',
 
   /** Send a photo or a document to a worksite. Reading one needs only `worksite:read`. */
   FILE_UPLOAD = 'file:upload',
