@@ -1,3 +1,4 @@
+import { compoundFile, wordDocument } from '../domain/cfb-fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
@@ -28,7 +29,8 @@ const xlsx = () => workbook();
 /** A Word document, as far as the upload looks: its parts. */
 const docx = () => Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8('<w:document/>') }));
 /** An old binary Word file: its compound-file signature. */
-const doc = () => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(56)]);
+/** A Compound File's signature and nothing it can trust after. */
+const signatureOnly = () => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(56)]);
 
 async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
@@ -142,6 +144,20 @@ describe('sending a tender file (docs/29)', () => {
     expect(blobs.size).toBe(4);
   });
 
+  it('takes a Word 97-2003 document by its content, as a document: kept, its key ending with .doc', async () => {
+    const { handler, blobs } = setUp();
+    const draft = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'CPS.DOC', bytes: wordDocument() }, { name: 'rc', bytes: wordDocument({ flags: 0 }) }])));
+    expect(draft.files.map(({ kind, pages }) => ({ kind, pages }))).toEqual([
+      { kind: 'doc', pages: null },
+      { kind: 'doc', pages: null },
+    ]);
+    expect([...blobs.keys()].every((key) => key.endsWith('.doc'))).toBe(true);
+    const sixth = await handler
+      .execute(new UploadDaoImportCommand(ADMIN, arriving([...Array.from({ length: 5 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), { name: 'cps.doc', bytes: wordDocument() }])))
+      .catch((error: unknown) => error);
+    expect((sixth as DaoImportFileException).problem).toBe('tooManyFiles');
+  });
+
   it('needs contract:manage and worksite:manage on every worksite, before anything is kept', async () => {
     const { handler, blobs } = setUp();
     const caller = { ...ADMIN, grant: baseGrant(UserRole.ADMIN, ['ws-1']) };
@@ -157,7 +173,10 @@ describe('sending a tender file (docs/29)', () => {
     ['no file at all', [], 'noFile'],
     ['another archive named .xlsx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
     ['a spreadsheet without a PDF', [{ name: 'bordereau.xlsx', bytes: xlsx() }], 'noFile'],
-    ['an old binary Word file', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: doc() }], 'fileType'],
+    ['a Compound File’s signature and nothing after', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: signatureOnly() }], 'fileType'],
+    ['a workbook of 97-2003 named .doc', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: compoundFile([{ name: 'Workbook', data: Buffer.alloc(4096) }]) }], 'fileType'],
+    ['a .doc with macros', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: wordDocument({ more: [{ name: 'Macros', children: [] }] }) }], 'fileType'],
+    ['a .doc behind a password', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: wordDocument({ flags: 0x0200 | 0x0100 }) }], 'fileType'],
     ['another archive named .docx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.docx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
     [
       'an archive both workbook and document',

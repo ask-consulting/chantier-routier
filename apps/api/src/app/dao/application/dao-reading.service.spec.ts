@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DAO_IMPORT_FAILURES, type IDaoProposal } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, type DaoImportFileKind, type IDaoProposal } from '@chantia/shared';
 import { TenantContext } from '@shared/tenant/tenant-context';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { ContractImportFileException } from '../../contract/domain/contract-import.exceptions';
@@ -31,7 +31,7 @@ const PRICES = schedule([
   ['1.1', 'Déblai', 'm3', 1200, 3.5],
 ]);
 
-function aDraft(kinds: ('pdf' | 'docx' | 'xlsx')[], status: DaoImportRecord['status'] = 'reading'): DaoImportRecord {
+function aDraft(kinds: DaoImportFileKind[], status: DaoImportRecord['status'] = 'reading'): DaoImportRecord {
   return {
     id: 'd-1',
     createdById: 'u-1',
@@ -119,6 +119,22 @@ describe('reading the drafts in line (docs/29)', () => {
       { kind: 'pdf', text: ['one', 'two'], pages: 2 },
       { kind: 'docx', text: ['first part'], pages: 1 },
     ]);
+  });
+
+  it('gives the reader a Word 97-2003 document without its text, never read as another kind', async () => {
+    let given: { kind: string; text: unknown }[] = [];
+    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const asked: string[] = [];
+    const { service, finished } = setUp({
+      draft: aDraft(['doc']),
+      reader,
+      pdfText: async () => (asked.push('pdf'), { pages: ['x'] }),
+      archives: { documentText: async () => (asked.push('docx'), { parts: ['x'] }) },
+    });
+    await service.readOne('d-1', ORG, LEASE);
+    expect(asked).toEqual([]);
+    expect(given).toEqual([{ kind: 'doc', text: null }]);
+    expect(finished).toEqual([{ failure: DAO_IMPORT_FAILURES.aiDisabled }]);
   });
 
   it('fails a draft whose Word document or workbook does not open: its reason said, the reader never asked', async () => {

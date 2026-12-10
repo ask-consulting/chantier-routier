@@ -1,3 +1,4 @@
+import { wordDocument } from '../../src/app/dao/domain/cfb-fixtures';
 import { randomUUID } from 'node:crypto';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import multipart from '@fastify/multipart';
@@ -9,7 +10,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
+import { DOC_CONTENT_TYPE, DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
@@ -177,6 +178,22 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect(sent.statusCode).toBe(201);
     const row = await h.base.daoImportFile.findFirstOrThrow({ where: { organizationId: a.organizationId } });
     expect(row).toMatchObject({ kind: 'docx', contentType: DOCX_CONTENT_TYPE, size: word.length, pages: null });
+  });
+
+  it('keeps a Word 97-2003 document sent alone, as written in the database: its kind, its type, its key', async () => {
+    const a = await aCompany();
+    const boundary = '----chantia-dao';
+    const word = wordDocument();
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="cps.doc"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      word,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
+    expect(sent.statusCode).toBe(201);
+    const row = await h.base.daoImportFile.findFirstOrThrow({ where: { organizationId: a.organizationId } });
+    expect(row).toMatchObject({ kind: 'doc', contentType: DOC_CONTENT_TYPE, size: word.length, pages: null });
+    expect(row.storageKey).toBe(`org/${a.organizationId}/dao/${row.daoImportId}/${row.id}.doc`);
   });
 
   it('refuses a spreadsheet sent alone, straight to the API: a PDF at least', async () => {

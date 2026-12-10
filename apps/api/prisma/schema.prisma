@@ -2504,7 +2504,7 @@ model DaoImportFile {
   /// `org/<organization>/dao/<draft>/<file>.<kind>`: ids and the type read, nothing the sender chose.
   /// The former `<organization>/<draft>/<file>`, before 2027, until the 30-day purge.
   storageKey     String   @map("storage_key")
-  /// `pdf`, `docx` or `xlsx`, read from the content.
+  /// `pdf`, `docx`, `doc` (Word 97-2003) or `xlsx`, read from the content.
   kind           String
   contentType    String   @map("content_type")
   size           Int

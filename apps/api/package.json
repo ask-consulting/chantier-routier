@@ -7,7 +7,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "build": "prisma generate && nest build",
+    "build": "prisma generate && nest build && node scripts/check-build-assets.mjs",
     "dev": "prisma generate && nest start --watch --preserveWatchOutput",
     "start": "node dist/main.js",
     "start:prod": "node dist/main.js",
