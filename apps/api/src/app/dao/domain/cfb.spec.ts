@@ -10,7 +10,7 @@ const changed = (file: Buffer, change: (copy: Buffer) => void) => {
   change(copy);
   return copy;
 };
-const refusal = (file: Buffer, options?: { entries?: number }): string => {
+const refusal = (file: Buffer, options?: { entries?: number; work?: { steps: number } }): string => {
   try {
     wordDocumentOf(file, options);
   } catch (error) {
@@ -74,7 +74,7 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     expect(refusal(changed(wordDocument({ table: Buffer.alloc(100) }), (copy) => copy.writeUInt32LE(0xffffff, 0x40)))).toBe('unreadable');
   });
 
-  it('refuses, in a few milliseconds, a FAT its header and DIFAT say is far larger than the file', () => {
+  it('refuses a FAT its header and DIFAT say is far larger than the file, before reading any of it', () => {
     // 8 192 DIFAT sectors chained to their end, each listing 127 FAT sectors: 1 040 213 of them, in a file of 4 MiB.
     const doc = wordDocument();
     const first = (doc.length - 512) / 512;
@@ -90,8 +90,10 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
       copy.writeUInt32LE(count, 0x48);
       for (let i = 1; i < 109; i += 1) copy.writeUInt32LE(first, 0x4c + 4 * i);
     });
+    const work = { steps: 0 };
     const started = performance.now();
-    expect(refusal(file)).toBe('unreadable');
+    expect(refusal(file, { work })).toBe('unreadable');
+    expect(work.steps).toBe(0);
     expect(performance.now() - started).toBeLessThan(200);
   });
 
@@ -120,9 +122,25 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
       copy.writeUInt32LE(0xffffffff, entry(1) + 0x78);
       copy.writeUInt32LE(start, sectorAt(0) + 4 * start);
     });
+    const sectors = (looping.length - 512) / 512;
     const started = performance.now();
-    for (let i = 0; i < 20; i += 1) expect(refusal(looping)).toBe('unreadable');
+    for (let i = 0; i < 20; i += 1) {
+      const work = { steps: 0 };
+      expect(refusal(looping, { work })).toBe('unreadable');
+      // The FAT and directory read, then the loop followed once round the file at most.
+      expect(work.steps).toBeLessThanOrEqual(4 * sectors);
+    }
     expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('follows a directory that loops no further than the sectors its entries need, however large the file', () => {
+    const doc = wordDocument();
+    const padded = Buffer.concat([doc, Buffer.alloc(4000 * 512)]);
+    const looping = changed(padded, (copy) => copy.writeUInt32LE(1, sectorAt(0) + 4 * 1));
+    const work = { steps: 0 };
+    expect(refusal(looping, { work })).toBe('unreadable');
+    // 4 096 entries of 128 bytes: 1 024 sectors of 512, each a link and a read at most.
+    expect(work.steps).toBeLessThanOrEqual(2 * 1024 + 16);
   });
 
   it('reads a name to its NUL, its length saying the same: a name never hides another', () => {
@@ -148,7 +166,7 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     expect(refusal(wordDocument({ flags: 0x0200 | 0x0001 }))).toBe('unreadable');
   });
 
-  it('reads or refuses, in a few milliseconds, a file of 22 MiB whose mini FAT runs over the whole file', () => {
+  it('reads or refuses a file of 22 MiB whose mini FAT runs over the whole file, its work in proportion to what it reads', () => {
     // A .doc whose table stream lies in the mini stream, then sectors up to 22 MiB: its mini FAT chained across them
     // all, its FAT whole (352 sectors, the last 243 listed by two DIFAT sectors).
     const doc = wordDocument({ table: Buffer.alloc(100, 2) });
@@ -189,10 +207,16 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
       copy.writeUInt32LE(first, DIRECTORY + 0x74);
       copy.writeUInt32LE((last - first + 1) * 512, DIRECTORY + 0x78);
     });
+    // What it reads of a sound file of the same shape, and of each of the two: the same order, never the file's 45 055 sectors.
+    const sound = { steps: 0 };
+    refusal(short, { work: sound });
     const started = performance.now();
-    expect(['read', 'unreadable']).toContain(refusal(file));
-    expect(['read', 'unreadable']).toContain(refusal(whole));
-    expect(performance.now() - started).toBeLessThan(20);
+    for (const one of [file, whole]) {
+      const work = { steps: 0 };
+      expect(['read', 'unreadable']).toContain(refusal(one, { work }));
+      expect(work.steps).toBeLessThanOrEqual(2 * sound.steps + 64);
+    }
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   it('refuses a chain that loops, leaves the file, or does not cover its stream', () => {

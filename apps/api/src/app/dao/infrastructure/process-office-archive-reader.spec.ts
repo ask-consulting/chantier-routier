@@ -63,6 +63,11 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ failure: 'tooManyPages' });
   });
 
+  it('stops a long document at the text bound, its line feeds counted, never refused for it', async () => {
+    const bounded = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 6 });
+    expect(await bounded.documentText(docx(['abcd', 'efgh']))).toEqual({ parts: ['abcd\ne'] });
+  });
+
   it('checks a workbook before the import’s reader opens it, and never takes one for the other', async () => {
     expect(await reader.workbookChecked(xlsx())).toBe(true);
     expect(await reader.workbookChecked(docx(['x']))).toBe(false);
