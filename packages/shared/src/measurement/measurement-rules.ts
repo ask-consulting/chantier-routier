@@ -6,6 +6,9 @@
 import { MeasurementStatus } from '../enums/measurement.enums';
 import type { IMeasurementStatement } from '../interfaces/measurement.interface';
 
+/** Why a statement goes back to draft, or is recorded as signed on paper: one bound for the API and the screens. */
+export const MEASUREMENT_REASON_MAX = 2000;
+
 const thousandths = (value: number): number => Math.round(value * 1000);
 const fromThousandths = (value: number): number => value / 1000;
 
@@ -70,12 +73,16 @@ export function visibleStatuses(external: boolean): readonly MeasurementStatus[]
  * A statement as an outside party reads it: what it claims, never the
  * company's inside — neither the quantities proposed from its own site
  * records, nor why and by whom the company took it back (an employee's name,
- * an internal reason). The engineer's own refusal stays: it is theirs.
+ * an internal reason). The engineer's own refusal stays: it is theirs. A
+ * signature on paper shows as one, in the signer's name — never why the
+ * company recorded it so, nor who did (hidden, provisional decision).
  */
 export function forOutsideParty(statement: IMeasurementStatement): IMeasurementStatement {
   const companyReturn = !statement.returnedByEngineer;
   return {
     ...statement,
+    signatureReason: null,
+    recordedByLabel: null,
     ...(companyReturn ? { returnReason: null, returnedByLabel: null } : {}),
     ...(statement.lines ? { lines: statement.lines.map(({ proposedQuantity: _proposed, ...line }) => line) } : {}),
   };
