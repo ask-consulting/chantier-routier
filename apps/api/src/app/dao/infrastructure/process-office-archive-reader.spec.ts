@@ -54,21 +54,21 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
   const reader = new ProcessOfficeArchiveReader();
 
   it('reads a Word document’s text, paragraph by paragraph, its entities decoded', async () => {
-    expect(await reader.documentText(docx(['Article 1 &amp; 2', 'Délai&#160;: 120 jours', 'Prix &#x2014; ferme']))).toEqual({ parts: ['Article 1 & 2\nDélai : 120 jours\nPrix — ferme'] });
+    expect(await reader.documentText(docx(['Article 1 &amp; 2', 'Délai&#160;: 120 jours', 'Prix &#x2014; ferme']))).toEqual({ truncated: false, parts: ['Article 1 & 2\nDélai : 120 jours\nPrix — ferme'] });
   });
 
   it('cuts its text in parts between paragraphs, a paragraph too long cut itself, and cuts it at the parts a draft takes, never refused', async () => {
     const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, parts: 3 });
-    expect(await small.documentText(docx(['abcd', 'efgh', 'ijklmnopqrstu']))).toEqual({ parts: ['abcd\nefgh', 'ijklmnopqr', 'stu'] });
+    expect(await small.documentText(docx(['abcd', 'efgh', 'ijklmnopqrstu']))).toEqual({ truncated: false, parts: ['abcd\nefgh', 'ijklmnopqr', 'stu'] });
     // Past the parts a draft takes: cut there, never refused.
-    expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ parts: ['abcdefghij', 'abcdefghij', 'abcdefghij'] });
+    expect(await small.documentText(docx(['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']))).toEqual({ truncated: true, parts: ['abcdefghij', 'abcdefghij', 'abcdefghij'] });
     // A paragraph cut into more parts than that, the same.
-    expect(await small.documentText(docx(['x'.repeat(45)]))).toEqual({ parts: ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)] });
+    expect(await small.documentText(docx(['x'.repeat(45)]))).toEqual({ truncated: true, parts: ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)] });
   });
 
   it('stops a long document at the text bound, its line feeds counted, never refused for it', async () => {
     const bounded = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 6 });
-    expect(await bounded.documentText(docx(['abcd', 'efgh']))).toEqual({ parts: ['abcd\ne'] });
+    expect(await bounded.documentText(docx(['abcd', 'efgh']))).toEqual({ truncated: true, parts: ['abcd\ne'] });
   });
 
   it('checks a workbook before the import’s reader opens it, and never takes one for the other', async () => {
@@ -98,7 +98,7 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.documentText(zip({ '[Content_Types].xml': spelled, 'word/document.xml': body(['x']) }))).toEqual({ failure: 'unreadableDocx' });
     const rels = (target: string) => `<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/${target}" Target="a.bin"/></Relationships>`;
     expect(await reader.documentText(docx(['x'], { 'word/_rels/document.xml.rels': rels('vbaProject') }))).toEqual({ failure: 'unreadableDocx' });
-    expect(await reader.documentText(docx(['x'], { 'word/_rels/document.xml.rels': rels('image') }))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(docx(['x'], { 'word/_rels/document.xml.rels': rels('image') }))).toEqual({ truncated: false, parts: ['x'] });
     expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': rels('vbaProject') }))).toBe(false);
     expect(await reader.workbookChecked(xlsx({ 'xl/_rels/workbook.xml.rels': rels('image') }))).toBe(true);
   });
@@ -110,7 +110,7 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     const enabled = TYPES.replace('application/xml', 'application/vnd.ms-word.document.macroEnabled.main+xml');
     const rels = (type: string, declaration = '<?xml version="1.0" encoding="UTF-8"?>') => `${declaration}<Relationships xmlns="r"><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/${type}" Target="a.bin"/></Relationships>`;
     // Sound: UTF-8, declared so or not.
-    expect(await reader.documentText(raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('image')) }))).toEqual({ parts: ['x'] });
+    expect(await reader.documentText(raw({ '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': document, 'word/_rels/document.xml.rels': strToU8(rels('image')) }))).toEqual({ truncated: false, parts: ['x'] });
     const refused = [
       // The types in UTF-16, with its BOM or without.
       raw({ '[Content_Types].xml': utf16(enabled, true), 'word/document.xml': document }),
@@ -129,6 +129,12 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     for (const one of refused) {
       expect(await reader.documentText(one)).toEqual({ failure: 'unreadableDocx' });
     }
+  });
+
+  it('says a paragraph longer than the whole text bound was read in part', async () => {
+    const small = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, partChars: 10, totalChars: 10 });
+    expect(await small.documentText(docx(['a'.repeat(10)]))).toEqual({ truncated: false, parts: ['a'.repeat(10)] });
+    expect(await small.documentText(docx(['a'.repeat(15)]))).toEqual({ truncated: true, parts: ['a'.repeat(10)] });
   });
 
   it('refuses a DOCTYPE or an entity, and any entity but the five and numeric ones', async () => {
@@ -173,15 +179,15 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
       });
       return insertedAt(flagged, dataEnd, signed ? Buffer.concat([Buffer.from([0x50, 0x4b, 0x07, 0x08]), descriptor]) : descriptor);
     };
-    expect(await reader.documentText(described(true))).toEqual({ parts: ['Article 1'] });
-    expect(await reader.documentText(described(false))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(described(true))).toEqual({ truncated: false, parts: ['Article 1'] });
+    expect(await reader.documentText(described(false))).toEqual({ truncated: false, parts: ['Article 1'] });
     expect(await reader.documentText(described(true, 1))).toEqual({ failure: 'unreadableDocx' });
   });
 
   it('passes over an empty folder, as zip -r writes one, and refuses a folder that holds bytes', async () => {
     const withFolders = (folder: Uint8Array, level: 0 | 6) =>
       Buffer.from(zipSync({ 'word/': [folder, { level }], '[Content_Types].xml': strToU8(TYPES), 'word/document.xml': strToU8(body(['Article 1'])) }));
-    expect(await reader.documentText(withFolders(new Uint8Array(0), 0))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(withFolders(new Uint8Array(0), 0))).toEqual({ truncated: false, parts: ['Article 1'] });
     expect(await reader.documentText(withFolders(strToU8('x'), 0))).toEqual({ failure: 'unreadableDocx' });
   });
 
@@ -196,18 +202,18 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     }
     const hostile = zip({ '[Content_Types].xml': TYPES, 'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>${open}<w:p><w:r><w:t>fin</w:t></w:r></w:p></w:body></w:document>` });
     const started = Date.now();
-    expect(await reader.documentText(hostile)).toEqual({ parts: ['fin'] });
+    expect(await reader.documentText(hostile)).toEqual({ truncated: false, parts: ['fin'] });
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('cleans the text it gives back: no control character but tab and new line, no mark that turns it around, no NUL', async () => {
-    expect(await reader.documentText(docx(['a&#x202E;b&#1;c&#x2066;d&#x200F;e&#13;f']))).toEqual({ parts: ['abcdef'] });
-    expect(await reader.documentText(docx(['a\tb']))).toEqual({ parts: ['a\tb'] });
+    expect(await reader.documentText(docx(['a&#x202E;b&#1;c&#x2066;d&#x200F;e&#13;f']))).toEqual({ truncated: false, parts: ['abcdef'] });
+    expect(await reader.documentText(docx(['a\tb']))).toEqual({ truncated: false, parts: ['a\tb'] });
     expect(await reader.documentText(docx([`a${String.fromCodePoint(0)}b`]))).toEqual({ failure: 'unreadableDocx' });
   });
 
   it('reads a name in UTF-8 when its bit 11 says so: the same name in two cases is one name', async () => {
-    expect(await reader.documentText(docx(['Article 1'], { 'word/é.xml': '<x/>' }))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(docx(['Article 1'], { 'word/é.xml': '<x/>' }))).toEqual({ truncated: false, parts: ['Article 1'] });
     expect(await reader.documentText(docx(['Article 1'], { 'word/É.xml': '<x/>', 'word/é.xml': '<x/>' }))).toEqual({ failure: 'unreadableDocx' });
   });
 
@@ -264,6 +270,6 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     // Its ratio let through, the size bound alone refuses it.
     expect(await new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, ratio: 100_000 }).documentText(spaces)).toEqual({ failure: 'unreadableDocx' });
     const loose = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, documentBytes: 64 * 1024 * 1024, ratio: 100_000, memoryMb: 1024, heapMb: 512 });
-    expect(await loose.documentText(spaces)).toEqual({ parts: ['x'] });
+    expect(await loose.documentText(spaces)).toEqual({ truncated: false, parts: ['x'] });
   });
 }, 60_000);

@@ -24,10 +24,10 @@ export const OFFICE_ARCHIVE_LIMITS = {
 } as const;
 
 /** A Word document's text, part by part and bounded — or why it was not read. */
-export type DocxText = { parts: string[] } | { failure: 'unreadableDocx' };
+export type DocxText = { parts: string[]; truncated: boolean } | { failure: 'unreadableDocx' };
 
 /** A Word 97-2003 document's text, part by part and bounded — or why it was not read. */
-export type DocText = { parts: string[] } | { failure: 'unreadableDoc' };
+export type DocText = { parts: string[]; truncated: boolean } | { failure: 'unreadableDoc' };
 
 export const OFFICE_ARCHIVE_READER = Symbol('OfficeArchiveReader');
 

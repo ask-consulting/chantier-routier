@@ -256,6 +256,17 @@ describe('reading the drafts (docs/29)', () => {
     expect(JSON.stringify(hidden)).not.toContain('12500');
   });
 
+  it('says of each document whether it was read in part, a draft as its summary', async () => {
+    const { drafts, created } = await readyDraft();
+    Object.assign(created[0]!.files[0]!, { pages: 600, truncated: true });
+    const draft = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    const [summary] = await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery(ADMIN));
+    expect([draft.files, summary!.files].map((files) => files.map(({ pages, truncated }) => ({ pages, truncated })))).toEqual([
+      [{ pages: 600, truncated: true }],
+      [{ pages: 600, truncated: true }],
+    ]);
+  });
+
   it('answers 404 on a draft out of reach', async () => {
     const drafts = { find: async () => null } as unknown as DaoImportPort;
     await expect(new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });

@@ -110,7 +110,7 @@ function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary
     status: record.status,
     failure: record.failure,
     attempts: record.attempts,
-    files: record.files.map(({ id, kind, originalName, size, pages }) => ({ id, kind, originalName, size, pages })),
+    files: record.files.map(({ id, kind, originalName, size, pages, truncated }) => ({ id, kind, originalName, size, pages, truncated })),
     createdAt: record.createdAt.toISOString(),
     createdBy: { id: record.createdById, name: record.createdByName },
     lot: record.lot,
@@ -190,7 +190,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         }
         cut.throwIfAborted();
         const fileId = randomUUID();
-        const record = { id: fileId, storageKey: daoStorageKey(caller.organizationId, id, fileId, kind), kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null };
+        const record = { id: fileId, storageKey: daoStorageKey(caller.organizationId, id, fileId, kind), kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null, truncated: false };
         await serverSide(() => this.drafts.addFile(id, record));
         kept.push(record);
         await serverSide(() => this.blobs.put(record.storageKey, file.bytes, contentType));

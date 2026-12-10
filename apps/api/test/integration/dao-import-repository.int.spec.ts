@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DAO_IMPORT_LIMITS, UserRole } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, UserRole } from '@chantia/shared';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { harness } from './harness';
@@ -19,7 +19,7 @@ describe('the drafts of a tender file, in Postgres', () => {
 
   const file = (organizationId: string, draftId: string, size = 100): DaoImportFileRecord => {
     const id = randomUUID();
-    return { id, storageKey: `org/${organizationId}/dao/${draftId}/${id}.pdf`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null };
+    return { id, storageKey: `org/${organizationId}/dao/${draftId}/${id}.pdf`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null, truncated: false };
   };
 
   async function aDraft() {
@@ -35,6 +35,45 @@ describe('the drafts of a tender file, in Postgres', () => {
     });
     return { organizationId, id, author, other: accounts[1]!.id, record };
   }
+
+  it('takes every reason a draft fails for that shared names, and no other', async () => {
+    const a = await aDraft();
+    const failWith = (failure: string) => h.base.daoImport.update({ where: { id: a.id }, data: { status: 'failed', failure } });
+    for (const failure of Object.values(DAO_IMPORT_FAILURES)) {
+      await expect(failWith(failure)).resolves.toMatchObject({ failure });
+    }
+    await expect(failWith('daoImport.failures.somethingElse')).rejects.toThrow(/ck_dao_imports_failure_key/);
+  });
+
+  it('keeps the count and whether it was read in part for a PDF and both Word kinds, and never for a workbook', async () => {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
+    const a = { organizationId, id: randomUUID() };
+    const kinds = {
+      pdf: 'application/pdf',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      doc: 'application/msword',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    } as const;
+    const ids = await h.as(a.organizationId, async () => {
+      await drafts.begin({ id: a.id, organizationId, createdById: accounts[0]!.id, createdByName: await drafts.authorName(accounts[0]!.id) });
+      const added: string[] = [];
+      for (const [kind, contentType] of Object.entries(kinds) as [keyof typeof kinds, string][]) {
+        const base = file(a.organizationId, a.id);
+        const one = { ...base, kind, contentType, storageKey: base.storageKey.replace(/\.pdf$/, `.${kind}`), originalName: `f.${kind}` };
+        await drafts.addFile(a.id, one);
+        await drafts.countPages(one.id, 3, true);
+        added.push(one.id);
+      }
+      return added;
+    });
+    const kept = await h.base.daoImportFile.findMany({ where: { id: { in: ids } }, select: { kind: true, pages: true, truncated: true } });
+    expect(Object.fromEntries(kept.map(({ kind, pages, truncated }) => [kind, { pages, truncated }]))).toEqual({
+      pdf: { pages: 3, truncated: true },
+      docx: { pages: 3, truncated: true },
+      doc: { pages: 3, truncated: true },
+      xlsx: { pages: null, truncated: false },
+    });
+  });
 
   it('keeps a draft reading, its files of its own company, its author’s name', async () => {
     const a = await aDraft();

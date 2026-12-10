@@ -2511,6 +2511,8 @@ model DaoImportFile {
   originalName   String   @map("original_name")
   /// A PDF's pages, or a Word document's parts, once counted (`daoSourceUnit`); null for the Excel.
   pages          Int?
+  /// Its text cut at a bound when it was read: some lines may be missing.
+  truncated      Boolean  @default(false)
   createdAt      DateTime @default(now()) @map("created_at")
 
   daoImport DaoImport @relation(fields: [daoImportId, organizationId], references: [id, organizationId], onDelete: Cascade, map: "fk_dao_import_files_dao_imports")

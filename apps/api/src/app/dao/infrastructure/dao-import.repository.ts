@@ -12,7 +12,7 @@ const LIST_MAX = 200;
 
 const FILES = {
   orderBy: { createdAt: 'asc' },
-  select: { id: true, storageKey: true, kind: true, contentType: true, size: true, originalName: true, pages: true },
+  select: { id: true, storageKey: true, kind: true, contentType: true, size: true, originalName: true, pages: true, truncated: true },
 } as const;
 
 type Row = Prisma.DaoImportGetPayload<{ include: { files: typeof FILES } }>;
@@ -124,7 +124,7 @@ export class DaoImportRepository implements DaoImportPort {
     return found.status === 'failed' ? 'spent' : 'notFailed';
   }
 
-  async countPages(fileId: string, pages: number): Promise<void> {
-    await this.prisma.daoImportFile.updateMany({ where: { id: fileId, kind: { in: ['pdf', 'docx'] } }, data: { pages } });
+  async countPages(fileId: string, pages: number, truncated: boolean): Promise<void> {
+    await this.prisma.daoImportFile.updateMany({ where: { id: fileId, kind: { in: ['pdf', 'docx', 'doc'] } }, data: { pages, truncated } });
   }
 }

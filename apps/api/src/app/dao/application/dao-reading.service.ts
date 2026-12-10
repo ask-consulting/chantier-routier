@@ -132,25 +132,26 @@ export class DaoReadingService {
       }
       one.text = text.pieces;
       one.file.pages = text.pieces.length;
-      await this.drafts.countPages(one.file.id, text.pieces.length);
+      one.file.truncated = text.truncated;
+      await this.drafts.countPages(one.file.id, text.pieces.length, text.truncated);
     }
     return this.checked(draft, await this.reader.read(files, stop), organizationId);
   }
 
-  private async pdfTextOf(bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
+  private async pdfTextOf(bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[]; truncated: boolean } | { failure: DaoImportFailure }> {
     const text = await this.pdfText.read(bytes, stop);
     if ('failure' in text) {
       return { failure: DAO_IMPORT_FAILURES[text.failure] };
     }
-    return text.pages.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadablePdf } : { pieces: text.pages };
+    return text.pages.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadablePdf } : { pieces: text.pages, truncated: text.truncated };
   }
 
-  private async wordTextOf(legacy: boolean, bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
+  private async wordTextOf(legacy: boolean, bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[]; truncated: boolean } | { failure: DaoImportFailure }> {
     const text = legacy ? await this.archives.legacyDocumentText(bytes, stop) : await this.archives.documentText(bytes, stop);
     if ('failure' in text) {
       return { failure: DAO_IMPORT_FAILURES[text.failure] };
     }
-    return text.parts.length === 0 ? { failure: DAO_IMPORT_FAILURES[legacy ? 'unreadableDoc' : 'unreadableDocx'] } : { pieces: text.parts };
+    return text.parts.length === 0 ? { failure: DAO_IMPORT_FAILURES[legacy ? 'unreadableDoc' : 'unreadableDocx'] } : { pieces: text.parts, truncated: text.truncated };
   }
 
   /** What came back, checked by `daoProposalOf` before it is kept: never as it came. */

@@ -65,7 +65,7 @@ describe('the drafts of a tender file, read in line', () => {
       const storageKey = `org/${organizationId}/dao/${id}/${fileId}.${kind}`;
       blobs.set(storageKey, bytes);
       const contentType = { pdf: 'application/pdf', docx: DOCX_CONTENT_TYPE, xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[kind];
-      return { id: fileId, storageKey, kind, contentType, size: bytes.length, originalName: `f.${kind}`, pages: pages ?? null };
+      return { id: fileId, storageKey, kind, contentType, size: bytes.length, originalName: `f.${kind}`, pages: pages ?? null, truncated: false };
     });
     await h.as(organizationId, async () => {
       await drafts.begin({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' });
@@ -318,7 +318,7 @@ describe('the drafts of a tender file, read in line', () => {
     // A server gone between a put and the end of the sending.
     await h.as(organizationId, async () => {
       await drafts.begin({ id, organizationId, createdById: accounts[0]!.id, createdByName: 'Test' });
-      await drafts.addFile(id, { id: fileId, storageKey, kind: 'pdf', contentType: 'application/pdf', size: pdf.length, originalName: 'a.pdf', pages: null });
+      await drafts.addFile(id, { id: fileId, storageKey, kind: 'pdf', contentType: 'application/pdf', size: pdf.length, originalName: 'a.pdf', pages: null, truncated: false });
     });
     blobs.set(storageKey, pdf);
     // Drafts in every other state, as old: their bytes never go.
