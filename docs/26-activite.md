@@ -70,43 +70,21 @@ Ce que coûte B, et comment on le tient :
 - **`subjectId`**, le lien vers la source, est donné seulement à qui peut l'ouvrir : `ACTIVITY_OPEN[kind]` sur le chantier (par exemple `expense:read` pour une dépense, `journal:read` pour une note). Sans ce droit, l'évènement reste visible, sans lien. C'est le seul calcul par lecteur, et il ne retire jamais un évènement.
 - **Une seule vérification** : `worksite:read` sur le chantier. Pour un accès extérieur, la requête prend `kind = ANY(ACTIVITY_OUTSIDE_KINDS)` ; sinon, toutes les sortes. Rien n'est filtré après coup : une page n'est jamais trouée.
 
-Dans shared (`activity.interface.ts`) :
+Dans shared : `interfaces/activity.interface.ts` et `activity/activity-rules.ts`. Le contrat a été convenu le 10 décembre 2026 entre le back, le front et le mobile, et le nom `ACTIVITY_OUTSIDE_KINDS` a été validé par le tech lead. Le code fait foi. L'essentiel :
 
-```ts
-export const ACTIVITY_KINDS = ['timesheet.validated', 'timesheet.corrected', 'task.done', 'task.reopened', /* … §2 */] as const;
-export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
-
-/** The permission that opens each kind's source (the expense, the journal, the day…): `subjectId` is sent only with it. */
-export const ACTIVITY_OPEN: Record<ActivityKind, Permission>;
-
-/** Ce qu'un tiers extérieur voit : l'avancement et le planning (§1). */
-export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[];
-
-export interface IActivityItem {
-  id: string;
-  kind: ActivityKind;
-  /** ISO instant; the client shows it on the site's clock. */
-  occurredAt: string;
-  /** Null for what nobody signed (a reprise, a trigger). */
-  actor: { id: string | null; label: string } | null;
-  task: { id: string; label: string } | null;
-  /** The source, to open it: `null` unless the reader holds `ACTIVITY_OPEN[kind]` on the worksite, and the source still exists. */
-  subjectId: string | null;
-  /**
-   * What the client words `activity.<kind>` with, raw: days as `YYYY-MM-DD`,
-   * quantities as numbers, units as their codes, names as written. The client
-   * formats them (fr, ar, its clock). Never an amount, never a free text.
-   */
-  params: Readonly<Record<string, string | number | null>>;
-}
-
-export interface IActivityPage {
-  items: IActivityItem[];
-  nextCursor: string | null;
-  /** `YYYY-MM-DD`: the day the feed began for this worksite (the deployment, or its first reprise) — « suivie depuis le … ». */
-  trackedSince: string;
-}
-```
+- **`ACTIVITY_PARAMS[kind]`** liste les clés de chaque sorte et la forme de leur valeur : un jour, un compte, une quantité, une unité, une référence, ou un code d'une liste fermée. **Jamais de texte libre, jamais un nom.** Qui a agi est dans `actor.label`, la chose concernée dans `subjectLabel` (matière, engin, contrôle, ligne du marché, ouvrier), la ligne du planning dans `task.label`. Le type `ActivityParams` en découle, ce qui permet de vérifier le formatage des clients à la compilation.
+- **`activityParamsProblems(kind, params)`** : le port d'écriture de l'API refuse tout ce qu'elle signale. `moneyKeysIn` reste en plus.
+- **Une sorte n'est jamais retirée ni changée** : une nouvelle formulation donne une nouvelle sorte. À la réception, `kind` est une `string` (`IActivityItemReceived`) et le client ignore ce qu'il ne connaît pas (`knownActivity`). Une page peut donc paraître courte, et `nextCursor` fait foi.
+- **Les sortes ajoutées depuis le §2** :
+  - `equipment.logged` donne les heures seulement, ni gasoil ni note, et n'est pas visible des extérieurs ;
+  - `measurement.submitted`, `measurement.signed` et `measurement.refused` sont visibles des extérieurs, sans motif.
+- **Un lecteur extérieur** passe par `activityForOutside`, champ par champ. Ne lui parviennent :
+  - que les sortes de `ACTIVITY_OUTSIDE_KINDS` ;
+  - **l'acteur seulement quand c'est lui-même**, ce qui exclut le nom d'un salarié et celui de qui a enregistré une signature sur papier ;
+  - aucun lien.
+  Le nom de la ligne du planning reste : il voit déjà le planning.
+- **La pagination** : 20 éléments par défaut, 50 au plus (`ACTIVITY_PAGE`). Un curseur mal formé donne 400 `activity.errors.invalidCursor`. Pour rafraîchir, le client relit la première page. Il ne garde les suivantes que si cette page contient l'élément le plus récent déjà connu, sinon il repart d'elle seule.
+- **Le mobile** lit en ligne seulement, sans rien garder sur le téléphone, jusqu'à décision contraire.
 
 Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle de `FieldError.params` (#384).
 

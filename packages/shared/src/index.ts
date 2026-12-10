@@ -95,6 +95,10 @@ export * from './interfaces/payroll.interface';
 export * from './interfaces/reimbursement.interface';
 export * from './interfaces/my-reimbursements.interface';
 
+// The worksite's activity feed (docs/26)
+export * from './interfaces/activity.interface';
+export * from './activity/activity-rules';
+
 // The public demonstration
 export * from './demo/demo';
 
