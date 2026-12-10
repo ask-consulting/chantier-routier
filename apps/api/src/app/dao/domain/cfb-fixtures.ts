@@ -131,3 +131,59 @@ export function compoundFile(top: CompoundNode[]): Buffer {
 
 /** Where a sector lies in a file of 512-byte sectors. */
 export const sectorAt = (n: number): number => (n + 1) * SIZE;
+
+/** A piece of a .doc's text: Windows-1252 one byte a character, or UTF-16. */
+export interface TextPiece {
+  text: string;
+  compressed?: boolean;
+}
+
+/** Where a .doc's FIB says the piece table is, and how many characters the main text holds. */
+const FIB = { lw: 0x22 + 2 * 14, fcLcb: 0x22 + 2 * 14 + 2 + 4 * 22, textAt: 0x400 };
+const fcLcbOf = (cslw: number) => FIB.lw + 2 + 4 * cslw;
+
+/**
+ * A Word 97-2003 document of the given pieces, written byte by byte as MS-DOC
+ * lays it out: its FIB, its text in the WordDocument stream from 0x400, its
+ * piece table (CLX) in 1Table. `ccpText` and `clx` stand in for what a writer
+ * would put there, to test what is refused.
+ */
+export function textDocument(pieces: TextPiece[], options: { ccpText?: number; cslw?: number; clxPrefix?: Buffer; edit?: (word: Buffer, table: Buffer) => void } = {}): Buffer {
+  const cslw = options.cslw ?? 22;
+  const fcLcb = fcLcbOf(cslw);
+  const bytes = pieces.map(({ text, compressed }) => (compressed ? Buffer.from(text, 'latin1') : Buffer.from(text, 'utf16le')));
+  const word = Buffer.alloc(Math.max(4096, FIB.textAt + bytes.reduce((sum, one) => sum + one.length, 0) + 512));
+  word.writeUInt16LE(0xa5ec, 0);
+  word.writeUInt16LE(0x00c1, 2);
+  word.writeUInt16LE(0x0200, 0x0a);
+  word.writeUInt16LE(14, 0x20);
+  word.writeUInt16LE(cslw, FIB.lw);
+  const characters = pieces.reduce((sum, one) => sum + one.text.length, 0);
+  if (cslw >= 4) word.writeUInt32LE(options.ccpText ?? characters, FIB.lw + 2 + 12);
+  word.writeUInt16LE(93, fcLcb);
+  const n = pieces.length;
+  const plc = Buffer.alloc(4 * (n + 1) + 8 * n);
+  let cp = 0;
+  let fc = FIB.textAt;
+  pieces.forEach((piece, i) => {
+    plc.writeUInt32LE(cp, 4 * i);
+    cp += piece.text.length;
+    bytes[i].copy(word, fc);
+    plc.writeUInt32LE(piece.compressed ? (fc * 2) | 0x40000000 : fc, 4 * (n + 1) + 8 * i + 2);
+    fc += bytes[i].length;
+  });
+  plc.writeUInt32LE(cp, 4 * n);
+  const head = Buffer.alloc(5);
+  head[0] = 0x02;
+  head.writeUInt32LE(plc.length, 1);
+  const clx = Buffer.concat([options.clxPrefix ?? Buffer.alloc(0), head, plc]);
+  const table = Buffer.alloc(4096, 0);
+  clx.copy(table, 0);
+  word.writeUInt32LE(0, fcLcb + 2 + 8 * 33);
+  word.writeUInt32LE(clx.length, fcLcb + 2 + 8 * 33 + 4);
+  options.edit?.(word, table);
+  return compoundFile([{ name: 'WordDocument', data: word }, { name: '1Table', data: table }]);
+}
+
+/** Where the FIB of `textDocument` keeps the piece table's place and length, and the main text's length. */
+export const TEXT_FIB = { fcClx: FIB.fcLcb + 2 + 8 * 33, lcbClx: FIB.fcLcb + 2 + 8 * 33 + 4, ccpText: FIB.lw + 2 + 12, csw: 0x20, cslw: FIB.lw, cbRgFcLcb: FIB.fcLcb };

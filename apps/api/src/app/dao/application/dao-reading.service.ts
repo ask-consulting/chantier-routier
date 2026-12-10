@@ -123,14 +123,10 @@ export class DaoReadingService {
       return this.checked(draft, await this.schedule(sheet.bytes, sheet.file.id, organizationId), organizationId);
     }
     // Each document's text read in a bounded process of its own before the AI is asked — a PDF by pages, a Word
-    // document by parts, never one as the other: one that fails fails the draft, its reason said.
+    // document (.docx or .doc) by parts, never one as the other: one that fails fails the draft, its reason said.
     for (const one of files) {
-      // A Word 97-2003 document is kept, its text not read yet: the reader is given it without, and says it unread.
-      if (one.file.kind === 'doc') {
-        continue;
-      }
       stop.throwIfAborted();
-      const text = one.file.kind === 'pdf' ? await this.pdfTextOf(one.bytes, stop) : await this.docxTextOf(one.bytes, stop);
+      const text = one.file.kind === 'pdf' ? await this.pdfTextOf(one.bytes, stop) : await this.wordTextOf(one.file.kind === 'doc', one.bytes, stop);
       if ('failure' in text) {
         return text;
       }
@@ -149,12 +145,12 @@ export class DaoReadingService {
     return text.pages.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadablePdf } : { pieces: text.pages };
   }
 
-  private async docxTextOf(bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
-    const text = await this.archives.documentText(bytes, stop);
+  private async wordTextOf(legacy: boolean, bytes: Buffer, stop: AbortSignal): Promise<{ pieces: string[] } | { failure: DaoImportFailure }> {
+    const text = legacy ? await this.archives.legacyDocumentText(bytes, stop) : await this.archives.documentText(bytes, stop);
     if ('failure' in text) {
       return { failure: DAO_IMPORT_FAILURES[text.failure] };
     }
-    return text.parts.length === 0 ? { failure: DAO_IMPORT_FAILURES.unreadableDocx } : { pieces: text.parts };
+    return text.parts.length === 0 ? { failure: DAO_IMPORT_FAILURES[legacy ? 'unreadableDoc' : 'unreadableDocx'] } : { pieces: text.parts };
   }
 
   /** What came back, checked by `daoProposalOf` before it is kept: never as it came. */

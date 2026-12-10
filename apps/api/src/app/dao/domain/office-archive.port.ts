@@ -14,6 +14,8 @@ export const OFFICE_ARCHIVE_LIMITS = {
   partChars: 3000,
   /** Parts at most: as a PDF's pages. */
   parts: DAO_IMPORT_LIMITS.pdfPages,
+  /** Pieces a .doc's piece table may list. */
+  pieces: 10_000,
   /** A document's text past this is cut. */
   totalChars: 2_000_000,
   maxMs: 60_000,
@@ -23,6 +25,9 @@ export const OFFICE_ARCHIVE_LIMITS = {
 
 /** A Word document's text, part by part and bounded — or why it was not read. */
 export type DocxText = { parts: string[] } | { failure: 'unreadableDocx' | 'tooManyPages' };
+
+/** A Word 97-2003 document's text, part by part and bounded — or why it was not read. */
+export type DocText = { parts: string[] } | { failure: 'unreadableDoc' | 'tooManyPages' };
 
 export const OFFICE_ARCHIVE_READER = Symbol('OfficeArchiveReader');
 
@@ -34,6 +39,8 @@ export const OFFICE_ARCHIVE_READER = Symbol('OfficeArchiveReader');
 export interface OfficeArchiveReader {
   /** A .docx's text, in parts. */
   documentText(bytes: Buffer, stop?: AbortSignal): Promise<DocxText>;
+  /** A .doc's text, in parts, by its piece table. */
+  legacyDocumentText(bytes: Buffer, stop?: AbortSignal): Promise<DocText>;
   /** Whether a .xlsx may be opened by the import's reader: an archive whose parts check, without macros. */
   workbookChecked(bytes: Buffer, stop?: AbortSignal): Promise<boolean>;
 }

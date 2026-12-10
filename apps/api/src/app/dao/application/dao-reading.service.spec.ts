@@ -97,7 +97,7 @@ function setUp(
   const reader: DaoReader = options.reader ?? { read: async () => ({ failure: DAO_IMPORT_FAILURES.aiDisabled }) };
   const sheets: SheetReader = { read: options.sheets ?? (async () => PRICES) };
   const pdfText: PdfTextReader = { read: options.pdfText ?? (async () => ({ pages: ['page'] })) };
-  const archives: OfficeArchiveReader = { documentText: async () => ({ parts: ['part'] }), workbookChecked: async () => true, ...options.archives };
+  const archives: OfficeArchiveReader = { documentText: async () => ({ parts: ['part'] }), legacyDocumentText: async () => ({ parts: ['doc part'] }), workbookChecked: async () => true, ...options.archives };
   const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, pdfText, archives, options.gate ?? new ContractImportGate(), tenant);
   return { service, queue, finished, released, tenant };
 }
@@ -121,20 +121,31 @@ describe('reading the drafts in line (docs/29)', () => {
     ]);
   });
 
-  it('gives the reader a Word 97-2003 document without its text, never read as another kind', async () => {
-    let given: { kind: string; text: unknown }[] = [];
-    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+  it('reads a Word 97-2003 document by its own reader, by parts, never as another kind', async () => {
+    let given: { kind: string; text: unknown; pages: unknown }[] = [];
+    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text, pages: file.pages }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
     const asked: string[] = [];
     const { service, finished } = setUp({
       draft: aDraft(['doc']),
       reader,
       pdfText: async () => (asked.push('pdf'), { pages: ['x'] }),
-      archives: { documentText: async () => (asked.push('docx'), { parts: ['x'] }) },
+      archives: { documentText: async () => (asked.push('docx'), { parts: ['x'] }), legacyDocumentText: async () => (asked.push('doc'), { parts: ['first', 'second'] }) },
     });
     await service.readOne('d-1', ORG, LEASE);
-    expect(asked).toEqual([]);
-    expect(given).toEqual([{ kind: 'doc', text: null }]);
+    expect(asked).toEqual(['doc']);
+    expect(given).toEqual([{ kind: 'doc', text: ['first', 'second'], pages: 2 }]);
     expect(finished).toEqual([{ failure: DAO_IMPORT_FAILURES.aiDisabled }]);
+  });
+
+  it('fails a draft whose Word 97-2003 document gives no text or does not open: its own reason, the reader never asked', async () => {
+    let asked = 0;
+    const reader: DaoReader = { read: async () => ((asked += 1), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const empty = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ parts: [] }) } });
+    const broken = setUp({ draft: aDraft(['doc']), reader, archives: { legacyDocumentText: async () => ({ failure: 'tooManyPages' }) } });
+    await empty.service.readOne('d-1', ORG, LEASE);
+    await broken.service.readOne('d-1', ORG, LEASE);
+    expect([empty.finished, broken.finished]).toEqual([[{ failure: DAO_IMPORT_FAILURES.unreadableDoc }], [{ failure: DAO_IMPORT_FAILURES.tooManyPages }]]);
+    expect(asked).toBe(0);
   });
 
   it('fails a draft whose Word document or workbook does not open: its reason said, the reader never asked', async () => {
