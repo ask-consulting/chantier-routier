@@ -288,6 +288,8 @@ describe('the roll call, on the API', () => {
 
     expect(await screen.findByText(/Pointage validé\./)).toBeTruthy();
     expect(screen.getByText('1 présent sur 2.')).toBeTruthy();
+    // The position at roll call switched off (docs/31): the request is as before, no body.
+    expect(api.history.post.filter((call) => call.url?.endsWith('/validate')).map((call) => call.data)).toEqual([undefined]);
     // Locked for the foreman: no row to tap, no button.
     expect(screen.getByLabelText('Sami Gharbi, absent').props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.queryByText('Tous présents')).toBeNull();

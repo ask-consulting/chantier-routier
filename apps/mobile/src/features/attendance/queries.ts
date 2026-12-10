@@ -1,4 +1,4 @@
-import type { IAttendanceDay, IRecordAttendance } from '@chantia/shared';
+import type { IAttendanceDay, IAttendancePosition, IRecordAttendance } from '@chantia/shared';
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -93,5 +93,5 @@ export function useCorrectAttendance(accountId: string, worksiteId: string, date
 }
 
 export function useValidateDay(accountId: string, worksiteId: string, date: string) {
-  return useOnlineWrite(accountId, worksiteId, date, () => validateAttendanceDay(worksiteId, date));
+  return useOnlineWrite(accountId, worksiteId, date, (position?: IAttendancePosition | null) => validateAttendanceDay(worksiteId, date, position));
 }

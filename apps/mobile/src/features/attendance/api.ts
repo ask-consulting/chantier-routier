@@ -1,4 +1,4 @@
-import type { IAttendanceDay, IMyWorksite, IRecordAttendance } from '@chantia/shared';
+import { ApiError, type IAttendanceDay, type IAttendancePosition, type IMyWorksite, type IRecordAttendance } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 export const attendanceKeys = {
@@ -30,7 +30,29 @@ export async function recordAttendance(
   return (await apiClient.put<IAttendanceDay>(`${dayPath(worksiteId, date)}/workers/${encodeURIComponent(workerId)}`, body, { signal })).data;
 }
 
-/** The day validated: whoever was not tapped is recorded absent, then the day is locked. */
-export async function validateAttendanceDay(worksiteId: string, date: string): Promise<IAttendanceDay> {
-  return (await apiClient.post<IAttendanceDay>(`${dayPath(worksiteId, date)}/validate`)).data;
+/** A 400 that is the position's alone: each field refused is `position` or under it, or its code is the position's. */
+export function refusedOnPosition(error: unknown): boolean {
+  const fields = error instanceof ApiError && error.status === 400 ? (error.fields ?? []) : [];
+  return fields.length > 0 && fields.every(({ field, code }) => field === 'position' || field.startsWith('position.') || code.startsWith('position.'));
+}
+
+/**
+ * The day validated: whoever was not tapped is recorded absent, then the day
+ * is locked. `position` left out (the switch off), the request is as before.
+ * With one — or `null` — and refused for the position alone, it is sent once
+ * more without it: the position never stops a validation (docs/31 §3).
+ */
+export async function validateAttendanceDay(worksiteId: string, date: string, position?: IAttendancePosition | null): Promise<IAttendanceDay> {
+  const path = `${dayPath(worksiteId, date)}/validate`;
+  if (position === undefined) {
+    return (await apiClient.post<IAttendanceDay>(path)).data;
+  }
+  try {
+    return (await apiClient.post<IAttendanceDay>(path, { position })).data;
+  } catch (error) {
+    if (!refusedOnPosition(error)) {
+      throw error;
+    }
+    return (await apiClient.post<IAttendanceDay>(path)).data;
+  }
 }
