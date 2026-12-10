@@ -100,6 +100,32 @@ type ParamValue<R> = R extends { nullable: true } ? ValueOf<R> | null : ValueOf<
 /** Each kind's `params`, typed: a client words them, checked when it compiles. */
 export type ActivityParams = { [K in ActivityKind]: { [P in keyof (typeof ACTIVITY_PARAMS)[K]]: ParamValue<(typeof ACTIVITY_PARAMS)[K][P]> } };
 
+/** What `subjectLabel` names, kind by kind: null when the kind has no subject (and `subjectLabel` is then null). */
+export type ActivitySubject = 'worker' | 'material' | 'machine' | 'contractLine' | 'control';
+export const ACTIVITY_SUBJECT: Readonly<Record<ActivityKind, ActivitySubject | null>> = {
+  'timesheet.validated': null,
+  'timesheet.corrected': 'worker',
+  'task.done': null,
+  'task.reopened': null,
+  'quantity.recorded': 'contractLine',
+  'control.checked': 'control',
+  'expense.recorded': null,
+  'expense.cancelled': null,
+  'consumption.recorded': 'material',
+  'equipment.assigned': 'machine',
+  'equipment.released': 'machine',
+  'equipment.logged': 'machine',
+  'plan.edited': null,
+  'delivery.received': 'material',
+  'journal.noted': null,
+  'measurement.submitted': null,
+  'measurement.signed': null,
+  'measurement.refused': null,
+};
+
+/** The subjects an outside party may read the name of: the contract's lines and the checks — never a worker, a material or a machine. */
+export const ACTIVITY_OUTSIDE_SUBJECTS: readonly ActivitySubject[] = ['contractLine', 'control'];
+
 /**
  * What an outside party (owner's, engineer's, inspector's access) reads: the
  * progress, the plan and the statements — the same list whatever their rights.

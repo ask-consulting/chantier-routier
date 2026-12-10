@@ -1,7 +1,9 @@
 import {
   ACTIVITY_KINDS,
   ACTIVITY_OUTSIDE_KINDS,
+  ACTIVITY_OUTSIDE_SUBJECTS,
   ACTIVITY_PARAMS,
+  ACTIVITY_SUBJECT,
   type ActivityKind,
   type ActivityParamRule,
   type IActivityItem,
@@ -63,8 +65,15 @@ export function knownActivity(item: IActivityItemReceived): IActivityItem | null
  * An event as an outside party reads it, or null when they do not see its
  * kind. Built field by field: a field added later stays hidden until listed
  * here. Who acted is the company's (an employee's name, whoever recorded a
- * paper signature) — shown only when it is the reader themself. No link.
+ * paper signature) — shown only when it is the reader themself. The
+ * subject's name only for a contract line or a check (`ACTIVITY_OUTSIDE_SUBJECTS`).
+ * No link (provisional decision, docs/26 §4).
  */
+function outsideSubject(kind: ActivityKind): boolean {
+  const subject = ACTIVITY_SUBJECT[kind];
+  return subject !== null && ACTIVITY_OUTSIDE_SUBJECTS.includes(subject);
+}
+
 export function activityForOutside(item: IActivityItem, readerId: string): IActivityItem | null {
   if (!ACTIVITY_OUTSIDE_KINDS.includes(item.kind)) {
     return null;
@@ -75,7 +84,7 @@ export function activityForOutside(item: IActivityItem, readerId: string): IActi
     occurredAt: item.occurredAt,
     actor: item.actor !== null && item.actor.id === readerId ? item.actor : null,
     task: item.task,
-    subjectLabel: item.subjectLabel,
+    subjectLabel: outsideSubject(item.kind) ? item.subjectLabel : null,
     subjectId: null,
     params: item.params,
   } as IActivityItem;

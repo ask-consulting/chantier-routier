@@ -8,6 +8,7 @@ import {
   ACTIVITY_KINDS,
   ACTIVITY_OUTSIDE_KINDS,
   ACTIVITY_PARAMS,
+  ACTIVITY_SUBJECT,
   type ActivityKind,
   type ActivityParams,
   type IActivityItem,
@@ -140,6 +141,19 @@ describe('activityForOutside', () => {
   it('an employee who acted is never named — a paper signature’s recorder neither', () => {
     expect(activityForOutside(item('measurement.signed'), 'u-engineer')!.actor).toBeNull();
     expect(activityForOutside(item('task.done'), 'u-engineer')!.actor).toBeNull();
+  });
+
+  it('no kind they see names a worker, a material or a machine', () => {
+    expect(ACTIVITY_OUTSIDE_KINDS.map((kind) => ACTIVITY_SUBJECT[kind]).filter((subject) => subject !== null && !['contractLine', 'control'].includes(subject))).toEqual([]);
+  });
+
+  it.each([
+    ['task.done', null],
+    ['measurement.signed', null],
+    ['quantity.recorded', 'Bordures T2'],
+    ['control.checked', 'Bordures T2'],
+  ] as const)('%s: the subject’s name only for a contract line or a check', (kind, label) => {
+    expect(activityForOutside(item(kind), 'u-engineer')!.subjectLabel).toBe(label);
   });
 
   it('their own act is shown as theirs', () => {

@@ -81,7 +81,8 @@ Dans shared : `interfaces/activity.interface.ts` et `activity/activity-rules.ts`
 - **Un lecteur extérieur** passe par `activityForOutside`, champ par champ. Ne lui parviennent :
   - que les sortes de `ACTIVITY_OUTSIDE_KINDS` ;
   - **l'acteur seulement quand c'est lui-même**, ce qui exclut le nom d'un salarié et celui de qui a enregistré une signature sur papier ;
-  - aucun lien.
+  - le nom du sujet (`subjectLabel`) seulement pour une ligne du marché ou un contrôle (`ACTIVITY_SUBJECT`, `ACTIVITY_OUTSIDE_SUBJECTS`), jamais pour un ouvrier, une matière ou un engin ;
+  - **aucun lien** : `subjectId` vaut toujours null pour un extérieur. C'est une **décision provisoire**, plus prudente que la règle `ACTIVITY_OPEN` donnée plus haut. Elle sera rouverte quand un extérieur pourra ouvrir la source (un attachement, par exemple).
   Le nom de la ligne du planning reste : il voit déjà le planning.
 - **La pagination** : 20 éléments par défaut, 50 au plus (`ACTIVITY_PAGE`). Un curseur mal formé donne 400 `activity.errors.invalidCursor`. Pour rafraîchir, le client relit la première page. Il ne garde les suivantes que si cette page contient l'élément le plus récent déjà connu, sinon il repart d'elle seule.
 - **Le mobile** lit en ligne seulement, sans rien garder sur le téléphone, jusqu'à décision contraire.
