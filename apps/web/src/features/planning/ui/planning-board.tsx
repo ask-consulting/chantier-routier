@@ -141,6 +141,13 @@ export function PlanningBoard({
                     ) : (
                       <span className="me-1 w-4 shrink-0" />
                     )}
+                    {/* A quality check, as the chart of today marks it: a sign, and its word for a screen reader. */}
+                    {task.isControl && (
+                      <span className="me-1 shrink-0 text-signal" title={t('control')}>
+                        <span aria-hidden>◆</span>
+                        <span className="sr-only">{t('control')}</span>
+                      </span>
+                    )}
                     {!parent && onEdit ? (
                       <button type="button" dir="auto" className="min-w-0 truncate text-start hover:underline" title={task.label} aria-label={t('editDates', { label: task.label })} onClick={() => onEdit(task)}>
                         {task.label}
