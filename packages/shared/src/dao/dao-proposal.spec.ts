@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTRACT_IMPORT_LIMITS } from '../contract/contract-import';
 import { DAO_IMPORT_LIMITS } from '../interfaces/dao-import.interface';
 import type { IDaoProposal } from '../interfaces/dao-import.interface';
-import { daoProposalOf, daoProposalWithoutAmounts, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
+import { DAO_PROPOSAL_WARNINGS as W, daoProposalOf, daoProposalWarnings, daoProposalWithoutAmounts, duplicateItemNumbers, type IDaoProposalFile } from './dao-proposal';
 
 /** A tender of the same shape as a real one, made up: no real data. */
 const FILES: IDaoProposalFile[] = [
@@ -195,5 +195,54 @@ describe('a proposal shown without budget:read (docs/29)', () => {
       items: [{ ...full.items[0]!, totalPrice: 30_862 }],
     } as unknown as IDaoProposal;
     expect(numbers(daoProposalWithoutAmounts(grown)).filter((path) => /discount|total|guarantee/i.test(path))).toEqual([]);
+  });
+});
+
+describe('what screen 2 shows before validating (docs/29)', () => {
+  const item = (number: string, contractQuantity: number, unitPrice: number | null, source = at(2)) => ({ section: null, number, label: `Article ${number}`, unit: 'm3', contractQuantity, unitPrice, source });
+  // 10 × 1 500 000 + 4 × 250 000 = 16 000 000 millimes before tax; 19 % is 3 040 000.
+  const proposal = (): IDaoProposal => ({
+    lots: [],
+    facts: { vatPermille: { value: 190, source: at(1) }, durationDays: { value: 120, source: at(1) } },
+    amountExclTax: { value: 16_000_000, source: at(1) },
+    sections: [],
+    items: [item('1', 10, 1_500_000), item('2', 4, 250_000)],
+    printedTotals: { exclTax: { value: 16_000_000, source: at(3) }, vat: { value: 3_040_000, source: at(3) }, inclTax: { value: 19_040_000, source: at(3) } },
+  });
+
+  it('has nothing to say on a proposal that adds up and says where each value was read', () => {
+    expect(daoProposalWarnings(proposal(), { withPrices: true })).toEqual([]);
+  });
+
+  it('says each number twice with its lines, the lines at zero and those read without a source', () => {
+    const read = proposal();
+    read.items = [item('1', 10, 1_500_000), item('1 ', 0, 0), item('2', 4, 250_000, null as never), item('2', 0, 0)];
+    read.facts.durationDays = { value: 120, source: null };
+    expect(daoProposalWarnings(read, { withPrices: false })).toEqual([
+      { code: W.duplicateNumber, items: [0, 1] },
+      { code: W.duplicateNumber, items: [2, 3] },
+      { code: W.zeroQuantity, items: [1, 3] },
+      { code: W.noSource, field: 'facts.durationDays' },
+      { code: W.noSource, items: [2] },
+    ]);
+  });
+
+  it('under budget:read, says a total or the amount that does not add up, with both figures, and a line without a price', () => {
+    const read = proposal();
+    read.items = [item('1', 10, 1_500_000), item('2', 4, 250_001), item('3', 1, null)];
+    expect(daoProposalWarnings(read, { withPrices: true })).toEqual([{ code: W.missingPrice, items: [2] }]);
+    read.items = [item('1', 10, 1_500_000), item('2', 4, 250_001)];
+    expect(daoProposalWarnings(read, { withPrices: true })).toEqual([
+      { code: W.totalMismatch, field: 'exclTax', params: { printed: 16_000_000, computed: 16_000_004 } },
+      { code: W.totalMismatch, field: 'vat', params: { printed: 3_040_000, computed: 3_040_001 } },
+      { code: W.totalMismatch, field: 'inclTax', params: { printed: 19_040_000, computed: 19_040_005 } },
+      { code: W.amountMismatch, params: { printed: 16_000_000, computed: 16_000_004 } },
+    ]);
+  });
+
+  it('without budget:read, says nothing that touches an amount, even when the proposal holds one', () => {
+    const read = proposal();
+    read.items = [item('1', 10, 1_500_000), item('2', 4, 250_001), item('3', 1, null)];
+    expect(daoProposalWarnings(read, { withPrices: false })).toEqual([]);
   });
 });
