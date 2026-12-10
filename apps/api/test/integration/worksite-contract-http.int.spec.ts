@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, UserRole, WORKSITE_CONTRACT_FIELDS, type IWorksiteContract, DOCX_CONTENT_TYPE } from '@chantia/shared';
+import { Permission, UserRole, WORKSITE_CONTRACT_FIELDS, type IWorksiteContract, DOCX_CONTENT_TYPE, DOC_CONTENT_TYPE } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteContractHandler } from '../../src/app/contract/application/worksite-contract.handlers';
 import { WORKSITE_CONTRACT_PORT } from '../../src/app/contract/domain/worksite-contract.port';
@@ -174,12 +174,26 @@ describe('a worksite’s market sheet, its facts, through HTTP', () => {
       data: { organizationId: c.organizationId, worksiteId: c.first.id, storageKey: `k-${randomUUID()}`, kind: 'report', contentType: DOCX_CONTENT_TYPE, size: 1, originalName: 'cps.docx', uploadedById: c.admin },
     });
     await h.base.worksiteContractSource.create({ data: { worksiteId: c.first.id, organizationId: c.organizationId, field: 'lot', fileId: word.id, page: 12 } });
+    // A .doc counts parts too; a source on an Excel means nothing — not shown.
+    const old = await h.base.storedFile.create({
+      data: { organizationId: c.organizationId, worksiteId: c.first.id, storageKey: `k-${randomUUID()}`, kind: 'report', contentType: DOC_CONTENT_TYPE, size: 1, originalName: 'ccap.doc', uploadedById: c.admin },
+    });
+    const sheet = await h.base.storedFile.create({
+      data: { organizationId: c.organizationId, worksiteId: c.first.id, storageKey: `k-${randomUUID()}`, kind: 'report', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 1, originalName: 'bpu.xlsx', uploadedById: c.admin },
+    });
+    await h.base.worksiteContractSource.createMany({
+      data: [
+        { worksiteId: c.first.id, organizationId: c.organizationId, field: 'warrantyMonths', fileId: old.id, page: 3 },
+        { worksiteId: c.first.id, organizationId: c.organizationId, field: 'tenderNumber', fileId: sheet.id, page: 1 },
+      ],
+    });
     expect(((await read(c.reader, c.first.id)).json() as IWorksiteContract).sources).toEqual({
       label: { fileId: dao.id, page: 1, unit: 'page' },
       durationDays: { fileId: dao.id, page: 2, unit: 'page' },
       lot: { fileId: word.id, page: 12, unit: 'part' },
+      warrantyMonths: { fileId: old.id, page: 3, unit: 'part' },
     });
-    await h.base.storedFile.delete({ where: { id: word.id } });
+    await h.base.storedFile.deleteMany({ where: { id: { in: [word.id, old.id, sheet.id] } } });
     const elsewhere = await file(c.second.id);
     await expect(
       h.base.worksiteContractSource.create({ data: { worksiteId: c.first.id, organizationId: c.organizationId, field: 'lot', fileId: elsewhere.id, page: 1 } }),

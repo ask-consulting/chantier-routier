@@ -3,6 +3,7 @@ import { validateSync } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CalendarDay } from './calendar-day';
 import { PlainText } from './plain-text';
+import { fitPlainText, plainTextLength } from '@chantia/shared';
 
 class OneLine {
   @PlainText({ max: 20, required: true })
@@ -22,6 +23,15 @@ class Day {
 const passes = (type: new () => object, value: unknown) => validateSync(plainToInstance(type, value)).length === 0;
 
 describe('PlainText', () => {
+  it('counts its bound as shared’s plainTextLength does — what a screen cuts with fitPlainText always passes', () => {
+    const samples = ['RN7', 'طريق', `a${'\u{1F680}'.repeat(19)}`, `a${'\u2764\uFE0F'.repeat(19)}`, `${'a'.repeat(19)}\u{1F680}`, `${'b'.repeat(20)}\u{1F680}`];
+    for (const text of samples) {
+      const fits = passes(OneLine, { text });
+      expect(fits).toBe(plainTextLength(text) <= 20);
+      expect(passes(OneLine, { text: fitPlainText(`${text}${text}`, 20) })).toBe(true);
+    }
+  });
+
   it('takes a text in Arabic or Latin letters, and refuses one only of spaces when required', () => {
     expect(passes(OneLine, { text: 'Béton B25 — دفعة' })).toBe(true);
     expect(passes(OneLine, { text: '   ' })).toBe(false);

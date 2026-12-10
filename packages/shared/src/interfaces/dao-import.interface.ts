@@ -183,6 +183,25 @@ export function daoSourceUnit(kind: DaoImportFileKind): DaoSourceUnit {
   return kind === 'pdf' ? 'page' : kind === 'xlsx' ? 'none' : 'part';
 }
 
+/** A draft's file kind by the type it is kept under: the same types as the upload gives them. */
+const DAO_KIND_OF_TYPE: Readonly<Record<string, DaoImportFileKind>> = {
+  'application/pdf': 'pdf',
+  [DOCX_CONTENT_TYPE]: 'docx',
+  [DOC_CONTENT_TYPE]: 'doc',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+};
+
+/**
+ * What a source on a kept file counts, by that file's type, through
+ * `daoSourceUnit` — one rule. Null when a source there means nothing: an
+ * Excel (`none`), or a type no tender file has; such a source is not shown.
+ */
+export function daoSourceUnitOf(contentType: string): Exclude<DaoSourceUnit, 'none'> | null {
+  const kind = Object.prototype.hasOwnProperty.call(DAO_KIND_OF_TYPE, contentType) ? DAO_KIND_OF_TYPE[contentType]! : null;
+  const unit = kind === null ? 'none' : daoSourceUnit(kind);
+  return unit === 'none' ? null : unit;
+}
+
 /** A value read, and where — null when the reading did not say. */
 export interface IDaoProposedValue<T> {
   value: T;

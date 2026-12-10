@@ -304,47 +304,48 @@ export async function writeContractItems(
   lines: readonly IContractImportLine[],
   sections: readonly IContractImportSection[],
 ): Promise<{ created: number; sections: number }> {
-    // Not shared, as other writes take it: two imports at once would both
-    // create chapter « A » — the second waits, then finds it.
-    const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
-    if (!site) {
-      throw new ResourceNotFoundException('Worksite', worksiteId);
-    }
-    if (site.status === WorksiteStatus.COMPLETED) {
-      throw new ScheduleClosedException('file');
-    }
-    const sectionIds = await placeSections(tx, organizationId, worksiteId, sections);
-    const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
-    let position = last._max.position ?? 0;
-    // One by one, to say which line a number taken meanwhile is on: the
-    // partial unique index is the judge, and the transaction undoes the rest.
-    for (const line of lines) {
-      position += 1;
-      try {
-        await tx.contractItem.create({
-          data: {
-            organizationId,
-            worksiteId,
-            number: line.number,
-            label: line.label,
-            unit: line.unit,
-            unitPrice: BigInt(line.unitPrice ?? 0),
-            contractQuantity: line.contractQuantity,
-            position,
-            // Only the scalar, and only an id read on this worksite or created on it just now.
-            sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
-          },
-        });
-      } catch (error) {
-        if (isNumberClash(error)) {
-          throw new ContractImportRejectedException([
-            { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
-          ]);
-        }
-        throw error;
+  // Not shared, as other writes take it: two imports at once would both
+  // create chapter « A » — the second waits, then finds it.
+  const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
+  if (!site) {
+    throw new ResourceNotFoundException('Worksite', worksiteId);
+  }
+  if (site.status === WorksiteStatus.COMPLETED) {
+    throw new ScheduleClosedException('file');
+  }
+  const sectionIds = await placeSections(tx, organizationId, worksiteId, sections);
+  // The worksite's company was checked by the lock above: its rows are read by its id, as the routes always did.
+  const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
+  let position = last._max.position ?? 0;
+  // One by one, to say which line a number taken meanwhile is on: the
+  // partial unique index is the judge, and the transaction undoes the rest.
+  for (const line of lines) {
+    position += 1;
+    try {
+      await tx.contractItem.create({
+        data: {
+          organizationId,
+          worksiteId,
+          number: line.number,
+          label: line.label,
+          unit: line.unit,
+          unitPrice: BigInt(line.unitPrice ?? 0),
+          contractQuantity: line.contractQuantity,
+          position,
+          // Only the scalar, and only an id read on this worksite or created on it just now.
+          sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
+        },
+      });
+    } catch (error) {
+      if (isNumberClash(error)) {
+        throw new ContractImportRejectedException([
+          { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
+        ]);
       }
+      throw error;
     }
-    return { created: lines.length, sections: sectionIds.created };
+  }
+  return { created: lines.length, sections: sectionIds.created };
 }
 
 /** The chapters of an import, by key: the worksite's own reused, the others created after them. */

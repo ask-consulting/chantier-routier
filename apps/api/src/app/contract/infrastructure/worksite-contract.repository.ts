@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { contractualEndDateOf, IWorksiteContract, IWorksiteContractAmounts, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField, worksiteContractAmountsOf } from '@chantia/shared';
+import { contractualEndDateOf, daoSourceUnitOf, IWorksiteContract, IWorksiteContractAmounts, IWorksiteContractSource, WORKSITE_CONTRACT_FIELDS, WorksiteContractFactField, worksiteContractAmountsOf } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { TenantTransaction } from './contract.repository';
 import { WorksiteContractAmountWrite, WorksiteContractFacts, WorksiteContractPort, WorksiteContractWrite } from '../domain/worksite-contract.port';
@@ -34,9 +34,10 @@ type FactsRow = {
   sources: { field: string; fileId: string; page: number; file: { contentType: string } }[];
 } & Omit<IWorksiteContract, 'worksiteId' | 'orderToStartDate' | 'durationDays' | 'contractualEndDate' | 'sources' | 'updatedAt'>;
 
-/** A source as the sheet answers it: what its page counts, by its file's type — a PDF's pages, else a document's parts. */
-function sourceOf(source: { fileId: string; page: number; file: { contentType: string } }): IWorksiteContractSource {
-  return { fileId: source.fileId, page: source.page, unit: source.file.contentType === 'application/pdf' ? 'page' : 'part' };
+/** A source as the sheet answers it, its unit by its file's type (`daoSourceUnitOf`): null — not shown — where a page means nothing. */
+function sourceOf(source: { fileId: string; page: number; file: { contentType: string } }): IWorksiteContractSource | null {
+  const unit = daoSourceUnitOf(source.file.contentType);
+  return unit === null ? null : { fileId: source.fileId, page: source.page, unit };
 }
 
 const day = (date: Date | null): string | null => (date === null ? null : date.toISOString().slice(0, 10));
@@ -64,7 +65,10 @@ function toFacts(row: FactsRow): IWorksiteContract {
   const sources: Partial<Record<WorksiteContractFactField, IWorksiteContractSource>> = {};
   for (const source of row.sources) {
     if ((FACT_FIELDS as readonly string[]).includes(source.field)) {
-      sources[source.field as WorksiteContractFactField] = sourceOf(source);
+      const shown = sourceOf(source);
+      if (shown) {
+        sources[source.field as WorksiteContractFactField] = shown;
+      }
     }
   }
   return {
