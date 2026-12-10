@@ -15,7 +15,7 @@ export const DAO_PROPOSAL_EDIT_READY: boolean = ALL_READY || false;
 
 /**
  * Whether a read draft offers its exports — the schedule as CSV, the sheet
- * as `resume.json` (docs/29): off until the back serves
- * `GET /dao-imports/:id/exports/*`. Never an original file, open or not.
+ * as `resume.json` (docs/29): open since the back serves
+ * `GET /dao-imports/:id/exports/*` (#581). Never an original file.
  */
-export const DAO_EXPORTS_READY: boolean = ALL_READY || false;
+export const DAO_EXPORTS_READY = true as boolean;

@@ -6,7 +6,11 @@ import { Alert, Button } from '@/shared/ui';
 import { fetchDaoExport } from '../api/dao-imports.api';
 import { DAO_EXPORTS, exportFailure, exportFileName, type DaoExport, type ExportFailure } from '../model/exports';
 
-/** The browser saves a blob under a name: through a link made, clicked and let go at once. */
+/**
+ * The browser saves a blob under a name: through a link made and clicked. The
+ * address is let go one tick later — some browsers start the download only
+ * after the click returns, and would find it gone.
+ */
 function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   try {
@@ -16,7 +20,7 @@ function save(blob: Blob, name: string) {
     link.rel = 'noopener';
     link.click();
   } finally {
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 }
 

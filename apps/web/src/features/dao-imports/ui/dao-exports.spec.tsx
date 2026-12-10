@@ -10,15 +10,19 @@ const ID = '3f2a9c71-1111-4111-8111-111111111111';
 let api: MockAdapter;
 let saved: { href: string; download: string }[];
 let revoked: string[];
+/** What was let go once the click's own turn ended — before any timer. */
+let revokedAfterClick: string[] | null;
 
 beforeEach(() => {
   api = new MockAdapter(apiClient);
   saved = [];
   revoked = [];
+  revokedAfterClick = null;
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:made');
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void revoked.push(url));
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     saved.push({ href: this.href, download: this.download });
+    queueMicrotask(() => void (revokedAfterClick = [...revoked]));
   });
 });
 afterEach(() => {
@@ -36,12 +40,13 @@ describe('the exports of a read draft (docs/29)', () => {
   it.each([
     ['Bordereau (CSV)', 'bordereau.csv', 'bordereau-3f2a9c71.csv'],
     ['Fiche (JSON)', 'resume.json', 'resume-3f2a9c71.json'],
-  ])('« %s »: asked with the session, saved as a blob under its own name — the link let go at once', async (label, which, name) => {
+  ])('« %s »: asked with the session, saved as a blob under its own name — the address let go one tick after the click', async (label, which, name) => {
     api.onGet(`/dao-imports/${ID}/exports/${which}`).reply(200, new Blob(['x']), { 'content-disposition': 'attachment; filename="Offre RN7.pdf"' });
     renderWithProviders(<DaoExports draftId={ID} />);
     fireEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() => expect(saved).toEqual([{ href: 'blob:made', download: name }]));
-    expect(revoked).toEqual(['blob:made']);
+    expect(revokedAfterClick).toEqual([]);
+    await waitFor(() => expect(revoked).toEqual(['blob:made']));
     expect(api.history.get[0]!.responseType).toBe('blob');
   });
 
