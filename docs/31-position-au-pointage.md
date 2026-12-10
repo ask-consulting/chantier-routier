@@ -37,7 +37,7 @@ Le bureau veut savoir que **le pointage a été fait sur le chantier**, et non d
 
 ## 4. Côté API (au back de le préciser)
 
-- `POST worksites/:id/attendance/:date/validate` accepte un `position` facultatif, de la forme `{ lat, lng, accuracyM, at } | null`. Un corps ancien, sans ce champ, reste valable.
+- `POST worksites/:id/attendance/:date/validate` (`timesheet:manage`) accepte un `position` facultatif, de la forme `{ lat, lng, accuracyM, at } | null`. Un corps ancien, sans ce champ, reste valable.
 - **Le périmètre du chantier** : la fiche chantier a déjà `latitude` et `longitude`. Il faut y ajouter `radiusM`, 300 par défaut, réglable sur le web sous `worksite:manage`.
 - **L'indicateur**, calculé à l'arrivée et gardé avec l'appel :
 
@@ -49,7 +49,7 @@ Le bureau veut savoir que **le pointage a été fait sur le chantier**, et non d
 
 - **La position brute** est gardée **30 jours**, puis effacée par la purge quotidienne (#149). **Seul l'indicateur reste.**
 - **Qui voit quoi** :
-  - le bureau voit l'indicateur sous `attendance:read`. La position brute, pendant ses 30 jours, n'est visible que sous un droit à part, à décider avec la sécurité (par exemple `attendance:audit`) ;
+  - le bureau voit l'indicateur avec le pointage, sous `timesheet:read`. La position brute, pendant ses 30 jours, n'est visible que sous un droit à part, à décider avec la sécurité (par exemple `timesheet:audit`) ;
   - l'ouvrier ne voit rien ;
   - les autres chefs ne voient rien.
 - **Aucune position dans les journaux** de l'API, ni dans les erreurs.
