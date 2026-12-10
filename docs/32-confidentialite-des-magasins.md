@@ -14,7 +14,8 @@ Dans l'app, l'écran « Confidentialité » de « Mon compte » dit la même cho
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | `expo-location` | La position, une seule fois, à la validation du pointage (docs/31), au premier plan seulement |
 | `CAMERA` | `expo-image-picker` | L'appareil photo, au premier plan, seulement quand on prend une photo |
 | `WRITE_EXTERNAL_STORAGE`, jusqu'à Android 12 (`maxSdkVersion` 32) | `expo-image-picker`, `expo-file-system` | Exigée par `expo-image-picker` pour l'appareil photo sous Android 10 (#562) |
-| `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | `@react-native-community/netinfo`, `expo-image`, `expo-updates` | Savoir si le réseau est là (la file hors ligne), sans donnée |
+| `ACCESS_NETWORK_STATE` | `@react-native-community/netinfo`, `expo-image`, `expo-updates` | Savoir si le réseau est là (la file hors ligne), sans donnée |
+| `ACCESS_WIFI_STATE` | `@react-native-community/netinfo` | Le type de connexion, sans donnée |
 | `VIBRATE` | Le gabarit de l'app | Sans donnée |
 
 **Retirées du manifeste** (`tools:node="remove"`) : `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `READ_EXTERNAL_STORAGE`, `SYSTEM_ALERT_WINDOW` et `RECORD_AUDIO`. `allowBackup` vaut `false`.
@@ -39,7 +40,7 @@ Ni l'arrière-plan, ni le mouvement, ni la précision complète, ni le micro ne 
 |---|---|---|---|---|---|
 | Position | Position approximative, position précise | Oui | Non (un refus ne bloque rien) | Fonctionnement de l'app | Lue une fois au pointage. La position brute n'est jamais gardée, seulement l'indicateur et la distance arrondie (docs/31 §4.3). **Ne pas la déclarer « traitée de façon éphémère »** : un résultat calculé à partir d'elle est gardé |
 | Informations personnelles | Nom, adresse e-mail | Oui | Oui | Fonctionnement de l'app, gestion du compte | Le compte est créé par l'entreprise, sur invitation |
-| Photos et vidéos | Photos | Oui | Non | Fonctionnement de l'app | Seulement celles que la personne ajoute, réduites avant l'envoi. Le serveur retire leurs métadonnées (EXIF, dont l'endroit de la prise de vue) avant de les garder, et n'en garde que l'orientation (`files/domain/image-metadata.ts`) |
+| Photos et vidéos | Photos | Oui | Non | Fonctionnement de l'app | Seulement celles que la personne ajoute, réduites avant l'envoi. Le serveur retire leurs métadonnées (EXIF, dont l'endroit de la prise de vue) avant de les garder, et n'en garde que l'orientation et le profil de couleur (`files/domain/image-metadata.ts`) |
 | Informations financières | Autres informations financières | Oui | Non | Fonctionnement de l'app | Les dépenses et les remboursements saisis ou lus |
 | Activité dans l'app | Autre contenu généré par l'utilisateur | Oui | Non | Fonctionnement de l'app | Pointage, journal, quantités, contrôles |
 | Infos et performances de l'app | Journaux de plantage, diagnostics | **Non** | — | — | Aucun SDK de suivi dans l'app |
@@ -67,6 +68,7 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 3. **Publier une politique de confidentialité en ligne** et **une page de demande de suppression** : les deux magasins demandent une URL.
 4. **La déclaration à l'INPDP**, pour la position (docs/31).
 5. **Remplir les deux fiches** à partir des §2 et §3, avant la sortie du build.
-6. **Au premier build, contrôler le binaire lui-même** :
+6. **Les photos gardées avant le nettoyage des métadonnées** : avant la sortie, confirmer que le script `normalize-stored-images` a été passé sur la base hébergée. **C'est une décision du PO, à ne pas lancer sans lui.**
+7. **Au premier build, contrôler le binaire lui-même** :
    - sur l'APK, la liste des permissions (`aapt dump permissions`), qui doit être celle du §1 ;
    - sur l'`.ipa`, l'`Info.plist` : les trois textes du §1, pas de `NSFaceIDUsageDescription`, et `NSAppTransportSecurity` sans `NSAllowsArbitraryLoads` à vrai (l'introspection l'affiche à vrai, mais cela ne vient que de son gabarit de développement).

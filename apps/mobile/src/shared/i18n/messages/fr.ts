@@ -1123,7 +1123,7 @@ export const fr = {
       title: 'Où ça va',
       servers: 'Sur les serveurs de Chantia : l’API chez Render, la base de données et les fichiers chez Supabase, dans un espace privé, séparé par entreprise.',
       mail: 'Les e-mails d’invitation et de mot de passe partent par Brevo.',
-      errors: 'Les erreurs du serveur sont suivies par Sentry, sans contenu de requête ni compte : les e-mails, numéros et identifiants sont masqués, et seul le type de navigateur ou de téléphone est envoyé.',
+      errors: 'Les erreurs du serveur sont suivies par Sentry, sans contenu de requête ni compte : les e-mails, numéros et identifiants sont masqués, et de votre appareil, seul le type de navigateur ou de téléphone est envoyé.',
       company: 'Ce que vous saisissez, votre entreprise le voit, selon les droits qu’elle donne. Rien n’est vendu ni donné à d’autres.',
     },
     phone: {
