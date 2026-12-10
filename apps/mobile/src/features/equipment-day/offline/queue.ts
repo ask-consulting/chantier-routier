@@ -92,6 +92,12 @@ export const bodyOf = (entry: QueuedLog): ICreateEquipmentLog => ({
  * Another log of the same machine and day, entered while the first still
  * waits: the first leaves the queue unsent — a new key for the new body,
  * never the old key reused for it (docs/30 §6).
+ *
+ * The worksite is not compared, on purpose: the contract holds one log per
+ * machine and per day, whatever the worksite (`@@unique([equipmentId, date])`,
+ * docs/30 §5). And the API never updates: the first log in stands, a second
+ * gets `alreadyLogged`. An entry superseded while it was being sent may still
+ * arrive — the new one is then refused and says so, to be corrected online.
  */
 export const supersedes = (entry: Pick<QueuedLog, 'equipmentId' | 'date'>) => (other: QueuedLog) =>
   other.refused === undefined && other.equipmentId === entry.equipmentId && other.date === entry.date;
