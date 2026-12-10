@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ExternalRole, MeasurementStatus, Permission, SignatureMode, UserKind, type IMeasurementStatement, type IMyWorksite } from '@chantia/shared';
+import { ExternalRole, MEASUREMENT_REASON_MAX, MeasurementStatus, Permission, SignatureMode, UserKind, type IMeasurementStatement, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -8,7 +8,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { isEngineer, reasonProblem, REASON_MAX } from './api';
+import { isEngineer, reasonProblem } from './api';
 import { StatementScreen } from './ui/statement-screen';
 import { StatementsScreen } from './ui/statements-screen';
 import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
@@ -227,7 +227,7 @@ describe('the statements, for the client’s engineer', () => {
     expect(reasonProblem('\u200F\u200F')).toBe('empty');
     expect(reasonProblem('Quantités \u202Eà revoir')).toBe('hidden');
     expect(reasonProblem('Ligne\u2028deux')).toBe('hidden');
-    expect(reasonProblem('x'.repeat(REASON_MAX + 1))).toBe('tooLong');
+    expect(reasonProblem('x'.repeat(MEASUREMENT_REASON_MAX + 1))).toBe('tooLong');
     expect(reasonProblem('Tranche 2 :\nmétré à revoir')).toBeNull();
     api.onGet(ONE_URL).reply(200, statement());
     await open(<StatementScreen id="st-1" />);

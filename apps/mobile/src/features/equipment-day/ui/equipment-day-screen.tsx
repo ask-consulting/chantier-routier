@@ -212,7 +212,7 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
       {problems.length > 0 && (
         <View accessibilityRole="alert">
           {problems.map((problem) => (
-            <AppText key={problem.field} style={{ color: colors.danger }}>
+            <AppText key={`${problem.field}-${problem.code}`} style={{ color: colors.danger }}>
               {problemSaid(problem, t, locale)}
             </AppText>
           ))}
