@@ -1,18 +1,46 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LANGS, REDIRECT_SCRIPT, STORAGE_KEY, langInfo, langOf } from './languages';
+import { LANGS, REDIRECT_SCRIPT, ROUTES, STORAGE_KEY, langInfo, pathOf, routeOf } from './languages';
 
-describe('langOf', () => {
+describe('routeOf', () => {
   it('reads the language of a path: none is the page in Arabic letters', () => {
-    expect(langOf(undefined)).toBe('ar');
-    expect(langOf([])).toBe('ar');
-    expect(langOf(['la'])).toBe('la');
-    expect(langOf(['fr'])).toBe('fr');
+    expect(routeOf(undefined)).toEqual({ lang: 'ar', page: 'home' });
+    expect(routeOf([])).toEqual({ lang: 'ar', page: 'home' });
+    expect(routeOf(['la'])).toEqual({ lang: 'la', page: 'home' });
+    expect(routeOf(['fr'])).toEqual({ lang: 'fr', page: 'home' });
+  });
+
+  it('reads the two pages the stores ask for, in each language, at one address each', () => {
+    expect(routeOf(['confidentialite'])).toEqual({ lang: 'ar', page: 'privacy' });
+    expect(routeOf(['suppression-compte'])).toEqual({ lang: 'ar', page: 'deletion' });
+    expect(routeOf(['fr', 'confidentialite'])).toEqual({ lang: 'fr', page: 'privacy' });
+    expect(routeOf(['la', 'suppression-compte'])).toEqual({ lang: 'la', page: 'deletion' });
   });
 
   it('knows no other page', () => {
-    expect(langOf(['ar'])).toBeNull();
-    expect(langOf(['en'])).toBeNull();
-    expect(langOf(['fr', 'x'])).toBeNull();
+    expect(routeOf(['ar'])).toBeNull();
+    expect(routeOf(['en'])).toBeNull();
+    expect(routeOf(['fr', 'x'])).toBeNull();
+    expect(routeOf(['fr', 'confidentialite', 'x'])).toBeNull();
+    expect(routeOf(['confidentialite', 'fr'])).toBeNull();
+  });
+});
+
+describe('pathOf and ROUTES', () => {
+  it('gives each page its path in each language — the addresses given to the stores', () => {
+    expect(pathOf('ar', 'home')).toBe('/');
+    expect(pathOf('fr', 'home')).toBe('/fr');
+    expect(pathOf('ar', 'privacy')).toBe('/confidentialite');
+    expect(pathOf('ar', 'deletion')).toBe('/suppression-compte');
+    expect(pathOf('la', 'privacy')).toBe('/la/confidentialite');
+    expect(pathOf('fr', 'deletion')).toBe('/fr/suppression-compte');
+  });
+
+  it('builds every page in every language, and each path reads back to itself', () => {
+    expect(ROUTES).toHaveLength(9);
+    for (const segments of ROUTES) {
+      const route = routeOf(segments)!;
+      expect(pathOf(route.lang, route.page)).toBe('/' + segments.join('/'));
+    }
   });
 });
 
