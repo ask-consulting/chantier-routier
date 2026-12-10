@@ -7,9 +7,9 @@ import { DomainErrorKind, DomainException } from '../domain.exception';
 export class StaleEditException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
 
-  constructor(resource: string) {
+  constructor(resource: string, field = 'expectedUpdatedAt') {
     const message = `This ${resource} was changed meanwhile: reload it before changing it`;
-    super(message, [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message }]);
+    super(message, [{ field, code: 'form.errors.stale', message }]);
   }
 }
 

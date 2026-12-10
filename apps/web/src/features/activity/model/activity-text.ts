@@ -12,6 +12,13 @@ export const dayLabel = (day: string, locale: Locale) =>
 export const momentLabel = (instant: string, locale: Locale) =>
   new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
 
+/**
+ * A name inside a line, isolated (first strong isolate … pop): an Arabic plan
+ * line in a French sentence, or a Latin one in a tounsi sentence, keeps its
+ * place and leaves the sentence's direction alone.
+ */
+export const isolate = (text: string) => `\u2068${text}\u2069`;
+
 const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
 
 /**
@@ -21,8 +28,8 @@ const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(i
  * raw code shown, never an amount (there is none to show).
  */
 export function activityValues(item: IActivityItem, locale: Locale, unnamed: string): Record<string, string | number> {
-  const task = item.task?.label ?? unnamed;
-  const subject = item.subjectLabel ?? unnamed;
+  const task = isolate(item.task?.label ?? unnamed);
+  const subject = isolate(item.subjectLabel ?? unnamed);
   const day = (value: string) => dayLabel(value, locale);
   const qty = (value: number) => quantityLabel(value, locale);
   switch (item.kind) {
@@ -59,7 +66,7 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       return { task, action: item.params.action, hasDates: dates ? 'yes' : 'no', start: dates ? day(start) : '', end: dates ? day(end) : '' };
     }
     case 'delivery.received':
-      return { subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasOrder: item.params.order === null ? 'no' : 'yes', order: item.params.order ?? '' };
+      return { subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasOrder: item.params.order === null ? 'no' : 'yes', order: item.params.order === null ? '' : isolate(item.params.order) };
     case 'journal.noted':
       return { date: day(item.params.date) };
     case 'measurement.submitted':

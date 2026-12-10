@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { IActivityItemReceived, IActivityPage } from '@chantia/shared';
-import { withFreshFirstPage } from './pages';
+import type { IActivityItemReceived, IActivityPage } from '../interfaces/activity.interface';
+import { withFreshFirstPage } from './activity-pages';
 
 const ev = (id: string) => ({ id }) as IActivityItemReceived;
 const page = (ids: string[], nextCursor: string | null = null): IActivityPage => ({ items: ids.map(ev), nextCursor, trackedSince: '2026-12-01' });

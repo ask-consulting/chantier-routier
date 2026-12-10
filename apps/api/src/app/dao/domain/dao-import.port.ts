@@ -27,6 +27,8 @@ export interface DaoImportRecord {
   itemCount: number | null;
   worksiteId: string | null;
   validatedAt: Date | null;
+  /** Raised by each change of the proposal. */
+  version: number;
   createdAt: Date;
   files: DaoImportFileRecord[];
 }
@@ -69,7 +71,16 @@ export interface DaoImportPort {
    * not `failed`; `spent` once read again `DAO_IMPORT_LIMITS.readAgains` times.
    */
   readAgain(id: string, createdById: string | null): Promise<DaoImportRecord | 'notFailed' | 'spent' | null>;
+  /**
+   * The proposal corrected (screen 2), in one statement and only on a `ready`
+   * draft not validated, still at `version`: its version raised. Null out of
+   * reach; else why it was kept not.
+   */
+  putProposal(id: string, createdById: string | null, version: number, proposal: IDaoProposal): Promise<DaoImportRecord | DaoProposalRefusal | null>;
 }
+
+/** Why a corrected proposal was kept not: the draft is not ready, made its worksite already, or changed meanwhile. */
+export type DaoProposalRefusal = 'notReady' | 'alreadyValidated' | 'stale';
 
 export type DaoReadingOutcome = { proposal: IDaoProposal } | { failure: DaoImportFailure };
 

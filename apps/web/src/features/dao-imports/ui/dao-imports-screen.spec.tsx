@@ -369,6 +369,21 @@ describe('« Lire un DAO » — one draft', () => {
     expect(screen.queryByText(/pas en échec/)).toBeNull();
   });
 
+  it('offers the exports of a read draft — and none while it is read, nor once it failed', async () => {
+    api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'ready', proposal: { lots: [], facts: {}, sections: [], items: [], printedTotals: undefined } }));
+    renderWithProviders(<DaoImportsScreen />);
+    expect(await screen.findByRole('button', { name: 'Bordereau (CSV)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fiche (JSON)' })).toBeTruthy();
+    for (const over of [{ status: 'reading' as const }, { status: 'failed' as const, failure: DAO_IMPORT_FAILURES.providerError }]) {
+      cleanup();
+      api.reset();
+      api.onGet(`/dao-imports/${ID}`).reply(200, draft(over));
+      renderWithProviders(<DaoImportsScreen />);
+      await screen.findByText('DAO RN7.pdf');
+      expect(screen.queryByRole('button', { name: 'Bordereau (CSV)' })).toBeNull();
+    }
+  });
+
   it('offers no « Relire » to whoever may not make a worksite, and says a draft out of reach', async () => {
     state.held = new Set();
     api.onGet(`/dao-imports/${ID}`).replyOnce(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.providerError })).onGet(`/dao-imports/${ID}`).reply(404);

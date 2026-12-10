@@ -71,7 +71,7 @@ export class GetDaoImportQuery {
 }
 
 /** Every draft with `contract:manage` on every worksite; else the caller's own only (provisional, docs/29). */
-const authorFilter = (caller: DaoCaller): string | null =>
+export const authorFilter = (caller: DaoCaller): string | null =>
   grantAllowsCompanyWide(caller.grant, Permission.CONTRACT_MANAGE) ? null : caller.id;
 
 /** A file's name as shown: its last segment, cleaned, bounded — « fichier » when nothing is left. */
@@ -120,11 +120,12 @@ function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary
   };
 }
 
-function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
+export function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
   const { itemCount: _count, ...summary } = toSummary(record);
   const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
   return {
     ...summary,
+    version: record.version,
     proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? daoProposalWithoutAmounts(proposal) : proposal,
   };
 }
@@ -230,7 +231,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
 }
 
 /** Who may send a tender file may have one read again: a reading will cost, once there is AI. */
-const maySend = (grant: IAccessGrant): boolean =>
+export const maySend = (grant: IAccessGrant): boolean =>
   grantAllowsCompanyWide(grant, Permission.CONTRACT_MANAGE) && grantAllowsCompanyWide(grant, Permission.WORKSITE_MANAGE);
 
 @CommandHandler(ReadDaoImportAgainCommand)

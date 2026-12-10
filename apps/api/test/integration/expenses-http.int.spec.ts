@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -32,6 +32,7 @@ import { PrismaAccountDirectory } from '../../src/identity/infrastructure/reposi
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-expenses-http-spec-41d9';
@@ -92,7 +93,7 @@ describe('the expenses, through HTTP', () => {
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     // As main.ts: the DTOs refuse what they do not take.
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

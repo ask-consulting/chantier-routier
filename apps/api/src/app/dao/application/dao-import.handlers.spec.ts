@@ -60,6 +60,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
   };
   const drafts: DaoImportPort = {
     authorName: async () => 'Amel Test',
+    putProposal: async () => null,
     draftBytes: async () => 0,
     begin: async (draft) => void sending.set(draft.id, { ...draft, files: [] }),
     addFile: async (id, file) => void sending.get(id)!.files.push(file),
@@ -76,6 +77,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       const record: DaoImportRecord = {
         ...draft,
         status: 'reading',
+        version: 1,
         failure: null,
         attempts: 0,
         lot: null,

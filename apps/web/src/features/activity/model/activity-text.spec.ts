@@ -5,6 +5,9 @@ import ar from '../../../../messages/ar.json';
 import fr from '../../../../messages/fr.json';
 import { activityValues, messageKey, momentLabel } from './activity-text';
 
+/** The line as read, the isolating marks around names left out: what is said, not how it is laid out. */
+const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+
 /** One event of each kind, its params as the contract lists them. */
 const SAMPLE: { [K in ActivityKind]: ActivityParams[K] } = {
   'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
@@ -50,7 +53,7 @@ describe('each kind, worded in both languages', () => {
 
   it('says the day, the quantity with its unit, the PK, the code’s label — never a raw code', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
-    const say = (kind: ActivityKind) => t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), 'fr', '—') as never);
+    const say = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), 'fr', '—') as never));
     expect(say('timesheet.validated')).toBe('Pointage du 7 déc. 2026 validé : 12 présents, 2 absents');
     expect(say('quantity.recorded')).toBe('120,5 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200 à 1+320)');
     expect(say('control.checked')).toBe('Contrôle de « Bordures T2 » : Accepté, 3 photos');
@@ -62,13 +65,13 @@ describe('each kind, worded in both languages', () => {
   it('leaves out what is not there: no PK, no end day, no order', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const without = { ...item('delivery.received'), params: { quantity: 30, unit: 't', order: null } } as IActivityItem;
-    expect(t('kinds.delivery_received' as never, activityValues(without, 'fr', '—') as never)).toBe('Livraison reçue : 30 t de Grave 0/20');
+    expect(plain(t('kinds.delivery_received' as never, activityValues(without, 'fr', '—') as never))).toBe('Livraison reçue : 30 t de Grave 0/20');
     const startOnly = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: 1200, pkEndM: null } } as IActivityItem;
-    expect(t('kinds.quantity_recorded' as never, activityValues(startOnly, 'fr', '—') as never)).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200)');
+    expect(plain(t('kinds.quantity_recorded' as never, activityValues(startOnly, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200)');
     const noPk = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: null, pkEndM: null } } as IActivityItem;
-    expect(t('kinds.quantity_recorded' as never, activityValues(noPk, 'fr', '—') as never)).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 »');
+    expect(plain(t('kinds.quantity_recorded' as never, activityValues(noPk, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 »');
     const open = { ...item('equipment.assigned'), params: { from: '2026-12-08', to: null } } as IActivityItem;
-    expect(t('kinds.equipment_assigned' as never, activityValues(open, 'fr', '—') as never)).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
+    expect(plain(t('kinds.equipment_assigned' as never, activityValues(open, 'fr', '—') as never))).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
   });
 });
 
@@ -78,5 +81,16 @@ describe('when it happened', () => {
     const said = momentLabel('2026-12-09T20:08:00.000Z', locale);
     expect(said).toContain('21:08');
     expect(said).not.toMatch(/PM|AM|م|ص/);
+  });
+});
+
+describe('a name inside a line', () => {
+  it('is isolated: an Arabic plan line in French, a Latin one in tounsi, keep their place and leave the sentence’s direction alone', () => {
+    const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
+    const arabic = { ...item('task.done'), task: { id: 't1', label: 'طريق' } } as IActivityItem;
+    expect(t('kinds.task_done' as never, activityValues(arabic, 'fr', '—') as never)).toBe('« \u2068طريق\u2069 » marquée faite');
+    const delivery = activityValues(item('delivery.received'), 'ar', '—');
+    expect(delivery.subject).toBe('\u2068Grave 0/20\u2069');
+    expect(delivery.order).toBe('\u2068BC-0042\u2069');
   });
 });

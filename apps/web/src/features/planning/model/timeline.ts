@@ -2,12 +2,12 @@ import { planDays, type IWorksiteTask } from '@chantia/shared';
 import { ALL_READY } from '@/shared/config/readiness';
 
 /**
- * The planning's new screen (the PO's complaints, before the look is chosen):
- * the tree folds line by line and hides whole, its width is set by hand, the
- * chart zooms by day, week or month. Until it is checked on dev, the chart of
- * today stays.
+ * The planning's new screen (the PO's complaints): the tree folds line by line
+ * and hides whole, its width is set by hand, the chart zooms by day, week or
+ * month. Open once the tester and the PO agree on its PR's preview; the chart
+ * of before stays in the code until then, behind this flag.
  */
-export const PLANNING_V2_READY: boolean = ALL_READY || false;
+export const PLANNING_V2_READY: boolean = ALL_READY || true;
 
 export type Zoom = 'day' | 'week' | 'month';
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month'];

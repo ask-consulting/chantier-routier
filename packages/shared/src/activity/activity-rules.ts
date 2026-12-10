@@ -14,6 +14,8 @@ import {
 import { LINE_SEPARATORS, TEXT_DIRECTION_MARKS } from '../text/clean-text';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** An instant as the API writes it: ISO 8601, to the second at least, with its offset. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
 const UNIT_MAX = 12;
 const REFERENCE_MAX = 32;
 /** What `PlainText` refuses: a control character, a mark that turns text around, a line separator. */
@@ -69,33 +71,39 @@ export function activityParamsProblems(kind: ActivityKind, params: unknown): str
   ];
 }
 
-const ITEM_KEYS = ['id', 'kind', 'occurredAt', 'actor', 'task', 'subjectLabel', 'subjectId', 'params'];
-/** No key beyond these; a field missing fails its own type check below. */
-const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
-const isNamed = (value: unknown): boolean => value === null || (isPlainObject(value) && onlyKeys(value, ['id', 'label']) && typeof value.id === 'string' && typeof value.label === 'string');
-const stringOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
+const isNamed = (value: unknown): value is { id: string; label: string } | null =>
+  value === null || (isPlainObject(value) && typeof value.id === 'string' && typeof value.label === 'string');
+const stringOrNull = (value: unknown): value is string | null => value === null || typeof value === 'string';
 
 /**
- * An event as received, when this client knows its kind and it is exactly as
- * the contract says — every field of its type, no key more, its `params` as
- * listed; else null: skipped, never shown half.
+ * An event as received, rebuilt from the fields this client knows — or null
+ * when its kind is unknown, a known field is of the wrong type, or its
+ * `params` are not as listed: skipped, never shown half. A field the client
+ * does not know, on the event, its actor or its plan line, is left out:
+ * never copied, never shown — an API that adds one breaks no installed app.
+ * A key added to `params` is a new kind, so `params` stay strict.
  */
 export function knownActivity(item: IActivityItemReceived): IActivityItem | null {
   const raw: unknown = item;
-  if (!isPlainObject(raw) || !onlyKeys(raw, ITEM_KEYS)) {
+  if (!isPlainObject(raw)) {
     return null;
   }
+  const { id, kind, occurredAt, actor, task, subjectLabel, subjectId, params } = raw;
   const well =
-    typeof raw.id === 'string' &&
-    typeof raw.occurredAt === 'string' &&
-    !Number.isNaN(Date.parse(raw.occurredAt)) &&
-    isNamed(raw.actor) &&
-    isNamed(raw.task) &&
-    stringOrNull(raw.subjectLabel) &&
-    stringOrNull(raw.subjectId) &&
-    isActivityKind(raw.kind) &&
-    activityParamsProblems(raw.kind, raw.params).length === 0;
-  return well ? (item as IActivityItem) : null;
+    typeof id === 'string' &&
+    typeof occurredAt === 'string' &&
+    INSTANT.test(occurredAt) &&
+    !Number.isNaN(Date.parse(occurredAt)) &&
+    isNamed(actor) &&
+    isNamed(task) &&
+    stringOrNull(subjectLabel) &&
+    stringOrNull(subjectId) &&
+    isActivityKind(kind) &&
+    activityParamsProblems(kind, params).length === 0;
+  if (!well) {
+    return null;
+  }
+  return rebuilt<ActivityKind>({ id, kind, occurredAt, actor, task, subjectLabel, subjectId, params: params as ActivityParams[ActivityKind] }) as IActivityItem;
 }
 
 /** A kind's `params` rebuilt from its listed keys alone. */
@@ -109,6 +117,20 @@ const named = (value: { id: string; label: string } | null) => (value === null ?
 function outsideSubject(kind: ActivityKind): boolean {
   const subject = ACTIVITY_SUBJECT[kind];
   return subject !== null && ACTIVITY_OUTSIDE_SUBJECTS.includes(subject);
+}
+
+/** Field by field, typed by its kind: a field added to the item does not compile here until decided. */
+function rebuilt<K extends ActivityKind>(item: ActivityItemOf<K>): ActivityItemOf<K> {
+  return {
+    id: item.id,
+    kind: item.kind,
+    occurredAt: item.occurredAt,
+    actor: named(item.actor),
+    task: named(item.task),
+    subjectLabel: item.subjectLabel,
+    subjectId: item.subjectId,
+    params: listedParams(item.kind, item.params),
+  };
 }
 
 /** Field by field, typed by its kind: a field added to the item does not compile here until decided. */

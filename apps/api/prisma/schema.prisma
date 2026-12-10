@@ -2482,6 +2482,11 @@ model DaoImport {
   worksiteId     String?   @map("worksite_id") @db.Uuid
   validatedById  String?   @map("validated_by_id") @db.Uuid
   validatedAt    DateTime? @map("validated_at")
+  /// Raised by each change of the proposal: a change made on an older one is refused.
+  version        Int       @default(1)
+  /// The screen's key for its validation, and the digest of the body it came with: sent again, the same worksite.
+  validateRequestId String? @map("validate_request_id") @db.Uuid
+  validateDigest String?   @map("validate_digest")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
 
@@ -2491,6 +2496,8 @@ model DaoImport {
 
   /// What a draft's file names: a draft of its own company.
   @@unique([id, organizationId], map: "uq_dao_imports_id_organization_id")
+  /// A key is the company's own: another company's never meets it.
+  @@unique([organizationId, validateRequestId], map: "uq_dao_imports_organization_id_validate_request_id")
   @@index([organizationId, createdAt], map: "ix_dao_imports_organization_id_created_at")
   @@index([worksiteId], map: "ix_dao_imports_worksite_id")
   @@map("dao_imports")

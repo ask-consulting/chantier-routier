@@ -126,7 +126,17 @@ l'intention explicite, et parce qu'il protégerait si la langue passait un jour 
    le piège le plus courant.
 4. Vérifier dans les deux langues avec le sélecteur de l'en-tête.
 
-## 8. Reste à faire
+## 8. Mots à trancher par le PO
+
+Ce tableau liste les mots dont le choix revient au PO. En attendant sa décision, on garde le mot en place ; la proposition n'entre dans l'app qu'une fois tranchée.
+
+| Où | En place | Proposé | Pourquoi | Par |
+|---|---|---|---|---|
+| Mobile, « Mon compte » : l'écran des remboursements (`screens.myReimbursements`) | « المصاريف اللي ترجعلي » (fr : « Ce qu'on me doit ») | « اللي يرجعلي » | C'est plus proche du français : « ce qui me revient » plutôt que « les dépenses qu'on me rend » | Le front, relecture de la #573 (10 décembre 2026) |
+| Mobile, « Confidentialité » : la phrase sur Sentry (`privacy.goes.errors`) | « المتصفّح » (le navigateur), « المعرّفات » (les identifiants) | Des mots plus parlés, à choisir par le PO | Ces deux mots sont littéraires, pas du tounsi de tous les jours | Le front, relecture de la #576 (10 décembre 2026) |
+| Mobile, « Confidentialité » : la conservation (`privacy.kept.body`), « rendues anonymes » | « يوليو من غير اسم: ما عادش يبان متاع شكون » | « أنونيم », si le mot est compris sur le chantier | Il n'y a pas de mot courant en tounsi : la phrase explique ce que ça veut dire | Le mobile, décision du PO du 11 décembre 2026 |
+
+## 9. Reste à faire
 
 - Traduire les pages de connexion et d'erreur quand elles existeront.
 - Faire relire l'arabe par un locuteur natif : les traductions actuelles sont

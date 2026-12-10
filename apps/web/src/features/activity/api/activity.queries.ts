@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import type { IActivityPage } from '@chantia/shared';
-import { withFreshFirstPage } from '../model/pages';
+import { withFreshFirstPage, type IActivityPage } from '@chantia/shared';
 import { fetchActivity } from './activity.api';
 
 export const activityKey = (worksiteId: string) => ['activity', worksiteId] as const;
