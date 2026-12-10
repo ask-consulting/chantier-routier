@@ -245,7 +245,9 @@ describe("WorksiteHome", () => {
     expect(screen.getByText(/un contrôle accepté met la ligne à 100 %/)).toBeTruthy();
     expect(screen.getByText("Contrôle refusé")).toBeTruthy();
     // On the site's clock, with the time: 09:00 UTC is 10:00 in Tunis.
-    expect(screen.getByText(/par Sami T\., le .*10:00/)).toBeTruthy();
+    const when = screen.getByText(/10:00$/);
+    expect(when.className).toContain("whitespace-nowrap");
+    expect(when.parentElement!.textContent).toMatch(/par Sami T\., le /);
     expect(screen.getByText(/Compacité insuffisante/)).toBeTruthy();
     // The line beside it, not a control, is entered as before.
     expect((screen.getByLabelText("Mise en œuvre") as HTMLInputElement).disabled).toBe(false);
@@ -253,6 +255,10 @@ describe("WorksiteHome", () => {
     expect(screen.getByRole("button", { name: "Enregistrer un contrôle de « Essai »" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Historique des contrôles de « Essai »" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Historique des contrôles/ })).toHaveLength(1);
+    // Its progress bar first, the panel under it.
+    const bar = screen.getByLabelText(/^Essai/);
+    const record = screen.getByRole("button", { name: "Enregistrer un contrôle de « Essai »" });
+    expect(bar.compareDocumentPosition(record) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says why the API refused a progress by hand on a control", async () => {

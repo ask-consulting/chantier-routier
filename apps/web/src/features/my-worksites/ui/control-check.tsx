@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, type IControlCheck } from '@chantia/shared';
 import { useSession } from '@/features/auth';
@@ -10,6 +10,9 @@ import { recordControlCheck, uploadControlPhoto } from '../api/control-checks.ap
 import { useControlChecks, useReadAgainAfterCheck } from '../api/my-worksites.queries';
 import { checkError, entryProblem, FINAL, RESTART_AFTER } from '../model/control-entry';
 import { siteDateTime } from '../model/my-worksites';
+
+/** A date kept on one line: in Arabic at 375 px, « م » never goes down alone. */
+export const nowrap = (chunks: ReactNode) => <span className="whitespace-nowrap">{chunks}</span>;
 
 /**
  * One try at a check: its key, its time, and each photo's file once sent.
@@ -187,7 +190,15 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
             <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
               <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
               {!held && (
-                <Button variant="secondary" size="sm" onClick={() => setPhotos(photos.filter((_, at) => at !== index))}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPhotos(photos.filter((_, at) => at !== index));
+                    // Back under the bound: what was said of it no longer holds.
+                    setFailure((said) => (said === 'tooManyPhotos' ? null : said));
+                  }}
+                >
                   {t('removePhoto', { index: index + 1 })}
                 </Button>
               )}
@@ -233,7 +244,7 @@ function CheckHistory({ taskId }: { taskId: string }) {
         <li key={check.id} className="flex flex-col gap-1 border-t border-border pt-2 text-sm">
           <p>
             <Badge tone={check.result === ControlResult.ACCEPTED ? 'success' : 'danger'}>{CONTROL_RESULT_LABELS[check.result][locale]}</Badge>{' '}
-            {t('by', { name: check.checkedByLabel, date: siteDateTime(check.checkedAt, locale) })}
+            {t.rich('by', { name: check.checkedByLabel, date: siteDateTime(check.checkedAt, locale), when: nowrap })}
             {at === 0 && <span className="ms-2 text-xs text-fg-muted">{t('latest')}</span>}
           </p>
           {check.comment && <p className="whitespace-pre-line" dir="auto">{check.comment}</p>}
