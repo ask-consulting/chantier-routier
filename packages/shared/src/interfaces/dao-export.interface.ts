@@ -4,8 +4,10 @@ import type { DaoImportFileKind, DaoSourceUnit, IDaoImport } from './dao-import.
 import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite-contract.interface';
 
 /**
- * A tender file's draft exported (docs/29): what was read, never an original
- * — the PDF, Word and Excel files are never offered for download.
+ * A tender file's draft exported (docs/29): what was read, **never an
+ * original**. The PDF, Word and Excel files of a tender are never served —
+ * not here, not elsewhere: only the sheet, the text read, this CSV and
+ * `resume.json`.
  *
  * - `GET /dao-imports/:id/exports/bordereau.csv` — the schedule, line by line;
  * - `GET /dao-imports/:id/exports/resume.json` — `IDaoResume`.
@@ -18,10 +20,18 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
 
 /** The CSV's columns, in order: fixed keys, never translated. */
 export const DAO_EXPORT_COLUMNS = ['chapitre', 'numero', 'designation', 'unite', 'quantite'] as const;
-/** Added after them with `budget:read`: dinars, three decimals (millimes / 1000). `montant` = quantity × unit price, empty without a price. */
+/**
+ * Added after them with `budget:read`: dinars, three decimals (millimes /
+ * 1000). `montant` = quantity × unit price, empty without a price — a lump
+ * sum (« F », « Ens ») is its quantity as read, usually 1, times its price.
+ */
 export const DAO_EXPORT_PRICE_COLUMNS = ['prix_unitaire', 'montant'] as const;
 
-/** As a French Excel opens it with a double click: UTF-8 with its mark, `;`, a decimal comma, CRLF. */
+/**
+ * As a French Excel opens it with a double click: UTF-8 with its mark, `;`, a
+ * decimal comma, CRLF. Numbers without a thousands separator (`1200,5`, never
+ * `1 200,5`): one would make Excel read them as text.
+ */
 export const DAO_EXPORT_CSV = { bom: '\uFEFF', separator: ';', decimal: ',', lineEnd: '\r\n' } as const;
 
 /** What a spreadsheet reads as a formula at a cell's start: such a text cell gets a `'` first. */
