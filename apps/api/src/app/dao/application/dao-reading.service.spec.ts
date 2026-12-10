@@ -7,6 +7,7 @@ import type { ImportSheet, SheetReader } from '../../contract/domain/sheet-reade
 import type { BlobStore } from '../../files/domain/file.ports';
 import type { DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
 import type { DaoReader } from '../domain/dao-reader.port';
+import type { OfficeArchiveReader } from '../domain/office-archive.port';
 import type { PdfTextReader } from '../domain/pdf-text.port';
 import { DaoReadingService } from './dao-reading.service';
 
@@ -66,6 +67,7 @@ function setUp(
     claim?: DaoImportQueue['claim'];
     gate?: ContractImportGate;
     pdfText?: PdfTextReader['read'];
+    archives?: Partial<OfficeArchiveReader>;
   } = {},
 ) {
   const tenant = new TenantContext();
@@ -95,22 +97,39 @@ function setUp(
   const reader: DaoReader = options.reader ?? { read: async () => ({ failure: DAO_IMPORT_FAILURES.aiDisabled }) };
   const sheets: SheetReader = { read: options.sheets ?? (async () => PRICES) };
   const pdfText: PdfTextReader = { read: options.pdfText ?? (async () => ({ pages: ['page'] })) };
-  const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, pdfText, options.gate ?? new ContractImportGate(), tenant);
+  const archives: OfficeArchiveReader = { documentText: async () => ({ parts: ['part'] }), workbookChecked: async () => true, ...options.archives };
+  const service = new DaoReadingService(queue, drafts, blobs, reader, sheets, pdfText, archives, options.gate ?? new ContractImportGate(), tenant);
   return { service, queue, finished, released, tenant };
 }
 
 describe('reading the drafts in line (docs/29)', () => {
-  it('reads the text of each PDF before the reader, and never a Word document as a PDF', async () => {
-    const asked: number[] = [];
-    let given: { kind: string; text: unknown }[] = [];
-    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
-    const { service } = setUp({ draft: aDraft(['pdf', 'docx']), reader, pdfText: async (bytes) => (asked.push(bytes.length), { pages: ['one', 'two'] }) });
-    await service.readOne('d-1', ORG, 'lease');
-    expect(asked).toHaveLength(1);
+  it('reads the text of each document before the reader — a PDF by pages, a Word document by parts, never one as the other', async () => {
+    const asked: string[] = [];
+    let given: { kind: string; text: unknown; pages: number | null }[] = [];
+    const reader: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text, pages: file.pages }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const { service } = setUp({
+      draft: aDraft(['pdf', 'docx']),
+      reader,
+      pdfText: async () => (asked.push('pdf'), { pages: ['one', 'two'] }),
+      archives: { documentText: async () => (asked.push('docx'), { parts: ['first part'] }) },
+    });
+    await service.readOne('d-1', ORG, LEASE);
+    expect(asked).toEqual(['pdf', 'docx']);
     expect(given).toEqual([
-      { kind: 'pdf', text: ['one', 'two'] },
-      { kind: 'docx', text: null },
+      { kind: 'pdf', text: ['one', 'two'], pages: 2 },
+      { kind: 'docx', text: ['first part'], pages: 1 },
     ]);
+  });
+
+  it('fails a draft whose Word document or workbook does not open: its reason said, the reader never asked', async () => {
+    let asked = false;
+    const reader: DaoReader = { read: async () => ((asked = true), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    const word = setUp({ draft: aDraft(['docx']), reader, archives: { documentText: async () => ({ failure: 'unreadableDocx' }) } });
+    await word.service.readOne('d-1', ORG, LEASE);
+    const sheet = setUp({ draft: aDraft(['pdf', 'xlsx']), reader, archives: { workbookChecked: async () => false } });
+    await sheet.service.readOne('d-1', ORG, LEASE);
+    expect([word.finished, sheet.finished]).toEqual([[{ failure: DAO_IMPORT_FAILURES.unreadableDocx }], [{ failure: DAO_IMPORT_FAILURES.unreadableXlsx }]]);
+    expect(asked).toBe(false);
   });
 
   it('reads a draft taken from the line in its own company’s context, under its lease', async () => {

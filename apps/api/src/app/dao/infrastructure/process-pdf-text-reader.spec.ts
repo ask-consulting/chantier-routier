@@ -149,6 +149,10 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     expect(of({ failure: 'encryptedPdf' })).toEqual({ failure: 'encryptedPdf' });
     expect(of({ failure: 'elsewhere' })).toEqual({ failure: 'unreadablePdf' });
     expect(answerOf(Buffer.from('{"pages":['), limits)).toEqual({ failure: 'unreadablePdf' });
+    // Cleaned as a Word document's parts: no control character but tab and new line, no mark that turns text around, no NUL.
+    const wide = (answer: unknown) => answerOf(Buffer.from(JSON.stringify(answer)), { pages: 5, pageChars: 50, totalChars: 100 });
+    expect(wide({ pages: ['a\u202eb\u0007c\u2069d', 'e\tf\ng'] })).toEqual({ pages: ['abcd', 'e\tf\ng'] });
+    expect(wide({ pages: ['a\u0000b'] })).toEqual({ failure: 'unreadablePdf' });
   });
 
   it('ends the reading at once when the draft’s time runs out, rejecting with its reason', async () => {

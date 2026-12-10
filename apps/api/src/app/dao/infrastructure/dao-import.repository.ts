@@ -125,6 +125,6 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async countPages(fileId: string, pages: number): Promise<void> {
-    await this.prisma.daoImportFile.updateMany({ where: { id: fileId, kind: 'pdf' }, data: { pages } });
+    await this.prisma.daoImportFile.updateMany({ where: { id: fileId, kind: { in: ['pdf', 'docx'] } }, data: { pages } });
   }
 }

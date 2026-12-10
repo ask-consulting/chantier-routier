@@ -1,7 +1,7 @@
 import type { DaoImportFailure } from '@chantia/shared';
 import type { DaoImportFileRecord } from './dao-import.port';
 
-/** A file of the draft, with its bytes — and a PDF's text, page by page, bounded: what a reader is given. */
+/** A file of the draft, with its bytes — and its text, bounded: a PDF's page by page, a Word document's part by part (`daoSourceUnit`), none for the Excel. */
 export interface DaoReaderFile {
   file: DaoImportFileRecord;
   bytes: Buffer;

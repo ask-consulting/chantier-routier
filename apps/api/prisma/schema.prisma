@@ -1494,7 +1494,7 @@ model TaskMaterial {
 }
 
 /// A photo or a document sent to a worksite. The bytes live in object storage,
-/// under `storage_key` — which starts with the organization's id, so two
+/// under `storage_key` — which starts with `org/<organization>/`, so two
 /// companies never share a folder; the bucket is private, and a file is read
 /// only through a short-lived URL the API signs once the caller may see it.
 /// `uploadedById` refers to `identity.app_users` with no foreign key (docs/10).
@@ -2509,7 +2509,7 @@ model DaoImportFile {
   contentType    String   @map("content_type")
   size           Int
   originalName   String   @map("original_name")
-  /// A PDF's pages, once counted; null for a Word document and the Excel.
+  /// A PDF's pages, or a Word document's parts, once counted (`daoSourceUnit`); null for the Excel.
   pages          Int?
   createdAt      DateTime @default(now()) @map("created_at")
 

@@ -156,7 +156,19 @@ export type IDaoImportSummary = Omit<IDaoImport, 'proposal'> & {
 /** Where a value was read: a file of the draft and its page in that file, from 1. */
 export interface IDaoSource {
   fileId: string;
-  page: number;
+  /**
+   * Where in that file, by `daoSourceUnit` of its kind: a PDF's page, a Word
+   * document's part (about 3 000 characters, cut between paragraphs), from 1;
+   * null for the Excel — the file alone is said.
+   */
+  page: number | null;
+}
+
+export type DaoSourceUnit = 'page' | 'part' | 'none';
+
+/** What a source's `page` counts in a file of this kind: one rule for the reading, the screen and the AI. */
+export function daoSourceUnit(kind: DaoImportFileKind): DaoSourceUnit {
+  return kind === 'pdf' ? 'page' : kind === 'docx' ? 'part' : 'none';
 }
 
 /** A value read, and where — null when the reading did not say. */

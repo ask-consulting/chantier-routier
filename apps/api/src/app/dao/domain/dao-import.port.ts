@@ -57,7 +57,7 @@ export interface DaoImportPort {
    * False when kept not — its lease ran out, another took it.
    */
   finish(id: string, lease: string, outcome: DaoReadingOutcome): Promise<boolean>;
-  /** A PDF's pages, counted once it was read: what a source's page is checked against. */
+  /** A PDF's pages or a Word document's parts, counted once it was read: what a source's page is checked against. */
   countPages(fileId: string, pages: number): Promise<void>;
   /** Back in line, this attempt not counted: what it needed was busy. False when no longer this lease's. */
   release(id: string, lease: string): Promise<boolean>;

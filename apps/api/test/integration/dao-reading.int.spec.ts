@@ -12,7 +12,9 @@ import { PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-impor
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { UnavailableDaoReader } from '../../src/app/dao/infrastructure/unavailable-dao-reader';
 import { ProcessPdfTextReader } from '../../src/app/dao/infrastructure/process-pdf-text-reader';
+import { ProcessOfficeArchiveReader } from '../../src/app/dao/infrastructure/process-office-archive-reader';
 import { PDFDocument } from 'pdf-lib';
+import { strToU8, zipSync } from 'fflate';
 import type { BlobStore } from '../../src/app/files/domain/file.ports';
 import { harness } from './harness';
 
@@ -42,7 +44,7 @@ describe('the drafts of a tender file, read in line', () => {
     },
   };
   const service = (with_: DaoReader = reader) =>
-    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new ProcessPdfTextReader(), new ContractImportGate(), h.tenant);
+    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new ProcessPdfTextReader(), new ProcessOfficeArchiveReader(), new ContractImportGate(), h.tenant);
   const ours: string[] = [];
 
   afterEach(async () => {
@@ -105,8 +107,8 @@ describe('the drafts of a tender file, read in line', () => {
     expect(read).toMatchObject({ status: 'ready', failure: null, itemCount: 2, leaseUntil: null });
     const proposal = read.proposal as unknown as IDaoProposal;
     expect(proposal.items.map(({ number, contractQuantity, unitPrice, source }) => ({ number, contractQuantity, unitPrice, source }))).toEqual([
-      { number: '1.1', contractQuantity: 1200, unitPrice: 3500, source: null },
-      { number: '1.2', contractQuantity: 800, unitPrice: 4000, source: null },
+      { number: '1.1', contractQuantity: 1200, unitPrice: 3500, source: { fileId: a.files[1]!.id, page: null } },
+      { number: '1.2', contractQuantity: 800, unitPrice: 4000, source: { fileId: a.files[1]!.id, page: null } },
     ]);
     expect(askedIn).toEqual([]);
   });
@@ -121,13 +123,24 @@ describe('the drafts of a tender file, read in line', () => {
     expect(await row(alone.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
   });
 
-  it('keeps a Word document without reading it as a PDF while there is no AI: aiDisabled, as a PDF alone', async () => {
-    const word = await aDraft([{ kind: 'docx', bytes: Buffer.from('PK word made up') }]);
+  it('reads a Word document’s text in parts before the AI, its parts counted; one that does not open fails as unreadableDocx', async () => {
+    const document = Buffer.from(
+      zipSync({
+        '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
+        'word/document.xml': strToU8('<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Article 1 — Objet du marché</w:t></w:r></w:p></w:body></w:document>'),
+      }),
+    );
+    const word = await aDraft([{ kind: 'docx', bytes: document }]);
     let given: { kind: string; text: unknown }[] = [];
     const seen: DaoReader = { read: async (files) => ((given = files.map(({ file, text }) => ({ kind: file.kind, text }))), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
     await h.as(word.organizationId, async () => service(seen).readOne(word.id, word.organizationId, await held(word.id)));
-    expect(given).toEqual([{ kind: 'docx', text: null }]);
+    expect(given).toEqual([{ kind: 'docx', text: ['Article 1 — Objet du marché'] }]);
     expect(await row(word.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
+    expect(await h.base.daoImportFile.findMany({ where: { daoImportId: word.id }, select: { pages: true } })).toEqual([{ pages: 1 }]);
+
+    const broken = await aDraft([{ kind: 'docx', bytes: Buffer.from('PK word made up') }]);
+    await h.as(broken.organizationId, async () => service(seen).readOne(broken.id, broken.organizationId, await held(broken.id)));
+    expect(await row(broken.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.unreadableDocx });
   });
 
   it('reads each PDF before the AI: one that is not fails the draft with its reason, one that is keeps its pages', async () => {
