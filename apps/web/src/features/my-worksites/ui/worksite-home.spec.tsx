@@ -249,6 +249,10 @@ describe("WorksiteHome", () => {
     expect(screen.getByText(/Compacité insuffisante/)).toBeTruthy();
     // The line beside it, not a control, is entered as before.
     expect((screen.getByLabelText("Mise en œuvre") as HTMLInputElement).disabled).toBe(false);
+    // Checked from here, with its history; the line beside it has neither.
+    expect(screen.getByRole("button", { name: "Enregistrer un contrôle de « Essai »" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Historique des contrôles de « Essai »" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Historique des contrôles/ })).toHaveLength(1);
   });
 
   it("says why the API refused a progress by hand on a control", async () => {

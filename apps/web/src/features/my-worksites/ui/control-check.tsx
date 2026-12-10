@@ -1,0 +1,274 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, type IControlCheck } from '@chantia/shared';
+import { useSession } from '@/features/auth';
+import type { Locale } from '@/shared/i18n/config';
+import { Alert, Badge, Button } from '@/shared/ui';
+import { recordControlCheck, uploadControlPhoto } from '../api/control-checks.api';
+import { useControlChecks, useReadAgainAfterCheck } from '../api/my-worksites.queries';
+import { checkError, entryProblem, RESTART_AFTER } from '../model/control-entry';
+import { siteDateTime } from '../model/my-worksites';
+
+/**
+ * One try at a check: its key, its time, and each photo's file once sent.
+ * Fixed at the first send — sent again after an answer lost, the same check
+ * under the same key, its photos not sent twice.
+ */
+interface Attempt {
+  clientId: string;
+  checkedAt: string;
+  fileIds: (string | null)[];
+}
+
+/**
+ * A control line's checks (docs/02 §3.6): its history, and — with
+ * `progress:record` — a new one, accepted or refused, with its photos. A check
+ * is never changed: a new one is added, the latest holds.
+ */
+export function ControlCheckPanel({ worksiteId, taskId, label, canRecord }: { worksiteId: string; taskId: string; label: string; canRecord: boolean }) {
+  const t = useTranslations('controlCheck');
+  const [open, setOpen] = useState<'form' | 'history' | null>(null);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        {canRecord && (
+          <Button size="sm" variant={open === 'form' ? 'primary' : 'secondary'} aria-expanded={open === 'form'} aria-label={t('recordFor', { label })} onClick={() => setOpen(open === 'form' ? null : 'form')}>
+            {t('record')}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" aria-expanded={open === 'history'} aria-label={t('historyFor', { label })} onClick={() => setOpen(open === 'history' ? null : 'history')}>
+          {t('history')}
+        </Button>
+      </div>
+      {open === 'form' && <CheckForm worksiteId={worksiteId} taskId={taskId} onDone={() => setOpen('history')} />}
+      {open === 'history' && <CheckHistory taskId={taskId} />}
+    </div>
+  );
+}
+
+function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId: string; onDone: () => void }) {
+  const t = useTranslations('controlCheck');
+  const locale = useLocale() as Locale;
+  const { sessionSignal } = useSession();
+  const readAgain = useReadAgainAfterCheck();
+  const [result, setResult] = useState<ControlResult | ''>('');
+  const [comment, setComment] = useState('');
+  const [photos, setPhotos] = useState<File[]>([]);
+  // Changed to empty the file field: a file input cannot be cleared through its value.
+  const [fileField, setFileField] = useState(0);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  // Two submits in one frame: the state is not there yet, this is.
+  const sending = useRef(false);
+  const held = attempt !== null;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending.current) {
+      return;
+    }
+    const problem = entryProblem(result, comment, photos.length);
+    if (problem || !result) {
+      setFailure(problem);
+      return;
+    }
+    setFailure(null);
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), checkedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    setAttempt(current);
+    sending.current = true;
+    setPending(true);
+    // This session's: a switch or a sign-out stops what it started here.
+    const signal = sessionSignal();
+    const fileIds = [...current.fileIds];
+    try {
+      for (const [index, photo] of photos.entries()) {
+        if (fileIds[index] === null) {
+          // Each photo once: kept at once, a retry does not send it again.
+          fileIds[index] = await uploadControlPhoto(worksiteId, photo, signal);
+          setAttempt({ ...current, fileIds: [...fileIds] });
+        }
+      }
+      if (signal.aborted) {
+        return;
+      }
+      await recordControlCheck(
+        taskId,
+        {
+          clientId: current.clientId,
+          result,
+          comment: comment.trim() ? comment : null,
+          photoFileIds: fileIds.filter((id): id is string => id !== null),
+          checkedAt: current.checkedAt,
+        },
+        signal,
+      );
+      await readAgain(taskId);
+      onDone();
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      const key = checkError(error);
+      if (key === 'photos') {
+        // The API no longer has a photo, or holds it as another check's: each goes again, under the same key.
+        setAttempt({ ...current, fileIds: photos.map(() => null) });
+      }
+      setFailure(key);
+      void readAgain(taskId);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  };
+
+  return (
+    <form method="post" onSubmit={submit} className="flex flex-col gap-3 rounded-control border border-border p-3">
+      {failure && <Alert tone="danger">{t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}</Alert>}
+      {failure !== null && RESTART_AFTER.has(failure) && (
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setAttempt(null);
+              setFailure(null);
+            }}
+          >
+            {t('restart')}
+          </Button>
+        </div>
+      )}
+      <fieldset className="flex flex-wrap gap-4 text-sm" disabled={held}>
+        <legend className="mb-1 font-medium">{t('result')}</legend>
+        {[ControlResult.ACCEPTED, ControlResult.REFUSED].map((value) => (
+          <label key={value} className="flex items-center gap-2">
+            <input type="radio" name={`result-${taskId}`} value={value} checked={result === value} onChange={() => setResult(value)} />
+            {CONTROL_RESULT_LABELS[value][locale]}
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        {t(result === ControlResult.REFUSED ? 'commentRequired' : 'comment')}
+        <textarea
+          dir="auto"
+          value={comment}
+          rows={3}
+          maxLength={CONTROL_COMMENT_MAX}
+          disabled={held}
+          onChange={(event) => setComment(event.target.value)}
+          className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+        />
+      </label>
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        {t('photos', { max: CONTROL_PHOTOS_MAX })}
+        <input
+          key={fileField}
+          type="file"
+          accept="image/*"
+          multiple
+          disabled={held}
+          onChange={(event) => {
+            // Added to those chosen, never in their place; past the bound, said and left out.
+            const picked = Array.from(event.target.files ?? []);
+            const room = CONTROL_PHOTOS_MAX - photos.length;
+            setPhotos([...photos, ...picked.slice(0, Math.max(room, 0))]);
+            setFailure(picked.length > room ? 'tooManyPhotos' : null);
+            setFileField((field) => field + 1);
+          }}
+          className="text-sm font-normal"
+        />
+      </label>
+      {photos.length > 0 && (
+        <ul className="flex flex-wrap gap-3">
+          {photos.map((photo, index) => (
+            <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
+              <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
+              {!held && (
+                <Button variant="secondary" size="sm" onClick={() => setPhotos(photos.filter((_, at) => at !== index))}>
+                  {t('removePhoto', { index: index + 1 })}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div>
+        <Button type="submit" variant="primary" loading={pending}>
+          {t(attempt ? 'retry' : 'submit')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function CheckHistory({ taskId }: { taskId: string }) {
+  const t = useTranslations('controlCheck');
+  const locale = useLocale() as Locale;
+  const checks = useControlChecks(taskId, true);
+  // A link expired: read once more for fresh ones — never in a loop when a photo fails for another reason.
+  const refreshed = useRef(false);
+  const onPhotoError = () => {
+    if (!refreshed.current) {
+      refreshed.current = true;
+      void checks.refetch();
+    }
+  };
+  if (checks.isPending) {
+    return <p className="text-sm text-fg-muted">{t('loading')}</p>;
+  }
+  if (checks.isError) {
+    return <Alert tone="danger">{t('loadError')}</Alert>;
+  }
+  if (checks.data.length === 0) {
+    return <p className="text-sm text-fg-muted">{t('none')}</p>;
+  }
+  return (
+    <ol className="flex flex-col gap-3" aria-label={t('history')}>
+      {checks.data.map((check: IControlCheck, at) => (
+        <li key={check.id} className="flex flex-col gap-1 border-t border-border pt-2 text-sm">
+          <p>
+            <Badge tone={check.result === ControlResult.ACCEPTED ? 'success' : 'danger'}>{CONTROL_RESULT_LABELS[check.result][locale]}</Badge>{' '}
+            {t('by', { name: check.checkedByLabel, date: siteDateTime(check.checkedAt, locale) })}
+            {at === 0 && <span className="ms-2 text-xs text-fg-muted">{t('latest')}</span>}
+          </p>
+          {check.comment && <p className="whitespace-pre-line" dir="auto">{check.comment}</p>}
+          {check.clockAdjusted && <p className="text-xs text-fg-muted">{t('clockAdjusted')}</p>}
+          {check.photos.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {check.photos.map((photo, index) => (
+                <a key={photo.fileId} href={photo.url} target="_blank" rel="noopener noreferrer">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed link, not an asset Next can optimise */}
+                  <img src={photo.url} alt={t('photo', { index: index + 1 })} onError={onPhotoError} className="size-24 rounded-control object-cover" />
+                </a>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A chosen photo, seen before it is sent: a link to the file in memory, let go with the thumbnail. */
+function Thumb({ file, alt }: { file: File; alt: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let made: string;
+    try {
+      made = URL.createObjectURL(file);
+    } catch {
+      return;
+    }
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element -- a file in memory, not an asset Next can optimise
+    <img src={url} alt={alt} className="size-24 rounded-control object-cover" />
+  ) : (
+    <span role="img" aria-label={alt} className="size-24 rounded-control bg-surface-muted" />
+  );
+}
