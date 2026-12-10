@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { createDeflate } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFHexString, StandardFonts } from 'pdf-lib';
 import { PDF_TEXT_LIMITS } from '../domain/pdf-text.port';
-import { WorkerPdfTextReader } from './worker-pdf-text-reader';
+import { ProcessPdfTextReader } from './process-pdf-text-reader';
 
 /** A PDF made up here: pages of text, no real tender. */
 async function aPdf(pages: string[], change?: (doc: PDFDocument) => void): Promise<Buffer> {
@@ -16,6 +17,43 @@ async function aPdf(pages: string[], change?: (doc: PDFDocument) => void): Promi
   }
   change?.(doc);
   return Buffer.from(await doc.save({ useObjectStreams: false }));
+}
+
+/**
+ * A one-page PDF whose content stream, a few hundred kilobytes, inflates to
+ * `inflatedMb` megabytes of spaces: deflated here chunk by chunk, never whole
+ * in this process.
+ */
+async function anInflatingPdf(inflatedMb: number): Promise<Buffer> {
+  const deflate = createDeflate({ level: 9 });
+  const parts: Buffer[] = [];
+  deflate.on('data', (chunk: Buffer) => parts.push(chunk));
+  const megabyte = Buffer.alloc(1024 * 1024, 0x20);
+  for (let n = 0; n < inflatedMb; n += 1) {
+    if (!deflate.write(megabyte)) {
+      await new Promise((resolve) => deflate.once('drain', resolve));
+    }
+  }
+  await new Promise((resolve) => deflate.end(resolve));
+  const stream = Buffer.concat(parts);
+  const objects = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>'),
+    Buffer.concat([Buffer.from(`<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`), stream, Buffer.from('\nendstream')]),
+  ];
+  const chunks = [Buffer.from('%PDF-1.4\n')];
+  const offsets: number[] = [];
+  let at = chunks[0]!.length;
+  objects.forEach((body, index) => {
+    offsets.push(at);
+    const object = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
+    chunks.push(object);
+    at += object.length;
+  });
+  const xref = ['xref', `0 ${objects.length + 1}`, '0000000000 65535 f ', ...offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n `)].join('\n');
+  chunks.push(Buffer.from(`${xref}\ntrailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`));
+  return Buffer.concat(chunks);
 }
 
 /** RC4, for the standard security handler of revision 2: enough to make an encrypted PDF, here only. */
@@ -55,7 +93,7 @@ function ownerLocked(doc: PDFDocument): void {
 }
 
 describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
-  const reader = new WorkerPdfTextReader();
+  const reader = new ProcessPdfTextReader();
 
   it('reads each page’s text', async () => {
     const read = await reader.read(await aPdf(['Bordereau des prix', 'Délai d exécution : 180 jours']));
@@ -68,7 +106,7 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
 
   it('cuts a page’s text, and the whole, at their bounds', async () => {
     const huge = 'Déblai '.repeat(4_000);
-    const read = await new WorkerPdfTextReader({ ...PDF_TEXT_LIMITS, pageChars: 1_000, totalChars: 1_500 }).read(await aPdf([huge, huge, huge]));
+    const read = await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, pageChars: 1_000, totalChars: 1_500 }).read(await aPdf([huge, huge, huge]));
     expect('pages' in read && read.pages.map((page) => page.length)).toEqual([1_000, 500, 0]);
   });
 
@@ -91,8 +129,23 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
     expect(await reader.read(await aPdf(['Avis'], ownerLocked))).toEqual({ failure: 'encryptedPdf' });
   });
 
-  it('ends the thread at once when the draft’s time runs out, rejecting with its reason', async () => {
-    const reader = new WorkerPdfTextReader();
+  it('fails a stream that inflates past the memory of its process, and the API’s memory stays put', async () => {
+    const bomb = await anInflatingPdf(400);
+    expect(bomb.length).toBeLessThan(2 * 1024 * 1024);
+    const before = process.memoryUsage().rss;
+    let most = before;
+    const watch = setInterval(() => (most = Math.max(most, process.memoryUsage().rss)), 20);
+    try {
+      expect(await reader.read(bomb)).toEqual({ failure: 'unreadablePdf' });
+    } finally {
+      clearInterval(watch);
+    }
+    expect(most - before).toBeLessThan(64 * 1024 * 1024);
+    expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ pages: [expect.stringContaining('Encore lisible')] });
+  });
+
+  it('ends the reading at once when the draft’s time runs out, rejecting with its reason', async () => {
+    const reader = new ProcessPdfTextReader();
     const stop = new AbortController();
     const reading = reader.read(await aPdf(['Article 1']), stop.signal);
     stop.abort(new Error('past its time'));
@@ -102,7 +155,7 @@ describe('a PDF from outside, read in a thread of its own (docs/29)', () => {
 
   it('stops a reading past its time: the file fails, the server goes on', async () => {
     const started = Date.now();
-    expect(await new WorkerPdfTextReader({ ...PDF_TEXT_LIMITS, maxMs: 1 }).read(await aPdf(['Avis', 'CCAP']))).toEqual({ failure: 'unreadablePdf' });
+    expect(await new ProcessPdfTextReader({ ...PDF_TEXT_LIMITS, maxMs: 1 }).read(await aPdf(['Avis', 'CCAP']))).toEqual({ failure: 'unreadablePdf' });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await reader.read(await aPdf(['Encore lisible']))).toEqual({ pages: [expect.stringContaining('Encore lisible')] });
   });

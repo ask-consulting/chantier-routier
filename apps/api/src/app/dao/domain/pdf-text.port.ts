@@ -1,15 +1,19 @@
+import { DAO_IMPORT_LIMITS } from '@chantia/shared';
+
 /** What a PDF from outside may hold before it is read (docs/29, the tech lead's first condition). */
 export const PDF_TEXT_LIMITS = {
-  /** `DAO_IMPORT_LIMITS.pdfPages`: checked before a page is read. */
-  pages: 600,
+  /** Checked before a page is read. */
+  pages: DAO_IMPORT_LIMITS.pdfPages,
   /** A page's text past this is cut. */
   pageChars: 20_000,
   /** A file's text past this is cut. */
   totalChars: 2_000_000,
   /** The longest a file's reading may last (provisional): past it, it is stopped. */
   maxMs: 60_000,
-  /** The memory a reading may take, apart from the API's own. */
-  heapMb: 160,
+  /** The JS heap of the reading's process. */
+  heapMb: 128,
+  /** All the memory that process may map (`ulimit -d`): its heap, and every stream pdf.js inflates. */
+  memoryMb: 224,
 } as const;
 
 export type PdfTextFailure = 'tooManyPages' | 'unreadablePdf' | 'encryptedPdf';

@@ -11,7 +11,7 @@ import type { DaoReader, DaoReading } from '../../src/app/dao/domain/dao-reader.
 import { PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-import.queue';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { UnavailableDaoReader } from '../../src/app/dao/infrastructure/unavailable-dao-reader';
-import { WorkerPdfTextReader } from '../../src/app/dao/infrastructure/worker-pdf-text-reader';
+import { ProcessPdfTextReader } from '../../src/app/dao/infrastructure/process-pdf-text-reader';
 import { PDFDocument } from 'pdf-lib';
 import type { BlobStore } from '../../src/app/files/domain/file.ports';
 import { harness } from './harness';
@@ -42,7 +42,7 @@ describe('the drafts of a tender file, read in line', () => {
     },
   };
   const service = (with_: DaoReader = reader) =>
-    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new WorkerPdfTextReader(), new ContractImportGate(), h.tenant);
+    new DaoReadingService(queue, drafts, store, with_, new XlsxSheetReader(), new ProcessPdfTextReader(), new ContractImportGate(), h.tenant);
   const ours: string[] = [];
 
   afterEach(async () => {

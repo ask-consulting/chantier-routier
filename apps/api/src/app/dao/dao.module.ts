@@ -10,7 +10,7 @@ import { DAO_READER } from './domain/dao-reader.port';
 import { PrismaDaoImportQueue } from './infrastructure/dao-import.queue';
 import { DaoImportRepository } from './infrastructure/dao-import.repository';
 import { UnavailableDaoReader } from './infrastructure/unavailable-dao-reader';
-import { WorkerPdfTextReader } from './infrastructure/worker-pdf-text-reader';
+import { ProcessPdfTextReader } from './infrastructure/process-pdf-text-reader';
 import { PDF_TEXT_READER } from './domain/pdf-text.port';
 import { DaoImportController } from './presentation/dao-import.controller';
 
@@ -35,7 +35,7 @@ import { DaoImportController } from './presentation/dao-import.controller';
     { provide: DAO_IMPORT_QUEUE, useClass: PrismaDaoImportQueue },
     // No key yet (PO, 2026-12-09): a PDF alone is not read.
     { provide: DAO_READER, useClass: UnavailableDaoReader },
-    { provide: PDF_TEXT_READER, useFactory: () => new WorkerPdfTextReader() },
+    { provide: PDF_TEXT_READER, useFactory: () => new ProcessPdfTextReader() },
   ],
 })
 export class DaoModule {}
