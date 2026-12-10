@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IDaoImport } from '@chantia/shared';
-import { fetchDaoImport, fetchDaoImports, readDaoImportAgain, uploadDaoImport } from './dao-imports.api';
+import { ApiError, type IDaoImport, type IPutDaoProposal } from '@chantia/shared';
+import { fetchDaoImport, fetchDaoImports, putDaoProposal, readDaoImportAgain, uploadDaoImport } from './dao-imports.api';
 
 export const daoImportKeys = {
   all: ['dao-imports'] as const,
@@ -42,4 +42,20 @@ export function useUploadDaoImport(onProgress?: (share: number) => void) {
 export function useReadDaoImportAgain() {
   const written = useWritten();
   return useMutation({ mutationFn: readDaoImportAgain, onSuccess: written });
+}
+
+/** The corrections saved: the draft as the API now keeps it, shown at once. */
+export function usePutDaoProposal(id: string) {
+  const written = useWritten();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: IPutDaoProposal) => putDaoProposal(id, body),
+    onSuccess: written,
+    // Changed meanwhile, validated, or no longer ready: what stands now is read again.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: daoImportKeys.one(id) });
+      }
+    },
+  });
 }

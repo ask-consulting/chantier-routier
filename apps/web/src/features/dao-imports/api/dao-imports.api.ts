@@ -1,4 +1,4 @@
-import type { IDaoImport, IDaoImportSummary } from '@chantia/shared';
+import type { IDaoImport, IDaoImportSummary, IPutDaoProposal } from '@chantia/shared';
 import { apiClient, apiFetch } from '@/shared/api/http-client';
 
 /** The drafts the caller may see: their own, never a 403 — summaries, never their proposal. */
@@ -32,3 +32,11 @@ export async function uploadDaoImport(files: readonly File[], onProgress?: (shar
 
 /** « Relire »: a failed draft read again, from its first attempt. 409 otherwise. */
 export const readDaoImportAgain = (id: string) => apiFetch<IDaoImport>(`/dao-imports/${encodeURIComponent(id)}/read`, { method: 'POST' });
+
+/**
+ * Screen 2's corrections, the whole proposal at the version read (#550): the
+ * draft back, its version raised. 409 `form.errors.stale` when it changed
+ * meanwhile; 400 with the path of a value refused.
+ */
+export const putDaoProposal = (id: string, body: IPutDaoProposal) =>
+  apiFetch<IDaoImport>(`/dao-imports/${encodeURIComponent(id)}/proposal`, { method: 'PUT', data: body });
