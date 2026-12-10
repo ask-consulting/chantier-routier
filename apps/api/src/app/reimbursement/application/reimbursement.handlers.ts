@@ -7,6 +7,8 @@ import {
   IReimbursementBalance,
   IReimbursementBalances,
   IReimbursementDetail,
+  IMyReimbursements,
+  MY_REIMBURSEMENTS_LIMITS,
   REIMBURSEMENT_EARLIEST_DAY,
   siteToday,
 } from '@chantia/shared';
@@ -21,6 +23,7 @@ import {
   clientIdTaken,
   invalid,
   isCalendarDay,
+  myExpenses,
   monthClosed,
   notAWorker,
   OwnPocketExpense,
@@ -29,7 +32,14 @@ import {
 } from '../domain/reimbursement';
 import { REIMBURSEMENT_PORT, ReimbursementPort } from '../domain/reimbursement.port';
 
+/** A month's advances read by the person: as many as the expenses listed, a bound no month nears. */
+const MY_ADVANCES_MAX = MY_REIMBURSEMENTS_LIMITS.expensesMax;
+
 export class GetReimbursementBalancesQuery {}
+/** The signed-in person's own: never another's, whatever their rights. */
+export class GetMyReimbursementsQuery {
+  constructor(readonly userId: string) {}
+}
 export class GetReimbursementBalanceQuery {
   constructor(readonly userId: string) {}
 }
@@ -184,7 +194,36 @@ export class CancelReimbursementHandler implements ICommandHandler<CancelReimbur
   }
 }
 
+@QueryHandler(GetMyReimbursementsQuery)
+export class GetMyReimbursementsHandler implements IQueryHandler<GetMyReimbursementsQuery> {
+  constructor(
+    @Inject(REIMBURSEMENT_PORT) private readonly port: ReimbursementPort,
+    @Inject(ACCOUNT_WORKERS) private readonly workers: AccountWorkers,
+  ) {}
+
+  /**
+   * What the company owes me (docs/21 §3), by my account alone: never a 404 —
+   * nothing owed, ever, is zeros. The totals on everything, the lists within
+   * `MY_REIMBURSEMENTS_LIMITS`; who entered a payback, and why it was
+   * cancelled, stay the company's.
+   */
+  async execute({ userId }: GetMyReimbursementsQuery): Promise<IMyReimbursements> {
+    const today = siteToday(new Date());
+    const [own, [linked]] = await Promise.all([this.port.mine(userId, MY_REIMBURSEMENTS_LIMITS.reimbursementsMax), this.workers.linkedWorkers([userId])]);
+    const listed = myExpenses(own.expenses, own.reimbursedTotal, today, MY_REIMBURSEMENTS_LIMITS);
+    return {
+      ...balanceOf(own.expenses, own.reimbursedTotal),
+      expenses: listed.expenses.map(({ id, spentOn, label, amount, worksiteName }) => ({ id, spentOn, label, amount, worksiteName })),
+      expensesTruncated: listed.truncated,
+      reimbursements: own.latest.map(({ id, amount, paidOn, via, cancelledAt }) => ({ id, amount, paidOn, via, cancelled: cancelledAt !== null })),
+      // The month on the site's clock: its advances while its pay is not closed.
+      advances: linked ? await this.port.monthAdvances(linked.workerId, today.slice(0, 7), MY_ADVANCES_MAX) : null,
+    };
+  }
+}
+
 export const REIMBURSEMENT_HANDLERS = [
+  GetMyReimbursementsHandler,
   GetReimbursementBalancesHandler,
   GetReimbursementBalanceHandler,
   RecordReimbursementHandler,
