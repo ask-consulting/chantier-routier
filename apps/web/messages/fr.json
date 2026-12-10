@@ -1711,8 +1711,8 @@
       "days": "{count, plural, one {Fin prévue # jour après la fin contractuelle} other {Fin prévue # jours après la fin contractuelle}}",
       "amount": "Pénalités de retard prévues : {amount}",
       "amountCapped": "Pénalités de retard prévues : {amount} (plafond atteint)",
-      "notWorkedOut": "Pénalités de retard prévues : non calculées, il manque le montant du marché ou la pénalité par jour.",
-      "estimate": "Estimation au rythme actuel, sur le montant TTC du marché : ce n’est pas un montant dû.",
+      "notWorkedOut": "Pénalités de retard prévues : non calculées, il manque la pénalité par jour du marché.",
+      "estimate": "Estimation au rythme actuel, avec la pénalité par jour et le plafond de la fiche du marché : ce n’est pas un montant dû.",
       "loadError": "Les pénalités prévues n’ont pas pu être calculées."
     }
   },

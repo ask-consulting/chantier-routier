@@ -99,28 +99,26 @@ export function daysPastContractualEnd(contractualEnd: string | null, forecastEn
 
 /**
  * The late penalties expected for `daysLate` days, in millimes (docs/28): an
- * estimate at the current pace, never what is due. Each day costs 1/divisor
- * of the market's amount including tax, the total capped at `capPermille` of
- * that same amount — the base is provisional, until real tender files say
- * otherwise. Rounded once, half up, by `shareOf`: never day by day.
+ * estimate at the current pace, never what is due. The market sheet's own
+ * penalty a day and cap, as `worksiteContractAmountsOf` gives them — the one
+ * place their base is set (the amount excluding tax, provisional) — the days
+ * times the penalty a day, capped. Whole millimes: nothing to round.
  *
- * Null when the days, the amount or the divisor is missing or out of bounds;
+ * Null when the days or the penalty a day is missing or not a whole amount;
  * without a cap, nothing caps it.
  */
 export function expectedLatePenaltyOf(
   daysLate: number | null,
-  amountInclTax: number | null,
-  penaltyPerDayDivisor: number | null,
-  penaltyCapPermille: number | null,
+  penaltyPerDay: number | null,
+  penaltyCap: number | null,
 ): { amount: number; capped: boolean } | null {
-  if (
-    !within(daysLate, 1, Number.MAX_SAFE_INTEGER) ||
-    !within(amountInclTax, LIMITS.amountExclTaxMin, Number.MAX_SAFE_INTEGER) ||
-    !within(penaltyPerDayDivisor, LIMITS.penaltyPerDayDivisorMin, LIMITS.penaltyPerDayDivisor)
-  ) {
+  if (!within(daysLate, 1, Number.MAX_SAFE_INTEGER) || !within(penaltyPerDay, 0, Number.MAX_SAFE_INTEGER)) {
     return null;
   }
-  const amount = shareOf(amountInclTax, daysLate, penaltyPerDayDivisor);
-  const cap = within(penaltyCapPermille, LIMITS.permilleMin, LIMITS.permille) ? shareOf(amountInclTax, penaltyCapPermille, 1000) : null;
-  return cap !== null && amount >= cap ? { amount: cap, capped: true } : { amount, capped: false };
+  const whole = BigInt(daysLate) * BigInt(penaltyPerDay);
+  if (within(penaltyCap, 0, Number.MAX_SAFE_INTEGER) && whole >= BigInt(penaltyCap)) {
+    return { amount: penaltyCap, capped: true };
+  }
+  // Past what a number holds exactly, and no cap to stop it: not said rather than said wrong.
+  return whole <= BigInt(Number.MAX_SAFE_INTEGER) ? { amount: Number(whole), capped: false } : null;
 }

@@ -40,7 +40,7 @@ const SHEET: IWorksiteContract = {
   sources: {},
   updatedAt: '2026-12-08T10:00:00.000Z',
 };
-// 1 190 000 DT including tax: 1 190 DT a day, capped at 119 000 DT.
+// The sheet's own figures, as the API works them out: 1 000 DT a day, capped at 100 000 DT.
 const AMOUNTS: IWorksiteContractAmounts = {
   amountExclTax: 1_000_000_000,
   vat: 190_000_000,
@@ -80,23 +80,25 @@ describe('ExpectedLatePenalty', () => {
     expect(screen.queryByText(/Pénalités/)).toBeNull();
   });
 
-  it('with budget:read, what they would cost: 1/divisor of the amount including tax a day, said as an estimate', async () => {
+  it('with budget:read, what they would cost: the days times the sheet’s penalty a day, said as an estimate', async () => {
     held.granted.add(Permission.BUDGET_READ);
     renderWithProviders(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
-    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(14_280_000, 'fr', 3)}`))).toBeTruthy();
+    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(12_000_000, 'fr', 3)}`))).toBeTruthy();
     expect(screen.getByText(DAYS_12)).toBeTruthy();
     expect(screen.getByText(/ce n’est pas un montant dû/)).toBeTruthy();
+    // Never worked out again from the sheet's rates: a divisor that disagrees changes nothing.
+    expect(screen.queryByText(/14 280/)).toBeNull();
   });
 
   it('stops at the cap, and says so', async () => {
     held.granted.add(Permission.BUDGET_READ);
     renderWithProviders(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-06-30" />);
-    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(119_000_000, 'fr', 3)} (plafond atteint)`))).toBeTruthy();
+    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(100_000_000, 'fr', 3)} (plafond atteint)`))).toBeTruthy();
   });
 
   it('says it cannot be worked out without the penalty a day', async () => {
     held.granted.add(Permission.BUDGET_READ);
-    mock.onGet(SHEET_URL).reply(200, { ...SHEET, penaltyPerDayDivisor: null });
+    mock.onGet(AMOUNTS_URL).reply(200, { ...AMOUNTS, penaltyPerDay: null });
     renderWithProviders(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
     expect(await screen.findByText(/non calculées/)).toBeTruthy();
   });
@@ -139,6 +141,6 @@ describe('ExpectedLatePenalty', () => {
       </NextIntlClientProvider>,
     );
     expect(await screen.findByText('الخدمة باش توفى 12 نهار بعد آخر نهار في الصفقة')).toBeTruthy();
-    expect(await screen.findByText(plain(`خطايا التأخير المتوقّعة: ${formatAmount(14_280_000, 'ar', 3)}`))).toBeTruthy();
+    expect(await screen.findByText(plain(`خطايا التأخير المتوقّعة: ${formatAmount(12_000_000, 'ar', 3)}`))).toBeTruthy();
   });
 });

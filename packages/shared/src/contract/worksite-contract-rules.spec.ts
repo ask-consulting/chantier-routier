@@ -127,36 +127,37 @@ describe('daysPastContractualEnd', () => {
 });
 
 describe('expectedLatePenaltyOf', () => {
-  // 1 190 000,000 DT TTC, 1/1000 a day, capped at 10 %.
-  const TTC = 1_190_000_000;
+  // The sheet's own figures, as worksiteContractAmountsOf gives them: 1 000 DT a day, capped at 100 000 DT.
+  const PER_DAY = 1_000_000;
+  const CAP = 100_000_000;
 
-  it('costs 1/divisor of the amount including tax a day', () => {
-    expect(expectedLatePenaltyOf(12, TTC, 1000, 100)).toEqual({ amount: 14_280_000, capped: false });
-  });
-
-  it('rounds once, half up, on the whole — never day by day', () => {
-    // 1 001,000 DT / 2000 = 500,5 millimes a day: 501 rounded each day, 3 × 501 = 1 503;
-    // on the whole, 3 × 1 001 000 / 2000 = 1 501,5 → 1 502.
-    expect(expectedLatePenaltyOf(1, 1_001_000, 2000, null)).toEqual({ amount: 501, capped: false });
-    expect(expectedLatePenaltyOf(3, 1_001_000, 2000, null)).toEqual({ amount: 1502, capped: false });
+  it('is the days times the sheet’s penalty a day — its base is the sheet’s, set in one place', () => {
+    expect(expectedLatePenaltyOf(12, PER_DAY, CAP)).toEqual({ amount: 12_000_000, capped: false });
+    // On the figures a sheet gives: 1 000 000 DT excluding tax, 1/1000 a day, 10 %.
+    const sheet = worksiteContractAmountsOf(1_000_000_000, { vatPermille: 190, retentionPermille: null, performanceBondPermille: null, penaltyPerDayDivisor: 1000, penaltyCapPermille: 100 });
+    expect(expectedLatePenaltyOf(12, sheet.penaltyPerDay, sheet.penaltyCap)).toEqual({ amount: 12_000_000, capped: false });
   });
 
   it('stops at the cap, said so — reached exactly included', () => {
-    expect(expectedLatePenaltyOf(150, TTC, 1000, 100)).toEqual({ amount: 119_000_000, capped: true });
-    expect(expectedLatePenaltyOf(100, TTC, 1000, 100)).toEqual({ amount: 119_000_000, capped: true });
-    expect(expectedLatePenaltyOf(99, TTC, 1000, 100)).toEqual({ amount: 117_810_000, capped: false });
+    expect(expectedLatePenaltyOf(150, PER_DAY, CAP)).toEqual({ amount: CAP, capped: true });
+    expect(expectedLatePenaltyOf(100, PER_DAY, CAP)).toEqual({ amount: CAP, capped: true });
+    expect(expectedLatePenaltyOf(99, PER_DAY, CAP)).toEqual({ amount: 99_000_000, capped: false });
   });
 
   it('is not capped without a cap', () => {
-    expect(expectedLatePenaltyOf(5000, TTC, 1000, null)).toEqual({ amount: 5_950_000_000, capped: false });
+    expect(expectedLatePenaltyOf(5000, PER_DAY, null)).toEqual({ amount: 5_000_000_000, capped: false });
   });
 
-  it('is not worked out without the days, the amount or the divisor — nor on figures out of bounds', () => {
-    expect(expectedLatePenaltyOf(null, TTC, 1000, 100)).toBeNull();
-    expect(expectedLatePenaltyOf(0, TTC, 1000, 100)).toBeNull();
-    expect(expectedLatePenaltyOf(12, null, 1000, 100)).toBeNull();
-    expect(expectedLatePenaltyOf(12, TTC, null, 100)).toBeNull();
-    expect(expectedLatePenaltyOf(12, TTC, 0, 100)).toBeNull();
-    expect(expectedLatePenaltyOf(1.5, TTC, 1000, 100)).toBeNull();
+  it('is not worked out without the days or the penalty a day — nor on figures that are not whole', () => {
+    expect(expectedLatePenaltyOf(null, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(0, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(12, null, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(1.5, PER_DAY, CAP)).toBeNull();
+    expect(expectedLatePenaltyOf(12, 0.5, CAP)).toBeNull();
+  });
+
+  it('never says a figure a number cannot hold exactly', () => {
+    expect(expectedLatePenaltyOf(Number.MAX_SAFE_INTEGER, 2, null)).toBeNull();
+    expect(expectedLatePenaltyOf(Number.MAX_SAFE_INTEGER, 2, CAP)).toEqual({ amount: CAP, capped: true });
   });
 });
