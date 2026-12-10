@@ -63,6 +63,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const { t, locale } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
+  const seesStatements = usePermission(Permission.MEASUREMENT_READ, worksite.id);
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
@@ -125,6 +126,11 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             {seesContract ? (
               <Button accessibilityLabel={t('contract.open')} onPress={() => router.push({ pathname: '/contract', params: { worksite: worksite.id } })}>
                 {t('contract.open')}
+              </Button>
+            ) : null}
+            {seesStatements ? (
+              <Button accessibilityLabel={t('measurements.open')} onPress={() => router.push({ pathname: '/measurements', params: { worksite: worksite.id } })}>
+                {t('measurements.open')}
               </Button>
             ) : null}
           </View>
