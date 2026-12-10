@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -19,6 +19,7 @@ import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { atOnce, harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-quantity-key-spec-1f9b';
@@ -64,7 +65,7 @@ describe('a quantity sent again under its key, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

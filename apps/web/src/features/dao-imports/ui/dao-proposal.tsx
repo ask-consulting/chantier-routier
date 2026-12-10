@@ -1,29 +1,115 @@
 'use client';
 
+import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
+import { ApiError, daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { formatAmount, formatDate } from '@/shared/lib/format';
-import { Alert, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { usePutDaoProposal } from '../api/dao-imports.queries';
+import { changedFields, checkItem, checkSectionLabel, edited, hasEdits, NO_EDITS, putOf, typedOf, type ItemEdit, type ItemProblem, type ProposalEdits, type TypedItem } from '../model/proposal-edit';
+import { DAO_PROPOSAL_EDIT_READY } from '../model/ready';
 
 /**
  * Screen 2 of docs/28 and docs/29: what a `ready` draft proposes, to check
  * before anything is made — the market sheet's facts, the schedule by
  * chapter, the totals (amounts only as the API sends them: under
  * `budget:read`, none otherwise) and what to look at twice. Each value says
- * where it was read. Read only here; corrections come next.
+ * where it was read. Whoever may make a worksite corrects a line or a
+ * chapter where it stands (behind DAO_PROPOSAL_EDIT_READY): each correction is
+ * shown at once — alerts and totals with it — marked « modifiée », and saved
+ * as one whole proposal, or given up whole.
  */
 export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; proposal: IDaoProposal }) {
   const fileNames: FileNames = new Map(draft.files.map((file) => [file.id, { name: file.originalName, kind: file.kind }]));
   // The rule the API applies, from the grant: `budget:read` on every worksite. The API leaves the amounts out otherwise.
   const withPrices = usePermissionEverywhere(Permission.BUDGET_READ);
+  // The right to send a tender is the right to correct it: a worksite and its contract, everywhere.
+  const contract = usePermissionEverywhere(Permission.CONTRACT_MANAGE);
+  const worksite = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
+  const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null;
+  const [edits, setEdits] = useState<ProposalEdits>(NO_EDITS);
+  const shown = edited(proposal, edits);
+  const save = usePutDaoProposal(draft.id);
+  const refused = refusedPaths(save.error);
+  const onItem = (index: number, edit: ItemEdit | null) =>
+    setEdits((before) => {
+      const items = { ...before.items };
+      if (edit === null || changedFields(proposal.items[index]!, edit).length === 0) {
+        delete items[index];
+      } else {
+        items[index] = edit;
+      }
+      return { ...before, items };
+    });
+  const onSection = (index: number, label: string | null) =>
+    setEdits((before) => {
+      const sections = { ...before.sections };
+      if (label === null || label === proposal.sections[index]!.label) {
+        delete sections[index];
+      } else {
+        sections[index] = label;
+      }
+      return { ...before, sections };
+    });
   return (
     <div className="flex flex-col gap-section">
-      <ReviewAlerts proposal={proposal} withPrices={withPrices} />
-      <Facts proposal={proposal} fileNames={fileNames} withPrices={withPrices} />
-      <Items proposal={proposal} fileNames={fileNames} withPrices={withPrices} />
-      {withPrices && <Totals proposal={proposal} />}
+      <ReviewAlerts proposal={shown} withPrices={withPrices} />
+      <Facts proposal={shown} fileNames={fileNames} withPrices={withPrices} />
+      <Items
+        proposal={shown}
+        read={proposal}
+        fileNames={fileNames}
+        withPrices={withPrices}
+        edit={editable ? { edits, onItem, onSection, refused } : null}
+      />
+      {withPrices && <Totals proposal={shown} />}
+      {editable && (hasEdits(edits) || save.isError) && (
+        <SaveBar
+          pending={save.isPending}
+          error={save.error}
+          dirty={hasEdits(edits)}
+          onSave={() => save.mutate(putOf(draft.version ?? 0, shown, withPrices), { onSuccess: () => setEdits(NO_EDITS) })}
+          onReset={() => {
+            save.reset();
+            setEdits(NO_EDITS);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A value the API refused, by its path (`items.3.unit`, `sections.0.label`): its row, then its box. */
+type Refused = ReadonlySet<string>;
+function refusedPaths(error: unknown): Refused {
+  return new Set(error instanceof ApiError && error.status === 400 ? (error.fields ?? []).map((field) => field.field) : []);
+}
+
+/** Why the corrections did not go: changed meanwhile — read again, the corrections kept over it — a value refused, or else. */
+function saveFailure(error: unknown): 'stale' | 'invalid' | 'failed' {
+  if (error instanceof ApiError && error.status === 409 && (error.fields ?? []).some((field) => field.code === 'form.errors.stale')) {
+    return 'stale';
+  }
+  return error instanceof ApiError && error.status === 400 && (error.fields ?? []).length > 0 ? 'invalid' : 'failed';
+}
+
+function SaveBar({ pending, error, dirty, onSave, onReset }: { pending: boolean; error: unknown; dirty: boolean; onSave: () => void; onReset: () => void }) {
+  const t = useTranslations('daoImports.review.edit');
+  return (
+    <div className="flex flex-col gap-2">
+      {error !== null && error !== undefined && (
+        <Alert tone="danger">{t(`errors.${saveFailure(error)}`)}</Alert>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" loading={pending} disabled={!dirty} onClick={onSave}>
+          {t('save')}
+        </Button>
+        <Button variant="ghost" disabled={pending} onClick={onReset}>
+          {t('reset')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -105,14 +191,24 @@ function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
   );
 }
 
-function Items({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fileNames: FileNames; withPrices: boolean }) {
+interface ItemsEdit {
+  edits: ProposalEdits;
+  onItem: (index: number, edit: ItemEdit | null) => void;
+  onSection: (index: number, label: string | null) => void;
+  refused: Refused;
+}
+
+function Items({ proposal, read, fileNames, withPrices, edit }: { proposal: IDaoProposal; read: IDaoProposal; fileNames: FileNames; withPrices: boolean; edit: ItemsEdit | null }) {
   const t = useTranslations('daoImports.review');
   const c = useTranslations('contract');
   const locale = useLocale() as Locale;
+  // One line or one chapter open at a time: its boxes in place of its cells.
+  const [open, setOpen] = useState<{ kind: 'item' | 'section'; index: number } | null>(null);
   const duplicated = new Set([...duplicateItemNumbers(proposal.items).values()].flat());
   const known = new Set(proposal.sections.map((section) => section.number));
-  const groups: { key: string; title: string | null; source: IDaoSource | null; rows: { item: IDaoProposedItem; index: number }[] }[] = proposal.sections.map((section) => ({
+  const groups: { key: string; at: number | null; title: string | null; source: IDaoSource | null; rows: { item: IDaoProposedItem; index: number }[] }[] = proposal.sections.map((section, at) => ({
     key: `s-${section.number}`,
+    at,
     title: `${section.number} — ${section.label}`,
     source: section.source,
     rows: [],
@@ -123,15 +219,17 @@ function Items({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
     (at >= 0 ? groups[at]!.rows : outside).push({ item, index });
   });
   if (outside.length > 0) {
-    groups.push({ key: 'outside', title: proposal.sections.length > 0 ? t('outsideSections') : null, source: null, rows: outside });
+    groups.push({ key: 'outside', at: null, title: proposal.sections.length > 0 ? t('outsideSections') : null, source: null, rows: outside });
   }
-  const columns = withPrices ? 7 : 5;
+  const columns = (withPrices ? 7 : 5) + (edit ? 1 : 0);
   return (
     <Card>
       <CardHeader>
         <CardTitle>{t('itemsTitle', { count: proposal.items.length })}</CardTitle>
       </CardHeader>
-      <CardBody>
+      <CardBody className="flex flex-col gap-3">
+        {/* Without the prices, a line keeps its own by position: what is written in it is that line, never another's. */}
+        {edit && !withPrices && proposal.items.length > 0 && <p className="text-sm text-fg-muted">{t('edit.pricesByPosition')}</p>}
         {proposal.items.length === 0 ? (
           <p className="text-sm text-fg-muted">{t('noItems')}</p>
         ) : (
@@ -145,23 +243,61 @@ function Items({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
                 {withPrices && <TH numeric>{c('unitPrice')}</TH>}
                 {withPrices && <TH numeric>{c('contractValue')}</TH>}
                 <TH>{t('source')}</TH>
+                {edit && <TH>{t('edit.column')}</TH>}
               </tr>
             </THead>
             <tbody>
               {groups.map((group) => [
-                group.title !== null && (
-                  <TRow key={group.key}>
-                    <TD colSpan={columns} className="bg-surface-muted font-medium">
-                      <bdi>{group.title}</bdi>
-                      {group.key !== 'outside' && (
-                        <span className="ms-2 text-xs font-normal">
-                          <Source source={group.source} fileNames={fileNames} />
-                        </span>
+                group.title !== null &&
+                  (edit && group.at !== null && open?.kind === 'section' && open.index === group.at ? (
+                    <SectionForm
+                      key={group.key}
+                      columns={columns}
+                      number={proposal.sections[group.at]!.number}
+                      label={proposal.sections[group.at]!.label}
+                      onApply={(label) => {
+                        edit.onSection(group.at!, label);
+                        setOpen(null);
+                      }}
+                      onCancel={() => setOpen(null)}
+                    />
+                  ) : (
+                    <TRow key={group.key}>
+                      <TD colSpan={columns - (edit ? 1 : 0)} className="bg-surface-muted font-medium">
+                        <bdi>{group.title}</bdi>
+                        {group.at !== null && (
+                          <span className="ms-2 text-xs font-normal">
+                            <Source source={group.source} fileNames={fileNames} />
+                          </span>
+                        )}
+                        {edit && group.at !== null && (edit.edits.sections[group.at] !== undefined || edit.refused.has(`sections.${group.at}.label`)) && (
+                          <Marked refused={edit.refused.has(`sections.${group.at}.label`)} />
+                        )}
+                      </TD>
+                      {edit && (
+                        <TD className="bg-surface-muted">
+                          {group.at !== null && (
+                            <Button size="sm" variant="ghost" disabled={open !== null} aria-label={t('edit.correctSection', { number: proposal.sections[group.at]!.number })} onClick={() => setOpen({ kind: 'section', index: group.at! })}>
+                              {t('edit.correct')}
+                            </Button>
+                          )}
+                        </TD>
                       )}
-                    </TD>
-                  </TRow>
-                ),
-                ...group.rows.map(({ item, index }) => (
+                    </TRow>
+                  )),
+                ...group.rows.map(({ item, index }) =>
+                  edit && open?.kind === 'item' && open.index === index ? (
+                    <ItemForm
+                      key={`i-${index}`}
+                      item={item}
+                      withPrices={withPrices}
+                      onApply={(next) => {
+                        edit.onItem(index, next);
+                        setOpen(null);
+                      }}
+                      onCancel={() => setOpen(null)}
+                    />
+                  ) : (
                   <TRow key={`i-${index}`}>
                     <TD>
                       <bdi>{item.number}</bdi>
@@ -184,14 +320,132 @@ function Items({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
                     <TD className="text-xs">
                       <Source source={item.source} fileNames={fileNames} />
                     </TD>
+                    {edit && (
+                      <TD>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button size="sm" variant="ghost" disabled={open !== null} aria-label={t('edit.correctItem', { number: item.number })} onClick={() => setOpen({ kind: 'item', index })}>
+                            {t('edit.correct')}
+                          </Button>
+                          {(changedFields(read.items[index]!, edit.edits.items[index]).length > 0 || [...edit.refused].some((path) => path.startsWith(`items.${index}.`))) && (
+                            <Marked refused={[...edit.refused].some((path) => path.startsWith(`items.${index}.`))} />
+                          )}
+                        </div>
+                      </TD>
+                    )}
                   </TRow>
-                )),
+                  ),
+                ),
               ])}
             </tbody>
           </Table>
         )}
       </CardBody>
     </Card>
+  );
+}
+
+/** A correction made and not saved yet — or a value the API refused, to correct again. */
+function Marked({ refused }: { refused: boolean }) {
+  const t = useTranslations('daoImports.review.edit');
+  return <span className={refused ? 'ms-2 text-xs font-medium text-danger' : 'ms-2 text-xs font-medium text-signal'}>{t(refused ? 'refused' : 'changed')}</span>;
+}
+
+const BOXES: (keyof TypedItem)[] = ['number', 'label', 'unit', 'contractQuantity'];
+
+/** A line opened: its four boxes in place of its cells, checked as the API will before it is applied. */
+function ItemForm({ item, withPrices, onApply, onCancel }: { item: IDaoProposedItem; withPrices: boolean; onApply: (edit: ItemEdit) => void; onCancel: () => void }) {
+  const t = useTranslations('daoImports.review.edit');
+  const c = useTranslations('contract');
+  const [row, setRow] = useState<TypedItem>(() => typedOf(item));
+  const [problems, setProblems] = useState<Partial<Record<keyof TypedItem, ItemProblem>>>({});
+  const apply = () => {
+    const checked = checkItem(row);
+    if ('problems' in checked) {
+      setProblems(checked.problems);
+      return;
+    }
+    onApply(checked.edit);
+  };
+  const label: Record<keyof TypedItem, string> = { number: c('number'), label: c('label'), unit: c('unit'), contractQuantity: c('contractQuantity') };
+  return (
+    <TRow>
+      {BOXES.map((box) => (
+        <TD key={box}>
+          <input
+            dir="auto"
+            inputMode={box === 'contractQuantity' ? 'decimal' : undefined}
+            aria-label={label[box]}
+            aria-invalid={problems[box] !== undefined}
+            value={row[box]}
+            onChange={(event) => {
+              setRow((before) => ({ ...before, [box]: event.target.value }));
+              setProblems((before) => ({ ...before, [box]: undefined }));
+            }}
+            className="w-full rounded-control border border-border bg-surface px-2 py-1 text-sm"
+          />
+          {problems[box] && <p className="mt-1 text-xs text-danger">{t(`problems.${problems[box]}`)}</p>}
+        </TD>
+      ))}
+      {withPrices && <TD />}
+      {withPrices && <TD />}
+      <TD />
+      <TD>
+        <div className="flex flex-wrap gap-1">
+          <Button size="sm" variant="primary" onClick={apply}>
+            {t('apply')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            {t('cancel')}
+          </Button>
+        </div>
+      </TD>
+    </TRow>
+  );
+}
+
+/** A chapter opened: its label, the line's bound. Its number is the lines' link to it, never changed here. */
+function SectionForm({ columns, number, label, onApply, onCancel }: { columns: number; number: string; label: string; onApply: (label: string) => void; onCancel: () => void }) {
+  const t = useTranslations('daoImports.review.edit');
+  const [typedLabel, setTypedLabel] = useState(label);
+  const [problem, setProblem] = useState<'labelRequired' | 'labelTooLong' | null>(null);
+  const apply = () => {
+    const checked = checkSectionLabel(typedLabel);
+    if ('problem' in checked) {
+      setProblem(checked.problem);
+      return;
+    }
+    onApply(checked.label);
+  };
+  return (
+    <TRow>
+      <TD colSpan={columns - 1} className="bg-surface-muted">
+        <div className="flex items-center gap-2">
+          <bdi className="font-medium">{number}</bdi>
+          <input
+            dir="auto"
+            aria-label={t('sectionLabel', { number })}
+            aria-invalid={problem !== null}
+            value={typedLabel}
+            onChange={(event) => {
+              setTypedLabel(event.target.value);
+              setProblem(null);
+            }}
+            className="w-full rounded-control border border-border bg-surface px-2 py-1 text-sm"
+          />
+        </div>
+        {problem && <p className="mt-1 text-xs text-danger">{t(`problems.${problem}`)}</p>}
+      </TD>
+      <TD className="bg-surface-muted">
+        <div className="flex flex-wrap gap-1">
+          <Button size="sm" variant="primary" onClick={apply}>
+            {t('apply')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            {t('cancel')}
+          </Button>
+        </div>
+      </TD>
+    </TRow>
   );
 }
 

@@ -8,10 +8,11 @@ import { screen } from '@testing-library/react-native';
  *
  * - no text forbidden to grow (`allowFontScaling={false}`, a `maxFontSizeMultiplier` under 2);
  * - no fixed `height` around a text: it would cut it — `minHeight` grows with it;
- * - a target a finger presses is 44 pt at least, `hitSlop` included, when its size is set.
+ * - a target a finger presses is 44 pt at least, high and wide, `hitSlop` included, when its size is set.
  *
- * A picture is left out — an avatar's letters are drawn to fit it, the name
- * beside them grows (`accessibilityRole="image"`, or hidden as decorative).
+ * A picture's text is left out — an avatar's letters are drawn to fit it, the
+ * name beside them grows (`accessibilityRole="image"`, or hidden as
+ * decorative) — but never the target: a pressable picture is 44 pt too.
  *
  * Every problem says where: the texts it holds.
  */
@@ -26,12 +27,20 @@ const holdsText = (node: Host): boolean => node.children.some((child) => typeof 
 
 const flat = (style: unknown): Record<string, unknown> => (StyleSheet.flatten(style as never) ?? {}) as Record<string, unknown>;
 
-const slop = (value: unknown): number => {
+/** What `hitSlop` adds across one axis: top and bottom, or left and right — React Native's `hitSlop` has no start or end. */
+const slop = (value: unknown, axis: 'height' | 'width'): number => {
   if (typeof value === 'number') {
     return 2 * value;
   }
-  const insets = (value ?? {}) as { top?: number; bottom?: number };
-  return (insets.top ?? 0) + (insets.bottom ?? 0);
+  const insets = (value ?? {}) as { top?: number; bottom?: number; left?: number; right?: number };
+  return axis === 'height' ? (insets.top ?? 0) + (insets.bottom ?? 0) : (insets.left ?? 0) + (insets.right ?? 0);
+};
+
+/** The size set on one axis, its `hitSlop` added; `null` when nothing sets it — the content decides. */
+const reach = (style: Record<string, unknown>, axis: 'height' | 'width', hitSlop: unknown): number | null => {
+  const least = axis === 'height' ? 'minHeight' : 'minWidth';
+  const set = [style[axis], style[least]].filter((value): value is number => typeof value === 'number');
+  return set.length === 0 ? null : Math.max(...set) + slop(hitSlop, axis);
 };
 
 export function largeTextProblems(): string[] {
@@ -40,10 +49,20 @@ export function largeTextProblems(): string[] {
     if (typeof node === 'string') {
       return;
     }
+    const style = flat(node.props.style);
+    const pressed = typeof node.props.onClick === 'function' || node.props.accessibilityRole === 'button' || node.props.accessibilityRole === 'link';
+    if (pressed && node.type !== 'Text') {
+      for (const axis of ['height', 'width'] as const) {
+        const size = reach(style, axis, node.props.hitSlop);
+        if (size !== null && size < MIN_TARGET) {
+          found.push(`a target ${size} pt ${axis === 'height' ? 'high' : 'wide'}: « ${textOf(node) || String(node.props.accessibilityLabel ?? '')} »`);
+        }
+      }
+    }
+    // Checked as a target above, a picture's own letters are not text that must grow.
     if (node.props.accessibilityRole === 'image' || node.props.importantForAccessibility === 'no-hide-descendants') {
       return;
     }
-    const style = flat(node.props.style);
     if (node.type === 'Text') {
       if (node.props.allowFontScaling === false) {
         found.push(`a text forbidden to grow: « ${textOf(node)} »`);
@@ -54,13 +73,6 @@ export function largeTextProblems(): string[] {
       }
     } else if (typeof style.height === 'number' && holdsText(node)) {
       found.push(`a fixed height of ${style.height} around « ${textOf(node)} »: it would cut it`);
-    }
-    const pressed = typeof node.props.onClick === 'function' || node.props.accessibilityRole === 'button' || node.props.accessibilityRole === 'link';
-    if (pressed && node.type !== 'Text') {
-      const set = [style.height, style.minHeight].filter((value): value is number => typeof value === 'number');
-      if (set.length > 0 && Math.max(...set) + slop(node.props.hitSlop) < MIN_TARGET) {
-        found.push(`a target of ${Math.max(...set) + slop(node.props.hitSlop)} pt: « ${textOf(node) || String(node.props.accessibilityLabel ?? '')} »`);
-      }
     }
     node.children.forEach(visit);
   };

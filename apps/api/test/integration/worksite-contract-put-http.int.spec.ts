@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -20,11 +20,11 @@ import { WorksiteContractRepository } from '../../src/app/contract/infrastructur
 import { WorksiteContractController } from '../../src/app/contract/presentation/worksite-contract.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
-import { ValidationException } from '../../src/app/shared/presentation/exceptions/validation.exception';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-market-sheet-put-spec-2b9f';
@@ -88,13 +88,7 @@ describe('a worksite’s market sheet, its facts written, through HTTP', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     // As `main.ts` does: a field refused is named by its own name.
     app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-        exceptionFactory: (errors) =>
-          new ValidationException(errors.map((err) => ({ field: err.property, code: `form.errors.${err.property}.${Object.keys(err.constraints ?? {})[0] ?? 'invalid'}`, message: 'x' }))),
-      }),
+      validationPipe(),
     );
     await app.init();
     await app.getHttpAdapter().getInstance().ready();

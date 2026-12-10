@@ -63,6 +63,30 @@ export class ReimbursementRepository implements ReimbursementPort {
     return rows.map(toReimbursement);
   }
 
+  async mine(userId: string, latest: number): Promise<{ expenses: OwnPocketExpense[]; reimbursedTotal: number; latest: IReimbursement[] }> {
+    const [expenses, paid, rows] = await Promise.all([
+      this.ownPocket(userId),
+      this.prisma.expenseReimbursement.aggregate({ where: { userId, cancelledAt: null }, _sum: { amount: true } }),
+      this.prisma.expenseReimbursement.findMany({ where: { userId }, orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }], take: latest }),
+    ]);
+    return { expenses, reimbursedTotal: Number(paid._sum.amount ?? 0n), latest: rows.map(toReimbursement) };
+  }
+
+  async monthAdvances(workerId: string, month: string, max: number): Promise<{ date: string; amount: number; worksiteName: string }[]> {
+    if ((await this.prisma.payrollMonth.findFirst({ where: { month }, select: { id: true } })) !== null) {
+      return [];
+    }
+    const first = new Date(`${month}-01T00:00:00Z`);
+    const next = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1));
+    const rows = await this.prisma.expense.findMany({
+      where: { type: 'advance', cancelledAt: null, workerId, date: { gte: first, lt: next } },
+      select: { date: true, amount: true, worksite: { select: { name: true } } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      take: max,
+    });
+    return rows.map((row) => ({ date: day(row.date), amount: Number(row.amount), worksiteName: row.worksite.name }));
+  }
+
   record(
     asked: AskedReimbursement & { organizationId: string; workerId: string | null; clientId: string; by: { id: string; label: string } },
   ): Promise<Recorded> {

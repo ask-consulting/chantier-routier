@@ -4,6 +4,8 @@ import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
+import { ActivityFeed } from '@/features/activity/ui/activity-feed';
 import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
@@ -20,7 +22,7 @@ import { HEALTH_TONE } from '../model/worksites';
 import { Figures } from './figures';
 import { useDeadline, useWorksite, useWorksiteCosts } from '../queries';
 
-type Tab = 'phases' | 'next' | 'figures' | 'costs';
+type Tab = 'activity' | 'phases' | 'next' | 'figures' | 'costs';
 
 /**
  * A worksite as a profile: the band, its round face overlapping it, who it is
@@ -70,8 +72,8 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
-  const tab: Tab = chosen === 'costs' && !seesCosts ? 'phases' : chosen;
-  const tabs: Tab[] = seesCosts ? ['phases', 'next', 'figures', 'costs'] : ['phases', 'next', 'figures'];
+  const tabs: Tab[] = [...(ACTIVITY_FEED_READY ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
+  const tab: Tab = tabs.includes(chosen) ? chosen : 'phases';
 
   const tone = toneFor(worksite.id);
   const stats = [
@@ -191,7 +193,9 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
       </Card>
 
       <View style={{ paddingHorizontal: space.md }}>
-        {tab === 'phases' ? (
+        {tab === 'activity' ? (
+          <ActivityFeed accountId={accountId} worksiteId={worksite.id} />
+        ) : tab === 'phases' ? (
           <Phases worksite={worksite} />
         ) : tab === 'next' ? (
           <NextSteps worksite={worksite} />

@@ -7,7 +7,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { SettingsScreen } from '@/features/settings/ui/settings-screen';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { resetMocks } from '@/test/mocks';
+import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { myReimbursementsKey } from './api';
 import { MY_REIMBURSEMENTS_READY } from './ready';
@@ -95,7 +95,7 @@ describe('my reimbursements', () => {
   it('says when the list of expenses was cut', async () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, { ...MINE, expensesTruncated: true });
     const view = await open();
-    expect(await screen.findByText('Seules les dépenses les plus anciennes sont montrées. Le bureau a la liste entière.')).toBeTruthy();
+    expect(await screen.findByText('La liste est coupée : d’abord les dépenses pas encore remboursées, puis les dernières remboursées. Le bureau a la liste entière.')).toBeTruthy();
     await view.unmount();
   });
 
@@ -172,11 +172,19 @@ describe('my reimbursements', () => {
     await view.unmount();
   });
 
-  it('switched off: no entry in « Mon compte »', async () => {
-    expect(MY_REIMBURSEMENTS_READY).toBe(false);
+  it('open: « Ce qu’on me doit » in « Mon compte » leads to the screen — never a title that reads as one’s pay', async () => {
+    expect(MY_REIMBURSEMENTS_READY).toBe(true);
     const view = await open(<SettingsScreen />);
-    expect(await screen.findByText('Mes appareils')).toBeTruthy();
+    await fireEvent.press(await screen.findByText('Ce qu’on me doit'));
+    expect(router.push).toHaveBeenCalledWith('/my-reimbursements');
     expect(screen.queryByText('Mes remboursements')).toBeNull();
+    await view.unmount();
+  });
+
+  it('in tounsi, the entry says what the company gives back — not « my pay »', async () => {
+    const view = await open(<SettingsScreen />, 'ar');
+    expect(await screen.findByText('المصاريف اللي ترجعلي')).toBeTruthy();
+    expect(screen.queryByText('الخلاص متاعي')).toBeNull();
     await view.unmount();
   });
 });

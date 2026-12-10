@@ -21,6 +21,14 @@ export interface ReimbursementPort {
   record(
     asked: AskedReimbursement & { organizationId: string; workerId: string | null; clientId: string; by: { id: string; label: string } },
   ): Promise<Recorded>;
+  /**
+   * One person's own, read for them: their own-pocket expenses not cancelled
+   * (all of them — the balance is worked out on all), what was paid back to
+   * them not cancelled in all, and their latest paybacks, cancelled included.
+   */
+  mine(userId: string, latest: number): Promise<{ expenses: OwnPocketExpense[]; reimbursedTotal: number; latest: IReimbursement[] }>;
+  /** A worker's advances in a month, oldest first, at most `max`; none once that month's pay is closed. */
+  monthAdvances(workerId: string, month: string, max: number): Promise<{ date: string; amount: number; worksiteName: string }[]>;
   /** Under the same lock. */
   cancel(id: string, organizationId: string, by: { id: string; label: string }, reason: string, at: Date): Promise<Cancelled>;
 }
