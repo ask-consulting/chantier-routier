@@ -17,3 +17,12 @@ ALTER TABLE "public"."dao_import_files" ADD CONSTRAINT "ck_dao_import_files_kind
     OR ("kind" = 'docx' AND "content_type" = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' AND "size" BETWEEN 1 AND 23068672)
     OR ("kind" = 'xlsx' AND "content_type" = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' AND "size" BETWEEN 1 AND 2097152)
 );
+
+-- Where a tender's file is kept (docs/29): org/<organization>/dao/<draft>/<file>.<kind>, three ids and its type, nothing the sender chose.
+-- A draft sent before keeps its key, of the former form, exact as well, and only if sent before 2027: an object is never moved.
+-- This branch goes with the 30-day purge of drafts (docs/29, PR 6), once no row of the former form is left.
+ALTER TABLE "public"."dao_import_files" DROP CONSTRAINT "ck_dao_import_files_storage_key";
+ALTER TABLE "public"."dao_import_files" ADD CONSTRAINT "ck_dao_import_files_storage_key" CHECK (
+    "storage_key" = 'org/' || "organization_id"::text || '/dao/' || "dao_import_id"::text || '/' || "id"::text || '.' || "kind"
+    OR ("storage_key" = "organization_id"::text || '/' || "dao_import_id"::text || '/' || "id"::text AND "created_at" < TIMESTAMP '2027-01-01 00:00:00')
+);

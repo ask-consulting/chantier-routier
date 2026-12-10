@@ -278,6 +278,12 @@ describe('the local store', () => {
     await expect(local.read(key, Number(expires), signature)).resolves.toBeNull();
     await expect(local.get(KEY)).resolves.toBeNull();
     await expect(local.get('../escape')).rejects.toThrow('Not a storage key');
+    // A tender's file: three ids and the type read from its content — never a name, never a way out.
+    const dao = `org/${ORG}/dao/${WS}/33333333-3333-4333-8333-333333333333`;
+    expect(isStorageKey(`${dao}.docx`)).toBe(true);
+    for (const key of [`${dao}.exe`, `${dao}.pdf/../x`, `org/${ORG}/dao/../${WS}.pdf`, `${dao}`, `org/${ORG}/dao/${WS}/avis.pdf`]) {
+      expect(isStorageKey(key)).toBe(false);
+    }
   });
 
   it('writes aside then renames: a rewrite leaves no half file and no file aside', async () => {

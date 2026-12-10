@@ -8,9 +8,11 @@ import { BlobStore, dispositionFor } from '../domain/file.ports';
 
 /** organization / worksite / file: three ids, nothing the sender chose. */
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+/** A tender's file (docs/29): `org/<organization>/dao/<draft>/<file>.<ext>`, the extension read from its content. */
+const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|xlsx)$/;
 
 export function isStorageKey(key: string): boolean {
-  return KEY.test(key);
+  return KEY.test(key) || DAO_KEY.test(key);
 }
 
 /** Supabase Storage, or any S3-compatible store. The bucket is private: a signed URL is the only way in. */

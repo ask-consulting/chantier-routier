@@ -150,7 +150,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: draft.id }, include: { files: true } });
     expect(row.organizationId).toBe(a.organizationId);
     expect(row.files.map(({ organizationId, storageKey }) => ({ organizationId, storageKey }))).toEqual(
-      draft.files.map((file) => ({ organizationId: a.organizationId, storageKey: `${a.organizationId}/${draft.id}/${file.id}` })),
+      draft.files.map((file) => ({ organizationId: a.organizationId, storageKey: `org/${a.organizationId}/dao/${draft.id}/${file.id}.${file.kind}` })),
     );
     expect(row.files.every(({ storageKey }) => blobs.has(storageKey))).toBe(true);
   });
@@ -193,7 +193,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect((sent.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.noFile' })]);
     // The row goes once its bytes went.
     await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
-    expect([...blobs.keys()].some((key) => key.startsWith(a.organizationId))).toBe(false);
+    expect([...blobs.keys()].some((key) => key.startsWith(`org/${a.organizationId}/`))).toBe(false);
   });
 
   it('refuses a manager of one worksite the upload, shows them none of the others’ drafts — a 404, never a 403', async () => {
@@ -253,7 +253,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     return socket;
   }
 
-  const keysOf = (organizationId: string) => [...blobs.keys()].filter((key) => key.startsWith(organizationId));
+  const keysOf = (organizationId: string) => [...blobs.keys()].filter((key) => key.startsWith(`org/${organizationId}/`));
 
   it('cut in the middle, keeps no byte and gives the company’s place back', async () => {
     const a = await aCompany();

@@ -19,7 +19,7 @@ describe('the drafts of a tender file, in Postgres', () => {
 
   const file = (organizationId: string, draftId: string, size = 100): DaoImportFileRecord => {
     const id = randomUUID();
-    return { id, storageKey: `${organizationId}/${draftId}/${id}`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null };
+    return { id, storageKey: `org/${organizationId}/dao/${draftId}/${id}.pdf`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null };
   };
 
   async function aDraft() {
@@ -98,6 +98,15 @@ describe('the drafts of a tender file, in Postgres', () => {
       h.base.daoImportFile.create({ data: { ...file(a.organizationId, a.id), ...change, daoImportId: a.id, organizationId: a.organizationId } });
     await expect(write({ storageKey: `${a.organizationId}/${a.id}/${randomUUID()}` })).rejects.toThrow();
     await expect(write({ storageKey: `elsewhere/${randomUUID()}` })).rejects.toThrow();
+    const id = randomUUID();
+    // Its type, as read: never another extension, never another draft's folder.
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${a.id}/${id}.docx` })).rejects.toThrow();
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${randomUUID()}/${id}.pdf` })).rejects.toThrow();
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${a.id}/${id}.pdf/../x` })).rejects.toThrow();
+    // A draft sent before keeps its former key, exact as well — never one made from 2027 on.
+    const late = randomUUID();
+    await expect(write({ id: late, storageKey: `${a.organizationId}/${a.id}/${late}`, createdAt: new Date('2027-01-01T00:00:00Z') } as Partial<DaoImportFileRecord>)).rejects.toThrow();
+    await expect(write({ id, storageKey: `${a.organizationId}/${a.id}/${id}` })).resolves.toMatchObject({ kind: 'pdf' });
     await expect(write({ size: 22 * 1024 * 1024 + 1 })).rejects.toThrow();
     await expect(write({ kind: 'xlsx' })).rejects.toThrow();
     await expect(write({ contentType: 'text/html' })).rejects.toThrow();

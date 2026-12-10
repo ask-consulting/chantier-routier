@@ -116,7 +116,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
 }
 
 describe('sending a tender file (docs/29)', () => {
-  it('keeps each file under organization / draft / file, its name cleaned, and the draft reading', async () => {
+  it('keeps each file under org / organization / dao / draft / file and its type, its name cleaned, and the draft reading', async () => {
     const { handler, blobs } = setUp();
     const draft = await handler.execute(
       new UploadDaoImportCommand(ADMIN, arriving([{ name: `C:\\dossier\\dao${String.fromCodePoint(0x202e)}fdp.pdf`, bytes: pdf() }, { name: 'bordereau.xlsx', bytes: xlsx() }])),
@@ -126,7 +126,7 @@ describe('sending a tender file (docs/29)', () => {
       { kind: 'pdf', originalName: 'daofdp.pdf', pages: null },
       { kind: 'xlsx', originalName: 'bordereau.xlsx', pages: null },
     ]);
-    expect([...blobs.keys()]).toEqual(draft.files.map((file) => `${ORG}/${draft.id}/${file.id}`));
+    expect([...blobs.keys()]).toEqual(draft.files.map((file) => `org/${ORG}/dao/${draft.id}/${file.id}.${file.kind}`));
   });
 
   it('takes a Word document by its content, alone or with others', async () => {

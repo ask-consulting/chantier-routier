@@ -25,6 +25,7 @@ import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailed
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { officeArchiveKind } from '../domain/xlsx-archive';
+import { daoStorageKey } from '../domain/dao-storage-key';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
 
 export interface DaoCaller {
@@ -180,7 +181,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         }
         cut.throwIfAborted();
         const fileId = randomUUID();
-        const record = { id: fileId, storageKey: `${caller.organizationId}/${id}/${fileId}`, kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null };
+        const record = { id: fileId, storageKey: daoStorageKey(caller.organizationId, id, fileId, kind), kind, contentType, size: file.bytes.length, originalName: shownName(file.name), pages: null };
         await serverSide(() => this.drafts.addFile(id, record));
         kept.push(record);
         await serverSide(() => this.blobs.put(record.storageKey, file.bytes, contentType));
