@@ -1134,7 +1134,7 @@ export const fr = {
     },
     kept: {
       title: 'Combien de temps',
-      body: 'Vos données sont gardées 3 ans après la fin de l’utilisation de Chantia par votre entreprise.',
+      body: 'Vos données sont gardées 3 ans après la fin de l’utilisation de Chantia par votre entreprise, puis rendues anonymes.',
     },
     rights: {
       title: 'Vos droits',

@@ -34,7 +34,7 @@ Ni l'arrière-plan, ni le mouvement, ni la précision complète, ni le micro ne 
 - **L'app collecte-t-elle ou partage-t-elle des données ?** Oui, elle en collecte.
 - **Partage** : aucun. Render, Supabase, Sentry et Brevo traitent les données pour le compte de Chantia : ce sont des prestataires, ce qui, au sens de Google, n'est pas un partage.
 - **Chiffrées en transit** : oui (HTTPS).
-- **Suppression** : on la demande par e-mail à `contact@chantia.tn`. **À trancher par le PO** : Google exige un lien web de demande de suppression pour une app qui a des comptes. Il faut une page, par exemple sur www.chantia.tn.
+- **Suppression** : on la demande par e-mail à `contact@chantia.tn`. Google exige aussi un lien web de demande de suppression pour une app qui a des comptes : `https://www.chantia.tn/suppression-compte` (§4).
 
 | Catégorie Google | Type | Collecté | Obligatoire | Finalité | Remarque |
 |---|---|---|---|---|---|
@@ -64,8 +64,11 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 ## 4. Ce qui reste au PO
 
 1. **Relire les textes de l'écran « Confidentialité »**, en français et en tounsi : ils sont dans le tableau de la PR.
-2. **L'adresse de contact et la durée de conservation** : le PO a donné `contact@chantia.tn` et 3 ans. L'écran dit « 3 ans après la fin de l'utilisation de Chantia par l'entreprise » : **décision provisoire**, que le tech lead fait confirmer au PO. Ce n'est pas encore une règle écrite côté serveur : rien n'efface les données au bout de 3 ans.
-3. **Publier une politique de confidentialité en ligne** et **une page de demande de suppression** : les deux magasins demandent une URL.
+2. **L'adresse de contact et la durée de conservation** (décision du PO, 2026-12-11) : `contact@chantia.tn` ; les données sont gardées 3 ans après la fin de l'utilisation de Chantia par l'entreprise, puis rendues anonymes, pas effacées. Ce n'est pas encore une règle écrite côté serveur : rien ne rend encore les données anonymes au bout de 3 ans.
+3. **La politique de confidentialité et la demande de suppression en ligne** (adresses validées par le PO, 2026-12-11), pages créées par le front dans `apps/site` :
+   - fiche Play : politique `https://www.chantia.tn/confidentialite`, suppression du compte `https://www.chantia.tn/suppression-compte` ;
+   - fiche Apple : politique `https://www.chantia.tn/confidentialite`.
+   Les deux liens iront dans l'écran « Confidentialité » une fois les pages en ligne.
 4. **La déclaration à l'INPDP**, pour la position (docs/31).
 5. **Remplir les deux fiches** à partir des §2 et §3, avant la sortie du build.
 6. **Les photos gardées avant le nettoyage des métadonnées** : aucune photo stockée avant le retrait des métadonnées (PO, 2026-12-11), rien à nettoyer. Le script `normalize-stored-images` n'a pas à être lancé.

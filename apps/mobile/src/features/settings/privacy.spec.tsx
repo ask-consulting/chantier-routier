@@ -88,6 +88,7 @@ describe('« Confidentialité »', () => {
     expect(fr).toContain('Sentry, sans contenu de requête ni compte : les e-mails, numéros et identifiants sont masqués');
     expect(fr).not.toMatch(/noms[^.]*masqués/);
     expect(fr).toContain('le serveur en retire les informations cachées');
+    expect(fr).toContain('3 ans après la fin de l’utilisation de Chantia par votre entreprise, puis rendues anonymes');
   });
 
   it('in tounsi', async () => {
