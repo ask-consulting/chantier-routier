@@ -97,6 +97,7 @@ describe('a tender’s proposal corrected (docs/29, PR 6a)', () => {
     };
     expect(await code(aDraft({ status: 'reading', proposal: null }))).toMatchObject({ code: 'daoImport.errors.notReady' });
     expect(await code(aDraft({ status: 'ready', worksiteId: 'ws-1' }))).toMatchObject({ code: 'daoImport.errors.alreadyValidated' });
+    expect(await code(aDraft(), body({ version: 4 }))).toMatchObject({ field: 'version', code: 'form.errors.stale' });
     expect(await code(aDraft(), body({ sections: [] }))).toMatchObject({ field: 'sections', code: 'daoImport.errors.linesChanged' });
     expect(await code(aDraft(), body({ items: [] }))).toMatchObject({ field: 'items', code: 'daoImport.errors.linesChanged' });
     expect(await code(aDraft(), body({ items: [{ ...READ.items[0]!, unit: '' }] }))).toMatchObject({ field: 'items.0.unit', code: 'form.errors.invalid' });

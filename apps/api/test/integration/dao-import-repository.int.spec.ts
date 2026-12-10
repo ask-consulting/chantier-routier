@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, UserRole } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
+import { PutDaoProposalCommand, PutDaoProposalHandler } from '../../src/app/dao/application/dao-proposal.handlers';
+import type { DaoImportPort } from '../../src/app/dao/domain/dao-import.port';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { harness } from './harness';
@@ -188,6 +190,32 @@ describe('the drafts of a tender file, in Postgres', () => {
     await h.base.daoImport.update({ where: { id: a.id }, data: { worksiteId: worksite.id, validatedById: a.author, validatedAt: new Date() } });
     expect(await put(2)).toBe('alreadyValidated');
     expect((await h.base.daoImport.findUniqueOrThrow({ where: { id: a.id } })).version).toBe(2);
+  });
+
+  it('never writes a correction against a version other than the one whose prices it took back: another written in between makes it stale', async () => {
+    const a = await aDraft();
+    const fileId = a.record.files[0]!.id;
+    await h.base.daoImportFile.update({ where: { id: fileId }, data: { pages: 5 } });
+    const line = { section: null, number: '1', label: 'Déblai', unit: 'm3', contractQuantity: 10, source: { fileId, page: 1 } };
+    const read: IDaoProposal = { lots: [], facts: {}, amountExclTax: null, sections: [], items: [{ ...line, unitPrice: 500 }], printedTotals: { exclTax: null, vat: null, inclTax: null } };
+    await h.base.daoImport.update({ where: { id: a.id }, data: { status: 'ready', proposal: read as object, itemCount: 1 } });
+    // Another correction, with budget:read, lands between this one's read and its write: the price becomes 700.
+    const between: DaoImportPort = Object.assign(Object.create(drafts) as DaoImportPort, {
+      find: async (id: string, author: string | null) => {
+        const found = await drafts.find(id, author);
+        expect(await drafts.putProposal(id, null, 1, { ...read, items: [{ ...line, unitPrice: 700 }] })).toMatchObject({ version: 2 });
+        return found;
+      },
+    });
+    const noBudget: IAccessGrant = { accesses: [{ allWorksites: true, worksiteIds: [], permissions: [Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE] }] };
+    const caller = { id: a.author, organizationId: a.organizationId, grant: noBudget };
+    // Sent as if it had read version 2: the price it would take back is version 1's.
+    const sent = { version: 2, facts: {}, sections: [], items: [{ ...line, label: 'Déblai (corrigé)', unitPrice: null }] };
+    await expect(h.as(a.organizationId, () => new PutDaoProposalHandler(between).execute(new PutDaoProposalCommand(caller, a.id, sent)))).rejects.toMatchObject({
+      fieldErrors: [expect.objectContaining({ field: 'version', code: 'form.errors.stale' })],
+    });
+    const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: a.id } });
+    expect([row.version, (row.proposal as unknown as IDaoProposal).items[0]!.unitPrice]).toEqual([2, 700]);
   });
 
   it('takes a version from 1, and a key with its digest only on a validated draft, the key once in a company', async () => {

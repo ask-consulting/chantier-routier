@@ -65,6 +65,10 @@ export class PutDaoProposalHandler implements ICommandHandler<PutDaoProposalComm
       throw new ResourceNotFoundException('DaoImport', id);
     }
     const kept = this.keptProposal(record);
+    // The prices and lines taken back are this version's: written against it alone, never a later one.
+    if (body.version !== record.version) {
+      throw refused('stale');
+    }
     if (body.sections.length !== kept.sections.length) {
       throw new DaoProposalLinesChangedException('sections');
     }
@@ -75,7 +79,7 @@ export class PutDaoProposalHandler implements ICommandHandler<PutDaoProposalComm
     if ('refused' in check) {
       throw new DaoProposalRefusedException(check.refused);
     }
-    const written = await this.drafts.putProposal(id, filter, body.version, check.proposal);
+    const written = await this.drafts.putProposal(id, filter, record.version, check.proposal);
     if (written === null) {
       throw new ResourceNotFoundException('DaoImport', id);
     }

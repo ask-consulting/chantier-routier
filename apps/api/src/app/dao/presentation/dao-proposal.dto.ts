@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, IsObject, IsOptional, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsObject, IsOptional, Max, Min } from 'class-validator';
 import { CONTRACT_IMPORT_LIMITS, DaoProposalFacts, IDaoProposedItem, IDaoProposedSection, IDaoProposedValue, IPutDaoProposal } from '@chantia/shared';
 
 /**
@@ -10,6 +10,8 @@ export class PutDaoProposalDto implements IPutDaoProposal {
   @ApiProperty({ description: 'The `version` of the draft read' })
   @IsInt()
   @Min(1)
+  // The column's bound: past it, a 400 rather than a database error.
+  @Max(2_147_483_647)
   version: number;
 
   @ApiProperty({ type: 'object', additionalProperties: true })
