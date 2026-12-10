@@ -9,7 +9,8 @@ import { SHEET_READER, SheetReader } from '../../contract/domain/sheet-reader.po
 import { BLOB_STORE, BlobStore } from '../../files/domain/file.ports';
 import { answerOfSchedule } from '../domain/dao-excel';
 import { DAO_IMPORT_PORT, DAO_IMPORT_QUEUE, DaoImportPort, DaoImportQueue, DaoImportRecord, DaoReadingOutcome } from '../domain/dao-import.port';
-import { DAO_READER, DaoReader, DaoReaderFile } from '../domain/dao-reader.port';
+import { DAO_READER, DaoReader, DaoReaderFile, DaoReading } from '../domain/dao-reader.port';
+import { PDF_TEXT_READER, PdfTextReader } from '../domain/pdf-text.port';
 
 /** How often an instance looks for a draft to read. */
 export const DAO_READING_TICK_MS = 5_000;
@@ -41,6 +42,7 @@ export class DaoReadingService {
     @Inject(BLOB_STORE) private readonly blobs: BlobStore,
     @Inject(DAO_READER) private readonly reader: DaoReader,
     @Inject(SHEET_READER) private readonly sheets: SheetReader,
+    @Inject(PDF_TEXT_READER) private readonly pdfText: PdfTextReader,
     private readonly gate: ContractImportGate,
     private readonly tenant: TenantContext,
   ) {}
@@ -108,10 +110,35 @@ export class DaoReadingService {
       if (!bytes) {
         throw new Error('A file of the draft is missing from the store');
       }
-      files.push({ file, bytes });
+      files.push({ file, bytes, text: null });
     }
     const sheet = files.find(({ file }) => file.kind === 'xlsx');
-    const read = sheet ? await this.schedule(sheet.bytes, organizationId) : await this.reader.read(files, stop);
+    if (sheet) {
+      return this.checked(draft, await this.schedule(sheet.bytes, organizationId), organizationId);
+    }
+    // Each PDF read in a thread of its own, bounded, before the AI is asked: one that fails fails the draft, its reason said.
+    // A Word document is never read as a PDF: its own text comes with its extraction.
+    for (const one of files) {
+      if (one.file.kind !== 'pdf') {
+        continue;
+      }
+      stop.throwIfAborted();
+      const text = await this.pdfText.read(one.bytes, stop);
+      if ('failure' in text) {
+        return { failure: DAO_IMPORT_FAILURES[text.failure] };
+      }
+      if (text.pages.length === 0) {
+        return { failure: DAO_IMPORT_FAILURES.unreadablePdf };
+      }
+      one.text = text.pages;
+      one.file.pages = text.pages.length;
+      await this.drafts.countPages(one.file.id, text.pages.length);
+    }
+    return this.checked(draft, await this.reader.read(files, stop), organizationId);
+  }
+
+  /** What came back, checked by `daoProposalOf` before it is kept: never as it came. */
+  private checked(draft: DaoImportRecord, read: DaoReading, organizationId: string): DaoReadingOutcome {
     if ('failure' in read) {
       return read;
     }
