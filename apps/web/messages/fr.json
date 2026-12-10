@@ -2481,7 +2481,7 @@
     "reading": "Lecture en cours : elle prend quelques minutes. Vous pouvez quitter cet écran, elle continue et le brouillon reste dans la liste.",
     "ready": "{count, plural, =0 {Lecture terminée : aucun article lu.} one {Lecture terminée : # article lu.} other {Lecture terminée : # articles lus.}}",
     "failures": {
-      "tooManyPages": "Un PDF a plus de 600 pages : déposez les pièces une à une.",
+      "tooManyPages": "Un document a plus de {max} pages (ou parties, pour un Word) : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.",
       "unreadablePdf": "Un PDF n’a pas pu être lu : il est peut-être abîmé.",
       "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
       "unreadableXlsx": "L’Excel n’a pas pu être lu.",

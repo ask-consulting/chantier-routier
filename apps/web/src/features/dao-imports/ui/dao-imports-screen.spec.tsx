@@ -281,7 +281,7 @@ describe('« Lire un DAO » — one draft', () => {
 
   it('says each failure by its key, never by a word from elsewhere', async () => {
     const said: Record<string, string> = {
-      [DAO_IMPORT_FAILURES.tooManyPages]: 'Un PDF a plus de 600 pages : déposez les pièces une à une.',
+      [DAO_IMPORT_FAILURES.tooManyPages]: `Un document a plus de ${DAO_IMPORT_LIMITS.pdfPages} pages (ou parties, pour un Word) : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.`,
       [DAO_IMPORT_FAILURES.costCap]: 'La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.',
       'overloaded_error: upstream said no': 'La lecture n’a pas abouti.',
     };
