@@ -45,9 +45,13 @@ export const DAO_IMPORT_LIMITS = {
   lots: 50,
   /** Reads of one draft before it is `failed`. */
   attempts: 3,
-  /** An upload with no byte received for this long is cut: a body sent drop by drop. */
+  /**
+   * Each 30 s the server spends waiting on an upload's body must bring 64 KiB
+   * — about 17 kbit/s — else it is cut: a body sent drop by drop (provisional).
+   */
   uploadIdleMs: 30_000,
-  /** The longest an upload may last: 60 MiB at about 0.5 Mbit/s, an ADSL's sending. */
+  uploadIdleMinBytes: 64 * 1024,
+  /** The longest an upload may last: 60 MiB at about 0.55 Mbit/s on average. */
   uploadMaxMs: 15 * 60_000,
 } as const;
 

@@ -44,4 +44,6 @@ export interface DaoImportPort {
    */
   list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]>;
   find(id: string, createdById: string | null): Promise<DaoImportRecord | null>;
+  /** The draft and its files' rows: their bytes are the caller's to take back. */
+  remove(id: string): Promise<void>;
 }
