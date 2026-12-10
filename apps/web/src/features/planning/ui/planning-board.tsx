@@ -45,7 +45,10 @@ export function PlanningBoard({
   const [collapsed, setCollapsed] = useState(() => initiallyCollapsed(tasks));
   const [zoom, setZoom] = useState<Zoom>('week');
   // Read once mounted: the server has no tab, and the first paint must match it.
+  // The width the person chose, kept as chosen: a narrow screen bounds what is shown, never what is kept.
   const [layout, setLayout] = useState<TreeLayout | null>(null);
+  // The board's own width, followed as the window or the phone turns: 0 until measured.
+  const [room, setRoom] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const span = useMemo(() => windowWith(scheduleWindow(tasks), contractualEnd), [tasks, contractualEnd]);
@@ -53,10 +56,25 @@ export function PlanningBoard({
   const parents = useMemo(() => parentIds(tasks), [tasks]);
 
   useEffect(() => {
-    // Kept on a wider screen: brought back within half of this one.
-    const kept = readLayout(session());
-    setLayout({ ...kept, width: clampTree(kept.width, frame.current?.getBoundingClientRect().width ?? 0) });
+    setLayout(readLayout(session()));
   }, []);
+  const measured = Boolean(span);
+  useEffect(() => {
+    const box = frame.current;
+    if (!box) {
+      return;
+    }
+    const measure = () => setRoom(box.getBoundingClientRect().width);
+    measure();
+    // Where the browser follows an element's size, the board's; otherwise the window's.
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(box);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measured]);
   useEffect(() => {
     if (layout) {
       keepLayout(session(), layout);
@@ -68,6 +86,8 @@ export function PlanningBoard({
   }
   const tree = layout ?? { width: 280, hidden: false };
   const available = () => frame.current?.getBoundingClientRect().width ?? 0;
+  // Within half of the board as it is now: a width kept on a wider screen comes back there.
+  const shown = room > 0 ? clampTree(tree.width, room) : tree.width;
   const resize = (width: number) => setLayout({ ...tree, width: clampTree(width, available()) });
   const toggle = (id: string) =>
     setCollapsed((current) => {
@@ -82,7 +102,7 @@ export function PlanningBoard({
     // The separator moves the way the arrow points; the tree grows towards the chart.
     const towardsChart = rtl ? 'ArrowLeft' : 'ArrowRight';
     const away = rtl ? 'ArrowRight' : 'ArrowLeft';
-    const to = { [towardsChart]: tree.width + STEP, [away]: tree.width - STEP, Home: TREE_MIN, End: Number.POSITIVE_INFINITY }[event.key];
+    const to = { [towardsChart]: shown + STEP, [away]: shown - STEP, Home: TREE_MIN, End: Number.POSITIVE_INFINITY }[event.key];
     if (to !== undefined) {
       event.preventDefault();
       resize(to);
@@ -127,7 +147,7 @@ export function PlanningBoard({
       <div ref={frame} className="flex min-w-0 rounded-surface border border-border text-sm">
         {!tree.hidden && (
           <>
-            <ul className="shrink-0 overflow-hidden" style={{ width: tree.width }} aria-label={t('board.tree')}>
+            <ul className="shrink-0 overflow-hidden" style={{ width: shown }} aria-label={t('board.tree')}>
               <li className={cn(ROW, 'border-b border-border')} aria-hidden />
               {rows.map(({ task, depth }) => {
                 const parent = task.children.length > 0;
@@ -140,6 +160,13 @@ export function PlanningBoard({
                       </button>
                     ) : (
                       <span className="me-1 w-4 shrink-0" />
+                    )}
+                    {/* A quality check, as the chart of today marks it: a sign, and its word for a screen reader. */}
+                    {task.isControl && (
+                      <span className="me-1 shrink-0 text-signal" title={t('control')}>
+                        <span aria-hidden>◆</span>
+                        <span className="sr-only">{t('control')}</span>
+                      </span>
                     )}
                     {!parent && onEdit ? (
                       <button type="button" dir="auto" className="min-w-0 truncate text-start hover:underline" title={task.label} aria-label={t('editDates', { label: task.label })} onClick={() => onEdit(task)}>
@@ -160,7 +187,7 @@ export function PlanningBoard({
               aria-orientation="vertical"
               aria-label={t('board.resize')}
               aria-valuemin={TREE_MIN}
-              aria-valuenow={tree.width}
+              aria-valuenow={shown}
               // Half of the board, never under the least: what the keys and the pointer stop at.
               aria-valuemax={clampTree(Number.MAX_SAFE_INTEGER, available())}
               tabIndex={0}

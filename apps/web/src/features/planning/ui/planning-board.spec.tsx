@@ -75,6 +75,33 @@ describe('the planning board (behind PLANNING_V2_READY)', () => {
     expect(treeWidth()).toBe(600);
   });
 
+  it('keeps the tree within half of the board as the window narrows or the phone turns — and the width chosen for a wider one', () => {
+    const board = (width: number) => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: width, width, top: 0, bottom: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    };
+    open();
+    fireEvent.keyDown(separator(), { key: 'End' });
+    expect(treeWidth()).toBe(600);
+    // 375 pixels wide, as a phone held upright: the tree takes half, the chart stays.
+    board(375);
+    expect(treeWidth()).toBe(188);
+    expect(screen.getByRole('list', { name: 'Lignes du planning' }).style.width).toBe('188px');
+    // Wide again: the width chosen comes back — it was never written over.
+    board(1200);
+    expect(treeWidth()).toBe(600);
+    expect(JSON.parse(window.sessionStorage.getItem('chantia.planning.tree')!).width).toBe(600);
+  });
+
+  it('keeps a width chosen on a wider screen while a narrower one shows it smaller', () => {
+    window.sessionStorage.setItem('chantia.planning.tree', JSON.stringify({ width: 1000, hidden: false }));
+    open();
+    expect(treeWidth()).toBe(600);
+    expect(JSON.parse(window.sessionStorage.getItem('chantia.planning.tree')!).width).toBe(1000);
+  });
+
   it('sets the tree’s width by keyboard and by pointer — readable, never past half the board', () => {
     open();
     fireEvent.keyDown(separator(), { key: 'Home' });

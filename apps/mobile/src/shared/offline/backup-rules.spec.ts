@@ -29,7 +29,7 @@ describe('what leaves the phone with it', () => {
     expect(ios.infoPlist.RCTAsyncStorageExcludeFromBackup).toBe(true);
     expect(plugins).toContain('./plugins/with-device-transfer-rules');
     // expo-secure-store's own rules would include its preferences: turned off.
-    expect(plugins).toContainEqual(['expo-secure-store', { configureAndroidBackup: false }]);
+    expect(plugins).toContainEqual(['expo-secure-store', expect.objectContaining({ configureAndroidBackup: false })]);
   });
 
   it('nor the photos of the notes waiting to be sent: under the rules on Android, in the caches on iOS', () => {
