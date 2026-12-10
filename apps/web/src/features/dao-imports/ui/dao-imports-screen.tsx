@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, Permission, type DaoImportStatus, type IDaoImport, type IDaoImportFile, type IDaoImportSummary } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, type DaoImportStatus, type IDaoImport, type IDaoImportFile, type IDaoImportSummary } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
@@ -216,6 +216,20 @@ function Upload({ onSent }: { onSent: (id: string) => void }) {
   );
 }
 
+/** Why « Relire » was refused, as the screen says it: read again too often, too fast, or no longer failed. */
+function readAgainRefusal(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return 'errors.readAgainOther';
+  }
+  if (error.status === 429) {
+    return 'errors.readAgainTooFast';
+  }
+  if (error.status === 409) {
+    return (error.fields ?? []).some((field) => field.code === DAO_IMPORT_ERRORS.readAgainSpent) ? 'errors.readAgainSpent' : 'errors.notFailed';
+  }
+  return 'errors.readAgainOther';
+}
+
 function Draft({ id, onBack }: { id: string; onBack: () => void }) {
   const t = useTranslations('daoImports');
   const locale = useLocale() as Locale;
@@ -268,7 +282,7 @@ function Draft({ id, onBack }: { id: string; onBack: () => void }) {
                   </Button>
                 </div>
               )}
-              {again.isError && <Alert tone="danger">{t(again.error instanceof ApiError && again.error.status === 409 ? 'errors.notFailed' : 'errors.other')}</Alert>}
+              {again.isError && <Alert tone="danger">{t(readAgainRefusal(again.error), { max: DAO_IMPORT_LIMITS.readAgains })}</Alert>}
             </>
           )}
           <div>

@@ -232,6 +232,21 @@ describe('« Lire un DAO » — one draft', () => {
     expect(await screen.findByText('Ce brouillon n’est pas en échec : il n’est pas relu.')).toBeTruthy();
   });
 
+  it('says a draft read again too often, and too many readings at once — never « pas en échec »', async () => {
+    api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.providerError }));
+    api
+      .onPost(`/dao-imports/${ID}/read`)
+      .replyOnce(409, { message: 'x', errors: [{ field: 'id', code: DAO_IMPORT_ERRORS.readAgainSpent, message: 'x' }] })
+      .onPost(`/dao-imports/${ID}/read`)
+      .reply(429, { message: 'x', errors: [{ field: 'file', code: 'contract.import.errors.tooMany', message: 'x' }] });
+    renderWithProviders(<DaoImportsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Relire' }));
+    expect(await screen.findByText(`Ce brouillon a déjà été relu ${DAO_IMPORT_LIMITS.readAgains} fois : déposez le DAO à nouveau.`)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Relire' }));
+    expect(await screen.findByText('Trop de lectures en peu de temps pour l’entreprise : réessayez dans une minute.')).toBeTruthy();
+    expect(screen.queryByText(/pas en échec/)).toBeNull();
+  });
+
   it('offers no « Relire » to whoever may not make a worksite, and says a draft out of reach', async () => {
     state.held = new Set();
     api.onGet(`/dao-imports/${ID}`).replyOnce(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.providerError })).onGet(`/dao-imports/${ID}`).reply(404);

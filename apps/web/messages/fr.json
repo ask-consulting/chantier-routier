@@ -2439,7 +2439,10 @@
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
       "storageFull": "L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.",
       "busy": "Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.",
-      "other": "L’envoi n’a pas abouti. Réessayez."
+      "other": "L’envoi n’a pas abouti. Réessayez.",
+      "readAgainSpent": "Ce brouillon a déjà été relu {max} fois : déposez le DAO à nouveau.",
+      "readAgainTooFast": "Trop de lectures en peu de temps pour l’entreprise : réessayez dans une minute.",
+      "readAgainOther": "La relecture n’a pas pu être lancée. Réessayez."
     },
     "status": {
       "reading": "Lecture en cours",
