@@ -127,13 +127,15 @@ function DraftTable({ drafts, onOpen }: { drafts: readonly IDaoImportSummary[]; 
   );
 }
 
-/** Names from the files sent: text only, each isolated — an Arabic one never turns the list round. */
+/** Names from the files sent: text only, each isolated — an Arabic one never turns the list round. A file whose text was cut says so. */
 function FileNames({ files }: { files: readonly IDaoImportFile[] }) {
+  const t = useTranslations('daoImports');
   return (
     <ul className="flex flex-col">
       {files.map((file) => (
         <li key={file.id} className="break-all">
           <bdi>{file.originalName}</bdi>
+          {file.truncated && <span className="ms-2 text-xs text-fg-muted">{t('list.readInPart')}</span>}
         </li>
       ))}
     </ul>
@@ -364,6 +366,15 @@ function Draft({ id, onBack }: { id: string; onBack: () => void }) {
             </p>
           )}
           {data.status === 'ready' && <Alert tone="success">{t('ready', { count: data.proposal?.items.length ?? 0 })}</Alert>}
+          {/* A document cut at a bound when it was read: lines of the schedule may be missing — said per file, its name as text only. */}
+          {data.status === 'ready' &&
+            data.files
+              .filter((file) => file.truncated)
+              .map((file) => (
+                <Alert key={file.id} tone="signal">
+                  <bdi>{file.originalName}</bdi> {t('readInPart')}
+                </Alert>
+              ))}
           {data.status === 'failed' && (
             <>
               {/* A key the screen knows, never a word from the provider. */}
