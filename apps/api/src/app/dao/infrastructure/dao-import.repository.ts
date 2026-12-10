@@ -63,7 +63,7 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async open(id: string): Promise<DaoImportRecord | null> {
-    const { count } = await this.prisma.daoImport.updateMany({ where: { id, status: 'uploading' }, data: { status: 'reading' } });
+    const { count } = await this.prisma.daoImport.updateMany({ where: { id, status: 'uploading' }, data: { status: 'reading', queuedAt: new Date() } });
     return count === 1 ? this.find(id, null) : null;
   }
 

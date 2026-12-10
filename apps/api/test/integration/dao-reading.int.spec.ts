@@ -231,6 +231,7 @@ describe('the drafts of a tender file, read in line', () => {
     await h.as(a.organizationId, async () => slow.readOne(a.id, a.organizationId, await held(a.id)));
     expect(stopped?.aborted).toBe(true);
     expect(await row(a.id)).toMatchObject({ status: 'reading', failure: null });
+  });
 
   it('purges a sending left half-way, bytes first, and never a draft in line, read or validated', async () => {
     const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }]);
