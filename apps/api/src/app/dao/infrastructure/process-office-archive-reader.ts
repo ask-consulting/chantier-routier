@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OFFICE_ARCHIVE_LIMITS, type DocxText, type OfficeArchiveReader } from '../domain/office-archive.port';
+import { cleanedTexts } from '../domain/read-text';
 import { runBounded } from './bounded-child';
 
 /**
@@ -39,6 +40,7 @@ function index(b) {
   if (b.readUInt16LE(end + 4) !== 0 || b.readUInt16LE(end + 6) !== 0 || b.readUInt16LE(end + 8) !== count) no();
   if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff || count > L.entries || offset + size > end) no();
   const entries = new Map();
+  const all = [];
   let at = offset;
   for (let n = 0; n < count; n += 1) {
     if (at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) no();
@@ -50,13 +52,40 @@ function index(b) {
     if (at + 46 + nameLength > end) no();
     e.name = b.toString('latin1', at + 46, at + 46 + nameLength);
     if (e.csize === 0xffffffff || e.usize === 0xffffffff || e.local === 0xffffffff) no();
-    if (e.name.length === 0 || e.name.includes('\\\\') || e.name.includes('\\0') || e.name.endsWith('/')) no();
+    if (e.name.length === 0 || e.name.includes('\\\\') || e.name.includes('\\0')) no();
+    all.push(e);
+    at += 46 + nameLength + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+    // An empty folder, as zip -r writes one: no part, but its place in the file counts.
+    if (e.name.endsWith('/')) {
+      if (e.method !== 0 || e.csize !== 0 || e.usize !== 0) no();
+      continue;
+    }
     const key = e.name.toLowerCase();
     if (entries.has(key)) no();
     entries.set(key, e);
-    at += 46 + nameLength + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
   }
+  laidOut(b, all, offset);
   return entries;
+}
+
+/**
+ * Every entry the index lists, by its place: header, name, extra, data and
+ * the descriptor that may follow, one after the other from the file's first
+ * byte to the index — nothing between, nothing over another, nothing unlisted.
+ */
+function laidOut(b, all, offset) {
+  let cursor = 0;
+  for (const e of [...all].sort((x, y) => x.local - y.local)) {
+    if (e.local !== cursor || cursor + 30 > offset || b.readUInt32LE(cursor) !== 0x04034b50) no();
+    cursor += 30 + b.readUInt16LE(cursor + 26) + b.readUInt16LE(cursor + 28) + e.csize;
+    if (e.flags & 8) {
+      const signed = cursor + 4 <= offset && b.readUInt32LE(cursor) === 0x08074b50 ? 4 : 0;
+      const at = cursor + signed;
+      if (at + 12 > offset || b.readUInt32LE(at) !== e.crc || b.readUInt32LE(at + 4) !== e.csize || b.readUInt32LE(at + 8) !== e.usize) no();
+      cursor = at + 12;
+    }
+  }
+  if (cursor !== offset) no();
 }
 
 function inflate(b, e, max) {
@@ -132,7 +161,8 @@ function text(xml) {
     current = current.length > 0 ? current + '\\n' + rest : rest;
     if (parts.length > L.parts) no('tooManyPages');
   };
-  for (const m of xml.matchAll(/<w:t(?:\\s[^>]*)?>([^<]*)<\\/w:t>|<w:(tab|br|cr)\\b[^>]*\\/>|<\\/w:p>/g)) {
+  // No class runs past a tag's end or into the next one: the scan stays linear, whatever the document.
+  for (const m of xml.matchAll(/<w:t(?:\\s[^<>]*)?>([^<]*)<\\/w:t>|<w:(tab|br|cr)\\b[^<>]*\\/>|<\\/w:p>/g)) {
     if (m[1] !== undefined) keep(decode(m[1]));
     else if (m[2] !== undefined) keep(m[2] === 'tab' ? '\\t' : ' ');
     else close();
@@ -157,7 +187,8 @@ export class ProcessOfficeArchiveReader implements OfficeArchiveReader {
     if (answer && 'parts' in answer && Array.isArray(answer.parts) && answer.parts.every((one) => typeof one === 'string')) {
       const parts = answer.parts as string[];
       const within = parts.length <= this.limits.parts && parts.every((one) => one.length <= this.limits.partChars) && parts.reduce((sum, one) => sum + one.length, 0) <= this.limits.totalChars;
-      return within ? { parts } : { failure: 'unreadableDocx' };
+      const cleaned = within ? cleanedTexts(parts) : null;
+      return cleaned ? { parts: cleaned } : { failure: 'unreadableDocx' };
     }
     return { failure: answer && 'failure' in answer && answer.failure === 'tooManyPages' ? 'tooManyPages' : 'unreadableDocx' };
   }
