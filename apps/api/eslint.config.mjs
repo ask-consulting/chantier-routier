@@ -210,6 +210,28 @@ export default tseslint.config(
     rules: restrict(noPresentation, noApplication, noBusiness),
   },
 
+  // The activity feed is written by one door (docs/26 §3): `ActivityLog.record`,
+  // in the transaction of what it tells, checked against the contract. Any
+  // other write to `activity_events` is refused here — its deletes only by the
+  // table's trigger, which lets the demonstration's purge through.
+  {
+    files: ['src/**/*.ts', 'test/**/*.ts'],
+    ignores: ['src/app/shared/activity/activity-log.ts', 'src/app/shared/activity/activity-log.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "MemberExpression[object.property.name='activityEvent'][property.name=/^(create|createMany|createManyAndReturn|update|updateMany|upsert)$/]",
+          message: 'An activity event is written by ActivityLog.record only, in the transaction of what it tells (docs/26).',
+        },
+        {
+          selector: "MemberExpression[object.name='activityEvent'][property.name=/^(create|createMany|createManyAndReturn|update|updateMany|upsert)$/]",
+          message: 'An activity event is written by ActivityLog.record only, in the transaction of what it tells (docs/26).',
+        },
+      ],
+    },
+  },
+
   // `app/shared/` is the transverse kit — Prisma service, tenant extension,
   // token verification. It is infrastructure by nature, so the persistence ban
   // does not apply; the wall around identity/ still does.
