@@ -71,6 +71,8 @@ function part(b, entries, name, max) {
   if (xml.includes('\\u0000')) no();
   const declared = /^\\s*<\\?xml[^>]*?\\bencoding\\s*=\\s*["']([^"']*)["']/i.exec(xml);
   if (declared && declared[1].toLowerCase() !== 'utf-8') no();
+  // XML begins with a tag: text that does not was written in some other way.
+  if (!xml.trimStart().startsWith('<')) no();
   if (/<!doctype|<!entity/i.test(xml)) no();
   return xml;
 }
@@ -85,9 +87,22 @@ function open(b) {
   // Its types as Office writes them: plain text, nothing spelled otherwise.
   if (types.includes('&#')) no();
   if (/macroenabled|vnd\\.ms-office\\.vbaproject/i.test(types)) no('macros');
-  // Its relations, every one of them, read as Word reads them.
-  for (const e of [...entries.values()].filter((one) => one.name.toLowerCase().endsWith('.rels'))) {
-    if (/vbaproject/i.test(decode(part(b, entries, e.name, L.typesBytes)))) no('macros');
+  // Its relations, every one of them, read as Word reads them: a few, each bounded.
+  const relations = [...entries.values()].filter((one) => one.name.toLowerCase().endsWith('.rels'));
+  if (relations.length > L.relations) no();
+  for (const e of relations) {
+    const raw = part(b, entries, e.name, L.typesBytes);
+    if (/vbaproject/i.test(decode(raw))) no('macros');
+    // Nothing fetched from elsewhere when it is opened: an outside target is a link, or nothing. Each tag's attributes
+    // read one after the other as written, then their values decoded: never one found inside another's value.
+    for (const [tag] of raw.matchAll(/<Relationship\\b[^<>]*>/gi)) {
+      const attributes = new Map();
+      for (const m of tag.slice('<Relationship'.length).matchAll(/([\\w:.-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)')/g)) {
+        attributes.set(m[1].toLowerCase(), decode(m[2] ?? m[3]));
+      }
+      const outside = (attributes.get('targetmode') ?? '').toLowerCase() === 'external';
+      if (outside && !/\\/hyperlink$/i.test(attributes.get('type') ?? '')) no();
+    }
   }
   const workbook = entries.has('xl/workbook.xml'), document = entries.has('word/document.xml');
   if (workbook === document || (mode === 'xlsx') !== workbook) no();
