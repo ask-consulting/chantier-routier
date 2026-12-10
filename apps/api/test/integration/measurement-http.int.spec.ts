@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -27,6 +27,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-measurement-http-spec-7c2e';
@@ -76,7 +77,7 @@ describe('the engineer’s routes, through HTTP (4b)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     // As main.ts: the body's rules are the DTO's.
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

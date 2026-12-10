@@ -2,7 +2,7 @@ import { wordDocument } from '../../src/app/dao/domain/cfb-fixtures';
 import { randomUUID } from 'node:crypto';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import multipart from '@fastify/multipart';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -27,6 +27,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { ExportDaoImportHandler } from '../../src/app/dao/application/dao-export.handlers';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const SECRET = 'test-only-secret-for-the-dao-imports-spec-7c1e';
@@ -102,7 +103,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     // As main.ts: the body's rules are the DTO's.
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.register(multipart as never);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();

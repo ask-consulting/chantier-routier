@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Controller, Get, ValidationPipe } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -29,6 +29,7 @@ import { IdentityPrismaService } from '../../src/identity/infrastructure/persist
 import { RefreshTokenRepository } from '../../src/identity/infrastructure/repositories/refresh-token.repository';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { SessionsRepository } from '../../src/identity/infrastructure/sessions/sessions.repository';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { harness } from './harness';
 
 const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -449,7 +450,7 @@ describe('my devices — the person’s sessions', () => {
       }).compile();
       app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
       // As main.ts: the body's rules are the DTO's.
-      app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+      app.useGlobalPipes(validationPipe());
       await app.init();
       await app.getHttpAdapter().getInstance().ready();
     });
