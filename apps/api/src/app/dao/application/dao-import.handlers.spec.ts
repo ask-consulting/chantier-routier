@@ -25,6 +25,10 @@ const pdf = (size = 16) => {
 const workbook = (sheet: Uint8Array = strToU8('<worksheet/>')) =>
   Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>'), 'xl/worksheets/sheet1.xml': sheet }));
 const xlsx = () => workbook();
+/** A Word document, as far as the upload looks: its parts. */
+const docx = () => Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8('<w:document/>') }));
+/** An old binary Word file: its compound-file signature. */
+const doc = () => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(56)]);
 
 async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
@@ -125,6 +129,15 @@ describe('sending a tender file (docs/29)', () => {
     expect([...blobs.keys()]).toEqual(draft.files.map((file) => `${ORG}/${draft.id}/${file.id}`));
   });
 
+  it('takes a Word document by its content, alone or with others', async () => {
+    const { handler, blobs } = setUp();
+    const alone = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'cps.docx', bytes: docx() }])));
+    expect(alone.files.map(({ kind }) => kind)).toEqual(['docx']);
+    const mixed = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'avis.pdf', bytes: pdf() }, { name: 'reglement', bytes: docx() }, { name: 'bpu.xlsx', bytes: xlsx() }])));
+    expect(mixed.files.map(({ kind }) => kind)).toEqual(['pdf', 'docx', 'xlsx']);
+    expect(blobs.size).toBe(4);
+  });
+
   it('needs contract:manage and worksite:manage on every worksite, before anything is kept', async () => {
     const { handler, blobs } = setUp();
     const caller = { ...ADMIN, grant: baseGrant(UserRole.ADMIN, ['ws-1']) };
@@ -140,6 +153,14 @@ describe('sending a tender file (docs/29)', () => {
     ['no file at all', [], 'noFile'],
     ['another archive named .xlsx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'b.xlsx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
     ['a spreadsheet without a PDF', [{ name: 'bordereau.xlsx', bytes: xlsx() }], 'noFile'],
+    ['an old binary Word file', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.doc', bytes: doc() }], 'fileType'],
+    ['another archive named .docx', [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.docx', bytes: Buffer.from(zipSync({ 'b.txt': new Uint8Array(1) })) }], 'fileType'],
+    [
+      'an archive both workbook and document',
+      [{ name: 'a.pdf', bytes: pdf() }, { name: 'cps.docx', bytes: Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/workbook.xml': strToU8('<workbook/>'), 'word/document.xml': strToU8('<w:document/>') })) }],
+      'fileType',
+    ],
+    ['a sixth document, PDF and Word together', [...Array.from({ length: 3 }, (_, index) => ({ name: `${index}.pdf`, bytes: pdf() })), ...Array.from({ length: 3 }, (_, index) => ({ name: `${index}.docx`, bytes: docx() }))], 'tooManyFiles'],
   ])('refuses %s, and takes back every byte kept before', async (_case, files, problem) => {
     const { handler, blobs, deleted, created } = setUp();
     const refusal = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving(files as ArrivingFile[]))).catch((error: unknown) => error);

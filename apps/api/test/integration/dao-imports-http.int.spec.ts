@@ -9,7 +9,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
+import { DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
@@ -162,6 +162,21 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const listed = (await call(b.admin, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
     expect(listed.map(({ id }) => id)).not.toContain(draft.id);
     expect((await call(a.admin, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(200);
+  });
+
+  it('keeps a Word document sent alone, as written in the database: the CPS and the rules come as .docx', async () => {
+    const a = await aCompany();
+    const boundary = '----chantia-dao';
+    const word = Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8('<w:document/>') }));
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="cps.docx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      word,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
+    expect(sent.statusCode).toBe(201);
+    const row = await h.base.daoImportFile.findFirstOrThrow({ where: { organizationId: a.organizationId } });
+    expect(row).toMatchObject({ kind: 'docx', contentType: DOCX_CONTENT_TYPE, size: word.length, pages: null });
   });
 
   it('refuses a spreadsheet sent alone, straight to the API: a PDF at least', async () => {

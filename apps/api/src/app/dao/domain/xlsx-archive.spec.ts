@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
-import { isWorkbookArchive } from './xlsx-archive';
+import { isWorkbookArchive, officeArchiveKind } from './xlsx-archive';
 
 /** A workbook as Excel writes one, as far as the upload looks: its parts, and a sheet. */
 const xlsx = () =>
@@ -30,5 +30,13 @@ describe('a workbook told by its zip’s own index (docs/29)', () => {
     const whole = xlsx();
     whole.writeUInt16LE(10_001, whole.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10);
     expect(isWorkbookArchive(whole)).toBe(false);
+  });
+
+  it('tells a Word document from a workbook, and neither when an archive claims both', () => {
+    const parts = (...names: string[]) => Buffer.from(zipSync(Object.fromEntries(names.map((name) => [name, strToU8('<x/>')]))));
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'word/document.xml'))).toBe('docx');
+    expect(officeArchiveKind(xlsx())).toBe('xlsx');
+    expect(officeArchiveKind(parts('[Content_Types].xml', 'xl/workbook.xml', 'word/document.xml'))).toBeNull();
+    expect(officeArchiveKind(parts('word/document.xml'))).toBeNull();
   });
 });

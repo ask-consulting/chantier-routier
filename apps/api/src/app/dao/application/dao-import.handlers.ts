@@ -7,6 +7,8 @@ import {
   CONTRACT_IMPORT_LIMITS,
   daoProposalWithoutAmounts,
   DAO_IMPORT_LIMITS,
+  DaoImportFileKind,
+  DOCX_CONTENT_TYPE,
   grantAllowsCompanyWide,
   IAccessGrant,
   IDaoImport,
@@ -22,7 +24,7 @@ import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain
 import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
-import { isWorkbookArchive } from '../domain/xlsx-archive';
+import { officeArchiveKind } from '../domain/xlsx-archive';
 import { DaoUploadGate, type UploadLine, type UploadWatch } from './dao-upload.gate';
 
 export interface DaoCaller {
@@ -76,16 +78,22 @@ function shownName(name: string): string {
 }
 
 /** A PDF by its first bytes; an .xlsx by its name and its zip's index, which lists a workbook's parts. Nothing else. */
-function kindOf(file: ArrivingFile): { kind: 'pdf' | 'xlsx'; contentType: string; maxBytes: number } {
-  const type = sniffFileType(file.bytes, file.name);
-  if (type === 'application/pdf') {
-    return { kind: 'pdf', contentType: type, maxBytes: DAO_IMPORT_LIMITS.pdfBytes };
+/** By its content, never its name: an archive is what its index lists — a binary `.doc` is nothing a draft takes. */
+function kindOf(file: ArrivingFile): { kind: DaoImportFileKind; contentType: string; maxBytes: number } {
+  if (sniffFileType(file.bytes) === 'application/pdf') {
+    return { kind: 'pdf', contentType: 'application/pdf', maxBytes: DAO_IMPORT_LIMITS.documentBytes };
   }
-  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && isWorkbookArchive(file.bytes)) {
-    return { kind: 'xlsx', contentType: type, maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
+  const archive = officeArchiveKind(file.bytes);
+  if (archive === 'docx') {
+    return { kind: 'docx', contentType: DOCX_CONTENT_TYPE, maxBytes: DAO_IMPORT_LIMITS.documentBytes };
+  }
+  if (archive === 'xlsx') {
+    return { kind: 'xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', maxBytes: CONTRACT_IMPORT_LIMITS.fileBytes };
   }
   throw new DaoImportFileException('fileType');
 }
+
+const isDocument = (kind: DaoImportFileKind): boolean => kind !== 'xlsx';
 
 function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary {
   return {
@@ -159,8 +167,8 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
       let total = 0;
       for await (const file of files) {
         const { kind, contentType, maxBytes } = kindOf(file);
-        const count = kept.filter((other) => other.kind === kind).length + 1;
-        if (count > (kind === 'pdf' ? DAO_IMPORT_LIMITS.pdfFiles : DAO_IMPORT_LIMITS.xlsxFiles)) {
+        const count = kept.filter((other) => isDocument(other.kind) === isDocument(kind)).length + 1;
+        if (count > (isDocument(kind) ? DAO_IMPORT_LIMITS.documentFiles : DAO_IMPORT_LIMITS.xlsxFiles)) {
           throw new DaoImportFileException('tooManyFiles');
         }
         total += file.bytes.length;
@@ -177,8 +185,8 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         kept.push(record);
         await serverSide(() => this.blobs.put(record.storageKey, file.bytes, contentType));
       }
-      // A PDF at least: the market sheet is read there. The .xlsx comes with one, never alone.
-      if (!kept.some(({ kind }) => kind === 'pdf')) {
+      // A document at least, PDF or Word: the market sheet is read there. The .xlsx comes with one, never alone.
+      if (!kept.some(({ kind }) => isDocument(kind))) {
         throw new DaoImportFileException('noFile');
       }
       cut.throwIfAborted();

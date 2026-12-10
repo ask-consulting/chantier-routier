@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, UserRole, type IDaoProposal } from '@chantia/shared';
+import { DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, DOCX_CONTENT_TYPE, UserRole, type IDaoProposal } from '@chantia/shared';
 import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
 import { xlsx } from '../../src/app/contract/infrastructure/xlsx-fixtures';
 import { XlsxSheetReader } from '../../src/app/contract/infrastructure/xlsx-sheet-reader';
@@ -53,14 +53,14 @@ describe('the drafts of a tender file, read in line', () => {
   });
 
   /** A draft of a new company, its files' bytes kept: the oldest in line. */
-  async function aDraft(files: { kind: 'pdf' | 'xlsx'; bytes: Buffer; pages?: number }[], within?: { organizationId: string; accounts: { id: string }[] }) {
+  async function aDraft(files: { kind: 'pdf' | 'docx' | 'xlsx'; bytes: Buffer; pages?: number }[], within?: { organizationId: string; accounts: { id: string }[] }) {
     const { organizationId, accounts } = within ?? (await h.company([{ role: UserRole.ADMIN }]));
     const id = randomUUID();
     const records: DaoImportFileRecord[] = files.map(({ kind, bytes, pages }) => {
       const fileId = randomUUID();
       const storageKey = `${organizationId}/${id}/${fileId}`;
       blobs.set(storageKey, bytes);
-      const contentType = kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const contentType = { pdf: 'application/pdf', docx: DOCX_CONTENT_TYPE, xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[kind];
       return { id: fileId, storageKey, kind, contentType, size: bytes.length, originalName: `f.${kind}`, pages: pages ?? null };
     });
     await h.as(organizationId, async () => {
@@ -111,6 +111,15 @@ describe('the drafts of a tender file, read in line', () => {
     const alone = await aDraft([{ kind: 'pdf', bytes: pdf }]);
     await h.as(alone.organizationId, async () => service(new UnavailableDaoReader()).readOne(alone.id, alone.organizationId, await held(alone.id)));
     expect(await row(alone.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
+  });
+
+  it('keeps a Word document without reading it while there is no AI: aiDisabled, as a PDF alone', async () => {
+    const word = await aDraft([{ kind: 'docx', bytes: Buffer.from('PK word made up') }]);
+    let given: string[] = [];
+    const seen: DaoReader = { read: async (files) => ((given = files.map(({ file }) => file.kind)), { failure: DAO_IMPORT_FAILURES.aiDisabled }) };
+    await h.as(word.organizationId, async () => service(seen).readOne(word.id, word.organizationId, await held(word.id)));
+    expect(given).toEqual(['docx']);
+    expect(await row(word.id)).toMatchObject({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled });
   });
 
   it('never keeps an answer as it came: one naming a page past the file fails as invalidAnswer', async () => {

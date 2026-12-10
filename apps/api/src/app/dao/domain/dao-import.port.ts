@@ -1,10 +1,10 @@
-import type { DaoImportFailure, DaoImportStatus, IDaoProposal } from '@chantia/shared';
+import type { DaoImportFailure, DaoImportFileKind, DaoImportStatus, IDaoProposal } from '@chantia/shared';
 
 /** A file of a draft, as kept: its bytes under `storageKey`. */
 export interface DaoImportFileRecord {
   id: string;
   storageKey: string;
-  kind: 'pdf' | 'xlsx';
+  kind: DaoImportFileKind;
   contentType: string;
   size: number;
   originalName: string;
