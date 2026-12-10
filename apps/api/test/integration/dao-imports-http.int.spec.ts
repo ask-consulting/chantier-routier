@@ -9,7 +9,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
+import { DOCX_CONTENT_TYPE, Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
@@ -150,7 +150,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: draft.id }, include: { files: true } });
     expect(row.organizationId).toBe(a.organizationId);
     expect(row.files.map(({ organizationId, storageKey }) => ({ organizationId, storageKey }))).toEqual(
-      draft.files.map((file) => ({ organizationId: a.organizationId, storageKey: `${a.organizationId}/${draft.id}/${file.id}` })),
+      draft.files.map((file) => ({ organizationId: a.organizationId, storageKey: `org/${a.organizationId}/dao/${draft.id}/${file.id}.${file.kind}` })),
     );
     expect(row.files.every(({ storageKey }) => blobs.has(storageKey))).toBe(true);
   });
@@ -162,6 +162,21 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const listed = (await call(b.admin, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
     expect(listed.map(({ id }) => id)).not.toContain(draft.id);
     expect((await call(a.admin, 'GET', `/dao-imports/${draft.id}`)).statusCode).toBe(200);
+  });
+
+  it('keeps a Word document sent alone, as written in the database: the CPS and the rules come as .docx', async () => {
+    const a = await aCompany();
+    const boundary = '----chantia-dao';
+    const word = Buffer.from(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8('<w:document/>') }));
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="cps.docx"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      word,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
+    expect(sent.statusCode).toBe(201);
+    const row = await h.base.daoImportFile.findFirstOrThrow({ where: { organizationId: a.organizationId } });
+    expect(row).toMatchObject({ kind: 'docx', contentType: DOCX_CONTENT_TYPE, size: word.length, pages: null });
   });
 
   it('refuses a spreadsheet sent alone, straight to the API: a PDF at least', async () => {
@@ -176,8 +191,9 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     const sent = await call(a.admin, 'POST', '/dao-imports', { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
     expect(sent.statusCode).toBe(400);
     expect((sent.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.noFile' })]);
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
-    expect([...blobs.keys()].some((key) => key.startsWith(a.organizationId))).toBe(false);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
+    expect([...blobs.keys()].some((key) => key.startsWith(`org/${a.organizationId}/`))).toBe(false);
   });
 
   it('refuses a manager of one worksite the upload, shows them none of the others’ drafts — a 404, never a 403', async () => {
@@ -237,7 +253,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     return socket;
   }
 
-  const keysOf = (organizationId: string) => [...blobs.keys()].filter((key) => key.startsWith(organizationId));
+  const keysOf = (organizationId: string) => [...blobs.keys()].filter((key) => key.startsWith(`org/${organizationId}/`));
 
   it('cut in the middle, keeps no byte and gives the company’s place back', async () => {
     const a = await aCompany();
@@ -245,7 +261,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
     socket.destroy();
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
     await vi.waitFor(async () => expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201));
   });
 
@@ -256,7 +273,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toHaveLength(1));
     await closed;
     await vi.waitFor(() => expect(keysOf(a.organizationId)).toEqual([]));
-    expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // The row goes once its bytes went.
+    await vi.waitFor(async () => expect(await h.base.daoImport.count({ where: { organizationId: a.organizationId } })).toBe(0));
     expect((await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).statusCode).toBe(201);
   }, 10_000);
 

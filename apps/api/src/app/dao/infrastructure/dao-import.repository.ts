@@ -53,22 +53,24 @@ export class DaoImportRepository implements DaoImportPort {
     return sum._sum.size ?? 0;
   }
 
-  async create(
-    draft: { id: string; organizationId: string; createdById: string; createdByName: string },
-    files: DaoImportFileRecord[],
-  ): Promise<DaoImportRecord> {
-    const row = await this.prisma.daoImport.create({
-      // A file's company is its draft's: the composite key sets it, never the caller.
-      data: { ...draft, files: { create: files } },
-      include: { files: FILES },
-    });
-    return toRecord(row);
+  async begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void> {
+    await this.prisma.daoImport.create({ data: { ...draft, status: 'uploading' } });
+  }
+
+  async addFile(draftId: string, file: DaoImportFileRecord): Promise<void> {
+    // A file's company is its draft's: the composite key sets it, never the caller.
+    await this.prisma.daoImport.update({ where: { id: draftId, status: 'uploading' }, data: { files: { create: file } } });
+  }
+
+  async open(id: string): Promise<DaoImportRecord | null> {
+    const { count } = await this.prisma.daoImport.updateMany({ where: { id, status: 'uploading' }, data: { status: 'reading', queuedAt: new Date() } });
+    return count === 1 ? this.find(id, null) : null;
   }
 
   async list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]> {
     const rows = await this.prisma.daoImport.findMany({
       omit: { proposal: true },
-      where: createdById === null ? {} : { createdById },
+      where: { status: { not: 'uploading' }, ...(createdById === null ? {} : { createdById }) },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: LIST_MAX,
       include: { files: FILES },
@@ -77,7 +79,8 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async find(id: string, createdById: string | null): Promise<DaoImportRecord | null> {
-    const row = await this.prisma.daoImport.findFirst({ where: { id, ...(createdById === null ? {} : { createdById }) }, include: { files: FILES } });
+    // A draft being sent is no one's to see yet.
+    const row = await this.prisma.daoImport.findFirst({ where: { id, status: { not: 'uploading' }, ...(createdById === null ? {} : { createdById }) }, include: { files: FILES } });
     return row ? toRecord(row) : null;
   }
 
@@ -95,9 +98,11 @@ export class DaoImportRepository implements DaoImportPort {
   }
 
   async release(id: string, lease: string): Promise<boolean> {
+    // Its company's turn given back: its last taking but this one.
+    const before = await this.prisma.daoImport.findFirst({ where: { id: { not: id }, claimedAt: { not: null } }, orderBy: { claimedAt: 'desc' }, select: { claimedAt: true } });
     const { count } = await this.prisma.daoImport.updateMany({
       where: { id, status: 'reading', leaseId: lease, attempts: { gt: 0 } },
-      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null },
+      data: { attempts: { decrement: 1 }, leaseUntil: null, leaseId: null, claimedAt: before?.claimedAt ?? null },
     });
     return count === 1;
   }

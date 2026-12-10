@@ -8,9 +8,11 @@ import { BlobStore, dispositionFor } from '../domain/file.ports';
 
 /** organization / worksite / file: three ids, nothing the sender chose. */
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+/** A tender's file (docs/29): `org/<organization>/dao/<draft>/<file>.<ext>`, the extension read from its content. */
+const DAO_KEY = /^org\/[0-9a-f-]{36}\/dao\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|docx|xlsx)$/;
 
 export function isStorageKey(key: string): boolean {
-  return KEY.test(key);
+  return KEY.test(key) || DAO_KEY.test(key);
 }
 
 /** Supabase Storage, or any S3-compatible store. The bucket is private: a signed URL is the only way in. */
@@ -50,9 +52,9 @@ export class S3BlobStore implements BlobStore {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }
 
-  async get(key: string): Promise<Buffer | null> {
+  async get(key: string, signal?: AbortSignal): Promise<Buffer | null> {
     try {
-      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }));
+      const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }), { abortSignal: signal });
       return object.Body ? Buffer.from(await object.Body.transformToByteArray()) : null;
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') {
@@ -112,9 +114,9 @@ export class LocalBlobStore implements BlobStore {
     await rm(`${path}.type`, { force: true });
   }
 
-  async get(key: string): Promise<Buffer | null> {
+  async get(key: string, signal?: AbortSignal): Promise<Buffer | null> {
     try {
-      return await readFile(this.pathOf(key));
+      return await readFile(this.pathOf(key), { signal });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return null;

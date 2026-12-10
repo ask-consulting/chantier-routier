@@ -19,16 +19,19 @@ describe('the drafts of a tender file, in Postgres', () => {
 
   const file = (organizationId: string, draftId: string, size = 100): DaoImportFileRecord => {
     const id = randomUUID();
-    return { id, storageKey: `${organizationId}/${draftId}/${id}`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null };
+    return { id, storageKey: `org/${organizationId}/dao/${draftId}/${id}.pdf`, kind: 'pdf', contentType: 'application/pdf', size, originalName: 'avis.pdf', pages: null };
   };
 
   async function aDraft() {
     const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.ADMIN }]);
     const id = randomUUID();
     const author = accounts[0]!.id;
-    const record = await h.as(organizationId, async () =>
-      drafts.create({ id, organizationId, createdById: author, createdByName: await drafts.authorName(author) }, [file(organizationId, id, 100), file(organizationId, id, 50)]),
-    );
+    const record = await h.as(organizationId, async () => {
+      await drafts.begin({ id, organizationId, createdById: author, createdByName: await drafts.authorName(author) });
+      await drafts.addFile(id, file(organizationId, id, 100));
+      await drafts.addFile(id, file(organizationId, id, 50));
+      return (await drafts.open(id))!;
+    });
     return { organizationId, id, author, other: accounts[1]!.id, record };
   }
 
@@ -95,6 +98,15 @@ describe('the drafts of a tender file, in Postgres', () => {
       h.base.daoImportFile.create({ data: { ...file(a.organizationId, a.id), ...change, daoImportId: a.id, organizationId: a.organizationId } });
     await expect(write({ storageKey: `${a.organizationId}/${a.id}/${randomUUID()}` })).rejects.toThrow();
     await expect(write({ storageKey: `elsewhere/${randomUUID()}` })).rejects.toThrow();
+    const id = randomUUID();
+    // Its type, as read: never another extension, never another draft's folder.
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${a.id}/${id}.docx` })).rejects.toThrow();
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${randomUUID()}/${id}.pdf` })).rejects.toThrow();
+    await expect(write({ id, storageKey: `org/${a.organizationId}/dao/${a.id}/${id}.pdf/../x` })).rejects.toThrow();
+    // A draft sent before keeps its former key, exact as well — never one made from 2027 on.
+    const late = randomUUID();
+    await expect(write({ id: late, storageKey: `${a.organizationId}/${a.id}/${late}`, createdAt: new Date('2027-01-01T00:00:00Z') } as Partial<DaoImportFileRecord>)).rejects.toThrow();
+    await expect(write({ id, storageKey: `${a.organizationId}/${a.id}/${id}` })).resolves.toMatchObject({ kind: 'pdf' });
     await expect(write({ size: 22 * 1024 * 1024 + 1 })).rejects.toThrow();
     await expect(write({ kind: 'xlsx' })).rejects.toThrow();
     await expect(write({ contentType: 'text/html' })).rejects.toThrow();
