@@ -15,15 +15,25 @@ export type ReadUrl = (url: string) => Promise<Buffer | null>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CONTENT_TYPE = 'text/plain';
 
+/** An organization's id as the database writes it: lowercase. */
+export function isOrganizationId(value: string): boolean {
+  return UUID.test(value);
+}
+
 export function smokeKeyOf(organizationId: string, id: string = randomUUID()): string {
-  if (!UUID.test(organizationId)) {
+  if (!isOrganizationId(organizationId)) {
     throw new Error('Not an organization id');
   }
   return `org/${organizationId}/smoke/${id}.txt`;
 }
 
-const codeOf = (error: unknown): string =>
-  typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : error instanceof Error ? error.name : 'unknown';
+/** A code is printed only if it looks like one: never a URL, a key nor a terminal escape. */
+const CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+function codeOf(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : error instanceof Error ? error.name : 'unknown';
+  return CODE.test(code) ? code : 'unknown';
+}
 
 /**
  * Writes an object of random bytes under `org/<organization>/smoke/`, reads

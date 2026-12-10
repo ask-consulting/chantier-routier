@@ -46,6 +46,17 @@ describe('the storage smoke run', () => {
     expect(kept.size).toBe(0);
   });
 
+  it('prints a code only when it looks like one: never a URL nor a terminal escape', async () => {
+    for (const name of ['https://bucket.test/org/key', '\x1b[31mRed', 'a'.repeat(65)]) {
+      const { store, readUrl } = aStore({
+        put: async () => {
+          throw Object.assign(new Error('x'), { name });
+        },
+      });
+      expect((await storageSmoke(store, ORG, readUrl))[0]).toEqual({ step: 'write', ok: false, code: 'unknown' });
+    }
+  });
+
   it('says other bytes read back as a mismatch, and tries the delete after a failed write', async () => {
     const other = aStore({ get: async () => Buffer.from('other') });
     expect(await storageSmoke(other.store, ORG, async () => Buffer.from('other'))).toContainEqual({ step: 'read', ok: false, code: 'mismatch' });
