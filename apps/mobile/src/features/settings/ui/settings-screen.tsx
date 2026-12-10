@@ -1,4 +1,5 @@
 import { Locale } from '@chantia/shared';
+import { MY_REIMBURSEMENTS_READY } from '@/features/reimbursements/ready';
 import { useMutation } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
@@ -87,6 +88,7 @@ export function SettingsScreen() {
       <Card style={{ padding: space.lg, gap: space.md }}>
         {link(t('settings.password.title'), '/settings/password')}
         {link(t('screens.devices'), '/devices')}
+        {MY_REIMBURSEMENTS_READY ? link(t('screens.myReimbursements'), '/my-reimbursements') : null}
       </Card>
     </Screen>
   );
