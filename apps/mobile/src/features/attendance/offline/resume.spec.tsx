@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,7 +13,7 @@ import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { siteDay } from '../model/attendance';
 import { RollCallScreen } from '../ui/roll-call-screen';
-import { AttendanceQueueProvider } from './queue-provider';
+import { AttendanceQueueProvider, useAttendanceQueue } from './queue-provider';
 import { readQueue } from './storage';
 
 /**
@@ -77,12 +78,30 @@ function answers() {
   api.onGet(`${BASE}/worksites/${WS1.id}/attendance/${today}`).reply(200, dayOf(today, ROSTER));
 }
 
+/** Whether the queue is still sending, as the app sees it. */
+const queue = { sending: false };
+function Sending() {
+  const { sending } = useAttendanceQueue();
+  useEffect(() => {
+    queue.sending = sending;
+  }, [sending]);
+  return null;
+}
+
+/**
+ * The drain run to its end — nothing on its way, nothing left to try now —
+ * before counting the sends: a send too many is then seen, never missed by a
+ * wait that happened to be too short.
+ */
+const drained = () => waitFor(() => expect(queue.sending).toBe(false));
+
 /** The app: the session, the queue, the roll call. */
 async function launch() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
         <AttendanceQueueProvider>
+          <Sending />
           <I18nProvider accountLocale="fr" known>
             <RollCallScreen />
           </I18nProvider>
@@ -140,6 +159,7 @@ describe('the roll call’s taps, taken up again', () => {
 
     await act(async () => goOnline());
     await waitFor(() => expect(pendingWrites()).toBe(0));
+    await drained();
     // The 401 was the token, not the tap: answered once it was renewed.
     expect(sends()).toEqual([`${W1} true Bearer access-1`, `${W1} true Bearer access-2`, `${W2} true Bearer access-2`]);
     expect((await readQueue(ME.id)).queue).toEqual([]);
@@ -156,7 +176,7 @@ describe('the roll call’s taps, taken up again', () => {
 
     await act(async () => goOnline());
     await waitFor(() => expect(sends()).toEqual([`${W1} true Bearer access-1`]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await drained();
     // Neither refused nor tried later: kept as they were, the second never sent.
     expect(sends()).toHaveLength(1);
     const kept = (await readQueue(ME.id)).queue;
@@ -187,6 +207,8 @@ describe('the roll call’s taps, taken up again', () => {
     await screen.findByText('0 / 2');
     await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
     await waitFor(() => expect(sends()).toEqual([`${W1} true Bearer access-1`]));
+    // A send on its way: the queue says so, and waiting for its end would wait.
+    expect(queue.sending).toBe(true);
     await killed.unmount();
     expect((await readQueue(ME.id)).queue.map((one) => one.workerId)).toEqual([W1]);
 
@@ -196,7 +218,7 @@ describe('the roll call’s taps, taken up again', () => {
     const again = await launch();
     await waitFor(() => expect(sends()).toEqual([`${W1} true Bearer access-4`]));
     await waitFor(async () => expect((await readQueue(ME.id)).queue).toEqual([]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await drained();
     expect(sends()).toHaveLength(1);
     await again.unmount();
   });
