@@ -70,12 +70,14 @@ export function ValidateLineDialog({ month, line, onClose }: { month: string; li
         <p className="text-sm">{t('computed', { amount: money(computed) })}</p>
         {gap !== null && line.validation && (
           <Alert tone="info">
-            {t('movedSince', {
-              gap: signed(gap, money),
-              amount: money(line.validation.retainedAmount),
-              name: isolate(line.validation.by.label),
-              date: formatDate(line.validation.at, locale),
-            })}
+            {line.validation.by
+              ? t('movedSince', {
+                  gap: signed(gap, money),
+                  amount: money(line.validation.retainedAmount),
+                  name: isolate(line.validation.by.label),
+                  date: formatDate(line.validation.at, locale),
+                })
+              : t('movedSinceNoAuthor', { gap: signed(gap, money), amount: money(line.validation.retainedAmount), date: formatDate(line.validation.at, locale) })}
           </Alert>
         )}
         <Field

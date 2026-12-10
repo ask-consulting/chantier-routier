@@ -195,6 +195,14 @@ describe('what a line says of its validation', () => {
     expect(within(dialog()).getByText(/Le calcul a changé de \+ 30,000 TND depuis la dernière validation : Amel K\. avait retenu 700,000 TND le/, BARE)).toBeTruthy();
   });
 
+  it('says what moved with no author when the account that validated is gone', async () => {
+    const validation = { computedAmount: 700_000, retainedAmount: 700_000, reason: null, by: null, at: '2026-11-30T09:00:00.000Z' };
+    api.onGet(MONTH_URL).reply(200, month([line({ computedAmount: 730_000, validation })]));
+    render();
+    await openValidate();
+    expect(within(dialog()).getByText(/^Le calcul a changé de \+ 30,000 TND depuis la dernière validation : 700,000 TND avait été retenu le/, BARE)).toBeTruthy();
+  });
+
   it('shows a corrected line’s amount worked out, and its reason as text only', async () => {
     const validation = { computedAmount: 700_000, retainedAmount: 650_000, reason: HOSTILE, by: { id: 'u-1', label: 'Amel K.' }, at: '2026-11-30T09:00:00.000Z' };
     api.onGet(MONTH_URL).reply(200, month([line({ status: 'validated', net: 650_000, validation })]));
@@ -233,6 +241,14 @@ describe('closing with lines still to validate', () => {
     expect(bare(said.textContent)).toBe(`Le mois ne peut pas être clos : la paie de Karim Benali et ${HOSTILE} reste à valider. La page a été relue.`);
     expect(said.textContent).toContain('\u2068Karim Benali\u2069');
     expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('says why the month waits when the API says lines are still to validate', async () => {
+    rights.held = new Set(['payroll:read', 'payroll:manage']);
+    // `linesToValidate` joins `PayrollNotClosable` with the back's contract (#587).
+    api.onGet(MONTH_URL).reply(200, month([line()], { closable: { ok: false, reason: 'linesToValidate' as 'daysPending' } }));
+    render();
+    expect(await screen.findByText('Le mois ne peut pas être clos tant que des lignes restent à valider.')).toBeTruthy();
   });
 
   it('says it without names when the API names none', async () => {

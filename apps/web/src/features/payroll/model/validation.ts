@@ -10,7 +10,8 @@ export interface IPayrollLineValidation {
   computedAmount: number;
   retainedAmount: number;
   reason: string | null;
-  by: { id: string; label: string };
+  /** `null` when the author's account is gone, as a closing with no author. */
+  by: { id: string; label: string } | null;
   at: string;
 }
 export interface IPayrollLineToValidate extends IPayrollLine {

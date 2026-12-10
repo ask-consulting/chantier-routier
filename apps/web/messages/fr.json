@@ -2299,7 +2299,8 @@
       "beforeLastClosed": "Un mois plus récent est déjà clos : ce mois-ci ne peut plus l'être. Une correction passera en régularisation.",
       "previousOpen": "Un mois précédent est encore ouvert : les mois se closent dans l'ordre.",
       "daysPending": "Le mois ne peut pas être clos tant que des jours restent à valider ou sans taux.",
-      "alreadyClosed": "Ce mois est déjà clos."
+      "alreadyClosed": "Ce mois est déjà clos.",
+      "linesToValidate": "Le mois ne peut pas être clos tant que des lignes restent à valider."
     },
     "closeFirst": "Si aucun mois n'est encore clos, celui-ci fixe le point de départ : les mois d'avant ne pourront plus l'être.",
     "recomputedDiffers": "Le détail a changé depuis la clôture ; l'écart est régularisé sur le premier mois ouvert qui suit. Les totaux restent ceux du mois clos.",
@@ -2316,6 +2317,7 @@
       "title": "Valider la paie de {name}",
       "computed": "Montant calculé : {amount}",
       "movedSince": "Le calcul a changé de {gap} depuis la dernière validation : {name} avait retenu {amount} le {date}.",
+      "movedSinceNoAuthor": "Le calcul a changé de {gap} depuis la dernière validation : {amount} avait été retenu le {date}.",
       "retained": "Montant retenu",
       "amountRead": "Lu : {amount}",
       "amountHint": "En dinars, jusqu’à 3 chiffres après la virgule.",
