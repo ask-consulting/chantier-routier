@@ -15,7 +15,7 @@ export const fr = {
     notifications: { one: 'Notifications, {count} nouvelle', other: 'Notifications, {count} nouvelles' },
   },
   screens: {
-    myReimbursements: 'Mes remboursements',
+    myReimbursements: 'Ce qu’on me doit',
     consumption: 'Matériaux consommés',
     equipmentDay: 'Engins du jour',
     quantities: 'Quantités du jour',
@@ -769,7 +769,7 @@ export const fr = {
     nothing: 'Aucune dépense de votre poche, aucun remboursement ni aucune avance pour l’instant.',
     expenses: 'Vos dépenses',
     noLabel: 'Dépense sans libellé',
-    truncated: 'Seules les dépenses les plus anciennes sont montrées. Le bureau a la liste entière.',
+    truncated: 'La liste est coupée : d’abord les dépenses pas encore remboursées, puis les dernières remboursées. Le bureau a la liste entière.',
     paidBack: 'Vos remboursements',
     via: { hand: 'En main propre', payroll: 'Sur la paie' },
     cancelled: 'Annulé',
