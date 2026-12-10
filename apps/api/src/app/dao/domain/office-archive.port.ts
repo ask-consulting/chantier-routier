@@ -6,6 +6,8 @@ export const OFFICE_ARCHIVE_LIMITS = {
   entries: 10_000,
   /** `word/document.xml`, inflated. */
   documentBytes: 16 * 1024 * 1024,
+  /** Relations parts (`.rels`) a package may hold, each read as `[Content_Types].xml` is. */
+  relations: 64,
   /** `[Content_Types].xml`, inflated. */
   typesBytes: 256 * 1024,
   /** An entry inflated to more than this many times its size is refused. */

@@ -2482,7 +2482,7 @@
     "ready": "{count, plural, =0 {Lecture terminée : aucun article lu.} one {Lecture terminée : # article lu.} other {Lecture terminée : # articles lus.}}",
       "readInPart": "a été lu en partie : des lignes peuvent manquer, vérifiez-les dans le document.",
     "failures": {
-      "tooManyPages": "Un document a plus de {max} pages (ou parties, pour un Word) : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.",
+      "tooManyPages": "Un PDF a plus de {max} pages : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.",
       "unreadablePdf": "Un PDF n’a pas pu être lu : il est peut-être abîmé.",
       "encryptedPdf": "Un PDF est protégé par un mot de passe : déposez-le sans protection.",
       "scannedPdf": "Ce PDF est un scan, sans texte : il ne peut pas encore être lu. Déposez la version Word, un PDF exporté depuis Word, ou l’Excel du bordereau.",

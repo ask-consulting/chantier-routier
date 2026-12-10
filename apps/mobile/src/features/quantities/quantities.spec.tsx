@@ -528,10 +528,11 @@ describe('the entries kept on the phone', () => {
       queued({ key: '00000000-0000-4000-8000-0000000000bb', refused: 'dayInFuture' }),
     ]);
     await open(<PlanningScreen worksiteId="rn7" />);
-    expect(await screen.findByText('sans dates · 30 % · 2 en attente')).toBeTruthy();
-    expect(screen.getByLabelText('Enrobés, sans dates, avancement 30 %, 2 en attente')).toBeTruthy();
+    // In the tree: beside the API's figures, never in their place; the refused one not counted.
+    expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069 · 2 en attente')).toBeTruthy();
+    expect(screen.getByLabelText('Enrobés, sans dates, Réalisé 30 / 100 t · 2 en attente, avancement 30 %')).toBeTruthy();
     // Another task, nothing waiting: its value alone.
-    expect(screen.getByLabelText('Bordures, sans dates, avancement 30 %')).toBeTruthy();
+    expect(screen.getByLabelText('Bordures, sans dates, Réalisé 10 / 50 ml, avancement 30 %')).toBeTruthy();
     await screen.unmount();
 
     await open(<ProgressScreen worksiteId="rn7" />, [...FOREMAN, Permission.PROGRESS_RECORD]);

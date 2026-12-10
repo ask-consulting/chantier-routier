@@ -314,7 +314,7 @@ describe('« Lire un DAO » — one draft', () => {
 
   it('says each failure by its key, never by a word from elsewhere', async () => {
     const said: Record<string, string> = {
-      [DAO_IMPORT_FAILURES.tooManyPages]: `Un document a plus de ${DAO_IMPORT_LIMITS.pdfPages} pages (ou parties, pour un Word) : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.`,
+      [DAO_IMPORT_FAILURES.tooManyPages]: `Un PDF a plus de ${DAO_IMPORT_LIMITS.pdfPages} pages : coupez-le en plusieurs fichiers, puis déposez le DAO à nouveau.`,
       [DAO_IMPORT_FAILURES.costCap]: 'La limite de lecture du jour est atteinte pour l’entreprise : relisez demain.',
       [DAO_IMPORT_FAILURES.scannedPdf]: 'Ce PDF est un scan, sans texte : il ne peut pas encore être lu. Déposez la version Word, un PDF exporté depuis Word, ou l’Excel du bordereau.',
       [DAO_IMPORT_FAILURES.unreadableDoc]: 'Ce Word n’a pas pu être lu : enregistrez-le en .docx ou en PDF, puis déposez le DAO à nouveau.',

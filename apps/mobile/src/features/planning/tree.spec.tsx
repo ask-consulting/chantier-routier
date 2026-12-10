@@ -12,7 +12,6 @@ import { doneOverPlanned, parentIds, quantity } from './model/planning';
 import { isKeptLine, keptLine } from './storage';
 import { PlanningScreen } from './ui/planning-screen';
 
-jest.mock('./tree-ready', () => ({ PLANNING_TREE_READY: true }));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -107,7 +106,7 @@ async function open(locale: string | null = null) {
 
 const isolatedLtr = (text: string) => `\u2066${text}\u2069`;
 
-describe('the whole planning, as a tree (behind PLANNING_TREE_READY)', () => {
+describe('the whole planning, as a tree', () => {
   it('opens every level, one at a time, and says each lowest line’s state', async () => {
     api.onGet(PLAN).reply(200, { tasks: DEEP });
     await open();
