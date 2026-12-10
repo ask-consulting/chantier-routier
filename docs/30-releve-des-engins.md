@@ -60,7 +60,7 @@ L'écart entre les heures de marche et la différence d'horomètre n'est **pas u
 
 | Route | Droit | Rôle |
 |---|---|---|
-| `GET /worksites/:id/equipment-day?date=YYYY-MM-DD` | `equipment:log` ou `worksite:read` sur le chantier | Les engins affectés ce jour-là, chacun avec son relevé s'il existe et son **dernier horomètre connu avant ce jour** (pour les bornes hors réseau). Sans prix. |
+| `GET /worksites/:id/equipment-day?date=YYYY-MM-DD` | `equipment:log` ou `worksite:read` sur le chantier | Les engins affectés ce jour-là, chacun avec son relevé s'il existe, son **dernier horomètre avant ce jour** et son **premier après** (`previousMeter`, `nextMeter` : les deux bornes, vérifiées hors réseau). Sans prix. |
 | `POST /equipment-logs` | `equipment:log` sur le chantier | Crée le relevé du jour. **Idempotente par `clientId`** : le même corps renvoyé donne 200 et le même relevé. |
 | `PATCH /equipment-logs/:id` | `equipment:log` sur le chantier | Corrige les quatre valeurs et la note, **en ligne seulement**, avec `expectedUpdatedAt`. Ni l'engin, ni le jour, ni le chantier ne changent. Un relevé changé entre-temps donne 409 `form.errors.stale`. |
 | `DELETE /equipment-logs/:id` | `equipment:log` sur le chantier | Supprime un relevé, **en ligne seulement**, avec `expectedUpdatedAt`. Un relevé fait sous le mauvais jour se supprime, puis se refait. |
@@ -74,8 +74,10 @@ export interface IEquipmentDayMachine {
   equipmentId: string;
   designation: string;
   fleetNumber: string | null;
-  /** Ce que l'horomètre disait au dernier relevé avant ce jour, tous chantiers confondus : la valeur et le jour seulement, ni le chantier ni qui l'a relevé. null sans relevé ni horomètre. */
-  lastMeter: { reading: number; on: string } | null;
+  /** Le dernier relevé d'horomètre non nul avant ce jour, tous chantiers confondus : la valeur et le jour seulement, ni le chantier ni qui l'a relevé. null s'il n'y en a pas. */
+  previousMeter: { reading: number; on: string } | null;
+  /** Le premier relevé d'horomètre non nul après ce jour, lu de la même façon : la borne haute d'un jour passé. null s'il n'y en a pas. */
+  nextMeter: { reading: number; on: string } | null;
   log: IEquipmentLog | null;
 }
 
@@ -139,7 +141,7 @@ export const EQUIPMENT_LOG_ERRORS = {
   - un second relevé du même engin et du même jour, saisi alors que le premier est encore dans la file : il prend **une nouvelle clé**, et l'entrée précédente est retirée de la file sans requête. Une clé n'est jamais reprise pour un autre corps.
 - **Refus**, tous finals sur le téléphone : `hoursOverDay`, `meterBackwards`, `meterJump`, `notAssigned`, `alreadyLogged` (« déjà relevé par {nom} »), `clientIdTaken`, `dayInFuture`, `dayTooOld`, et 403/404. Pas de réponse ou 5xx : renvoi sous la même clé.
 - **Ce que le téléphone garde** (lecture stricte par clés exactes) :
-  - les engins du jour d'un chantier : `equipmentId`, `designation`, `fleetNumber`, `lastMeter`, et le relevé s'il existe (sans `byLabel`) ;
+  - les engins du jour d'un chantier : `equipmentId`, `designation`, `fleetNumber`, `previousMeter`, `nextMeter`, et le relevé s'il existe (sans `byLabel`) ;
   - **jamais** de prix, de coût par jour, de mode d'acquisition ni de fournisseur.
 - **Correction et suppression** : en ligne seulement, sur un relevé déjà parti, avec `expectedUpdatedAt`. Pour un mauvais jour, on supprime puis on refait.
 - **Accessibilité, arabe et RTL** :
@@ -176,4 +178,4 @@ export const EQUIPMENT_LOG_ERRORS = {
 - **Question PO** : le relevé est-il fait par le chef de chantier seulement, ou aussi par le chauffeur de l'engin ? Si c'est le chauffeur, il lui faut un compte et `equipment:log` sur le chantier, sans le reste.
 - **Question PO** : un engin loué **avec chauffeur** et facturé à l'heure : son relevé est-il le même, ou faut-il distinguer les heures facturées ?
 - **Question PO** : le gasoil vient-il d'une cuve du chantier (à suivre plus tard comme une matière) ou d'une station ? Cette note ne suit que ce qui est délivré à l'engin.
-- ~~Pour le back~~ **Réglé** : le dernier horomètre « tous chantiers confondus » est lu par le client de l'entreprise, hors de tout filtre par chantier, et seule la projection `{ reading, on }` en sort.
+- ~~Pour le back~~ **Réglé** : les horomètres voisins (`previousMeter`, `nextMeter`) « tous chantiers confondus » sont lus par le client de l'entreprise, hors de tout filtre par chantier, et seule la projection `{ reading, on }` en sort, pour chacun des deux.
