@@ -74,6 +74,12 @@ export enum Permission {
    * are in a worksite's cost. Admin only.
    */
   EQUIPMENT_CORRECT_HISTORY = 'equipment:correct-history',
+  /**
+   * Record a machine's day on a worksite: hour meter, hours, diesel
+   * (docs/30). Never a price — the machine's money stays behind `budget:read`.
+   * On a worksite, unlike the fleet's other rights, which are the company's.
+   */
+  EQUIPMENT_LOG = 'equipment:log',
 
   /** The material catalog, common and the organization's own additions. */
   MATERIAL_READ = 'material:read',

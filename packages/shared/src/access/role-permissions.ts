@@ -35,6 +35,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.QUANTITY_RECORD,
     // What each task used of the materials, day by day (docs/25).
     Permission.CONSUMPTION_RECORD,
+    // A machine's day on the worksite: hour meter, hours, diesel — never a price (docs/30).
+    Permission.EQUIPMENT_LOG,
     Permission.QUANTITY_CORRECT,
     // Draws the statements up; signing them is the client's side.
     Permission.MEASUREMENT_READ,
@@ -88,6 +90,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.QUANTITY_RECORD,
     // What each task used of the materials, day by day (docs/25).
     Permission.CONSUMPTION_RECORD,
+    // A machine's day on the worksite: hour meter, hours, diesel — never a price (docs/30).
+    Permission.EQUIPMENT_LOG,
     // Which machines exist — not what they cost: money stays behind budget:read.
     Permission.EQUIPMENT_READ,
     // What the task needs, to receive it on site.
