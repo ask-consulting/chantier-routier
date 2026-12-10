@@ -28,6 +28,9 @@ export const FILE_KINDS = {
   journal_photo: { free: false, upload: [Permission.JOURNAL_WRITE] },
   // A photo of a task's control: read through its check, sent by whoever records progress.
   control_photo: { free: false, upload: [Permission.PROGRESS_RECORD] },
+  // A document of the tender file a worksite was made from (docs/29): attached
+  // by its validation alone, never sent through `/files`, never served by it.
+  dao_document: { free: false, upload: [] },
 } as const satisfies Record<string, { free: boolean; upload: readonly Permission[] }>;
 
 export type FileKind = keyof typeof FILE_KINDS;
@@ -39,6 +42,14 @@ export function isFileKind(value: unknown): value is FileKind {
 /** What sending a file of this kind needs on its worksite, besides `file:upload`. */
 export function uploadPermissionsOf(kind: FileKind): readonly Permission[] {
   return FILE_KINDS[kind].upload;
+}
+
+/** Kept only by the validation of a tender file, never sent through `POST /files`. */
+const ATTACHED_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['dao_document']);
+
+/** Whether `POST /files` takes this kind at all: a kind that only a validation attaches, never. */
+export function isUploadableFileKind(kind: FileKind): boolean {
+  return !ATTACHED_ONLY_FILE_KINDS.has(kind);
 }
 
 /** Read through `GET /files/:id`: belongs to no business document. */

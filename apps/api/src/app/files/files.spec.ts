@@ -136,6 +136,8 @@ describe('sending a file', () => {
     // What it is for must be said, and known.
     await expect(send(JPEG, 'bon.jpg', null)).rejects.toBeInstanceOf(InvalidFileKindException);
     await expect(send(JPEG, 'bon.jpg', 'toString')).rejects.toBeInstanceOf(InvalidFileKindException);
+    // A tender file's document is attached by its validation alone.
+    await expect(send(Buffer.from('%PDF-1.7\n%%EOF', 'latin1'), 'cps.pdf', 'dao_document')).rejects.toBeInstanceOf(InvalidFileKindException);
     expect(blobs.put).not.toHaveBeenCalled();
   });
 
@@ -246,6 +248,12 @@ describe('reading a file', () => {
 
   it('answers 404 for a business document’s file: its own route serves it, under its permission', async () => {
     files.findById.mockResolvedValue(record({ kind: 'delivery_note' }));
+    await expect(link.execute(new GetFileLinkQuery('f'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(blobs.signedUrl).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a tender file’s document: never served by /files', async () => {
+    files.findById.mockResolvedValue(record({ kind: 'dao_document', contentType: 'application/pdf' }));
     await expect(link.execute(new GetFileLinkQuery('f'))).rejects.toBeInstanceOf(ResourceNotFoundException);
     expect(blobs.signedUrl).not.toHaveBeenCalled();
   });

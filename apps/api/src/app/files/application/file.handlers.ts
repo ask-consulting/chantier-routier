@@ -6,6 +6,7 @@ import {
   grantAllowsEvery,
   IAccessGrant,
   isFileKind,
+  isUploadableFileKind,
   isFreeFileKind,
   IStoredFile,
   IStoredFileLink,
@@ -93,7 +94,8 @@ export class UploadFileHandler implements ICommandHandler<UploadFileCommand> {
       throw new MissingFileException();
     }
     const kind = file.kind;
-    if (!isFileKind(kind)) {
+    // A kind only a validation attaches is no kind `/files` takes: refused as unknown.
+    if (!isFileKind(kind) || !isUploadableFileKind(kind)) {
       throw new InvalidFileKindException();
     }
     // `file:upload` was checked by the guard; what the kind adds, here — 403,

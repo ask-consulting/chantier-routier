@@ -132,7 +132,7 @@ const current = { deletedAt: null, origin: { not: 'task' } } as const;
 const withShares = { tasks: { select: { id: true, plannedQuantity: true } } } as const;
 type ItemRow = Prisma.ContractItemGetPayload<{ include: typeof withShares }>;
 /** The client inside an interactive transaction of the tenant client. */
-type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+export type TenantTransaction = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
 type Db = TenantPrismaClient | TenantTransaction;
 
 /** What was recorded on each share, summed in the database. */
@@ -292,6 +292,108 @@ async function recomputeProgress(tx: TenantTransaction, organizationId: string, 
   }
 }
 
+/**
+ * An import's chapters and items, in the transaction given: the import's route
+ * and a tender file's validation (docs/29) write them by this one code. The
+ * worksite first, as every write of the schedule.
+ */
+export async function writeContractItems(
+  tx: TenantTransaction,
+  organizationId: string,
+  worksiteId: string,
+  lines: readonly IContractImportLine[],
+  sections: readonly IContractImportSection[],
+): Promise<{ created: number; sections: number }> {
+  // Not shared, as other writes take it: two imports at once would both
+  // create chapter « A » — the second waits, then finds it.
+  const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
+  if (!site) {
+    throw new ResourceNotFoundException('Worksite', worksiteId);
+  }
+  if (site.status === WorksiteStatus.COMPLETED) {
+    throw new ScheduleClosedException('file');
+  }
+  const sectionIds = await placeSections(tx, organizationId, worksiteId, sections);
+  // The worksite's company was checked by the lock above: its rows are read by its id, as the routes always did.
+  const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
+  let position = last._max.position ?? 0;
+  // One by one, to say which line a number taken meanwhile is on: the
+  // partial unique index is the judge, and the transaction undoes the rest.
+  for (const line of lines) {
+    position += 1;
+    try {
+      await tx.contractItem.create({
+        data: {
+          organizationId,
+          worksiteId,
+          number: line.number,
+          label: line.label,
+          unit: line.unit,
+          unitPrice: BigInt(line.unitPrice ?? 0),
+          contractQuantity: line.contractQuantity,
+          position,
+          // Only the scalar, and only an id read on this worksite or created on it just now.
+          sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
+        },
+      });
+    } catch (error) {
+      if (isNumberClash(error)) {
+        throw new ContractImportRejectedException([
+          { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
+        ]);
+      }
+      throw error;
+    }
+  }
+  return { created: lines.length, sections: sectionIds.created };
+}
+
+/** The chapters of an import, by key: the worksite's own reused, the others created after them. */
+async function placeSections(
+  tx: TenantTransaction,
+  organizationId: string,
+  worksiteId: string,
+  sections: readonly IContractImportSection[],
+): Promise<{ ids: Map<string, string>; created: number }> {
+  const ids = new Map<string, string>();
+  if (sections.length === 0) {
+    return { ids, created: 0 };
+  }
+  const existing = await tx.contractSection.findMany({
+    where: { worksiteId },
+    select: { id: true, number: true, label: true, position: true },
+  });
+  // Each label simplified once: a chapter is found by its number, or, unnumbered, by its label.
+  const byNumber = new Map<string, string>();
+  const byLabel = new Map<string, string>();
+  const keep = (kept: { id: string; number: string | null; label: string }) => {
+    if (kept.number !== null) {
+      byNumber.set(kept.number, kept.id);
+    } else if (!byLabel.has(plainHeader(kept.label))) {
+      byLabel.set(plainHeader(kept.label), kept.id);
+    }
+  };
+  existing.forEach(keep);
+  let position = Math.max(0, ...existing.map((section) => section.position));
+  let created = 0;
+  for (const section of sections) {
+    const same = section.number !== null ? byNumber.get(section.number) : byLabel.get(plainHeader(section.label));
+    if (same) {
+      ids.set(section.key, same);
+      continue;
+    }
+    position += 1;
+    const made = await tx.contractSection.create({
+      data: { organizationId, worksiteId, number: section.number, label: section.label, position },
+      select: { id: true, number: true, label: true },
+    });
+    keep(made);
+    ids.set(section.key, made.id);
+    created += 1;
+  }
+  return { ids, created };
+}
+
 @Injectable()
 export class ContractRepository implements ContractPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
@@ -362,104 +464,16 @@ export class ContractRepository implements ContractPort {
     return new Map(sections.map((section) => [section.number!, section.label]));
   }
 
-  async createItems(
+  createItems(
     organizationId: string,
     worksiteId: string,
     lines: readonly IContractImportLine[],
     sections: readonly IContractImportSection[],
   ): Promise<{ created: number; sections: number }> {
-    return this.prisma.$transaction(async (tx) => {
-      // Not shared, as other writes take it: two imports at once would both
-      // create chapter « A » — the second waits, then finds it.
-      const [site] = await tx.$queryRaw<{ status: string }[]>`SELECT "status"::text AS "status" FROM "public"."worksites" WHERE "id" = ${worksiteId}::uuid AND "organization_id" = ${organizationId}::uuid FOR NO KEY UPDATE`;
-      if (!site) {
-        throw new ResourceNotFoundException('Worksite', worksiteId);
-      }
-      if (site.status === WorksiteStatus.COMPLETED) {
-        throw new ScheduleClosedException('file');
-      }
-      const sectionIds = await this.placeSections(tx, organizationId, worksiteId, sections);
-      const last = await tx.contractItem.aggregate({ where: { worksiteId }, _max: { position: true } });
-      let position = last._max.position ?? 0;
-      // One by one, to say which line a number taken meanwhile is on: the
-      // partial unique index is the judge, and the transaction undoes the rest.
-      for (const line of lines) {
-        position += 1;
-        try {
-          await tx.contractItem.create({
-            data: {
-              organizationId,
-              worksiteId,
-              number: line.number,
-              label: line.label,
-              unit: line.unit,
-              unitPrice: BigInt(line.unitPrice ?? 0),
-              contractQuantity: line.contractQuantity,
-              position,
-              // Only the scalar, and only an id read on this worksite or created on it just now.
-              sectionId: line.sectionKey ? (sectionIds.ids.get(line.sectionKey) ?? null) : null,
-            },
-          });
-        } catch (error) {
-          if (isNumberClash(error)) {
-            throw new ContractImportRejectedException([
-              { row: line.row, field: 'number', code: 'contractImport.errors.numberTaken' },
-            ]);
-          }
-          throw error;
-        }
-      }
-      return { created: lines.length, sections: sectionIds.created };
-    },
+    return this.prisma.$transaction((tx) => writeContractItems(tx, organizationId, worksiteId, lines, sections),
       // Up to 2 000 rows written one by one: past the default 5 s on a slow day.
       { timeout: IMPORT_TRANSACTION_MS },
     );
-  }
-
-  /** The chapters of an import, by key: the worksite's own reused, the others created after them. */
-  private async placeSections(
-    tx: TenantTransaction,
-    organizationId: string,
-    worksiteId: string,
-    sections: readonly IContractImportSection[],
-  ): Promise<{ ids: Map<string, string>; created: number }> {
-    const ids = new Map<string, string>();
-    if (sections.length === 0) {
-      return { ids, created: 0 };
-    }
-    const existing = await tx.contractSection.findMany({
-      where: { worksiteId },
-      select: { id: true, number: true, label: true, position: true },
-    });
-    // Each label simplified once: a chapter is found by its number, or, unnumbered, by its label.
-    const byNumber = new Map<string, string>();
-    const byLabel = new Map<string, string>();
-    const keep = (kept: { id: string; number: string | null; label: string }) => {
-      if (kept.number !== null) {
-        byNumber.set(kept.number, kept.id);
-      } else if (!byLabel.has(plainHeader(kept.label))) {
-        byLabel.set(plainHeader(kept.label), kept.id);
-      }
-    };
-    existing.forEach(keep);
-    let position = Math.max(0, ...existing.map((section) => section.position));
-    let created = 0;
-    for (const section of sections) {
-      const same = section.number !== null ? byNumber.get(section.number) : byLabel.get(plainHeader(section.label));
-      if (same) {
-        ids.set(section.key, same);
-        continue;
-      }
-      position += 1;
-      const made = await tx.contractSection.create({
-        data: { organizationId, worksiteId, number: section.number, label: section.label, position },
-        select: { id: true, number: true, label: true },
-      });
-      keep(made);
-      ids.set(section.key, made.id);
-      created += 1;
-    }
-    return { ids, created };
   }
 
   async updateItem(

@@ -131,4 +131,5 @@ export * from './http/api-error';
 export * from './i18n/messages';
 export * from './text/says-something';
 export * from './text/clean-text';
+export * from './text/plain-text-length';
 export * from './errors/scrub-error-event';
