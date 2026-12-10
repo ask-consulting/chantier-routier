@@ -79,16 +79,18 @@ beforeEach(() => {
 });
 
 describe('sending a file', () => {
-  it('keeps it under the organization and the worksite, typed by its bytes', async () => {
+  it('keeps it under org / organization / worksites / worksite, typed by its bytes — never a name, a « .. » nor a « / » sent', async () => {
     const file = await upload.execute(new UploadFileCommand(caller, WS, { bytes: JPEG, name: '../../bon de livraison.png', kind: 'site_photo' }));
 
     const [key, bytes, type] = blobs.put.mock.calls[0]!;
-    expect(key).toMatch(new RegExp(`^${ORG}/${WS}/[0-9a-f-]{36}$`));
+    expect(key).toMatch(new RegExp(`^org/${ORG}/worksites/${WS}/[0-9a-f-]{36}\\.jpg$`));
+    expect(key).not.toMatch(/bon|livraison|\.\.|png/);
+    expect(key.split('/')).toHaveLength(5);
     expect(isStorageKey(key)).toBe(true);
     expect(bytes).toEqual(JPEG);
     expect(type).toBe('image/jpeg');
     expect(file).toEqual({
-      id: key.split('/')[2],
+      id: key.split('/')[4]!.replace(/\.jpg$/, ''),
       organizationId: ORG,
       worksiteId: WS,
       kind: 'site_photo',
@@ -284,6 +286,16 @@ describe('the local store', () => {
     for (const key of [`${dao}.exe`, `${dao}.pdf/../x`, `org/${ORG}/dao/../${WS}.pdf`, `${dao}`, `org/${ORG}/dao/${WS}/avis.pdf`]) {
       expect(isStorageKey(key)).toBe(false);
     }
+    // A worksite's file: the same, under worksites/ — and the local store follows that tree.
+    const onSite = `org/${ORG}/worksites/${WS}/33333333-3333-4333-8333-333333333333`;
+    expect(isStorageKey(`${onSite}.jpg`)).toBe(true);
+    for (const key of [`${onSite}.exe`, `${onSite}.jpg/../x`, `org/${ORG}/worksites/../${WS}.jpg`, onSite, `org/${ORG}/worksites/${WS}/bon.jpg`, `org/${ORG}/dao/${WS}/33333333-3333-4333-8333-333333333333.jpg`]) {
+      expect(isStorageKey(key)).toBe(false);
+    }
+    await local.put(`${onSite}.jpg`, JPEG, 'image/jpeg');
+    await expect(local.get(`${onSite}.jpg`)).resolves.toEqual(JPEG);
+    await local.delete(`${onSite}.jpg`);
+    await expect(local.get(`${onSite}.jpg`)).resolves.toBeNull();
   });
 
   it('writes aside then renames: a rewrite leaves no half file and no file aside', async () => {
