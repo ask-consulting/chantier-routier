@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { EQUIPMENT_LOG_ERRORS, Permission, type IEquipmentDay } from '@chantia/shared';
+import { EQUIPMENT_LOG_ERRORS, Permission, type IEquipmentDay, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { dayBefore } from '@/features/quantities/model/quantity';
@@ -17,6 +17,7 @@ import type { QueuedLog } from './offline/queue';
 import { EquipmentDayQueueProvider } from './offline/queue-provider';
 import { isKeptMachine, keepQueue, readDay, readQueue } from './offline/storage';
 import { EquipmentDayScreen } from './ui/equipment-day-screen';
+import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
 
 let mockKeys = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
@@ -279,7 +280,23 @@ describe('logs entered day after day without network', () => {
 });
 
 describe('the switch', () => {
-  it('stays closed until the API serves the routes: the worksite offers no way in', () => {
+  it('stays closed until the API serves the routes: the worksite offers no way in, even with equipment:log', async () => {
     expect(jest.requireActual<typeof import('./ready')>('./ready').EQUIPMENT_DAY_READY).toBe(false);
+    const RN7: IMyWorksite = { id: 'rn7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
+    api.onGet(`${BASE}/my-worksites/rn7`).reply(200, RN7);
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] }] });
+    await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <I18nProvider accountLocale={null} known>
+            <WorksiteScreen id="rn7" />
+          </I18nProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    // The rights read, the worksite shown: still no way in.
+    await screen.findByText('Voir le planning');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByText('Engins du jour')).toBeNull();
   });
 });
