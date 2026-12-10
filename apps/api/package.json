@@ -18,6 +18,7 @@
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
     "seed:demo": "node dist/scripts/seed-demo.js",
     "images:normalize": "node dist/scripts/normalize-stored-images.js",
+    "storage:smoke": "node dist/scripts/storage-smoke.js",
     "test:int": "vitest run --config vitest.int.config.mts",
     "test:scripts": "node --test scripts/*.test.mjs"
   },
