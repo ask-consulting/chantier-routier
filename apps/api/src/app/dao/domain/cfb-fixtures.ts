@@ -148,11 +148,13 @@ const fcLcbOf = (cslw: number) => FIB.lw + 2 + 4 * cslw;
  * piece table (CLX) in 1Table. `ccpText` and `clx` stand in for what a writer
  * would put there, to test what is refused.
  */
-export function textDocument(pieces: TextPiece[], options: { ccpText?: number; cslw?: number; clxPrefix?: Buffer; edit?: (word: Buffer, table: Buffer) => void } = {}): Buffer {
+export function textDocument(pieces: TextPiece[], options: { ccpText?: number; cslw?: number; clxPrefix?: Buffer; sameBytes?: boolean; edit?: (word: Buffer, table: Buffer) => void } = {}): Buffer {
   const cslw = options.cslw ?? 22;
   const fcLcb = fcLcbOf(cslw);
   const bytes = pieces.map(({ text, compressed }) => (compressed ? Buffer.from(text, 'latin1') : Buffer.from(text, 'utf16le')));
-  const word = Buffer.alloc(Math.max(4096, FIB.textAt + bytes.reduce((sum, one) => sum + one.length, 0) + 512));
+  // `sameBytes`: every piece points at the first one's bytes, written once.
+  const written = options.sameBytes ? bytes.slice(0, 1) : bytes;
+  const word = Buffer.alloc(Math.max(4096, FIB.textAt + written.reduce((sum, one) => sum + one.length, 0) + 512));
   word.writeUInt16LE(0xa5ec, 0);
   word.writeUInt16LE(0x00c1, 2);
   word.writeUInt16LE(0x0200, 0x0a);
@@ -168,8 +170,9 @@ export function textDocument(pieces: TextPiece[], options: { ccpText?: number; c
   pieces.forEach((piece, i) => {
     plc.writeUInt32LE(cp, 4 * i);
     cp += piece.text.length;
-    bytes[i].copy(word, fc);
-    plc.writeUInt32LE(piece.compressed ? (fc * 2) | 0x40000000 : fc, 4 * (n + 1) + 8 * i + 2);
+    const at = options.sameBytes ? FIB.textAt : fc;
+    bytes[i].copy(word, at);
+    plc.writeUInt32LE(piece.compressed ? (at * 2) | 0x40000000 : at, 4 * (n + 1) + 8 * i + 2);
     fc += bytes[i].length;
   });
   plc.writeUInt32LE(cp, 4 * n);

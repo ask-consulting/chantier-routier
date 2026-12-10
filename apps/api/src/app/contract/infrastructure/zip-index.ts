@@ -19,6 +19,20 @@ const no = (): never => {
   throw new ContractImportFileException('unreadable');
 };
 
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+/** A name as its flags say: UTF-8 with bit 11, as Office writes it; byte by byte otherwise. A name that is no UTF-8 is refused. */
+function nameAt(b: Buffer, from: number, length: number, flags: number): string {
+  if (!(flags & 0x0800)) {
+    return b.toString('latin1', from, from + length);
+  }
+  try {
+    return UTF8.decode(b.subarray(from, from + length));
+  } catch {
+    throw new ContractImportFileException('unreadable');
+  }
+}
+
 /**
  * A zip's parts, by its central index alone — never by scanning the file —
  * once the file is laid out exactly as the index says: each part's local
@@ -53,9 +67,10 @@ export function zipIndex(b: Buffer): Map<string, ZipEntry> {
     if (at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) no();
     const nameLength = b.readUInt16LE(at + 28);
     if (at + 46 + nameLength > end) no();
+    const flags = b.readUInt16LE(at + 8);
     const entry: ZipEntry = {
-      name: b.toString('latin1', at + 46, at + 46 + nameLength),
-      flags: b.readUInt16LE(at + 8),
+      name: nameAt(b, at + 46, nameLength, flags),
+      flags,
       method: b.readUInt16LE(at + 10),
       crc: b.readUInt32LE(at + 16),
       compressedSize: b.readUInt32LE(at + 20),
@@ -85,7 +100,7 @@ export function zipIndex(b: Buffer): Map<string, ZipEntry> {
     if (h !== cursor || h + 30 > offset || b.readUInt32LE(h) !== 0x04034b50) no();
     const nameLength = b.readUInt16LE(h + 26);
     const flags = b.readUInt16LE(h + 6);
-    if (flags !== entry.flags || b.readUInt16LE(h + 8) !== entry.method || b.toString('latin1', h + 30, h + 30 + nameLength) !== entry.name) no();
+    if (flags !== entry.flags || b.readUInt16LE(h + 8) !== entry.method || nameAt(b, h + 30, nameLength, flags) !== entry.name) no();
     // CRC and sizes: the index's, or nothing when a descriptor follows the data.
     const agrees = (local: number, central: number) => local === central || (flags & 8 && local === 0);
     if (!agrees(b.readUInt32LE(h + 14), entry.crc) || !agrees(b.readUInt32LE(h + 18), entry.compressedSize) || !agrees(b.readUInt32LE(h + 22), entry.size)) no();

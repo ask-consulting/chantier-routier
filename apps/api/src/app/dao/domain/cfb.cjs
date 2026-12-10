@@ -198,6 +198,9 @@ const FIB_BASE_BYTES = 0x20;
 function wordDocumentOf(bytes, { limit = Infinity, entries = ENTRIES_MAX, work = { steps: 0 } } = {}) {
   const file = openCompound(bytes, entries, work);
   if (file.names.some((name) => /^(macros|_vba_project|vba)$/i.test(name))) no('macros');
+  // A packaged object, which may carry any file: refused wherever it is. An embedded table or chart is kept.
+  // eslint-disable-next-line no-control-regex -- the stream's name begins with \u0001.
+  if (file.names.some((name) => /^\u0001ole10native$/i.test(name))) no();
   const word = file.stream('WordDocument', Math.max(limit, FIB_BASE_BYTES));
   // Word 97 or later: an older one keeps its macros in the document stream itself.
   if (word === null || word.length < FIB_BASE_BYTES || word.readUInt16LE(0) !== 0xa5ec || word.readUInt16LE(2) < 0x00c1) no();

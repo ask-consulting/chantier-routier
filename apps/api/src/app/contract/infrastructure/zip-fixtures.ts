@@ -13,6 +13,8 @@ export interface CraftedEntry {
   descriptor?: boolean;
   /** What the local header says, when it says otherwise than the index. */
   localName?: string;
+  /** The name's bytes in both headers, as given: a name that is no UTF-8. */
+  nameBytes?: Buffer;
   localCompressedSize?: number;
   localFlags?: number;
   localMethod?: number;
@@ -35,8 +37,10 @@ export function craftedZip(
     const compressed = method === 8 ? (entry.raw ?? deflateRawSync(entry.data)) : entry.data;
     const crc = entry.crc ?? crc32(entry.data);
     const flags = (entry.flags ?? 0) | (entry.descriptor ? 8 : 0);
-    const name = Buffer.from(entry.name, 'latin1');
-    const localName = Buffer.from(entry.localName ?? entry.name, 'latin1');
+    // Bit 11 says the name is UTF-8.
+    const encoding = (entry.flags ?? 0) & 0x0800 ? 'utf8' : 'latin1';
+    const name = entry.nameBytes ?? Buffer.from(entry.name, encoding);
+    const localName = entry.nameBytes ?? Buffer.from(entry.localName ?? entry.name, encoding);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);

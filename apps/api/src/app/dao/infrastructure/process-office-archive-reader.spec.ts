@@ -161,6 +161,11 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     expect(await reader.documentText(docx([`a${String.fromCodePoint(0)}b`]))).toEqual({ failure: 'unreadableDocx' });
   });
 
+  it('reads a name in UTF-8 when its bit 11 says so: the same name in two cases is one name', async () => {
+    expect(await reader.documentText(docx(['Article 1'], { 'word/é.xml': '<x/>' }))).toEqual({ parts: ['Article 1'] });
+    expect(await reader.documentText(docx(['Article 1'], { 'word/É.xml': '<x/>', 'word/é.xml': '<x/>' }))).toEqual({ failure: 'unreadableDocx' });
+  });
+
   it('refuses an index that names a part twice, a part with a backslash, or a folder entry that is not one', async () => {
     // Twice, its case aside: a part never opened.
     expect(await reader.documentText(docx(['x'], { 'word/media/a.xml': 'y', 'word/media/A.xml': 'y' }))).toEqual({ failure: 'unreadableDocx' });

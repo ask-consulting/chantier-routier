@@ -38,6 +38,22 @@ describe('a Word 97-2003 document’s text read in a bounded process (docs/29, P
     expect(await few.legacyDocumentText(textDocument([{ text: 'abcdef' + '\r'.repeat(100), compressed: true }]))).toEqual({ parts: ['abcdef'] });
   });
 
+  it('refuses pieces that read the same bytes past what the stream holds', async () => {
+    const piece = { text: 'x'.repeat(2000), compressed: true };
+    expect(await reader.legacyDocumentText(textDocument([piece, piece, piece], { sameBytes: true }))).toEqual(UNREADABLE);
+    expect(await reader.legacyDocumentText(textDocument([piece], { sameBytes: true }))).toEqual({ parts: ['x'.repeat(2000)] });
+  });
+
+  it('reads no further than the text bound: what lies past it, even a piece that would be refused, is not read', async () => {
+    const bounded = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 6 });
+    // A second piece at an odd place: refused were it read.
+    const odd = (_word: Buffer, table: Buffer) => table.writeUInt32LE(0x40000000 | (2 * 0x400 + 1), 5 + 12 + 8 + 2);
+    expect(await bounded.legacyDocumentText(textDocument([{ text: 'abcdefgh', compressed: true }, { text: 'zz', compressed: true }], { edit: odd }))).toEqual({ parts: ['abcdef'] });
+    // A paragraph with no end, then fields past the nesting bound: cut a part at a time, the fields never reached.
+    const tight = new ProcessOfficeArchiveReader({ ...OFFICE_ARCHIVE_LIMITS, totalChars: 10, partChars: 10 });
+    expect(await tight.legacyDocumentText(textDocument([{ text: 'x'.repeat(20) + '\x13'.repeat(65), compressed: true }]))).toEqual({ parts: ['x'.repeat(10)] });
+  });
+
   it('cleans the text it gives back, as every reading process’s', async () => {
     expect(await reader.legacyDocumentText(textDocument([{ text: 'a\u202eb\u0001c' }]))).toEqual({ parts: ['abc'] });
   });
