@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException } from '../domain/dao-import.exceptions';
+import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { ContractImportGate, IMPORT_RATE } from '../../contract/application/contract-import.gate';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { randomBytes } from 'node:crypto';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from './dao-upload.gate';
-import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
+import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, ReadDaoImportAgainCommand, ReadDaoImportAgainHandler, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const ADMIN = { id: 'u-admin', organizationId: ORG, grant: baseGrant(UserRole.ADMIN, 'all') };
@@ -28,7 +30,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
+function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; removeFails?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void> } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -71,7 +73,24 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     },
     list: async () => created,
     find: async () => created[0] ?? null,
-    remove: async (id) => void created.splice(created.findIndex((record) => record.id === id), 1),
+    remove: async (id) => {
+      if (options.removeFails) {
+        throw new Error('database unavailable');
+      }
+      created.splice(created.findIndex((record) => record.id === id), 1);
+    },
+    finish: async () => true,
+    release: async () => true,
+    readAgain: async (id) => {
+      const record = created.find((draft) => draft.id === id);
+      if (!record) {
+        return null;
+      }
+      if (record.status !== 'failed') {
+        return 'notFailed';
+      }
+      return Object.assign(record, { status: 'reading' as const, failure: null, attempts: 0 });
+    },
   };
   const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
@@ -340,6 +359,34 @@ describe('an upload past its time', () => {
     expect(stopped).toBe(false);
   });
 
+  it('counts the silence around the server’s work: a store busy at each look never keeps a silent body alive', async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = new DaoUploadGate({ idleMs: 300, minBytes: 1, maxMs: 10_000 });
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      let stopped = false;
+      const ending = gate
+        .alone(
+          'org',
+          async ({ cut, serverSide }) => {
+            await wait(50);
+            // The server at work at every look, the body silent in between.
+            while (!cut.aborted) {
+              await serverSide(() => wait(80));
+              await wait(20);
+            }
+          },
+          { stop: () => (stopped = true), received: () => 0 },
+        )
+        .catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(stopped).toBe(true);
+      expect(await ending).toBeInstanceOf(Error);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('takes back a draft written after the cut: neither its row nor its bytes stay', async () => {
     let finish!: () => void;
     const createWaits = new Promise<void>((resolve) => (finish = resolve));
@@ -350,5 +397,45 @@ describe('an upload past its time', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(created).toEqual([]);
     expect(blobs.size).toBe(0);
+  });
+
+  it('keeps a draft whole when it cannot be taken back: its files stay with its row', async () => {
+    let finish!: () => void;
+    const createWaits = new Promise<void>((resolve) => (finish = resolve));
+    const { handler, blobs, created } = setUp({ gate: new DaoUploadGate({ idleMs: 1_000, minBytes: 1, maxMs: 60 }), createWaits, removeFails: true });
+    await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])))).rejects.toThrow();
+    finish();
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(created[0]!.files.map(({ storageKey }) => blobs.has(storageKey))).toEqual([true]);
+  });
+});
+
+describe('« Relire » a failed draft', () => {
+  it('puts a failed draft back in line from its first attempt, refuses one that did not fail, and an unknown one', async () => {
+    const { handler, drafts, created } = setUp();
+    const draft = await handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf() }])));
+    const again = new ReadDaoImportAgainHandler(drafts, new ContractImportGate());
+    await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, draft.id))).rejects.toBeInstanceOf(DaoImportNotFailedException);
+    Object.assign(created[0]!, { status: 'failed', failure: 'daoImport.failures.providerError', attempts: 3 });
+    await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, draft.id))).resolves.toMatchObject({ status: 'reading', failure: null, attempts: 0 });
+    await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, '00000000-0000-4000-8000-000000000000'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('refuses a draft read again as often as it may, and a pace past the imports’ own', async () => {
+    const { drafts } = setUp();
+    const spent = new ReadDaoImportAgainHandler({ ...drafts, readAgain: async () => 'spent' }, new ContractImportGate());
+    await expect(spent.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toBeInstanceOf(DaoImportReadAgainSpentException);
+    const again = new ReadDaoImportAgainHandler({ ...drafts, readAgain: async () => null }, new ContractImportGate(() => 0));
+    for (let n = 0; n < IMPORT_RATE.limit; n += 1) {
+      await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    }
+    await expect(again.execute(new ReadDaoImportAgainCommand(ADMIN, 'x'))).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('asks for what sending asks: contract:manage and worksite:manage on every worksite', async () => {
+    const { drafts } = setUp();
+    const oneSite = { ...ADMIN, grant: ONE_SITE };
+    await expect(new ReadDaoImportAgainHandler(drafts, new ContractImportGate()).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
   });
 });

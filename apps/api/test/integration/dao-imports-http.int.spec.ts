@@ -13,7 +13,8 @@ import { Permission, UserRole, type IDaoImport, type IDaoImportSummary } from '@
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from '../../src/app/dao/application/dao-upload.gate';
-import { GetDaoImportHandler, ListDaoImportsHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
+import { ContractImportGate } from '../../src/app/contract/application/contract-import.gate';
+import { GetDaoImportHandler, ListDaoImportsHandler, ReadDaoImportAgainHandler, UploadDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { DaoImportController } from '../../src/app/dao/presentation/dao-import.controller';
@@ -86,6 +87,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: DaoUploadGate, useValue: new DaoUploadGate({ idleMs: UPLOAD_MAX_MS, minBytes: 1, maxMs: 60_000 }) },
         ListDaoImportsHandler,
         GetDaoImportHandler,
+        ReadDaoImportAgainHandler,
+        { provide: ContractImportGate, useValue: new ContractImportGate() },
       ],
     })
     class HttpModule implements NestModule {
@@ -271,5 +274,22 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect(refused.status).toBe(429);
     expect(((await refused.json()) as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'files', code: 'daoImport.errors.busy' })]);
     socket.destroy();
+  });
+
+  it('reads a failed draft again: 200 back in line, 409 one that did not fail, 404 to another company, 403 on one worksite', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const draft = (await call(a.admin, 'POST', '/dao-imports', pdfs(['avis.pdf']))).json() as IDaoImport;
+    const again = (bearer: string) => call(bearer, 'POST', `/dao-imports/${draft.id}/read`);
+
+    const notFailed = await again(a.admin);
+    expect(notFailed.statusCode).toBe(409);
+    expect((notFailed.json() as { errors: { field: string; code: string }[] }).errors).toEqual([expect.objectContaining({ field: 'id', code: 'daoImport.errors.notFailed' })]);
+
+    await h.base.daoImport.update({ where: { id: draft.id }, data: { status: 'failed', failure: 'daoImport.failures.aiDisabled', attempts: 3 } });
+    expect((await again(b.admin)).statusCode).toBe(404);
+    expect((await again(a.oneSite)).statusCode).toBe(403);
+    const read = await again(a.admin);
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ id: draft.id, status: 'reading', failure: null, attempts: 0 });
   });
 });

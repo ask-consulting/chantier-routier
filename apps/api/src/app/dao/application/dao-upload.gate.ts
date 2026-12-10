@@ -63,15 +63,22 @@ export class DaoUploadGate {
     }
     this.uploading.add(organizationId);
     const cut = new AbortController();
-    let serving = 0;
+    // The server's own time, to the millisecond: what it spent since the last look, and since when it is at it.
+    let [serving, served, servingSince] = [0, 0, 0];
     const watch: UploadWatch = {
       cut: cut.signal,
       serverSide: async (inner) => {
+        if (serving === 0) {
+          servingSince = Date.now();
+        }
         serving += 1;
         try {
           return await inner();
         } finally {
           serving -= 1;
+          if (serving === 0) {
+            served += Date.now() - servingSince;
+          }
         }
       },
     };
@@ -82,9 +89,9 @@ export class DaoUploadGate {
       let [last, lastAt, waited, brought] = [line.received(), started, 0, 0];
       timer = setInterval(() => {
         const [now, received] = [Date.now(), line.received()];
-        if (serving === 0) {
-          [waited, brought] = [waited + now - lastAt, brought + received - last];
-        }
+        const spent = served + (serving > 0 ? now - servingSince : 0);
+        [served, servingSince] = [0, now];
+        [waited, brought] = [waited + Math.max(0, now - lastAt - spent), brought + received - last];
         [last, lastAt] = [received, now];
         const stalled = waited >= this.limits.idleMs && brought < this.limits.minBytes;
         [waited, brought] = waited >= this.limits.idleMs ? [0, 0] : [waited, brought];
