@@ -222,9 +222,12 @@ et trouve `null`, la déclaration entière gardée.
 
 - `hse_events` : les champs du §2, `organization_id`, `worksite_id`, `request_id` unique par
   organisation, `cancelled_*`.
-  - **Le rejeu** : sur le même chantier, `ON CONFLICT` rend la même ligne. Un `request_id`
-    déjà pris sur **un autre chantier** donne 409 `requestIdTaken`, et jamais l'identifiant
-    de l'autre ligne (condition 5 de la #615). Même règle pour `safety_talks`.
+  - **Le rejeu** : pour **le même auteur et le même chantier**, `ON CONFLICT` rend la même
+    ligne. Un `request_id` déjà pris par un autre auteur ou sur un autre chantier donne 409
+    `requestIdTaken`, et jamais l'identifiant de l'autre ligne (condition 5 de la #615).
+    Même règle pour `safety_talks`.
+  - **Une clé unique `(id, organization_id, worksite_id)`**, sur `hse_events` comme sur
+    `safety_talks`, pour porter les clés composées des lignes filles.
   - **`task_id`** : une clé étrangère composée `(task_id, organization_id, worksite_id)` en
     **RESTRICT**. Supprimer une ligne du planning qui porte une déclaration dit
     `taskHasRecords`, comme pour les autres faits. Pas de SET NULL sur une clé composée : il
@@ -234,17 +237,43 @@ et trouve `null`, la déclaration entière gardée.
     enums (docs : CHECK de la base = codes de shared). « Au moins une victime pour un
     accident » n'est pas un `CHECK`, puisque c'est une autre table : l'API le vérifie, et un
     test le prouve.
-- `hse_event_victims` (`event_id`, `worker_id`), clé étrangère **composée**
-  `(worker_id, organization_id)`, comme le pointage : une victime d'une autre entreprise est
-  impossible par construction.
+- `hse_event_victims` (`event_id`, `worker_id`, `organization_id`, `worksite_id`), avec
+  **deux clés étrangères composées** :
+  - `(worker_id, organization_id)` vers `workers(id, organization_id)`, en **RESTRICT**, comme
+    le pointage : une victime d'une autre entreprise est impossible par construction ;
+  - `(event_id, organization_id, worksite_id)` vers `hse_events(id, organization_id,
+    worksite_id)`, en CASCADE : le chantier de la victime est celui de la déclaration, par
+    construction.
+
+  **Aucune clé vers `worksite_workers`.** Retirer un ouvrier d'un chantier supprime sa ligne
+  d'affectation (`detachWorker`, `DELETE /worksite-workers/:id`) : une clé vers l'affectation
+  l'empêcherait, avec un 500. L'affectation se vérifie donc **à l'écriture** :
+  - à la création et à la correction, chaque ouvrier doit être affecté à ce chantier à ce
+    moment-là, sinon 400 `victimNotOnWorksite` (`participantNotOnWorksite` pour la causerie) ;
+  - la vérification se fait **dans la transaction de l'écriture**, et les lignes
+    `worksite_workers` concernées y sont lues avec **`FOR KEY SHARE`**. On prend le verrou,
+    on n'accepte pas la course avec un retrait d'équipe (décision du tech lead). En SQL brut :
+    un gabarit balisé et un `organization_id` explicite ;
+  - une affectation qui se termine ensuite ne réécrit rien : la déclaration et la causerie
+    restent telles quelles.
+
+  Les tests :
+  - A/B : un ouvrier d'une autre entreprise donne le même refus qu'un id inconnu ;
+  - X/Y : un ouvrier de la même entreprise, affecté à un autre chantier, donne
+    `victimNotOnWorksite` (et `participantNotOnWorksite`). Son contrôle négatif attend
+    Refused, pas un 500 ;
+  - un test HTTP retire de l'équipe (`DELETE /worksite-workers/:id`, **204**) un ouvrier
+    victime d'une déclaration et participant d'une causerie. La déclaration et la causerie,
+    relues par HTTP, sont intactes, et la victime y reste nommée sous `hse:read`.
 - `hse_event_photos` (`event_id`, `file_id`), clé composée `(file_id, organization_id)`. L'API
   vérifie que le fichier est bien de la sorte `hse_photo`.
 - `hse_event_versions` : la déclaration d'avant chaque correction, avec motif et auteur. Les
   victimes y sont gardées **en identifiants d'ouvriers** (un tableau d'uuid), jamais en noms.
 - `hse_actions` : les suites du §2.2.
 - `safety_talks` (avec exactement l'un de `topic_code`, sous `CHECK` sur la liste de
-  `SAFETY_TALK_TOPICS`, ou `topic_text`) et `safety_talk_participants`, avec les mêmes clés
-  composées. Le serveur **revérifie chaque participant** (clé composée, et
+  `SAFETY_TALK_TOPICS`, ou `topic_text`) et `safety_talk_participants`, avec les deux mêmes
+  clés composées (`(talk_id, organization_id, worksite_id)` vers `safety_talks`) et la même
+  vérification de l'affectation à l'écriture. Le serveur **revérifie chaque participant** (clé composée, et
   `participantNotOnWorksite`), même quand la liste vient du `KeptDay` du téléphone. Il borne
   la liste de 1 à 200. Rien n'est écrit dans le pointage.
 - Tout passe par `TENANT_PRISMA` ; tests d'isolation A/B sur chaque route, comme docs/31.
@@ -265,7 +294,13 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
      transaction), sur le modèle de `purging_organization`. Elle n'ouvre que **cette**
      déclaration, et seulement ce qui est prévu : `description`, `place` et
      `immediate_actions` mis à NULL, et la suppression de ses versions, de ses photos et de
-     ses victimes.
+     ses victimes (et, pour une causerie, `anonymising_safety_talk(<talk_id>)` : `notes` et
+     `topic_text` à NULL, la photo de la feuille signée et les participants supprimés).
+     **Le déclencheur vérifie** que `to_jsonb(NEW)` moins les colonnes prévues est égal à
+     `to_jsonb(OLD)` moins ces mêmes colonnes, **et** que ces colonnes sont NULL dans NEW. Il
+     compare un uuid typé : une valeur vide ou mal formée donne faux, jamais vrai. **Seule la
+     tâche de conservation appelle ce `set_config`**, jamais une route : un test cherche le nom
+     du réglage dans le code et ne le trouve que là.
 
    Sont figées : chaque version, l'événement une fois annulé, et **les lignes filles d'une
    déclaration figée** (`hse_event_victims`, `hse_event_photos`), avec les mêmes trois
@@ -339,9 +374,12 @@ causerie.
   les participants d'abord, et l'anonymisation de fin de conservation les retire aussi.
 
 **L'isolation**
-- Les clés composées incluent `worksite_id` : `(worker_id, organization_id, worksite_id)`
-  par l'affectation pour les victimes et les participants, `(file_id, organization_id,
-  worksite_id)` pour les photos, `(task_id, organization_id, worksite_id)` pour la ligne.
+- Les clés composées incluent `worksite_id` : `(event_id | talk_id, organization_id,
+  worksite_id)` pour les victimes et les participants, plus `(worker_id, organization_id)`
+  vers `workers` ; `(file_id, organization_id, worksite_id)` pour les photos ;
+  `(task_id, organization_id, worksite_id)` pour la ligne. **Pas de clé vers l'affectation** :
+  elle se vérifie à l'écriture, sous `FOR KEY SHARE` (§7). (Arbitrage du tech lead, validé
+  par la sécurité, qui remplace la clé « par l'affectation » de la première version.)
 - `hseEvent` et `safetyTalk` entrent dans le localisateur, avec `@WorksiteOf` sur chaque
   route.
 - Tests : un id inconnu, A/B, X/Y et la déclaration d'un autre donnent la même réponse.
@@ -363,6 +401,7 @@ causerie.
 |---|---|
 | Combien de temps garder une déclaration d'accident ? La règle générale est « 3 ans après la fin de l'utilisation, puis anonymisé ». Mais un accident du travail peut être contesté plus longtemps. | La règle générale, jusqu'à la réponse. **L'anonymisation retire les victimes, la description, les versions et les photos**, et garde la date, le chantier, la sorte et la gravité, pour les statistiques (§7, points 2 à 4). |
 | La gravité est-elle une donnée de santé au sens de la loi 2004-63 ? Faut-il une déclaration à l'INPDP ? | À poser avec l'avis juridique déjà demandé pour la position au pointage (docs/31). En attendant, **le drapeau `HSE_READY` reste fermé en production**, comme celui du GPS. |
+| **Pour l'avocat** : un ouvrier victime demande l'effacement de ses données. La preuve d'un accident du travail doit être gardée : sa demande ne s'applique qu'à l'anonymisation de fin de conservation, pas avant. Est-ce juste, et comment le dire dans la notice de confidentialité ? | Oui, jusqu'à l'avis. La notice le dira (« les déclarations d'accident sont gardées comme preuve, puis rendues anonymes »). |
 | Une victime peut-elle lire sa propre déclaration dans l'app ? | Non dans le MVP. Le rôle `WORKER` ne voit rien de la HSE. |
 | Faut-il prévenir quelqu'un tout de suite pour un accident `serious` ? | Une notification au conducteur et à l'admin du chantier, sans nom de victime. La seule notification de la note. |
 | « Presqu'accident » en tounsi ? | « كاد يصير حادث », à confirmer par le PO. |
