@@ -302,19 +302,22 @@ describe('correcting and cancelling a safety report', () => {
     await expect(correct(hse, MANAGER, sent({ reason: 'x'.repeat(HSE_LIMITS.reasonMax + 1) }))).rejects.toMatchObject({
       fieldErrors: [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, params: { max: HSE_LIMITS.reasonMax } }],
     });
+    // Kept and counted trimmed: reasonMax characters between spaces pass.
+    await correct(hse, MANAGER, sent({ reason: `  ${'r'.repeat(HSE_LIMITS.reasonMax)}  ` }));
+    expect(hse.correct).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'r'.repeat(HSE_LIMITS.reasonMax) }));
     // reasonMax counts characters, not UTF-16 units.
     await correct(hse, MANAGER, sent({ reason: 'a' + '🦺'.repeat(HSE_LIMITS.reasonMax - 1) }));
     await expect(correct(hse, MANAGER, sent({ severity: undefined }))).rejects.toBeInstanceOf(HseEventRefusedException);
     await expect(correct(hse, MANAGER, sent({ photoIds: ['p-1'] }))).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.invalid }] });
     await expect(correct(port({ taskOnWorksite: vi.fn(async () => false) }), MANAGER, sent({ taskId: 't-9' }))).rejects.toMatchObject({ fieldErrors: [{ field: 'taskId' }] });
-    expect(hse.correct).toHaveBeenCalledOnce();
+    expect(hse.correct).toHaveBeenCalledTimes(2);
     // Gone between the read and the lock: 404.
     await expect(correct(port({ correct: vi.fn(async () => null) }), MANAGER, sent())).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 
   it('cancels with why, refusing an outside party, an unknown report, no reason', async () => {
     const hse = port();
-    const view = await cancel(hse, MANAGER, 'Doublon');
+    const view = await cancel(hse, MANAGER, '  Doublon ');
     expect(hse.cancel).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 'safety', reason: 'Doublon' });
     expect(view.cancelled).toEqual({ at: NOW.toISOString(), byLabel: 'safety', reason: 'Doublon' });
     expect((await cancel(hse, MANAGE_ONLY, 'Doublon')).cancelled?.reason).toBeNull();

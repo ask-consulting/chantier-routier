@@ -234,8 +234,12 @@ export class GetHseEventHandler implements IQueryHandler<GetHseEventQuery> {
   }
 }
 
-/** What a correction or a cancelling must say: something, within `reasonMax`. */
-function reasonOf(reason: string, missing: string): string {
+/**
+ * What a correction or a cancelling must say: something, within `reasonMax` —
+ * kept and counted trimmed, as the screens send it.
+ */
+function reasonOf(sent: string, missing: string): string {
+  const reason = sent.trim();
   if (!saysSomething(reason)) {
     throw new HseReasonRefusedException(missing);
   }
