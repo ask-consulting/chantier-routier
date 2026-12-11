@@ -11,10 +11,11 @@ import {
 } from './role-permissions';
 
 describe('ROLE_PERMISSIONS', () => {
-  it('covers every role', () => {
-    for (const role of Object.values(UserRole)) {
+  it('covers every role but worker, which grants nothing (PO, 2026-12-11)', () => {
+    for (const role of Object.values(UserRole).filter((role) => role !== UserRole.WORKER)) {
       expect(permissionsForRole(role).length).toBeGreaterThan(0);
     }
+    expect(permissionsForRole(UserRole.WORKER)).toEqual([]);
   });
 
   it('grants the admin every declared permission', () => {
@@ -42,8 +43,8 @@ describe('ROLE_PERMISSIONS', () => {
     expect(roleHasPermission(UserRole.SITE_MANAGER, Permission.BUDGET_READ)).toBe(true);
   });
 
-  it('lets every role read the worksites it works on', () => {
-    for (const role of Object.values(UserRole)) {
+  it('lets every role with permissions read the worksites it works on', () => {
+    for (const role of Object.values(UserRole).filter((role) => role !== UserRole.WORKER)) {
       expect(roleHasPermission(role, Permission.WORKSITE_READ)).toBe(true);
     }
   });
