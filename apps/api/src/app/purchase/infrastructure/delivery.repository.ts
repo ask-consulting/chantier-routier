@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { IDelivery, MaterialUnit, purchaseOrderReference } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { IDelivery, Locale, MaterialUnit, purchaseOrderReference } from '@chantia/shared';
+import { ActivityLog } from '@shared/activity/activity-log';
+import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { NewDelivery, RecordedDelivery } from '../domain/delivery';
 import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from '../domain/delivery.exceptions';
 import { DeliveryPort } from '../domain/delivery.port';
@@ -65,6 +66,29 @@ function isNoteFileClash(error: unknown): boolean {
     : String(target).includes('note_file_id');
 }
 
+/**
+ * The feed's lines for a delivery (docs/26 §2), one per material received:
+ * how much, in what unit, against which order — never a price. The material
+ * is named as the company wrote it, or by the catalog's French word. Written
+ * in the delivery's transaction: one without the other never.
+ */
+async function tellFeed(tx: TenantTransaction, row: Row): Promise<void> {
+  const order = purchaseOrderReference(row.purchaseOrder.year, row.purchaseOrder.number);
+  for (const line of [...row.lines].sort((a, b) => a.orderLine.position - b.orderLine.position)) {
+    const material =
+      line.orderLine.material?.label ?? line.orderLine.catalogMaterial?.translations.find((one) => one.locale === Locale.FRENCH)?.label ?? null;
+    await ActivityLog.record(tx, row.organizationId, {
+      worksiteId: row.worksiteId,
+      kind: 'delivery.received',
+      occurredAt: row.createdAt,
+      actorId: row.receivedById,
+      task: null,
+      subject: { id: row.id, label: material },
+      params: { quantity: line.quantity.toNumber(), unit: line.orderLine.unit as MaterialUnit, order },
+    });
+  }
+}
+
 @Injectable()
 export class DeliveryRepository implements DeliveryPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
@@ -81,7 +105,7 @@ export class DeliveryRepository implements DeliveryPort {
         if (count === 0) {
           throw new DeliveryOnCancelledOrderException();
         }
-        return tx.delivery.create({
+        const created = await tx.delivery.create({
           data: {
             id: delivery.id,
             organizationId: delivery.organizationId,
@@ -103,6 +127,8 @@ export class DeliveryRepository implements DeliveryPort {
           },
           include: FULL,
         });
+        await tellFeed(tx, created);
+        return created;
       });
       return toDelivery(row);
     } catch (error) {
