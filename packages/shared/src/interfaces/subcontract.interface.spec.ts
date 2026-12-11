@@ -147,6 +147,6 @@ describe('the bounds, as the DTO and the CHECK read them', () => {
   it('names each refusal under subcontracts.errors, the shared ones aside', () => {
     const own = Object.entries(SUBCONTRACT_ERRORS).filter(([, code]) => !code.startsWith('form.errors.'));
     expect(own.every(([key, code]) => code === `subcontracts.errors.${key}`)).toBe(true);
-    expect(own).toHaveLength(10);
+    expect(own).toHaveLength(11);
   });
 });
