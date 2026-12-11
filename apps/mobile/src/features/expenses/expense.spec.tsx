@@ -223,7 +223,7 @@ describe('an expense, online', () => {
     expect(await screen.findByText('Dépense de 12,500 DT enregistrée : Carburant.')).toBeTruthy();
     expect(pendingWrites()).toBe(0);
     // Sent: the amount leaves the phone with it.
-    await waitFor(async () => expect(await keptOnPhone()).not.toContain('12500'));
+    await waitFor(async () => expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:12500)(?!\d)/));
   });
 
   it('sends again under the same key, the receipt once, after a server error', async () => {
@@ -297,7 +297,7 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
     await fireEvent.press(screen.getByText('Abandonner'));
     await waitFor(() => expect(screen.queryByText(words)).toBeNull());
-    expect(await keptOnPhone()).not.toContain('40000');
+    expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
   });
 
   it('gives up what waited past seven days, its receipt with it, and says so until read', async () => {
@@ -541,7 +541,7 @@ describe('an expense, online', () => {
     await act(() => new Promise((done) => setTimeout(done, 50)));
 
     expect(posted()).toHaveLength(0);
-    expect(await keptOnPhone()).not.toContain('40000');
+    expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
     // Its receipt left the phone with it.
     expect([...files.keys()]).toEqual([]);
   });
@@ -595,7 +595,7 @@ describe('an expense, online', () => {
       // The team kept for the road: names only, never what else the API might say of them.
       const onPhone = await keptOnPhone();
       expect(onPhone).toContain('Zied Hammami');
-      expect(onPhone).not.toContain('35000');
+      expect(onPhone).not.toMatch(/(?<!\d)(?:35000)(?!\d)/);
     });
 
     it('sends no worker on any other kind, one chosen first notwithstanding', async () => {

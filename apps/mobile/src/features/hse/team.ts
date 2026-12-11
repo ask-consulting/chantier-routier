@@ -1,4 +1,4 @@
-import { Permission, reportDateInRange, type IHseTeamMember } from '@chantia/shared';
+import { Permission, type IHseTeamMember } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAttendanceDay } from '@/features/attendance/api';
 import { siteDay } from '@/features/attendance/model/attendance';
@@ -54,8 +54,9 @@ export class TeamOffline extends Error {}
  * Who may have been hurt, for a report: `GET …/hse-events/team`, under
  * `hse:report` alone — the workers assigned to the worksite, by name. Read
  * briefly, in memory — gone a minute after the screen — and **never written
- * to the phone**. Asked only for a day a report may name
- * (`reportDateInRange`), never for another. Offline, the day the roll call
+ * to the phone**. Asked with the site's today, whatever the day chosen: the
+ * date only bounds the asking, the API answers who is assigned now (docs/36
+ * §5.8, #680). Offline, the chosen day the roll call
  * already kept is read, never written — only with `timesheet:read` there,
  * the right that kept it; else `TeamOffline`: no accident from here, a near
  * miss yes. `allowed`: `hse:report` on that worksite — without it, nothing
@@ -67,7 +68,7 @@ export function useReportTeam(accountId: string, worksiteId: string | null, date
     queryKey: ['hse', accountId, 'report-team', worksiteId, date],
     queryFn: async ({ signal }): Promise<IHseTeamMember[]> => {
       try {
-        return await fetchReportTeam(worksiteId!, date, signal);
+        return await fetchReportTeam(worksiteId!, siteDay(), signal);
       } catch (error) {
         if (!(error instanceof NetworkError)) {
           throw error;
@@ -79,7 +80,7 @@ export function useReportTeam(accountId: string, worksiteId: string | null, date
         return kept.value.entries.map(({ workerId, workerName }) => ({ workerId, name: workerName }));
       }
     },
-    enabled: allowed && Boolean(accountId) && worksiteId !== null && reportDateInRange(date, siteDay()),
+    enabled: allowed && Boolean(accountId) && worksiteId !== null,
     networkMode: 'always',
     gcTime: 60_000,
   });

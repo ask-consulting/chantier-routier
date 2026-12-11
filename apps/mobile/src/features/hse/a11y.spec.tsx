@@ -106,7 +106,7 @@ function namedInArabic({ fieldsExpected = true } = {}) {
 describe('the safety screens in tounsi: every button and field named (docs/36, accessibility)', () => {
   it('the report', async () => {
     const view = await open(<ReportScreen />);
-    expect(await screen.findByText('هادي الجزيري')).toBeTruthy();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
     namedInArabic();
     await view.unmount();
   });
@@ -142,7 +142,7 @@ describe('while the rights or the worksites are read: « reading », never « no
     expect(screen.queryByText(/Aucun chantier/)).toBeNull();
     api.onGet(`${BASE}/me/access`).reply(200, grant([WS]));
     await fireEvent.press(screen.getByText('Réessayer'));
-    expect(await screen.findByText('هادي الجزيري')).toBeTruthy();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
     await view.unmount();
   });
 });

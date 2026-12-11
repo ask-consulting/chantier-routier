@@ -15,6 +15,9 @@ import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
 
+/** A name from the API, isolated: an Arabic name never turns the chip's sentence around, nor a Latin one an Arabic screen. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
+
 const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST_TIME, HseSeverity.SERIOUS];
 
 /**
@@ -155,7 +158,7 @@ export function ReportScreen() {
                     <Chip
                       key={one.workerId}
                       on={on}
-                      label={one.name}
+                      label={isolate(one.name)}
                       onPress={() => setVictims(on ? victims.filter((victim) => victim !== one.workerId) : [...victims, one.workerId].slice(0, HSE_LIMITS.victimsMax))}
                     />
                   );
