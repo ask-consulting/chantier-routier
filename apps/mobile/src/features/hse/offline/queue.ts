@@ -5,9 +5,10 @@ import { isDue, settled } from '@/shared/offline/retry';
 
 /**
  * A safety report made on site, kept on the phone until the API has it
- * (docs/36 §4): what the request needs, and the victims' names to say the row
- * — never kept once sent, never anything read back. No photo yet: `hse_photo`
- * is not taken by the API before its first safety PR.
+ * (docs/36 §4): what the request needs, and nothing more — the victims by id
+ * only, never a name beside a severity; a screen reads their names in the
+ * day's team kept on the phone. Nothing read back is kept. No photo yet:
+ * `hse_photo` is not taken by the API before its first safety PR.
  */
 export interface QueuedReport {
   /** Its `requestId`: the same however many times it is sent; a new one only when the person starts again after a refusal. */
@@ -18,14 +19,20 @@ export interface QueuedReport {
   description: string;
   place?: string;
   immediateActions?: string;
-  /** An accident only: who was hurt, as the day's team names them. */
-  victims?: { id: string; name: string }[];
+  /** An accident only: who was hurt, by worker id — 1 to `victimsMax`, each once. */
+  victims?: string[];
   severity?: HseSeverity;
   queuedAt: number;
   attempts: number;
   nextTryAt: number;
   /** Refused by the API: a message key, said on the row, never sent again. */
   refused?: string;
+  /**
+   * A send went unanswered — a cut, a 5xx, 408, 429: the API may have kept it.
+   * Then « Recommencer » keeps the key, and the replay gives what was kept;
+   * only `requestIdTaken` — the key another's — takes a new one (as the web, #640).
+   */
+  answerLost?: true;
 }
 
 /** An error of the app itself fails the same way each time: tried this many times, then said. */
@@ -36,7 +43,7 @@ const text = (value: unknown, max: number) => typeof value === 'string' && value
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const KINDS: readonly unknown[] = Object.values(HseEventKind);
 /** What the app writes, and nothing more: a field it never writes is a value it did not make. */
-const FIELDS = new Set(['key', 'worksiteId', 'kind', 'occurredAt', 'description', 'place', 'immediateActions', 'victims', 'severity', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'kind', 'occurredAt', 'description', 'place', 'immediateActions', 'victims', 'severity', 'queuedAt', 'attempts', 'nextTryAt', 'refused', 'answerLost']);
 const SEVERITIES: readonly unknown[] = Object.values(HseSeverity);
 
 /** Whether a value read from the phone is a report as this app writes it: anything else is left out, never sent. */
@@ -64,16 +71,15 @@ export function isQueuedReport(value: unknown): value is QueuedReport {
       ? Array.isArray(victims) &&
         victims.length > 0 &&
         victims.length <= HSE_LIMITS.victimsMax &&
-        victims.every(
-          (victim: Record<string, unknown>) => typeof victim === 'object' && victim !== null && Object.keys(victim).length === 2 && id(victim.id) && text(victim.name, 200),
-        ) &&
-        new Set(victims.map((victim: Record<string, unknown>) => victim.id)).size === victims.length &&
+        victims.every(id) &&
+        new Set(victims).size === victims.length &&
         SEVERITIES.includes(report.severity)
       : victims === undefined && report.severity === undefined) &&
     count(report.queuedAt) &&
     count(report.attempts) &&
     count(report.nextTryAt) &&
-    (report.refused === undefined || REFUSED.has(report.refused))
+    (report.refused === undefined || REFUSED.has(report.refused)) &&
+    (report.answerLost === undefined || report.answerLost === true)
   );
 }
 
@@ -97,7 +103,7 @@ export const nextDue = (queue: readonly QueuedReport[], now: number) => queue.fi
 /** Waiting to leave: not refused. */
 export const waiting = (queue: readonly QueuedReport[]) => queue.filter((report) => report.refused === undefined);
 
-/** The body, names left on the phone: the API reads its own. */
+/** The body: what was kept, as it was kept. */
 export function bodyOf(report: QueuedReport): ICreateHseEvent {
   return {
     requestId: report.key,
@@ -106,7 +112,7 @@ export function bodyOf(report: QueuedReport): ICreateHseEvent {
     description: report.description,
     ...(report.place === undefined ? {} : { place: report.place }),
     ...(report.immediateActions === undefined ? {} : { immediateActions: report.immediateActions }),
-    ...(report.victims === undefined ? {} : { victims: report.victims.map((victim) => victim.id) }),
+    ...(report.victims === undefined ? {} : { victims: [...report.victims] }),
     ...(report.severity === undefined ? {} : { severity: report.severity }),
   };
 }
@@ -121,7 +127,8 @@ const REFUSALS: Record<string, string> = {
 /** The keys a refusal is kept under. */
 const REFUSED: ReadonlySet<unknown> = new Set([...Object.values(REFUSALS), 'hse.refused.app', 'hse.refused.forbidden', 'hse.refused.other']);
 
-export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused'; reason: string };
+/** `lost`: the request may have reached the API — no answer came back. An error of the app itself never left. */
+export type Outcome = { kind: 'retry'; lost: boolean } | { kind: 'session' } | { kind: 'refused'; reason: string };
 
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
@@ -132,13 +139,13 @@ export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'refused
  */
 export function outcomeOf(error: unknown, attempts: number): Outcome {
   if (error instanceof NetworkError) {
-    return { kind: 'retry' };
+    return { kind: 'retry', lost: true };
   }
   if (!(error instanceof ApiError)) {
-    return attempts + 1 >= LOCAL_ERROR_TRIES ? { kind: 'refused', reason: 'hse.refused.app' } : { kind: 'retry' };
+    return attempts + 1 >= LOCAL_ERROR_TRIES ? { kind: 'refused', reason: 'hse.refused.app' } : { kind: 'retry', lost: false };
   }
   if (error.status >= 500 || error.status === 408 || error.status === 429) {
-    return { kind: 'retry' };
+    return { kind: 'retry', lost: true };
   }
   if (error.status === 401) {
     return { kind: 'session' };

@@ -12,8 +12,14 @@ import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { bodyOf, isQueuedReport, LOCAL_ERROR_TRIES, outcomeOf, splitByAge, type QueuedReport } from './offline/queue';
 import { HseQueueProvider, useHseQueue, type NewReport } from './offline/queue-provider';
-import { readQueue } from './offline/storage';
+import { keepQueue, readQueue } from './offline/storage';
 
+let mockReady = true;
+jest.mock('./hse-ready', () => ({
+  get HSE_READY() {
+    return mockReady;
+  },
+}));
 let mockKeys = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
 const mockStore = new Map<string, string>();
@@ -38,7 +44,7 @@ const accident: NewReport = {
   ...nearMiss,
   kind: HseEventKind.ACCIDENT,
   description: 'Coupure à la main en déchargeant des bordures.',
-  victims: [{ id: W1, name: 'Hedi Jaziri' }],
+  victims: [W1],
   severity: HseSeverity.FIRST_AID,
   place: 'PK 2+300',
   immediateActions: 'Pansement, gants changés.',
@@ -61,6 +67,7 @@ beforeEach(async () => {
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   bodies = [];
+  mockReady = true;
   reopen(ME.id);
 });
 afterEach(() => {
@@ -75,7 +82,7 @@ const answer =
     return [status, status < 300 ? { id: 'e1' } : { statusCode: status, message: 'x', ...(errors ? { errors: errors.map((one) => ({ ...one, message: 'x' })) } : {}) }];
   };
 
-async function mount() {
+async function mount<T = ReturnType<typeof useHseQueue>>(use: () => T = useHseQueue as () => T) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
@@ -83,7 +90,7 @@ async function mount() {
       </SessionProvider>
     </QueryClientProvider>
   );
-  const hook = await renderHook(() => useHseQueue(), { wrapper });
+  const hook = await renderHook(use, { wrapper });
   await waitFor(() => expect(api.history.get.some((request) => request.url?.endsWith('/auth/me'))).toBe(true));
   return hook;
 }
@@ -121,9 +128,7 @@ describe('a safety report, sent from the phone (docs/36 §4)', () => {
     await waitFor(() => expect(bodies).toHaveLength(2));
     const keys = api.history.post.map((request) => (JSON.parse(request.data as string) as { requestId: string }).requestId);
     expect(new Set(keys).size).toBe(1);
-    // The names stay on the phone: only ids leave.
     expect(bodies[1]).toMatchObject({ victims: [W1], severity: 'first_aid', place: 'PK 2+300' });
-    expect(JSON.stringify(bodies)).not.toMatch(/Hedi/);
     clock.mockRestore();
     await view.unmount();
   });
@@ -142,6 +147,51 @@ describe('a safety report, sent from the phone (docs/36 §4)', () => {
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]!.requestId).not.toBe(first);
     expect(bodies[1]).toEqual({ ...bodies[0], requestId: bodies[1]!.requestId });
+    await view.unmount();
+  });
+
+  it('unanswered, then refused: « Recommencer » keeps the key — the API may hold it; only a key taken gets a new one', async () => {
+    api.onPost(URL).networkErrorOnce().onPost(URL).replyOnce(answer(403)).onPost(URL).replyOnce(answer(409, [{ field: 'requestId', code: HSE_ERRORS.requestIdTaken }])).onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss));
+    await waitFor(() => expect(view.result.current.reports[0]?.answerLost).toBe(true));
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start + 10 * 60_000);
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.forbidden'));
+    const key = view.result.current.reports[0]!.key;
+    await act(() => view.result.current.restart(key));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.requestIdTaken'));
+    expect(bodies.map((body) => body.requestId)).toEqual([key, key]);
+    // The key another's: a new one, though an answer was lost before.
+    await act(() => view.result.current.restart(key));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]!.requestId).not.toBe(key);
+    clock.mockRestore();
+    await view.unmount();
+  });
+
+  it('kept on the phone by worker id only — no victim’s name beside a severity', async () => {
+    goOffline();
+    const view = await mount();
+    await act(() => view.result.current.report(accident));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue).toHaveLength(1));
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).toContain(`\\"victims\\":[\\"${W1}\\"]`);
+    expect(raw).not.toMatch(/name/i);
+    await view.unmount();
+  });
+
+  it('closed: no queue — nothing sent, even a report kept on the phone before', async () => {
+    mockReady = false;
+    await keepQueue(ME.id, [queued()]);
+    api.onPost(URL).reply(answer(201));
+    // Nothing under the flag reads the queue: only the session is mounted.
+    const view = await mount(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.history.post).toEqual([]);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
     await view.unmount();
   });
 
@@ -166,10 +216,14 @@ describe('a queued report read from the phone', () => {
     expect(isQueuedReport({ ...bare, severity: HseSeverity.SERIOUS })).toBe(false);
     expect(isQueuedReport(queued({ victims: [] }))).toBe(false);
     expect(isQueuedReport({ ...queued(), severity: undefined })).toBe(false);
-    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A' }, { id: W1, name: 'A' }] }))).toBe(false);
-    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A', diagnosis: 'x' } as never] }))).toBe(false);
-    expect(isQueuedReport(queued({ victims: Array.from({ length: 11 }, (_, n) => ({ id: K(100 + n), name: 'A' })) }))).toBe(false);
-    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A' }, { id: W2, name: 'B' }] }))).toBe(true);
+    expect(isQueuedReport(queued({ victims: [W1, W1] }))).toBe(false);
+    // A name beside a severity — the shape of before — is not what the app writes: left out.
+    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'Hedi Jaziri' }] as never }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: ['Hedi Jaziri'] }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: Array.from({ length: 11 }, (_, n) => K(100 + n)) }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: [W1, W2] }))).toBe(true);
+    expect(isQueuedReport(queued({ answerLost: true }))).toBe(true);
+    expect(isQueuedReport({ ...queued(), answerLost: false })).toBe(false);
     expect(isQueuedReport({ ...queued(), photoIds: ['f1'] })).toBe(false);
     expect(isQueuedReport(queued({ key: 'k-1' }))).toBe(false);
     expect(isQueuedReport(queued({ description: '   ' }))).toBe(false);
@@ -189,16 +243,16 @@ describe('a queued report read from the phone', () => {
 
   it('a failure: retried on a cut, a 5xx, 408 or 429; a 401 keeps it; the rest refused, by its code', () => {
     const api = (status: number, code?: string) => new ApiError(status, 'x', code ? [{ field: 'f', code, message: 'x' }] : undefined);
-    expect(outcomeOf(new NetworkError(false), 0)).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new NetworkError(false), 0)).toEqual({ kind: 'retry', lost: true });
     for (const status of [500, 503, 408, 429]) {
-      expect(outcomeOf(api(status), 0)).toEqual({ kind: 'retry' });
+      expect(outcomeOf(api(status), 0)).toEqual({ kind: 'retry', lost: true });
     }
     expect(outcomeOf(api(401), 0)).toEqual({ kind: 'session' });
     expect(outcomeOf(api(403), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.forbidden' });
     expect(outcomeOf(api(400, HSE_ERRORS.victimNotOnWorksite), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.victimNotOnWorksite' });
     expect(outcomeOf(api(400, HSE_ERRORS.occurredInFuture), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.inFuture' });
     expect(outcomeOf(api(400, 'form.errors.invalid'), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.other' });
-    expect(outcomeOf(new Error('bug'), 0)).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new Error('bug'), 0)).toEqual({ kind: 'retry', lost: false });
     expect(outcomeOf(new Error('bug'), LOCAL_ERROR_TRIES - 1)).toEqual({ kind: 'refused', reason: 'hse.refused.app' });
     expect(bodyOf(queued({ place: undefined, immediateActions: undefined }))).toEqual({ requestId: K(1), kind: 'accident', occurredAt: accident.occurredAt, description: accident.description, victims: [W1], severity: 'first_aid' });
   });

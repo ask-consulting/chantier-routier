@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
+import { HSE_READY } from '../hse-ready';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { reportHseEvent } from '../api';
@@ -19,7 +20,11 @@ interface QueueValue {
   report(report: NewReport): Promise<void>;
   /** Taken off the phone, after the person confirmed. */
   discard(key: string): void;
-  /** Refused for its key: the same report again under a new one — only when the person asks. */
+  /**
+   * The same report again, when the person asks: under its key when a send
+   * went unanswered — the API may hold it, the replay gives it back — and
+   * under a new one otherwise, or when the key is another's (`requestIdTaken`).
+   */
   restart(key: string): Promise<void>;
 }
 
@@ -34,6 +39,14 @@ const QueueContext = createContext<QueueValue | null>(null);
  * again ». Nothing read back is kept: the API's answer is dropped once sent.
  */
 export function HseQueueProvider({ children }: { children: ReactNode }) {
+  // Closed: no queue at all — nothing read from the phone, nothing sent, even a queue kept before.
+  if (!HSE_READY) {
+    return children;
+  }
+  return <OpenQueue>{children}</OpenQueue>;
+}
+
+function OpenQueue({ children }: { children: ReactNode }) {
   const { user, status } = useSession();
   const accountId = status === 'signed-in' ? (user?.id ?? null) : null;
   return (
@@ -71,7 +84,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (outcome.kind === 'session') {
         return outcome;
       }
-      return { kind: 'change', change: (report) => (outcome.kind === 'refused' ? { ...report, refused: outcome.reason } : tryLater(report)) };
+      if (outcome.kind === 'refused') {
+        return { kind: 'change', change: (report) => ({ ...report, refused: outcome.reason }) };
+      }
+      return { kind: 'change', change: (report) => ({ ...tryLater(report), ...(outcome.lost ? { answerLost: true as const } : {}) }) };
     },
   });
   const { items: reports, dropped, acknowledgeDropped, owner, current, add, update, flush } = queue;
@@ -105,9 +121,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (!who || !old) {
         return;
       }
-      const { refused: _refused, ...rest } = old;
+      const { refused, answerLost, ...rest } = old;
+      const taken = refused === 'hse.refused.requestIdTaken';
       const now = Date.now();
-      await update(who, key, () => ({ ...rest, key: randomUUID(), attempts: 0, nextTryAt: now }));
+      await update(who, key, () => ({ ...rest, ...(answerLost && !taken ? { key, answerLost } : { key: randomUUID() }), attempts: 0, nextTryAt: now }));
       void flush();
     },
     [owner, current, update, flush],
