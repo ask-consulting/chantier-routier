@@ -2458,6 +2458,8 @@
     "actionOpen": "À faire",
     "actionOwner": "par {name}",
     "actionDue": "pour le {date}",
+    "actionDoneBy": "faite par {name} le {date}",
+    "actionDoneOn": "faite le {date}",
     "notification": "Accident déclaré sur {worksite}",
     "correct": "Corriger la déclaration",
     "cancelReport": "Annuler la déclaration",
