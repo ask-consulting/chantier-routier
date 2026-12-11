@@ -117,6 +117,7 @@ describe('correcting a report (docs/36 §2.1)', () => {
     reportedByLabel: null,
     reportedAt: '2026-12-10T09:00:00.000Z',
     cancelled: null,
+    closing: null,
     corrections: [],
     actions: [],
     state: 'open',
