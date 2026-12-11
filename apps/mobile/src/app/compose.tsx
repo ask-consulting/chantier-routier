@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Camera, NotebookPen, Receipt, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
+import { Camera, NotebookPen, Receipt, ShieldCheck, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HSE_READY } from '@/features/hse/hse-ready';
@@ -15,7 +15,7 @@ import { AppText, Badge } from '@/shared/ui/kit';
  * is listed, marked « Bientôt » and disabled — the same promise as the web's
  * sheet, kept honest the same way.
  */
-const ACTIONS: { key: string; tone: Tone; Icon: typeof Camera; href: '/team' | '/publish' | '/expense' | '/delivery' | '/journal' | '/hse'; ready?: () => boolean }[] = [
+const ACTIONS: { key: string; tone: Tone; Icon: typeof Camera; href: '/team' | '/publish' | '/expense' | '/delivery' | '/journal' | '/hse' | '/safety-talk'; ready?: () => boolean }[] = [
   { key: 'attendance', tone: 'info', Icon: UserCheck, href: '/team' },
   { key: 'photo', tone: 'success', Icon: Camera, href: '/publish' },
   { key: 'expense', tone: 'signal', Icon: Receipt, href: '/expense' },
@@ -23,6 +23,8 @@ const ACTIONS: { key: string; tone: Tone; Icon: typeof Camera; href: '/team' | '
   { key: 'journal', tone: 'info', Icon: NotebookPen, href: '/journal' },
   // A safety report once the API serves it (docs/36 §4); « Bientôt » until then.
   { key: 'problem', tone: 'danger', Icon: TriangleAlert, href: '/hse', ready: () => HSE_READY },
+  // The day's safety talk (docs/36 §3), on the same flag.
+  { key: 'talk', tone: 'success', Icon: ShieldCheck, href: '/safety-talk', ready: () => HSE_READY },
 ];
 
 export default function AddSheet() {

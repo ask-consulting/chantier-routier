@@ -4,6 +4,7 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
+import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -11,6 +12,32 @@ import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { offeredDays } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
 import { useHseTeam } from '../team';
+
+/**
+ * From the « + », no worksite given: the talk on the worksite chosen among
+ * those under `hse:report` — straight on it when there is one alone.
+ */
+export function TalkFromPlus() {
+  const { t } = useI18n();
+  const { user } = useSession();
+  const allows = useAllows();
+  const worksites = (useWorksites(user?.id ?? '').data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
+  const [chosen, setChosen] = useState<string | null>(null);
+  const worksiteId = chosen ?? (worksites.length === 1 ? worksites[0]!.id : null);
+  if (worksiteId) {
+    return <TalkScreen key={worksiteId} worksiteId={worksiteId} />;
+  }
+  return (
+    <Screen>
+      <AppText>{t(worksites.length === 0 ? 'hse.talk.noWorksite' : 'hse.talk.chooseWorksite')}</AppText>
+      <View style={styles.chips}>
+        {worksites.map((worksite) => (
+          <Chip key={worksite.id} on={false} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+        ))}
+      </View>
+    </Screen>
+  );
+}
 
 /**
  * The day's safety talk (docs/36 §3), on one screen: the topic, the list
