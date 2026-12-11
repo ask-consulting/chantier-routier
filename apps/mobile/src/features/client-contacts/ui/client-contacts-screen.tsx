@@ -1,5 +1,4 @@
 import * as Linking from 'expo-linking';
-import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
@@ -9,7 +8,6 @@ import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Notice, Screen } from '@/shared/ui/kit';
 import { mailLink, telLink, type Contact } from '../model';
 import { useClientContacts, useSeesClientContacts } from '../queries';
-import { forgetContacts } from '../storage';
 
 /** A name or a text from the API, isolated: it never turns the sentence around it. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -22,17 +20,10 @@ const isolate = (text: string) => `\u2068${text}\u2069`;
 export function ClientContactsScreen({ worksiteId }: { worksiteId: string }) {
   const { t, locale } = useI18n();
   const { user } = useSession();
-  const accountId = user?.id ?? '';
   const sees = useSeesClientContacts(worksiteId);
-  const read = useClientContacts(accountId, worksiteId, sees);
+  // Without the rights, what was kept goes when they are read again (`purgeByRights`).
+  const read = useClientContacts(user?.id ?? '', worksiteId, sees);
   const notKnown = useNotKnown();
-  const known = notKnown === null;
-  useEffect(() => {
-    // The right gone since: what was kept for this worksite goes with it.
-    if (known && !sees && accountId) {
-      void forgetContacts(accountId, worksiteId);
-    }
-  }, [known, sees, accountId, worksiteId]);
   if (notKnown) {
     return notKnown;
   }

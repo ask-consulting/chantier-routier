@@ -1,5 +1,6 @@
 import type { IClient, IWorksite } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { isUuid } from '@/shared/lib/uuid';
 import { clientContacts, type ClientContacts } from './model';
 
 /**
@@ -11,5 +12,9 @@ export async function fetchClientContacts(worksiteId: string): Promise<ClientCon
   if (worksite.client === null) {
     return clientContacts(null);
   }
-  return clientContacts((await apiClient.get<IClient>(`/clients/${worksite.client.id}`)).data);
+  const clientId = worksite.client.id;
+  if (!isUuid(clientId)) {
+    throw new Error('A client id that is not one');
+  }
+  return clientContacts((await apiClient.get<IClient>(`/clients/${encodeURIComponent(clientId)}`)).data);
 }

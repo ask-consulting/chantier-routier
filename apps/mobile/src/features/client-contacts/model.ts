@@ -39,18 +39,18 @@ export const clientContacts = (client: IClient | null): ClientContacts => ({
 });
 
 /**
- * The `tel:` link, built from the number's « + » and digits only, once spaces
- * and dashes are taken out — anything else in it, and there is no link.
+ * The `tel:` link, built from the number's « + » and digits only, once spaces,
+ * dashes, dots and brackets are taken out — anything else in it, and there is no link.
  */
 export function telLink(phone: string): string | null {
-  const digits = phone.replace(/[\s-]/g, '');
+  const digits = phone.replace(/[\s.()-]/g, '');
   return /^\+?[0-9]{4,20}$/.test(digits) ? `tel:${digits}` : null;
 }
 
-/** The `mailto:` link: an address of a valid shape only, encoded — never a header, never a second recipient. */
+/** The `mailto:` link: an address of a valid shape only, its local part encoded, the « @ » as it is — never a header, never a second recipient. */
 export function mailLink(email: string): string | null {
-  const address = email.trim();
-  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(address) ? `mailto:${encodeURIComponent(address)}` : null;
+  const address = /^([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.exec(email.trim());
+  return address ? `mailto:${encodeURIComponent(address[1]!)}@${address[2]!}` : null;
 }
 
 const FIELDS = ['id', 'name', 'position', 'mobilePhone', 'landlinePhone', 'email', 'isPrimary'];
