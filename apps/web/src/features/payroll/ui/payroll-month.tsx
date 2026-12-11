@@ -10,8 +10,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useClosePayrollMonth, useExportPayrollMonth, usePayrollMonth } from '../api/payroll.queries';
-import { exportFileName, formatChargeRate } from '../model/charge-rate';
-import { saveBlob } from '@/shared/lib/save-blob';
+import { formatChargeRate } from '../model/charge-rate';
 import { isolate } from '../model/isolate';
 import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
@@ -129,7 +128,7 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
     if (!closedAt || exporting.isPending) {
       return;
     }
-    exporting.mutate(undefined, { onSuccess: (blob) => saveBlob(blob, exportFileName(month)) });
+    exporting.mutate();
   };
   /** Lines still to validate, refused at closing: each named, isolated, in the API's order. */
   const refusalText = (key: string, error: unknown) => {
