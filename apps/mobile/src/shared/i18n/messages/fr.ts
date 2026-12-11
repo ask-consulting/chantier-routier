@@ -1108,6 +1108,18 @@ export const fr = {
     failed: 'Vos droits ou vos chantiers n’ont pas pu être lus.',
     again: 'Réessayer',
   },
+  clients: {
+    title: 'Clients',
+    search: 'Nom ou ville',
+    noAccess: 'Vous ne voyez pas les clients.',
+    loading: 'Lecture des clients…',
+    onlineOnly: 'Les clients se lisent en ligne seulement.',
+    failed: 'Les clients n’ont pas pu être lus.',
+    none: 'Aucun client pour l’instant.',
+    noMatch: 'Aucun client ne correspond.',
+    more: 'Voir plus',
+    type: { individual: 'Particulier', legal_entity: 'Société' },
+  },
   clientContacts: {
     open: 'Contacts du client',
     title: 'Contacts du client',

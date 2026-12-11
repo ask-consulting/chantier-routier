@@ -1240,6 +1240,18 @@ export const ar = {
     failed: 'ما نجمناش نقراو الحقوق متاعك ولا الحضاير.',
     again: 'عاود',
   },
+  clients: {
+    title: 'الحرفاء',
+    search: 'الاسم ولا المدينة',
+    noAccess: 'ما تنجمش تشوف الحرفاء.',
+    loading: 'نقراو في الحرفاء…',
+    onlineOnly: 'الحرفاء يتقراو بالشبكة برك.',
+    failed: 'ما نجمناش نقراو الحرفاء.',
+    none: 'حتى حريف للتوّا.',
+    noMatch: 'حتى حريف ما يتطابق.',
+    more: 'ورّي أكثر',
+    type: { individual: 'شخص', legal_entity: 'شركة' },
+  },
   clientContacts: {
     open: 'ناس الحريف',
     title: 'ناس الحريف',
