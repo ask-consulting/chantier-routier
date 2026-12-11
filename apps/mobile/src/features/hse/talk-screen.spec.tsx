@@ -210,6 +210,8 @@ describe('the day’s safety talk (docs/36 §3)', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText('Vous ne pouvez pas enregistrer de causerie sur ce chantier.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
     await view.unmount();
   });
 });

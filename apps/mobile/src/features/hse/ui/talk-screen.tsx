@@ -33,10 +33,12 @@ export function TalkScreen({ worksiteId }: { worksiteId: string }) {
   const [changed, setChanged] = useState<Record<string, boolean>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const team = useHseTeam(user?.id ?? '', worksiteId, day);
+  const reports = allows(Permission.HSE_REPORT, worksiteId);
+  // Without hse:report — a deep link — nothing is asked of the API.
+  const team = useHseTeam(user?.id ?? '', worksiteId, day, reports);
   const pending = queue.talks.filter((talk) => talk.worksiteId === worksiteId);
 
-  if (!allows(Permission.HSE_REPORT, worksiteId)) {
+  if (!reports) {
     return (
       <Screen>
         <AppText>{t('hse.talk.noAccess')}</AppText>

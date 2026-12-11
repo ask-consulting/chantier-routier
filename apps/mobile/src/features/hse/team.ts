@@ -16,8 +16,10 @@ export interface HseTeamMember {
  * **never written to the phone** (no `keepDay`): the report needs the names,
  * not the day. Offline, the day the roll call already kept is read, never
  * written; no day kept, no team — and no accident from here, a near miss yes.
+ * `allowed`: `hse:report` on that worksite — without it, nothing is asked,
+ * even on a deep link.
  */
-export function useHseTeam(accountId: string, worksiteId: string | null, date: string) {
+export function useHseTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
   return useQuery({
     queryKey: ['hse', accountId, 'team', worksiteId, date],
     queryFn: async (): Promise<HseTeamMember[]> => {
@@ -32,7 +34,7 @@ export function useHseTeam(accountId: string, worksiteId: string | null, date: s
         return kept.value.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
       }
     },
-    enabled: Boolean(accountId) && worksiteId !== null,
+    enabled: allowed && Boolean(accountId) && worksiteId !== null,
     networkMode: 'always',
     gcTime: 60_000,
   });
