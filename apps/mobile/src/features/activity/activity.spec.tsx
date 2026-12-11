@@ -166,7 +166,7 @@ describe('the worksite’s activity', () => {
     await view.unmount();
     api.onGet(URL).replyOnce(200, page([{ ...ev('a1'), actor: { id: 'u3', label: '' } }]));
     const ar = await open('ar');
-    expect(await screen.findByText(/^\u2068كونت\u2069 ·/)).toBeTruthy();
+    expect(await screen.findByText(/^\u2068حساب\u2069 ·/)).toBeTruthy();
     await ar.unmount();
   });
 
