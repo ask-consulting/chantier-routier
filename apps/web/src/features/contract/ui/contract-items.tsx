@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
@@ -43,8 +43,9 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   // budget:read taken away while open: the prices and amounts go from the screen at once, and the
   // schedule is read again, without them — never kept on screen nor in the cache under a right gone.
   const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
-  useRereadWhenDenied(worksiteId, seesBudget);
-  const priced = seesBudget && (items.data?.some((item) => item.unitPrice !== undefined) ?? false);
+  const carriesPrices = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
+  useRereadWhenDenied(worksiteId, seesBudget, carriesPrices);
+  const priced = seesBudget && carriesPrices;
   const why = refusal(remove.error, (key) => tForm.has(key));
 
   if (!readsContract) {
@@ -187,16 +188,18 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   );
 }
 
-/** On the fall of budget:read only — held, then not: the schedule read again, as the API now sends it. */
-function useRereadWhenDenied(worksiteId: string, seesBudget: boolean): void {
+/**
+ * Prices in hand without budget:read — the right fallen while open, or a copy
+ * cached while it was held: the schedule read again, as the API now sends it.
+ * Once, not in a loop: an answer that still carried them changes nothing here.
+ */
+function useRereadWhenDenied(worksiteId: string, seesBudget: boolean, carriesPrices: boolean): void {
   const queries = useQueryClient();
-  const held = useRef(seesBudget);
   useEffect(() => {
-    if (held.current && !seesBudget) {
+    if (!seesBudget && carriesPrices) {
       void queries.invalidateQueries({ queryKey: contractKeys.items(worksiteId) });
     }
-    held.current = seesBudget;
-  }, [queries, worksiteId, seesBudget]);
+  }, [queries, worksiteId, seesBudget, carriesPrices]);
 }
 
 /**

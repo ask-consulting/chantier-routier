@@ -12,6 +12,7 @@ import {
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import { contractKeys } from '../api/contract.api';
 import { ContractItems } from './contract-items';
 import { TaskQuantities } from './task-quantities';
 
@@ -124,10 +125,31 @@ describe('ContractItems', () => {
     expect(screen.queryByText(/DT|TND/)).toBeNull();
     expect(screen.getByText('Couche de base en grave concassée')).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
-    // Read again once, on the fall only: a render more asks nothing.
+  });
+
+  it('budget:read falling on a schedule without any price: nothing read again — there was nothing to take away', async () => {
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Couche de base en grave concassée')).toBeTruthy();
+    granted.delete(Permission.BUDGET_READ);
     view.rerender(<ContractItems worksiteId="ws-1" />);
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(reads()).toBe(2);
+    expect(reads()).toBe(1);
+  });
+
+  it('opened without budget:read on a copy cached while it was held: read again at once, its prices never drawn', async () => {
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    granted = new Set([Permission.CONTRACT_READ]);
+    mock.onGet('/worksites/ws-1/contract-items').reply(() => new Promise(() => {}));
+    const view = renderWithProviders(<p>avant</p>);
+    view.queryClient.setQueryDefaults(contractKeys.items('ws-1'), { staleTime: Infinity });
+    view.queryClient.setQueryData(contractKeys.items('ws-1'), [item]);
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.getByText('Couche de base en grave concassée')).toBeTruthy();
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    await waitFor(() => expect(reads()).toBe(1));
   });
 
   it('shows a foreman the quantities, no price and no action', async () => {
