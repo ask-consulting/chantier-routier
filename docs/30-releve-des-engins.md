@@ -206,7 +206,9 @@ Chaque quantité suit la borne d'aujourd'hui (`fuelWithin` : de 0 à `fuelMax`, 
 
 **Le téléphone** : deux champs, « cuve » et « station », dans l'ordre du terrain, à la place du champ gasoil (`apps/mobile/src/features/equipment-day`). Le changement du contrat passe par une zone commune, et le mobile est prévenu avant.
 
-**Un relevé encore dans la file d'un téléphone**, saisi avant le changement avec `fuelLiters` seul : l'API l'accepte. Elle écrit ses litres comme **gasoil de source non dite** (`unsourcedLiters`), sans choisir la cuve à la place du chef. Sur le web, ces litres se montrent comme un trou de saisie (docs/20, règle 4). C'est le seul cas d'écriture de `unsourcedLiters`, et il s'arrête avec la durée de vie de la file (7 jours après la mise à jour du téléphone).
+**Aucun relevé n'est non plus dans une file de téléphone** : le carnet est fermé sur tous les builds (`EQUIPMENT_DAY_READY`). Le contrat, la file et l'écran changent donc ensemble, avant l'ouverture, sans transition.
+
+**Le refus de la somme** : `fuelOverDay`, sur `stationLiters`, avec `params: { max }`. La somme est comparée en dixièmes de litre (`fuelSourcesWithin`), comme l'horomètre.
 
 ### 11.3 La valeur d'un litre de cuve : le prix moyen pondéré des livraisons du chantier
 
@@ -254,7 +256,7 @@ prix d'un litre de cuve le jour J =
 ### 11.6 Ce qui change dans le code, en PR séparées (après validation)
 
 1. **Contrat (shared)**, relu par le front et le mobile :
-   - `tankLiters` et `stationLiters`, et `unsourcedLiters` en lecture ;
+   - `tankLiters` et `stationLiters`, et le refus de leur somme (`fuelOverDay`) ;
    - la borne de leur somme ;
    - `allInclusive` sur l'affectation ;
    - `equipmentId` sur une dépense `fuel` ou `repair` ;
