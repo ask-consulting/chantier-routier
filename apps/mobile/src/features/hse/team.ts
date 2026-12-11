@@ -6,6 +6,8 @@ import { NetworkError } from '@/shared/api/http-client';
 export interface HseTeamMember {
   workerId: string;
   workerName: string;
+  /** As the roll call says: `null` not marked yet. Read only — never written back. */
+  present: boolean | null;
 }
 
 /**
@@ -21,13 +23,13 @@ export function useHseTeam(accountId: string, worksiteId: string | null, date: s
     queryFn: async (): Promise<HseTeamMember[]> => {
       try {
         const day = await fetchAttendanceDay(worksiteId!, date);
-        return day.entries.map(({ workerId, workerName }) => ({ workerId, workerName }));
+        return day.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
       } catch (error) {
         const kept = error instanceof NetworkError ? await readDay(accountId, worksiteId!, date) : null;
         if (!kept) {
           throw error;
         }
-        return kept.value.entries.map(({ workerId, workerName }) => ({ workerId, workerName }));
+        return kept.value.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
       }
     },
     enabled: Boolean(accountId) && worksiteId !== null,

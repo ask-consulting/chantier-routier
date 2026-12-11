@@ -2,6 +2,7 @@ import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type ICrea
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
+import { isQueuedTalk, type QueuedTalk } from './talk';
 
 /**
  * A safety report made on site, kept on the phone until the API has it
@@ -83,10 +84,18 @@ export function isQueuedReport(value: unknown): value is QueuedReport {
   );
 }
 
+/** What the queue holds: reports, and the safety talks (docs/36 §3) under the same rules. */
+export type Queued = QueuedReport | QueuedTalk;
+
+export const isTalk = (item: Queued): item is QueuedTalk => 'talk' in item;
+
+/** A report or a talk, as this app writes them: anything else is left out, never sent. */
+export const isQueued = (value: unknown): value is Queued => isQueuedReport(value) || isQueuedTalk(value, REFUSED);
+
 /** Past seven days — counted from when it was made — it is not sent, refused or not. */
-export function splitByAge(queue: readonly QueuedReport[], now: number): { fresh: QueuedReport[]; dropped: QueuedReport[] } {
-  const fresh: QueuedReport[] = [];
-  const dropped: QueuedReport[] = [];
+export function splitByAge(queue: readonly Queued[], now: number): { fresh: Queued[]; dropped: Queued[] } {
+  const fresh: Queued[] = [];
+  const dropped: Queued[] = [];
   for (const report of queue) {
     if (withinAge(report.queuedAt, now)) {
       fresh.push(settled(report, now));
@@ -98,10 +107,10 @@ export function splitByAge(queue: readonly QueuedReport[], now: number): { fresh
 }
 
 /** The next to send, in the order they were made: none refused, none waiting. */
-export const nextDue = (queue: readonly QueuedReport[], now: number) => queue.find((report) => report.refused === undefined && isDue(report, now));
+export const nextDue = (queue: readonly Queued[], now: number) => queue.find((report) => report.refused === undefined && isDue(report, now));
 
 /** Waiting to leave: not refused. */
-export const waiting = (queue: readonly QueuedReport[]) => queue.filter((report) => report.refused === undefined);
+export const waiting = (queue: readonly Queued[]) => queue.filter((report) => report.refused === undefined);
 
 /** The body: what was kept, as it was kept. */
 export function bodyOf(report: QueuedReport): ICreateHseEvent {
@@ -122,6 +131,7 @@ const REFUSALS: Record<string, string> = {
   [HSE_ERRORS.requestIdTaken]: 'hse.refused.requestIdTaken',
   [HSE_ERRORS.victimNotOnWorksite]: 'hse.refused.victimNotOnWorksite',
   [HSE_ERRORS.occurredInFuture]: 'hse.refused.inFuture',
+  [HSE_ERRORS.participantNotOnWorksite]: 'hse.refused.participantNotOnWorksite',
 };
 
 /** The keys a refusal is kept under. */
