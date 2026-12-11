@@ -714,7 +714,7 @@
       "saidSlip": "{days, plural, one {# jour après la date prévue} other {# jours après la date prévue}}",
       "saidAfter": "après {labels}",
       "saidCritical": "décide de la date de fin",
-      "slip": "⁦+{days} j⁩",
+      "slip": "\u2066+{days} j\u2069",
       "afterButton": "Après…",
       "afterOf": "Ce qui vient avant « {label} »",
       "title": "« {label} » vient après…",
@@ -2847,10 +2847,10 @@
         "doc": "Word"
       },
       "remove": "Retirer",
-      "removeNamed": "Retirer ⁨{name}⁩",
-      "movedToSheet": "« ⁨{name}⁩ » est un Excel : il est rangé dans le bordereau.",
-      "movedToDocuments": "« ⁨{name}⁩ » est un document : il est rangé dans les documents du DAO.",
-      "rejectedType": "« ⁨{name}⁩ » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
+      "removeNamed": "Retirer \u2068{name}\u2069",
+      "movedToSheet": "« \u2068{name}\u2069 » est un Excel : il est rangé dans le bordereau.",
+      "movedToDocuments": "« \u2068{name}\u2069 » est un document : il est rangé dans les documents du DAO.",
+      "rejectedType": "« \u2068{name}\u2069 » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
       "send": "Lancer la lecture",
       "sending": "Envoi : {percent} %"
     },
@@ -2991,7 +2991,7 @@
       "alerts": {
         "title": "À vérifier avant de valider",
         "none": "Rien à signaler dans la lecture : vérifiez tout de même chaque valeur avec sa source.",
-        "duplicates": "{count, plural, one {Un numéro d’article est en double : ⁨{numbers}⁩. La validation le refusera : corrigez-le.} other {# numéros d’article sont en double : ⁨{numbers}⁩. La validation les refusera : corrigez-les.}}",
+        "duplicates": "{count, plural, one {Un numéro d’article est en double : \u2068{numbers}\u2069. La validation le refusera : corrigez-le.} other {# numéros d’article sont en double : \u2068{numbers}\u2069. La validation les refusera : corrigez-les.}}",
         "totalsDiffer": "Les totaux recalculés diffèrent des totaux imprimés dans le DAO : comparez-les ligne à ligne.",
         "amountDiffers": "Le total HT recalculé diffère du montant du marché lu dans la fiche.",
         "zeroQuantity": "{count, plural, one {# article a une quantité nulle.} other {# articles ont une quantité nulle.}}",
