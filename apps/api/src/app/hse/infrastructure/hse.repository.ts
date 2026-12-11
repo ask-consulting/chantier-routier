@@ -3,19 +3,21 @@ import { Prisma } from '@prisma/client';
 import type { HseEventKind, HseSeverity } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
+import { HsePhotosRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
 import { HseCancelling, HseCorrection, HseEventRow, HsePort, NewHseEvent } from '../domain/hse.port';
 import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 
 const WITH_VICTIMS = {
   victims: { select: { workerId: true, worker: { select: { name: true } } } },
   versions: { select: { at: true, byId: true, reason: true }, orderBy: { version: 'asc' } },
+  photos: { select: { fileId: true }, orderBy: { position: 'asc' } },
 } as const satisfies Prisma.HseEventInclude;
 type Stored = Prisma.HseEventGetPayload<{ include: typeof WITH_VICTIMS }>;
 
-const toRow = ({ victims, versions, organizationId: _organizationId, ...row }: Stored): HseEventRow => ({
+const toRow = ({ victims, versions, photos, organizationId: _organizationId, ...row }: Stored): HseEventRow => ({
   ...row,
   corrections: versions,
+  photoIds: photos.map((photo) => photo.fileId),
   kind: row.kind as HseEventKind,
   severity: row.severity as HseSeverity | null,
   victims: victims.map((victim) => ({ workerId: victim.workerId, name: victim.worker.name })).sort((a, b) => a.name.localeCompare(b.name) || a.workerId.localeCompare(b.workerId)),
@@ -41,6 +43,32 @@ async function holdVictims(tx: TenantTransaction, organizationId: string, worksi
   }
 }
 
+/**
+ * The photos to attach, their files locked until the transaction ends: each a
+ * `hse_photo` of this company and worksite, sent by `uploadedById`. Then, in a
+ * statement of its own — it sees an attachment committed while it waited for
+ * the lock — none attached anywhere. Otherwise `HsePhotosRefusedException`.
+ */
+async function holdPhotos(tx: TenantTransaction, organizationId: string, worksiteId: string, uploadedById: string, photoIds: readonly string[]): Promise<void> {
+  if (photoIds.length === 0) {
+    return;
+  }
+  const held = await tx.$queryRaw<{ id: string }[]>`
+    SELECT f."id" FROM "public"."files" f
+    WHERE f."organization_id" = ${organizationId}::uuid AND f."worksite_id" = ${worksiteId}::uuid
+      AND f."kind" = 'hse_photo' AND f."uploaded_by_id" = ${uploadedById}::uuid
+      AND f."id" = ANY(${[...photoIds]}::uuid[])
+    FOR UPDATE OF f`;
+  if (new Set(held.map((row) => row.id)).size !== photoIds.length) {
+    throw new HsePhotosRefusedException();
+  }
+  const attached = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM "public"."hse_event_photos" WHERE "file_id" = ANY(${[...photoIds]}::uuid[])`;
+  if (attached[0]!.n > 0) {
+    throw new HsePhotosRefusedException();
+  }
+}
+
 /** The report locked for a change, with what a version keeps of it; null: none of this company and worksite. */
 async function lockEvent(tx: TenantTransaction, organizationId: string, worksiteId: string, eventId: string) {
   const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -50,7 +78,10 @@ async function lockEvent(tx: TenantTransaction, organizationId: string, worksite
   if (locked.length === 0) {
     return null;
   }
-  return tx.hseEvent.findUniqueOrThrow({ where: { id: eventId }, include: { victims: { select: { workerId: true } } } });
+  return tx.hseEvent.findUniqueOrThrow({
+    where: { id: eventId },
+    include: { victims: { select: { workerId: true } }, photos: { select: { fileId: true }, orderBy: { position: 'asc' } } },
+  });
 }
 
 @Injectable()
@@ -76,17 +107,26 @@ export class HseRepository implements HsePort {
     return rows.map(toRow);
   }
 
+  async hasPhoto(worksiteId: string, eventId: string, fileId: string): Promise<boolean> {
+    return (await this.prisma.hseEventPhoto.count({ where: { fileId, eventId, worksiteId } })) > 0;
+  }
+
   async taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean> {
     return (await this.prisma.worksiteTask.count({ where: { id: taskId, worksiteId } })) > 0;
   }
 
   async create(event: NewHseEvent): Promise<HseEventRow> {
-    const { victims, ...data } = event;
+    const { victims, photoIds, ...data } = event;
     try {
       return await this.prisma.$transaction(async (tx) => {
         await holdVictims(tx, event.organizationId, event.worksiteId, victims);
+        await holdPhotos(tx, event.organizationId, event.worksiteId, event.reportedById, photoIds);
         const created = await tx.hseEvent.create({
-          data: { ...data, victims: { create: victims.map((workerId) => ({ workerId })) } },
+          data: {
+            ...data,
+            victims: { create: victims.map((workerId) => ({ workerId })) },
+            photos: { create: photoIds.map((fileId, position) => ({ fileId, position })) },
+          },
           include: WITH_VICTIMS,
         });
         // Told in the feed with it (docs/36 §5.3): its kind alone — no severity, no victim, no text.
@@ -120,6 +160,13 @@ export class HseRepository implements HsePort {
         throw new HseStaleException();
       }
       await holdVictims(tx, correction.organizationId, correction.worksiteId, correction.victims);
+      // Its own photos first, in their order — none left out — then those added.
+      const had = before.photos.map((photo) => photo.fileId);
+      if (had.some((fileId, position) => correction.photoIds[position] !== fileId)) {
+        throw new HsePhotosRefusedException();
+      }
+      const addedPhotos = correction.photoIds.slice(had.length);
+      await holdPhotos(tx, correction.organizationId, correction.worksiteId, correction.byId, addedPhotos);
       // What it said, kept first: the trigger takes no change without it.
       await tx.hseEventVersion.create({
         data: {
@@ -135,6 +182,7 @@ export class HseRepository implements HsePort {
           description: before.description,
           immediateActions: before.immediateActions,
           victimIds: before.victims.map((victim) => victim.workerId).sort(),
+          photoIds: had,
           byId: correction.byId,
           reason: correction.reason,
         },
@@ -159,6 +207,11 @@ export class HseRepository implements HsePort {
       if (added.length > 0) {
         await tx.hseEventVictim.createMany({
           data: added.map((workerId) => ({ eventId: before.id, workerId, organizationId: before.organizationId, worksiteId: before.worksiteId })),
+        });
+      }
+      if (addedPhotos.length > 0) {
+        await tx.hseEventPhoto.createMany({
+          data: addedPhotos.map((fileId, index) => ({ fileId, eventId: before.id, organizationId: before.organizationId, worksiteId: before.worksiteId, position: had.length + index })),
         });
       }
       return toRow(await tx.hseEvent.findUniqueOrThrow({ where: { id: before.id }, include: WITH_VICTIMS }));

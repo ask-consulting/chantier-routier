@@ -1,11 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Put, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { type IAccessGrant, type IHseEvent, type IHseEventCreated, Permission } from '@chantia/shared';
+import { type IAccessGrant, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { CancelHseEventCommand, CorrectHseEventCommand, GetHseEventQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
+import { CancelHseEventCommand, CorrectHseEventCommand, GetHseEventQuery, GetHsePhotoLinkQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
 import { CancelHseEventDto, CorrectHseEventDto, CreateHseEventDto } from './hse.dto';
 
 /** The safety reports of a worksite (docs/36): accidents and near misses. */
@@ -106,5 +106,21 @@ export class HseController {
     @Body() dto: CancelHseEventDto,
   ): Promise<IHseEvent> {
     return this.commandBus.execute(new CancelHseEventCommand(organizationId, { id, external, grant }, worksiteId, eventId, dto));
+  }
+
+  @Get(':eventId/photos/:fileId')
+  @RequirePermissions(Permission.HSE_READ)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'A photo of a report, and a URL to read it for a few minutes — under hse:read only' })
+  @ApiResponse({ status: 404, description: 'Unknown, of another report, or of a report anonymised since' })
+  photo(
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('id') id: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('eventId', UuidPipe) eventId: string,
+    @Param('fileId', UuidPipe) fileId: string,
+  ): Promise<IHsePhotoLink> {
+    return this.queryBus.execute(new GetHsePhotoLinkQuery({ id, external, grant }, worksiteId, eventId, fileId));
   }
 }

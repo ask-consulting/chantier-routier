@@ -44,3 +44,16 @@ export class HseReasonRefusedException extends DomainException {
     super(message, [{ field: 'reason', code, message, ...(params ? { params } : {}) }]);
   }
 }
+
+/**
+ * 400, field `photoIds`, `form.errors.invalid`: a photo unknown, of another
+ * worksite or kind, not sent by the caller, attached already — or, in a
+ * correction, one of the report's own left out: photos are never taken away.
+ */
+export class HsePhotosRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor() {
+    const message = 'These photos are refused';
+    super(message, [{ field: 'photoIds', code: HSE_ERRORS.invalid, message }]);
+  }
+}
