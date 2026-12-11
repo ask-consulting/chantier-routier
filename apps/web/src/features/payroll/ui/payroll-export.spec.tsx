@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { NextIntlClientProvider } from 'next-intl';
@@ -47,12 +47,15 @@ beforeEach(() => {
   saved.calls = [];
   setCurrency('TND');
   api = new MockAdapter(apiClient);
-  api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: null });
+  api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: null });
 });
 afterEach(() => {
   api.restore();
   cleanup();
 });
+
+/** A request is recorded by the mock a tick after the click: wait for it before saying none was sent. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 const show = () => renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
 const exportButton = () => screen.findByRole('button', { name: 'Exporter pour le comptable' });
@@ -121,28 +124,28 @@ describe('the rate, in Paramètres › Paie (docs/34 §4.2)', () => {
   it('sends « 25,75 » as 2575, with the salary rule as read — and reads the month again', async () => {
     rights.held = new Set(['payroll:read', 'payroll:manage']);
     api.onGet(MONTH_URL).reply(200, month());
-    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
     show();
     fireEvent.change(await field(), { target: { value: '25,75' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await screen.findByText('Coefficient enregistré.');
     expect(api.history.put).toHaveLength(1);
-    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
     await waitFor(() => expect(api.history.get.filter((call) => call.url === MONTH_URL).length).toBeGreaterThan(1));
   });
 
   it('sends an emptied field as null: not set', async () => {
     rights.held = new Set(['payroll:read', 'payroll:manage']);
-    api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
     api.onGet(MONTH_URL).reply(200, month());
-    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: null });
+    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: null });
     show();
     const input = await field();
     await waitFor(() => expect(input.value).toBe('25,75'));
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(api.history.put).toHaveLength(1));
-    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'split', employerChargeRateBp: null });
+    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'wholeMonth', employerChargeRateBp: null });
   });
 
   it('sends nothing that is not a rate, nor past 100 %, and says why under the field', async () => {
@@ -156,6 +159,7 @@ describe('the rate, in Paramètres › Paie (docs/34 §4.2)', () => {
     expect(screen.getByText('Entre 0 et 100 %.')).toBeTruthy();
     expect(input.getAttribute('aria-invalid')).toBe('true');
     fireEvent.submit(input.closest('form') as HTMLFormElement);
+    await settle();
     expect(api.history.put).toHaveLength(0);
   });
 
@@ -171,7 +175,7 @@ describe('the rate, in Paramètres › Paie (docs/34 §4.2)', () => {
   });
 
   it('only reads the rate without payroll:manage', async () => {
-    api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    api.onGet('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
     api.onGet(MONTH_URL).reply(200, month());
     show();
     const card = (await screen.findByRole('heading', { name: 'Charges patronales' })).closest('#charge-rate') as HTMLElement;
@@ -183,7 +187,7 @@ describe('the rate, in Paramètres › Paie (docs/34 §4.2)', () => {
   it('reads « 25,75 » in Arabic too, the same rule', async () => {
     rights.held = new Set(['payroll:read', 'payroll:manage']);
     api.onGet(MONTH_URL).reply(200, month());
-    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    api.onPut('/payroll/settings').reply(200, { salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
     render(
       <NextIntlClientProvider locale="ar" messages={ar}>
@@ -197,7 +201,7 @@ describe('the rate, in Paramètres › Paie (docs/34 §4.2)', () => {
     fireEvent.change(input, { target: { value: '25,75' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     await waitFor(() => expect(api.history.put).toHaveLength(1));
-    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'split', employerChargeRateBp: 2575 });
+    expect(JSON.parse(api.history.put[0]!.data as string)).toEqual({ salaryChangeRule: 'wholeMonth', employerChargeRateBp: 2575 });
   });
 });
 
@@ -210,6 +214,7 @@ describe('the export for the accountant (docs/34 §3, §5)', () => {
     const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
     expect(reason?.textContent).toBe('Seul un mois clos s’exporte : le comptable travaille sur des chiffres qui ne bougeront plus.');
     fireEvent.click(button);
+    await settle();
     expect(api.history.get.filter((call) => call.url === EXPORT_URL)).toHaveLength(0);
     expect(saved.calls).toHaveLength(0);
   });
