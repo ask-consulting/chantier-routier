@@ -1867,6 +1867,7 @@
     "recordTitle": "Quantité du jour",
     "recorded": "Quantité enregistrée.",
     "item": "Article",
+    "noSection": "Hors chapitre",
     "doneOn": "Jour",
     "quantityIn": "Quantité ({unit})",
     "pkStart": "PK début",

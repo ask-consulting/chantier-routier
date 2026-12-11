@@ -10,8 +10,8 @@ import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import { useContractItems, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
-import { formatQuantity, refusal } from '../model/contract-display';
+import { useContractItems, useContractSections, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
+import { bySection, formatQuantity, refusal } from '../model/contract-display';
 import { ContractImportDialog } from './contract-import';
 
 /**
@@ -25,6 +25,9 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const locale = useLocale() as Locale;
   const items = useContractItems(worksiteId);
   const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
+  // The chapters, under contract:read only: without it, never asked — the flat list it was.
+  const readsContract = usePermission(Permission.CONTRACT_READ, worksiteId);
+  const sections = useContractSections(worksiteId, readsContract);
   const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<IContractItem | null>(null);
   const [importing, setImporting] = useState(false);
@@ -101,7 +104,27 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
             </tr>
           </THead>
           <tbody>
-            {items.data.map((item) => (
+            {bySection(items.data, sections.data ?? []).map((group) => [
+              // A chapter's heading: its number left to right, its title isolated — an Arabic title keeps its place.
+              (sections.data?.length ?? 0) > 0 && (
+                <tr key={`section:${group.section?.id ?? 'none'}`} className="border-t border-border bg-surface-muted">
+                  <TH scope="colgroup" colSpan={6 + (priced ? 2 : 0) + (canManage ? 1 : 0)} className="text-start text-sm">
+                    {group.section === null ? (
+                      t('noSection')
+                    ) : (
+                      <>
+                        {group.section.number !== null && (
+                          <span className="me-2 tabular-nums" dir="ltr">
+                            {group.section.number}
+                          </span>
+                        )}
+                        {`\u2068${group.section.label}\u2069`}
+                      </>
+                    )}
+                  </TH>
+                </tr>
+              ),
+              ...group.items.map((item) => (
               <TRow key={item.id}>
                 <TD className="font-medium tabular-nums" dir="ltr">
                   {item.number}
@@ -136,7 +159,8 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </TD>
                 )}
               </TRow>
-            ))}
+              )),
+            ])}
           </tbody>
         </Table>
       )}

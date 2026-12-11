@@ -1,4 +1,4 @@
-import type { IPkStretch, IWorksiteTask } from '@chantia/shared';
+import type { IContractSection, IPkStretch, IWorksiteTask } from '@chantia/shared';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 
@@ -49,4 +49,29 @@ export function stretchOnLine(stretch: IPkStretch, extent: IPkStretch): { left: 
   const left = ((Math.max(stretch.startM, extent.startM) - extent.startM) / length) * 100;
   const right = ((Math.min(stretch.endM, extent.endM) - extent.startM) / length) * 100;
   return { left: Math.min(100, Math.max(0, left)), width: Math.max(0.5, right - left) };
+}
+
+export interface ItemGroup<T> {
+  /** `null`: the items under no chapter the API named — said « Hors chapitre », last. */
+  section: IContractSection | null;
+  items: T[];
+}
+
+/**
+ * The schedule laid out by chapter (docs/28): the chapters in the API's
+ * order — never sorted here, so the screen cannot contradict it — each with
+ * its items in their own order; the items under no chapter, or under one the
+ * API did not name, last. A chapter with no item is left out. No chapter at
+ * all: one group, the flat list it was.
+ */
+export function bySection<T extends { sectionId: string | null }>(items: readonly T[], sections: readonly IContractSection[]): ItemGroup<T>[] {
+  if (sections.length === 0) {
+    return [{ section: null, items: [...items] }];
+  }
+  const named = new Set(sections.map((section) => section.id));
+  const groups = sections
+    .map((section) => ({ section, items: items.filter((item) => item.sectionId === section.id) }))
+    .filter((group) => group.items.length > 0);
+  const loose = items.filter((item) => item.sectionId === null || !named.has(item.sectionId));
+  return loose.length > 0 ? [...groups, { section: null, items: loose }] : groups;
 }
