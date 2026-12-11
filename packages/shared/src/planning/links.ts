@@ -242,7 +242,8 @@ export function expectedSchedule(
         work.steps += 1;
         const after = result.get(link.successorId)!;
         const afterLatestEnd = latestEnd.get(link.successorId);
-        if (afterLatestEnd === undefined) {
+        // Only the links the forward pass followed: a successor started, finished or in a loop waits for no one.
+        if (after.state !== 'notStarted' || inLoop.has(link.successorId) || afterLatestEnd === undefined) {
           continue;
         }
         // The successor's latest start, back across the link.

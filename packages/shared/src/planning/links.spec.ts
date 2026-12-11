@@ -135,6 +135,29 @@ describe('expectedSchedule', () => {
     expect(schedule.lines.get('B')).toMatchObject({ totalFloat: 1, critical: false });
   });
 
+  it('a successor already started waits for no one: its predecessor keeps its float', () => {
+    // The back's case: B started early, beside A — the link no longer binds A.
+    const lines = [
+      line('A', '2026-12-01', '2026-12-10', { progress: 50, actualStart: '2026-12-01' }),
+      line('B', '2026-12-11', '2027-03-31', { progress: 10, actualStart: '2026-12-05' }),
+    ];
+    const today = '2026-12-11';
+    const unlinked = expectedSchedule(lines, [], today);
+    const linked = expectedSchedule(lines, [link('A', 'B')], today);
+    expect(unlinked.lines.get('A')).toMatchObject({ expectedEnd: '2026-12-22', totalFloat: 52, critical: false });
+    expect(linked.lines.get('A')).toEqual(unlinked.lines.get('A'));
+    expect(linked.lines.get('B')).toEqual(unlinked.lines.get('B'));
+  });
+
+  it('a successor in a loop binds no predecessor going backwards either', () => {
+    // C → A, with A ⇄ B a loop read defensively: C keeps the float it has alone.
+    const lines = [line('C', '2027-03-15', '2027-03-16'), line('A', '2027-03-20', '2027-03-21'), line('B', '2027-03-25', '2027-03-30')];
+    const alone = expectedSchedule(lines, [link('A', 'B'), link('B', 'A')], TODAY);
+    const linked = expectedSchedule(lines, [link('A', 'B'), link('B', 'A'), link('C', 'A')], TODAY);
+    expect(alone.lines.get('C')!.totalFloat).toBe(14);
+    expect(linked.lines.get('C')).toEqual(alone.lines.get('C'));
+  });
+
   it('gives the float of a line beside the critical path', () => {
     // A (5 days) → C ; B (2 days) → C : B may slip 3 days.
     const lines = [line('A', '2027-03-15', '2027-03-19'), line('B', '2027-03-15', '2027-03-16'), line('C', '2027-03-20', '2027-03-21')];
