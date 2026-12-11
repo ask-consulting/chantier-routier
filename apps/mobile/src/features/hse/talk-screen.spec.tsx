@@ -113,7 +113,7 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     const view = await open();
     await fireEvent.press(await screen.findByText('Sami Gharbi'));
     await fireEvent.press(screen.getByText('Autre sujet'));
-    await fireEvent.changeText(screen.getByLabelText('Autre sujet'), '  Vent fort  ');
+    await fireEvent.changeText(screen.getByLabelText('Le sujet, en quelques mots'), '  Vent fort  ');
     await fireEvent.press(screen.getByText('Enregistrer'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]).toMatchObject({ topic: { text: 'Vent fort' }, participants: [W1] });

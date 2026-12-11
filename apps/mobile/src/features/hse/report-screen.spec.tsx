@@ -157,11 +157,11 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     const view = await open();
     await fireEvent.press(screen.getByText('Presqu’accident'));
     await describeIt('Engin trop près de la tranchée.');
-    await fireEvent.changeText(screen.getByLabelText('Heure (HH:MM)'), '8h30');
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '8h30');
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('L’heure s’écrit HH:MM, par exemple 08:30.')).toBeTruthy();
+    expect(await screen.findByText('L’heure s’écrit en heures et minutes, par exemple 08:30.')).toBeTruthy();
     expect(screen.queryByText(/Plus de 5 jours/)).toBeNull();
-    await fireEvent.changeText(screen.getByLabelText('Heure (HH:MM)'), '08:30');
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '08:30');
     await fireEvent.press(screen.getByText(new RegExp(String(Number(dayOf(new Date(), 6).slice(8))))));
     expect(await screen.findByText(/Plus de 5 jours/)).toBeTruthy();
     expect(posted()).toEqual([]);
