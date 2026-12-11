@@ -28,6 +28,8 @@ export const FILE_KINDS = {
   journal_photo: { free: false, upload: [Permission.JOURNAL_WRITE] },
   // A photo of a task's control: read through its check, sent by whoever records progress.
   control_photo: { free: false, upload: [Permission.PROGRESS_RECORD] },
+  // A photo of a safety report or of a talk's signed sheet (docs/36): read under `hse:read` alone — it may show an injury.
+  hse_photo: { free: false, upload: [Permission.HSE_REPORT] },
   // A document of the tender file a worksite was made from (docs/29): attached
   // by its validation alone, never sent through `/files`, never served by it.
   dao_document: { free: false, upload: [] },
@@ -58,7 +60,7 @@ export function isFreeFileKind(kind: string): boolean {
 }
 
 /** Kinds that are photos and nothing else: a PDF or a spreadsheet sent as one is refused (415). */
-const IMAGE_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['journal_photo', 'control_photo']);
+const IMAGE_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['journal_photo', 'control_photo', 'hse_photo']);
 
 /** Whether a file of that type may be kept as that kind. */
 export function fileKindAccepts(kind: FileKind, contentType: string): boolean {
