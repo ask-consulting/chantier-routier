@@ -62,7 +62,15 @@ export interface ICreateHseEvent {
   photoIds?: string[];
 }
 
-/** `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`. */
+/**
+ * `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`.
+ *
+ * `photoIds`: a correction never takes a photo off. It sends every photo
+ * already attached, in any order, and new ones after them, within
+ * `photosMax`. One attached left out: 400 `photoRemoved`; one sent twice:
+ * 400 `form.errors.invalid`; one of another company: 400 `invalid` — all on
+ * field `photoIds`.
+ */
 export interface ICorrectHseEvent extends Omit<ICreateHseEvent, 'requestId'> {
   reason: string;
   /** The `updatedAt` read: another change in between gives 409 `form.errors.stale`. */
@@ -277,6 +285,8 @@ export const HSE_ERRORS = {
   occurredTooLongAgo: 'hse.errors.occurredTooLongAgo',
   /** 400, field `photoIds`: more than `photosMax`. */
   tooManyPhotos: 'hse.errors.tooManyPhotos',
+  /** 400, field `photoIds` of a correction: a photo already attached is missing — a correction never takes one off (`ICorrectHseEvent`). */
+  photoRemoved: 'hse.errors.photoRemoved',
   /** 400, field `date`: a safety talk's day before `talkDaysMax` days back, or after the site's today — `params.max` says how far back (`talkDateInRange`). */
   talkDateOutOfRange: 'hse.errors.talkDateOutOfRange',
   /** 400, field `participants`: a worker not on this worksite at the writing. */
@@ -289,7 +299,7 @@ export const HSE_ERRORS = {
   notClosable: 'hse.errors.notClosable',
   /** 400, field `ownerId`: not one of `GET …/hse-events/owners`. */
   ownerNotOnWorksite: 'hse.errors.ownerNotOnWorksite',
-  /** 400, field `reason`: the closing says why. */
+  /** 400, field `reason`: a correction or a closing says why (cancelling: `cancelNeedsReason`). */
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',

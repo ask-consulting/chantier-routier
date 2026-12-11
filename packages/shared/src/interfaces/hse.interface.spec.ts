@@ -137,6 +137,13 @@ describe('the codes', () => {
   });
 });
 
+describe('a correction’s photos', () => {
+  it('a photo left out has its own code, under hse.errors; a closing’s and a correction’s reason share one', () => {
+    expect(HSE_ERRORS.photoRemoved).toBe('hse.errors.photoRemoved');
+    expect(HSE_ERRORS.reasonRequired).toBe('hse.errors.reasonRequired');
+  });
+});
+
 describe('a safety talk’s day (docs/36 §3)', () => {
   it('from talkDaysMax days back to the site’s today, both included — never ahead', () => {
     expect(HSE_LIMITS.talkDaysMax).toBe(7);
