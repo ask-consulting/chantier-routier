@@ -2,17 +2,22 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { PlanNodeLevel, scheduleWindow, siteToday, type IWorksiteTask } from '@chantia/shared';
+import { PlanNodeLevel, scheduleWindow, siteToday, type ExpectedLine, type ITaskLink, type IWorksiteTask } from '@chantia/shared';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { formatDate } from '@/shared/lib/format';
 import { ChevronDownIcon, ChevronRightIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui';
 import { endsAfter, initiallyCollapsed, LATE_HATCH, visibleRows, windowWith } from '../model/gantt';
+import { arrowPath, linkArrows, linksInto, lowestLines, planSchedule } from '../model/links';
 import { ContractEndLegend, EndsLate } from './contract-end';
 import { barPixels, clampTree, DAY_PX, dayOffset, keepLayout, parentIds, readLayout, ticks, TREE_MIN, ZOOMS, type TreeLayout, type Zoom } from '../model/timeline';
 
 const ROW = 'h-8';
+/** A row's height in pixels — `h-8` — to place the arrows; the header row is one too. */
+const ROW_PX = 32;
+/** Where a bar sits on the chart, in pixels: time runs left to right, Arabic included. */
+type Bar = ReturnType<typeof barPixels>;
 const STEP = 16;
 const SCALE: Record<Zoom, Intl.DateTimeFormatOptions> = {
   day: { day: 'numeric' },
@@ -33,11 +38,18 @@ export function PlanningBoard({
   tasks,
   contractualEnd = null,
   onEdit,
+  links,
 }: {
   tasks: readonly IWorksiteTask[];
   /** The market's last day: a dashed line, and the lines ending after it marked. */
   contractualEnd?: string | null;
   onEdit?: (task: IWorksiteTask) => void;
+  /**
+   * The planning's links (docs/33, behind PLAN_LINKS_READY): absent, the chart
+   * is the one before them. Present — empty too — each lowest line shows its
+   * expected dates beside its planned ones.
+   */
+  links?: readonly ITaskLink[];
 }) {
   const t = useTranslations('planning');
   const locale = useLocale() as Locale;
@@ -51,8 +63,26 @@ export function PlanningBoard({
   const [room, setRoom] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
-  const span = useMemo(() => windowWith(scheduleWindow(tasks), contractualEnd), [tasks, contractualEnd]);
-  const rows = useMemo(() => visibleRows(tasks, collapsed), [tasks, collapsed]);
+  const [criticalOnly, setCriticalOnly] = useState(false);
+  const today = siteToday(new Date());
+  // Worked out by shared, the same as the API's and the phone's: nothing recomputed here.
+  const schedule = useMemo(() => (links ? planSchedule(tasks, links, today) : null), [tasks, links, today]);
+  const span = useMemo(() => {
+    const planned = windowWith(scheduleWindow(tasks), contractualEnd);
+    // Wide enough for the expected ends too: a line pushed past the planning stays on the chart.
+    return windowWith(planned, schedule?.end ?? null);
+  }, [tasks, contractualEnd, schedule]);
+  const rows = useMemo(
+    () =>
+      schedule && criticalOnly
+        ? lowestLines(tasks)
+            .filter((task) => schedule.lines.get(task.id)?.critical)
+            .map((task) => ({ task, depth: 0 }))
+        : visibleRows(tasks, collapsed),
+    [tasks, collapsed, schedule, criticalOnly],
+  );
+  const labels = useMemo(() => new Map(lowestLines(tasks).map((task) => [task.id, task.label])), [tasks]);
+  const before = useMemo(() => linksInto(links ?? []), [links]);
   const parents = useMemo(() => parentIds(tasks), [tasks]);
 
   useEffect(() => {
@@ -117,7 +147,6 @@ export function PlanningBoard({
 
   const scale = new Intl.DateTimeFormat(intlLocale(locale), { ...SCALE[zoom], timeZone: 'UTC' });
   const width = (ticks(span, 'day').length) * DAY_PX[zoom];
-  const today = siteToday(new Date());
   const now = today >= span.start && today <= span.end ? dayOffset(span, today, zoom) + DAY_PX[zoom] / 2 : null;
   // After its last day: a line ending on it is drawn up to the line, never across.
   const end = contractualEnd === null ? null : dayOffset(span, contractualEnd, zoom) + DAY_PX[zoom];
@@ -135,6 +164,11 @@ export function PlanningBoard({
         <Button size="sm" variant="ghost" aria-pressed={tree.hidden} onClick={() => setLayout({ ...tree, hidden: !tree.hidden })}>
           {t(tree.hidden ? 'board.showTree' : 'board.hideTree')}
         </Button>
+        {schedule && (
+          <Button size="sm" variant="ghost" aria-pressed={criticalOnly} onClick={() => setCriticalOnly(!criticalOnly)}>
+            {t('links.criticalOnly')}
+          </Button>
+        )}
         <div role="group" aria-label={t('board.zoom')} className="ms-auto flex gap-1">
           {ZOOMS.map((each) => (
             <Button key={each} size="sm" variant={each === zoom ? 'primary' : 'secondary'} aria-pressed={each === zoom} onClick={() => setZoom(each)}>
@@ -152,8 +186,15 @@ export function PlanningBoard({
               {rows.map(({ task, depth }) => {
                 const parent = task.children.length > 0;
                 const open = parent && !collapsed.has(task.id);
+                const critical = schedule?.lines.get(task.id)?.critical === true;
                 return (
-                  <li key={task.id} className={cn(ROW, 'flex min-w-0 items-center px-2')} style={{ paddingInlineStart: `${0.5 + depth}rem` }}>
+                  <li
+                    key={task.id}
+                    data-critical={critical || undefined}
+                    // The width kept on every line once the links show: a critical one is marked, never shifted.
+                    className={cn(ROW, 'flex min-w-0 items-center px-2', schedule && 'border-s-4', critical ? 'border-danger' : schedule && 'border-transparent')}
+                    style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                  >
                     {parent ? (
                       <button type="button" className="me-1 shrink-0 text-fg-muted" aria-expanded={open} aria-label={t('toggle', { label: task.label })} onClick={() => toggle(task.id)}>
                         {open ? <ChevronDownIcon className="size-4" aria-hidden /> : <ChevronRightIcon className="size-4 rtl:rotate-180" aria-hidden />}
@@ -226,6 +267,29 @@ export function PlanningBoard({
               const parent = task.children.length > 0;
               const late = endsAfter(task, contractualEnd);
               const said = `${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}${late ? ` · ${t('contractEnd.endsLate')}` : ''}`;
+              const expected = schedule?.lines.get(task.id);
+              if (bar && expected) {
+                const after = (before.get(task.id) ?? []).flatMap((link) => labels.get(link.predecessorId) ?? []);
+                return (
+                  <ScheduledRow
+                    key={task.id}
+                    task={task}
+                    planned={bar}
+                    expected={expected}
+                    place={barPixels(span, expected.expectedStart, expected.expectedEnd, zoom)}
+                    said={[
+                      task.label,
+                      t('links.saidPlanned', { start: formatDate(task.plannedStart, locale), end: formatDate(task.plannedEnd, locale) }),
+                      t('links.saidExpected', { end: formatDate(expected.expectedEnd, locale) }),
+                      ...(expected.slipDays > 0 ? [t('links.saidSlip', { days: expected.slipDays })] : []),
+                      ...(after.length > 0 ? [t('links.saidAfter', { labels: after.map((label) => `« \u2068${label}\u2069 »`).join(', ') })] : []),
+                      ...(expected.critical ? [t('links.saidCritical')] : []),
+                      ...(late ? [t('contractEnd.endsLate')] : []),
+                    ].join(' · ')}
+                    slipLabel={t('links.slip', { days: expected.slipDays })}
+                  />
+                );
+              }
               return (
                 <div key={task.id} className={cn(ROW, 'relative')}>
                   {bar && (
@@ -242,11 +306,125 @@ export function PlanningBoard({
                 </div>
               );
             })}
+            {schedule && links && links.length > 0 && (
+              <LinkArrows
+                links={links}
+                rows={rows.map(({ task }) => task.id)}
+                width={width}
+                place={(id) => {
+                  const line = schedule.lines.get(id);
+                  return line ? barPixels(span, line.expectedStart, line.expectedEnd, zoom) : null;
+                }}
+              />
+            )}
             {end !== null && <span data-testid="contract-end" aria-hidden className="pointer-events-none absolute inset-y-0 border-s-2 border-dashed border-fg" style={{ left: end }} />}
             {now !== null && <span data-testid="today" className="pointer-events-none absolute inset-y-0 w-px bg-danger" style={{ left: now }} title={t('board.today')} />}
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A lowest line with its links (docs/33 §3.6): the planned bar, thin and pale
+ * on top; the expected one under it, solid up to the progress and hatched
+ * beyond, red once it slips — and « +4 j » written at its end, for whoever
+ * does not see the colour. A milestone is a diamond, solid once done. The
+ * sentence says it all to a screen reader; the arrows are not read.
+ */
+function ScheduledRow({
+  task,
+  planned,
+  expected,
+  place,
+  said,
+  slipLabel,
+}: {
+  task: IWorksiteTask;
+  planned: Bar;
+  expected: ExpectedLine;
+  place: Bar;
+  said: string;
+  slipLabel: string;
+}) {
+  const slips = expected.slipDays > 0;
+  if (task.isMilestone) {
+    const done = task.progress >= 100;
+    return (
+      <div className={cn(ROW, 'relative')}>
+        <span
+          role="img"
+          aria-label={said}
+          title={said}
+          data-milestone={done ? 'done' : 'open'}
+          className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2', slips ? 'border-danger' : 'border-primary', done && (slips ? 'bg-danger' : 'bg-primary'))}
+          style={{ left: place.left + place.width / 2 }}
+        />
+        {slips && (
+          <span aria-hidden className="absolute top-1.5 ps-3 text-xs font-semibold whitespace-nowrap text-danger" style={{ left: place.left + place.width / 2 }}>
+            {slipLabel}
+          </span>
+        )}
+      </div>
+    );
+  }
+  const progress = Math.max(0, Math.min(100, task.progress));
+  return (
+    <div className={cn(ROW, 'relative')}>
+      <span aria-hidden data-bar="planned" className="absolute top-1 h-1.5 rounded bg-primary/30" style={{ left: planned.left, width: Math.max(planned.width, 3) }} />
+      <span
+        role="img"
+        aria-label={said}
+        title={said}
+        data-bar="expected"
+        data-slip={slips || undefined}
+        className={cn('absolute top-3.5 h-3 overflow-hidden rounded', slips ? 'bg-danger/40' : 'bg-primary/40')}
+        style={{ left: place.left, width: Math.max(place.width, 3), backgroundImage: LATE_HATCH }}
+      >
+        <span className={cn('block h-full', slips ? 'bg-danger' : 'bg-primary')} style={{ width: `${progress}%` }} />
+      </span>
+      {slips && (
+        <span aria-hidden data-testid="slip" className="absolute top-2.5 ps-1 text-xs font-semibold whitespace-nowrap text-danger" style={{ left: place.left + Math.max(place.width, 3) }}>
+          {slipLabel}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The links between rows shown, as elbows from a predecessor's expected end to
+ * its successor's expected start. Never read: the row's sentence names what
+ * comes before. The chart runs left to right in Arabic too, the arrows with it.
+ */
+function LinkArrows({
+  links,
+  rows,
+  width,
+  place,
+}: {
+  links: readonly ITaskLink[];
+  rows: readonly string[];
+  width: number;
+  place: (id: string) => Bar | null;
+}) {
+  // Below the header row: a row's middle.
+  const rowY = new Map(rows.map((id, index) => [id, ROW_PX * (index + 1) + ROW_PX / 2]));
+  const arrows = linkArrows(links, rowY, place);
+  if (arrows.length === 0) {
+    return null;
+  }
+  return (
+    <svg aria-hidden data-testid="link-arrows" className="pointer-events-none absolute inset-0 text-fg-muted" width={width} height={ROW_PX * (rows.length + 1)}>
+      <defs>
+        <marker id="plan-link-head" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 0 L 6 3 L 0 6 z" fill="currentColor" />
+        </marker>
+      </defs>
+      {arrows.map((arrow) => (
+        <path key={arrow.id} data-link={arrow.id} d={arrowPath(arrow)} fill="none" stroke="currentColor" strokeWidth={1.25} markerEnd="url(#plan-link-head)" />
+      ))}
+    </svg>
   );
 }

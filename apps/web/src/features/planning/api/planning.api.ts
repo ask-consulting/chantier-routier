@@ -1,5 +1,6 @@
 import type {
   IAddWorksiteTask,
+  ICreateTaskLink,
   IInitializeWorksitePlan,
   IOrganizationPlanSummary,
   IPlanProposal,
@@ -59,4 +60,14 @@ export function fetchPlanTemplates(): Promise<IPlanTemplateSummary[]> {
 
 export function fetchOrganizationPlans(): Promise<IOrganizationPlanSummary[]> {
   return apiFetch<IOrganizationPlanSummary[]>('/organization-plans');
+}
+
+/** « B after A » (docs/33, `worksite:manage`): 201 `{ id }`. */
+export function createTaskLink(worksiteId: string, payload: ICreateTaskLink): Promise<{ id: string }> {
+  return apiFetch<{ id: string }>(`/worksites/${worksiteId}/plan/links`, { method: 'POST', data: payload });
+}
+
+/** A link taken off: 204. */
+export function deleteTaskLink(id: string): Promise<void> {
+  return apiFetch<void>(`/task-links/${id}`, { method: 'DELETE' });
 }
