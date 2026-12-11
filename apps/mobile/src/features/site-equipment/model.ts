@@ -1,4 +1,5 @@
 import type { IEquipmentAssignment } from '@chantia/shared';
+import { isUuid } from '@/shared/lib/uuid';
 
 /**
  * A machine on the worksite, as the phone shows and keeps it: what it is and
@@ -50,7 +51,7 @@ export function isSiteMachine(value: unknown): value is SiteMachine {
 }
 
 /** A worksite's id as the API gives it: anything else — a link typed by hand, say — reads nothing and keeps nothing. */
-export const isWorksiteId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+export const isWorksiteId = isUuid;
 
 /** What the screen shows: the machines, and whether the list stopped before their end. */
 export interface SiteMachines {
